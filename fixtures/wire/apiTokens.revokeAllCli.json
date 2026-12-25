@@ -1,0 +1,12 @@
+{
+  "function": "apiTokens:revokeAllCli",
+  "encoding": "value",
+  "answers": [
+    {
+      "args": {},
+      "body": {
+        "ended": 1
+      }
+    }
+  ]
+}

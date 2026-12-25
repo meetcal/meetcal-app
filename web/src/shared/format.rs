@@ -1,3 +1,5 @@
+use serde::Deserialize;
+
 pub(crate) const NO_VALUE: &str = "—";
 pub(crate) const GENDERS: [&str; 2] = ["Men", "Women"];
 
@@ -33,6 +35,28 @@ pub(crate) fn display_weight_class(value: &str) -> String {
     }
 }
 
+#[derive(Clone, Debug, Deserialize, PartialEq)]
+#[serde(from = "String")]
+pub(crate) struct WeightClass(String);
+
+impl From<String> for WeightClass {
+    fn from(class: String) -> Self {
+        Self(display_weight_class(&class))
+    }
+}
+
+impl WeightClass {
+    pub(crate) fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+impl std::fmt::Display for WeightClass {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str(&self.0)
+    }
+}
+
 pub(crate) fn display_gender(value: &str) -> String {
     let trimmed = value.trim();
     if trimmed.eq_ignore_ascii_case("female") {
@@ -44,18 +68,10 @@ pub(crate) fn display_gender(value: &str) -> String {
     }
 }
 
-pub(crate) fn reference_value(value: Option<f64>) -> String {
-    match value {
+pub(crate) fn reference_value(value: impl Into<Option<f64>>) -> String {
+    match value.into() {
         Some(value) if value.is_finite() && value > 0.0 => value.to_string(),
         _ => NO_VALUE.to_owned(),
-    }
-}
-
-pub(crate) fn display_body_weight(kilograms: f64) -> String {
-    if kilograms.is_finite() && kilograms > 0.0 {
-        kilograms.to_string()
-    } else {
-        NO_VALUE.to_owned()
     }
 }
 
@@ -131,12 +147,25 @@ mod tests {
     }
 
     #[test]
+    fn a_weight_class_reads_as_every_table_writes_it() {
+        let read = |class: &str| {
+            serde_json::from_value::<WeightClass>(serde_json::json!(class))
+                .unwrap()
+                .to_string()
+        };
+        for class in ["+86kg", "86+kg", "86+", "+86"] {
+            assert_eq!(read(class), "86+kg", "{class}");
+        }
+        assert_eq!(read("63"), "63kg");
+    }
+
+    #[test]
     fn a_body_weight_the_source_did_not_record_shows_a_dash_not_zero() {
-        assert_eq!(display_body_weight(70.5), "70.5");
-        assert_eq!(display_body_weight(88.0), "88");
-        assert_eq!(display_body_weight(0.0), "—");
-        assert_eq!(display_body_weight(-1.0), "—");
-        assert_eq!(display_body_weight(f64::NAN), "—");
+        assert_eq!(reference_value(70.5), "70.5");
+        assert_eq!(reference_value(88.0), "88");
+        assert_eq!(reference_value(0.0), "—");
+        assert_eq!(reference_value(-1.0), "—");
+        assert_eq!(reference_value(f64::NAN), "—");
     }
 
     #[test]

@@ -85,7 +85,7 @@ function OfflineDataContent() {
                 unstable_headerRightItems: () => [
                   {
                     type: "button" as const,
-                    label: "Refresh all offline data",
+                    label: "Refresh All Offline Data",
                     icon: {
                       type: "sfSymbol" as const,
                       name: "arrow.clockwise" as const,
@@ -96,7 +96,7 @@ function OfflineDataContent() {
                   },
                   {
                     type: "button" as const,
-                    label: "Delete all offline data",
+                    label: "Delete All Offline Data",
                     icon: { type: "sfSymbol" as const, name: "trash" as const },
                     tintColor: colors.danger,
                     disabled: isRefreshingAll || isDeletingAll,

@@ -1,5 +1,6 @@
 use super::models::LocalWork;
 use crate::utils::api::ExportFile;
+use anyhow::{Result, anyhow};
 use wasm_bindgen::JsCast;
 
 const DOWNLOAD_URL_LIFETIME: std::time::Duration = std::time::Duration::from_secs(60);
@@ -64,9 +65,9 @@ pub(crate) fn now_ms() -> f64 {
     js_sys::Date::now()
 }
 
-pub(crate) fn save_download(file: &ExportFile) -> Result<(), String> {
-    let bytes = file.bytes().map_err(|error| error.to_string())?;
-    let failed = || "Your browser couldn’t save the file.".to_owned();
+pub(crate) fn save_download(file: &ExportFile) -> Result<()> {
+    let bytes = file.bytes()?;
+    let failed = || anyhow!("Your browser couldn’t save the file.");
     let window = web_sys::window().ok_or_else(failed)?;
     let document = window.document().ok_or_else(failed)?;
     let parts = js_sys::Array::of1(&js_sys::Uint8Array::from(bytes.as_slice()));
@@ -126,42 +127,44 @@ pub(crate) fn local_date_time(ms: f64) -> String {
 mod tests {
     use super::*;
     use crate::utils::api::{
-        Basis, BuilderDay, BuilderEdit, BuilderOptions, Grouping, ScheduleBase, SessionOrder,
+        Basis, BuilderDay, BuilderEdit, BuilderOptions, Grouping, ScheduleBase, SessionOrder, Work,
     };
 
     #[test]
     fn work_kept_in_the_browser_reads_back_as_it_was_written() {
         let work = LocalWork {
-            options: BuilderOptions {
-                days: vec![BuilderDay {
-                    date: "2026-11-21".to_owned(),
-                    first_start: "08:30".to_owned(),
-                }],
-                session_minutes: 120,
-                break_minutes: 0,
-                max_athletes_per_platform: 15,
-                max_sessions_per_day: None,
-                platforms: vec!["Red".to_owned(), "Blue".to_owned()],
-                grouping: Grouping::WeightClass,
-                separate_age_groups: true,
-                order: SessionOrder::WomenThenMen,
-            },
-            edits: vec![
-                BuilderEdit::AddAthlete {
-                    athlete: "9|ella late".to_owned(),
-                    to_session: 1,
-                    to_platform: "Red".to_owned(),
+            work: Work {
+                options: BuilderOptions {
+                    days: vec![BuilderDay {
+                        date: "2026-11-21".to_owned(),
+                        first_start: "08:30".to_owned(),
+                    }],
+                    session_minutes: 120,
+                    break_minutes: 0,
+                    max_athletes_per_platform: 15,
+                    max_sessions_per_day: None,
+                    platforms: vec!["Red".to_owned(), "Blue".to_owned()],
+                    grouping: Grouping::WeightClass,
+                    separate_age_groups: true,
+                    order: SessionOrder::WomenThenMen,
                 },
-                BuilderEdit::RemoveAthlete {
-                    athlete: "8|victor shaver".to_owned(),
-                    from_session: 2,
-                    from_platform: "Red".to_owned(),
-                    occurrence: 0,
+                edits: vec![
+                    BuilderEdit::AddAthlete {
+                        athlete: "9|ella late".to_owned(),
+                        to_session: 1,
+                        to_platform: "Red".to_owned(),
+                    },
+                    BuilderEdit::RemoveAthlete {
+                        athlete: "8|victor shaver".to_owned(),
+                        from_session: 2,
+                        from_platform: "Red".to_owned(),
+                        occurrence: 0,
+                    },
+                ],
+                basis: Basis {
+                    base: ScheduleBase::Published,
+                    base_version: Some("p2".to_owned()),
                 },
-            ],
-            basis: Basis {
-                base: ScheduleBase::Published,
-                base_version: Some("p2".to_owned()),
             },
             saved_at: 1_794_539_803_443.0,
             draft_updated_at: Some(1_794_539_803_001.0),

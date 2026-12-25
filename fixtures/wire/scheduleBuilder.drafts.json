@@ -1,0 +1,19 @@
+{
+  "function": "scheduleBuilder:drafts",
+  "encoding": "value",
+  "answers": [
+    {
+      "args": {},
+      "body": [
+        {
+          "meet": "2026 Wire Fixture Builder Open",
+          "updatedAt": 1790855940000
+        },
+        {
+          "meet": "2026 Wire Fixture Builder Classic",
+          "updatedAt": 1790855880000
+        }
+      ]
+    }
+  ]
+}

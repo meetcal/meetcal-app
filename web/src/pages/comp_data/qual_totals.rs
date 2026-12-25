@@ -1,11 +1,12 @@
-use super::{
+use crate::routes::catalog;
+use crate::shared::{
     address::use_page_address,
-    catalog,
-    filters::{SortDirection, sort_numeric, sort_orders, sort_text},
-    format::display_weight_class,
+    filter_row::Filter,
+    filters::sort_orders,
+    format::WeightClass,
     loading::{Load, load_query, table_response},
     narrowed::{Category, Narrowing, narrowed_choices, narrowing_row},
-    reference_table::{Filter, OptionOrder, ReferenceTable, TableSort},
+    reference_table::ReferenceTable,
     ui::DataPage,
 };
 use crate::utils::api::{queries, query_with};
@@ -13,72 +14,27 @@ use leptos::prelude::*;
 use serde::Deserialize;
 
 #[derive(Clone, Debug, Deserialize)]
-pub struct QualifyingTotal {
-    pub qualifying_total: f64,
-    pub event_name: String,
-    pub gender: String,
-    pub age_category: String,
-    pub weight_class: String,
+struct QualifyingTotal {
+    qualifying_total: f64,
+    event_name: String,
+    gender: String,
+    age_category: String,
+    weight_class: WeightClass,
 }
 
-impl QualifyingTotal {
-    fn shown(self) -> Self {
-        Self {
-            weight_class: display_weight_class(&self.weight_class),
-            ..self
-        }
-    }
-}
+const FILTERS: &[Filter<QualifyingTotal>] = &[Filter::weight_class(|row| &row.weight_class)];
 
-fn weight_class(total: &QualifyingTotal) -> &str {
-    &total.weight_class
-}
+const NARROWING: Narrowing = Narrowing::by("Event", "event", "All Events", "event");
 
-const FILTERS: &[Filter<QualifyingTotal>] = &[Filter {
-    label: "Weight class",
-    param: "class",
-    placeholder: "All classes",
-    value: weight_class,
-    order: OptionOrder::ByWeight,
-}];
+const HEADERS: &[&str; catalog::QUALIFYING_TOTALS_COLUMNS] =
+    &["Event", "Gender", "Age", "Weight Class", "Total"];
 
-const NARROWING: Narrowing = Narrowing {
-    kind_label: "Event",
-    kind_param: "event",
-    kind_placeholder: "All events",
-    kind_argument: "event",
-    kinds_left_out: &[],
-};
-
-const PATH: &str = "/qualifying-totals";
-
-pub(crate) const HEADERS: &[&str] = &["Event", "Gender", "Age", "Weight class", "Total"];
-
-sort_orders!(QualifyingTotalSort {
-    TotalAsc => ("total_asc", "Total: low to high"),
-    TotalDesc => ("total_desc", "Total: high to low"),
-    EventAsc => ("event_asc", "Event: A to Z"),
-    EventDesc => ("event_desc", "Event: Z to A"),
+sort_orders!(QualifyingTotalSort for QualifyingTotal {
+    TotalAsc => ("total_asc", "Total (Low to High)", Ascending by qualifying_total),
+    TotalDesc => ("total_desc", "Total (High to Low)", Descending by qualifying_total),
+    EventAsc => ("event_asc", "Event (A to Z)", Ascending by event_name),
+    EventDesc => ("event_desc", "Event (Z to A)", Descending by event_name),
 });
-
-impl TableSort<QualifyingTotal> for QualifyingTotalSort {
-    fn sort(self, rows: &mut [&QualifyingTotal]) {
-        match self {
-            QualifyingTotalSort::TotalDesc => {
-                sort_numeric(rows, |row| row.qualifying_total, SortDirection::Descending)
-            }
-            QualifyingTotalSort::EventAsc => {
-                sort_text(rows, |row| &row.event_name, SortDirection::Ascending)
-            }
-            QualifyingTotalSort::EventDesc => {
-                sort_text(rows, |row| &row.event_name, SortDirection::Descending)
-            }
-            QualifyingTotalSort::TotalAsc => {
-                sort_numeric(rows, |row| row.qualifying_total, SortDirection::Ascending)
-            }
-        }
-    }
-}
 
 fn total_row(total: &QualifyingTotal) -> AnyView {
     view! {
@@ -86,7 +42,7 @@ fn total_row(total: &QualifyingTotal) -> AnyView {
             <td>{total.event_name.clone()}</td>
             <td>{total.gender.clone()}</td>
             <td>{total.age_category.clone()}</td>
-            <td>{total.weight_class.clone()}</td>
+            <td>{total.weight_class.to_string()}</td>
             <td>{total.qualifying_total}</td>
         </tr>
     }
@@ -95,28 +51,26 @@ fn total_row(total: &QualifyingTotal) -> AnyView {
 
 #[component]
 pub fn QualifyingTotals() -> impl IntoView {
-    let page = use_page_address(PATH);
+    let page = use_page_address(catalog::QUALIFYING_TOTALS);
     let categories = load_query::<Vec<Category>>(queries::QUALIFYING_TOTAL_CATEGORIES);
     let chosen = narrowed_choices(NARROWING, categories);
     let totals = Load::new(
-        move || chosen.get(),
+        move || Some(chosen.get()),
         |chosen| async move {
             query_with::<Vec<QualifyingTotal>, _>(
                 queries::QUALIFYING_TOTALS,
                 &NARROWING.arguments(&chosen),
             )
             .await
-            .map(|totals| totals.into_iter().map(QualifyingTotal::shown).collect())
-            .map_err(|error| error.to_string())
         },
     );
 
     view! {
         <DataPage page=catalog::QUALIFYING_TOTALS>
             {move || narrowing_row(NARROWING, categories, chosen, page, "events")}
-            {move || table_response(totals, HEADERS.len(), "qualifying totals", |totals| {
+            {move || table_response(totals, None, HEADERS.len(), "qualifying totals", |totals| {
                 view! {
-                    <ReferenceTable rows=totals.to_vec() filters=FILTERS headers=HEADERS row=total_row path=PATH default_sort=QualifyingTotalSort::TotalAsc empty_message="No qualifying totals match these filters." below_another_filter_row=true />
+                    <ReferenceTable rows=totals.to_vec() filters=FILTERS headers=HEADERS row=total_row page=catalog::QUALIFYING_TOTALS default_sort=QualifyingTotalSort::TotalAsc empty_message="No qualifying totals match these filters." below_another_filter_row=true />
                 }
                 .into_any()
             })}
@@ -141,21 +95,5 @@ mod tests {
             .map(|row| row.qualifying_total)
             .collect();
         assert_eq!(totals, [170.0, 260.0]);
-    }
-
-    #[test]
-    fn every_sort_order_in_the_menu_is_one_the_table_sorts_by() {
-        crate::pages::comp_data::filters::assert_each_sort_order_parses_to_itself::<
-            QualifyingTotalSort,
-        >();
-    }
-
-    #[test]
-    fn a_class_without_its_unit_reads_as_the_other_tables_write_it() {
-        let total: QualifyingTotal = serde_json::from_str(
-            r#"{"qualifying_total":215.5,"event_name":"Nationals","gender":"Women","age_category":"Senior","weight_class":"+86"}"#,
-        )
-        .unwrap();
-        assert_eq!(total.shown().weight_class, "86+kg");
     }
 }

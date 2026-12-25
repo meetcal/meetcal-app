@@ -43,6 +43,12 @@ export const OLD_FORMATS = {
     writerRemovedBy: 'a5a2f0c2',
     readUntil: '2027-06-25',
   },
+  rankingsWithoutRank: {
+    stored: 'National rankings without the rank Convex answers',
+    shippedWithoutWriterOn: '2026-12-25',
+    writerRemovedBy: 'issue 788',
+    readUntil: '2027-06-25',
+  },
 } as const satisfies Record<string, OldFormat>;
 
 export function readOldFormat<T>(_name: keyof typeof OLD_FORMATS, read: () => T): T {

@@ -26,7 +26,7 @@ function ErrorFallback({
     >
       <EmptyState
         style={styles.message}
-        title="Something went wrong"
+        title="Something Went Wrong"
         message="This screen hit a problem. Try again, or go back and keep using the app."
         actionLabel="Try Again"
         onActionPress={() => {

@@ -19,7 +19,7 @@ pub fn Home() -> impl IntoView {
 pub fn HeroSection() -> impl IntoView {
     view! {
         <section class="hero-section" aria-labelledby="hero-title">
-            <p class="hero-eyebrow">"Olympic weightlifting, organized"</p>
+            <p class="hero-eyebrow">"Olympic Weightlifting, Organized"</p>
             <h1 id="hero-title">"Your Competition Schedule, Simplified"</h1>
             <p class="hero-copy">"MeetCal transforms complex Olympic weightlifting competition schedules into a clear experience for athletes, coaches, and spectators."</p>
         </section>
@@ -31,8 +31,8 @@ pub fn DownloadSection() -> impl IntoView {
     view! {
         <section class="download-section" aria-labelledby="download-title">
             <div class="download-copy">
-                <p class="section-eyebrow">"MeetCal for mobile"</p>
-                <h2 id="download-title">"Take meet day with you"</h2>
+                <p class="section-eyebrow">"MeetCal for Mobile"</p>
+                <h2 id="download-title">"Take Meet Day with You"</h2>
                 <p>"Save sessions, follow your club, and be ready for anything"</p>
             </div>
             <div class="store-links" aria-label="Download the MeetCal mobile app">
@@ -52,8 +52,8 @@ pub fn InteractionSection() -> impl IntoView {
     view! {
         <section class="interaction-section" aria-labelledby="interaction-title">
             <div class="interaction-heading">
-                <p class="section-eyebrow">"MeetCal, your way"</p>
-                <h2 id="interaction-title">"Three ways to interact with MeetCal"</h2>
+                <p class="section-eyebrow">"MeetCal, Your Way"</p>
+                <h2 id="interaction-title">"Three Ways to Interact with MeetCal"</h2>
                 <p>"Use the experience that fits the moment—from the competition floor to deeper data exploration."</p>
             </div>
 
@@ -61,18 +61,18 @@ pub fn InteractionSection() -> impl IntoView {
                 <article class="interaction-card">
                     <div class="interaction-card-number" aria-hidden="true">"01"</div>
                     <p class="interaction-label">"The app"</p>
-                    <h3>"Stay ready on meet day"</h3>
+                    <h3>"Stay Ready on Meet Day"</h3>
                     <p>"Browse schedules, save sessions, and follow athletes or teams from your phone or tablet."</p>
                     <div class="interaction-links">
-                        <a class="interaction-link" href=APP_STORE_URL>"Get it for iPhone or iPad" <span aria-hidden="true">"→"</span></a>
-                        <a class="interaction-link" href=PLAY_STORE_URL>"Get it for Android" <span aria-hidden="true">"→"</span></a>
+                        <a class="interaction-link" href=APP_STORE_URL>"Get It for iPhone or iPad" <span aria-hidden="true">"→"</span></a>
+                        <a class="interaction-link" href=PLAY_STORE_URL>"Get It for Android" <span aria-hidden="true">"→"</span></a>
                     </div>
                 </article>
 
                 <article class="interaction-card interaction-card-cli">
                     <div class="interaction-card-number" aria-hidden="true">"02"</div>
                     <p class="interaction-label">"The CLI"</p>
-                    <h3>"Work directly with the data"</h3>
+                    <h3>"Work Directly with the Data"</h3>
                     <p>"Search and explore the full MeetCal database from USAW and USAMW without leaving your terminal."</p>
                     <div class="cli-install-options">
                         <CopyCommand label="Homebrew" command=HOMEBREW_INSTALL />
@@ -83,9 +83,9 @@ pub fn InteractionSection() -> impl IntoView {
                 <article class="interaction-card">
                     <div class="interaction-card-number" aria-hidden="true">"03"</div>
                     <p class="interaction-label">"The web"</p>
-                    <h3>"Explore from any browser"</h3>
+                    <h3>"Explore from Any Browser"</h3>
                     <p>"Look up qualifying totals, standards, results, rankings, and records with nothing to install."</p>
-                    <A href="/comp-data" attr:class="interaction-link">"Explore competition data" <span aria-hidden="true">"→"</span></A>
+                    <A href="/comp-data" attr:class="interaction-link">"Explore Competition Data" <span aria-hidden="true">"→"</span></A>
                 </article>
             </div>
         </section>
@@ -148,7 +148,7 @@ fn CopyCommand(label: &'static str, command: &'static str) -> impl IntoView {
 #[component]
 pub fn BodySection() -> impl IntoView {
     view! {
-        <h2>"Everything you need to stay on track"</h2>
+        <h2>"Everything You Need to Stay on Track"</h2>
 
         <FeatureSection title="Simple Schedule View" subtitle="Access your competition schedule instantly without opening a single PDF." />
 
@@ -190,7 +190,7 @@ pub fn ReviewsSection() -> impl IntoView {
     view! {
         <section class="reviews-section" aria-labelledby="reviews-heading">
             <p class="reviews-eyebrow">"App Store Reviews"</p>
-            <h2 id="reviews-heading">"Trusted on meet day"</h2>
+            <h2 id="reviews-heading">"Trusted on Meet Day"</h2>
             <div class="review-grid">
                 {reviews.iter().map(|(title, quote, author)| view! {
                     <figure class="review-card">
@@ -239,7 +239,7 @@ pub fn HighlightSection() -> impl IntoView {
     view! {
         <section class="highlight-section">
             <div class="highlight-copy">
-                <p class="highlight-eyebrow">"Built for meet day"</p>
+                <p class="highlight-eyebrow">"Built for Meet Day"</p>
                 <h2>"Throw Out the PDFs"</h2>
                 <p>"Experience MeetCal's intuitive interface designed for athletes, coaches, and spectators."</p>
             </div>
@@ -260,7 +260,7 @@ pub fn HighlightSection() -> impl IntoView {
                 aria-pressed=move || if paused.get() { "true" } else { "false" }
                 on:click=move |_| set_paused.update(|paused| *paused = !*paused)
             >
-                {move || if paused.get() { "Play preview" } else { "Pause preview" }}
+                {move || if paused.get() { "Play Preview" } else { "Pause Preview" }}
             </button>
         </section>
     }

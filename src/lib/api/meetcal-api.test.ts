@@ -191,11 +191,11 @@ describe('meetcal API client', () => {
     ],
     [
       'fetchApiAdaptiveRecords',
-      () => fetchApiAdaptiveRecords('Men', 'BWL'),
+      () => fetchApiAdaptiveRecords('Men'),
       {
         path: '/data/adaptive',
         fn: 'reference:adaptiveRecords',
-        args: { gender: 'Men', excludeFederation: 'BWL' },
+        args: { gender: 'Men' },
         conditional: true,
       },
       [],
@@ -859,8 +859,8 @@ describe('JSON text answers', () => {
       'fetchApiNationalRankingsTagged',
       () => freshAnswer(fetchApiNationalRankingsTagged(null, 'USAW', 'Senior 89')),
       'reference:nationalRankings',
-      [{ name: 'Athlete A', total: 380 }],
-      [{ name: 'Athlete A', total: 380 }],
+      [{ rank: 1, name: 'Athlete A', total: 380 }],
+      [{ rank: 1, name: 'Athlete A', total: 380 }],
     ],
     [
       'fetchApiWsoRecordsTagged',
@@ -871,7 +871,7 @@ describe('JSON text answers', () => {
     ],
     [
       'fetchApiAdaptiveRecords',
-      () => fetchApiAdaptiveRecords('Men', 'BWL'),
+      () => fetchApiAdaptiveRecords('Men'),
       'reference:adaptiveRecords',
       [{ weight_class: '71kg', snatch: 60, cj: 80, total: 140 }],
       [{ weight_class: '71kg', total: 140 }],

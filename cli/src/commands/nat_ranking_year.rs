@@ -49,9 +49,9 @@ pub(crate) fn report(rankings: Vec<NatRankingYear>) -> Report {
         column("total", "Total"),
         column("meet_date", "Meet Date"),
     ];
-    let rows = (1..).zip(rankings).map(|(rank, row)| {
+    let rows = rankings.into_iter().map(|row| {
         [
-            Cell::count(rank),
+            Cell::number(row.rank),
             Cell::text(row.name),
             Cell::number(row.total),
             Cell::text(row.date),

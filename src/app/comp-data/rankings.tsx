@@ -221,7 +221,7 @@ function IntlRankingsScreenContent() {
         data={filteredRankings}
         keyExtractor={(_ranking, index) => String(index)}
         loading={loading}
-        subject="rankings table"
+        subject="Rankings Table"
         error={fetchError}
         onRetry={retry}
         emptyMessage="No rankings available."

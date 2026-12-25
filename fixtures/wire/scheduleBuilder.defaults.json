@@ -1,0 +1,97 @@
+{
+  "function": "scheduleBuilder:defaults",
+  "encoding": "value",
+  "answers": [
+    {
+      "args": {
+        "meet": "2026 Wire Fixture Builder Open"
+      },
+      "body": {
+        "meet": "2026 Wire Fixture Builder Open",
+        "startDate": "2026-11-14",
+        "endDate": "2026-11-15",
+        "timeZone": "America/New_York",
+        "status": "upcoming",
+        "options": {
+          "days": [
+            {
+              "date": "2026-11-14",
+              "firstStart": "09:00"
+            },
+            {
+              "date": "2026-11-15",
+              "firstStart": "09:00"
+            }
+          ],
+          "sessionMinutes": 120,
+          "breakMinutes": 0,
+          "maxAthletesPerPlatform": 15,
+          "maxSessionsPerDay": null,
+          "platforms": [
+            "Red"
+          ],
+          "grouping": "weightClass",
+          "separateAgeGroups": true,
+          "order": "womenThenMen"
+        },
+        "sport80Link": "https://usaweightlifting.sport80.com/public/events/15084",
+        "version": "3",
+        "published": {
+          "version": "3",
+          "options": {
+            "days": [
+              {
+                "date": "2026-11-14",
+                "firstStart": "09:00"
+              }
+            ],
+            "sessionMinutes": 240,
+            "breakMinutes": 0,
+            "maxAthletesPerPlatform": 15,
+            "maxSessionsPerDay": null,
+            "platforms": [
+              "Red",
+              "Blue"
+            ],
+            "grouping": "weightClass",
+            "separateAgeGroups": true,
+            "order": "womenThenMen"
+          }
+        }
+      }
+    },
+    {
+      "args": {
+        "meet": "2026 Wire Fixture Builder Classic"
+      },
+      "body": {
+        "meet": "2026 Wire Fixture Builder Classic",
+        "startDate": "2026-12-05",
+        "endDate": "2026-12-05",
+        "timeZone": "America/Chicago",
+        "status": "upcoming",
+        "options": {
+          "days": [
+            {
+              "date": "2026-12-05",
+              "firstStart": "09:00"
+            }
+          ],
+          "sessionMinutes": 120,
+          "breakMinutes": 0,
+          "maxAthletesPerPlatform": 15,
+          "maxSessionsPerDay": null,
+          "platforms": [
+            "Red"
+          ],
+          "grouping": "weightClass",
+          "separateAgeGroups": true,
+          "order": "womenThenMen"
+        },
+        "sport80Link": null,
+        "version": null,
+        "published": null
+      }
+    }
+  ]
+}

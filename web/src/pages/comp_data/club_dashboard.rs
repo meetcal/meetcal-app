@@ -1,15 +1,15 @@
-use super::{
-    address::{HistoryEntry, query_param, use_page_address},
-    catalog,
-    format::{NO_VALUE, display_body_weight, display_weight_class, yes_no},
+use crate::components::atlas_hook::AtlasHook;
+use crate::routes::catalog;
+use crate::shared::{
+    address::{HistoryEntry, chosen, query_param, use_page_address},
+    format::{NO_VALUE, display_weight_class, reference_value, yes_no},
     loading::{Load, LoadState, load_error, load_query, select_response},
     ui::{
         DataMetric, DataPage, DataStatus, DataTable, EmptyTableRow, FilterSelect, TableHead,
         TableSkeleton,
     },
 };
-use crate::components::atlas_hook::AtlasHook;
-use crate::utils::api::{queries, query_with};
+use crate::utils::api::{queries, query_with, sent_or_null};
 use crate::utils::atlas::AtlasSurface;
 use crate::utils::text::capitalize_first;
 use leptos::prelude::*;
@@ -61,8 +61,11 @@ struct AthleteResult {
     cj_best: f64,
     total: f64,
     body_weight: f64,
+    #[serde(deserialize_with = "sent_or_null")]
     snatch_medal: Option<String>,
+    #[serde(deserialize_with = "sent_or_null")]
     cj_medal: Option<String>,
+    #[serde(deserialize_with = "sent_or_null")]
     total_medal: Option<String>,
     is_pr: bool,
     perfect_lifts: bool,
@@ -70,78 +73,63 @@ struct AthleteResult {
 
 #[component]
 pub fn ClubDashboard() -> impl IntoView {
-    let page = use_page_address("/club-dashboard");
+    let page = use_page_address(catalog::CLUB_DASHBOARD);
     let club = query_param("club");
     let meet = query_param("meet");
     let clubs = load_query::<Vec<String>>(queries::CLUBS);
     let club_meets = Load::new(
-        move || club.get(),
+        move || chosen(club.get()),
         |club| async move {
-            if club.is_empty() {
-                return Ok(MeetChoices::default());
-            }
             query_with::<ClubMeets, _>(queries::CLUB_MEETS, &ClubQuery { club })
                 .await
                 .map(club_meet_choices)
-                .map_err(|error| error.to_string())
         },
     );
     let stats = Load::new(
-        move || StatsQuery {
-            club: club.get(),
-            meet: meet.get(),
+        move || {
+            Some(StatsQuery {
+                club: chosen(club.get())?,
+                meet: chosen(meet.get())?,
+            })
         },
-        |query| async move {
-            if query.club.is_empty() || query.meet.is_empty() {
-                return Ok(None);
-            }
-            query_with::<MeetStats, _>(queries::CLUB_MEET_STATS, &query)
-                .await
-                .map(Some)
-                .map_err(|error| error.to_string())
-        },
+        |query| async move { query_with::<MeetStats, _>(queries::CLUB_MEET_STATS, &query).await },
     );
     view! {
         <DataPage
             page=catalog::CLUB_DASHBOARD
         >
-            {move || select_response(clubs, "Loading clubs…", "clubs", |clubs| view! {
+            {move || select_response(clubs, None, "Loading clubs…", "clubs", |clubs| view! {
                 <div class="data-filters">
                     <FilterSelect
                         label="Club"
-                        placeholder="Choose a club"
+                        placeholder="Choose a Club"
                         values=clubs.to_vec()
                         selected=club
                         wide=true
                         on_select=move |club: String| page.show(&[("club", &club)], HistoryEntry::Push)
                     />
-                    {move || if club.with(String::is_empty) { ().into_any() } else {
-                        club_meets.with(|state| match state {
+                    {move || club_meets.with(|state| match state {
+                            LoadState::Idle => ().into_any(),
                             LoadState::Ready(choices) if choices.meets.is_empty() => {
-                                view! { <p class="data-status">"This club has no completed meets yet."</p> }.into_any()
+                                view! { <DataStatus message="This club has no completed meets yet." /> }.into_any()
                             }
                             LoadState::Ready(choices) => {
                                 view! {
-                                    <FilterSelect label="Meet" placeholder="Choose a completed meet" values=choices.meets.clone() selected=meet wide=true on_select=move |meet: String| page.show(&[("club", &club.get_untracked()), ("meet", &meet)], HistoryEntry::Push) />
-                                    {choices.truncated.then(|| view! { <p class="data-status">"Showing this club’s most recent meets."</p> })}
+                                    <FilterSelect label="Meet" placeholder="Choose a Completed Meet" values=choices.meets.clone() selected=meet wide=true on_select=move |meet: String| page.show(&[("club", &club.get_untracked()), ("meet", &meet)], HistoryEntry::Push) />
+                                    {choices.truncated.then(|| view! { <DataStatus message="Showing this club’s most recent meets." /> })}
                                 }.into_any()
                             }
                             LoadState::Failed(error) => load_error("club meets", error, move || club_meets.retry()),
-                            LoadState::Loading => view! { <p class="data-status">"Loading the club’s meets…"</p> }.into_any(),
-                        })
-                    }}
+                            LoadState::Loading => view! { <DataStatus message="Loading the club’s meets…" /> }.into_any(),
+                    })}
                 </div>
             }.into_any())}
-            {move || if club.with(String::is_empty) || meet.with(String::is_empty) {
-                view! { <DataStatus message="Choose a club and completed meet to view its dashboard." /> }.into_any()
-            } else {
-                stats.with(|state| match state {
+            {move || stats.with(|state| match state {
+                    LoadState::Idle => view! { <DataStatus message="Choose a club and completed meet to view its dashboard." /> }.into_any(),
                     LoadState::Loading => view! { <TableSkeleton columns=ATHLETE_HEADERS.len() /> }.into_any(),
                     LoadState::Failed(error) => load_error("club dashboard", error, move || stats.retry()),
-                    LoadState::Ready(Some(stats)) => view! { {dashboard(stats)} <AtlasHook surface=AtlasSurface::CoachView meet=meet.get() /> }.into_any(),
-                    LoadState::Ready(None) => view! { <DataStatus message="Choose a club and completed meet to view its dashboard." /> }.into_any(),
-                })
-            }}
+                    LoadState::Ready(stats) => view! { {dashboard(stats)} <AtlasHook surface=AtlasSurface::CoachView meet=meet.get() /> }.into_any(),
+            })}
         </DataPage>
     }
 }
@@ -167,15 +155,15 @@ fn medal(value: &Option<String>) -> String {
 fn dashboard_metrics(stats: &MeetStats) -> Vec<(&'static str, String)> {
     vec![
         ("Athletes", stats.total_athletes.to_string()),
-        ("Gold medals", stats.gold_medals.to_string()),
-        ("Silver medals", stats.silver_medals.to_string()),
-        ("Bronze medals", stats.bronze_medals.to_string()),
+        ("Gold Medals", stats.gold_medals.to_string()),
+        ("Silver Medals", stats.silver_medals.to_string()),
+        ("Bronze Medals", stats.bronze_medals.to_string()),
         ("Total PRs", stats.total_prs.to_string()),
         ("6 for 6", stats.perfect_6_for_6.to_string()),
-        ("Weight lifted", format!("{}kg", stats.total_weight_lifted)),
-        ("Snatch makes", format!("{}%", stats.snatch_make_rate)),
-        ("C&J makes", format!("{}%", stats.cj_make_rate)),
-        ("Combined makes", format!("{}%", stats.combined_make_rate)),
+        ("Weight Lifted", format!("{}kg", stats.total_weight_lifted)),
+        ("Snatch Makes", format!("{}%", stats.snatch_make_rate)),
+        ("C&J Makes", format!("{}%", stats.cj_make_rate)),
+        ("Combined Makes", format!("{}%", stats.combined_make_rate)),
     ]
 }
 
@@ -207,11 +195,11 @@ const ATHLETE_HEADERS: [&str; ATHLETE_COLUMNS] = [
     "Class",
     "Bodyweight",
     "Snatch",
-    "Snatch medal",
+    "Snatch Medal",
     "C&J",
-    "C&J medal",
+    "C&J Medal",
     "Total",
-    "Total medal",
+    "Total Medal",
     "PR",
     "6 for 6",
 ];
@@ -220,7 +208,7 @@ fn athlete_cells(row: &AthleteResult) -> [String; ATHLETE_COLUMNS] {
     [
         row.name.clone(),
         display_weight_class(&row.weight_class),
-        display_body_weight(row.body_weight),
+        reference_value(row.body_weight),
         row.snatch_best.to_string(),
         medal(&row.snatch_medal),
         row.cj_best.to_string(),
@@ -306,10 +294,13 @@ mod tests {
 
     #[test]
     fn dashboard_metrics_have_stable_labels_and_units() {
-        let stats: MeetStats = serde_json::from_str(r#"{"total_athletes":1,"gold_medals":1,"silver_medals":0,"bronze_medals":0,"total_prs":1,"perfect_6_for_6":0,"total_weight_lifted":225.0,"snatch_make_rate":67,"cj_make_rate":67,"combined_make_rate":67,"athlete_results":[]}"#).unwrap();
-        let metrics = dashboard_metrics(&stats);
-        assert_eq!(metrics.first(), Some(&("Athletes", "1".to_owned())));
-        assert!(metrics.contains(&("Weight lifted", "225kg".to_owned())));
+        let stats: Vec<MeetStats> = wire::read(
+            queries::CLUB_MEET_STATS,
+            wire_fixture!("reference.clubMeetStats"),
+        );
+        let metrics = dashboard_metrics(&stats[0]);
+        assert_eq!(metrics.first(), Some(&("Athletes", "3".to_owned())));
+        assert!(metrics.contains(&("Weight Lifted", "384kg".to_owned())));
     }
 
     #[test]

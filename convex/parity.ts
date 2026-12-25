@@ -51,7 +51,7 @@ export const live = internalQuery({
       case 'searchSuggestions': {
         const text = (await readViewTextAnyAge(ctx, RESULT_NAMES_VIEW)) ?? '';
         const suggestions = await suggestionsFromDirectory(ctx, text, a.query, filterFor(a.includeFederations));
-        return JSON.stringify({ matched_name: null, suggestions, results: [], truncated: false });
+        return JSON.stringify({ matched_name: null, suggestions, results: [], truncated: false, choice: null });
       }
       case 'athletes':
         return await liveAthletesJson(ctx, a.meet);
@@ -88,7 +88,7 @@ export const live = internalQuery({
       case 'wsoAgeGroups':
         return JSON.stringify(wsoAgeGroups(await computeWsoRows(ctx, a.wso)));
       case 'adaptive':
-        return JSON.stringify(await computeAdaptiveRecords(ctx, requireAdaptiveGender(a.gender), a.excludeFederation, ADAPTIVE_RECORDS_SEASON_START));
+        return JSON.stringify(await computeAdaptiveRecords(ctx, requireAdaptiveGender(a.gender), ADAPTIVE_RECORDS_SEASON_START));
       case 'clubMeetStats': {
         const roster = await rosterDocs(ctx, a.meet);
         return JSON.stringify(clubStats((await computeStats(ctx, a.meet, (entry) => sameClub(entry.club, a.club))).rows, a.club, clubAthleteCount(roster, a.club)));
@@ -255,7 +255,7 @@ export const run = internalAction({
       await compare(`qualifyingTotals ${event}`, ctx.runQuery(api.reference.qualifyingTotals, withPass({ event })), 'qualifyingTotalsOfEvent', { event });
     }
     for (const gender of ['men', 'women']) {
-      await compare(`adaptive ${gender}`, ctx.runQuery(api.reference.adaptiveRecords, withPass({ gender, excludeFederation: 'BWL' })), 'adaptive', { gender, excludeFederation: 'BWL' });
+      await compare(`adaptive ${gender}`, ctx.runQuery(api.reference.adaptiveRecords, withPass({ gender })), 'adaptive', { gender });
     }
     const wsos = decode(await ctx.runQuery(api.reference.wsoList, withPass({})));
     if (!isStringList(wsos)) throw new Error('reference:wsoList did not answer a list of names');

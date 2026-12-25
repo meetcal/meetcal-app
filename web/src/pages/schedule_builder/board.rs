@@ -1,12 +1,11 @@
 use super::browser::focus_element;
-use super::models::{
-    BuiltAthlete, BuiltGroup, BuiltSchedule, BuiltSession, MoveTarget, is_clock, move_targets,
-    place_label, session_when,
-};
-use crate::pages::comp_data::format::{
+use super::models::{MoveTarget, is_clock, move_targets, session_when};
+use crate::shared::format::{
     display_weight_class, format_us_date, format_us_time, reference_value,
 };
-use crate::utils::api::{BuilderEdit, BuilderOptions};
+use crate::utils::api::{
+    BuilderEdit, BuilderOptions, BuiltAthlete, BuiltGroup, BuiltSchedule, BuiltSession, place_label,
+};
 use leptos::prelude::*;
 
 pub(crate) const UNDO_BUTTON_ID: &str = "builder-undo";

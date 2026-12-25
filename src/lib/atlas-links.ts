@@ -32,12 +32,12 @@ const ATLAS_HOOKS: Record<AtlasHookKind, AtlasHookTarget> = {
   coach: {
     campaign: "atlas_coach_free",
     lead: "Coaching athletes at this meet? Program their peak in Atlas.",
-    action: "Start free",
+    action: "Start Free",
   },
   meet: {
     campaign: "atlas_meet_coach_free",
     lead: "Coaching athletes for this meet? Plan their meet prep in Atlas.",
-    action: "Start free",
+    action: "Start Free",
   },
 };
 

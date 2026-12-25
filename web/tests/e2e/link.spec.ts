@@ -1,11 +1,6 @@
-import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
-import { errorAnswer, mockAuth, routeMutation, routeQuery, valueAnswer } from "./support/api";
-
-type AuthMockState = {
-  signInMounts: Array<Record<string, unknown>>;
-  setUser: (id: string | null) => void;
-};
+import { expectAccessible } from "./support/accessibility";
+import { errorAnswer, mockAuth, routeMutation, routeQuery } from "./support/api";
 
 type Call = { args: Record<string, unknown>; authorization: string | undefined };
 
@@ -24,48 +19,42 @@ async function mockDeviceLogin(
   const record = (list: Call[], args: Record<string, unknown>, authorization: string | undefined) =>
     list.push({ args, authorization });
 
-  await routeQuery(page, "deviceLogin:describe", (route, args) => {
+  await routeQuery(page, "deviceLogin:describe", (args, route) => {
     record(calls.describe, args, route.request().headers().authorization);
-    return route.fulfill(valueAnswer(describe));
+    return describe;
   });
-  await routeMutation(page, "deviceLogin:approve", (route, args) => {
+  await routeMutation(page, "deviceLogin:approve", (args, route) => {
     record(calls.approve, args, route.request().headers().authorization);
     if (approve !== 200) {
-      return route.fulfill(errorAnswer("Server Error", { status: approve, error: "no pending login has that code" }));
+      return errorAnswer("Server Error", { status: approve, error: "no pending login has that code" });
     }
-    return route.fulfill(valueAnswer({ ok: true }));
+    return { ok: true };
   });
-  await routeMutation(page, "deviceLogin:deny", (route, args) => {
+  await routeMutation(page, "deviceLogin:deny", (args, route) => {
     record(calls.deny, args, route.request().headers().authorization);
     if (deny !== 200) {
-      return route.fulfill(errorAnswer("Server Error", { status: deny, error: "this code has expired or was already used" }));
+      return errorAnswer("Server Error", { status: deny, error: "this code has expired or was already used" });
     }
-    return route.fulfill(valueAnswer({ ok: true }));
+    return { ok: true };
   });
   return calls;
 }
 
-const authMock = (page: Page) =>
-  page.evaluate(() => {
-    const mock = (window as unknown as { __authMock: AuthMockState }).__authMock;
-    return { signInMounts: mock.signInMounts };
-  });
-
-const prompt = (page: Page) => page.getByRole("heading", { level: 1, name: "Sign in the MeetCal CLI?" });
+const prompt = (page: Page) => page.getByRole("heading", { level: 1, name: "Sign In the MeetCal CLI?" });
 
 test("signed out, the code waits behind the sign-in, which returns to it", async ({ page }) => {
-  const { passRequests } = await mockAuth(page, { signedIn: false });
+  const { passRequests, setUser, signInMounts } = await mockAuth(page, { signedIn: false });
   const calls = await mockDeviceLogin(page);
 
   await page.goto("/link?code=WXYZ-BCDF");
-  await expect(page.getByRole("heading", { level: 1, name: "Sign in to continue" })).toBeVisible();
-  await expect.poll(async () => (await authMock(page)).signInMounts.length).toBeGreaterThan(0);
-  const [options] = (await authMock(page)).signInMounts;
+  await expect(page.getByRole("heading", { level: 1, name: "Sign In to Continue" })).toBeVisible();
+  await expect.poll(async () => (await signInMounts()).length).toBeGreaterThan(0);
+  const [options] = await signInMounts();
   expect(String(options.fallbackRedirectUrl)).toMatch(/\/link\?code=WXYZ-BCDF$/);
   expect(String(options.signUpFallbackRedirectUrl)).toMatch(/\/link\?code=WXYZ-BCDF$/);
   expect(calls.describe).toEqual([]);
 
-  await page.evaluate(() => (window as unknown as { __authMock: AuthMockState }).__authMock.setUser("user_ci"));
+  await setUser("user_ci");
   await expect(prompt(page)).toBeVisible();
   await expect(page.locator(".link-device")).toHaveText("Maddisen’s MacBook Pro");
   expect(calls.describe).toEqual([{ args: { userCode: "WXYZ-BCDF" }, authorization: "Bearer token_user_ci" }]);
@@ -87,7 +76,7 @@ test("a code in the link is looked up, approved, and done", async ({ page }) => 
   expect(calls.describe.map(({ args }) => args)).toEqual([{ userCode: "WXYZ-BCDF" }]);
 
   await page.getByRole("button", { name: "Approve" }).click();
-  await expect(page.getByRole("heading", { level: 1, name: "CLI signed in" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: "CLI Signed In" })).toBeVisible();
   await expect(page.getByText("Done — you can return to your terminal.")).toBeVisible();
   expect(calls.approve).toEqual([{ args: { userCode: "WXYZ-BCDF" }, authorization: "Bearer token_user_ci" }]);
   expect(calls.deny).toEqual([]);
@@ -101,7 +90,7 @@ test("deny tells the CLI no", async ({ page }) => {
   await page.goto("/link?code=WXYZ-BCDF");
   await expect(prompt(page)).toBeVisible();
   await page.getByRole("button", { name: "Deny" }).click();
-  await expect(page.getByRole("heading", { level: 1, name: "Request denied" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: "Request Denied" })).toBeVisible();
   expect(calls.deny).toEqual([{ args: { userCode: "WXYZ-BCDF" }, authorization: "Bearer token_user_ci" }]);
   expect(calls.approve).toEqual([]);
 });
@@ -112,12 +101,12 @@ test("a deny the server turns down (404) shows the code expired or used, never d
 
   await page.goto("/link?code=WXYZ-BCDF");
   await page.getByRole("button", { name: "Deny" }).click();
-  await expect(page.getByRole("heading", { level: 1, name: "Code expired" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: "Code Expired" })).toBeVisible();
   await expect(page.getByText("This code has expired or was already used, so it could not be denied.")).toBeVisible();
-  await expect(page.getByRole("heading", { name: "Request denied" })).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "Request Denied" })).toHaveCount(0);
   await expect(page.getByText(/was not signed in/)).toHaveCount(0);
   expect(calls.deny).toHaveLength(1);
-  await expect(page.getByRole("button", { name: "Sign out all CLI logins" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Sign Out All CLI Logins" })).toBeVisible();
 });
 
 test("an unknown or expired code says to run meetcal login again", async ({ page }) => {
@@ -125,14 +114,14 @@ test("an unknown or expired code says to run meetcal login again", async ({ page
   const calls = await mockDeviceLogin(page, { describe: null });
 
   await page.goto("/link?code=WXYZ-BCDF");
-  await expect(page.getByRole("heading", { level: 1, name: "Code expired" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: "Code Expired" })).toBeVisible();
   await expect(page.getByText("This code has expired or was already used. Run meetcal login again.")).toBeVisible();
   await expect(page.getByRole("button", { name: "Approve" })).toHaveCount(0);
   expect(calls.approve).toEqual([]);
 
-  await page.getByRole("link", { name: "Enter another code" }).click();
+  await page.getByRole("link", { name: "Enter Another Code" }).click();
   await expect(page).toHaveURL(/\/link$/);
-  await expect(page.getByRole("heading", { level: 1, name: "Enter your code" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: "Enter Your Code" })).toBeVisible();
 });
 
 test("a code that expires before Approve says so", async ({ page }) => {
@@ -141,7 +130,7 @@ test("a code that expires before Approve says so", async ({ page }) => {
 
   await page.goto("/link?code=WXYZ-BCDF");
   await page.getByRole("button", { name: "Approve" }).click();
-  await expect(page.getByRole("heading", { level: 1, name: "Code expired" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: "Code Expired" })).toBeVisible();
 });
 
 test("a code typed by hand is formatted, checked, and looked up", async ({ page }) => {
@@ -149,7 +138,7 @@ test("a code typed by hand is formatted, checked, and looked up", async ({ page 
   const calls = await mockDeviceLogin(page);
 
   await page.goto("/link");
-  await expect(page.getByRole("heading", { level: 1, name: "Enter your code" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: "Enter Your Code" })).toBeVisible();
   const field = page.getByLabel("Code");
 
   await field.pressSequentially("wxy");
@@ -186,52 +175,52 @@ test("part of a code in the link is put in the field to finish", async ({ page }
   const calls = await mockDeviceLogin(page);
 
   await page.goto("/link?code=wxyz-bc");
-  await expect(page.getByRole("heading", { level: 1, name: "Enter your code" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: "Enter Your Code" })).toBeVisible();
   await expect(page.getByLabel("Code")).toHaveValue("WXYZ-BC");
   expect(calls.describe).toEqual([]);
 });
 
-test("a failed lookup explains itself, and Try again looks again", async ({ page }) => {
+test("a failed lookup explains itself, and Try Again looks again", async ({ page }) => {
   await mockAuth(page);
   let attempts = 0;
-  await routeQuery(page, "deviceLogin:describe", (route) => {
+  await routeQuery(page, "deviceLogin:describe", (_args, route) => {
     attempts += 1;
-    return attempts === 1 ? route.abort("failed") : route.fulfill(valueAnswer(pendingLogin()));
+    return attempts === 1 ? route.abort("failed") : pendingLogin();
   });
 
   await page.goto("/link?code=WXYZ-BCDF");
-  await expect(page.getByRole("heading", { level: 1, name: "Something went wrong" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: "Something Went Wrong" })).toBeVisible();
   await expect(page.getByRole("alert")).toContainText(/couldn't be reached|offline/);
   await expect(page.getByRole("alert")).not.toContainText("deviceLogin");
 
-  await page.getByRole("button", { name: "Try again" }).click();
+  await page.getByRole("button", { name: "Try Again" }).click();
   await expect(prompt(page)).toBeVisible();
   expect(attempts).toBe(2);
 });
 
 test("a session the server refuses says to sign in again", async ({ page }) => {
   await mockAuth(page);
-  await routeQuery(page, "deviceLogin:describe", (route) => route.fulfill(errorAnswer("Server Error", { status: 401, error: "unauthorized" })));
+  await routeQuery(page, "deviceLogin:describe", () => errorAnswer("Server Error", { status: 401, error: "unauthorized" }));
   await page.goto("/link?code=WXYZ-BCDF");
-  await expect(page.getByRole("heading", { level: 1, name: "Something went wrong" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: "Something Went Wrong" })).toBeVisible();
   await expect(page.getByRole("alert")).toContainText("MeetCal couldn't confirm you're signed in; please sign in again");
 });
 
-test("a failed approval keeps the request, and Try again approves again", async ({ page }) => {
+test("a failed approval keeps the request, and Try Again approves again", async ({ page }) => {
   await mockAuth(page);
-  await routeQuery(page, "deviceLogin:describe", (route) => route.fulfill(valueAnswer(pendingLogin())));
+  await routeQuery(page, "deviceLogin:describe", () => pendingLogin());
   let approvals = 0;
-  await routeMutation(page, "deviceLogin:approve", (route) => {
+  await routeMutation(page, "deviceLogin:approve", (_args, route) => {
     approvals += 1;
-    return approvals === 1 ? route.abort("failed") : route.fulfill(valueAnswer({ ok: true }));
+    return approvals === 1 ? route.abort("failed") : { ok: true };
   });
 
   await page.goto("/link?code=WXYZ-BCDF");
   await page.getByRole("button", { name: "Approve" }).click();
-  await expect(page.getByRole("heading", { level: 1, name: "Something went wrong" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: "Something Went Wrong" })).toBeVisible();
   expect(approvals).toBe(1);
-  await page.getByRole("button", { name: "Try again" }).click();
-  await expect(page.getByRole("heading", { level: 1, name: "CLI signed in" })).toBeVisible();
+  await page.getByRole("button", { name: "Try Again" }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "CLI Signed In" })).toBeVisible();
   expect(approvals).toBe(2);
 });
 
@@ -253,27 +242,25 @@ test("the request fits a small phone, with full-width touch targets", async ({ p
   expect((await page.locator(".link-device").textContent())?.length).toBeLessThanOrEqual(60);
 });
 
-test("the request and the code entry have no serious accessibility violations", async ({ page }) => {
+test("the request and the code entry have no accessibility violations", async ({ page }) => {
   await mockAuth(page);
   await mockDeviceLogin(page);
   for (const [path, heading] of [
-    ["/link?code=WXYZ-BCDF", "Sign in the MeetCal CLI?"],
-    ["/link", "Enter your code"],
+    ["/link?code=WXYZ-BCDF", "Sign In the MeetCal CLI?"],
+    ["/link", "Enter Your Code"],
   ] as const) {
     await page.goto(path);
     await expect(page.getByRole("heading", { level: 1, name: heading })).toBeVisible();
-    const results = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();
-    const material = results.violations.filter(({ impact }) => impact === "serious" || impact === "critical");
-    expect(material, `${path} accessibility violations`).toEqual([]);
+    await expectAccessible(page);
   }
 });
 
 async function mockRevokeAll(page: Page, answer?: (call: number) => "fail" | number) {
   const calls: Call[] = [];
-  await routeMutation(page, "apiTokens:revokeAllCli", (route, args) => {
+  await routeMutation(page, "apiTokens:revokeAllCli", (args, route) => {
     calls.push({ args, authorization: route.request().headers().authorization });
     const result = answer ? answer(calls.length) : 2;
-    return result === "fail" ? route.abort("failed") : route.fulfill(valueAnswer({ ended: result }));
+    return result === "fail" ? route.abort("failed") : { ended: result };
   });
   return calls;
 }
@@ -285,31 +272,31 @@ test("sign out all CLI logins asks first, then says how many ended", async ({ pa
 
   await page.goto("/link?code=WXYZ-BCDF");
   await page.getByRole("button", { name: "Approve" }).click();
-  await expect(page.getByRole("heading", { level: 1, name: "CLI signed in" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: "CLI Signed In" })).toBeVisible();
 
-  await page.getByRole("button", { name: "Sign out all CLI logins" }).click();
+  await page.getByRole("button", { name: "Sign Out All CLI Logins" }).click();
   await expect(page.getByText("Sign out every computer signed in with meetcal login?")).toBeVisible();
   await page.getByRole("button", { name: "Cancel" }).click();
   expect(calls).toEqual([]);
 
-  await page.getByRole("button", { name: "Sign out all CLI logins" }).click();
-  await page.getByRole("button", { name: "Sign out all", exact: true }).click();
+  await page.getByRole("button", { name: "Sign Out All CLI Logins" }).click();
+  await page.getByRole("button", { name: "Sign Out All", exact: true }).click();
   await expect(page.getByText("Signed out 2 CLI logins.")).toBeVisible();
   expect(calls).toEqual([{ args: {}, authorization: "Bearer token_user_ci" }]);
 });
 
-test("a failed sign-out of CLI logins is not sent again until Try again", async ({ page }) => {
+test("a failed sign-out of CLI logins is not sent again until Try Again", async ({ page }) => {
   await mockAuth(page);
   const calls = await mockRevokeAll(page, (call) => (call === 1 ? "fail" : 1));
 
   await page.goto("/link");
-  await expect(page.getByRole("heading", { level: 1, name: "Enter your code" })).toBeVisible();
-  await page.getByRole("button", { name: "Sign out all CLI logins" }).click();
-  await page.getByRole("button", { name: "Sign out all", exact: true }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "Enter Your Code" })).toBeVisible();
+  await page.getByRole("button", { name: "Sign Out All CLI Logins" }).click();
+  await page.getByRole("button", { name: "Sign Out All", exact: true }).click();
   await expect(page.locator(".link-revoke [role=alert]")).toContainText(/couldn't be reached|offline/);
   expect(calls).toHaveLength(1);
 
-  await page.getByRole("button", { name: "Try again" }).click();
+  await page.getByRole("button", { name: "Try Again" }).click();
   await expect(page.getByText("Signed out 1 CLI login.")).toBeVisible();
   expect(calls).toHaveLength(2);
 });
@@ -317,18 +304,18 @@ test("a failed sign-out of CLI logins is not sent again until Try again", async 
 test("signed out, there is no sign-out of CLI logins to offer", async ({ page }) => {
   await mockAuth(page, { signedIn: false });
   await page.goto("/link?code=WXYZ-BCDF");
-  await expect(page.getByRole("heading", { level: 1, name: "Sign in to continue" })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Sign out all CLI logins" })).toHaveCount(0);
+  await expect(page.getByRole("heading", { level: 1, name: "Sign In to Continue" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Sign Out All CLI Logins" })).toHaveCount(0);
 });
 
 test("a connector requires explicit approval and shows its return address", async ({ page }) => {
   await mockAuth(page, { signedIn: true });
   const redirect = "https://example.com/callback";
-  await routeQuery(page, "connectors:describe", (route) => route.fulfill(valueAnswer({ name: "Example", redirect, days: 90 })));
+  await routeQuery(page, "connectors:describe", () => ({ name: "Example", redirect, days: 90 }));
   const decisions: unknown[] = [];
-  await routeMutation(page, "connectors:decide", (route, args) => {
+  await routeMutation(page, "connectors:decide", (args) => {
     decisions.push(args);
-    return route.fulfill(valueAnswer(null));
+    return null;
   });
   await page.goto("/link?connector=test");
   await expect(page.getByText(redirect)).toBeVisible();
@@ -338,14 +325,24 @@ test("a connector requires explicit approval and shows its return address", asyn
   expect(decisions).toEqual([{ request: "test", approve: false }]);
 });
 
+test("a saved connector decision whose app cannot be opened does not say the request expired", async ({ page }) => {
+  await mockAuth(page, { signedIn: true });
+  await routeQuery(page, "connectors:describe", () => ({ name: "Example", redirect: "https://example.com/callback", days: 90 }));
+  await routeMutation(page, "connectors:decide", () => "https://");
+  await page.goto("/link?connector=test");
+  await page.getByRole("button", { name: "Allow Access" }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "Return to Your App" })).toBeVisible();
+  await expect(page.getByRole("status")).toContainText("Your choice was saved");
+});
+
 test("a failed connector lookup explains itself, and Try Again looks again", async ({ page }) => {
   await mockAuth(page, { signedIn: true });
   let lookups = 0;
-  await routeQuery(page, "connectors:describe", (route) => {
+  await routeQuery(page, "connectors:describe", (_args, route) => {
     lookups += 1;
     return lookups === 1
       ? route.abort("failed")
-      : route.fulfill(valueAnswer({ name: "Example", redirect: "https://example.com/callback", days: 90 }));
+      : { name: "Example", redirect: "https://example.com/callback", days: 90 };
   });
 
   await page.goto("/link?connector=test");
@@ -359,7 +356,7 @@ test("a failed connector lookup explains itself, and Try Again looks again", asy
 
 test("an expired connector request offers no retry", async ({ page }) => {
   await mockAuth(page, { signedIn: true });
-  await routeQuery(page, "connectors:describe", (route) => route.fulfill(valueAnswer(null)));
+  await routeQuery(page, "connectors:describe", () => null);
   await page.goto("/link?connector=test");
   await expect(page.getByRole("status")).toContainText("This request has expired. Reconnect from your app.");
   await expect(page.getByRole("button", { name: "Try Again" })).toHaveCount(0);
@@ -367,13 +364,11 @@ test("an expired connector request offers no retry", async ({ page }) => {
 
 test("a failed connector decision keeps the request, and Try Again sends it again", async ({ page }) => {
   await mockAuth(page, { signedIn: true });
-  await routeQuery(page, "connectors:describe", (route) =>
-    route.fulfill(valueAnswer({ name: "Example", redirect: "https://example.com/callback", days: 90 })),
-  );
+  await routeQuery(page, "connectors:describe", () => ({ name: "Example", redirect: "https://example.com/callback", days: 90 }));
   const decisions: unknown[] = [];
-  await routeMutation(page, "connectors:decide", (route, args) => {
+  await routeMutation(page, "connectors:decide", (args, route) => {
     decisions.push(args);
-    return decisions.length === 1 ? route.abort("failed") : route.fulfill(valueAnswer(null));
+    return decisions.length === 1 ? route.abort("failed") : null;
   });
 
   await page.goto("/link?connector=test");

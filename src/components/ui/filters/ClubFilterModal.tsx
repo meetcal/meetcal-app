@@ -88,7 +88,7 @@ const ClubFilterModal: React.FC<ClubFilterModalProps> = ({
           accessibilityLabel={isStarred ? `${club}, starred` : club}
           accessibilityState={{ selected: isSelected }}
           accessibilityActions={[
-            { name: "toggleStar", label: isStarred ? "Unstar club" : "Star club" },
+            { name: "toggleStar", label: isStarred ? "Unstar Club" : "Star Club" },
           ]}
           onAccessibilityAction={(event) => {
             if (event.nativeEvent.actionName === "toggleStar") {

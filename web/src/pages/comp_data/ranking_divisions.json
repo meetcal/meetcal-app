@@ -2,7 +2,7 @@
   "Men": {
     "U11": [
       {
-        "label": "Current classes",
+        "label": "Current Classes",
         "divisions": [
           "Men's 11 Under Age Group 32kg",
           "Men's 11 Under Age Group 36kg",
@@ -17,7 +17,7 @@
         ]
       },
       {
-        "label": "2025 classes (before Aug 1, 2026)",
+        "label": "2025 Classes (Before Aug 1, 2026)",
         "divisions": [
           "Men's 11 Under Age Group 44kg",
           "Men's 11 Under Age Group 48kg",
@@ -29,7 +29,7 @@
     ],
     "U13": [
       {
-        "label": "Current classes",
+        "label": "Current Classes",
         "divisions": [
           "Men's 13 Under Age Group 32kg",
           "Men's 13 Under Age Group 36kg",
@@ -44,7 +44,7 @@
         ]
       },
       {
-        "label": "2025 classes (before Aug 1, 2026)",
+        "label": "2025 Classes (Before Aug 1, 2026)",
         "divisions": [
           "Men's 13 Under Age Group 44kg",
           "Men's 13 Under Age Group 48kg",
@@ -56,7 +56,7 @@
     ],
     "U15": [
       {
-        "label": "Current classes",
+        "label": "Current Classes",
         "divisions": [
           "Men's 14-15 Age Group 50kg",
           "Men's 14-15 Age Group 55kg",
@@ -70,7 +70,7 @@
         ]
       },
       {
-        "label": "2025 classes (before Aug 1, 2026)",
+        "label": "2025 Classes (Before Aug 1, 2026)",
         "divisions": [
           "Men's 14-15 Age Group 48kg",
           "Men's 14-15 Age Group 52kg",
@@ -83,7 +83,7 @@
     ],
     "U17": [
       {
-        "label": "Current classes",
+        "label": "Current Classes",
         "divisions": [
           "Men's 16-17 Age Group 55kg",
           "Men's 16-17 Age Group 60kg",
@@ -96,7 +96,7 @@
         ]
       },
       {
-        "label": "2025 classes (before Aug 1, 2026)",
+        "label": "2025 Classes (Before Aug 1, 2026)",
         "divisions": [
           "Men's 16-17 Age Group 56kg",
           "Men's 16-17 Age Group 71kg",
@@ -109,7 +109,7 @@
     ],
     "Junior": [
       {
-        "label": "Current classes",
+        "label": "Current Classes",
         "divisions": [
           "Junior Men's 60kg",
           "Junior Men's 65kg",
@@ -122,7 +122,7 @@
         ]
       },
       {
-        "label": "2025 classes (before Aug 1, 2026)",
+        "label": "2025 Classes (Before Aug 1, 2026)",
         "divisions": [
           "Junior Men's 71kg",
           "Junior Men's 79kg",
@@ -133,7 +133,7 @@
     ],
     "Senior": [
       {
-        "label": "Current classes",
+        "label": "Current Classes",
         "divisions": [
           "Open Men's 60kg",
           "Open Men's 65kg",
@@ -146,7 +146,7 @@
         ]
       },
       {
-        "label": "2025 classes (before Aug 1, 2026)",
+        "label": "2025 Classes (Before Aug 1, 2026)",
         "divisions": [
           "Open Men's 71kg",
           "Open Men's 79kg",
@@ -157,7 +157,7 @@
     ],
     "Masters 35": [
       {
-        "label": "Current classes",
+        "label": "Current Classes",
         "divisions": [
           "Men's Masters (35-39) 60kg",
           "Men's Masters (35-39) 65kg",
@@ -170,7 +170,7 @@
         ]
       },
       {
-        "label": "2025 classes (before Aug 1, 2026)",
+        "label": "2025 Classes (Before Aug 1, 2026)",
         "divisions": [
           "Men's Masters (35-39) 71kg",
           "Men's Masters (35-39) 79kg",
@@ -181,7 +181,7 @@
     ],
     "Masters 40": [
       {
-        "label": "Current classes",
+        "label": "Current Classes",
         "divisions": [
           "Men's Masters (40-44) 60kg",
           "Men's Masters (40-44) 65kg",
@@ -194,7 +194,7 @@
         ]
       },
       {
-        "label": "2025 classes (before Aug 1, 2026)",
+        "label": "2025 Classes (Before Aug 1, 2026)",
         "divisions": [
           "Men's Masters (40-44) 71kg",
           "Men's Masters (40-44) 79kg",
@@ -205,7 +205,7 @@
     ],
     "Masters 45": [
       {
-        "label": "Current classes",
+        "label": "Current Classes",
         "divisions": [
           "Men's Masters (45-49) 60kg",
           "Men's Masters (45-49) 65kg",
@@ -218,7 +218,7 @@
         ]
       },
       {
-        "label": "2025 classes (before Aug 1, 2026)",
+        "label": "2025 Classes (Before Aug 1, 2026)",
         "divisions": [
           "Men's Masters (45-49) 71kg",
           "Men's Masters (45-49) 79kg",
@@ -229,7 +229,7 @@
     ],
     "Masters 50": [
       {
-        "label": "Current classes",
+        "label": "Current Classes",
         "divisions": [
           "Men's Masters (50-54) 60kg",
           "Men's Masters (50-54) 65kg",
@@ -242,7 +242,7 @@
         ]
       },
       {
-        "label": "2025 classes (before Aug 1, 2026)",
+        "label": "2025 Classes (Before Aug 1, 2026)",
         "divisions": [
           "Men's Masters (50-54) 71kg",
           "Men's Masters (50-54) 79kg",
@@ -253,7 +253,7 @@
     ],
     "Masters 55": [
       {
-        "label": "Current classes",
+        "label": "Current Classes",
         "divisions": [
           "Men's Masters (55-59) 60kg",
           "Men's Masters (55-59) 65kg",
@@ -266,7 +266,7 @@
         ]
       },
       {
-        "label": "2025 classes (before Aug 1, 2026)",
+        "label": "2025 Classes (Before Aug 1, 2026)",
         "divisions": [
           "Men's Masters (55-59) 71kg",
           "Men's Masters (55-59) 79kg",
@@ -277,7 +277,7 @@
     ],
     "Masters 60": [
       {
-        "label": "Current classes",
+        "label": "Current Classes",
         "divisions": [
           "Men's Masters (60-64) 60kg",
           "Men's Masters (60-64) 65kg",
@@ -290,7 +290,7 @@
         ]
       },
       {
-        "label": "2025 classes (before Aug 1, 2026)",
+        "label": "2025 Classes (Before Aug 1, 2026)",
         "divisions": [
           "Men's Masters (60-64) 71kg",
           "Men's Masters (60-64) 79kg",
@@ -301,7 +301,7 @@
     ],
     "Masters 65": [
       {
-        "label": "Current classes",
+        "label": "Current Classes",
         "divisions": [
           "Men's Masters (65-69) 60kg",
           "Men's Masters (65-69) 65kg",
@@ -314,7 +314,7 @@
         ]
       },
       {
-        "label": "2025 classes (before Aug 1, 2026)",
+        "label": "2025 Classes (Before Aug 1, 2026)",
         "divisions": [
           "Men's Masters (65-69) 71kg",
           "Men's Masters (65-69) 79kg",
@@ -325,7 +325,7 @@
     ],
     "Masters 70": [
       {
-        "label": "Current classes",
+        "label": "Current Classes",
         "divisions": [
           "Men's Masters (70-74) 60kg",
           "Men's Masters (70-74) 65kg",
@@ -338,7 +338,7 @@
         ]
       },
       {
-        "label": "2025 classes (before Aug 1, 2026)",
+        "label": "2025 Classes (Before Aug 1, 2026)",
         "divisions": [
           "Men's Masters (70-74) 71kg",
           "Men's Masters (70-74) 79kg",
@@ -349,7 +349,7 @@
     ],
     "Masters 75": [
       {
-        "label": "Current classes",
+        "label": "Current Classes",
         "divisions": [
           "Men's Masters (75-79) 60kg",
           "Men's Masters (75-79) 65kg",
@@ -362,7 +362,7 @@
         ]
       },
       {
-        "label": "2025 classes (before Aug 1, 2026)",
+        "label": "2025 Classes (Before Aug 1, 2026)",
         "divisions": [
           "Men's Masters (75-79) 71kg",
           "Men's Masters (75-79) 79kg",
@@ -373,7 +373,7 @@
     ],
     "Masters 80": [
       {
-        "label": "Current classes",
+        "label": "Current Classes",
         "divisions": [
           "Men's Masters (80-84) 60kg",
           "Men's Masters (80-84) 65kg",
@@ -386,7 +386,7 @@
         ]
       },
       {
-        "label": "2025 classes (before Aug 1, 2026)",
+        "label": "2025 Classes (Before Aug 1, 2026)",
         "divisions": [
           "Men's Masters (80-84) 71kg",
           "Men's Masters (80-84) 79kg",
@@ -397,7 +397,7 @@
     ],
     "Masters 85": [
       {
-        "label": "Current classes",
+        "label": "Current Classes",
         "divisions": [
           "Men's Masters (85-89) 60kg",
           "Men's Masters (85-89) 65kg",
@@ -410,7 +410,7 @@
         ]
       },
       {
-        "label": "2025 classes (before Aug 1, 2026)",
+        "label": "2025 Classes (Before Aug 1, 2026)",
         "divisions": [
           "Men's Masters (85-89) 71kg",
           "Men's Masters (85-89) 79kg",
@@ -421,7 +421,7 @@
     ],
     "Masters 90+": [
       {
-        "label": "Current classes",
+        "label": "Current Classes",
         "divisions": [
           "Men's Masters (90+) 60kg",
           "Men's Masters (90+) 65kg",
@@ -434,7 +434,7 @@
         ]
       },
       {
-        "label": "2025 classes (before Aug 1, 2026)",
+        "label": "2025 Classes (Before Aug 1, 2026)",
         "divisions": [
           "Men's Masters (90+) 71kg",
           "Men's Masters (90+) 79kg",
@@ -447,7 +447,7 @@
   "Women": {
     "U11": [
       {
-        "label": "Current classes",
+        "label": "Current Classes",
         "divisions": [
           "Women's 11 Under Age Group 30kg",
           "Women's 11 Under Age Group 33kg",
@@ -462,7 +462,7 @@
         ]
       },
       {
-        "label": "2025 classes (before Aug 1, 2026)",
+        "label": "2025 Classes (Before Aug 1, 2026)",
         "divisions": [
           "Women's 11 Under Age Group 36kg",
           "Women's 11 Under Age Group 40kg",
@@ -476,7 +476,7 @@
     ],
     "U13": [
       {
-        "label": "Current classes",
+        "label": "Current Classes",
         "divisions": [
           "Women's 13 Under Age Group 30kg",
           "Women's 13 Under Age Group 33kg",
@@ -491,7 +491,7 @@
         ]
       },
       {
-        "label": "2025 classes (before Aug 1, 2026)",
+        "label": "2025 Classes (Before Aug 1, 2026)",
         "divisions": [
           "Women's 13 Under Age Group 36kg",
           "Women's 13 Under Age Group 40kg",
@@ -505,7 +505,7 @@
     ],
     "U15": [
       {
-        "label": "Current classes",
+        "label": "Current Classes",
         "divisions": [
           "Women's 14-15 Age Group 45kg",
           "Women's 14-15 Age Group 49kg",
@@ -518,7 +518,7 @@
         ]
       },
       {
-        "label": "2025 classes (before Aug 1, 2026)",
+        "label": "2025 Classes (Before Aug 1, 2026)",
         "divisions": [
           "Women's 14-15 Age Group 40kg",
           "Women's 14-15 Age Group 44kg",
@@ -531,7 +531,7 @@
     ],
     "U17": [
       {
-        "label": "Current classes",
+        "label": "Current Classes",
         "divisions": [
           "Women's 16-17 Age Group 45kg",
           "Women's 16-17 Age Group 49kg",
@@ -544,7 +544,7 @@
         ]
       },
       {
-        "label": "2025 classes (before Aug 1, 2026)",
+        "label": "2025 Classes (Before Aug 1, 2026)",
         "divisions": [
           "Women's 16-17 Age Group 44kg",
           "Women's 16-17 Age Group 48kg",
@@ -555,7 +555,7 @@
     ],
     "Junior": [
       {
-        "label": "Current classes",
+        "label": "Current Classes",
         "divisions": [
           "Junior Women's 49kg",
           "Junior Women's 53kg",
@@ -568,7 +568,7 @@
         ]
       },
       {
-        "label": "2025 classes (before Aug 1, 2026)",
+        "label": "2025 Classes (Before Aug 1, 2026)",
         "divisions": [
           "Junior Women's 48kg",
           "Junior Women's 58kg",
@@ -578,7 +578,7 @@
     ],
     "Senior": [
       {
-        "label": "Current classes",
+        "label": "Current Classes",
         "divisions": [
           "Open Women's 49kg",
           "Open Women's 53kg",
@@ -591,7 +591,7 @@
         ]
       },
       {
-        "label": "2025 classes (before Aug 1, 2026)",
+        "label": "2025 Classes (Before Aug 1, 2026)",
         "divisions": [
           "Open Women's 48kg",
           "Open Women's 58kg",
@@ -601,7 +601,7 @@
     ],
     "Masters 35": [
       {
-        "label": "Current classes",
+        "label": "Current Classes",
         "divisions": [
           "Women's Masters (35-39) 49kg",
           "Women's Masters (35-39) 53kg",
@@ -614,7 +614,7 @@
         ]
       },
       {
-        "label": "2025 classes (before Aug 1, 2026)",
+        "label": "2025 Classes (Before Aug 1, 2026)",
         "divisions": [
           "Women's Masters (35-39) 48kg",
           "Women's Masters (35-39) 58kg",
@@ -624,7 +624,7 @@
     ],
     "Masters 40": [
       {
-        "label": "Current classes",
+        "label": "Current Classes",
         "divisions": [
           "Women's Masters (40-44) 49kg",
           "Women's Masters (40-44) 53kg",
@@ -637,7 +637,7 @@
         ]
       },
       {
-        "label": "2025 classes (before Aug 1, 2026)",
+        "label": "2025 Classes (Before Aug 1, 2026)",
         "divisions": [
           "Women's Masters (40-44) 48kg",
           "Women's Masters (40-44) 58kg",
@@ -647,7 +647,7 @@
     ],
     "Masters 45": [
       {
-        "label": "Current classes",
+        "label": "Current Classes",
         "divisions": [
           "Women's Masters (45-49) 49kg",
           "Women's Masters (45-49) 53kg",
@@ -660,7 +660,7 @@
         ]
       },
       {
-        "label": "2025 classes (before Aug 1, 2026)",
+        "label": "2025 Classes (Before Aug 1, 2026)",
         "divisions": [
           "Women's Masters (45-49) 48kg",
           "Women's Masters (45-49) 58kg",
@@ -670,7 +670,7 @@
     ],
     "Masters 50": [
       {
-        "label": "Current classes",
+        "label": "Current Classes",
         "divisions": [
           "Women's Masters (50-54) 49kg",
           "Women's Masters (50-54) 53kg",
@@ -683,7 +683,7 @@
         ]
       },
       {
-        "label": "2025 classes (before Aug 1, 2026)",
+        "label": "2025 Classes (Before Aug 1, 2026)",
         "divisions": [
           "Women's Masters (50-54) 48kg",
           "Women's Masters (50-54) 58kg",
@@ -693,7 +693,7 @@
     ],
     "Masters 55": [
       {
-        "label": "Current classes",
+        "label": "Current Classes",
         "divisions": [
           "Women's Masters (55-59) 49kg",
           "Women's Masters (55-59) 53kg",
@@ -706,7 +706,7 @@
         ]
       },
       {
-        "label": "2025 classes (before Aug 1, 2026)",
+        "label": "2025 Classes (Before Aug 1, 2026)",
         "divisions": [
           "Women's Masters (55-59) 48kg",
           "Women's Masters (55-59) 58kg",
@@ -716,7 +716,7 @@
     ],
     "Masters 60": [
       {
-        "label": "Current classes",
+        "label": "Current Classes",
         "divisions": [
           "Women's Masters (60-64) 49kg",
           "Women's Masters (60-64) 53kg",
@@ -729,7 +729,7 @@
         ]
       },
       {
-        "label": "2025 classes (before Aug 1, 2026)",
+        "label": "2025 Classes (Before Aug 1, 2026)",
         "divisions": [
           "Women's Masters (60-64) 48kg",
           "Women's Masters (60-64) 58kg",
@@ -739,7 +739,7 @@
     ],
     "Masters 65": [
       {
-        "label": "Current classes",
+        "label": "Current Classes",
         "divisions": [
           "Women's Masters (65-69) 49kg",
           "Women's Masters (65-69) 53kg",
@@ -752,7 +752,7 @@
         ]
       },
       {
-        "label": "2025 classes (before Aug 1, 2026)",
+        "label": "2025 Classes (Before Aug 1, 2026)",
         "divisions": [
           "Women's Masters (65-69) 48kg",
           "Women's Masters (65-69) 58kg",
@@ -762,7 +762,7 @@
     ],
     "Masters 70": [
       {
-        "label": "Current classes",
+        "label": "Current Classes",
         "divisions": [
           "Women's Masters (70-74) 49kg",
           "Women's Masters (70-74) 53kg",
@@ -775,7 +775,7 @@
         ]
       },
       {
-        "label": "2025 classes (before Aug 1, 2026)",
+        "label": "2025 Classes (Before Aug 1, 2026)",
         "divisions": [
           "Women's Masters (70-74) 48kg",
           "Women's Masters (70-74) 58kg",
@@ -785,7 +785,7 @@
     ],
     "Masters 75": [
       {
-        "label": "Current classes",
+        "label": "Current Classes",
         "divisions": [
           "Women's Masters (75-79) 49kg",
           "Women's Masters (75-79) 53kg",
@@ -798,7 +798,7 @@
         ]
       },
       {
-        "label": "2025 classes (before Aug 1, 2026)",
+        "label": "2025 Classes (Before Aug 1, 2026)",
         "divisions": [
           "Women's Masters (75-79) 48kg",
           "Women's Masters (75-79) 58kg",
@@ -808,7 +808,7 @@
     ],
     "Masters 80": [
       {
-        "label": "Current classes",
+        "label": "Current Classes",
         "divisions": [
           "Women's Masters (80-84) 49kg",
           "Women's Masters (80-84) 53kg",
@@ -821,7 +821,7 @@
         ]
       },
       {
-        "label": "2025 classes (before Aug 1, 2026)",
+        "label": "2025 Classes (Before Aug 1, 2026)",
         "divisions": [
           "Women's Masters (80-84) 48kg",
           "Women's Masters (80-84) 58kg",
@@ -831,7 +831,7 @@
     ],
     "Masters 85": [
       {
-        "label": "Current classes",
+        "label": "Current Classes",
         "divisions": [
           "Women's Masters (85-89) 49kg",
           "Women's Masters (85-89) 53kg",
@@ -844,7 +844,7 @@
         ]
       },
       {
-        "label": "2025 classes (before Aug 1, 2026)",
+        "label": "2025 Classes (Before Aug 1, 2026)",
         "divisions": [
           "Women's Masters (85-89) 48kg",
           "Women's Masters (85-89) 58kg",
@@ -854,7 +854,7 @@
     ],
     "Masters 90+": [
       {
-        "label": "Current classes",
+        "label": "Current Classes",
         "divisions": [
           "Women's Masters (90+) 49kg",
           "Women's Masters (90+) 53kg",
@@ -867,7 +867,7 @@
         ]
       },
       {
-        "label": "2025 classes (before Aug 1, 2026)",
+        "label": "2025 Classes (Before Aug 1, 2026)",
         "divisions": [
           "Women's Masters (90+) 48kg",
           "Women's Masters (90+) 58kg",

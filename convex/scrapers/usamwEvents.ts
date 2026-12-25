@@ -28,7 +28,7 @@ export function usamwEventFailures(result: Pick<RunResult, 'ambiguousEvents' | '
   return [
     ...result.ambiguousEvents.map(({ event, meets }) => ({
       source: `event ${event}`,
-      error: `matches more than one meet, not updated: ${event}: ${meets.join(' / ')}`,
+      error: `${meets.length > 1 ? 'matches more than one meet' : "shares its days with a meet that may be another event's"}, not updated: ${event}: ${meets.join(' / ')}`,
     })),
     ...result.renamedEvents.map(({ event, storedAs }) => ({ source: `meet ${event}`, error: renamedMeetMessage(event, storedAs) })),
     ...result.undated.map(({ name }) => ({ source: `event ${name}`, error: `dates could not be read, not updated: ${name}` })),

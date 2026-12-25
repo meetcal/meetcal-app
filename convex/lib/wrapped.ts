@@ -1,7 +1,8 @@
 import { itemAt } from './json';
 import type { ApiLiftingResult } from './results';
 import { daysBetween } from './dates';
-import { newestSpellingByAthlete, normalizeName } from './names';
+import { selectAthlete } from './athleteChoice';
+import type { SearchAnswer } from './nameSearch';
 import { isPlausibleResult } from './plausible';
 
 export type WrappedStats = {
@@ -25,8 +26,6 @@ export type WrappedAnswer =
   | { kind: 'narrow' }
   | { kind: 'tooManyResults'; name: string }
   | { kind: 'none'; suggestions: string[] };
-
-export const MAX_WRAPPED_NAME_CHOICES = 8;
 
 export const MEET_EDITION_SPAN_DAYS = 10;
 
@@ -181,28 +180,17 @@ export function liftStats(lifts: readonly LiftedRow[]): WrappedStats {
   };
 }
 
-export type WrappedSearch = { matched_name: string | null; suggestions: string[]; results: ApiLiftingResult[]; truncated: boolean };
-
 export const inDateOrder = <Row extends { date: string }>(rows: readonly Row[]): Row[] => [...rows].sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
 
-export function selectWrapped(search: WrappedSearch): WrappedAnswer {
-  const rows = search.results;
-  const none = (): WrappedAnswer => (search.truncated ? { kind: 'narrow' } : { kind: 'none', suggestions: search.suggestions });
-  if (rows.length === 0) return none();
-
-  if (search.matched_name !== null) {
-    const name = search.matched_name;
-    if (search.truncated) return { kind: 'tooManyResults', name };
-    return { kind: 'athlete', name, stats: wrappedStats(inDateOrder(rows)) };
+export function selectWrapped(search: SearchAnswer): WrappedAnswer {
+  const choice = selectAthlete(search);
+  switch (choice.kind) {
+    case 'none':
+      return search.truncated ? { kind: 'narrow' } : { kind: 'none', suggestions: search.suggestions };
+    case 'ambiguous':
+      return choice;
+    case 'athlete':
+      if (search.truncated) return { kind: 'tooManyResults', name: choice.name };
+      return { kind: 'athlete', name: choice.name, stats: wrappedStats(inDateOrder(choice.rows)) };
   }
-
-  const athletes = newestSpellingByAthlete(rows);
-  if (athletes.size === 0) return none();
-  const [only] = [...athletes];
-  if (athletes.size === 1 && !search.truncated && only !== undefined) {
-    const [key, name] = only;
-    return { kind: 'athlete', name, stats: wrappedStats(inDateOrder(rows.filter((row) => normalizeName(row.name) === key))) };
-  }
-  const names = [...athletes.values()].sort((a, b) => a.localeCompare(b)).slice(0, MAX_WRAPPED_NAME_CHOICES);
-  return { kind: 'ambiguous', names, truncated: search.truncated || athletes.size > MAX_WRAPPED_NAME_CHOICES };
 }

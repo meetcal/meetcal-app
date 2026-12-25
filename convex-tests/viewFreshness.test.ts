@@ -42,7 +42,7 @@ describe('view dependencies, derived from the key', () => {
       hints: [{ kind: 'meet', key: 'Spring Open' }],
       roster: { meet: 'Spring Open', part: 'stats' },
     });
-    expect(viewDependencies(adaptiveKey('men', 'BWL', '2026'))).toEqual({ hints: [{ kind: 'adaptive', key: '1' }] });
+    expect(viewDependencies(adaptiveKey('men', '2026'))).toEqual({ hints: [{ kind: 'adaptive', key: '1' }] });
     expect(viewDependencies(wsoKey('California'))).toEqual({ hints: [{ kind: 'table', key: 'wso_records' }] });
     expect(viewDependencies(REF_VIEWS.clubs)).toEqual({ hints: [{ kind: 'table', key: 'athletes' }] });
     expect(viewDependencies(REF_VIEWS.records)).toEqual({ hints: [{ kind: 'table', key: 'records' }] });

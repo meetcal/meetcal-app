@@ -1,85 +1,49 @@
-use super::{
+use crate::routes::catalog;
+use crate::shared::{
     address::{HistoryEntry, query_param, use_page_address},
-    catalog,
-    filters::{compare_weight_classes, sort_orders},
-    format::{GENDERS, display_weight_class, reference_value},
+    filter_row::Filter,
+    filters::sort_orders,
+    format::{GENDERS, WeightClass, reference_value},
     loading::{Load, table_response},
-    reference_table::{Filter, OptionOrder, ReferenceTable, TableSort, filters_cleared},
-    ui::DataPage,
+    reference_table::{ReferenceTable, filters_cleared},
+    ui::{ChoiceSelect, DataPage, SelectOptions},
 };
 use crate::utils::api::{queries, query_with};
 use leptos::prelude::*;
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
 struct AdaptiveQuery {
-    exclude_federation: &'static str,
     gender: String,
 }
 
 #[derive(Clone, Debug, Deserialize)]
 struct AdaptiveRecord {
-    weight_class: String,
+    weight_class: WeightClass,
     snatch: f64,
     cj: f64,
     total: f64,
 }
 
-impl AdaptiveRecord {
-    fn shown(self) -> Self {
-        Self {
-            weight_class: display_weight_class(&self.weight_class),
-            ..self
-        }
-    }
-}
+const FILTERS: &[Filter<AdaptiveRecord>] = &[Filter::weight_class(|row| &row.weight_class)];
 
-fn weight_class(record: &AdaptiveRecord) -> &str {
-    &record.weight_class
-}
+const HEADERS: &[&str; catalog::ADAPTIVE_RECORDS_COLUMNS] =
+    &["Weight Class", "Snatch", "Clean & Jerk", "Total"];
 
-const FILTERS: &[Filter<AdaptiveRecord>] = &[Filter {
-    label: "Weight class",
-    param: "class",
-    placeholder: "All classes",
-    value: weight_class,
-    order: OptionOrder::ByWeight,
-}];
-
-pub(crate) const HEADERS: &[&str] = &["Weight class", "Snatch", "Clean & jerk", "Total"];
-
-sort_orders!(AdaptiveRecordSort {
-    WeightAsc => ("weight_asc", "Weight class"),
-    TotalDesc => ("total_desc", "Total: high to low"),
-    SnatchDesc => ("snatch_desc", "Snatch: high to low"),
-    CjDesc => ("cj_desc", "Clean & jerk: high to low"),
+sort_orders!(AdaptiveRecordSort for AdaptiveRecord {
+    WeightAsc => ("weight_asc", "Weight Class", Ascending by weight_class),
+    TotalDesc => ("total_desc", "Total (High to Low)", Descending by total),
+    SnatchDesc => ("snatch_desc", "Snatch (High to Low)", Descending by snatch),
+    CjDesc => ("cj_desc", "Clean & Jerk (High to Low)", Descending by cj),
 });
-
-impl TableSort<AdaptiveRecord> for AdaptiveRecordSort {
-    fn sort(self, rows: &mut [&AdaptiveRecord]) {
-        match self {
-            AdaptiveRecordSort::SnatchDesc => {
-                rows.sort_by(|left, right| right.snatch.total_cmp(&left.snatch))
-            }
-            AdaptiveRecordSort::CjDesc => rows.sort_by(|left, right| right.cj.total_cmp(&left.cj)),
-            AdaptiveRecordSort::TotalDesc => {
-                rows.sort_by(|left, right| right.total.total_cmp(&left.total))
-            }
-            AdaptiveRecordSort::WeightAsc => rows.sort_by(|left, right| {
-                compare_weight_classes(&left.weight_class, &right.weight_class)
-            }),
-        }
-    }
-}
 
 fn record_row(record: &AdaptiveRecord) -> AnyView {
     view! {
         <tr>
-            <td>{record.weight_class.clone()}</td>
-            <td>{reference_value(Some(record.snatch))}</td>
-            <td>{reference_value(Some(record.cj))}</td>
-            <td>{reference_value(Some(record.total))}</td>
+            <td>{record.weight_class.to_string()}</td>
+            <td>{reference_value(record.snatch)}</td>
+            <td>{reference_value(record.cj)}</td>
+            <td>{reference_value(record.total)}</td>
         </tr>
     }
     .into_any()
@@ -94,11 +58,9 @@ fn shown_gender(chosen: &str) -> &'static str {
         .unwrap_or(DEFAULT_GENDER)
 }
 
-const PATH: &str = "/adaptive-records";
-
 #[component]
 pub fn AdaptiveRecords() -> impl IntoView {
-    let page = use_page_address(PATH);
+    let page = use_page_address(catalog::ADAPTIVE_RECORDS);
     let gender_in_address = query_param("gender");
     let gender = Memo::new(move |_| {
         gender_in_address
@@ -106,16 +68,13 @@ pub fn AdaptiveRecords() -> impl IntoView {
             .to_owned()
     });
     let records = Load::new(
-        move || gender.get(),
+        move || Some(gender.get()),
         |gender| async move {
-            let query = AdaptiveQuery {
-                exclude_federation: "BWL",
-                gender,
-            };
-            query_with::<Vec<AdaptiveRecord>, _>(queries::ADAPTIVE_RECORDS, &query)
-                .await
-                .map(|records| records.into_iter().map(AdaptiveRecord::shown).collect())
-                .map_err(|error| error.to_string())
+            query_with::<Vec<AdaptiveRecord>, _>(
+                queries::ADAPTIVE_RECORDS,
+                &AdaptiveQuery { gender },
+            )
+            .await
         },
     );
 
@@ -124,25 +83,21 @@ pub fn AdaptiveRecords() -> impl IntoView {
             page=catalog::ADAPTIVE_RECORDS
         >
             <div class="data-filters">
-                <label>
-                    "Gender"
-                    <select
-                        class="data-filter"
-                        prop:value=move || gender.get()
-                        on:change=move |event| {
-                            let chosen = event_target_value(&event);
-                            let mut changes = filters_cleared(FILTERS);
-                            changes.push(("gender", if chosen == DEFAULT_GENDER { "" } else { chosen.as_str() }));
-                            page.change(&changes, HistoryEntry::Push);
-                        }
-                    >
-                        {GENDERS.map(|choice| view! { <option value=choice selected=move || gender.with(|gender| gender == choice)>{choice}</option> })}
-                    </select>
-                </label>
+                <ChoiceSelect
+                    label="Gender"
+                    selected=gender
+                    on_choose=move |gender: String| {
+                        let mut changes = filters_cleared(FILTERS);
+                        changes.push(("gender", if gender == DEFAULT_GENDER { "" } else { gender.as_str() }));
+                        page.change(&changes, HistoryEntry::Push);
+                    }
+                >
+                    <SelectOptions values=GENDERS.map(str::to_owned).to_vec() selected=gender.get_untracked() />
+                </ChoiceSelect>
             </div>
-            {move || table_response(records, HEADERS.len(), "adaptive records", |records| {
+            {move || table_response(records, None, HEADERS.len(), "adaptive records", |records| {
                 view! {
-                    <ReferenceTable rows=records.to_vec() filters=FILTERS headers=HEADERS row=record_row path=PATH default_sort=AdaptiveRecordSort::WeightAsc empty_message="No adaptive records match these filters." below_another_filter_row=true />
+                    <ReferenceTable rows=records.to_vec() filters=FILTERS headers=HEADERS row=record_row page=catalog::ADAPTIVE_RECORDS default_sort=AdaptiveRecordSort::WeightAsc empty_message="No adaptive records match these filters." below_another_filter_row=true />
                 }
                 .into_any()
             })}
@@ -176,30 +131,10 @@ mod tests {
     #[test]
     fn adaptive_query_matches_the_backend_contract() {
         let query = serde_json::to_value(AdaptiveQuery {
-            exclude_federation: "BWL",
             gender: "Women".to_owned(),
         })
         .unwrap();
 
-        assert_eq!(
-            query,
-            serde_json::json!({"excludeFederation": "BWL", "gender": "Women"})
-        );
-    }
-
-    #[test]
-    fn adaptive_record_shows_its_weight_class_with_the_unit() {
-        let record: AdaptiveRecord =
-            serde_json::from_str(r#"{"weight_class":"71","snatch":84.0,"cj":106.0,"total":190.0}"#)
-                .unwrap();
-
-        assert_eq!(record.shown().weight_class, "71kg");
-    }
-
-    #[test]
-    fn every_sort_order_in_the_menu_is_one_the_table_sorts_by() {
-        crate::pages::comp_data::filters::assert_each_sort_order_parses_to_itself::<
-            AdaptiveRecordSort,
-        >();
+        assert_eq!(query, serde_json::json!({"gender": "Women"}));
     }
 }

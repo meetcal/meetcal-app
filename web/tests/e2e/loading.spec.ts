@@ -1,53 +1,24 @@
-import { expect, test, type Locator, type Page, type Route } from "@playwright/test";
-import { errorAnswer, mockSubscribedUser, routeQuery, textAnswer, valueAnswer } from "./support/api";
+import { expect, test, type Locator, type Page } from "@playwright/test";
+import { clubMeets, meetRow, nameSuggestions, recordRow, resultRow, resultsOf, scheduleRow } from "./support/answers";
+import { errorAnswer, mockSubscribedUser, routeQuery, unreadableAnswer } from "./support/api";
 import { openApp } from "./support/app";
+import { expectStays, heldAnswer } from "./support/timing";
+import { type Fields, wireRow } from "./support/wire";
 
 const ABORTED_REQUEST = /ERR_ABORTED|cancel|NS_BINDING_ABORTED/i;
 
-const meet = (name: string) => ({
-  name,
-  start_date: "2026-06-20",
-  end_date: "2026-06-21",
-  time_zone: "America/Los_Angeles",
-  venue_city: "Oakland",
-  venue_name: `${name} Arena`,
-  venue_state: "CA",
-  venue_street: "100 Main St",
-  venue_zip: "94612",
-  status: "completed",
-  venue_map_pdf_url: null,
-  venue_map_apple_url: null,
-});
-
-const scheduleRow = (meetName: string, platform: string) => ({
-  date: "2026-06-20",
-  meet: meetName,
-  platform,
-  session_id: 1,
-  start_time: "10:00",
-  weigh_in_time: "08:00",
-  weight_class: "69kg",
-});
-
 test("a new meet loads at once and never shows the previous meet's answer or a false 'not published'", async ({ page }) => {
   await mockSubscribedUser(page);
-  await routeQuery(page, "meets:list", (route) => route.fulfill(textAnswer([])));
-  await routeQuery(page, "meets:completed", (route) => route.fulfill(textAnswer([meet("Meet Alpha"), meet("Meet Bravo")])));
+  await routeQuery(page, "meets:list", () => []);
+  await routeQuery(page, "meets:completed", () => [meetRow("Meet Alpha"), meetRow("Meet Bravo")]);
 
-  let releaseAlpha = () => {};
-  const alphaReleased = new Promise<void>((resolve) => {
-    releaseAlpha = resolve;
-  });
-  const held: Promise<void>[] = [];
-  const answer = (rows: (meetName: string) => unknown[]) => async (route: Route, args: Record<string, unknown>) => {
+  const { held: alphaHeld, release: releaseAlpha } = heldAnswer();
+  const answer = (rows: (meetName: string) => Fields[]) => async (args: Fields) => {
     const meetName = String(args.meet);
-    if (meetName === "Meet Alpha") {
-      held.push(alphaReleased.then(() => route.fulfill(textAnswer(rows(meetName)))).catch(() => {}));
-      return;
-    }
-    await route.fulfill(textAnswer(rows(meetName)));
+    if (meetName === "Meet Alpha") await alphaHeld;
+    return rows(meetName);
   };
-  await routeQuery(page, "meets:schedule", answer((meetName) => [scheduleRow(meetName, meetName === "Meet Alpha" ? "Alpha Platform" : "Bravo Platform")]));
+  await routeQuery(page, "meets:schedule", answer((meetName) => [scheduleRow(meetName, { platform: meetName === "Meet Alpha" ? "Alpha Platform" : "Bravo Platform" })]));
   await routeQuery(page, "meets:athletes", answer(() => []));
   await routeQuery(page, "results:byMeet", answer(() => []));
 
@@ -71,28 +42,25 @@ test("a new meet loads at once and never shows the previous meet's answer or a f
   await page.getByRole("button", { name: "Schedule", exact: true }).click();
 
   releaseAlpha();
-  await Promise.all(held);
-  await page.waitForTimeout(200);
-  await expect(page.locator("tbody").first()).toContainText("Bravo Platform");
-  await expect(page.getByText("Alpha Platform")).toHaveCount(0);
+  await expectStays(page, async () => {
+    await expect(page.locator("tbody").first()).toContainText("Bravo Platform");
+    await expect(page.getByText("Alpha Platform")).toHaveCount(0);
+  });
 });
 
 test("a request a newer choice replaces is aborted in the browser, not left to finish", async ({ page }) => {
   await mockSubscribedUser(page);
-  await routeQuery(page, "meets:list", (route) => route.fulfill(textAnswer([])));
-  await routeQuery(page, "meets:completed", (route) => route.fulfill(textAnswer([meet("Meet Alpha"), meet("Meet Bravo")])));
+  await routeQuery(page, "meets:list", () => []);
+  await routeQuery(page, "meets:completed", () => [meetRow("Meet Alpha"), meetRow("Meet Bravo")]);
   const heldPaths: string[] = [];
-  const answer = (rows: (meetName: string) => unknown[]) => async (route: Route, args: Record<string, unknown>) => {
+  const answer = (path: string, rows: (meetName: string) => Fields[]) => (args: Fields) => {
     const meetName = String(args.meet);
-    if (meetName === "Meet Alpha") {
-      heldPaths.push(String((route.request().postDataJSON() as { path?: string }).path));
-      return;
-    }
-    await route.fulfill(textAnswer(rows(meetName)));
+    if (meetName !== "Meet Alpha") return rows(meetName);
+    heldPaths.push(path);
   };
-  await routeQuery(page, "meets:schedule", answer((meetName) => [scheduleRow(meetName, "Bravo Platform")]));
-  await routeQuery(page, "meets:athletes", answer(() => []));
-  await routeQuery(page, "results:byMeet", answer(() => []));
+  await routeQuery(page, "meets:schedule", answer("meets:schedule", (meetName) => [scheduleRow(meetName, { platform: "Bravo Platform" })]));
+  await routeQuery(page, "meets:athletes", answer("meets:athletes", () => []));
+  await routeQuery(page, "results:byMeet", answer("results:byMeet", () => []));
   const aborted: string[] = [];
   page.on("requestfailed", (request) => {
     const body = request.postDataJSON() as { path?: string; args?: { meet?: string } } | null;
@@ -115,27 +83,22 @@ test("a request a newer choice replaces is aborted in the browser, not left to f
 
 test("each loading skeleton has as many columns as the table that replaces it", async ({ page }) => {
   await mockSubscribedUser(page);
-  await routeQuery(page, "meets:list", (route) => route.fulfill(textAnswer([])));
-  await routeQuery(page, "meets:completed", (route) => route.fulfill(textAnswer([meet("Meet Alpha")])));
-  let release = () => {};
-  const released = new Promise<void>((resolve) => {
-    release = resolve;
-  });
-  const held: Promise<void>[] = [];
-  const hold = (body: () => ReturnType<typeof textAnswer>) => async (route: Route) => {
-    held.push(released.then(() => route.fulfill(body())).catch(() => {}));
+  await routeQuery(page, "meets:list", () => []);
+  await routeQuery(page, "meets:completed", () => [meetRow("Meet Alpha")]);
+  const { held, release } = heldAnswer();
+  const hold = (answer: () => unknown) => async () => {
+    await held;
+    return answer();
   };
-  await routeQuery(page, "meets:schedule", hold(() => textAnswer([])));
-  await routeQuery(page, "meets:athletes", hold(() => textAnswer([])));
-  await routeQuery(page, "results:byMeet", hold(() => textAnswer([])));
-  await routeQuery(page, "reference:clubs", (route) => route.fulfill(textAnswer(["Test Barbell"])));
-  await routeQuery(page, "reference:clubMeets", (route) =>
-    route.fulfill(valueAnswer({ meets: [{ meet: "Meet Alpha", date: "2026-06-20", status: "completed", has_results: true }], truncated: false })),
-  );
+  await routeQuery(page, "meets:schedule", hold(() => []));
+  await routeQuery(page, "meets:athletes", hold(() => []));
+  await routeQuery(page, "results:byMeet", hold(() => []));
+  await routeQuery(page, "reference:clubs", () => ["Test Barbell"]);
+  await routeQuery(page, "reference:clubMeets", () => clubMeets({ meet: "Meet Alpha", status: "completed", has_results: true }));
   await routeQuery(
     page,
     "reference:clubMeetStats",
-    hold(() => valueAnswer({ total_athletes: 0, gold_medals: 0, silver_medals: 0, bronze_medals: 0, total_prs: 0, perfect_6_for_6: 0, total_weight_lifted: 0, snatch_make_rate: 0, cj_make_rate: 0, combined_make_rate: 0, athlete_results: [] })),
+    hold(() => wireRow("reference:clubMeetStats", { total_athletes: 0, athlete_results: [] })),
   );
   const columnsOfEach = (tables: Locator) => tables.evaluateAll((all) => all.map((table) => table.querySelectorAll("thead th").length));
   const skeletons = page.locator("table.data-table-skeleton");
@@ -155,7 +118,6 @@ test("each loading skeleton has as many columns as the table that replaces it", 
   const clubSkeletonColumns = await columnsOfEach(skeletons);
 
   release();
-  await Promise.all(held);
   await expect(tables).toHaveCount(1);
   expect(clubSkeletonColumns).toEqual(await columnsOfEach(tables));
 
@@ -168,21 +130,20 @@ test("each loading skeleton has as many columns as the table that replaces it", 
   expect(meetSkeletonColumns).toEqual(meetTableColumns);
 });
 
-test("a failed load offers Try again and loads after it", async ({ page }) => {
+test("a failed load offers Try Again and loads after it", async ({ page }) => {
   await mockSubscribedUser(page);
   let requests = 0;
-  await routeQuery(page, "reference:standards", async (route) => {
+  await routeQuery(page, "reference:standards", () => {
     requests += 1;
     if (requests === 1) {
-      await route.fulfill(errorAnswer("Server Error"));
-      return;
+      return errorAnswer("Server Error");
     }
-    await route.fulfill(textAnswer([{ age_category: "Senior", gender: "Women", standard_a: 200, standard_b: 180, weight_class: "69kg" }]));
+    return [wireRow("reference:standards")];
   });
 
   await page.goto("/standards");
   await expect(page.getByRole("alert")).toContainText("Could not load standards: MeetCal could not answer: Server Error");
-  await page.getByRole("button", { name: "Try again" }).click();
+  await page.getByRole("button", { name: "Try Again" }).click();
   await expect(page.locator("tbody tr")).toHaveCount(1);
   await expect(page.getByRole("alert")).toHaveCount(0);
   expect(requests).toBe(2);
@@ -191,12 +152,12 @@ test("a failed load offers Try again and loads after it", async ({ page }) => {
 test("a load that failed offline explains it plainly and loads again on reconnecting", async ({ page }) => {
   await mockSubscribedUser(page);
   let online = false;
-  await routeQuery(page, "reference:records", async (route) => {
+  await routeQuery(page, "reference:records", async (_args, route) => {
     if (!online) {
       await route.abort("internetdisconnected");
       return;
     }
-    await route.fulfill(textAnswer([{ age_category: "Senior", gender: "Women", weight_class: "77kg", record_type: "USAW", snatch_record: 130, cj_record: 160, total_record: 287 }]));
+    return [recordRow()];
   });
 
   await page.goto("/records");
@@ -221,15 +182,15 @@ test("a request that never answers times out with a clear error", async ({ page 
   await expect.poll(() => reads).toBe(1);
   await page.clock.fastForward(20_000);
   await expect(page.getByRole("alert")).toContainText("MeetCal took too long to answer");
-  await expect(page.getByRole("button", { name: "Try again" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Try Again" })).toBeVisible();
 });
 
 test("filters a page clears show their cleared choice", async ({ page }) => {
   await mockSubscribedUser(page);
-  await routeQuery(page, "reference:wsoList", (route) => route.fulfill(textAnswer(["Carolina", "Florida"])));
-  await routeQuery(page, "reference:wsoRecords", (route, args) => {
-    const record = (gender: string) => ({ age_category: "Senior", cj_record: 100, gender, snatch_record: 80, total_record: 180, weight_class: "69kg", wso: args.wso });
-    return route.fulfill(textAnswer([record("Women"), record("Men")]));
+  await routeQuery(page, "reference:wsoList", () => ["Carolina", "Florida"]);
+  await routeQuery(page, "reference:wsoRecords", (args) => {
+    const record = (gender: string) => wireRow("reference:wsoRecords", { gender, wso: args.wso });
+    return [record("Women"), record("Men")];
   });
 
   await page.goto("/wso-records");
@@ -247,17 +208,16 @@ test("filters a page clears show their cleared choice", async ({ page }) => {
 test("adaptive records keep the gender choice usable through a failed load", async ({ page }) => {
   await mockSubscribedUser(page);
   let failWomen = true;
-  await routeQuery(page, "reference:adaptiveRecords", async (route, args) => {
+  await routeQuery(page, "reference:adaptiveRecords", (args) => {
     if (args.gender === "Women" && failWomen) {
-      await route.fulfill(errorAnswer("Server Error"));
-      return;
+      return errorAnswer("Server Error");
     }
     const classes = args.gender === "Women" ? ["69", "77"] : ["95", "110"];
-    await route.fulfill(textAnswer(classes.map((weight_class) => ({ weight_class, snatch: 80, cj: 100, total: 180 }))));
+    return classes.map((weight_class) => wireRow("reference:adaptiveRecords", { weight_class }));
   });
 
   await page.goto("/adaptive-records");
-  await page.getByRole("combobox", { name: /^Weight class/ }).selectOption("95kg");
+  await page.getByRole("combobox", { name: /^Weight Class/ }).selectOption("95kg");
   await expect(page.locator("tbody tr")).toHaveCount(1);
 
   await page.getByLabel("Gender").selectOption("Women");
@@ -265,9 +225,9 @@ test("adaptive records keep the gender choice usable through a failed load", asy
   await expect(page.getByLabel("Gender")).toHaveValue("Women");
 
   failWomen = false;
-  await page.getByRole("button", { name: "Try again" }).click();
+  await page.getByRole("button", { name: "Try Again" }).click();
   await expect(page.locator("tbody tr")).toHaveCount(2);
-  await expect(page.getByRole("combobox", { name: /^Weight class/ })).toHaveValue("");
+  await expect(page.getByRole("combobox", { name: /^Weight Class/ })).toHaveValue("");
 
   await page.getByLabel("Gender").selectOption("Men");
   await expect(page.locator("tbody tr")).toHaveCount(2);
@@ -276,25 +236,14 @@ test("adaptive records keep the gender choice usable through a failed load", asy
 
 test("results search shows the new athlete's answer, never the previous one's", async ({ page }) => {
   await mockSubscribedUser(page);
-  let releaseFirst = () => {};
-  const firstReleased = new Promise<void>((resolve) => {
-    releaseFirst = resolve;
-  });
-  let firstFulfilled: Promise<void> | undefined;
+  const { held: firstHeld, release: releaseFirst } = heldAnswer();
   const sent: string[] = [];
-  await routeQuery(page, "results:search", async (route, args) => {
+  await routeQuery(page, "results:search", async (args) => {
     const query = String(args.query);
-    if (!("startDate" in args)) {
-      await route.fulfill(valueAnswer({ matched_name: null, suggestions: [], results: [], truncated: false }));
-      return;
-    }
+    if (!("startDate" in args)) return nameSuggestions([]);
     sent.push(query);
-    const body = { matched_name: query, suggestions: [], results: [{ name: query, meet: `${query} Meet`, date: "2026-06-20", age: "Senior", body_weight: 70, snatch1: 90, snatch2: 95, snatch3: 0, snatch_best: 95, cj1: 110, cj2: 115, cj3: 0, cj_best: 115, total: 210, adaptive: false }], truncated: false };
-    if (query === "Ann Lee") {
-      firstFulfilled = firstReleased.then(() => route.fulfill(valueAnswer(body))).catch(() => {});
-      return;
-    }
-    await route.fulfill(valueAnswer(body));
+    if (query === "Ann Lee") await firstHeld;
+    return resultsOf(query, [resultRow(query, `${query} Meet`)]);
   });
 
   await page.goto("/results");
@@ -309,27 +258,22 @@ test("results search shows the new athlete's answer, never the previous one's", 
   expect(sent).toEqual(["Ann Lee", "Bo Kim"]);
 
   releaseFirst();
-  await expect.poll(() => firstFulfilled !== undefined).toBe(true);
-  await firstFulfilled;
-  await page.waitForTimeout(200);
-  await expect(page.locator("tbody")).toContainText("Bo Kim Meet");
-  await expect(page.getByText("Ann Lee Meet")).toHaveCount(0);
+  await expectStays(page, async () => {
+    await expect(page.locator("tbody")).toContainText("Bo Kim Meet");
+    await expect(page.getByText("Ann Lee Meet")).toHaveCount(0);
+  });
 });
 
 test("searching again for the same athlete searches again", async ({ page }) => {
   await mockSubscribedUser(page);
   let searches = 0;
-  await routeQuery(page, "results:search", async (route, args) => {
-    if (!("startDate" in args)) {
-      await route.fulfill(valueAnswer({ matched_name: null, suggestions: [], results: [], truncated: false }));
-      return;
-    }
+  await routeQuery(page, "results:search", (args) => {
+    if (!("startDate" in args)) return nameSuggestions([]);
     searches += 1;
     if (searches === 1) {
-      await route.fulfill(errorAnswer("Server Error"));
-      return;
+      return errorAnswer("Server Error");
     }
-    await route.fulfill(valueAnswer({ matched_name: "Ann Lee", suggestions: [], results: [{ name: "Ann Lee", meet: "Ann Lee Meet", date: "2026-06-20", age: "Senior", body_weight: 70, snatch1: 90, snatch2: 95, snatch3: 0, snatch_best: 95, cj1: 110, cj2: 115, cj3: 0, cj_best: 115, total: 210, adaptive: false }], truncated: false }));
+    return resultsOf("Ann Lee", [resultRow("Ann Lee", "Ann Lee Meet")]);
   });
 
   await page.goto("/results");
@@ -346,9 +290,7 @@ test("searching again for the same athlete searches again", async ({ page }) => 
 
 test("an unreadable answer is explained without naming the Convex function", async ({ page }) => {
   await mockSubscribedUser(page);
-  await routeQuery(page, "reference:standards", (route) =>
-    route.fulfill({ contentType: "application/json", headers: { "access-control-allow-origin": "*" }, body: "{not json" }),
-  );
+  await routeQuery(page, "reference:standards", unreadableAnswer);
 
   await page.goto("/standards");
   await expect(page.getByRole("alert")).toContainText("Could not load standards: MeetCal sent an answer this page couldn't read");
@@ -356,10 +298,7 @@ test("an unreadable answer is explained without naming the Convex function", asy
 });
 
 test("a page shows a loading shell, then the app replaces it", async ({ page }) => {
-  let releaseWasm: () => void = () => {};
-  const wasmHeld = new Promise<void>((resolve) => {
-    releaseWasm = resolve;
-  });
+  const { held: wasmHeld, release: releaseWasm } = heldAnswer();
   await page.route(/_bg\.wasm$/, async (route) => {
     await wasmHeld;
     await route.continue();
@@ -383,10 +322,10 @@ for (const [name, pattern] of [
     await page.goto("/standards");
     const alert = page.getByRole("alert");
     await expect(alert).toContainText("MeetCal couldn’t load. Check your connection and try again.");
-    await expect(alert.getByRole("button", { name: "Try again" })).toBeVisible();
+    await expect(alert.getByRole("button", { name: "Try Again" })).toBeVisible();
 
     await page.unroute(pattern);
-    await alert.getByRole("button", { name: "Try again" }).click();
+    await alert.getByRole("button", { name: "Try Again" }).click();
     await expect(page.locator("header.site-header")).toBeVisible();
     await expect(page.locator("#app-loading")).toHaveCount(0);
   });
@@ -424,30 +363,27 @@ test("a bootstrap that never loads still offers a reload", async ({ page }) => {
 test("a bootstrap that reports its own error doesn't also offer the slow-load link", async ({ page }) => {
   await page.route(/_bg\.wasm$/, (route) => route.abort("internetdisconnected"));
   await page.goto("/standards");
-  await expect(page.getByRole("alert").getByRole("button", { name: "Try again" })).toBeVisible();
+  await expect(page.getByRole("alert").getByRole("button", { name: "Try Again" })).toBeVisible();
   await expect(page.locator(".app-loading-slow")).toBeHidden();
   await expect(page.locator(".app-loading-slow")).toHaveCSS("display", "none");
 });
 
 async function routeMeetData(page: Page) {
-  await routeQuery(page, "meets:list", (route) => route.fulfill(textAnswer([])));
-  await routeQuery(page, "meets:schedule", (route) => route.fulfill(textAnswer([scheduleRow("Meet Alpha", "Alpha Platform")])));
-  await routeQuery(page, "meets:athletes", (route) => route.fulfill(textAnswer([])));
-  await routeQuery(page, "results:byMeet", (route) => route.fulfill(textAnswer([])));
+  await routeQuery(page, "meets:list", () => []);
+  await routeQuery(page, "meets:schedule", () => [scheduleRow("Meet Alpha", { platform: "Alpha Platform" })]);
+  await routeQuery(page, "meets:athletes", () => []);
+  await routeQuery(page, "results:byMeet", () => []);
 }
 
 test("an addressed meet's sections wait for the meet list, then appear with its details", async ({ page }) => {
   await mockSubscribedUser(page);
   await routeMeetData(page);
   let listAsked = false;
-  let releaseList = () => {};
-  const listReleased = new Promise<void>((resolve) => {
-    releaseList = resolve;
-  });
-  await routeQuery(page, "meets:completed", async (route) => {
+  const { held: listHeld, release: releaseList } = heldAnswer();
+  await routeQuery(page, "meets:completed", async () => {
     listAsked = true;
-    await listReleased;
-    await route.fulfill(textAnswer([meet("Meet Alpha")]));
+    await listHeld;
+    return [meetRow("Meet Alpha")];
   });
 
   await openApp(page, "/meet-center?meet=Meet%20Alpha");
@@ -466,10 +402,10 @@ test("an addressed meet's sections wait for the meet list, then appear with its 
 test("an addressed meet's sections still show when the meet list fails, without its details", async ({ page }) => {
   await mockSubscribedUser(page);
   await routeMeetData(page);
-  await routeQuery(page, "meets:completed", (route) => route.fulfill(errorAnswer("Server Error")));
+  await routeQuery(page, "meets:completed", () => errorAnswer("Server Error"));
 
   await openApp(page, "/meet-center?meet=Meet%20Alpha");
-  await expect(page.getByRole("button", { name: "Try again" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Try Again" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Schedule", exact: true })).toBeVisible();
   await expect(page.locator("tbody").first()).toContainText("Alpha Platform");
   await expect(page.locator(".meet-summary")).toHaveCount(0);
@@ -477,7 +413,7 @@ test("an addressed meet's sections still show when the meet list fails, without 
 
 test("a short data page is at least a screen tall, so the footer starts below the first screen", async ({ page }) => {
   await mockSubscribedUser(page);
-  await routeQuery(page, "reference:standards", (route) => route.fulfill(textAnswer([])));
+  await routeQuery(page, "reference:standards", () => []);
 
   await page.goto("/standards");
   await expect(page.getByText("No standards match these filters.")).toBeVisible();

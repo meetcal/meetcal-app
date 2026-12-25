@@ -1,9 +1,10 @@
 use super::board::alert_line;
 use super::models::{
-    BREAK_MINUTES, Limit, MAX_ATHLETES_PER_PLATFORM, MAX_BUILDER_PLATFORMS, MAX_SESSIONS_PER_DAY,
-    OptionsForm, SESSION_MINUTES, new_platform_name,
+    BREAK_MINUTES, Limit, MAX_ATHLETES_PER_PLATFORM, MAX_BUILDER_PLATFORMS,
+    MAX_PLATFORM_NAME_LENGTH, MAX_SESSIONS_PER_DAY, OptionsForm, SESSION_MINUTES,
+    new_platform_name,
 };
-use crate::pages::comp_data::format::format_us_date;
+use crate::shared::format::format_us_date;
 use crate::utils::api::{Grouping, SessionOrder};
 use leptos::prelude::*;
 
@@ -176,7 +177,7 @@ pub(crate) fn OptionsPanel(
                                             <input
                                                 class="builder-input"
                                                 type="text"
-                                                maxlength="30"
+                                                maxlength=MAX_PLATFORM_NAME_LENGTH.to_string()
                                                 aria-label=format!("Platform {} name", index + 1)
                                                 prop:value=move || {
                                                     form.with(|form| {

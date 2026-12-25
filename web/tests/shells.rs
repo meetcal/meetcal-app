@@ -2,10 +2,11 @@
 
 use leptos::prelude::*;
 use leptos_router::location::RequestUrl;
-use meetcal_web::app::{WasmApp, WasmAppRoutes};
-use meetcal_web::auth::{AuthContext, initial_auth_state, route_needs_sign_in};
+use meetcal_web::app::WasmAppRoutes;
+use meetcal_web::auth::{AuthContext, initial_auth_state};
 use meetcal_web::components::seo::{PageMetadata, metadata_for_path, shell_paths};
 use meetcal_web::components::subscription_gate::provide_access;
+use meetcal_web::routes::{WasmApp, route_needs_sign_in};
 use std::path::PathBuf;
 
 struct NothingRuns;

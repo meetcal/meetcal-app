@@ -1,0 +1,361 @@
+{
+  "function": "scheduleBuilder:preview",
+  "encoding": "value",
+  "answers": [
+    {
+      "args": {
+        "meet": "2026 Wire Fixture Builder Open",
+        "options": {
+          "days": [
+            {
+              "date": "2026-11-14",
+              "firstStart": "09:00"
+            },
+            {
+              "date": "2026-11-15",
+              "firstStart": "09:00"
+            }
+          ],
+          "sessionMinutes": 120,
+          "breakMinutes": 0,
+          "maxAthletesPerPlatform": 15,
+          "maxSessionsPerDay": null,
+          "platforms": [
+            "Red",
+            "Blue"
+          ],
+          "grouping": "weightClass",
+          "separateAgeGroups": true,
+          "order": "womenThenMen"
+        },
+        "edits": [],
+        "base": "published"
+      },
+      "body": {
+        "athletes": 4,
+        "warnings": [],
+        "sessions": [
+          {
+            "id": 1,
+            "number": 1,
+            "date": "2026-11-14",
+            "startTime": "09:00:00",
+            "weighInTime": "07:00:00",
+            "groups": [
+              {
+                "platform": "Red",
+                "gender": "Female",
+                "ageGroup": "open",
+                "split": "",
+                "weightClasses": [
+                  "58"
+                ],
+                "athletes": [
+                  {
+                    "memberId": "200004",
+                    "name": "Dee Builder",
+                    "age": 27,
+                    "club": "Wire Fixture Barbell",
+                    "gender": "Female",
+                    "weightClass": "58",
+                    "entryTotal": 145,
+                    "key": "200004|dee builder",
+                    "rosterId": "athletes:7",
+                    "seat": {
+                      "session": 1,
+                      "platform": "Red"
+                    },
+                    "withdrawn": true
+                  },
+                  {
+                    "memberId": "200001",
+                    "name": "Ana Builder",
+                    "age": 27,
+                    "club": "Wire Fixture Barbell",
+                    "gender": "Female",
+                    "weightClass": "58",
+                    "entryTotal": 150,
+                    "key": "200001|ana builder",
+                    "rosterId": "athletes:6",
+                    "seat": {
+                      "session": 1,
+                      "platform": "Red"
+                    }
+                  }
+                ],
+                "times": {
+                  "date": "2026-11-14",
+                  "startTime": "09:00:00",
+                  "weighInTime": "07:00:00"
+                },
+                "publishedRows": [
+                  {
+                    "date": "2026-11-14",
+                    "startTime": "09:00:00",
+                    "weighInTime": "07:00:00",
+                    "weightClass": "58",
+                    "platform": "Red"
+                  }
+                ],
+                "label": "58",
+                "ownTimes": null
+              },
+              {
+                "platform": "Blue",
+                "gender": "Female",
+                "ageGroup": "open",
+                "split": "",
+                "weightClasses": [
+                  "69"
+                ],
+                "athletes": [
+                  {
+                    "memberId": "200002",
+                    "name": "Bea Builder",
+                    "age": 27,
+                    "club": "Wire Fixture Barbell",
+                    "gender": "Female",
+                    "weightClass": "69",
+                    "entryTotal": 180,
+                    "key": "200002|bea builder",
+                    "rosterId": "athletes:8",
+                    "seat": {
+                      "session": 1,
+                      "platform": "Blue"
+                    }
+                  }
+                ],
+                "times": {
+                  "date": "2026-11-14",
+                  "startTime": "09:30:00",
+                  "weighInTime": "07:30:00"
+                },
+                "publishedRows": [
+                  {
+                    "date": "2026-11-14",
+                    "startTime": "09:30:00",
+                    "weighInTime": "07:30:00",
+                    "weightClass": "69",
+                    "platform": "Blue"
+                  }
+                ],
+                "label": "69",
+                "ownTimes": "Weigh-In 7:30 AM · Start 9:30 AM"
+              }
+            ]
+          },
+          {
+            "id": 2,
+            "number": 2,
+            "date": "2026-11-14",
+            "startTime": "13:00:00",
+            "weighInTime": "11:00:00",
+            "groups": [
+              {
+                "platform": "Red",
+                "gender": "Male",
+                "ageGroup": "open",
+                "split": "",
+                "weightClasses": [
+                  "79"
+                ],
+                "athletes": [
+                  {
+                    "memberId": "200003",
+                    "name": "Cal Builder",
+                    "age": 27,
+                    "club": "Wire Fixture Barbell",
+                    "gender": "Male",
+                    "weightClass": "79",
+                    "entryTotal": 240,
+                    "key": "200003|cal builder",
+                    "rosterId": "athletes:9",
+                    "seat": {
+                      "session": 2,
+                      "platform": "Red"
+                    }
+                  }
+                ],
+                "locked": true,
+                "times": {
+                  "date": "2026-11-14",
+                  "startTime": "13:00:00",
+                  "weighInTime": "11:00:00"
+                },
+                "publishedRows": [
+                  {
+                    "date": "2026-11-14",
+                    "startTime": "13:00:00",
+                    "weighInTime": "11:00:00",
+                    "weightClass": "79",
+                    "platform": "Red"
+                  },
+                  {
+                    "date": "2026-11-14",
+                    "startTime": "13:30:00",
+                    "weighInTime": "11:30:00",
+                    "weightClass": "88",
+                    "platform": "Red"
+                  }
+                ],
+                "label": "79 / 88",
+                "ownTimes": "79 · Weigh-In 11:00 AM · Start 1:00 PM\n88 · Weigh-In 11:30 AM · Start 1:30 PM"
+              }
+            ],
+            "locked": true,
+            "lockedPlatforms": [
+              "Red"
+            ]
+          }
+        ],
+        "changes": {
+          "checkedAt": 1790855940000,
+          "added": [
+            {
+              "athlete": {
+                "memberId": "200005",
+                "name": "Eve Builder",
+                "age": 27,
+                "club": "Wire Fixture Barbell",
+                "gender": "Female",
+                "weightClass": "58",
+                "entryTotal": 155,
+                "key": "200005|eve builder"
+              },
+              "suggestion": {
+                "session": 1,
+                "number": 1,
+                "platform": "Red"
+              }
+            }
+          ],
+          "withdrawn": [
+            {
+              "athlete": {
+                "memberId": "200004",
+                "name": "Dee Builder",
+                "age": 27,
+                "club": "Wire Fixture Barbell",
+                "gender": "Female",
+                "weightClass": "58",
+                "entryTotal": 145,
+                "key": "200004|dee builder",
+                "rosterId": "athletes:7",
+                "seat": {
+                  "session": 1,
+                  "platform": "Red"
+                },
+                "withdrawn": true
+              },
+              "place": {
+                "session": 1,
+                "number": 1,
+                "platform": "Red"
+              },
+              "occurrence": 0
+            }
+          ],
+          "addedNote": "1 new lifter isn’t placed, so they stay off the start list when you publish.",
+          "withdrawnNote": "1 lifter is marked on the board. Remove takes them off the start list when you publish."
+        }
+      }
+    },
+    {
+      "args": {
+        "meet": "2026 Wire Fixture Builder Classic",
+        "options": {
+          "days": [
+            {
+              "date": "2026-12-05",
+              "firstStart": "09:00"
+            }
+          ],
+          "sessionMinutes": 120,
+          "breakMinutes": 0,
+          "maxAthletesPerPlatform": 15,
+          "maxSessionsPerDay": null,
+          "platforms": [
+            "Red"
+          ],
+          "grouping": "weightClass",
+          "separateAgeGroups": true,
+          "order": "womenThenMen"
+        },
+        "edits": [],
+        "base": "entries"
+      },
+      "body": {
+        "athletes": 2,
+        "warnings": [],
+        "sessions": [
+          {
+            "id": 1,
+            "number": 1,
+            "date": "2026-12-05",
+            "startTime": "09:00:00",
+            "weighInTime": "07:00:00",
+            "groups": [
+              {
+                "platform": "Red",
+                "gender": "Female",
+                "ageGroup": "open",
+                "split": "",
+                "weightClasses": [
+                  "63"
+                ],
+                "athletes": [
+                  {
+                    "memberId": "200006",
+                    "name": "Fay Builder",
+                    "age": 27,
+                    "club": "Wire Fixture Barbell",
+                    "gender": "Female",
+                    "weightClass": "63",
+                    "entryTotal": 170,
+                    "key": "200006|fay builder",
+                    "rosterId": "athletes:10"
+                  }
+                ],
+                "label": "W 63",
+                "ownTimes": null
+              }
+            ]
+          },
+          {
+            "id": 2,
+            "number": 2,
+            "date": "2026-12-05",
+            "startTime": "11:00:00",
+            "weighInTime": "09:00:00",
+            "groups": [
+              {
+                "platform": "Red",
+                "gender": "Male",
+                "ageGroup": "open",
+                "split": "",
+                "weightClasses": [
+                  "88"
+                ],
+                "athletes": [
+                  {
+                    "memberId": "200007",
+                    "name": "Gus Builder",
+                    "age": 27,
+                    "club": "Wire Fixture Barbell",
+                    "gender": "Male",
+                    "weightClass": "88",
+                    "entryTotal": 260,
+                    "key": "200007|gus builder",
+                    "rosterId": "athletes:11"
+                  }
+                ],
+                "label": "M 88",
+                "ownTimes": null
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

@@ -117,7 +117,7 @@ describe("ClubFilterModal", () => {
     });
     const button = row.root.findByProps({ accessibilityLabel: "Club 001, starred" });
     expect(button.props.accessibilityActions).toEqual([
-      { name: "toggleStar", label: "Unstar club" },
+      { name: "toggleStar", label: "Unstar Club" },
     ]);
     act(() => {
       button.props.onAccessibilityAction({ nativeEvent: { actionName: "toggleStar" } });

@@ -83,7 +83,7 @@ describe("tags persisted with offline-cache bodies", () => {
   });
 
   it("keeps a tag per browsed entry of a bounded cache", async () => {
-    const sent = serverWithTag('"r1"', [{ name: "A Lifter", total: 300 }]);
+    const sent = serverWithTag('"r1"', [{ name: "A Lifter", total: 300, rank: 1 }]);
     await nationalRankingsResource.revalidate("Senior 89");
 
     restartProcess();

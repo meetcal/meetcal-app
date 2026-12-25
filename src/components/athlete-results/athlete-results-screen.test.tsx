@@ -90,7 +90,7 @@ it("does not display the previous athlete's history when the next athlete fails 
   const rendered = JSON.stringify(tree.toJSON());
   expect(rendered).not.toContain("First Athlete");
   expect(rendered).not.toContain("No meet results found for");
-  expect(rendered).toContain("You're offline");
+  expect(rendered).toContain("You're Offline");
   expect(rendered).toContain("Retry");
   await act(async () => { tree.unmount(); });
   errorLog.mockRestore();
@@ -105,7 +105,7 @@ it("retries a failed load and shows the results once it succeeds", async () => {
     .mockResolvedValueOnce([]);
   let tree!: ReturnType<typeof create>;
   await act(async () => { tree = create(<AthleteResultsScreen />); });
-  expect(JSON.stringify(tree.toJSON())).toContain("Couldn't load the results");
+  expect(JSON.stringify(tree.toJSON())).toContain("Couldn't Load the Results");
 
   await act(async () => {
     tree.root.findByProps({ testID: "empty-state-action" }).props.onPress();

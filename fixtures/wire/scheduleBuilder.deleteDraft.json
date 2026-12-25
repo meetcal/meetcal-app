@@ -1,0 +1,14 @@
+{
+  "function": "scheduleBuilder:deleteDraft",
+  "encoding": "value",
+  "answers": [
+    {
+      "args": {
+        "meet": "2026 Wire Fixture Builder Open"
+      },
+      "body": {
+        "deleted": true
+      }
+    }
+  ]
+}

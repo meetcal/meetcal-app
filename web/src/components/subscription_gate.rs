@@ -1,10 +1,9 @@
 use crate::{
-    auth::{AuthContext, AuthState, mount_sign_in, unmount_sign_in},
+    auth::{AuthContext, AuthState, mount_clerk_sign_in, unmount_clerk_sign_in},
+    components::clerk_mount::ClerkMount,
     components::store_links::{APP_STORE_URL, PLAY_STORE_URL},
-    pages::comp_data::{
-        catalog::{DataPageLink, FirstView},
-        ui::{DataPage, DataStatus, SearchFieldLoading, TableSkeleton},
-    },
+    routes::catalog::{DataPageLink, FirstView},
+    shared::ui::{DataPage, DataStatus, SearchFieldLoading, TableSkeleton},
     utils::{
         api::{PassRefusal, check_access},
         page,
@@ -85,6 +84,10 @@ impl AccessContext {
         }
     }
 
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "one access check serves every gated page, so it outlives the page that started it"
+    )]
     fn check(self, user_id: String, show_checking: bool) {
         let Some(check) = self.latest_check.try_update_value(|latest| {
             *latest += 1;
@@ -217,8 +220,8 @@ pub fn SubscriptionGate(page: DataPageLink, children: ChildrenFn) -> impl IntoVi
             AccessState::SignedOut => view! {
                 <AccessShell>
                     <div class="access-heading">
-                        <p class="data-eyebrow">"Competition data"</p>
-                        <h1>"Sign in to continue"</h1>
+                        <p class="data-eyebrow">"Competition Data"</p>
+                        <h1>"Sign In to Continue"</h1>
                         <p>"Use your MeetCal account before accessing subscription-only competition data."</p>
                     </div>
                     <ClerkSignIn />
@@ -231,10 +234,10 @@ pub fn SubscriptionGate(page: DataPageLink, children: ChildrenFn) -> impl IntoVi
             AccessState::Error(message) => view! {
                 <AccessShell>
                     <div class="access-status access-error" role="alert">
-                        <h1>"We couldn’t verify your access"</h1>
+                        <h1>"We Couldn’t Verify Your Access"</h1>
                         <p>{message}</p>
                         <button class="access-button" type="button" on:click=move |_| access.retry()>
-                            "Try again"
+                            "Try Again"
                         </button>
                     </div>
                 </AccessShell>
@@ -254,20 +257,7 @@ fn AccessShell(children: Children) -> impl IntoView {
 
 #[component]
 pub fn ClerkSignIn() -> impl IntoView {
-    let container = NodeRef::<leptos::html::Div>::new();
-
-    Effect::new(move |_| {
-        if let Some(element) = container.get() {
-            mount_sign_in(&element);
-        }
-    });
-    on_cleanup(move || {
-        if let Some(element) = container.get_untracked() {
-            unmount_sign_in(&element);
-        }
-    });
-
-    view! { <div class="clerk-sign-in" node_ref=container></div> }
+    view! { <ClerkMount class="clerk-sign-in" mount=mount_clerk_sign_in unmount=unmount_clerk_sign_in /> }
 }
 
 #[component]
@@ -275,15 +265,15 @@ pub fn MobileSubscriptionPage() -> impl IntoView {
     view! {
         <AccessShell>
             <div class="access-heading">
-                <p class="data-eyebrow">"MeetCal subscription"</p>
-                <h1>"Continue in the MeetCal app"</h1>
+                <p class="data-eyebrow">"MeetCal Subscription"</p>
+                <h1>"Continue in the MeetCal App"</h1>
                 <p>"Subscriptions are created and managed only in the mobile app. Sign in there with the same account you use on the web."</p>
             </div>
             <div class="purchase-benefits" aria-label="Subscription benefits">
-                <span>"Qualifying totals"</span>
+                <span>"Qualifying Totals"</span>
                 <span>"Standards"</span>
-                <span>"Results and rankings"</span>
-                <span>"Competition records"</span>
+                <span>"Results and Rankings"</span>
+                <span>"Competition Records"</span>
             </div>
             <div class="mobile-subscription-links" aria-label="Open MeetCal on mobile">
                 <a class="access-button" href=APP_STORE_URL>"Open on iPhone or iPad"</a>

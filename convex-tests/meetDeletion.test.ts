@@ -122,6 +122,15 @@ describe('deleting a meet', () => {
     expect(store.rows('entry_targets')).toEqual([target]);
   });
 
+  it.each([
+    ['kept when only its title is that of the finished meet', undefined, 0],
+    ["deleted when the finished meet is its event's", EVENT, 1],
+  ])('has the entries target of a finished meet %s', async (_what, sourceId, deleted) => {
+    const finished = meetRow(MEET, sourceId, { status: 'completed', startDate: '2026-12-01', endDate: '2026-12-02' });
+    const store = fakeMutationCtx({ meets: [finished], entry_targets: [{ label: MEET, url: entriesUrl(EVENT) }] });
+    expect((await run(store.ctx, { meets: MEET, dryRun: false })).deleted).toMatchObject({ meets: 1, entry_targets: deleted });
+  });
+
   it('matches a target whose URL is no entries page by its label, so it never blocks another deletion', async () => {
     const unreadable = (label: string) => ({ label, url: `https://example.com/${label}` });
     const store = fakeMutationCtx({ meets: [meetRow(MEET, EVENT)], entry_targets: [unreadable(MEET), unreadable(SIBLING)] });

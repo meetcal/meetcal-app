@@ -1,7 +1,7 @@
 import { computeAdaptiveRecords, RANKING_DIVISIONS } from '../convex/lib/referenceData';
 import { natKey, REF_VIEWS } from '../convex/lib/viewKeys';
 import { jsonChunks, writeView } from '../convex/lib/views';
-import { clubAthletes, clubMeets, clubMeetStats, clubs, MAX_CLUB_MEETS, nationalRankings, registrationWsos, wsoAgeGroups, wsoAthletes, wsoList, wsoRecords } from '../convex/reference';
+import { adaptiveRecords, clubAthletes, clubMeets, clubMeetStats, clubs, MAX_CLUB_MEETS, nationalRankings, registrationWsos, wsoAgeGroups, wsoAthletes, wsoList, wsoRecords } from '../convex/reference';
 import { buildWso, storeClubs } from '../convex/views';
 import { clubKey, clubLabels } from '../convex/lib/clubs';
 import { answerPremiumReadsWithoutAPass, ANONYMOUS_AUTH, fakeDb, handlerOf } from './support/fakeDb';
@@ -23,10 +23,10 @@ const parse = (answer: unknown) => JSON.parse((answer as { json: string }).json)
 describe('national rankings and the club list while their views are stale or missing', () => {
   it('serve the last build while a change to it is pending', async () => {
     const fake = fakeDb({ view_hints: [{ kind: 'nat', key: JSON.stringify(['USAW', DIVISION]), seq: 0, updatedAt: 1 }] });
-    await writeView({ db: fake.db } as never, natKey('USAW', DIVISION), jsonChunks([{ name: 'Ada', total: 200 }]), STAMP);
+    await writeView({ db: fake.db } as never, natKey('USAW', DIVISION), jsonChunks([{ name: 'Ada', total: 200, rank: 1 }]), STAMP);
     await writeView({ db: fake.db } as never, REF_VIEWS.clubs, jsonChunks(['Alpha']), STAMP);
     await fake.db.insert('view_hints', { kind: 'table', key: 'athletes', seq: 0, updatedAt: 1 });
-    expect(parse(await query(nationalRankings, fake.db, { federation: 'USAW', ageCategory: DIVISION }))).toEqual([{ name: 'Ada', total: 200 }]);
+    expect(parse(await query(nationalRankings, fake.db, { federation: 'USAW', ageCategory: DIVISION }))).toEqual([{ name: 'Ada', total: 200, rank: 1 }]);
     expect(parse(await query(clubs, fake.db, {}))).toEqual(['Alpha']);
   });
 
@@ -36,10 +36,16 @@ describe('national rankings and the club list while their views are stale or mis
         { federation: 'USAW', age: 'New', name: 'Ada', total: 150 },
         { federation: 'USAW', age: 'New', name: 'Ada', total: 180 },
         { federation: 'USAW', age: 'New', name: 'Bo', total: 0 },
+        { federation: 'USAW', age: 'New', name: 'Cy', total: 170 },
+        { federation: 'USAW', age: 'New', name: 'Di', total: 180 },
       ],
       athletes: [{ club: 'Beta' }, { club: '' }, { club: 'Alpha' }, { club: 'Beta' }],
     });
-    expect(parse(await query(nationalRankings, fake.db, { federation: 'USAW', ageCategory: 'New' }))).toEqual([{ name: 'Ada', total: 180 }]);
+    expect(parse(await query(nationalRankings, fake.db, { federation: 'USAW', ageCategory: 'New' }))).toEqual([
+      { name: 'Ada', total: 180, rank: 1 },
+      { name: 'Di', total: 180, rank: 1 },
+      { name: 'Cy', total: 170, rank: 3 },
+    ]);
     expect(parse(await query(nationalRankings, fake.db, { federation: 'USAW', ageCategory: DIVISION }))).toEqual([]);
     await expect(query(nationalRankings, fake.db, { federation: 'USAW', ageCategory: 'Nobody' })).rejects.toMatchObject({ data: { status: 404 } });
     expect(parse(await query(clubs, fake.db, {}))).toEqual(['Alpha', 'Beta']);
@@ -174,17 +180,21 @@ describe('club and WSO athlete lists', () => {
 });
 
 describe('adaptive records', () => {
-  it('read only the season’s adaptive results', async () => {
+  it('read only the season’s adaptive results, and none of a hidden federation’s', async () => {
     const fake = fakeDb({
       lifting_results: [
         { adaptive: true, date: '2025-12-31', age: "Men's 88kg", total: 300, snatchBest: 130, cjBest: 170 },
         { adaptive: true, date: '2026-02-01', age: "Men's 88kg", total: 200, snatchBest: 90, cjBest: 110 },
         { adaptive: true, date: '2026-03-01', age: "Men's 88kg", total: 250, snatchBest: 110, cjBest: 140, federation: 'BWL' },
+        { adaptive: true, date: '2026-03-01', age: "Men's 88kg", total: 260, snatchBest: 115, cjBest: 145, federation: 'WCH' },
         { adaptive: false, date: '2026-03-01', age: "Men's 88kg", total: 280, snatchBest: 120, cjBest: 160 },
       ],
     });
-    expect(await computeAdaptiveRecords({ db: fake.db } as never, 'men', 'BWL', '2026')).toEqual([{ weight_class: '88', snatch: 90, cj: 110, total: 200 }]);
-    expect(fake.reads.count).toBe(2);
+    expect(await computeAdaptiveRecords({ db: fake.db } as never, 'men', '2026')).toEqual([{ weight_class: '88', snatch: 90, cj: 110, total: 200 }]);
+    expect(fake.reads.count).toBe(3);
+    for (const args of [{ gender: 'Men' }, { gender: 'Men', excludeFederation: 'BWL' }, { gender: 'Men', excludeFederation: 'USAW' }]) {
+      expect(parse(await query(adaptiveRecords, fake.db, args))).toEqual([{ weight_class: '88', snatch: 90, cj: 110, total: 200 }]);
+    }
   });
 });
 

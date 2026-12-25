@@ -139,7 +139,7 @@ describe("PaywallScreen", () => {
     const renderer = await mount();
 
     expect(mockPaywallProps).toEqual([]);
-    expect(texts(renderer)).toContain("Couldn't load plans");
+    expect(texts(renderer)).toContain("Couldn't Load Plans");
 
     await pressTryAgain(renderer);
 
@@ -175,7 +175,7 @@ describe("PaywallScreen", () => {
       rejectOfferings(new Error("rc down"));
     });
     await flushEffects();
-    expect(texts(renderer)).toContain("Couldn't load plans");
+    expect(texts(renderer)).toContain("Couldn't Load Plans");
     expect(mockScreenOptions.at(-1)).toMatchObject({ headerShown: true });
 
     await pressTryAgain(renderer);
@@ -188,7 +188,7 @@ describe("PaywallScreen", () => {
     const renderer = await mount(
       <PaywallScreen from="/shared-screens/athlete-results" feature="athlete-results" inline />,
     );
-    expect(texts(renderer)).toContain("Couldn't load plans");
+    expect(texts(renderer)).toContain("Couldn't Load Plans");
 
     const merged: Record<string, unknown> = Object.assign(
       { headerShown: true, headerTitle: "Jane Doe" },
@@ -217,7 +217,7 @@ describe("PaywallScreen", () => {
   it("says when there is no current offering", async () => {
     mockGetOfferings.mockResolvedValue({ current: null, all: {} });
     const renderer = await mount();
-    expect(texts(renderer)).toContain("No plans available");
+    expect(texts(renderer)).toContain("No Plans Available");
   });
 
   it("offline, says so instead of spinning while Clerk cannot load", async () => {
@@ -225,7 +225,7 @@ describe("PaywallScreen", () => {
     mockUser = { user: null, isLoaded: false };
     const renderer = await mount();
 
-    expect(texts(renderer)).toContain("You're offline");
+    expect(texts(renderer)).toContain("You're Offline");
     expect(mockGetOfferings).not.toHaveBeenCalled();
     expect(mockRouter.replace).not.toHaveBeenCalled();
 

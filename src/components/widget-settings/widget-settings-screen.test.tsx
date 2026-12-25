@@ -229,7 +229,7 @@ it("never writes over the stored choices while they cannot be read, and loads th
   expect(saveWidgetSettings).not.toHaveBeenCalled();
   expect(syncDataWidgets).not.toHaveBeenCalled();
   const text = JSON.stringify(tree.toJSON());
-  expect(text).toContain("widget settings");
+  expect(text).toContain("Widget Settings");
   expect(text).not.toContain("Update Widgets");
 
   await pressRetry(tree);

@@ -4,6 +4,10 @@
 
 ### Changed
 
+- `nat-rankings` and `nat-ranking-year` print the rank MeetCal's servers give, so lifters tied on
+  their total share a rank.
+- Table headings are in Title Case throughout ("Weight Classes", "Time Zone"). JSON and CSV keys are
+  unchanged.
 - `club-wrapped`, `club-compare`, `club-trends` and the `wso-` commands print figures MeetCal's
   servers score by the rules of an athlete's own Wrapped. A result published twice (under a youth and
   a senior division) counts once, in Total PRs too, and a result with a source error does not count,

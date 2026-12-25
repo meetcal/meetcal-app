@@ -8,14 +8,13 @@ use crate::utils::api::{queries, query, query_with};
 
 pub(crate) fn load_meet_catalog() -> Load<(), Vec<Meet>> {
     Load::new(
-        || (),
+        || Some(()),
         |()| async {
             let (upcoming, completed) = futures::future::try_join(
                 query_with::<Vec<Meet>, _>(queries::UPCOMING_MEETS, &UpcomingMeetsQuery::current()),
                 query::<Vec<Meet>>(queries::COMPLETED_MEETS),
             )
-            .await
-            .map_err(|error| error.to_string())?;
+            .await?;
             Ok(meet_catalog(&upcoming, &completed))
         },
     )

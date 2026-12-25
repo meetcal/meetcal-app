@@ -10,7 +10,7 @@ export function SubscriptionUnknownNotice() {
   return (
     <EmptyState
       icon={<IconSymbol name="wifi.slash" size={40} color={colors.secondaryText} />}
-      title="Can't confirm your subscription"
+      title="Can't Confirm Your Subscription"
       message="Connect to the internet so MeetCal can check your subscription, then try again."
       actionLabel="Try Again"
       onActionPress={recheckSubscription}

@@ -10,15 +10,18 @@
       "body": [
         {
           "name": "Avery Fixture",
-          "total": 184
+          "total": 184,
+          "rank": 1
         },
         {
           "name": "Jordan Twin",
-          "total": 184
+          "total": 184,
+          "rank": 1
         },
         {
           "name": "Tess Toomany",
-          "total": 184
+          "total": 184,
+          "rank": 1
         }
       ]
     }
