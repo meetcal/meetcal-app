@@ -9,7 +9,7 @@ import { runScript } from './effects/run-script';
 import { attempt, ScriptError } from './effects/script-error';
 import { temporaryDirectory } from './effects/temporary-directory';
 import { askToRead, questionsFor } from './verify/questions';
-import { linesChangedSinceMaster, linesThatRead } from './verify/read-diff';
+import { linesChangedSinceMaster, linesThatRead, unmergedPaths, whatWasChecked } from './verify/read-diff';
 import { chooseTests, isTestFile, verdict, verifySteps, type StepResult, type VerifyStep } from './verify/steps';
 
 const CHECKS_AT_ONCE = 3;
@@ -41,6 +41,9 @@ const runStep = Effect.fnUntraced(function* (step: VerifyStep, outputPath: strin
 });
 
 const main = Effect.gen(function* () {
+  const unmerged = yield* attempt(unmergedPaths);
+  if (unmerged.length > 0) return yield* new ScriptError({ message: `Finish the merge first: ${unmerged.join(', ')} still has conflicts` });
+  const checked = yield* attempt(whatWasChecked);
   const paths = yield* attempt(changedPaths);
   if (paths === null) return yield* new ScriptError({ message: 'Could not read what changed since origin/master: run git fetch origin' });
   if (paths.length === 0) {
@@ -53,7 +56,7 @@ const main = Effect.gen(function* () {
   const results = yield* Effect.forEach(verifySteps(paths, files), (step, index) => runStep(step, join(outputs, String(index))), { concurrency: CHECKS_AT_ONCE });
   const questions = yield* attempt(() => questionsFor(linesChangedSinceMaster(), linesThatRead));
   if (questions.length > 0) console.log(askToRead(questions));
-  console.log(verdict(results));
+  console.log(`${checked} ${verdict(results)}`);
   return results.some(({ outcome }) => outcome === 'failed') ? 1 : 0;
 }).pipe(Effect.scoped);
 

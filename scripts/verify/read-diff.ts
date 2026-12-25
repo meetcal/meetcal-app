@@ -23,3 +23,11 @@ export const linesThatRead = (text: string): DiffLine[] => {
     return path === undefined || rest === undefined ? [] : [{ path, line: Number(line), text: rest }];
   });
 };
+
+export const unmergedPaths = (): string[] => [...new Set(git('diff', '--name-only', '--diff-filter=U', '-z').split('\0').filter(Boolean))];
+
+export const whatWasChecked = (): string => {
+  const commit = git('rev-parse', '--short', 'HEAD').trim();
+  const uncommitted = git('status', '--porcelain', '-z', '--no-renames').split('\0').filter(Boolean).length;
+  return uncommitted === 0 ? `Checked commit ${commit}.` : `Checked ${commit} with ${uncommitted} uncommitted files: commit them and run again before you push.`;
+};
