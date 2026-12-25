@@ -105,7 +105,7 @@ const sessionsArb = fc.uniqueArray(
       fc.constantFrom(...DATES),
       fc.integer({ min: 1, max: 12 }),
       fc.constantFrom("Blue", "Red", "Stars", "White"),
-      fc.constantFrom("8:00 AM", "10:30 AM", "12:00 PM", "2:00 PM", "11:30 PM", UNREADABLE),
+      fc.constantFrom("12:00 AM", "8:00 AM", "10:30 AM", "12:00 PM", "2:00 PM", "11:30 PM", UNREADABLE),
     )
     .map((parts) => session(...parts)),
   { minLength: 1, maxLength: 40, selector: ({ id }) => id },
@@ -175,5 +175,46 @@ describe("why Siri cannot read subscriber data", () => {
     expect(capture(readIntentSource("Intents.swift"), /^ {4}static func failedAnswer\([^\n]*\n([\s\S]*?)^ {4}\}/m)).toBe(
       FAILED_ANSWER_STEPS,
     );
+  });
+});
+
+describe("what each Siri answer carries", () => {
+  const declaration = (file: string, start: string) =>
+    capture(readIntentSource(file), new RegExp(`^((?:private )?${start}\\b[\\s\\S]*?)^\\}`, "m"));
+  const intent = (name: string) => declaration("Intents.swift", `struct ${name}`);
+
+  it("gives Shortcuts every session of the schedule, not only those shown", () => {
+    expect(intent("GetSessionScheduleIntent")).toMatch(/return \.result\(\n\s+value: sessions,/);
+  });
+
+  it("says next only for the sessions still to come, and first otherwise", () => {
+    const wordings = intent("ScheduleAnswer").matchAll(/showsNext \? "(\w+)" : "(\w+)"/g);
+    expect(Array.from(wordings, ([, next, first]) => [next, first])).toEqual([["Next", "First"], ["next", "first"]]);
+  });
+
+  it("says how many saved sessions it leaves out before it says how many there are", () => {
+    const saved = intent("ShowSavedSessionsIntent");
+    expect(saved).toContain("let isPartial = shownCount < saved.count\n");
+    const branches = Array.from(saved.matchAll(/if ([^{\n]+) \{\n\s+dialog = "([^"]{0,17})/g), ([, when, says]) => [when, says]);
+    expect(branches.slice(0, 3)).toEqual([
+      ["saved.count == 1", "You have 1 upcomi"],
+      ["isPartial", "Here are the next"],
+      ["!saved.isEmpty", "You have \\(saved."],
+    ]);
+  });
+
+  it("names a saved session's day in the snippet and in the picker", () => {
+    expect(intent("ShowSavedSessionsIntent")).toContain("subtitle: session.detailLine,");
+    expect(declaration("Entities.swift", "struct SavedSessionEntity")).toContain("[platform, detailLine]");
+  });
+
+  it("names the meet an athlete was found in", () => {
+    expect(intent("SearchAthleteIntent")).toContain("platform at \\(first.meet ?? SharedStore.selectedMeet).");
+  });
+
+  it.each(["liveQualifyingTotalsResult", "liveStandardsResult", "liveRecordsResult"])("draws every weight class in %s", (name) => {
+    const body = declaration("Intents.swift", `func ${name}`);
+    expect(body).toContain("rowLimit: rows.count\n");
+    expect(body).not.toContain(".prefix(");
   });
 });
