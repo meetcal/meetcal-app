@@ -3,6 +3,7 @@ pub mod athletes;
 pub mod backend;
 pub mod bests;
 pub mod cache;
+pub(crate) mod comparison;
 pub mod connections;
 pub mod credentials;
 pub mod device_login;
@@ -24,6 +25,7 @@ pub mod stats;
 pub mod transport;
 pub mod update_notice;
 pub mod upgrade;
+pub mod wrapped;
 
 #[cfg(test)]
 mod tests {

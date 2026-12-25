@@ -4,9 +4,8 @@ use comfy_table::Table;
 
 use chrono::Utc;
 
-use crate::commands::qual_totals::QualifyingTotal;
-use crate::commands::standards::Standards;
 use crate::types::lifting_results::LiftingResults;
+use crate::types::standards::{QualifyingTotal, Standards};
 use crate::utils::athletes::{LifterPick, history};
 use crate::utils::backend::{NoArgs, queries, query};
 use crate::utils::bests::{YEAR_BESTS_YEARS, cutoff_date};

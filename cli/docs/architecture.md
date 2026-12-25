@@ -192,7 +192,7 @@ under the meet's own name or a results title linked to it (`docs/backend.md`, "R
 name"). An event whose results are published under other titles is linked there, never named here.
 
 `wso` (one WSO at one meet) prints the server's `reference:wsoMeetStats` answer through the same
-report as `club-results` (`club_results::report`); it computes nothing itself.
+report as `club-results` (`group_results::report`); it computes nothing itself.
 
 ### Names and suggestions
 
@@ -257,8 +257,8 @@ edition shows the meet's own dates when they fall in its year, else its results'
 1. A module in `src/commands/` with an `Args` struct (clap `Parser`, with doc comments; they are
    the help text) and `pub async fn run(args) -> Result<()>`.
 2. The subcommand in `src/parser.rs` and its arm in `src/lib.rs`.
-3. Any new Convex query in `queries` (`src/utils/backend/catalog.rs`), with the answer type beside the
-   command or in `src/types/`.
+3. Any new Convex query in `queries` (`src/utils/backend/catalog.rs`), with the answer type in `src/types/`. What
+   two commands share goes in `src/utils/`; a command never imports another command.
 4. Output through `output::emit(Report::…)`, never `println!`, so `--format` works.
 5. Tests: at least one help example (`tests/it/help_options.rs` parses every one and fails for a
    command without any), a line in `tests/it/arguments.rs` when the command refuses something, and the

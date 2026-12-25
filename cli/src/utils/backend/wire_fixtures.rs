@@ -2,24 +2,21 @@ use serde::{Deserialize, de::DeserializeOwned};
 use serde_json::{Value, json};
 
 use super::{Body, Query, QueryResponse, functions, queries, read_answer, read_function_value};
-use crate::commands::attendance::{Edition, MatchingNames};
-use crate::commands::elite::EliteAnswer;
-use crate::commands::intl_rankings::Rankings;
-use crate::commands::meet_results::{EditionAnswer, EditionSummary};
-use crate::commands::nat_ranking_year::NatRankingYear;
-use crate::commands::nat_rankings::NatRanking;
-use crate::commands::qual_totals::{QualifyingTotal, QualifyingTotalCategory};
-use crate::commands::records::RecordCategory;
-use crate::commands::standards::Standards;
 use crate::types::athletes::Athletes;
+use crate::types::attendance::{Edition, MatchingNames};
 use crate::types::club::ClubMeetStats;
+use crate::types::editions::{EditionAnswer, EditionSummary};
+use crate::types::elite::EliteAnswer;
 use crate::types::group::GroupYears;
 use crate::types::lifting_results::{AdaptiveRecord, AthleteAnswer, LiftingResults};
+use crate::types::login::{AccessPass, Refreshed};
 use crate::types::meets::{Meet, NamedBests, ScheduleRow};
+use crate::types::rankings::{NatRanking, NatRankingYear, Rankings};
 use crate::types::records::Record;
+use crate::types::records::RecordCategory;
+use crate::types::standards::{QualifyingTotal, QualifyingTotalCategory, Standards};
 use crate::types::wrapped::{SearchResponse, WrappedAnswer};
 use crate::types::wso::WSORecord;
-use crate::utils::access::{AccessPass, Refreshed};
 
 macro_rules! wire_fixture {
     ($name:literal) => {

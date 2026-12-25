@@ -1,10 +1,10 @@
 use anyhow::{Error, Result, anyhow};
 use chrono::Utc;
-use serde::Deserialize;
 use serde_json::json;
 use tokio::task::JoinSet;
 
 use crate::types::meets::Meet;
+use crate::types::meets::{MeetName, NamesPage};
 use crate::utils::backend::{
     NoArgs, Page, PagesRead, collect_pages_within, queries, query, unfinished,
 };
@@ -80,17 +80,6 @@ pub(crate) async fn wsos() -> Result<Vec<String>> {
 
 pub(crate) async fn registration_wsos() -> Result<Vec<String>> {
     query(queries::REGISTRATION_WSOS, &NoArgs {}).await
-}
-
-#[derive(Deserialize)]
-struct NamesPage {
-    json: String,
-    next: Option<String>,
-}
-
-#[derive(Deserialize)]
-struct MeetName {
-    meet: String,
 }
 
 pub(crate) async fn meet_names_between(

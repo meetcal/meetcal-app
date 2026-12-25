@@ -3,10 +3,11 @@ use crate::support::requests::{authorizations, request_bodies, request_paths};
 use crate::support::run::scratch;
 use crate::support::server::{OK, reply, serve};
 use clap::Parser;
-use meetcal::commands::wrapped::{athlete_year, get_wrapped_from};
+use meetcal::commands::wrapped::athlete_year;
 use meetcal::parser::{Cli, Commands};
 use meetcal::types::wrapped::WrappedAnswer;
 use meetcal::utils::access::Access;
+use meetcal::utils::wrapped::get_wrapped_from;
 use serde_json::json;
 
 #[test]

@@ -17,7 +17,7 @@ The repository root's `AGENTS.md` applies here too: its hard rules (worktrees, n
 | Path | Role |
 |---|---|
 | `src/main.rs`, `src/parser.rs` | Entry point and the clap command set; `parser.rs` holds every subcommand's arguments and help |
-| `src/commands/` | One module per command (`run(args)`); shared report shapes in `group_wrapped.rs` (club and WSO years) and `compare.rs` |
+| `src/commands/` | One module per command (`run(args)`), or per pair where a club and a WSO command print the same report (`group_*.rs`: `run_club`, `run_wso`). A command never imports another command and declares no answer type: tests in `commands/mod.rs` refuse both |
 | `src/utils/backend.rs` | The only data access: sends a request, revalidates a cached answer and carries the access pass. `backend/catalog.rs` lists every Convex query the CLI reads (`queries::*`), the premium actions and the login's actions and mutation (`functions::*`); `backend/wire.rs` holds the request and answer envelopes, function errors and number conversion; `backend/pages.rs` reads paged and concurrent queries |
 | `src/utils/access.rs` | The access pass premium reads carry: `PREMIUM_FUNCTIONS` and `PREMIUM_ACTIONS` (equal to `convex/lib/access.ts`'s lists), fetching the pass with the saved login, and what a refused read does |
 | `src/utils/credentials.rs`, `device_login.rs` | The saved login (`~/.config/meetcal/credentials.json`, 0600), and the device-code login's answers, polling policy and QR code; `src/commands/login.rs` runs `login` and `logout` |
@@ -28,11 +28,14 @@ The repository root's `AGENTS.md` applies here too: its hard rules (worktrees, n
 | `src/utils/folding.rs` | `fold`, the one rule for when two names are the same, and `folded_words` |
 | `src/utils/stats.rs` | Scoring only: divisions, Sinclair (and its coefficients), attempt habits, source-error guards |
 | `src/utils/athletes.rs` | One athlete's full history and the lifters who share a name |
-| `src/utils/groups.rs` | A club or WSO as a question to a server action, and its not-found message |
+| `src/utils/groups.rs` | A club or WSO as a question to a server action, its years, and its not-found message |
+| `src/utils/comparison.rs` | The year-over-year table `compare`, `club-compare` and `wso-compare` print |
+| `src/utils/wrapped.rs` | Asking for one athlete's scored year, and why a year has no score |
+| `src/utils/filters.rs` | Shared options and how they are read: names, genders, dates, `DateRange` (`--year`, `--from`, `--to`), age categories, and the message when filters match nothing |
 | `src/utils/names.rs`, `bests.rs`, `format.rs` | Known names and suggestions, past-year bests, display formats |
 | `src/utils/meet_names.rs` | A meet's series name (its name without year or sponsor) and its editions by year |
 | `src/utils/make_rate.rs`, `sort.rs` | Make-rate tables, weight-class ordering |
-| `src/types/` | Answer types shared across commands |
+| `src/types/` | Every type parsed from a Convex answer |
 | `tests/it/` | Integration tests, one crate with a module per subject: help examples and refused arguments, and, against a local HTTP server, the retry policy, the access pass, the answer cache and `login`/`logout`. `support/` holds what they share: the scripted server, answers as Convex sends them, a saved login, and `meetcal`, which runs the binary with its own config and cache folders |
 | `tests/upgrade.rs` | `upgrade`, a crate of its own because it copies an executable and runs it |
 | `scripts/build-release.sh` | Local release builds, for smoke testing |
@@ -64,7 +67,7 @@ Development builds keep file and line numbers in backtraces but leave out variab
 | Format, lint, tests | `mise run check-all` | Exit 0 |
 | Local run of every new or changed command | See below | Every one exits 0 with the expected output in all three formats |
 
-**Before opening or updating a PR, run every command that is new or that the change touches, locally, against a real deployment** (production for reads, or the dev deployment with `MEETCAL_CONVEX_URL`). "Touches" includes commands that share code you changed: a change to `utils/output.rs`, `utils/backend.rs`, `utils/stats.rs` or a shared report module (`group_wrapped.rs`, `club_results.rs`) means every command using it. For each command:
+**Before opening or updating a PR, run every command that is new or that the change touches, locally, against a real deployment** (production for reads, or the dev deployment with `MEETCAL_CONVEX_URL`). "Touches" includes commands that share code you changed: a change to `utils/output.rs`, `utils/backend.rs`, `utils/stats.rs` or a shared report module (`group_*.rs`, `utils/comparison.rs`) means every command using it. For each command:
 
 - run it with real names and its main flags, in `--format table`, `json` and `csv`: it exits 0, the table reads right, the JSON parses, and the CSV has its header;
 - run it with a misspelled meet, club, WSO or athlete name where it takes one, and check the suggestion.

@@ -42,8 +42,8 @@ fn a_range_reads_as_iso_dates() {
     let Commands::Leaderboard(args) = cli.command else {
         panic!("expected leaderboard");
     };
-    assert_eq!(args.from.as_deref(), Some("2026-06-01"));
-    assert_eq!(args.to.as_deref(), Some("2026-06-30"));
+    assert_eq!(args.range.from.as_deref(), Some("2026-06-01"));
+    assert_eq!(args.range.to.as_deref(), Some("2026-06-30"));
 }
 
 #[test]

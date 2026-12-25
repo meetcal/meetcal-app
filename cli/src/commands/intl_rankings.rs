@@ -1,8 +1,8 @@
 use anyhow::Result;
 use clap::Parser;
 use comfy_table::Table;
-use serde::Deserialize;
 
+use crate::types::rankings::Rankings;
 use crate::utils::backend::{NoArgs, queries, query};
 use crate::utils::filters::{
     Filter, gender_as_matched, is_gender, no_match, same_ignoring_case_and_surrounding_space,
@@ -10,18 +10,6 @@ use crate::utils::filters::{
 use crate::utils::format::display_weight_class;
 use crate::utils::output::{self, Report};
 use crate::utils::stats::Gender;
-
-#[derive(Debug, Deserialize)]
-pub(crate) struct Rankings {
-    pub(crate) ranking: f64,
-    pub(crate) name: String,
-    pub(crate) weight_class: String,
-    pub(crate) percent_a: f64,
-    pub(crate) total: f64,
-    pub(crate) meet: String,
-    pub(crate) gender: String,
-    pub(crate) age_category: String,
-}
 
 #[derive(Parser)]
 #[command(

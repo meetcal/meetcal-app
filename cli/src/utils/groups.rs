@@ -2,7 +2,9 @@ use anyhow::{Error, Result};
 use serde::de::DeserializeOwned;
 use serde_json::{Map, Value};
 
-use crate::utils::backend::{FunctionError, PremiumAction, premium_action};
+use crate::types::group::{GroupYear, GroupYears};
+use crate::utils::backend::{FunctionError, PremiumAction, functions, premium_action};
+use crate::utils::filters::year_range;
 use crate::utils::names::{NameKind, not_found};
 use crate::utils::progress::Progress;
 
@@ -75,6 +77,25 @@ impl Group<'_> {
     }
 }
 
+pub(crate) async fn years(group: Group<'_>, first: i32, last: i32) -> Result<Vec<GroupYear>> {
+    let mut fields = Map::new();
+    fields.insert("from".into(), Value::String(year_range(first).0));
+    fields.insert("to".into(), Value::String(year_range(last).1));
+    let answer: GroupYears = group
+        .ask(
+            functions::GROUP_YEARS,
+            fields,
+            "Reading the group's results on MeetCal",
+        )
+        .await?;
+    Ok(answer.years)
+}
+
+pub(crate) fn year_of(years: &[GroupYear], year: i32) -> Option<&GroupYear> {
+    let label = format!("{year:04}");
+    years.iter().find(|answered| answered.year == label)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -86,5 +107,20 @@ mod tests {
         assert_eq!((club.argument(), wso.argument()), ("club", "wso"));
         assert_eq!(club.described(), "club \"Test Barbell\"");
         assert_eq!(wso.described(), "WSO \"Carolina\"");
+    }
+
+    fn year(label: &str, athletes: usize) -> GroupYear {
+        GroupYear {
+            year: label.to_string(),
+            athletes,
+            ..GroupYear::default()
+        }
+    }
+
+    #[test]
+    fn a_year_is_found_by_its_four_digits() {
+        let years = [year("2025", 1), year("2026", 2)];
+        assert_eq!(year_of(&years, 2026).map(|found| found.athletes), Some(2));
+        assert_eq!(year_of(&years, 2024), None);
     }
 }

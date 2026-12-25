@@ -1,12 +1,11 @@
 use anyhow::{Result, bail};
 use clap::{Parser, ValueEnum};
 use comfy_table::Table;
-use serde::Deserialize;
 use serde_json::json;
 
-use crate::commands::leaderboard::MAX_YEARS;
+use crate::types::elite::{EliteAnswer, EliteLists, EliteRanking, EliteRow};
 use crate::utils::backend::{functions, premium_action};
-use crate::utils::filters::{parse_date, plus_years};
+use crate::utils::filters::{DateRange, MAX_YEARS, spans_too_many_years};
 use crate::utils::folding::fold;
 use crate::utils::format::{
     capitalized, display_body_weight, display_weight_class, number, percent, points, us_date,
@@ -132,19 +131,8 @@ pub struct EliteArgs {
     #[arg(value_parser = crate::utils::filters::parse_name)]
     pub wso: String,
 
-    #[arg(
-        help = "Calendar year (defaults to the current year, as leaderboard's; ignored with --from)"
-    )]
-    #[arg(long, short = 'y', value_parser = crate::utils::filters::parse_year)]
-    pub year: Option<i32>,
-
-    #[arg(help = "Start of the range, YYYY-MM-DD (with --to)")]
-    #[arg(long, requires = "to", value_parser = parse_date)]
-    pub from: Option<String>,
-
-    #[arg(help = "End of the range, YYYY-MM-DD (with --from); less than five years after --from")]
-    #[arg(long, requires = "from", value_parser = parse_date)]
-    pub to: Option<String>,
+    #[command(flatten)]
+    pub range: DateRange,
 
     #[arg(help = "Overall list's score: percent-a, sinclair or qpoints")]
     #[arg(long, value_enum)]
@@ -214,44 +202,6 @@ fn value_name(method: Method) -> String {
         .unwrap_or_default()
 }
 
-pub(crate) fn range(args: &EliteArgs) -> (String, String) {
-    crate::commands::leaderboard::range(args.year, args.from.as_deref(), args.to.as_deref())
-}
-
-#[derive(Debug, Deserialize, PartialEq)]
-pub(crate) struct EliteRow {
-    pub(crate) name: String,
-    pub(crate) date: String,
-    pub(crate) meet: String,
-    pub(crate) division: String,
-    pub(crate) group: String,
-    pub(crate) age: i64,
-    pub(crate) body_weight: f64,
-    pub(crate) snatch_best: f64,
-    pub(crate) cj_best: f64,
-    pub(crate) total: f64,
-    pub(crate) score: f64,
-    #[serde(default)]
-    pub(crate) weight_class: Option<String>,
-    #[serde(default)]
-    pub(crate) standard_a: Option<f64>,
-}
-
-#[derive(Debug, Default, Deserialize)]
-pub(crate) struct EliteRanking {
-    pub(crate) men: Vec<EliteRow>,
-    pub(crate) women: Vec<EliteRow>,
-}
-
-#[derive(Debug, Default, Deserialize)]
-pub(crate) struct EliteLists {
-    pub(crate) overall: EliteRanking,
-    pub(crate) youth: EliteRanking,
-    pub(crate) junior: EliteRanking,
-    pub(crate) senior: EliteRanking,
-    pub(crate) masters: EliteRanking,
-}
-
 impl EliteLists {
     fn of(&self, list: EliteList) -> &EliteRanking {
         match list {
@@ -264,19 +214,10 @@ impl EliteLists {
     }
 }
 
-#[derive(Debug, Deserialize)]
-pub(crate) struct EliteAnswer {
-    pub(crate) members: i64,
-    pub(crate) lists: EliteLists,
-}
-
 pub async fn run(args: EliteArgs) -> Result<()> {
     let methods = methods(|list| args.asked(list))?;
-    let (from, to) = range(&args);
-    if to < from {
-        bail!("--to must not be before --from");
-    }
-    if to >= plus_years(&from, MAX_YEARS) {
+    let (from, to) = args.range.dates()?;
+    if spans_too_many_years(&from, &to) {
         bail!("Elite lists cover less than {MAX_YEARS} years: narrow --from and --to");
     }
 
@@ -385,7 +326,6 @@ pub(crate) fn table(rows: &[EliteRow], method: Method, date: fn(&str) -> String)
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
-    use crate::commands::wrapped::current_year;
 
     #[test]
     fn defaults_each_list_and_refuses_a_method_it_does_not_offer() {
@@ -513,30 +453,5 @@ pub(crate) mod tests {
         let report = report(&lists, &default_methods());
         assert_eq!(report.to_json()["senior_women"][0]["class"], "87+kg");
         assert!(report.to_text().contains("| 87+kg "));
-    }
-
-    #[test]
-    fn defaults_to_the_current_calendar_year_as_leaderboard_does() {
-        let args = EliteArgs::parse_from(["elite", "Carolina"]);
-        let this_year = current_year();
-        assert_eq!(
-            range(&args),
-            (format!("{this_year}-01-01"), format!("{this_year}-12-31"))
-        );
-        assert_eq!(
-            range(&args),
-            crate::commands::leaderboard::range(None, None, None)
-        );
-        let args = EliteArgs::parse_from(["elite", "Carolina", "--year", "2024"]);
-        assert_eq!(range(&args), ("2024-01-01".into(), "2024-12-31".into()));
-        let args = EliteArgs::parse_from([
-            "elite",
-            "Carolina",
-            "--from",
-            "2025-07-01",
-            "--to",
-            "2026-06-30",
-        ]);
-        assert_eq!(range(&args), ("2025-07-01".into(), "2026-06-30".into()));
     }
 }

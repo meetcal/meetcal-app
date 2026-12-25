@@ -1,5 +1,6 @@
 use anyhow::{Error, Result, anyhow, bail};
-use chrono::NaiveDate;
+use chrono::{Datelike, Local, NaiveDate};
+use clap::Args;
 
 use crate::utils::stats::Gender;
 
@@ -58,6 +59,44 @@ pub(crate) fn plus_years(date: &str, years: i32) -> String {
 
 pub(crate) fn year_range(year: i32) -> (String, String) {
     (format!("{year:04}-01-01"), format!("{year:04}-12-31"))
+}
+
+pub(crate) fn current_year() -> i32 {
+    Local::now().year()
+}
+
+pub(crate) const MAX_YEARS: i32 = 5;
+
+#[derive(Args, Debug)]
+pub struct DateRange {
+    #[arg(help = "Calendar year (defaults to the current year; ignored with --from)")]
+    #[arg(long, short = 'y', value_parser = parse_year)]
+    pub year: Option<i32>,
+
+    #[arg(help = "Start of the range, YYYY-MM-DD (with --to)")]
+    #[arg(long, requires = "to", value_parser = parse_date)]
+    pub from: Option<String>,
+
+    #[arg(help = "End of the range, YYYY-MM-DD (with --from); less than five years after --from")]
+    #[arg(long, requires = "from", value_parser = parse_date)]
+    pub to: Option<String>,
+}
+
+impl DateRange {
+    pub(crate) fn dates(&self) -> Result<(String, String)> {
+        let (from, to) = match (&self.from, &self.to) {
+            (Some(from), Some(to)) => (from.clone(), to.clone()),
+            _ => year_range(self.year.unwrap_or_else(current_year)),
+        };
+        if to < from {
+            bail!("--to must not be before --from");
+        }
+        Ok((from, to))
+    }
+}
+
+pub(crate) fn spans_too_many_years(from: &str, to: &str) -> bool {
+    to >= plus_years(from, MAX_YEARS).as_str()
 }
 
 pub(crate) fn unknown_federation<'a>(
@@ -212,6 +251,39 @@ mod tests {
         for refused in ["1899", "10000", "-5", "26", "twenty"] {
             assert!(parse_year(refused).is_err(), "{refused}");
         }
+    }
+
+    #[test]
+    fn a_range_is_the_dates_given_or_a_whole_year() {
+        let dates = |year: Option<i32>, range: Option<(&str, &str)>| {
+            DateRange {
+                year,
+                from: range.map(|(from, _)| from.to_string()),
+                to: range.map(|(_, to)| to.to_string()),
+            }
+            .dates()
+        };
+        let whole = |year: i32| (format!("{year}-01-01"), format!("{year}-12-31"));
+        assert_eq!(dates(None, None).unwrap(), whole(current_year()));
+        assert_eq!(dates(Some(2025), None).unwrap(), whole(2025));
+        assert_eq!(
+            dates(Some(2025), Some(("2024-06-01", "2024-06-30"))).unwrap(),
+            ("2024-06-01".into(), "2024-06-30".into())
+        );
+        assert_eq!(
+            dates(None, Some(("2024-06-30", "2024-06-01")))
+                .unwrap_err()
+                .to_string(),
+            "--to must not be before --from"
+        );
+    }
+
+    #[test]
+    fn a_range_ends_before_its_fifth_anniversary() {
+        assert!(!spans_too_many_years("2021-01-01", "2025-12-31"));
+        assert!(!spans_too_many_years("2020-02-29", "2025-02-28"));
+        assert!(spans_too_many_years("2021-01-01", "2026-01-01"));
+        assert_eq!(plus_years("2020-02-29", 5), "2025-02-29");
     }
 
     #[test]

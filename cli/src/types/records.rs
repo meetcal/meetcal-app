@@ -23,3 +23,10 @@ pub(crate) struct RecordHolder {
     pub(crate) date: Option<String>,
     pub(crate) location: Option<String>,
 }
+
+#[derive(Debug, Deserialize)]
+pub(crate) struct RecordCategory {
+    pub(crate) record_type: String,
+    pub(crate) gender: String,
+    pub(crate) age_category: String,
+}

@@ -3,9 +3,8 @@ use std::time::Duration;
 use anyhow::{Context, Result, ensure};
 use qrcode::{Color, QrCode};
 use reqwest::Url;
-use serde::Deserialize;
 
-use crate::utils::backend::whole_number;
+use crate::types::login::{Issued, PollAnswer, Started};
 
 pub(crate) const MAX_DEVICE_NAME_CHARS: usize = 64;
 
@@ -19,18 +18,6 @@ pub(crate) const EXPIRY_GRACE_MS: i64 = 30_000;
 
 pub(crate) const MAX_POLL_FAILURES: u32 = 5;
 
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub(crate) struct Started {
-    pub(crate) device_code: String,
-    pub(crate) user_code: String,
-    pub(crate) verification_url: String,
-    #[serde(deserialize_with = "whole_number")]
-    pub(crate) expires_at: i64,
-    #[serde(deserialize_with = "whole_number")]
-    pub(crate) interval: i64,
-}
-
 impl Started {
     pub(crate) fn validate(&self) -> Result<()> {
         ensure!(
@@ -40,26 +27,6 @@ impl Started {
         approval_url(&self.verification_url, &self.user_code)?;
         Ok(())
     }
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub(crate) struct Issued {
-    pub(crate) token: String,
-    pub(crate) token_id: String,
-    #[serde(deserialize_with = "whole_number")]
-    pub(crate) expires_at: i64,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
-#[serde(tag = "status", rename_all = "snake_case")]
-pub(crate) enum PollAnswer {
-    Pending,
-    SlowDown,
-    Denied,
-    Expired,
-    Collected,
-    Approved(Issued),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

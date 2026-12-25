@@ -1,9 +1,9 @@
 use anyhow::Result;
 use clap::Parser;
 use comfy_table::Table;
-use serde::Deserialize;
 use serde_json::json;
 
+use crate::types::standards::{QualifyingTotal, QualifyingTotalCategory};
 use crate::utils::backend::{queries, query};
 use crate::utils::federations::HIDDEN_FEDERATIONS;
 use crate::utils::filters::{
@@ -13,18 +13,6 @@ use crate::utils::filters::{
 use crate::utils::format::display_weight_class;
 use crate::utils::output::{self, Report};
 use crate::utils::stats::Gender;
-
-#[derive(Debug, Deserialize)]
-pub(crate) struct QualifyingTotal {
-    pub(crate) federation: Option<String>,
-    pub(crate) qualifying_total: f64,
-    #[serde(default)]
-    pub(crate) invitation_total: Option<f64>,
-    pub(crate) event_name: String,
-    pub(crate) gender: String,
-    pub(crate) age_category: String,
-    pub(crate) weight_class: String,
-}
 
 #[derive(Parser)]
 #[command(
@@ -49,13 +37,6 @@ pub struct QualTotalsArgs {
     #[arg(help = "Event to search for")]
     #[arg(long, short = 'e', value_parser = crate::utils::filters::parse_name)]
     pub event: String,
-}
-
-#[derive(Debug, Deserialize)]
-pub(crate) struct QualifyingTotalCategory {
-    pub(crate) event_name: String,
-    pub(crate) gender: String,
-    pub(crate) age_category: String,
 }
 
 pub async fn run(args: QualTotalsArgs) -> Result<()> {

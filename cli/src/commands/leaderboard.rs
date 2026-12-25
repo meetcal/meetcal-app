@@ -1,14 +1,13 @@
 use anyhow::{Result, bail};
 use clap::{Parser, ValueEnum};
 use comfy_table::Table;
-use serde::Deserialize;
 use serde_json::{Map, Value};
 
-use crate::commands::wrapped::current_year;
+use crate::types::leaderboard::{LeaderboardAnswer, LeaderboardRow};
 use crate::utils::backend::{functions, premium_action};
 use crate::utils::federations::HIDDEN_FEDERATIONS;
 use crate::utils::filters::{
-    CATEGORY_HELP, category, parse_date, plus_years, unknown_federation, year_range,
+    CATEGORY_HELP, DateRange, MAX_YEARS, category, spans_too_many_years, unknown_federation,
 };
 use crate::utils::format::{display_body_weight, number, points, us_date};
 use crate::utils::groups::Group;
@@ -41,10 +40,8 @@ impl Metric {
 
 pub(crate) const MAX_LIMIT: u32 = 500;
 
-pub(crate) const MAX_YEARS: i32 = 5;
-
 pub(crate) fn server_scope_problem(from: &str, to: &str, limit: u32) -> Option<String> {
-    if to >= plus_years(from, MAX_YEARS).as_str() {
+    if spans_too_many_years(from, to) {
         return Some(format!(
             "A leaderboard of every athlete covers less than {MAX_YEARS} years: narrow --from and \
              --to (--club and --wso leaderboards have no such limit)"
@@ -75,19 +72,8 @@ pub struct LeaderboardArgs {
     #[arg(long, short = 'b', value_enum, default_value_t = Metric::Total)]
     pub by: Metric,
 
-    #[arg(help = "Calendar year (defaults to the current year; ignored with --from)")]
-    #[arg(long, short = 'y', value_parser = crate::utils::filters::parse_year)]
-    pub year: Option<i32>,
-
-    #[arg(help = "Start of the range, YYYY-MM-DD (with --to)")]
-    #[arg(long, requires = "to", value_parser = parse_date)]
-    pub from: Option<String>,
-
-    #[arg(
-        help = "End of the range, YYYY-MM-DD (with --from); less than five years after --from without --club or --wso"
-    )]
-    #[arg(long, requires = "from", value_parser = parse_date)]
-    pub to: Option<String>,
+    #[command(flatten)]
+    pub range: DateRange,
 
     #[arg(help = "Men or Women")]
     #[arg(long, short = 'g', value_parser = crate::utils::filters::parse_gender)]
@@ -107,11 +93,15 @@ pub struct LeaderboardArgs {
     #[arg(long, short = 'f')]
     pub federation: Option<String>,
 
-    #[arg(help = "Only athletes registered with this WSO at the meet")]
+    #[arg(
+        help = "Only athletes registered with this WSO at the meet; any range, any number of rows"
+    )]
     #[arg(long, short = 'w', conflicts_with = "club", value_parser = crate::utils::filters::parse_name)]
     pub wso: Option<String>,
 
-    #[arg(help = "Only athletes registered with this club at the meet")]
+    #[arg(
+        help = "Only athletes registered with this club at the meet; any range, any number of rows"
+    )]
     #[arg(long, value_parser = crate::utils::filters::parse_name)]
     pub club: Option<String>,
 
@@ -122,13 +112,6 @@ pub struct LeaderboardArgs {
     #[arg(help = "Rows to show (at most 500 without --club or --wso)")]
     #[arg(long, short = 'n', default_value_t = 25, value_parser = clap::value_parser!(u32).range(1..))]
     pub limit: u32,
-}
-
-pub(crate) fn range(year: Option<i32>, from: Option<&str>, to: Option<&str>) -> (String, String) {
-    match (from, to) {
-        (Some(from), Some(to)) => (from.trim().to_string(), to.trim().to_string()),
-        _ => year_range(year.unwrap_or_else(current_year)),
-    }
 }
 
 #[derive(Debug, Default)]
@@ -160,28 +143,6 @@ impl Filters {
     }
 }
 
-#[derive(Clone, Debug, Deserialize, PartialEq)]
-pub(crate) struct LeaderboardRow {
-    pub(crate) name: String,
-    pub(crate) date: String,
-    pub(crate) meet: String,
-    pub(crate) age: String,
-    pub(crate) federation: String,
-    pub(crate) body_weight: f64,
-    pub(crate) snatch_best: f64,
-    pub(crate) cj_best: f64,
-    pub(crate) total: f64,
-    pub(crate) sinclair: Option<f64>,
-    pub(crate) qpoints: Option<f64>,
-    pub(crate) value: f64,
-}
-
-#[derive(Debug, Deserialize)]
-pub(crate) struct LeaderboardAnswer {
-    pub(crate) rows: Vec<LeaderboardRow>,
-    pub(crate) federations: Vec<String>,
-}
-
 pub(crate) fn leaderboard_arguments(
     from: &str,
     to: &str,
@@ -208,10 +169,7 @@ fn scope_of(group: Group<'_>) -> String {
 }
 
 pub async fn run(args: LeaderboardArgs) -> Result<()> {
-    let (from, to) = range(args.year, args.from.as_deref(), args.to.as_deref());
-    if to < from {
-        bail!("--to must not be before --from");
-    }
+    let (from, to) = args.range.dates()?;
     let gender = args.gender;
     if gender.is_none() && matches!(args.by, Metric::Sinclair | Metric::Qpoints) {
         bail!(
@@ -353,18 +311,6 @@ mod tests {
     }
 
     #[test]
-    fn range_defaults_to_a_year() {
-        assert_eq!(
-            range(Some(2025), None, None),
-            ("2025-01-01".into(), "2025-12-31".into())
-        );
-        assert_eq!(
-            range(Some(2025), Some("2024-06-01"), Some("2024-06-30")),
-            ("2024-06-01".into(), "2024-06-30".into())
-        );
-    }
-
-    #[test]
     fn the_servers_range_and_limit_are_checked_before_asking() {
         assert_eq!(server_scope_problem("2021-01-01", "2025-12-31", 500), None);
         assert_eq!(server_scope_problem("2020-02-29", "2025-02-28", 25), None);
@@ -378,7 +324,6 @@ mod tests {
             many.contains("at most 500") && many.contains("--wso"),
             "{many}"
         );
-        assert_eq!(plus_years("2020-02-29", 5), "2025-02-29");
     }
 
     #[test]

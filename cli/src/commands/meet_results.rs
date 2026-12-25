@@ -3,9 +3,9 @@ use std::collections::HashMap;
 use anyhow::{Result, anyhow, bail};
 use clap::Parser;
 use comfy_table::Table;
-use serde::Deserialize;
 use tokio::task::JoinSet;
 
+use crate::types::editions::{EditionAnswer, EditionSummary};
 use crate::{
     types::lifting_results::LiftingResults,
     utils::{
@@ -52,60 +52,6 @@ pub struct MeetResultsArgs {
     #[arg(help = "Skip the comparison with the meet's previous editions (a few lookups)")]
     #[arg(long)]
     pub no_history: bool,
-}
-
-#[derive(Clone, Debug, PartialEq)]
-pub(crate) struct EditionSummary {
-    pub(crate) meet: String,
-    pub(crate) year: String,
-    pub(crate) summary: MeetSummary,
-}
-
-#[derive(Debug, Deserialize)]
-struct ScoredAthlete {
-    score: f64,
-    name: String,
-}
-
-#[derive(Debug, Deserialize)]
-struct BestByGender {
-    men: Option<ScoredAthlete>,
-    women: Option<ScoredAthlete>,
-}
-
-impl BestByGender {
-    fn pair(self) -> [Option<(f64, String)>; 2] {
-        [self.men, self.women].map(|best| best.map(|best| (best.score, best.name)))
-    }
-}
-
-#[derive(Debug, Deserialize)]
-pub(crate) struct EditionAnswer {
-    meet: String,
-    year: String,
-    athletes: usize,
-    bomb_outs: usize,
-    average_total: Option<f64>,
-    make_rate: Option<f64>,
-    best_sinclair: BestByGender,
-    best_qpoints: BestByGender,
-}
-
-impl From<EditionAnswer> for EditionSummary {
-    fn from(answer: EditionAnswer) -> Self {
-        EditionSummary {
-            meet: answer.meet,
-            year: answer.year,
-            summary: MeetSummary {
-                athletes: answer.athletes,
-                bomb_outs: answer.bomb_outs,
-                average_total: answer.average_total,
-                make_rate: answer.make_rate,
-                best_sinclair: answer.best_sinclair.pair(),
-                best_qpoints: answer.best_qpoints.pair(),
-            },
-        }
-    }
 }
 
 pub(crate) const SUMMARY_MEETS_PER_READ: usize = 4;
@@ -282,16 +228,6 @@ pub(crate) fn year_in(meet: &str) -> Option<(usize, i32)> {
             .fold(0, |year, digit| year * 10 + i32::from(digit - b'0'));
         (1950..=2100).contains(&year).then_some((i, year))
     })
-}
-
-#[derive(Clone, Debug, PartialEq)]
-pub(crate) struct MeetSummary {
-    pub(crate) athletes: usize,
-    pub(crate) bomb_outs: usize,
-    pub(crate) average_total: Option<f64>,
-    pub(crate) make_rate: Option<f64>,
-    pub(crate) best_sinclair: [Option<(f64, String)>; 2],
-    pub(crate) best_qpoints: [Option<(f64, String)>; 2],
 }
 
 const GENDERS: [Gender; 2] = [Gender::Men, Gender::Women];
@@ -562,6 +498,7 @@ pub(crate) fn report(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::types::editions::MeetSummary;
     use crate::utils::stats::tests::row;
 
     fn summary_of(athletes: usize) -> MeetSummary {

@@ -1,8 +1,15 @@
 pub mod athletes;
+pub mod attendance;
 pub mod club;
+pub mod editions;
+pub mod elite;
 pub mod group;
+pub mod leaderboard;
 pub mod lifting_results;
+pub mod login;
 pub mod meets;
+pub mod rankings;
 pub mod records;
+pub mod standards;
 pub mod wrapped;
 pub mod wso;

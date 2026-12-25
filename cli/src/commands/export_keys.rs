@@ -1,12 +1,14 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 use crate::commands::{
-    adaptive_records, attendance, club_results, clubs, compare, elite, group_trends, group_wrapped,
-    h2h, intl_rankings, leaderboard, meet, meet_info, meet_results, meets, nat_ranking_year,
-    nat_rankings, progress, qual_totals, qualify, records, schedule, search, standards, wrapped,
-    wso_records, wsos,
+    adaptive_records, attendance, clubs, compare, elite, group_compare, group_results,
+    group_trends, group_wrapped, h2h, intl_rankings, leaderboard, meet, meet_info, meet_results,
+    meets, nat_ranking_year, nat_rankings, progress, qual_totals, qualify, records, schedule,
+    search, standards, wrapped, wso_records, wsos,
 };
 use crate::types::club::ClubMeetStats;
+use crate::types::editions::{EditionSummary, MeetSummary};
+use crate::types::elite::EliteLists;
 use crate::types::group::GroupYear;
 use crate::types::meets::Meet;
 use crate::types::wrapped::WrappedStats;
@@ -73,19 +75,18 @@ fn every_commands_report_under_every_flag_that_shapes_it() -> Vec<(&'static str,
     let trend_years = [group_trends::tests::year("2026", None)];
     let trend_lifters = [group_trends::tests::lifter("Ada")];
     let no_group = GroupYear::default();
-    let edition =
-        |rows: &[crate::types::lifting_results::LiftingResults]| meet_results::EditionSummary {
-            meet: "Open".into(),
-            year: "2026".into(),
-            summary: meet_results::MeetSummary {
-                athletes: rows.len(),
-                bomb_outs: 0,
-                average_total: Some(250.0),
-                make_rate: Some(50.0),
-                best_sinclair: [None, None],
-                best_qpoints: [None, None],
-            },
-        };
+    let edition = |rows: &[crate::types::lifting_results::LiftingResults]| EditionSummary {
+        meet: "Open".into(),
+        year: "2026".into(),
+        summary: MeetSummary {
+            athletes: rows.len(),
+            bomb_outs: 0,
+            average_total: Some(250.0),
+            make_rate: Some(50.0),
+            best_sinclair: [None, None],
+            best_qpoints: [None, None],
+        },
+    };
     let target = qualify::Target {
         gender: Gender::Women,
         categories: vec!["Senior".into()],
@@ -97,7 +98,7 @@ fn every_commands_report_under_every_flag_that_shapes_it() -> Vec<(&'static str,
         ("attendance", attendance::report("open", &[])),
         (
             "club-compare",
-            group_wrapped::group_comparison_report(
+            group_compare::group_comparison_report(
                 "Club",
                 "C",
                 (2025, &no_group),
@@ -106,7 +107,7 @@ fn every_commands_report_under_every_flag_that_shapes_it() -> Vec<(&'static str,
         ),
         (
             "club-results",
-            club_results::report("Club", "C", "Open", &club_meet_stats()),
+            group_results::report("Club", "C", "Open", &club_meet_stats()),
         ),
         (
             "club-trends",
@@ -127,10 +128,7 @@ fn every_commands_report_under_every_flag_that_shapes_it() -> Vec<(&'static str,
         ),
         (
             "elite",
-            elite::report(
-                &elite::EliteLists::default(),
-                &elite::tests::default_methods(),
-            ),
+            elite::report(&EliteLists::default(), &elite::tests::default_methods()),
         ),
         ("h2h", h2h::report(&rows[..1], &rows[1..], "2025-03-01")),
         ("intl-rankings", intl_rankings::report(Vec::new())),
@@ -165,11 +163,11 @@ fn every_commands_report_under_every_flag_that_shapes_it() -> Vec<(&'static str,
         ("wrapped", wrapped::wrapped_report("Ada", 2026, &no_stats)),
         (
             "wso",
-            club_results::report("WSO", "W", "Open", &club_meet_stats()),
+            group_results::report("WSO", "W", "Open", &club_meet_stats()),
         ),
         (
             "wso-compare",
-            group_wrapped::group_comparison_report(
+            group_compare::group_comparison_report(
                 "WSO",
                 "W",
                 (2025, &no_group),

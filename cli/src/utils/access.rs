@@ -1,9 +1,9 @@
 use std::path::PathBuf;
 
-use serde::Deserialize;
 use serde_json::Value;
 use tokio::sync::Mutex;
 
+use crate::types::login::{AccessPass, Refreshed};
 use crate::utils::backend::{self, Endpoint, FunctionError, functions, queries};
 use crate::utils::cache::{Cache, StoredPass, held_until};
 use crate::utils::credentials::{self, Credentials};
@@ -123,19 +123,6 @@ pub(crate) fn on_refusal(pass: &Result<String, NoPass>) -> Refusal {
         Ok(_) | Err(NoPass::Unavailable(_)) => Refusal::Renew,
         Err(reason) => Refusal::Fail(reason.message()),
     }
-}
-
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub(crate) struct AccessPass {
-    pub(crate) pass: String,
-    #[serde(deserialize_with = "crate::utils::backend::whole_number")]
-    pub(crate) rotates_at: i64,
-}
-
-#[derive(Debug, Deserialize)]
-pub(crate) struct Refreshed {
-    pub(crate) active: bool,
 }
 
 pub(crate) async fn fetch_pass(base_url: &str, token: &str) -> Result<AccessPass, NoPass> {

@@ -1,18 +1,11 @@
 use anyhow::{Result, bail};
 use clap::Parser;
 use comfy_table::Table;
-use serde::Deserialize;
 
+use crate::types::rankings::NatRankingYear;
 use crate::utils::backend::{queries, query};
 use crate::utils::output::{self, Report};
 use serde_json::json;
-
-#[derive(Debug, Deserialize)]
-pub(crate) struct NatRankingYear {
-    pub(crate) name: String,
-    pub(crate) date: String,
-    pub(crate) total: f64,
-}
 
 #[derive(Parser)]
 #[command(after_help = r#"Examples:

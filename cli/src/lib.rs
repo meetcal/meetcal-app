@@ -10,10 +10,10 @@ pub async fn run(command: Commands) -> anyhow::Result<()> {
     match command {
         Commands::AdaptiveRecords(args) => commands::adaptive_records::run(args).await?,
         Commands::Attendance(args) => commands::attendance::run(args).await?,
-        Commands::ClubCompare(args) => commands::club_compare::run(args).await?,
-        Commands::ClubResults(args) => commands::club_results::run(args).await?,
+        Commands::ClubCompare(args) => commands::group_compare::run_club(args).await?,
+        Commands::ClubResults(args) => commands::group_results::run_club(args).await?,
         Commands::ClubTrends(args) => commands::group_trends::run_club(args).await?,
-        Commands::ClubWrapped(args) => commands::club_wrapped::run(args).await?,
+        Commands::ClubWrapped(args) => commands::group_wrapped::run_club(args).await?,
         Commands::Clubs(args) => commands::clubs::run(args).await?,
         Commands::Compare(args) => commands::compare::run(args).await?,
         Commands::H2h(args) => commands::h2h::run(args).await?,
@@ -37,11 +37,11 @@ pub async fn run(command: Commands) -> anyhow::Result<()> {
         Commands::Standards(args) => commands::standards::run(args).await?,
         Commands::Upgrade(args) => commands::upgrade::run(args).await?,
         Commands::Wrapped(args) => commands::wrapped::run(args).await?,
-        Commands::Wso(args) => commands::wso_results::run(args).await?,
-        Commands::WsoCompare(args) => commands::wso_compare::run(args).await?,
+        Commands::Wso(args) => commands::group_results::run_wso(args).await?,
+        Commands::WsoCompare(args) => commands::group_compare::run_wso(args).await?,
         Commands::WsoRecords(args) => commands::wso_records::run(args).await?,
         Commands::WsoTrends(args) => commands::group_trends::run_wso(args).await?,
-        Commands::WsoWrapped(args) => commands::wso_wrapped::run(args).await?,
+        Commands::WsoWrapped(args) => commands::group_wrapped::run_wso(args).await?,
         Commands::Wsos(args) => commands::wsos::run(args).await?,
     }
 

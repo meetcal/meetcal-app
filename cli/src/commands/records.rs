@@ -1,4 +1,5 @@
 use crate::types::records::Record;
+use crate::types::records::RecordCategory;
 use crate::utils::backend::{queries, query};
 use crate::utils::federations::HIDDEN_FEDERATIONS;
 use crate::utils::filters::{
@@ -11,7 +12,6 @@ use crate::utils::sort::sort_by_class;
 use crate::utils::stats::Gender;
 use anyhow::Result;
 use clap::Parser;
-use serde::Deserialize;
 use serde_json::json;
 
 #[derive(Parser)]
@@ -35,13 +35,6 @@ pub struct RecordsArgs {
     #[arg(help = "Federation: BWL, IWF, UMWF, USAMW, USAW, or WCH")]
     #[arg(long, short = 'f')]
     pub federation: String,
-}
-
-#[derive(Debug, Deserialize)]
-pub(crate) struct RecordCategory {
-    pub(crate) record_type: String,
-    pub(crate) gender: String,
-    pub(crate) age_category: String,
 }
 
 pub async fn run(args: RecordsArgs) -> Result<()> {

@@ -1,23 +1,13 @@
 use anyhow::Result;
 use clap::Parser;
 use comfy_table::Table;
-use serde::Deserialize;
 
+use crate::types::standards::Standards;
 use crate::utils::backend::{queries, query};
 use crate::utils::filters::{Filter, gender_as_matched, is_gender, no_match, server_filters};
 use crate::utils::format::{NO_VALUE, display_weight_class, number};
 use crate::utils::output::{self, Report};
 use crate::utils::stats::{Gender, weight_class};
-
-#[derive(Debug, Deserialize)]
-pub(crate) struct Standards {
-    pub(crate) weight_class: String,
-    pub(crate) standard_a: f64,
-    #[serde(default)]
-    pub(crate) standard_b: Option<f64>,
-    pub(crate) age_category: String,
-    pub(crate) gender: String,
-}
 
 #[derive(Parser)]
 #[command(

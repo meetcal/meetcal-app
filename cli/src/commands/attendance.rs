@@ -3,9 +3,9 @@ use std::collections::{BTreeMap, HashSet};
 use anyhow::{Result, bail};
 use clap::Parser;
 use comfy_table::Table;
-use serde::Deserialize;
 use serde_json::json;
 
+use crate::types::attendance::{Edition, MatchingNames};
 use crate::utils::backend::{FunctionError, queries, query};
 use crate::utils::format::{NO_VALUE, date_range, us_date};
 use crate::utils::output::{self, Report};
@@ -31,26 +31,6 @@ pub struct AttendanceArgs {
     #[arg(help = "Leave out meets whose name contains this text (repeatable)")]
     #[arg(long, short = 'x')]
     pub exclude: Vec<String>,
-}
-
-#[derive(Clone, Debug, Deserialize, PartialEq)]
-pub(crate) struct Edition {
-    pub(crate) year: Option<String>,
-    pub(crate) meet: String,
-    pub(crate) lifters: usize,
-    pub(crate) registrations: usize,
-    pub(crate) first_date: Option<String>,
-    pub(crate) last_date: Option<String>,
-    pub(crate) start_date: Option<String>,
-    pub(crate) end_date: Option<String>,
-    pub(crate) status: Option<String>,
-    pub(crate) results_titles: Vec<String>,
-}
-
-#[derive(Debug, Deserialize)]
-pub(crate) struct MatchingNames {
-    pub(crate) meets: Vec<String>,
-    pub(crate) count: usize,
 }
 
 fn given(values: &[String]) -> Vec<&str> {
