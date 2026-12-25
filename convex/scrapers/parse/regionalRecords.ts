@@ -1,3 +1,4 @@
+import { liftNamed, recordClass, setLift, type RecordGroup, type WsoRecord } from '../lib/recordClass';
 import { classKey } from '../../lib/normalize';
 import { wchFullName } from '../../lib/wch';
 import { isValidIsoDate } from '../../lib/validation';
@@ -6,8 +7,6 @@ import { recordDate, recordHolder } from './holder';
 import { mastersGroup } from './wchMastersRecords';
 import { documentDay } from './wchDates';
 import { squash, wchRecordDate, wchWeightClass } from './wchRecords';
-import { liftNamed, recordClass, setLift, type RecordGroup } from './recordClass';
-import type { WsoRecord } from './wso/common';
 
 type Mark = RecordGroup & { weightClass: string; lift: string; value: Cell | undefined; name: string; date?: Cell | undefined; location?: string };
 

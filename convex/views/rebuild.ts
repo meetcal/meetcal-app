@@ -11,9 +11,8 @@ import { deleteHeaderAndChunks, jsonChunks, readViewJsonAnyAge, readViewTextAnyA
 import { directoryNames, directoryText } from '../lib/directory';
 import { buildStats } from './builders';
 import { discoverMeets, loadMeetIndex } from './meetIndex';
-import { deleteHandled, refreshState, scheduleRefresh } from './refresh';
 import { rebuildSearchShards } from './searchDirectory';
-import { HINT_DELETE_BATCH, REBUILD_STAGES, REBUILD_STALE_MS, REBUILD_WAIT_MS, REFRESH_BUSY_RETRY_MS, type RebuildPosition, type RebuildStage, type RefreshBegin, STAGE_BUDGET_MS } from './shared';
+import { HINT_DELETE_BATCH, REBUILD_STAGES, REBUILD_STALE_MS, REBUILD_WAIT_MS, REFRESH_BUSY_RETRY_MS, type RebuildPosition, type RebuildStage, type RefreshBegin, STAGE_BUDGET_MS, deleteHandled, refreshState, scheduleRefresh } from './shared';
 
 const PAGE_SIZE = 8000;
 

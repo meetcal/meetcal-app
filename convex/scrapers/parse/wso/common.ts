@@ -1,7 +1,5 @@
 import { recordHolder, recordLift } from '../holder';
-import type { ReadLift, RecordClass } from '../recordClass';
-
-export type WsoRecord = RecordClass & { wso: string };
+import type { ReadLift } from '../../lib/recordClass';
 
 export function sheetIdOf(url: string): string {
   return (url.split('/d/')[1] ?? '').split('/')[0] ?? '';

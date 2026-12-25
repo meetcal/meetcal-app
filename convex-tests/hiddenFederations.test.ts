@@ -1,4 +1,5 @@
-import { computeStatsRows, computeMeetResults, meetHasRows, meetPageBudget, nextMeetRow } from '../convex/lib/meetData';
+import { computeStatsRows } from '../convex/lib/clubStats';
+import { computeMeetResults, meetHasRows, meetPageBudget, nextMeetRow } from '../convex/lib/meetData';
 import { INDEX_RANGES_ONE_QUERY_MAY_READ } from '../convex/lib/readBudget';
 import { MAX_INCLUDED_FEDERATIONS } from '../convex/lib/federations';
 import { readSummaries } from '../convex/lib/history';

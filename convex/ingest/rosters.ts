@@ -1,5 +1,5 @@
+import { refuseMoreEntrantsThanARosterHolds, rosterDocs, sessionDocs, sport80EntrantDocs } from '../lib/meetReads';
 import { typedKeys } from '../lib/json';
-import { MEET_ROSTER_MAX, MEET_SESSIONS_MAX, readAll } from '../lib/boundedRead';
 import { v } from 'convex/values';
 import { internalMutation, type MutationCtx } from '../_generated/server';
 import type { Doc } from '../_generated/dataModel';
@@ -38,13 +38,7 @@ export const replaceMeetAthletes = internalMutation({
     if (problems.length && !allowUnchecked) {
       throw new Error(`refusing ${meet}'s start list: ${problems.join('; ')}. If it really is so, pass '{"allowUnchecked":true}'`);
     }
-    const existing = await readAll(
-      ctx.db
-        .query('athletes')
-        .withIndex('by_meet', (q) => q.eq('meet', meet)),
-      MEET_ROSTER_MAX,
-      'athletes of one meet',
-    );
+    const existing = await rosterDocs(ctx, meet);
     for (const row of existing) await ctx.db.delete(row._id);
     for (const row of rows) {
       const memberId = row.memberId.trim() === '' ? placeholderMemberId(row.name) : row.memberId;
@@ -64,13 +58,7 @@ export const replaceMeetSchedule = internalMutation({
   handler: async (ctx, { meet, rows, allowEmpty }) => {
     if (rows.some((row) => row.meet !== meet)) throw new Error('every row must belong to `meet`');
     refuseEmptyReplace('schedule', meet, rows, allowEmpty);
-    const existing = await readAll(
-      ctx.db
-        .query('session_schedule')
-        .withIndex('by_meet', (q) => q.eq('meet', meet)),
-      MEET_SESSIONS_MAX,
-      'sessions of one meet',
-    );
+    const existing = await sessionDocs(ctx, meet);
     for (const row of existing) await ctx.db.delete(row._id);
     for (const row of rows) await ctx.db.insert('session_schedule', row);
     await recordWrite(ctx, 'session_schedule', [{ kind: 'meet', key: meet }]);
@@ -114,13 +102,7 @@ export const upsertEntryAthletes = internalMutation({
   args: { meet: v.string(), rows: v.array(entryRow), complete: v.optional(v.boolean()), allowShrink: v.optional(v.boolean()) },
   handler: async (ctx, { meet, rows, complete, allowShrink }) => {
     if (rows.some((row) => row.meet !== meet)) throw new Error('every row must belong to `meet`');
-    const existing = await readAll(
-      ctx.db
-        .query('athletes')
-        .withIndex('by_meet', (q) => q.eq('meet', meet)),
-      MEET_ROSTER_MAX,
-      'athletes of one meet',
-    );
+    const existing = await rosterDocs(ctx, meet);
     const stored = [...existing];
     const published = existing.some(hasSession);
     const counts = { inserted: 0, updated: 0, unchanged: 0, sessionSkipped: 0, notOnStartList: 0, rejected: 0, deleted: 0 };
@@ -257,11 +239,7 @@ export async function writeBuiltSchedule(
   changes: RosterChanges = NO_ROSTER_CHANGES,
   options?: BuilderOptions,
 ): Promise<{ sessions: number; placed: number; cleared: number; added: number; removed: number; revision: number }> {
-  const roster = await readAll(
-    ctx.db.query('athletes').withIndex('by_meet', (q) => q.eq('meet', meet)),
-    MEET_ROSTER_MAX,
-    'athletes of one meet',
-  );
+  const roster = await rosterDocs(ctx, meet);
   const byId = new Map(roster.map((row) => [String(row._id), row]));
   const taken = new Set<string>();
   const rowsByKey = new Map<string, Doc<'athletes'>[]>();
@@ -329,11 +307,7 @@ export async function writeBuiltSchedule(
       ...(wso ? { wso } : {}),
     });
   }
-  const existing = await readAll(
-    ctx.db.query('session_schedule').withIndex('by_meet', (q) => q.eq('meet', meet)),
-    MEET_SESSIONS_MAX,
-    'sessions of one meet',
-  );
+  const existing = await sessionDocs(ctx, meet);
   for (const row of existing) await ctx.db.delete(row._id);
   for (const row of published.rows) await ctx.db.insert('session_schedule', { ...row, meet });
   await recordWrite(ctx, 'athletes', [
@@ -346,11 +320,7 @@ export async function writeBuiltSchedule(
 }
 
 async function sport80RowsOf(ctx: MutationCtx, meet: string) {
-  const rows = await readAll(
-    ctx.db.query('sport80_entrants').withIndex('by_meet', (q) => q.eq('meet', meet)),
-    MEET_ROSTER_MAX,
-    'Sport80 entrants of one meet',
-  );
+  const rows = await sport80EntrantDocs(ctx, meet);
   const check = await ctx.db
     .query('sport80_entrant_checks')
     .withIndex('by_meet', (q) => q.eq('meet', meet))
@@ -374,14 +344,10 @@ export const recordSport80Entrants = internalMutation({
   args: { meet: v.string(), rows: v.array(entryRow) },
   handler: async (ctx, { meet, rows }) => {
     if (rows.some((row) => row.meet !== meet)) throw new Error('every row must belong to `meet`');
-    const roster = await readAll(
-      ctx.db.query('athletes').withIndex('by_meet', (q) => q.eq('meet', meet)),
-      MEET_ROSTER_MAX,
-      'athletes of one meet',
-    );
+    const roster = await rosterDocs(ctx, meet);
     if (!roster.some(hasSession)) return { published: false, inserted: 0, updated: 0, deleted: await forgetSport80(ctx, meet) };
     const { accepted } = acceptedEntries(rows);
-    if (accepted.length > MEET_ROSTER_MAX) throw new Error(`refusing ${meet}'s Sport80 list: ${accepted.length} entrants is more than ${MEET_ROSTER_MAX}`);
+    refuseMoreEntrantsThanARosterHolds(meet, accepted.length);
     const { rows: stored, check } = await sport80RowsOf(ctx, meet);
     const storedByKey = new Map(stored.map((row) => [athleteKey(row), row]));
     const kept = new Set<string>();

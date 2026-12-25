@@ -1,5 +1,6 @@
 'use node';
 
+import { regionalRecordsAction, type WsoSource } from './lib/regionalRecords';
 import { mapLimited } from '../lib/concurrency';
 import { HOME_NATIONS } from '../lib/wsoSources';
 import { fetchBytes, withRetries } from './lib/http';
@@ -9,7 +10,6 @@ import { readLegacyWorkbook } from './lib/wchLegacyWorkbook';
 import { readWorkbook } from './lib/xlsxRead';
 import { parseNorthernIrelandRecords, parseScottishRecords, parseWelshRecords } from './parse/homeNationRecords';
 import { NI_RECORDS, northernIrelandRecordLink, SCOTTISH_RECORDS, scottishRecordLinks, WELSH_RECORDS, welshRecordLinks } from './parse/homeNationSources';
-import { regionalRecordsAction, type WsoSource } from './wsoRecords';
 
 async function sheets(url: string) {
   const bytes = await withRetries(() => fetchBytes(url), TRANSIENT_RETRY);

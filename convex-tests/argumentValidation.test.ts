@@ -1,7 +1,8 @@
+import { isPlaceholderMeet } from '../convex/lib/meetData';
 import { ConvexError } from 'convex/values';
 import { AGE_GROUPS } from '../src/constants/nat-rankings';
 import { getWeightClasses } from '../src/utils/nat-rankings';
-import { completed as completedMeets, isPlaceholderMeet, list as listMeets, packageForMeet, upcomingWindowNow } from '../convex/meets';
+import { completed as completedMeets, list as listMeets, packageForMeet, upcomingWindowNow } from '../convex/meets';
 import { answerPremiumReadsWithoutAPass, ANONYMOUS_AUTH, fakeDb } from './fakeDb';
 import { adaptiveRecords, nationalRankings, nationalRankingsByYear } from '../convex/reference';
 import { RANKING_DIVISIONS, isRankingDivision, requireAdaptiveGender, requireKnownRankingClass } from '../convex/lib/referenceData';

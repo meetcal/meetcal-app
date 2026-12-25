@@ -1,3 +1,4 @@
+import type { RecordClass } from '../../convex/scrapers/lib/recordClass';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
@@ -12,7 +13,6 @@ import {
 import { mastersGroup, parseWchMastersRecords } from '../../convex/scrapers/parse/wchMastersRecords';
 import { readWorkbook } from '../../convex/scrapers/lib/xlsxRead';
 import type { Cell, Sheet } from '../../convex/lib/xlsx';
-import type { RecordClass } from '../../convex/scrapers/parse/recordClass';
 import { JOBS } from '../../convex/cronJobs';
 
 const workbook = readWorkbook(new Uint8Array(readFileSync(join(__dirname, 'fixtures/wch-records-20261219.xlsx'))));

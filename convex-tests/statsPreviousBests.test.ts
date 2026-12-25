@@ -1,4 +1,4 @@
-import { computeStatsRows, previousBests, statsPreviousBestKeys, type PreviousBest } from '../convex/lib/meetData';
+import { computeStatsRows, previousBests, statsPreviousBestKeys, type PreviousBest } from '../convex/lib/clubStats';
 
 type Row = Record<string, unknown>;
 

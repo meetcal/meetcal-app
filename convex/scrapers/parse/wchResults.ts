@@ -1,27 +1,16 @@
+import { MATCH_SAMPLE, MAX_FILE_ATTEMPTS, MatchSample, narrowerCategory } from '../../lib/wchMatch';
+import { verifiedEdition } from '../../lib/wchEditions';
 import { DAY_MS, isoDaysAfter, isoDateOf } from '../../lib/dates';
-import { genderNamedByWords } from '../../lib/gender';
 import { isValidIsoDate } from '../../lib/validation';
 import { yearOf } from './wchDates';
-import { verifiedEdition } from './wchEditions';
 import type { ResultFile } from './wchListings';
 import { normalizeName } from '../../lib/names';
 import { clearConflictingAffiliations, sharedAffiliation, WCH_FEDERATION, wchEventId, wchPerformanceGroups } from '../../lib/wch';
 import { categoryLabel, type OwlcmsResult, type OwlcmsResults } from './owlcms';
 
 export const RECHECK_DAYS = 21;
-export const MAX_FILE_ATTEMPTS = 3;
-
-export type FileFormat = 'pdf' | 'xlsx' | 'xls';
 
 export type LedgerEntry = { status: 'stored' | 'empty' | 'mirror' | 'failed' | 'unreadable'; attempts: number; date: string | null; checkedAt: number };
-
-export function fileFormat(bytes: Uint8Array): FileFormat | null {
-  const magic = String.fromCharCode(...bytes.slice(0, 4));
-  if (magic === '\xd0\xcf\x11\xe0' && bytes[4] === 0xa1 && bytes[5] === 0xb1 && bytes[6] === 0x1a && bytes[7] === 0xe1) return 'xls';
-  if (magic === '%PDF') return 'pdf';
-  if (magic === 'PK\u0003\u0004') return 'xlsx';
-  return null;
-}
 
 export function isDue(entry: LedgerEntry | undefined, now: number, checkedSince?: number): boolean {
   if (entry === undefined) return true;
@@ -87,12 +76,7 @@ export function meetIdentity(listing: Listing, parsed: Pick<OwlcmsResults, 'titl
   return { eventId: wchEventId(title, date), title, date };
 }
 
-export const MATCH_SAMPLE = 20;
-export const MATCH_SHARE = 0.3;
-export const MIN_MATCHED = 3;
 const EXACT_MATCH_DAYS = 14;
-
-export type MatchSample = { nameKey: string; age: string; total: number };
 
 export function matchSample(rows: readonly { name: string; age: string; total: number }[]): MatchSample[] {
   return rows
@@ -107,8 +91,6 @@ export function matchWindow(identity: Pick<MeetIdentity, 'date'> | null, title: 
   const year = yearOf(title);
   return year === null ? null : { from: `${year}-01-01`, to: `${year}-12-31` };
 }
-
-export const enoughMatched = (matched: number, asked: number) => matched >= MIN_MATCHED && matched >= Math.ceil(asked * MATCH_SHARE);
 
 export type StoredResult = {
   wchProvince?: string;
@@ -163,24 +145,6 @@ function storedResult(result: OwlcmsResult, meet: { eventId: string; meet: strin
     adaptive: false,
     federation: WCH_FEDERATION,
   };
-}
-
-const NARROWEST_FIRST = ['Masters', 'Under 10', 'Under 11', 'Under 12', 'Under 13', 'Under 14', 'Under 15', 'Under 16', 'Under 17', 'Junior', 'Under 23', 'Senior', 'Open'];
-
-const breadth = (age: string) => {
-  if (/^Masters \(\d+-\d+\)/.test(age)) return -2;
-  if (/^Masters \(\d+\+\)/.test(age)) return -1;
-  const index = NARROWEST_FIRST.findIndex((group) => age.startsWith(`${group} `));
-  return index < 0 ? NARROWEST_FIRST.length : index;
-};
-
-export function narrowerCategory(candidate: string, current: string): boolean {
-  if (candidate === current || candidate === 'Unclassified') return false;
-  if (current === 'Unclassified') return true;
-  if (/^\d+\+?kg$/.test(current)) return candidate.endsWith(' ' + current);
-  const gender = genderNamedByWords(current.toLowerCase(), 'division');
-  if (!gender || genderNamedByWords(candidate.toLowerCase(), 'division') !== gender) return false;
-  return candidate.startsWith(current + ' ') || breadth(candidate) < breadth(current);
 }
 
 export function storedResults(results: readonly OwlcmsResult[], meet: { eventId: string; meet: string; date: string }): StoredResult[] {

@@ -1,7 +1,7 @@
+import { liftNamed } from '../lib/recordClass';
 import { parseHtml } from '../lib/html';
 import { recordHolder } from './holder';
 import { iwfRecords, type IwfAge, type IwfClass, type IwfGender, type IwfRecord } from './iwfRecords';
-import { liftNamed } from './recordClass';
 
 export const iwfSiteUrl = (age: IwfAge, gender: IwfGender) =>
   `https://iwf.sport/results/world-records/?ranking_curprog=current&ranking_agegroup=${age}&ranking_gender=${gender === 'Men' ? 'm' : 'w'}`;

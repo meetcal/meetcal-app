@@ -1,5 +1,5 @@
+import { liftNamed, recordClass, type LiftName, type ReadLifts, type RecordClass } from '../lib/recordClass';
 import { recordHolder } from './holder';
-import { liftNamed, recordClass, type LiftName, type ReadLifts, type RecordClass } from './recordClass';
 import { unescapeHtml } from '../lib/html';
 import { isRecord, itemAt, kindOf } from '../../lib/json';
 

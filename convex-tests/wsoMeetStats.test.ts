@@ -1,4 +1,4 @@
-import { computeStatsRowsOfWso, registeredWithWso, statsViewItems, wsoStats, type StatsRow } from '../convex/lib/meetData';
+import { computeStatsRowsOfWso, registeredWithWso, statsViewItems, type StatsRow, wsoStats } from '../convex/lib/clubStats';
 import { meetKey } from '../convex/lib/viewKeys';
 import { jsonChunks, writeView } from '../convex/lib/views';
 import { wsoMeetStats } from '../convex/reference';

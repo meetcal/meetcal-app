@@ -1,8 +1,7 @@
 import { DAY_MS, isoDateOf, MONTH_NUMBERS as MONTHS, pad2 as pad } from '../../lib/dates';
 import { itemAt, groupOf } from '../../lib/json';
 import { pyInt } from '../lib/numbers';
-
-export type RecordHolder = { name: string; date?: string; location?: string };
+import type { RecordHolder } from '../lib/recordClass';
 
 const STANDARD = /^(?:(?:world|record|wso|state|american|national)\s+)?standard$/i;
 const EMPTY = /^(?:-+|–|—|#?n\/?a|none|tbd|vacant|open)?$/i;
@@ -73,11 +72,6 @@ export function recordHolder(
   const where = recordLocation(...location);
   if (where) holder.location = where;
   return holder;
-}
-
-export function setHolder<K extends string>(record: { [key in K]?: RecordHolder }, key: K, holder: RecordHolder | undefined): void {
-  if (holder) record[key] = holder;
-  else delete record[key];
 }
 
 const WHOLE_KG = /^(\d+) ?kg$/i;

@@ -1,4 +1,4 @@
-import { readStatsViewItems, statsViewItems, type StatsRow } from '../convex/lib/meetData';
+import { readStatsViewItems, statsViewItems, type StatsRow } from '../convex/lib/clubStats';
 import { joinJsonChunks, jsonChunks, textChunks } from '../convex/lib/views';
 import { itemAt } from '../convex/lib/json';
 

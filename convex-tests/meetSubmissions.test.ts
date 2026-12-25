@@ -1,9 +1,9 @@
+import { DAY_MS } from '../convex/lib/dates';
 import { ConvexError } from 'convex/values';
 import { getFunctionName } from 'convex/server';
 import { cleanup, email, emailContent, generateUploadUrl, submit } from '../convex/meetSubmissions';
 import {
   checkMeetSubmission,
-  DAY_MS,
   MAX_MEET_SUBMISSION_FILE_BYTES,
   MAX_MEET_SUBMISSION_FILES,
   MAX_MEET_SUBMISSION_UPLOAD_URLS_PER_DAY,

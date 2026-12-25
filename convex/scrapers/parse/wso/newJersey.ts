@@ -1,8 +1,7 @@
+import { LIFT_NAMES, liftOf, recordClass, setLift, type ReadLift, type WsoRecord } from '../../lib/recordClass';
 import { itemAt } from '../../../lib/json';
 import { parseCsv } from '../../lib/csv';
 import { recordHolder, recordLift } from '../holder';
-import { LIFT_NAMES, liftOf, recordClass, setLift, type ReadLift } from '../recordClass';
-import type { WsoRecord } from './common';
 
 export const NEW_JERSEY_TABS: readonly [name: string, age: string][] = [
   ['Open Records (all ages)', 'Senior'],

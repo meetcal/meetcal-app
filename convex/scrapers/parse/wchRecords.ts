@@ -1,3 +1,4 @@
+import { LIFT_NAMES, liftNamed, recordClass, type LiftName, type ReadLift, type RecordClass, type RecordClassName, type RecordGroup } from '../lib/recordClass';
 import { errorMessage } from '../../lib/errors';
 import { isRecord, kindOf } from '../../lib/json';
 import type { SourceFailure } from '../../lib/cronAlerts';
@@ -5,7 +6,6 @@ import type { Cell, Sheet } from '../../lib/xlsx';
 import { isValidIsoDate } from '../../lib/validation';
 import { parseHtml } from '../lib/html';
 import { recordHolder } from './holder';
-import { LIFT_NAMES, liftNamed, recordClass, type LiftName, type ReadLift, type RecordClass, type RecordClassName, type RecordGroup } from './recordClass';
 import { formatWeightClass } from './records';
 import { documentDay } from './wchDates';
 

@@ -1,8 +1,9 @@
+import { eventResultDocs } from '../lib/meetReads';
 import { candidateLifters, namesOfLifter, recordLifterName, rowsOfName } from '../lib/lifterCandidates';
 import { isSport80Result, linkFor, mergeSighting, needsSourceHistories, sameLifterFields, sameLink, soleLifterIds, type LifterFields, type SourceHistories } from '../lib/lifters';
 import { v, type Infer } from 'convex/values';
 import { itemAt } from '../lib/json';
-import { EVENT_RESULTS_MAX, MEMBER_REGISTRATIONS_MAX, readAll } from '../lib/boundedRead';
+import { MEMBER_REGISTRATIONS_MAX, readAll } from '../lib/boundedRead';
 import { internalMutation, type MutationCtx } from '../_generated/server';
 import type { Doc } from '../_generated/dataModel';
 import { writeHistories } from '../lib/history';
@@ -68,13 +69,7 @@ export function sameEditionRows(stored: readonly Doc<'lifting_results'>[], incom
 
 export async function eventResultsByKey(ctx: MutationCtx, eventId: string): Promise<Map<string, Doc<'lifting_results'>[]>> {
   const byKey = new Map<string, Doc<'lifting_results'>[]>();
-  const rows = await readAll(
-    ctx.db
-      .query('lifting_results')
-      .withIndex('by_event_and_name', (q) => q.eq('eventId', eventId)),
-    EVENT_RESULTS_MAX,
-    'results of one event',
-  );
+  const rows = await eventResultDocs(ctx, eventId);
   for (const row of rows.sort((a, b) => a._creationTime - b._creationTime)) {
     const key = resultKey(row);
     const list = byKey.get(key);
@@ -317,13 +312,7 @@ export const pruneEventResults = internalMutation({
     const names = new Set(keep.map((row) => normalizeName(row.name)));
     const dates = [...new Set(keep.map((row) => row.date))];
     const stored = (
-      await readAll(
-        ctx.db
-          .query('lifting_results')
-          .withIndex('by_event_and_name', (q) => q.eq('eventId', eventId)),
-        EVENT_RESULTS_MAX,
-        'results of one event',
-      )
+      await eventResultDocs(ctx, eventId)
     ).filter((row) => row.federation === federation && !row.adaptive && dates.some((date) => sameEditionDates(row.date, date)));
     const stale = stored.filter((row) => !kept.has(resultKey(row)));
     const dropped = stale.filter((row) => !names.has(normalizeName(row.name)));

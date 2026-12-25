@@ -1,3 +1,5 @@
+import { ON_RESULTS_URL, QC_EVENTS_URL, SK_RESULTS_URL, WCH_SOURCES } from '../../convex/lib/wch';
+import { findDate } from '../../convex/scrapers/parse/wchDates';
 import { readFileSync } from 'fs';
 import { join } from 'path';
 import {
@@ -8,11 +10,9 @@ import {
   driveFolderUrl,
   driveViewFormat,
   driveViewUrl,
-  findDate,
   MASTERS_RESULTS_URL,
   MB_PAGE_API_URL,
   NS_RESULTS_CSV_URL,
-  ON_RESULTS_URL,
   parseBcIndex,
   parseBcMeetPage,
   parseDriveFolder,
@@ -22,12 +22,10 @@ import {
   parseOnResults,
   parseQcEvents,
   parseSkResults,
-  QC_EVENTS_URL,
   seasonYear,
-  SK_RESULTS_URL,
   type ResultFile,
 } from '../../convex/scrapers/parse/wchListings';
-import { BC_PAGE_PAUSE_MS, listFiles, MAX_DRIVE_FOLDERS, WCH_SOURCES } from '../../convex/scrapers/wchListings';
+import { BC_PAGE_PAUSE_MS, listFiles, MAX_DRIVE_FOLDERS } from '../../convex/scrapers/wchListings';
 
 const fixture = (name: string) => readFileSync(join(__dirname, 'fixtures', name), 'utf8');
 

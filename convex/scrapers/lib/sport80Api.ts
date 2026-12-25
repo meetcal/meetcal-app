@@ -1,7 +1,7 @@
+import { pageRows, readSport80Env, readTablePage, type Sport80Env } from './sport80Pages';
 import { daysBetween, isoDaysAfter } from '../../lib/dates';
 import { errorMessage } from '../../lib/errors';
 import { rowCount } from '../../lib/json';
-import { pageRows, readSport80Env, readTablePage, type Sport80Env } from '../parse/sport80';
 import { SPORT80_SITES, type Sport80Federation } from '../../lib/sport80Sites';
 import { retryable, withRetries, type RetryPolicy } from './http';
 import { gaveUp, TRANSIENT_RETRY } from './transientFetch';

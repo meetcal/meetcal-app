@@ -2,7 +2,7 @@ import { v } from 'convex/values';
 import { randomHex, sha256Hex } from './lib/tokens';
 import { internal } from './_generated/api';
 import { action, internalMutation, mutation, query, type QueryCtx } from './_generated/server';
-import { isMeetCalToken } from './lib/access';
+import { isMeetCalToken, refuseDeletedUser } from './lib/access';
 import { apiError } from './lib/validation';
 import { recordTokenEvictingTheOldest, signApiToken, tokenRow, tokensConfigured, type IssuedToken } from './apiTokens';
 
@@ -184,11 +184,7 @@ export const approve = mutation({
   args: { userCode: v.string() },
   handler: async (ctx, { userCode }) => {
     const userId = await requireClerkUser(ctx);
-    const deleted = await ctx.db
-      .query('deleted_users')
-      .withIndex('by_userId', (q) => q.eq('userId', userId))
-      .first();
-    if (deleted) throw apiError(403, 'account deleted');
+    await refuseDeletedUser(ctx, userId);
     const row = await pendingLogin(ctx, userCode, Date.now());
     if (!row) throw apiError(404, 'this code has expired or was already used');
     await ctx.db.patch(row._id, { status: 'approved', approvedBy: userId });

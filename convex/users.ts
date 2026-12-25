@@ -4,7 +4,7 @@ import { v } from 'convex/values';
 import { internal } from './_generated/api';
 import { internalMutation, mutation, query, type MutationCtx, type QueryCtx } from './_generated/server';
 import type { Doc } from './_generated/dataModel';
-import { requireUserId } from './lib/access';
+import { requireUserId, isDeletedUser } from './lib/access';
 import { deleteMeetSubmission } from './lib/meetSubmissions';
 import { compareCollated } from './lib/sort';
 import { apiError, isValidIsoDate, requireNonEmpty } from './lib/validation';
@@ -20,8 +20,6 @@ export const USER_SAVED_SESSIONS_MAX = 2 * MAX_SAVED_SESSIONS_PER_USER;
 export const MAX_SAVED_SESSION_DEVICE_LEN = 64;
 export const SAVED_SESSION_WRITE_ORDER_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 export const SAVED_SESSION_WRITE_ORDER_PRUNE_BATCH = 32;
-
-export { requireUserId };
 
 type RawArgs = Record<string, unknown>;
 
@@ -389,11 +387,7 @@ export const deleteUserData = internalMutation({
   args: { userId: v.string() },
   handler: async (ctx, { userId }) => {
     if (userId.trim() === '') throw new Error('userId is required');
-    const tombstone = await ctx.db
-      .query('deleted_users')
-      .withIndex('by_userId', (q) => q.eq('userId', userId))
-      .first();
-    if (!tombstone) await ctx.db.insert('deleted_users', { userId, deletedAt: Date.now() });
+    if (!(await isDeletedUser(ctx, userId))) await ctx.db.insert('deleted_users', { userId, deletedAt: Date.now() });
     const batches = await Promise.all([
       ctx.db.query('saved_sessions').withIndex('by_userId', (q) => q.eq('userId', userId)).take(USER_DATA_DELETE_BATCH),
       ctx.db.query('user_preferences').withIndex('by_userId', (q) => q.eq('userId', userId)).take(USER_DATA_DELETE_BATCH),

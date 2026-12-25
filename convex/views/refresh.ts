@@ -2,7 +2,7 @@ import { syncMeetNames } from '../meetNames';
 import { isStringList, isTextPair, parsedAs } from '../lib/json';
 import { chunks } from '../lib/concurrency';
 import { v } from 'convex/values';
-import { internalAction, internalMutation, internalQuery, type ActionCtx, type MutationCtx, type QueryCtx } from '../_generated/server';
+import { internalAction, internalMutation, internalQuery, type ActionCtx } from '../_generated/server';
 import { internal } from '../_generated/api';
 import { compareBytes } from '../lib/sort';
 import { athleteChangeAffects, earliestSince, meetKey, natKey, SEARCH_SHARD_SIZES_VIEW } from '../lib/viewKeys';
@@ -11,9 +11,7 @@ import { buildStats } from './builders';
 import { loadMeetIndex } from './meetIndex';
 import { rebuildMeet, startRebuild } from './rebuild';
 import { applyPendingShardChanges } from './searchDirectory';
-import { HINT_DELETE_BATCH, type Hint, type HintPage, REBUILD_STAGES, REBUILD_STALE_MS, REBUILD_WAIT_MS, REFRESH_BUSY_RETRY_MS, type RebuildPosition, type RefreshBegin, STAGE_BUDGET_MS } from './shared';
-
-const REFRESH_DELAY_MS = 5000;
+import { type Hint, type HintPage, REBUILD_STAGES, REFRESH_DELAY_MS, REBUILD_STALE_MS, REBUILD_WAIT_MS, REFRESH_BUSY_RETRY_MS, type RebuildPosition, type RefreshBegin, STAGE_BUDGET_MS, deleteHandled, refreshState } from './shared';
 
 const MAX_TARGETED_HINTS = 2000;
 
@@ -26,21 +24,6 @@ const RESULT_NAMES_SYNC_BATCH = 500;
 const MEETS_PER_EXISTENCE_CHECK = 200;
 
 const REFRESH_LEASE_MS = 11 * 60 * 1000;
-
-export async function refreshState(ctx: QueryCtx) {
-  return await ctx.db
-    .query('view_state')
-    .withIndex('by_name', (q) => q.eq('name', 'refresh'))
-    .unique();
-}
-
-export async function scheduleRefresh(ctx: MutationCtx, delayMs: number = REFRESH_DELAY_MS): Promise<void> {
-  const state = await refreshState(ctx);
-  if (state?.scheduled) return;
-  await ctx.scheduler.runAfter(delayMs, internal.views.refresh, {});
-  if (state) await ctx.db.patch(state._id, { scheduled: true });
-  else await ctx.db.insert('view_state', { name: 'refresh', scheduled: true, baseline: [] });
-}
 
 function storedPosition(position: { stage: string; offset: number; after?: string; cursor?: string; startedAt?: number; again: boolean } | undefined): RebuildPosition | null {
   if (!position || position.startedAt === undefined) return null;
@@ -164,44 +147,6 @@ export const clearRebuildFailures = internalMutation({
     if (state?.rebuildFailures !== undefined) await ctx.db.patch(state._id, { rebuildFailures: undefined });
   },
 });
-
-type HintRef = { id: string; seq: number };
-
-const WRITE_CONFLICT = /changed while this mutation was being run/;
-
-function isWriteConflict(error: unknown): boolean {
-  return error instanceof Error && WRITE_CONFLICT.test(error.message);
-}
-
-async function deleteOrKeep(ctx: ActionCtx, hints: readonly HintRef[]): Promise<{ deleted: number; kept: HintRef[] }> {
-  try {
-    return { deleted: await ctx.runMutation(internal.views.deleteHints, { hints: hints.map(({ id, seq }) => ({ id, seq })) }), kept: [] };
-  } catch (error) {
-    if (!isWriteConflict(error)) {
-      console.error(`views: could not delete ${hints.length} handled hint(s); the next refresh handles them`, error);
-      return { deleted: 0, kept: [...hints] };
-    }
-    if (hints.length <= 1) {
-      console.warn(`views: kept ${hints.length} hint(s) a write changed on every try to delete them; the next refresh handles them`, error);
-      return { deleted: 0, kept: [...hints] };
-    }
-    const half = Math.ceil(hints.length / 2);
-    const first = await deleteOrKeep(ctx, hints.slice(0, half));
-    const second = await deleteOrKeep(ctx, hints.slice(half));
-    return { deleted: first.deleted + second.deleted, kept: [...first.kept, ...second.kept] };
-  }
-}
-
-export async function deleteHandled(ctx: ActionCtx, hints: readonly HintRef[]): Promise<{ deleted: number; kept: number }> {
-  let deleted = 0;
-  let kept = 0;
-  for (const batch of chunks(hints, HINT_DELETE_BATCH)) {
-    const outcome = await deleteOrKeep(ctx, batch);
-    deleted += outcome.deleted;
-    kept += outcome.kept.length;
-  }
-  return { deleted, kept };
-}
 
 export const refresh = internalAction({
   args: { after: v.optional(v.number()) },

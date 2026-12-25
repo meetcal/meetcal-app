@@ -29,10 +29,24 @@ const OWNED_NAMES = [
     instead: 'Call syncRecordType or storeFederationStandards: they check the prune before they write, and refuse one that would empty a set.',
   },
   {
+    kind: 'import',
+    names: ['MEET_ROSTER_MAX', 'MEET_SESSIONS_MAX', 'EVENT_RESULTS_MAX'],
+    in: 'convex/',
+    owners: ['convex/lib/meetReads.ts'],
+    instead: 'Read a whole roster, schedule or event through rosterDocs, sessionDocs, eventResultDocs or sport80EntrantDocs.',
+  },
+  {
+    kind: 'literal',
+    names: ['deleted_users'],
+    in: 'convex/',
+    owners: ['convex/lib/access.ts', 'convex/users.ts'],
+    instead: 'Call isDeletedUser or refuseDeletedUser.',
+  },
+  {
     kind: 'literal',
     names: ['snatchRecord', 'snatchBy'],
     in: 'convex/scrapers/',
-    owners: ['convex/scrapers/parse/recordClass.ts'],
+    owners: ['convex/scrapers/lib/recordClass.ts'],
     instead: 'Use RecordClass, LIFT_NAMES, liftNamed, liftOf and setLift instead of another lift type or map.',
   },
 ];

@@ -1,5 +1,6 @@
+import { eventResultDocs, rosterDocs } from './lib/meetReads';
 import { itemAt, last } from './lib/json';
-import { EVENT_RESULTS_MAX, MEETS_MAX, MEET_ROSTER_MAX, WSO_RECORDS_MAX, readAll } from './lib/boundedRead';
+import { MEETS_MAX, WSO_RECORDS_MAX, readAll } from './lib/boundedRead';
 import { v } from 'convex/values';
 import { logInLines } from './lib/logLines';
 import { internalMutation, internalQuery } from './_generated/server';
@@ -233,13 +234,7 @@ export const cleanupRosterRows = internalMutation({
     const found: string[] = [];
     let count = deleted;
     for (const meet of meets) {
-      const rows = await readAll(
-        ctx.db
-          .query('athletes')
-          .withIndex('by_meet', (q) => q.eq('meet', meet)),
-        MEET_ROSTER_MAX,
-        'athletes of one meet',
-      );
+      const rows = await rosterDocs(ctx, meet);
       const junkMeet =
         isJunkMeetName(meet) &&
         (await ctx.db
@@ -314,13 +309,7 @@ export const redateEventResults = internalMutation({
     if (target === undefined) throw new Error(`no meet named ${JSON.stringify(meet)}: pass the event's "date"`);
     if (!isValidIsoDate(target)) throw new Error(`not a YYYY-MM-DD date: ${JSON.stringify(target)}`);
     const rows = (
-      await readAll(
-        ctx.db
-          .query('lifting_results')
-          .withIndex('by_event_and_name', (q) => q.eq('eventId', eventId)),
-        EVENT_RESULTS_MAX,
-        'results of one event',
-      )
+      await eventResultDocs(ctx, eventId)
     ).filter((row) => row.meet === meet);
     if (rows.length === 0) throw new Error(`event ${eventId} holds no results of ${JSON.stringify(meet)}`);
     const keep = new Set(keepDates);

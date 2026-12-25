@@ -1,9 +1,9 @@
+import type { RecordClass } from '../../convex/scrapers/lib/recordClass';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { BWL_RECORD_AGES, bwlWeightClass, parseBwlRecords, readLift, recordsPageHtml, sectionGroup } from '../../convex/scrapers/parse/bwlRecords';
 import { parseHtml } from '../../convex/scrapers/lib/html';
 import { JOBS } from '../../convex/cronJobs';
-import type { RecordClass } from '../../convex/scrapers/parse/recordClass';
 
 const payload: unknown = JSON.parse(readFileSync(join(__dirname, 'fixtures/bwl-records-20261219.json'), 'utf8'));
 const html = recordsPageHtml(payload);

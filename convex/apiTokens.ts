@@ -1,7 +1,7 @@
 import { v } from 'convex/values';
 import { internal } from './_generated/api';
 import { action, httpAction, internalMutation, internalQuery, mutation, type ActionCtx, type MutationCtx } from './_generated/server';
-import { isMeetCalToken, meetcalTokenIssuer } from './lib/access';
+import { isMeetCalToken, meetcalTokenIssuer, refuseDeletedUser } from './lib/access';
 import { parseSigningJwk, publicJwk, signJwt } from './lib/jwt';
 import { apiError } from './lib/validation';
 
@@ -15,11 +15,7 @@ export const tokenRow = { tokenId: v.string(), userId: v.string(), client, creat
 type TokenRow = { tokenId: string; userId: string; client: 'cli' | 'siri'; createdAt: number; expiresAt: number };
 
 export async function recordTokenEvictingTheOldest(ctx: MutationCtx, row: TokenRow): Promise<void> {
-  const deleted = await ctx.db
-    .query('deleted_users')
-    .withIndex('by_userId', (q) => q.eq('userId', row.userId))
-    .first();
-  if (deleted) throw apiError(403, 'account deleted');
+  await refuseDeletedUser(ctx, row.userId);
   const held = await ctx.db
     .query('api_tokens')
     .withIndex('by_userId', (q) => q.eq('userId', row.userId))

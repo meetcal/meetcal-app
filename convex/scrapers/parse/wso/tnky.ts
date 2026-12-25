@@ -1,8 +1,8 @@
+import { liftNamed, recordClass, setLift, type WsoRecord } from '../../lib/recordClass';
 import { genderWordPattern } from '../../../lib/gender';
 import { parseCsv } from '../../lib/csv';
 import { recordHolder, recordLift } from '../holder';
-import { liftNamed, recordClass, setLift } from '../recordClass';
-import { plusLast, type SheetTab, type WsoRecord } from './common';
+import { plusLast, type SheetTab } from './common';
 
 export const TNKY_SHEET_ID = '1LojCwOI-D3SrCYQ8GDMV3rZ7OGOwNY7r';
 

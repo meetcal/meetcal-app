@@ -14,7 +14,6 @@ export const MAX_MEET_SUBMISSION_FILE_NAME_LEN = 200;
 export const MAX_MEET_SUBMISSION_EMAIL_LEN = 254;
 export const MEET_SUBMISSION_FILE_EXTENSIONS = ['pdf', 'jpg', 'jpeg', 'png', 'heic', 'heif', 'webp', 'xlsx', 'xls', 'csv', 'doc', 'docx'] as const;
 
-export { DAY_MS };
 export const MEET_SUBMISSION_RETENTION_DAYS = 30;
 export const MEET_SUBMISSION_RETENTION_MS = MEET_SUBMISSION_RETENTION_DAYS * DAY_MS;
 export const ORPHAN_UPLOAD_MS = DAY_MS;

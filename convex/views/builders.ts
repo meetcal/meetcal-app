@@ -1,10 +1,11 @@
+import { clubAthleteCounts, computeStats, previousBests, statsPreviousBestKeys, statsViewItems, type PreviousBest } from '../lib/clubStats';
+import { rosterDocs } from '../lib/meetReads';
 import { isoDateOf } from '../lib/dates';
-import { MEET_ROSTER_MAX, readAll } from '../lib/boundedRead';
 import { chunks } from '../lib/concurrency';
 import { v } from 'convex/values';
 import { internalAction, internalMutation, internalQuery, type ActionCtx, type MutationCtx } from '../_generated/server';
 import { internal } from '../_generated/api';
-import { athletesWithSessions, clubAthleteCounts, computeMeetResults, computeRoster, computeScheduleRows, computeStats, computeTimelines, meetByName, packageAthlete, packageStaticText, plainRoster, previousBests, statsPreviousBestKeys, statsViewItems, toApiMeet, type PreviousBest, type TimelinesView } from '../lib/meetData';
+import { athletesWithSessions, computeMeetResults, computeRoster, computeScheduleRows, computeTimelines, meetByName, packageAthlete, packageStaticText, plainRoster, toApiMeet, type TimelinesView } from '../lib/meetData';
 import { normalizeName } from '../lib/names';
 import { countedRowKey } from '../lib/lifterKeys';
 import { ADAPTIVE_RECORDS_SEASON_START, computeAdaptiveRecords, clubNamesPage, computeIntlRankings, bestTotalPerAthlete, type LinkedTotal, nationalRankingPage, rankedTotalOf, type RankedTotal, computeStandards, computeWsoList, computeWsoRows } from '../lib/referenceData';
@@ -123,13 +124,7 @@ export const buildMeetTimelines = internalMutation({
   args: { meet: v.string() },
   handler: async (ctx, { meet }) => {
     const sources = await snapshotVersions(ctx, VIEW_SOURCES.meetTimelines);
-    const roster = await readAll(
-      ctx.db
-        .query('athletes')
-        .withIndex('by_meet', (q) => q.eq('meet', meet)),
-      MEET_ROSTER_MAX,
-      'athletes of one meet',
-    );
+    const roster = await rosterDocs(ctx, meet);
     const horizon = yearsAgo(TIMELINE_YEARS);
     const names = [...new Set(roster.map((a) => a.name))].sort(compareBytes);
     const timelines = await computeTimelines(ctx, names, horizon);
@@ -148,13 +143,7 @@ export const buildMeetStats = internalMutation({
   handler: async (ctx, { meet, sources, known }) => {
     const stamp = sources ?? (await snapshotVersions(ctx, VIEW_SOURCES.meetStats));
     const { rows, latest } = await computeStats(ctx, meet, undefined, known ?? []);
-    const roster = await readAll(
-      ctx.db
-        .query('athletes')
-        .withIndex('by_meet', (q) => q.eq('meet', meet)),
-      MEET_ROSTER_MAX,
-      'athletes of one meet',
-    );
+    const roster = await rosterDocs(ctx, meet);
     await writeView(ctx, meetKey(meet, 'stats'), jsonChunks(statsViewItems(rows, clubAthleteCounts(roster))), stamp, { meta: latest });
     return rows.length;
   },

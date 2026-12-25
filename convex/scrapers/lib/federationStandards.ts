@@ -2,7 +2,7 @@ import * as Effect from 'effect/Effect';
 
 import type { ActionCtx } from '../../_generated/server';
 import { internal } from '../../_generated/api';
-import type { RecordClassName } from '../parse/recordClass';
+import type { RecordClassName } from './recordClass';
 import { previewPrune, writeThenPrune, type PruneOptions } from './prune';
 import { syncSummary, tally, type RowOutcome, type SyncCounts } from './recordRows';
 import { storing } from './sourceError';

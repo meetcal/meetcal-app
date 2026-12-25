@@ -1,8 +1,7 @@
+import { liftNamed, recordClass, setLift, type LiftName, type WsoRecord } from '../../lib/recordClass';
 import { itemAt } from '../../../lib/json';
 import { parseHtml } from '../../lib/html';
 import { recordHolder } from '../holder';
-import { liftNamed, recordClass, setLift, type LiftName } from '../recordClass';
-import type { WsoRecord } from './common';
 
 export const MISSOURI_VALLEY_URL = 'https://missourivalleyweightlifting.org/records/';
 

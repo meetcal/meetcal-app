@@ -1,7 +1,6 @@
+import { liftNamed, recordClass, setLift, type LiftName, type WsoRecord } from '../../lib/recordClass';
 import { parseCsv } from '../../lib/csv';
 import { recordDate, recordHolder, recordLift } from '../holder';
-import { liftNamed, recordClass, setLift, type LiftName } from '../recordClass';
-import type { WsoRecord } from './common';
 import { normalizeAgeGroup } from './flat';
 
 const COLUMN = { age: 2, gender: 3, min: 6, max: 7, lift: 8, record: 9, name: 10 } as const;

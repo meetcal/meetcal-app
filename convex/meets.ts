@@ -1,5 +1,6 @@
+import { linkedResultTitles, resultTitlesOf, sessionRosterDocs } from './lib/meetReads';
 import { isAnything } from './lib/json';
-import { MEETS_MAX, MEET_ROSTER_MAX, readAll } from './lib/boundedRead';
+import { MEETS_MAX, readAll } from './lib/boundedRead';
 import { v } from 'convex/values';
 import { premiumQuery } from './lib/access';
 import { query, type QueryCtx } from './_generated/server';
@@ -13,12 +14,10 @@ import {
   computeTimelines,
   isPlaceholderMeet,
   joinRoster,
-  linkedResultTitles,
   meetByName,
   meetsNamed,
   MEET_ROWS_READ_PER_NAME,
   oldestMeetNamed,
-  resultTitlesOf,
   meetLocalDate,
   narrowSessions,
   meetPageBudget,
@@ -67,8 +66,6 @@ export function upcomingWindowNow(clientNow: number, serverNow: number): number 
   if (Math.abs(clientNow - serverNow) <= MAX_CLIENT_CLOCK_SKEW_MS) return clientNow;
   return Math.floor(serverNow / HOUR_MS) * HOUR_MS;
 }
-
-export { isPlaceholderMeet };
 
 export const list = query({
   args: { now: v.number(), ifNoneMatch: v.optional(v.string()) },
@@ -327,13 +324,7 @@ export async function liveSessionsJson(
     return JSON.stringify(athletesWithSessions(await computeRoster(ctx, meet), undefined, platform));
   }
   const [sessionAthletes, scheduleRows] = await Promise.all([
-    readAll(
-      ctx.db
-        .query('athletes')
-        .withIndex('by_meet_and_session', (q) => q.eq('meet', meet).eq('sessionNumber', sessionNumber)),
-      MEET_ROSTER_MAX,
-      'athletes of one meet',
-    ),
+    sessionRosterDocs(ctx, meet, sessionNumber),
     computeScheduleRows(ctx, meet),
   ]);
   return JSON.stringify(athletesWithSessions(joinRoster(sessionAthletes, scheduleRows), sessionNumber, platform));

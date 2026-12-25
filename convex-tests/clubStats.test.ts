@@ -1,6 +1,6 @@
+import { computeStatsRows, liftKey, medalFor, rankOf, rankingGroup, type StatsRow, clubStats } from '../convex/lib/clubStats';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { clubStats, computeStatsRows, liftKey, medalFor, rankingGroup, rankOf, type StatsRow } from '../convex/lib/meetData';
 import { formatResults } from '../convex/scrapers/parse/sport80';
 import { clubKey } from '../convex/lib/clubs';
 import { itemAt } from '../convex/lib/json';

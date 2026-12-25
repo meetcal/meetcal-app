@@ -1,5 +1,5 @@
-import { recordHolder, type RecordHolder } from './holder';
-import { liftNamed, recordClass, setLift, type RecordClass } from './recordClass';
+import { liftNamed, recordClass, setLift, type RecordClass, type RecordHolder } from '../lib/recordClass';
+import { recordHolder } from './holder';
 import { pyInt } from '../lib/numbers';
 import { parseHtml, type HTMLElement } from '../lib/html';
 import { absoluteUrl } from '../lib/http';

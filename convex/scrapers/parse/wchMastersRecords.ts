@@ -1,9 +1,9 @@
+import { liftNamed, type RecordClass, type RecordGroup } from '../lib/recordClass';
 import { errorMessage } from '../../lib/errors';
 import type { SourceFailure } from '../../lib/cronAlerts';
 import { parseHtml, type HTMLElement } from '../lib/html';
 import { recordHolder } from './holder';
 import { GENDERS, squash, wchRecordClass, wchRecordDate, wchWeightClass, type LabelledLift, type ParsedWchRecords } from './wchRecords';
-import { liftNamed, type RecordClass, type RecordGroup } from './recordClass';
 
 export const WCHM_RECORDS_PAGE = 'https://wchm.ca/wchm-weightlifting-records/';
 

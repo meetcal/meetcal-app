@@ -1,12 +1,11 @@
+import { ON_JUNIOR_2015, REGIONAL_BOOKS } from '../../convex/lib/wchRegionalBooks';
+import { publishedEdition, verifiedEdition } from '../../convex/lib/wchEditions';
 import type { PdfLine } from '../../convex/scrapers/lib/pdf';
 import { archivedOntario, publishedGroup } from '../../convex/scrapers/parse/wchArchivedDivisions';
 import { readWchBook } from '../../convex/scrapers/parse/wchBooks';
-import { publishedEdition, verifiedEdition } from '../../convex/scrapers/parse/wchEditions';
 import {
   documentedDivision,
   hasSignedAttempts,
-  ON_JUNIOR_2015,
-  REGIONAL_BOOKS,
   regionalArchive,
   verifiedAttemptPages,
 } from '../../convex/scrapers/parse/wchRegionalArchive';

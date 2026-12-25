@@ -17,7 +17,7 @@ import { itemAt } from '../convex/lib/json';
 
 jest.mock('../convex/lib/history', () => ({ writeHistories: jest.fn() }));
 jest.mock('../convex/lib/views', () => ({ bumpVersion: jest.fn() }));
-jest.mock('../convex/views', () => ({ scheduleRefresh: jest.fn() }));
+jest.mock('../convex/views/shared', () => ({ scheduleRefresh: jest.fn() }));
 
 const entry = (name: string, memberId: string, extra: Partial<Record<string, unknown>> = {}) => ({
   memberId,

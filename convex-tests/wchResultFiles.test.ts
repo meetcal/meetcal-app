@@ -1,27 +1,26 @@
+import { ALBERTA_2005, WCH_EDITIONS, verifiedEdition } from '../convex/lib/wchEditions';
+import { MATCH_SAMPLE, MAX_FILE_ATTEMPTS } from '../convex/lib/wchMatch';
+import { fileFormat } from '../convex/scrapers/lib/fileFormat';
 import { removeWchResultCopies, settleWchResultFile, wchFileContext, wchResultFiles } from '../convex/ingest';
 import { WCH_FILES_OF_ONE_KEY_MAX } from '../convex/ingest/wchFiles';
 import {
   displayName,
-  fileFormat,
   isDue,
-  MATCH_SAMPLE,
   matchSample,
   matchWindow,
   meetIdentity,
   meetTitle,
-  MAX_FILE_ATTEMPTS,
   RECHECK_DAYS,
   storedResults,
   type LedgerEntry,
 } from '../convex/scrapers/parse/wchResults';
 import type { OwlcmsResult } from '../convex/scrapers/parse/owlcms';
-import { ALBERTA_2005, verifiedEdition, WCH_EDITIONS } from '../convex/scrapers/parse/wchEditions';
 import { wchEventId } from '../convex/lib/wch';
 import { fakeDb, handlerOf } from './fakeDb';
 
 jest.mock('../convex/lib/history', () => ({ writeHistories: jest.fn() }));
 jest.mock('../convex/lib/views', () => ({ bumpVersion: jest.fn() }));
-jest.mock('../convex/views', () => ({ scheduleRefresh: jest.fn() }));
+jest.mock('../convex/views/shared', () => ({ scheduleRefresh: jest.fn() }));
 
 const NOW = Date.parse('2026-12-19T12:00:00Z');
 const DAY_MS = 24 * 60 * 60 * 1000;

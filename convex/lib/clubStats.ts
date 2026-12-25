@@ -10,7 +10,7 @@ import { normalizeName } from './names';
 import { bareWeightClass, classNamedIn } from './weightClass';
 import { athleteGenderLabel, normalizeGender } from './normalize';
 import { compareBytes, compareCollated } from './sort';
-import { TIMELINE_READ_BATCH, meetResultDocs, rosterDocs } from './meetData';
+import { TIMELINE_READ_BATCH, meetResultDocs, rosterDocs } from './meetReads';
 import { isShownByDefault } from './federations';
 
 export type StatsRow = {

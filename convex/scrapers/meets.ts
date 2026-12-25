@@ -17,8 +17,6 @@ export const fetchWidgetPage = (url: string): Promise<unknown> =>
 
 const LISTING = 'widget';
 
-export { renamedMeetMessage };
-
 export function retitledMeetMessage(from: string, to: string, storedAs: string): string {
   return `Sport80 retitled ${JSON.stringify(from)} to ${JSON.stringify(to)}; the meet is kept as ${JSON.stringify(storedAs)}, and its entries follow it. Results Sport80 publishes under the new title are stored under that title`;
 }
