@@ -15,6 +15,7 @@ struct MeetScheduleView: View {
     @EnvironmentObject private var store: WatchStore
     @Environment(\.scenePhase) private var scenePhase
     @State private var phase = Phase.loading
+    @State private var hasOpened = false
 
     var body: some View {
         content
@@ -64,6 +65,8 @@ struct MeetScheduleView: View {
                 }
             }
             .onAppear {
+                guard !hasOpened else { return }
+                hasOpened = true
                 if let day = openingDate(dates), day != dates.first { proxy.scrollTo(day, anchor: Self.belowDayHeading) }
             }
         }
