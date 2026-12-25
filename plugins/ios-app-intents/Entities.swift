@@ -123,6 +123,103 @@ struct CompDataFilters {
     }
 }
 
+enum CompDataDefaults {
+    static let gender = "Men"
+    static let ageCategory = "Senior"
+    static let seasonPattern = #"^\d{4} "#
+    static let eventPatterns = [#"^\d{4} Nationals$"#, #"^Nationals$"#]
+    static let ageCategoryOrder = [
+        "u11",
+        "u13",
+        "u15",
+        "u17",
+        "youth",
+        "junior",
+        "university",
+        "u23",
+        "u25",
+        "senior",
+    ]
+
+    static func event(in events: [String]) -> String? {
+        let sorted = newestFirst(events)
+        for pattern in eventPatterns {
+            if let preferred = sorted.first(where: { $0.range(of: pattern, options: .regularExpression) != nil }) {
+                return preferred
+            }
+        }
+        return sorted.first
+    }
+
+    static func newestFirst(_ events: [String]) -> [String] {
+        events.sorted { lhs, rhs in
+            let seasons = (season(of: lhs), season(of: rhs))
+            return seasons.0 == seasons.1 ? precedes(lhs, rhs) : seasons.0 > seasons.1
+        }
+    }
+
+    static func season(of event: String) -> Int {
+        guard let prefix = event.range(of: seasonPattern, options: .regularExpression) else { return 0 }
+        return Int(event[prefix].dropLast()) ?? 0
+    }
+
+    static func ageCategory(in categories: [String]) -> String? {
+        categories.contains(ageCategory) ? ageCategory : categories.min(by: isYounger)
+    }
+
+    static func isYounger(_ lhs: String, _ rhs: String) -> Bool {
+        let ranks = (ageRank(lhs), ageRank(rhs))
+        if ranks.0 != ranks.1 { return ranks.0 < ranks.1 }
+        guard let ages = mastersAges(lhs, rhs) else { return precedes(lhs, rhs) }
+        return ages.0 < ages.1
+    }
+
+    static func ageRank(_ category: String) -> Int {
+        let name = category.lowercased()
+        if let known = ageCategoryOrder.firstIndex(of: name) { return known }
+        return ageCategoryOrder.count + (name.hasPrefix("masters") ? 1 : 0)
+    }
+
+    static func mastersAges(_ lhs: String, _ rhs: String) -> (Int, Int)? {
+        guard ageRank(lhs) > ageCategoryOrder.count, let lhsAge = firstNumber(in: lhs), let rhsAge = firstNumber(in: rhs)
+        else { return nil }
+        return (lhsAge, rhsAge)
+    }
+
+    private static func firstNumber(in text: String) -> Int? {
+        text.range(of: "[0-9]+", options: .regularExpression).flatMap { Int(text[$0]) }
+    }
+
+    static func gender(in genders: [String]) -> String? {
+        genders.contains(gender) ? gender : genders.min(by: precedes)
+    }
+
+    private static func precedes(_ lhs: String, _ rhs: String) -> Bool {
+        lhs.compare(rhs, options: [.caseInsensitive, .diacriticInsensitive], locale: Locale(identifier: "en_US"))
+            == .orderedAscending
+    }
+}
+
+enum SpokenName {
+    static func matches(_ spoken: String, in names: [String]) -> [String] {
+        let asked = words(spoken)
+        guard !asked.isEmpty else { return [] }
+        let exact = names.filter { words($0) == asked }
+        guard exact.isEmpty else { return exact }
+        return names.filter { name in
+            let known = words(name)
+            return asked.allSatisfy { word in known.contains { $0.hasPrefix(word) } }
+        }
+    }
+
+    private static func words(_ name: String) -> [String] {
+        name.lowercased()
+            .filter { $0 != "'" && $0 != "’" }
+            .split { !$0.isLetter && !$0.isNumber }
+            .map(String.init)
+    }
+}
+
 struct MeetEntity: AppEntity, Identifiable {
     static var typeDisplayRepresentation = TypeDisplayRepresentation(name: "Meet")
     static var defaultQuery = MeetQuery()
