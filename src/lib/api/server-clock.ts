@@ -67,10 +67,6 @@ export function getServerClockSample(): ServerClockSample | null {
   return serverClockSample;
 }
 
-export function getServerClockSkewMs(): number | null {
-  return serverClockSample?.skewMs ?? null;
-}
-
 export function getTrustedNow(): Date | null {
   if (!serverClockSample) return null;
   return new Date(Date.now() + serverClockSample.skewMs);

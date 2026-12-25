@@ -1,8 +1,8 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { getFunctionName } from 'convex/server';
-import { deleteUnlistedWchResults, forgetWchResultFile, settleWchResultFile, upsertLiftingResults, wchFileContext, wchResultFiles, wchResultFileUrls } from '../../convex/ingest';
-import { backfill, reset, run } from '../../convex/scrapers/wchResults';
+import { settleWchResultFile, upsertLiftingResults, wchFileContext, wchResultFiles } from '../../convex/ingest';
+import { backfill, run } from '../../convex/scrapers/wchResults';
 import { describeFailure } from '../../convex/lib/cronAlerts';
 import { NOT_REACHED } from '../../convex/scrapers/lib/budget';
 import type { TableLine } from '../../convex/scrapers/parse/owlcms';
@@ -53,9 +53,6 @@ const HANDLERS: Record<string, unknown> = {
   'ingest:wchFileContext': wchFileContext,
   'ingest:settleWchResultFile': settleWchResultFile,
   'ingest:upsertLiftingResults': upsertLiftingResults,
-  'ingest:wchResultFileUrls': wchResultFileUrls,
-  'ingest:forgetWchResultFile': forgetWchResultFile,
-  'ingest:deleteUnlistedWchResults': deleteUnlistedWchResults,
 };
 
 function actionCtx() {
@@ -295,30 +292,5 @@ describe('wch-results backfill', () => {
     await step(ctx, scheduled[1]?.args as Record<string, unknown>);
     expect(mockListFiles.mock.calls.map(([source]) => source)).toEqual(['bc', 'bc', 'masters']);
     expect(scheduled).toHaveLength(2);
-  });
-});
-
-describe('wch-results reset', () => {
-  it('forgets every file and its results, and any WCH result no file lists, leaves other federations alone, and the next run stores them again', async () => {
-    mockListFiles.mockImplementation(async (source) =>
-      source === 'bc' ? [listing('bc', SPRING, '2026 Spring Open', '2026-04-12'), listing('bc', MASTERS, '2026 Canadian Masters Championships', '2026-06-01')] : [],
-    );
-    const springBytes = pdf('spring', springLines);
-    const mastersBytes = pdf('masters', mastersLines);
-    mockBytes.mockImplementation(async (url) => (url === SPRING ? springBytes : mastersBytes));
-    const { ctx, rows, db } = actionCtx();
-    await runJob(ctx);
-    const springEvent = rows('lifting_results').find((row) => row.meet === '2026 Spring Open');
-    const sharing = { eventId: springEvent?.eventId, meet: '2026 Spring Open', date: '2026-04-12', age: "Junior Women's 58kg", total: 100, adaptive: false };
-    await db.insert('lifting_results', { ...sharing, name: 'Ann Lee', nameKey: 'ann lee', federation: 'USAW' });
-    await db.insert('lifting_results', { ...sharing, name: 'Ivy Orphan', nameKey: 'ivy orphan', federation: 'WCH' });
-    expect(rows('lifting_results')).toHaveLength(13);
-
-    await handlerOf<Record<string, unknown>, void>(reset)(ctx, {});
-
-    expect(rows('wch_result_files')).toEqual([]);
-    expect(rows('lifting_results').map((row) => row.federation)).toEqual(['USAW']);
-    await expect(runJob(ctx)).resolves.toEqual({ files: 2, stored: 2 });
-    expect(rows('lifting_results')).toHaveLength(12);
   });
 });
