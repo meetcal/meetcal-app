@@ -26,7 +26,8 @@ it('writes the club right after the name', () => {
     weighInTime: '7:00 AM',
     weightClass: '71',
   };
-  const [header, line] = buildScheduleCsv([row], { group: 'G', meet: 'M' }).split('\n');
+  const csv = buildScheduleCsv([row], { group: 'G', meet: 'M' }).replace(/^\uFEFF/, '');
+  const [header, line] = csv.split('\n');
   expect(header).toBe('Group,Meet,Name,Club,Weight Class,Session,Platform,Date,Start Time');
   expect(line).toBe('G,M,Robin Sample,North Barbell,71,1,Red,"Sat, Jun 20",9:00 AM');
 });
