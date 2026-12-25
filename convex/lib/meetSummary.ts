@@ -1,3 +1,4 @@
+import { yearOf } from './dates';
 import { attemptCounts } from './attempts';
 import type { Gender } from './gender';
 import { parseDivision, plausible, rowQpoints, rowSinclair } from './leaderboard';
@@ -85,7 +86,7 @@ export function summarizeEdition(meet: string, year: string, rows: readonly ApiL
 export function editionSummaries(meet: string, rows: readonly ApiLiftingResult[]): EditionSummary[] {
   const byYear = new Map<string, ApiLiftingResult[]>();
   for (const row of rows) {
-    const year = row.date.slice(0, 4);
+    const year = yearOf(row.date);
     const edition = byYear.get(year);
     if (edition) edition.push(row);
     else byYear.set(year, [row]);

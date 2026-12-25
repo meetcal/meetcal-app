@@ -8,6 +8,7 @@ import { disambiguatedMeetName, MAX_DISAMBIGUATED_NAMES, oldestMeet, type ZoneFo
 import { meetStatusAt, nextMeetStatus, type MeetStatus } from '../lib/meetStatus';
 import { normalizeName } from '../lib/names';
 import { isMeetTimeZone } from '../lib/validation';
+import { knownVenuePart } from '../lib/venue';
 import { type WriteHint, recordWrite } from './hints';
 import { type UpsertOutcome } from './shared';
 
@@ -293,8 +294,6 @@ export const setMeetStatus = internalMutation({
   },
 });
 
-const PLACEHOLDERS = new Set(['', 'TBD', 'Unknown']);
-
 export const syncUsamwEvents = internalMutation({
   args: { events: v.array(v.object({ name: v.string(), startDate: v.string(), endDate: v.string(), venueName: v.string(), venueCity: v.string(), venueState: v.string(), timeZone: v.optional(v.string()) })) },
   handler: async (ctx, { events }) => {
@@ -369,7 +368,8 @@ export const syncUsamwEvents = internalMutation({
       }
       const site: Partial<Doc<'meets'>> = { startDate: event.startDate, endDate: event.endDate };
       for (const field of ['venueName', 'venueCity', 'venueState'] as const) {
-        if (!PLACEHOLDERS.has(event[field])) site[field] = event[field];
+        const known = knownVenuePart(event[field]);
+        if (known) site[field] = known;
       }
       if (site.venueState && !match.timeZoneLocked) {
         if (event.timeZone?.trim()) site.timeZone = event.timeZone;
