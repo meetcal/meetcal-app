@@ -1,0 +1,22 @@
+{
+  "function": "deviceLogin:describe",
+  "encoding": "value",
+  "answers": [
+    {
+      "args": {
+        "userCode": "WXYZ-BCDF"
+      },
+      "body": {
+        "deviceName": "Fixture Laptop",
+        "createdAt": 1790855940000,
+        "expiresAt": 1790856060000
+      }
+    },
+    {
+      "args": {
+        "userCode": "BBBB-BBBB"
+      },
+      "body": null
+    }
+  ]
+}

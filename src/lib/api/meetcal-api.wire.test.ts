@@ -66,6 +66,7 @@ function omit(source: Row, keys: readonly string[]): Row {
   return Object.fromEntries(Object.entries(source).filter(([key]) => !keys.includes(key)));
 }
 
+const TIED_TOTAL = 184;
 const RESULT_FIELDS_THE_APP_DROPS = ['id', 'federation', 'adaptive'];
 
 function expectSameRowsOnTheirKeys(mapped: readonly object[], body: unknown) {
@@ -198,12 +199,15 @@ const CHECKS: Record<string, Check> = {
   'reference:qualifyingTotalCategories': async (_args, body) =>
     expectSameRowsOnTheirKeys(await fetchApiQualifyingTotalCategories(), body),
   'reference:intlRankings': async (_args, body) => expectSameRowsOnTheirKeys(await freshAnswer(fetchApiIntlRankingsTagged(null)), body),
-  'reference:nationalRankings': async (args, body) =>
-    expectSameRowsOnTheirKeys(await freshAnswer(fetchApiNationalRankingsTagged(null, text(args, 'federation'), text(args, 'ageCategory'))), body),
+  'reference:nationalRankings': async (args, body) => {
+    const rankings = await freshAnswer(fetchApiNationalRankingsTagged(null, text(args, 'federation'), text(args, 'ageCategory')));
+    expectSameRowsOnTheirKeys(rankings, body);
+    expect(rankings.filter(({ total }) => total === TIED_TOTAL).map(({ rank }) => rank)).toEqual([1, 1, 1]);
+  },
   'reference:wsoRecords': async (args, body) =>
     expectSameRowsOnTheirKeys(await freshAnswer(fetchApiWsoRecordsTagged(null, text(args, 'wso'), optionalText(args, 'ageCategory'), optionalText(args, 'gender'))), body),
   'reference:adaptiveRecords': async (args, body) =>
-    expectSameRowsOnTheirKeys(await fetchApiAdaptiveRecords(text(args, 'gender'), text(args, 'excludeFederation')), body),
+    expectSameRowsOnTheirKeys(await fetchApiAdaptiveRecords(text(args, 'gender')), body),
   'reference:wsoList': async (_args, body) => expect(await freshAnswer(fetchApiWsoListTagged(null))).toEqual(body),
   'reference:wsoAgeGroups': async (args, body) => expect(await fetchApiWsoAgeGroups(text(args, 'wso'))).toEqual(body),
   'reference:clubs': async (_args, body) => expect(await freshAnswer(fetchApiClubNamesTagged(null))).toEqual(body),

@@ -14,7 +14,7 @@ import {
   shownResultOfMeetWithRanges,
 } from './lib/meetData';
 import { paddedDate, type MeetStatus } from './lib/meetStatus';
-import { ADAPTIVE_RECORDS_SEASON_START, clubNamesPage, computeAdaptiveRecords, computeIntlRankings, computeNationalRankingsForYear, computeQualifyingTotals, computeRecords, computeStandards, computeWsoList, computeWsoRows, distinctCollated, filterWsoRows, bestTotalPerAthlete, nationalRankingPage, rankedTotalOf, requireAdaptiveGender, requireKnownRankingClass, wsoAgeGroups as ageGroupsOf, type WsoRecordRow, isWsoRecordRow } from './lib/referenceData';
+import { ADAPTIVE_RECORDS_SEASON_START, clubNamesPage, computeAdaptiveRecords, computeIntlRankings, computeNationalRankingsForYear, computeQualifyingTotals, computeRecords, computeStandards, computeWsoList, computeWsoRows, distinctCollated, filterWsoRows, nationalRankingOf, nationalRankingPage, requireAdaptiveGender, requireKnownRankingClass, wsoAgeGroups as ageGroupsOf, type WsoRecordRow, isWsoRecordRow } from './lib/referenceData';
 import { athleteGenderLabel } from './lib/normalize';
 import { DOCUMENTS_ONE_QUERY_MAY_READ, INDEX_RANGES_ONE_QUERY_MAY_READ } from './lib/readBudget';
 import { compareCollated } from './lib/sort';
@@ -30,7 +30,6 @@ import {
 } from './lib/referenceFilters';
 import {
   adaptiveKey,
-  ADAPTIVE_VIEW_ARGS,
   meetKey,
   natKey,
   qualifyingTotalsOfEventKey,
@@ -175,7 +174,7 @@ export const nationalRankings = premiumQuery('reference:nationalRankings', {
     return await viewAnyAgeOrBounded(ctx, natKey(args.federation, args.ageCategory), args.ifNoneMatch, async () => {
       const page = await nationalRankingPage(ctx, args.federation, args.ageCategory, null);
       if (!page.isDone) return null;
-      return bestTotalPerAthlete(page.rows).map(rankedTotalOf);
+      return nationalRankingOf(page.rows);
     });
   },
 });
@@ -252,7 +251,7 @@ export const wsoRecords = premiumQuery('reference:wsoRecords', {
 export const adaptiveRecords = premiumQuery('reference:adaptiveRecords', {
   args: {
     gender: v.string(),
-    excludeFederation: v.string(),
+    excludeFederation: v.optional(v.string()),
     season: v.optional(v.string()),
     ifNoneMatch,
   },
@@ -260,12 +259,9 @@ export const adaptiveRecords = premiumQuery('reference:adaptiveRecords', {
     const season = args.season ?? ADAPTIVE_RECORDS_SEASON_START;
     if (!/^\d{4}$/.test(season)) throw apiError(400, 'season must be a four-digit year');
     const gender = requireAdaptiveGender(args.gender);
-    const compute = () => computeAdaptiveRecords(ctx, gender, args.excludeFederation, season);
-    const viewed =
-      season === ADAPTIVE_RECORDS_SEASON_START &&
-      ADAPTIVE_VIEW_ARGS.some((a) => a.gender === gender && a.excludeFederation === args.excludeFederation);
-    if (!viewed) return revalidated(await compute(), args.ifNoneMatch);
-    return await viewOrLive(ctx, adaptiveKey(gender, args.excludeFederation, season), args.ifNoneMatch, compute);
+    const compute = () => computeAdaptiveRecords(ctx, gender, season);
+    if (season !== ADAPTIVE_RECORDS_SEASON_START) return revalidated(await compute(), args.ifNoneMatch);
+    return await viewOrLive(ctx, adaptiveKey(gender, season), args.ifNoneMatch, compute);
   },
 });
 

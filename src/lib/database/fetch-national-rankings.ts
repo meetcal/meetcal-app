@@ -12,26 +12,13 @@ export type NationalRanking = {
   id: number;
   name: string;
   total: number;
+  rank: number;
 };
 
 export const MAX_CACHED_RANKING_CLASSES = 24;
 
 function mapRankings(rows: readonly Readonly<ApiNationalRankingRow>[]): NationalRanking[] {
-  const seenNames = new Set<string>();
-  const rankings: NationalRanking[] = [];
-  let idx = 0;
-
-  rows.forEach((row) => {
-    if (!row.name || row.total == null || seenNames.has(row.name)) return;
-    seenNames.add(row.name);
-    rankings.push({
-      id: idx++,
-      name: row.name,
-      total: row.total,
-    });
-  });
-
-  return rankings;
+  return rows.flatMap(({ name, total, rank }, id) => (!name || total === null || rank === null ? [] : [{ id, name, total, rank }]));
 }
 
 function readNationalRankingsCache(weightClassAge: string) {

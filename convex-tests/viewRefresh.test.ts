@@ -652,7 +652,7 @@ describe('full rebuild', () => {
       views: [
         header(meetKey('Deleted Meet', 'schedule'), 10),
         header(natKey('USAW', 'Deleted class'), 10),
-        header('adaptive|men|BWL|2025', 10),
+        header('adaptive|men|2025', 10),
         header(natKey('USAW', 'Rebuilt'), 500),
         header(meetKey('Written Meanwhile', 'schedule'), 10),
         header(natKey('USAW', 'Failed'), 10),
@@ -709,7 +709,7 @@ describe('search suggestions for a caller that asks for one hidden federation', 
     await writeView(h.ctx as never, RESULT_NAMES_VIEW, textChunks(LIFTERS.map(([name]) => name).join('\n')), [], { text: true });
     const full = async (includeFederations?: string[]) =>
       handlerOf(live)(h.ctx, { endpoint: 'searchSuggestions', args: { query: 'An', includeFederations } });
-    const answer = (suggestions: string[]) => JSON.stringify({ matched_name: null, suggestions, results: [], truncated: false });
+    const answer = (suggestions: string[]) => JSON.stringify({ matched_name: null, suggestions, results: [], truncated: false, choice: null });
     expect(await full()).toBe(answer(['Ann Lee']));
     expect(await full(['WCH'])).toBe(answer(['Ann Lee', 'Ann Leeming']));
     expect(await full(['WCH', 'BWL'])).toBe(answer(['Ann Lee', 'Ann Leeds', 'Ann Leeming']));

@@ -41,6 +41,7 @@ export type ApiIntlRankingRow = {
 export type ApiNationalRankingRow = {
   name: string | null;
   total: number | null;
+  rank: number | null;
 };
 
 export type ApiWsoRecordRow = {
@@ -113,6 +114,7 @@ function validateApiNationalRankings(
   return validateRows(json, '/data/nat-rankings', (row) => ({
     name: nullableString(row.name),
     total: nullableNumber(row.total),
+    rank: nullableNumber(row.rank),
   }));
 }
 
@@ -250,22 +252,18 @@ export function fetchApiWsoRecordsTagged(
 function fetchApiAdaptiveRecordsTagged(
   knownTag: string | null,
   gender: string,
-  excludeFederation: string,
 ): Promise<TaggedAnswer<Rows<ApiAdaptiveRecordRow>>> {
   return revalidateTagged(
     '/data/adaptive',
     'reference:adaptiveRecords',
-    { excludeFederation, gender },
+    { gender },
     validateApiAdaptiveRecords,
     { knownTag },
   );
 }
 
-export async function fetchApiAdaptiveRecords(
-  gender: string,
-  excludeFederation: string,
-): Promise<Rows<ApiAdaptiveRecordRow>> {
-  return freshValue(await fetchApiAdaptiveRecordsTagged(null, gender, excludeFederation), '/data/adaptive');
+export async function fetchApiAdaptiveRecords(gender: string): Promise<Rows<ApiAdaptiveRecordRow>> {
+  return freshValue(await fetchApiAdaptiveRecordsTagged(null, gender), '/data/adaptive');
 }
 
 export async function fetchApiWsoListTagged(knownTag: string | null): Promise<TaggedAnswer<string[]>> {

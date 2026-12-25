@@ -94,13 +94,19 @@ export const readQualifyingTotalCategories = (value: unknown) => {
   return { events, ageGroupsByEvent };
 };
 
-export const readNationalRankings = arrayOf((value) => {
+const readRankedRows = arrayOf((value) => {
   if (!isRecord(value) || typeof value.name !== 'string') return undefined;
   const id = finiteNumber(value.id);
   const total = finiteNumber(value.total);
-  if (id === null || total === null) return undefined;
-  return { id, name: value.name, total };
+  const rank = finiteNumber(value.rank);
+  if (id === null || total === null || rank === null) return undefined;
+  return { id, name: value.name, total, rank };
 });
+
+export function readNationalRankings(value: unknown) {
+  const rankings = readRankedRows(value);
+  return Array.isArray(value) && rankings?.length === value.length ? rankings : undefined;
+}
 
 export const readClubMeets = arrayOf((value) => {
   if (!isRecord(value) || typeof value.meet !== 'string' || value.meet.length === 0) return undefined;

@@ -1,0 +1,37 @@
+{
+  "function": "schedulePublications:publications",
+  "encoding": "value",
+  "answers": [
+    {
+      "args": {
+        "meet": "2026 Wire Fixture Builder Open"
+      },
+      "body": {
+        "organizer": false,
+        "publications": [
+          {
+            "id": "schedule_publications:21",
+            "status": "pending",
+            "createdAt": 1790855940000,
+            "decidedAt": null
+          },
+          {
+            "id": "schedule_publications:20",
+            "status": "live",
+            "createdAt": 1790855820000,
+            "decidedAt": 1790855820000
+          }
+        ]
+      }
+    },
+    {
+      "args": {
+        "meet": "2026 Wire Fixture Builder Classic"
+      },
+      "body": {
+        "organizer": true,
+        "publications": []
+      }
+    }
+  ]
+}

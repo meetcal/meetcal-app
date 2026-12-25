@@ -46,6 +46,7 @@ import { compareBytes } from './lib/sort';
 import { datedSearch, readShownHistories, suggestedNames, type Histories, type SearchAnswer } from './lib/nameSearch';
 import { DEFAULT_FEDERATION, federationFilter, federationOfRow, filterFor, includeFederationsArg, isShownByDefault } from './lib/federations';
 import { federationOfSiteId } from './lib/sport80Sites';
+import { athleteChoice, type AthleteChoice } from './lib/athleteChoice';
 import { selectWrapped, type WrappedAnswer } from './lib/wrapped';
 import { meetKey } from './lib/viewKeys';
 import { readFreshView } from './lib/views';
@@ -524,18 +525,19 @@ export const search = query({
     pass: v.optional(v.string()),
     includeFederations: includeFederationsArg,
   },
-  handler: async (ctx, args): Promise<SearchAnswer> => {
+  handler: async (ctx, args): Promise<SearchAnswer & { choice: AthleteChoice | null }> => {
     requireNonEmpty('query', args.query);
     requireIsoDate('start_date', args.startDate);
     requireIsoDate('end_date', args.endDate);
     const shown = filterFor(args.includeFederations);
 
     if (args.startDate === undefined || args.endDate === undefined) {
-      return { matched_name: null, suggestions: await suggestedNames(ctx, args.query, shown), results: [], truncated: false };
+      return { matched_name: null, suggestions: await suggestedNames(ctx, args.query, shown), results: [], truncated: false, choice: null };
     }
     await premiumRead(ctx, 'results:search', args.pass);
     if (args.endDate < args.startDate) throw apiError(400, 'end_date must not be before start_date');
-    return await datedSearch(ctx, args.query, args.startDate, args.endDate, { shown });
+    const answer = await datedSearch(ctx, args.query, args.startDate, args.endDate, { shown });
+    return { ...answer, choice: athleteChoice(answer) };
   },
 });
 

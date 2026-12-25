@@ -3,6 +3,8 @@ import { join } from 'node:path';
 import { getFunctionName } from 'convex/server';
 import * as accessPass from '../convex/accessPass';
 import * as apiTokens from '../convex/apiTokens';
+import * as connectors from '../convex/connectors';
+import * as deviceLogin from '../convex/deviceLogin';
 import * as entitlements from '../convex/entitlements';
 import { PREMIUM_ACTIONS, PREMIUM_FUNCTIONS } from '../convex/lib/access';
 import { directoryText } from '../convex/lib/directory';
@@ -13,15 +15,37 @@ import * as meetSubmissions from '../convex/meetSubmissions';
 import * as meets from '../convex/meets';
 import * as reference from '../convex/reference';
 import * as results from '../convex/results';
+import * as scheduleBuilder from '../convex/scheduleBuilder';
+import * as scheduleBuilderLoad from '../convex/scheduleBuilderLoad';
+import * as schedulePublications from '../convex/schedulePublications';
+import { fetchWidgetPage } from '../convex/scrapers/meets';
 import { fakeMutationCtx, handlerOf } from './support/fakeDb';
+import { SITE } from './support/identity';
+import { SPORT80_LISTING, websiteSeed } from './support/websiteWorld';
 import { asksForHiddenFederations, readWireFixture, WIRE_FIXTURE_DIR, wireFixtureFile, type WireEncoding } from './wireFixture';
+
+jest.mock('../convex/scrapers/meets', () => ({ ...jest.requireActual('../convex/scrapers/meets'), fetchWidgetPage: jest.fn() }));
+const fetchWidgetPageMock = fetchWidgetPage as jest.MockedFunction<typeof fetchWidgetPage>;
 
 const NOW = Date.UTC(2026, 9, 1, 12);
 const PASS = 'fixture-pass';
 const USER = 'user_fixture';
 const CLERK_IDENTITY = { subject: USER, issuer: 'https://clerk.example.com' };
 
-const MODULES: Record<string, Record<string, unknown>> = { accessPass, apiTokens, entitlements, meetSubmissions, meets, reference, results };
+const MODULES: Record<string, Record<string, unknown>> = {
+  accessPass,
+  apiTokens,
+  connectors,
+  deviceLogin,
+  entitlements,
+  meetSubmissions,
+  meets,
+  reference,
+  results,
+  scheduleBuilder,
+  scheduleBuilderLoad,
+  schedulePublications,
+};
 
 type Kind = 'query' | 'mutation' | 'action';
 
@@ -67,6 +91,29 @@ const SHARED_FUNCTIONS: Record<string, Kind> = {
   'results:wrapped': 'query',
   'results:wsoElite': 'action',
 };
+
+const WEBSITE_FUNCTIONS: Record<string, Kind> = {
+  'apiTokens:revokeAllCli': 'mutation',
+  'connectors:decide': 'mutation',
+  'connectors:describe': 'query',
+  'connectors:revoke': 'mutation',
+  'deviceLogin:approve': 'mutation',
+  'deviceLogin:deny': 'mutation',
+  'deviceLogin:describe': 'query',
+  'scheduleBuilder:defaults': 'query',
+  'scheduleBuilder:deleteDraft': 'mutation',
+  'scheduleBuilder:draft': 'query',
+  'scheduleBuilder:drafts': 'query',
+  'scheduleBuilder:exportFile': 'query',
+  'scheduleBuilder:preview': 'query',
+  'scheduleBuilder:saveDraft': 'mutation',
+  'scheduleBuilderLoad:load': 'action',
+  'scheduleBuilderLoad:search': 'action',
+  'schedulePublications:publications': 'query',
+  'schedulePublications:publish': 'mutation',
+};
+
+const HELD_FUNCTIONS: Record<string, Kind> = { ...SHARED_FUNCTIONS, ...WEBSITE_FUNCTIONS };
 
 const UPCOMING = '2026 Wire Fixture Open';
 const ONGOING = '2026 Wire Fixture Games';
@@ -308,8 +355,8 @@ function seed() {
   };
 }
 
-async function seededContext() {
-  const store = fakeMutationCtx(seed(), [{ _id: '_storage:fixture', _creationTime: NOW - 1_000, size: 52_000, contentType: 'application/pdf' }]);
+async function seededContext(fn: string) {
+  const store = fakeMutationCtx(fn in WEBSITE_FUNCTIONS ? await websiteSeed(USER, NOW) : seed(), [{ _id: '_storage:fixture', _creationTime: NOW - 1_000, size: 52_000, contentType: 'application/pdf' }]);
   await writeView(
     { db: store.db } as never,
     RESULT_NAMES_VIEW,
@@ -332,11 +379,11 @@ function registered(fn: string): unknown {
 }
 
 async function answer(fn: string, args: Record<string, unknown>): Promise<unknown> {
-  const store = await seededContext();
+  const store = await seededContext(fn);
   const auth = { getUserIdentity: async () => CLERK_IDENTITY };
   const ctx = { ...store.ctx, auth };
   const run = (ref: unknown, runArgs: unknown) => handlerOf(registered(getFunctionName(ref as never)))(ctx, runArgs);
-  const kind = SHARED_FUNCTIONS[fn];
+  const kind = HELD_FUNCTIONS[fn];
   const called = PREMIUM.has(fn) ? { ...args, pass: PASS } : args;
   if (kind === 'action') return await handlerOf(registered(fn))({ auth, runQuery: run, runMutation: run }, called);
   return await handlerOf(registered(fn))(ctx, called);
@@ -359,8 +406,20 @@ function decoded(value: unknown): { encoding: WireEncoding; body: unknown } {
 const updating = process.env.MEETCAL_UPDATE_FIXTURES === '1';
 const files = readdirSync(WIRE_FIXTURE_DIR).filter((file) => file.endsWith('.json')).sort();
 
+const siteUrlBefore = process.env.CONVEX_SITE_URL;
+
+beforeAll(() => {
+  process.env.CONVEX_SITE_URL = SITE;
+});
+
+afterAll(() => {
+  if (siteUrlBefore === undefined) delete process.env.CONVEX_SITE_URL;
+  else process.env.CONVEX_SITE_URL = siteUrlBefore;
+});
+
 beforeEach(() => {
   jest.spyOn(Date, 'now').mockReturnValue(NOW);
+  fetchWidgetPageMock.mockResolvedValue(SPORT80_LISTING);
 });
 
 afterEach(() => {
@@ -368,11 +427,11 @@ afterEach(() => {
 });
 
 describe('wire fixtures', () => {
-  it('cover every function two or more clients read, one file each', () => {
-    expect(files).toEqual(Object.keys(SHARED_FUNCTIONS).map(wireFixtureFile).sort());
+  it('cover every function the website reads and every function two or more clients read, one file each', () => {
+    expect(files).toEqual(Object.keys(HELD_FUNCTIONS).map(wireFixtureFile).sort());
   });
 
-  it.each(Object.keys(SHARED_FUNCTIONS))('%s answers what its fixture holds', async (fn) => {
+  it.each(Object.keys(HELD_FUNCTIONS))('%s answers what its fixture holds', async (fn) => {
     const fixture = readWireFixture(fn);
     const answers = [];
     const encodings = new Set<WireEncoding>();

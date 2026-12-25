@@ -2,10 +2,11 @@ import { HISTORY_READY } from '../convex/lib/history';
 import type { ApiLiftingResult } from '../convex/lib/results';
 import { RESULT_NAMES_VIEW } from '../convex/lib/viewKeys';
 import { textChunks, writeView } from '../convex/lib/views';
-import { distinctLifts, MAX_WRAPPED_NAME_CHOICES, selectWrapped, type WrappedAnswer, wrappedStats } from '../convex/lib/wrapped';
-import { WRAPPED_FALLBACK_NAMES, wrapped } from '../convex/results';
+import { MAX_ATHLETE_CHOICES, type AthleteChoice } from '../convex/lib/athleteChoice';
+import { distinctLifts, selectWrapped, type WrappedAnswer, wrappedStats } from '../convex/lib/wrapped';
+import { search as searchResults, WRAPPED_FALLBACK_NAMES, wrapped } from '../convex/results';
 import { MAX_SEARCH_RESULT_ROWS } from '../convex/lib/nameSearch';
-import { fakeMutationCtx, handlerOf } from './support/fakeDb';
+import { answerPremiumReadsWithoutAPass, fakeMutationCtx, handlerOf } from './support/fakeDb';
 import { itemAt } from '../convex/lib/json';
 import { statusOf } from './support/errors';
 
@@ -365,12 +366,12 @@ describe('selectWrapped', () => {
   });
 
   it('caps the name choices, and says more matched', () => {
-    const many = Array.from({ length: MAX_WRAPPED_NAME_CHOICES + 3 }, (_, i) => searchRow(`Athlete ${String(i).padStart(2, '0')} Smith`, '2025-01-01'));
+    const many = Array.from({ length: MAX_ATHLETE_CHOICES + 3 }, (_, i) => searchRow(`Athlete ${String(i).padStart(2, '0')} Smith`, '2025-01-01'));
     const answer = search({ results: many });
-    expect(answer.kind === 'ambiguous' && answer.names).toHaveLength(MAX_WRAPPED_NAME_CHOICES);
+    expect(answer.kind === 'ambiguous' && answer.names).toHaveLength(MAX_ATHLETE_CHOICES);
     expect(answer.kind === 'ambiguous' && answer.truncated).toBe(true);
 
-    const exactly = search({ results: many.slice(0, MAX_WRAPPED_NAME_CHOICES) });
+    const exactly = search({ results: many.slice(0, MAX_ATHLETE_CHOICES) });
     expect(exactly.kind === 'ambiguous' && exactly.truncated).toBe(false);
   });
 });
@@ -448,5 +449,25 @@ describe('results:wrapped', () => {
 
   it('refuses a year with more results than one search answer holds', async () => {
     expect(await ask({ query: 'Cal Busy', year: 2026 })).toEqual({ kind: 'tooManyResults', name: 'Cal Busy' });
+  });
+});
+
+describe('results:search and results:wrapped', () => {
+  answerPremiumReadsWithoutAPass();
+
+  const choiceOf = async (args: { query: string; startDate?: string; endDate?: string }) =>
+    (await handlerOf<typeof args, { choice: AthleteChoice | null }>(searchResults)(await harness(), args)).choice;
+  const YEAR = { startDate: '2026-01-01', endDate: '2026-12-31' };
+
+  it('make one choice of athlete from one search', async () => {
+    jest.spyOn(console, 'log').mockImplementation(() => {});
+    expect(await choiceOf({ query: 'smith', ...YEAR })).toEqual(await ask({ query: 'smith', year: 2026 }));
+    expect(await choiceOf({ query: 'ann lee', ...YEAR })).toEqual({ kind: 'athlete', name: 'Ann Lee' });
+    expect(await choiceOf({ query: 'Bob', ...YEAR })).toEqual({ kind: 'athlete', name: 'Bob Smith' });
+    expect(await choiceOf({ query: 'Zed Nobody', ...YEAR })).toEqual({ kind: 'none' });
+  });
+
+  it('leave a search without dates as suggestions only', async () => {
+    expect(await choiceOf({ query: 'smith' })).toBeNull();
   });
 });

@@ -210,8 +210,8 @@ describe('conditional reads for reference data', () => {
     for (let pass = 0; pass < 2; pass += 1) {
       await expect(freshAnswer(fetchApiNationalRankingsTagged(null, 'USAW', 'Senior 89'))).resolves.toMatchObject([{ name: 'Senior 89||' }]);
       await expect(freshAnswer(fetchApiNationalRankingsTagged(null, 'USAW', 'Junior 89'))).resolves.toMatchObject([{ name: 'Junior 89||' }]);
-      await expect(fetchApiAdaptiveRecords('Men', 'BWL')).resolves.toMatchObject([{ weight_class: '71kg' }]);
-      await expect(fetchApiAdaptiveRecords('Women', 'BWL')).resolves.toMatchObject([{ weight_class: '71kg' }]);
+      await expect(fetchApiAdaptiveRecords('Men')).resolves.toMatchObject([{ weight_class: '71kg' }]);
+      await expect(fetchApiAdaptiveRecords('Women')).resolves.toMatchObject([{ weight_class: '71kg' }]);
       await expect(freshAnswer(fetchApiWsoRecordsTagged(null, 'Ohio', 'Senior', 'Men'))).resolves.toHaveLength(1);
     }
 
@@ -258,8 +258,8 @@ describe('conditional reads for reference data', () => {
     await freshAnswer(fetchApiIntlRankingsTagged(null));
     await freshAnswer(fetchApiWsoListTagged(null));
     await freshAnswer(fetchApiClubNamesTagged(null));
-    await fetchApiAdaptiveRecords('Men', 'BWL');
-    await fetchApiAdaptiveRecords('Women', 'BWL');
+    await fetchApiAdaptiveRecords('Men');
+    await fetchApiAdaptiveRecords('Women');
     for (let i = 0; i < 8; i += 1) {
       await fetchApiMeetByName(`Meet ${i}`);
       await fetchApiSchedule(`Meet ${i}`);
