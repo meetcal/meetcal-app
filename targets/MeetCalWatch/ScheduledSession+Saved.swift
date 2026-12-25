@@ -33,6 +33,7 @@ extension ScheduledSession {
             id: nil,
             meet: meet,
             platform: platform,
+            platformColor: nil,
             session_number: sessionNumber,
             start_time: startTime,
             start_at_ms: startsAt.map { $0.timeIntervalSince1970 * 1000 },

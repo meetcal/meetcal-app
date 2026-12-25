@@ -1,6 +1,8 @@
 import fs from "fs";
 import path from "path";
 
+import { platformColor } from "@/constants/Colors";
+import { PlatformPalette } from "@/constants/Palette";
 import type { SavedSession } from "@/lib/saved-sessions-store";
 import { buildDataWidgetPayloads, defaultWidgetSettings } from "@/utils/dataWidgets";
 import { buildSavedWidgetRows } from "@/utils/savedWidget";
@@ -106,9 +108,9 @@ describe("saved-session row contract", () => {
     expect(sorted(swiftLetNames(body))).toEqual(sorted(SAVED_WIDGET_ROW_FIELDS));
   });
 
-  it("the Swift fields JS may omit are optional, so decoding never fails on them", () => {
+  it("the Swift fields a row may lack are optional, so decoding never fails on them", () => {
     const body = swiftStructBody(SWIFT_SHARED, "MeetCalSharedSavedSessionRow");
-    for (const field of ["start_at_ms", "day_label", "time_zone"]) {
+    for (const field of ["platformColor", "start_at_ms", "day_label", "time_zone"]) {
       expect(body).toMatch(new RegExp(`let ${field}: \\w+\\?`));
     }
   });
@@ -119,6 +121,29 @@ describe("saved-session row contract", () => {
       expect(SAVED_WIDGET_ROW_FIELDS).toContain(key);
     }
     expect(keys).toEqual(expect.arrayContaining(["start_at_ms", "start_time", "day_label"]));
+  });
+
+  it.each(["Red", "Gold", "Red 2", "Platform 3"])("carries the app's color for %s", (platform) => {
+    const row = itemAt(buildSavedWidgetRows([{ ...fullSession, platform }], "America/Denver"), 0);
+    expect(row.platformColor).toBe(platformColor(platform));
+  });
+
+  it("every platform color has the #RRGGBB form both widgets parse", () => {
+    for (const color of Object.values(PlatformPalette)) {
+      expect(color).toMatch(/^#[0-9A-F]{6}$/);
+    }
+  });
+
+  it("both widgets draw the color they are given", () => {
+    expect(kotlinReadKeys(KOTLIN_SAVED)).toContain("platformColor");
+    expect(KOTLIN_SAVED).toContain('session.platformColor?.let { setInt(R.id.platform_chip, "setColorFilter", it) }');
+    expect(SWIFT_WIDGET).toContain("MeetCalPlatforms.color(session.platform, appColor: session.platformColor)");
+  });
+
+  it("the Android chip of a row without a color is the app's neutral one", () => {
+    const colors = read("widget/res/values/widget_colors.xml");
+    expect(colors).toContain(`<color name="widget_chip_neutral">${PlatformPalette.neutral}</color>`);
+    expect(read("widget/res/layout/widget_row_saved.xml")).toContain("@drawable/widget_chip_neutral");
   });
 
   it("Swift turns the start's milliseconds into the seconds Date takes", () => {
