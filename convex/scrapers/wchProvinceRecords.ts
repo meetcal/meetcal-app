@@ -16,7 +16,7 @@ import { PROVINCE_PAGES, mbRecordLinks, nsRecordsCsv, onRecordLink, qcRecordLink
 import { parseBcRecords, parseNsRecords } from './parse/provinces/tables';
 
 const bytes = Effect.fnUntraced(function* (url: string, format: 'pdf' | 'xlsx') {
-  const file = yield* requested(() => downloadWchFile(url));
+  const file = yield* downloadWchFile(url);
   if ('unavailable' in file) return yield* new SourceUnreadable({ message: file.unavailable });
   if (file.format !== format) return yield* new SourceUnreadable({ message: `expected a ${format} provincial record file` });
   return file.bytes;

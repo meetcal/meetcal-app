@@ -15,7 +15,7 @@ const outOfTime = () => new OutOfTime({ message: OUT_OF_TIME });
 
 export type RunBudget = {
   spent: (share?: number) => boolean;
-  beforeHardStop: <A, E>(work: Effect.Effect<A, E>) => Effect.Effect<A, E | OutOfTime>;
+  beforeHardStop: <A, E>(work: Effect.Effect<A, E>, budgetShare?: number) => Effect.Effect<A, E | OutOfTime>;
   orStop: <T>(work: Promise<T>, budgetShare?: number) => Promise<T>;
   writeOnlyBeforeTheHardStop: () => void;
 };
@@ -24,11 +24,12 @@ export function runBudget(
   { budgetMs = RUN_BUDGET_MS, hardStopMs = HARD_STOP_MS, now = Date.now }: { budgetMs?: number; hardStopMs?: number; now?: () => number } = {},
 ): RunBudget {
   const started = now();
+  const timeLeft = (budgetShare?: number) => (budgetShare === undefined ? hardStopMs : budgetMs * budgetShare) - (now() - started);
   return {
     spent: (share = 1) => now() - started >= budgetMs * share,
-    beforeHardStop: (work) =>
+    beforeHardStop: (work, budgetShare) =>
       Effect.suspend(() => {
-        const timeLeftMs = hardStopMs - (now() - started);
+        const timeLeftMs = timeLeft(budgetShare);
         if (timeLeftMs <= 0) return Effect.fail(outOfTime());
         return Effect.timeoutOrElse(work, { duration: timeLeftMs, orElse: () => Effect.fail(outOfTime()) });
       }),
@@ -36,8 +37,7 @@ export function runBudget(
       if (now() - started >= hardStopMs) throw outOfTime();
     },
     orStop: async <T>(work: Promise<T>, budgetShare?: number): Promise<T> => {
-      const stopAtMs = budgetShare === undefined ? hardStopMs : budgetMs * budgetShare;
-      const timeLeftMs = stopAtMs - (now() - started);
+      const timeLeftMs = timeLeft(budgetShare);
       if (timeLeftMs <= 0) {
         work.catch(() => {});
         throw outOfTime();

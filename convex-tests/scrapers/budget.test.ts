@@ -75,6 +75,17 @@ describe("a multi-source job's time budget (#574)", () => {
       expect(started).toEqual(['first page']);
     });
 
+    it('cancels work at a share of the budget when asked, long before the hard stop', async () => {
+      const cancelled = jest.fn();
+      const work = Effect.never.pipe(Effect.onInterrupt(() => Effect.sync(cancelled)));
+      const outcome = Effect.runPromise(runBudget({ budgetMs: 1_000, hardStopMs: 5_000 }).beforeHardStop(work, 0.75)).then(() => 'answered', (error: Error) => error.message);
+      await jest.advanceTimersByTimeAsync(749);
+      expect(cancelled).not.toHaveBeenCalled();
+      await jest.advanceTimersByTimeAsync(1);
+      expect(await outcome).toBe(OUT_OF_TIME);
+      expect(cancelled).toHaveBeenCalledTimes(1);
+    });
+
     it('does not start work after the hard stop', async () => {
       let now = 0;
       const budget = runBudget({ hardStopMs: 1_000, now: () => now });
