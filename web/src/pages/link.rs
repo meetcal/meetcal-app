@@ -459,7 +459,8 @@ fn login_finished((decision, outcome): &(Decision, DeviceLoginOutcome)) -> AnyVi
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Returned {
     ToApp,
-    Nowhere,
+    Unopened,
+    Expired,
 }
 
 #[component]
@@ -479,7 +480,8 @@ fn ConnectorAccess(request: String) -> impl IntoView {
                     Some(url) if page_is_open && window().location().replace(&url).is_ok() => {
                         Returned::ToApp
                     }
-                    Some(_) | None => Returned::Nowhere,
+                    Some(_) => Returned::Unopened,
+                    None => Returned::Expired,
                 })
             }
         },
@@ -527,10 +529,12 @@ fn connector_expired() -> AnyView {
 fn connector_finished(returned: &Returned) -> AnyView {
     match returned {
         Returned::ToApp => consent_ended("Returning to your app…", ().into_any()),
-        Returned::Nowhere => consent_ended(
-            "Request Expired",
-            view! { <p>"Reconnect from your app to try again."</p> }.into_any(),
+        Returned::Unopened => consent_ended(
+            "Return to Your App",
+            view! { <p>"Your choice was saved, but this page could not open your app."</p> }
+                .into_any(),
         ),
+        Returned::Expired => connector_expired(),
     }
 }
 

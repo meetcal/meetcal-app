@@ -15,8 +15,7 @@ const LANDMARK_RULES = [
 export async function expectAccessible(page: Page, { include }: { include?: string } = {}) {
   const everything = new AxeBuilder({ page }).withTags(WCAG_TAGS);
   const { violations } = await (include === undefined ? everything : everything.include(include)).analyze();
-  const material = violations.filter(({ impact }) => impact === "serious" || impact === "critical");
-  expect(material, `${page.url()} accessibility violations`).toEqual([]);
+  expect(violations, `${page.url()} accessibility violations`).toEqual([]);
 }
 
 export async function expectLandmarks(page: Page) {

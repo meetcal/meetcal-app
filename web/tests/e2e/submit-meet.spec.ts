@@ -284,7 +284,7 @@ test("a session the server refuses says to sign in again, as /link does", async 
   await expect(page.getByRole("alert")).toHaveText("MeetCal couldn't confirm you're signed in; please sign in again");
 });
 
-test("the form has no serious accessibility violations", async ({ page }) => {
+test("the form has no accessibility violations", async ({ page }) => {
   await mockAuth(page);
   await mockSubmissions(page);
   await page.goto("/submit-meet");

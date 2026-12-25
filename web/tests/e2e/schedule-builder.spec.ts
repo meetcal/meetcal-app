@@ -787,6 +787,26 @@ test("a published meet opens on its schedule, folds in Sport80's changes, and as
   await expect(page.getByRole("button", { name: "Build Again" })).toBeVisible();
 });
 
+test("a Sport80 check still on its way when the schedule is rebuilt brings the new entries in", async ({ page }) => {
+  const calls = await mockBuilder(page, { signedIn: true, published: true });
+  await openApp(page, "/schedule-builder?meet=Turkey%20Cup");
+  const changes = page.getByRole("region", { name: "Sport80 Changes" });
+  const { held, release } = heldAnswer();
+  await routeAction(page, "scheduleBuilderLoad:load", async (_args, route) => {
+    await held;
+    await route.fallback();
+  });
+  await changes.getByRole("button", { name: "Check Sport80 Now" }).click();
+  await expect(changes.getByRole("button", { name: "Checking…" })).toBeDisabled();
+  await page.getByRole("button", { name: "Rebuild From Scratch" }).click();
+  await page.getByRole("alertdialog", { name: "Rebuild from scratch?" }).getByRole("button", { name: "Rebuild From Scratch" }).click();
+  await expect(changes).toHaveCount(0);
+  await expect.poll(() => calls.previews.at(-1)?.args.base).toBe("entries");
+  const previewsBeforeTheAnswer = calls.previews.length;
+  release();
+  await expect.poll(() => calls.previews.length).toBeGreaterThan(previewsBeforeTheAnswer);
+});
+
 test("the built schedule has no detectable accessibility violations", async ({ page }) => {
   await mockBuilder(page);
   await loadAndBuild(page);

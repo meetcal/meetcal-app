@@ -242,7 +242,7 @@ test("the request fits a small phone, with full-width touch targets", async ({ p
   expect((await page.locator(".link-device").textContent())?.length).toBeLessThanOrEqual(60);
 });
 
-test("the request and the code entry have no serious accessibility violations", async ({ page }) => {
+test("the request and the code entry have no accessibility violations", async ({ page }) => {
   await mockAuth(page);
   await mockDeviceLogin(page);
   for (const [path, heading] of [
@@ -323,6 +323,16 @@ test("a connector requires explicit approval and shows its return address", asyn
   await page.getByRole("button", { name: "Deny" }).click();
   await expect(page.getByRole("status")).toContainText("Reconnect");
   expect(decisions).toEqual([{ request: "test", approve: false }]);
+});
+
+test("a saved connector decision whose app cannot be opened does not say the request expired", async ({ page }) => {
+  await mockAuth(page, { signedIn: true });
+  await routeQuery(page, "connectors:describe", () => ({ name: "Example", redirect: "https://example.com/callback", days: 90 }));
+  await routeMutation(page, "connectors:decide", () => "https://");
+  await page.goto("/link?connector=test");
+  await page.getByRole("button", { name: "Allow Access" }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "Return to Your App" })).toBeVisible();
+  await expect(page.getByRole("status")).toContainText("Your choice was saved");
 });
 
 test("a failed connector lookup explains itself, and Try Again looks again", async ({ page }) => {

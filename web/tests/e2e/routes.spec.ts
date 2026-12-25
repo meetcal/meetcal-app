@@ -145,7 +145,7 @@ test("footer uses valid, non-nested interactive links", async ({ page }) => {
   await expect(page.locator('a[target="_blank"]:not([rel~="noopener"])')).toHaveCount(0);
 });
 
-test("public pages have no serious or critical accessibility violations", async ({ page }) => {
+test("public pages have no accessibility violations", async ({ page }) => {
   test.slow();
   for (const [path] of publicRoutes) {
     await page.goto(path);

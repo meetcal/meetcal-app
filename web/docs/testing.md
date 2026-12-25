@@ -147,7 +147,7 @@ that depend on the screen (`layout`, `marquee` and `visual`, listed as
 `mobile-chromium` and `small-mobile-chromium`. A new spec that measures layout
 joins that list. The suite also checks deep links, subscription handoffs, route
 metadata, mobile navigation, text zoom, landscape layouts, viewport overflow,
-touch-target sizing, semantic HTML, and serious or critical WCAG issues.
+touch-target sizing, semantic HTML, and WCAG issues.
 
 CI splits the suite across six runners, two for Chromium and four WebKit shards, since
 WebKit is about three times slower (the `browser-tests` matrix in

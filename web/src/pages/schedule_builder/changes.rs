@@ -30,7 +30,7 @@ pub(crate) fn sport80_panel(
             checks.try_update(|count| *count += 1);
             Ok(loaded.cooldown())
         },
-        Leaving::Cancel,
+        Leaving::Finish,
     );
     view! {
         <section
