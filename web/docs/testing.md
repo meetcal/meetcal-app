@@ -131,8 +131,10 @@ issues.
 
 Failed CI runs upload Playwright screenshots, traces, and the HTML report as a
 workflow artifact. Recording a trace slows every test, so only a test's first
-retry records one: CI retries a failure, and a local run does not. To trace a
-local failure, run that test again with `--trace on`.
+retry records one: CI retries a failure, and a local run does not. A test that
+fails once and passes on retry leaves the first failure's error and screenshot,
+and a trace of the passing run only. To trace a local failure, run that test
+again with `--trace on`.
 
 Run one project while iterating (`npm run test:e2e:desktop`,
 `npm run test:e2e:mobile`, or `npx playwright test --project=desktop-chromium`).
