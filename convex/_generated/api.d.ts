@@ -141,6 +141,7 @@ import type * as scrapers_lib_pdf from "../scrapers/lib/pdf.js";
 import type * as scrapers_lib_prune from "../scrapers/lib/prune.js";
 import type * as scrapers_lib_recordRows from "../scrapers/lib/recordRows.js";
 import type * as scrapers_lib_recordSync from "../scrapers/lib/recordSync.js";
+import type * as scrapers_lib_sourceError from "../scrapers/lib/sourceError.js";
 import type * as scrapers_lib_sport80Api from "../scrapers/lib/sport80Api.js";
 import type * as scrapers_lib_states from "../scrapers/lib/states.js";
 import type * as scrapers_lib_transientFetch from "../scrapers/lib/transientFetch.js";
@@ -371,6 +372,7 @@ declare const fullApi: ApiFromModules<{
   "scrapers/lib/prune": typeof scrapers_lib_prune;
   "scrapers/lib/recordRows": typeof scrapers_lib_recordRows;
   "scrapers/lib/recordSync": typeof scrapers_lib_recordSync;
+  "scrapers/lib/sourceError": typeof scrapers_lib_sourceError;
   "scrapers/lib/sport80Api": typeof scrapers_lib_sport80Api;
   "scrapers/lib/states": typeof scrapers_lib_states;
   "scrapers/lib/transientFetch": typeof scrapers_lib_transientFetch;
