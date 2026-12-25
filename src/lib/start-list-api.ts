@@ -52,13 +52,9 @@ function fromStoredBests(bests: AthleteBests): YearBests {
   };
 }
 
-async function getOfflineFallback(athleteName: string): Promise<YearBests> {
-  try {
-    const results = await getAllCachedLiftingResultsForAthlete(athleteName);
-    return fromStoredBests(deriveDownloadedBests(results));
-  } catch {
-    return ZERO_BESTS;
-  }
+async function downloadedBests(athleteName: string): Promise<YearBests | null> {
+  const results = await getAllCachedLiftingResultsForAthlete(athleteName).catch(() => []);
+  return results.length > 0 ? fromStoredBests(deriveDownloadedBests(results)) : null;
 }
 
 function staleRealBests(stored: StoredAthleteBests | undefined): YearBests | null {
@@ -82,8 +78,10 @@ async function settleFromLookup(
   let result: AthleteBestsLookup;
   try {
     result = await lookup;
-  } catch {
-    return staleRealBests(stored) ?? (await getOfflineFallback(athleteName));
+  } catch (error) {
+    const fallback = staleRealBests(stored) ?? (await downloadedBests(athleteName));
+    if (!fallback) throw error;
+    return fallback;
   }
   const answer = result.answered[athleteName];
   if (!answer) {

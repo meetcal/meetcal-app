@@ -166,13 +166,11 @@ describe("getLastYearBests", () => {
     expect(mockFetchApiYearBestsByNames).not.toHaveBeenCalled();
   });
 
-  it("returns zeros and does not crash when the full-history fetch throws", async () => {
+  it("rejects, rather than answering \"no results\", when the lookup fails with nothing stored", async () => {
     answerWindow({ bestSnatch: 0, bestCJ: 0, bestTotal: 0 });
     mockLatestRows.mockRejectedValue(new Error("network down"));
 
-    const result = await startListApi.getLastYearBests("Erroring Athlete");
-
-    expect(result).toEqual({ bestSnatch: 0, bestCJ: 0, bestTotal: 0 });
+    await expect(startListApi.getLastYearBests("Erroring Athlete")).rejects.toThrow("network down");
     expect(mockSaveAthleteBestsBatch).not.toHaveBeenCalled();
   });
 

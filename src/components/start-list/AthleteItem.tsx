@@ -3,7 +3,7 @@ import type { AthleteRequest } from "@/lib/api/results-api";
 import { ThemedText } from "@/components/ui/ThemedText";
 import { useExpandedRow } from "@/contexts/ExpandedIdContext";
 import type { MeetName } from "@/data/types/meet";
-import { useLastYearBests } from "@/hooks/useLastYearBests";
+import { LAST_YEAR_BESTS_FAILED_TEXT, useLastYearBests } from "@/hooks/useLastYearBests";
 import { formatReferenceKg } from "@/lib/reference-values";
 import {
   athleteEntryFacts,
@@ -194,6 +194,10 @@ export const AthleteItem = React.memo(function AthleteItem({
                     size="small"
                     color={colors.secondaryText}
                   />
+                ) : yearBests === "failed" ? (
+                  <ThemedText style={[styles.statLabel, { color: colors.secondaryText }]}>
+                    {LAST_YEAR_BESTS_FAILED_TEXT}
+                  </ThemedText>
                 ) : (
                   <>
                     <View style={styles.statItem}>
