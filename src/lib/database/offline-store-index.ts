@@ -1,7 +1,10 @@
+import * as Effect from 'effect/Effect';
+
 import { isRecord } from '@/lib/is-record';
-import AsyncStorage from '@react-native-async-storage/async-storage';
 import { MeetName } from '@/data/types/meet';
-import { createKeyedWriteChain, createWriteChain } from '@/lib/data/write-chain';
+import { createKeyedWriteChain, createWriteChain, inTurn } from '@/lib/data/write-chain';
+import { logged, storedText, storeJson } from '@/lib/device-storage';
+import { promised } from '@/lib/effects';
 import { decodePersistedTag } from './persisted-tag';
 
 const STORE_KEY = 'meetcal_offline_store';
@@ -36,12 +39,14 @@ export function meetDataWrites<T>(meetId: string, task: () => Promise<T>): Promi
   return run;
 }
 
-export async function updateStore(mutate: (store: OfflineStore) => void): Promise<void> {
-  await storeWrites(async () => {
-    const store = await getStore();
-    mutate(store);
-    await AsyncStorage.setItem(STORE_KEY, JSON.stringify(store));
-  });
+const storeUpdated = Effect.fnUntraced(function* (mutate: (store: OfflineStore) => void) {
+  const store = parseStore(yield* storedText(STORE_KEY));
+  mutate(store);
+  yield* storeJson(STORE_KEY, store);
+});
+
+export function updateStore(mutate: (store: OfflineStore) => void): Promise<void> {
+  return promised(inTurn(storeWrites, storeUpdated(mutate)));
 }
 
 export async function updateMeetEntry(
@@ -59,20 +64,14 @@ export async function updateMeetEntry(
   return changed;
 }
 
-export async function initStore(): Promise<void> {
-  try {
-    await storeWrites(async () => {
-      const store = await AsyncStorage.getItem(STORE_KEY);
-      if (!store) {
-        const initialStore: OfflineStore = {
-          meets: {}
-        };
-        await AsyncStorage.setItem(STORE_KEY, JSON.stringify(initialStore));
-      }
-    });
-  } catch (error) {
-    console.error('Error initializing store:', error);
-  }
+const storeCreated = Effect.gen(function* () {
+  if (yield* storedText(STORE_KEY)) return;
+  const initialStore: OfflineStore = { meets: {} };
+  yield* storeJson(STORE_KEY, initialStore);
+});
+
+export function initStore(): Promise<void> {
+  return promised(inTurn(storeWrites, storeCreated).pipe(Effect.catch(logged('Error initializing store:'))));
 }
 
 export function getMeetWriteGeneration(meetId: string): number {
@@ -133,19 +132,19 @@ function toOfflineStore(value: unknown): OfflineStore | null {
   return { meets };
 }
 
-export async function getStore(): Promise<OfflineStore> {
-  const store = await AsyncStorage.getItem(STORE_KEY);
-  if (store) {
+function parseStore(stored: string | null): OfflineStore {
+  if (stored) {
     try {
-      const parsed: unknown = JSON.parse(store);
+      const parsed: unknown = JSON.parse(stored);
       const validated = toOfflineStore(parsed);
-      if (validated) {
-        return validated;
-      }
+      if (validated) return validated;
     } catch (error) {
       console.warn('Store payload was invalid, reinitializing:', error);
     }
   }
-
   return { meets: {} };
+}
+
+export function getStore(): Promise<OfflineStore> {
+  return promised(storedText(STORE_KEY).pipe(Effect.map(parseStore)));
 }
