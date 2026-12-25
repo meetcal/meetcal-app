@@ -1,4 +1,4 @@
-import { isAnything } from './lib/json';
+import { isAnything, isString } from './lib/json';
 import { MEETS_MAX, MEET_ROSTER_MAX, readAll } from './lib/boundedRead';
 import { v } from 'convex/values';
 import { premiumQuery } from './lib/access';
@@ -35,11 +35,12 @@ import {
   type ZoneFormatters,
 } from './lib/meetData';
 import { namesOfLifter } from './lib/lifterCandidates';
-import { membershipsOfLifter } from './lib/lifterHistory';
+import { membershipsOfLifter, registrationsOfMember } from './lib/lifterHistory';
 import {
   compareUpcomingEntries,
   entrantIdentity,
   isEntrant,
+  latestStartWithin,
   meetsStartingWithin,
   UPCOMING_ENTRY_MAX_DAYS,
   upcomingEntryOf,
@@ -82,13 +83,16 @@ export const list = query({
   },
 });
 
-async function upcomingAndOngoingMeets(ctx: QueryCtx) {
+async function upcomingAndOngoingMeets(ctx: QueryCtx, latestStart?: string) {
   const [upcoming = [], ongoing = []] = await Promise.all(
     (['upcoming', 'ongoing'] as const).map((status) =>
       readAll(
         ctx.db
           .query('meets')
-          .withIndex('by_status_and_start_date', (q) => q.eq('status', status)),
+          .withIndex('by_status_and_start_date', (q) => {
+            const withStatus = q.eq('status', status);
+            return latestStart === undefined ? withStatus : withStatus.lte('startDate', latestStart);
+          }),
         MEETS_MAX,
         'meets',
       ),
@@ -105,20 +109,32 @@ export const upcomingEntry = query({
     requireCountUpTo('days', days, UPCOMING_ENTRY_MAX_DAYS);
     const now = upcomingWindowNow(clientNow, Date.now());
     const [meets, identity] = await Promise.all([
-      upcomingAndOngoingMeets(ctx).then((open) => meetsStartingWithin(open, now, days)),
+      upcomingAndOngoingMeets(ctx, latestStartWithin(now, days)).then((open) => meetsStartingWithin(open, now, days)),
       entrantIdentityOf(ctx, name, lifter),
     ]);
     const entries = await Promise.all(
-      meets.map(async (meet) => (await sessionRowsOfMeet(ctx, meet.name)).filter((row) => isEntrant(identity, row)).map((row) => upcomingEntryOf(meet, row))),
+      meets.map(async (meet) => (await entrantRowsOfMeet(ctx, meet.name, identity)).map((row) => upcomingEntryOf(meet, row))),
     );
     return entries.flat().sort(compareUpcomingEntries);
   },
 });
 
 async function entrantIdentityOf(ctx: QueryCtx, name: string, lifter: string | undefined): Promise<EntrantIdentity> {
-  if (lifter === undefined) return entrantIdentity(name, [], []);
+  if (lifter === undefined) return entrantIdentity(name, [], [], []);
   const [nameKeys, memberships] = await Promise.all([namesOfLifter(ctx, lifter), membershipsOfLifter(ctx, lifter)]);
-  return entrantIdentity(name, nameKeys, memberships);
+  const registrations = await Promise.all(memberships.map((membership) => registrationsOfMember(ctx, membership)));
+  return entrantIdentity(name, nameKeys, memberships, registrations.flat().map((registration) => registration.meet));
+}
+
+async function entrantRowsOfMeet(ctx: QueryCtx, meet: string, identity: EntrantIdentity): Promise<SessionRow[]> {
+  if (!identity.registeredMeets.has(meet) && (await freshRosterKeysLackAll(ctx, meet, identity.nameKeys))) return [];
+  return (await sessionRowsOfMeet(ctx, meet)).filter((row) => isEntrant(identity, row));
+}
+
+async function freshRosterKeysLackAll(ctx: QueryCtx, meet: string, nameKeys: ReadonlySet<string>): Promise<boolean> {
+  const view = await readFreshView(ctx, meetKey(meet, 'keys'));
+  if (!view) return false;
+  return (await view.items(isString)).every((key) => !nameKeys.has(key));
 }
 
 async function sessionRowsOfMeet(ctx: QueryCtx, meet: string): Promise<SessionRow[]> {
