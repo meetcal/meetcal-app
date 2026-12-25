@@ -1,5 +1,5 @@
 import { DAY_MS, isoDateOf } from './dates';
-import { escapeHtml } from './email';
+import { escapeHtml } from './escapeHtml';
 import { clockLabel, meetDays } from './scheduleBuilderOptions';
 import type { BuiltGroup, BuiltSchedule, LockedPlace, PublishedPart, RowTimes } from './scheduleBuilderTypes';
 

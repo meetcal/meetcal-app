@@ -472,6 +472,14 @@ function trackedMeetEvents(eventIds: Record<string, string>, meet: MeetName): Ma
   return byLookupKey;
 }
 
+function fieldsAnUpdateWouldReset(event: Calendar.Event): Partial<Calendar.Event> {
+  const { title, location, allDay, availability, alarms, timeZone, endTimeZone } = event;
+  if (Platform.OS === "android") {
+    return { timeZone, endTimeZone, ...(alarms.length > 0 && { alarms }) };
+  }
+  return { title, location, allDay, availability, alarms };
+}
+
 async function moveEvent(
   eventId: string,
   meet: MeetName,
@@ -484,6 +492,7 @@ async function moveEvent(
     convertToUTC(after.startTime, after.fullDate, timeZone).getTime() -
     convertToUTC(before.startTime, before.fullDate, timeZone).getTime();
   await Calendar.updateEventAsync(eventId, {
+    ...fieldsAnUpdateWouldReset(event),
     startDate: new Date(new Date(event.startDate).getTime() + shift),
     endDate: new Date(new Date(event.endDate).getTime() + shift),
     notes: withWeighInNote(

@@ -60,3 +60,4 @@ push-notification-send.md
 .mutation/
 reports/
 targets/*/Assets.xcassets/
+.verify-scrapers/

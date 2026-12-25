@@ -1,0 +1,16 @@
+{
+  "job": "bwl-records",
+  "only": null,
+  "recordedAt": "2026-12-25T06:23:22.060Z",
+  "seed": {},
+  "exchanges": [
+    {
+      "method": "GET",
+      "url": "https://britishweightlifting.org/wp-json/wp/v2/pages?slug=results-rankings-and-records",
+      "body": null,
+      "status": 200,
+      "contentType": "application/json; charset=UTF-8",
+      "file": "01.json.gz"
+    }
+  ]
+}

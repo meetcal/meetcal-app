@@ -1,0 +1,16 @@
+{
+  "job": "bwl-masters-records",
+  "only": null,
+  "recordedAt": "2026-12-25T06:23:23.387Z",
+  "seed": {},
+  "exchanges": [
+    {
+      "method": "GET",
+      "url": "https://www.britishmasterswl.com/hcgi/platform/api/collections/records/records?page=1&perPage=700&sort=id&expand=age_group&fields=sex,weight_group,record_holder_name,record_type,record_weight,Venue,adaptive,expand.age_group.age_group",
+      "body": null,
+      "status": 200,
+      "contentType": "application/json",
+      "file": "01.json.gz"
+    }
+  ]
+}

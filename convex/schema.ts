@@ -449,6 +449,7 @@ export default defineSchema({
   watched_pages: defineTable({
     url: v.string(),
     text: v.string(),
+    previousText: v.optional(v.string()),
     error: v.optional(v.string()),
     checkedAt: v.number(),
     changedAt: v.number(),
