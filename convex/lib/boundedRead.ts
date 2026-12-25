@@ -22,7 +22,6 @@ export const STANDARDS_MAX = 2_000;
 export const QUALIFYING_TOTALS_MAX = 20_000;
 export const INTL_RANKINGS_MAX = 10_000;
 export const WSO_RECORDS_MAX = 20_000;
-export const REFERENCE_TABLE_ROWS_MAX = 20_000;
 export const VIEW_CHUNKS_MAX = 2_000;
 export const VIEW_HEADERS_MAX = 20_000;
 export const CRON_JOBS_MAX = 500;

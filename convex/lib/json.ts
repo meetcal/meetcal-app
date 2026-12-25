@@ -46,11 +46,6 @@ export function parsedAs<Shape>(text: string, isShape: (value: unknown) => value
 
 export const isStringList = isListOf(isString);
 
-export const isMember =
-  <Value extends string>(values: readonly Value[]) =>
-  (value: unknown): value is Value =>
-    values.some((known) => known === value);
-
 export const typedKeys = <Shape extends object>(object: Shape): Extract<keyof Shape, string>[] => {
   const keys: Extract<keyof Shape, string>[] = [];
   for (const key in object) if (Object.prototype.hasOwnProperty.call(object, key)) keys.push(key);
