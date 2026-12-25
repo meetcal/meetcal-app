@@ -11,6 +11,7 @@ final class WatchStore: NSObject, ObservableObject {
     private nonisolated static let changesKey = "changes"
 
     @Published private(set) var state = WatchState.stored()
+    var onActivated: (() -> Void)?
 
     func start() {
         guard WCSession.isSupported() else { return }
@@ -35,6 +36,7 @@ final class WatchStore: NSObject, ObservableObject {
     private func update(_ change: (inout WatchState) -> Void) {
         var next = state
         change(&next)
+        guard next != state else { return }
         next.store()
         state = next
         WidgetCenter.shared.reloadAllTimelines()
@@ -62,6 +64,7 @@ extension WatchStore: WCSessionDelegate {
         Task { @MainActor in
             self.receive(message)
             self.sendPendingChanges()
+            self.onActivated?()
         }
     }
 
@@ -77,31 +80,48 @@ extension WatchStore: WCSessionDelegate {
 }
 
 final class WatchAppDelegate: NSObject, WKApplicationDelegate {
-    private var connectivityTasks: [WKWatchConnectivityRefreshBackgroundTask] = []
+    private static let refreshInterval: TimeInterval = 30 * 60
+
+    private var tasksAwaitingContent: [WKRefreshBackgroundTask] = []
     private var pendingObservation: NSKeyValueObservation?
 
     func applicationDidFinishLaunching() {
+        WatchStore.shared.onActivated = { [weak self] in self?.finishTasks() }
         WatchStore.shared.start()
+        scheduleRefresh()
         guard WCSession.isSupported() else { return }
         pendingObservation = WCSession.default.observe(\.hasContentPending) { [weak self] _, _ in
-            DispatchQueue.main.async { self?.finishConnectivityTasks() }
+            DispatchQueue.main.async { self?.finishTasks() }
         }
     }
 
     func handle(_ backgroundTasks: Set<WKRefreshBackgroundTask>) {
         for task in backgroundTasks {
-            if let connectivityTask = task as? WKWatchConnectivityRefreshBackgroundTask {
-                connectivityTasks.append(connectivityTask)
-            } else {
+            switch task {
+            case is WKApplicationRefreshBackgroundTask:
+                scheduleRefresh()
+                tasksAwaitingContent.append(task)
+            case is WKWatchConnectivityRefreshBackgroundTask:
+                tasksAwaitingContent.append(task)
+            default:
                 task.setTaskCompletedWithSnapshot(false)
             }
         }
-        finishConnectivityTasks()
+        finishTasks()
     }
 
-    private func finishConnectivityTasks() {
+    private func scheduleRefresh() {
+        WKApplication.shared().scheduleBackgroundRefresh(
+            withPreferredDate: Date().addingTimeInterval(Self.refreshInterval),
+            userInfo: nil
+        ) { error in
+            if let error { NSLog("[WatchStore] Could not schedule a refresh: %@", error.localizedDescription) }
+        }
+    }
+
+    private func finishTasks() {
         guard WCSession.default.activationState == .activated, !WCSession.default.hasContentPending else { return }
-        connectivityTasks.forEach { $0.setTaskCompletedWithSnapshot(false) }
-        connectivityTasks.removeAll()
+        tasksAwaitingContent.forEach { $0.setTaskCompletedWithSnapshot(false) }
+        tasksAwaitingContent.removeAll()
     }
 }

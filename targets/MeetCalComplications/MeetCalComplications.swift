@@ -82,12 +82,12 @@ struct NextSessionComplicationView: View {
             .lineLimit(1)
             .frame(maxWidth: .infinity, alignment: .leading)
         case .accessoryInline:
-            Text("\(session.platform) \(session.sessionNumber) • ") + whenText(session)
+            Text("\(session.platform) \(session.sessionNumber) ") + when(session)
         case .accessoryCorner:
             Text("\(session.sessionNumber)")
                 .font(.title.weight(.semibold))
                 .widgetAccentable()
-                .widgetLabel { when(session) }
+                .widgetLabel { Text("\(session.platform) • ") + when(session) }
                 .accessibilityLabel("\(session.platform) session \(session.sessionNumber)")
         default:
             ZStack {
@@ -109,16 +109,15 @@ struct NextSessionComplicationView: View {
         }
     }
 
-    private func when(_ session: MeetCalSharedSavedSession) -> some View {
-        whenText(session)
-    }
-
-    private func whenText(_ session: MeetCalSharedSavedSession) -> Text {
+    private func when(_ session: MeetCalSharedSavedSession) -> Text {
         if let range = WatchCountdown.range(to: session.startAt, timeZone: entry.timeZone, from: entry.date) {
             return Text(timerInterval: range, countsDown: true)
         }
-        if family == .accessoryCircular { return Text(session.startTime) }
-        return Text([session.dayLabel ?? "", session.startTime].filter { !$0.isEmpty }.joined(separator: " "))
+        let day = session.dayLabel ?? session.date
+        if family == .accessoryRectangular {
+            return Text([day, session.startTime].filter { !$0.isEmpty }.joined(separator: " "))
+        }
+        return Text(day.split(separator: ",").last.map { $0.trimmingCharacters(in: .whitespaces) } ?? day)
     }
 
     private func link(to session: MeetCalSharedSavedSession) -> URL {

@@ -1,6 +1,6 @@
 import Foundation
 
-struct WatchSnapshot: Codable {
+struct WatchSnapshot: Codable, Equatable {
     let sent_at_ms: Double
     let user_id: String?
     let selected_meet: String?
@@ -9,7 +9,7 @@ struct WatchSnapshot: Codable {
     let handled_changes: [String]
 }
 
-struct WatchChange: Codable {
+struct WatchChange: Codable, Equatable {
     enum Op: String, Codable {
         case save
         case remove
@@ -36,7 +36,7 @@ struct WatchSessionKey: Hashable {
     }
 }
 
-struct WatchPendingChange: Codable {
+struct WatchPendingChange: Codable, Equatable {
     let change: WatchChange
     let row: MeetCalSharedSavedSessionRow
 
@@ -45,7 +45,7 @@ struct WatchPendingChange: Codable {
     }
 }
 
-struct WatchState: Codable {
+struct WatchState: Codable, Equatable {
     private static let storageKey = "watchState"
     static let maxPendingChanges = 100
     private static let maxShownStarts = 24

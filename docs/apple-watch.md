@@ -21,7 +21,7 @@ That plugin also creates the complication's target itself. A complication has to
 
 Each side keeps sending its whole current state (`updateApplicationContext`), so a message that is lost or replaced costs nothing.
 
-- **iPhone to watch:** the signed-in user, the selected meet and its time zone, the widget's saved-session rows for that meet, and the ids of the watch's changes that have been handled. A snapshot older than the one the watch holds is ignored.
+- **iPhone to watch:** the signed-in user, the selected meet and its time zone, the widget's saved-session rows for that meet, and the ids of the watch's changes that have been handled. A snapshot older than the one the watch holds is ignored. The same message also goes as a complication update, so the watch face can change without opening the watch app; `isComplicationEnabled` is not consulted, because it can be false for a WidgetKit complication that is on the face (it always is in the simulator). The watch also asks for a background refresh every 30 minutes, which collects whatever is still waiting.
 - **Watch to iPhone:** every save and removal the iPhone has not handled yet. The watch shows a change at once and marks it as waiting. It drops the change when the iPhone lists its id as handled, or when the account changes.
 
 React Native starts with the app's screen, so a change waits until MeetCal next runs on the iPhone. It then goes through the same save and remove as a tap in the app, with the session's details read from the schedule. If a session was changed on both, the later change wins: `src/lib/session-edit-times.ts` records when the iPhone last changed each session. A change waits for the next attempt while the schedule cannot be read.

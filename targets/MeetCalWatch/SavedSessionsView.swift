@@ -16,7 +16,11 @@ struct SavedSessionsView: View {
                 List {
                     ForEach(Array(upcoming.enumerated()), id: \.element.key) { index, session in
                         NavigationLink(value: session) {
-                            SessionRow(session: session, trailing: trailing(for: session, isNext: index == 0, now: now))
+                            SessionRow(
+                                session: session,
+                                isWaiting: store.state.isWaiting(session.key),
+                                trailing: trailing(for: session, isNext: index == 0, now: now)
+                            )
                         }
                     }
                 }

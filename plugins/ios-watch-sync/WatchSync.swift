@@ -65,9 +65,8 @@ final class WatchSync: RCTEventEmitter, WCSessionDelegate {
         } catch {
             NSLog("[WatchSync] Could not send the saved sessions: %@", error.localizedDescription)
         }
-        if session.isComplicationEnabled, session.remainingComplicationUserInfoTransfers > 0 {
-            session.transferCurrentComplicationUserInfo(message)
-        }
+        session.outstandingUserInfoTransfers.forEach { $0.cancel() }
+        session.transferCurrentComplicationUserInfo(message)
     }
 
     private func announceChanges() {

@@ -49,7 +49,11 @@ struct MeetScheduleView: View {
                     Section(APIDayFormat.short(date) ?? date) {
                         ForEach(days[date] ?? [], id: \.key) { session in
                             NavigationLink(value: session) {
-                                SessionRow(session: session, trailing: .start(isSaved: saved.contains(session.key)))
+                                SessionRow(
+                                    session: session,
+                                    isWaiting: store.state.isWaiting(session.key),
+                                    trailing: .start(isSaved: saved.contains(session.key))
+                                )
                             }
                         }
                     }

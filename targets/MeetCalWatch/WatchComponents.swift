@@ -48,6 +48,7 @@ struct LastCopyNote: View {
 
 struct SessionRow: View {
     let session: ScheduledSession
+    let isWaiting: Bool
     let trailing: Trailing
 
     enum Trailing {
@@ -61,6 +62,12 @@ struct SessionRow: View {
             HStack {
                 PlatformBadge(platform: session.platform)
                 Spacer(minLength: 4)
+                if isWaiting {
+                    Image(systemName: "iphone.badge.exclamationmark")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                        .accessibilityLabel("Waiting for your iPhone")
+                }
                 if case .start(isSaved: true) = trailing {
                     Image(systemName: "bookmark.fill")
                         .font(.caption2)
