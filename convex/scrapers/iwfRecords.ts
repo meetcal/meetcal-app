@@ -9,7 +9,7 @@ import { internalAction, type ActionCtx } from '../_generated/server';
 import { internal } from '../_generated/api';
 import { fetchJson, requested, retrying, throttledOrTransient, type RetryPolicy } from './lib/http';
 import { BrowserlessKeyError, BrowserlessQuotaError, ChallengeError, unblockedHtml } from './lib/browserless';
-import { parsing, runScraper, SourceUnreadable } from './lib/sourceError';
+import { parsing, runScraper, SourceUnreadable, storing, type StoreFailed } from './lib/sourceError';
 import { sourcesFailed } from '../lib/cronAlerts';
 import { classKey } from '../lib/normalize';
 import { LIFT_NAMES, liftOf, setLift, type RecordClassName } from './parse/recordClass';
@@ -112,12 +112,12 @@ const readIwfSite = (token: string): Effect.Effect<SiteRead> =>
 const store = Effect.fnUntraced(function* (ctx: ActionCtx, token: string | undefined, { source, records: read }: Found, dryRun: boolean | undefined) {
   let records = read;
   if (token && source === 'wikipedia') {
-    const stored: StoredRecord[] = yield* Effect.promise(() => ctx.runQuery(internal.scrapers.queries.storedRecords, { recordType: 'IWF' }));
+    const stored: StoredRecord[] = yield* storing(() => ctx.runQuery(internal.scrapers.queries.storedRecords, { recordType: 'IWF' }));
     records = keepStoredHolders(records, stored);
   }
   if (dryRun) return { source, records, ...NOTHING };
   const rows = records.map((record) => recordRow({ recordType: 'IWF' }, record));
-  const result: Omit<RunResult, 'source' | 'records'> = yield* Effect.promise(() => ctx.runMutation(internal.ingest.replaceRecordSet, { recordType: 'IWF', rows }));
+  const result: Omit<RunResult, 'source' | 'records'> = yield* storing(() => ctx.runMutation(internal.ingest.replaceRecordSet, { recordType: 'IWF', rows }));
   return { source, records, ...result };
 });
 
@@ -130,7 +130,7 @@ const storeWikipedia = (ctx: ActionCtx, token: string | undefined, dryRun: boole
         return undefined;
       }),
     ),
-    Effect.flatMap((found): Effect.Effect<RunResult> => (found ? store(ctx, token, found, dryRun) : Effect.succeed(SKIPPED))),
+    Effect.flatMap((found): Effect.Effect<RunResult, StoreFailed> => (found ? store(ctx, token, found, dryRun) : Effect.succeed(SKIPPED))),
   );
 
 const syncWorldRecords = Effect.fnUntraced(function* (ctx: ActionCtx, dryRun: boolean | undefined) {
