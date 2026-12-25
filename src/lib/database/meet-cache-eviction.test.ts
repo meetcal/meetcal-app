@@ -137,10 +137,7 @@ jest.mock("@/lib/database/athlete-history-clears", () => ({
 jest.mock("@/lib/database/meet-data-reads", () => ({
   getMeetData: jest.fn(async () => ({
     schedule: null,
-    scheduleKey: "",
-    athletesKey: "",
     athletes: [],
-    liftingResultsKey: "",
     lastSyncTime: 0,
   })),
   getMeetLiftingResults: (meet: string) => mockGetMeetLiftingResults(meet),

@@ -52,7 +52,7 @@ describe("meet write generation", () => {
 
   it("changes when a write to the meet is queued and again when it lands", async () => {
     const before = getMeetWriteGeneration("Gen Meet");
-    const saving = storeSchedule("Gen Meet", schedule);
+    const saving = saveMeetAthletes("Gen Meet", [{ name: "A", meet: "Gen Meet" }] as any);
     const queued = getMeetWriteGeneration("Gen Meet");
     expect(queued).not.toBe(before);
 
@@ -94,7 +94,7 @@ describe("offline store metadata validation", () => {
     mockStorage.clear();
   });
 
-  it("drops corrupt meet entries and repairs missing keys instead of throwing", async () => {
+  it("drops corrupt meet entries and keeps only what the index holds instead of throwing", async () => {
     const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
     mockStorage.set(
       STORE_KEY,
@@ -118,13 +118,8 @@ describe("offline store metadata validation", () => {
     await clearMeetData("New Meet" as never);
     const stored = JSON.parse(mockStorage.get(STORE_KEY) ?? "{}");
     expect(Object.keys(stored.meets).sort()).toEqual(["Bare Meet", "Good Meet"]);
-    expect(stored.meets["Good Meet"].lastSyncTime).toBe(5);
-    expect(stored.meets["Bare Meet"]).toMatchObject({
-      scheduleKey: "meetcal_schedule_Bare Meet",
-      athletesKey: "meetcal_athletes_Bare Meet",
-      liftingResultsKey: "meetcal_lifting_results_Bare Meet",
-      lastSyncTime: 0,
-    });
+    expect(stored.meets["Good Meet"]).toEqual({ lastSyncTime: 5, athletesSyncedAt: 0 });
+    expect(stored.meets["Bare Meet"]).toEqual({ lastSyncTime: 0, athletesSyncedAt: 0 });
     expect(warn).toHaveBeenCalledWith(expect.stringContaining("Dropped 3 malformed"));
     warn.mockRestore();
   });

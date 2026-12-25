@@ -2,8 +2,8 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import type { LiftResult, AthleteMeetResult } from '@/data/types/athletes';
 import { devLog } from '@/lib/logger';
 import { normalizeLiftResults } from '@/lib/athletes';
-import { emptyMeetEntry, getStore, meetDataWrites, updateStore } from './offline-store-index';
-import { ATHLETES_KEY_PREFIX, LIFTING_RESULTS_KEY_PREFIX } from './offline-storage-keys';
+import { getStore, meetDataWrites, updateMeetEntry } from './offline-store-index';
+import { athletesStorageKey, liftingResultsStorageKey } from './offline-storage-keys';
 import { saveSessionAthleteCaches } from './session-roster-cache';
 import { writeStoredLiftingResults } from './lifting-results-blob';
 import { encodePersistedTag } from './persisted-tag';
@@ -16,36 +16,26 @@ export async function markMeetScheduleVerified(
   minIntervalMs: number = UNCHANGED_SYNC_STAMP_INTERVAL_MS,
 ): Promise<boolean> {
   const entry = (await getStore()).meets[meetId];
-  if (!entry?.scheduleKey) return false;
-  const age = now - (entry.lastSyncTime ?? 0);
+  if (!entry) return false;
+  const age = now - (entry.lastSyncTime);
   if (age >= 0 && age < minIntervalMs) return false;
-  let wrote = false;
-  await updateStore((store) => {
-    const current = store.meets[meetId];
-    if (!current?.scheduleKey) return;
-    const currentAge = now - (current.lastSyncTime ?? 0);
-    if (currentAge < minIntervalMs) return;
-    current.lastSyncTime = now;
-    wrote = true;
-  });
-  return wrote;
+  return updateMeetEntry(meetId, (current) =>
+    current && now - current.lastSyncTime >= minIntervalMs ? { lastSyncTime: now } : null,
+  );
 }
 
 export async function markMeetAthletesCurrent(meetId: string): Promise<void> {
   await meetDataWrites(meetId, () =>
-    updateStore((store) => {
-      const entry = store.meets[meetId];
-      if (!entry) return;
-      entry.lastSyncTime = Date.now();
-      entry.athletesSyncedAt = Date.now();
-    }),
+    updateMeetEntry(meetId, (current) =>
+      current ? { lastSyncTime: Date.now(), athletesSyncedAt: Date.now() } : null,
+    ),
   );
 }
 
 export async function saveMeetAthletes(meetId: string, athletes: LiftResult[], tag: string | null = null): Promise<boolean> {
   return meetDataWrites(meetId, async () => {
     try {
-      const athletesKey = `${ATHLETES_KEY_PREFIX}${meetId}`;
+      const athletesKey = athletesStorageKey(meetId);
       const existingPayload = await AsyncStorage.getItem(athletesKey);
       let existingAthletes: LiftResult[] = [];
       if (existingPayload) {
@@ -68,18 +58,11 @@ export async function saveMeetAthletes(meetId: string, athletes: LiftResult[], t
       }
 
       try {
-        await updateStore((store) => {
-          if (!store.meets[meetId]) {
-            store.meets[meetId] = { ...emptyMeetEntry(meetId), lastSyncTime: Date.now() };
-          }
-          store.meets[meetId].athletesKey = athletesKey;
-          store.meets[meetId].athletes = [];
-          store.meets[meetId].lastSyncTime = Date.now();
-          store.meets[meetId].athletesSyncedAt = Date.now();
-          const storedTag = encodePersistedTag(tag);
-          if (storedTag) store.meets[meetId].athletesTag = storedTag;
-          else delete store.meets[meetId].athletesTag;
-        });
+        await updateMeetEntry(meetId, () => ({
+          lastSyncTime: Date.now(),
+          athletesSyncedAt: Date.now(),
+          athletesTag: encodePersistedTag(tag) ?? undefined,
+        }));
       } catch (metadataError) {
         console.warn('Saved athletes payload but failed to update store metadata:', metadataError);
       }
@@ -94,7 +77,7 @@ export async function saveMeetAthletes(meetId: string, athletes: LiftResult[], t
 export async function saveMeetLiftingResults(meetId: string, liftingResults: AthleteMeetResult[]): Promise<void> {
   return meetDataWrites(meetId, async () => {
     try {
-      const liftingResultsKey = `${LIFTING_RESULTS_KEY_PREFIX}${meetId}`;
+      const liftingResultsKey = liftingResultsStorageKey(meetId);
 
       if (liftingResults.length === 0) {
         const existing = await AsyncStorage.getItem(liftingResultsKey);
@@ -106,14 +89,7 @@ export async function saveMeetLiftingResults(meetId: string, liftingResults: Ath
       await writeStoredLiftingResults(liftingResultsKey, liftingResults);
     
       try {
-        await updateStore((store) => {
-          if (!store.meets[meetId]) {
-            store.meets[meetId] = { ...emptyMeetEntry(meetId), lastSyncTime: Date.now() };
-          } else {
-            store.meets[meetId].liftingResultsKey = liftingResultsKey;
-            store.meets[meetId].lastSyncTime = Date.now();
-          }
-        });
+        await updateMeetEntry(meetId, () => ({ lastSyncTime: Date.now() }));
       } catch (metadataError) {
         console.warn('Saved lifting results payload but failed to update store metadata:', metadataError);
       }

@@ -144,10 +144,7 @@ jest.mock("@/lib/database/athlete-history-clears", () => ({
 jest.mock("@/lib/database/meet-data-reads", () => ({
   getMeetData: jest.fn(async () => ({
     schedule: null,
-    scheduleKey: "",
-    athletesKey: "",
     athletes: [],
-    liftingResultsKey: "",
     lastSyncTime: 0,
   })),
   getMeetLiftingResults: (meet: string) => mockGetMeetLiftingResults(meet),
@@ -436,10 +433,7 @@ describe("package revalidation with ETag", () => {
   const mockSetItem = AsyncStorage.setItem as jest.Mock;
   const emptyMeetData = {
     schedule: null,
-    scheduleKey: "",
-    athletesKey: "",
     athletes: [],
-    liftingResultsKey: "",
     lastSyncTime: 0,
   };
   const athlete = (name: string) => ({

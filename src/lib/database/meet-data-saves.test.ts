@@ -210,8 +210,6 @@ describe("offline-store athlete lifting results", () => {
 
     await storeSchedule("Test Meet", schedule);
 
-    const meetData = await getMeetData("Test Meet" as any);
-    expect(meetData.scheduleKey).toBe("meetcal_schedule_Test Meet");
     await expect(getMeetSchedule("Test Meet")).resolves.toEqual(schedule);
   });
 

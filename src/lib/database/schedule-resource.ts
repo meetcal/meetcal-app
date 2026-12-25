@@ -6,12 +6,8 @@ import { fetchApiSchedule } from "@/lib/api/meets-api";
 import { createMutableResource, defaultIsEqual, type ResourceRevalidation } from "@/lib/data/mutable-resource";
 import { getMeetSchedule } from "@/lib/database/meet-data-reads";
 import { markMeetScheduleVerified } from "@/lib/database/meet-data-saves";
-import {
-  ATHLETES_KEY_PREFIX,
-  LIFTING_RESULTS_KEY_PREFIX,
-  SCHEDULE_KEY_PREFIX,
-} from "@/lib/database/offline-storage-keys";
-import { getMeetWriteGeneration, meetDataWrites, updateStore } from "@/lib/database/offline-store-index";
+import { scheduleStorageKey } from "@/lib/database/offline-storage-keys";
+import { getMeetWriteGeneration, meetDataWrites, updateMeetEntry } from "@/lib/database/offline-store-index";
 import { devLog } from "@/lib/logger";
 import { isSchedule, scheduleShapeProblem } from "@/lib/schedule-shape";
 import type { Schedule } from "@/types/schedule";
@@ -83,7 +79,7 @@ async function saveMeetSchedule(meet: string, schedule: Schedule): Promise<void>
   if (problem) throw new Error(problem);
 
   await meetDataWrites(meet, async () => {
-    const scheduleKey = `${SCHEDULE_KEY_PREFIX}${meet}`;
+    const scheduleKey = scheduleStorageKey(meet);
     const next = JSON.stringify(schedule);
     const previous = await AsyncStorage.getItem(scheduleKey);
     if (previous !== next) {
@@ -92,19 +88,7 @@ async function saveMeetSchedule(meet: string, schedule: Schedule): Promise<void>
     }
 
     try {
-      await updateStore((store) => {
-        const entry = store.meets[meet];
-        store.meets[meet] = {
-          schedule: null,
-          scheduleKey,
-          athletesKey: entry?.athletesKey || `${ATHLETES_KEY_PREFIX}${meet}`,
-          athletes: [],
-          liftingResultsKey: entry?.liftingResultsKey || `${LIFTING_RESULTS_KEY_PREFIX}${meet}`,
-          lastSyncTime: Date.now(),
-          athletesSyncedAt: entry?.athletesSyncedAt ?? 0,
-          ...(entry?.athletesTag ? { athletesTag: entry.athletesTag } : {}),
-        };
-      });
+      await updateMeetEntry(meet, () => ({ lastSyncTime: Date.now() }));
     } catch (metadataError) {
       console.warn("Saved schedule payload but failed to update store metadata:", metadataError);
     }

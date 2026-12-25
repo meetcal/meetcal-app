@@ -9,6 +9,18 @@ export const SESSION_ATHLETES_KEY_PREFIX = 'meetcal_session_athletes_';
 
 export const LIFTING_RESULTS_KEY_PREFIX = 'meetcal_lifting_results_';
 
+export function scheduleStorageKey(meetId: string): string {
+  return `${SCHEDULE_KEY_PREFIX}${meetId}`;
+}
+
+export function athletesStorageKey(meetId: string): string {
+  return `${ATHLETES_KEY_PREFIX}${meetId}`;
+}
+
+export function liftingResultsStorageKey(meetId: string): string {
+  return `${LIFTING_RESULTS_KEY_PREFIX}${meetId}`;
+}
+
 export const ATHLETE_HISTORY_KEY_PREFIX = 'meetcal_athlete_history_';
 
 export const ATHLETE_BESTS_KEY_PREFIX = 'meetcal_athlete_bests_';
@@ -33,4 +45,5 @@ export function getSessionAthletesKey(
 ): string {
   return `${SESSION_ATHLETES_KEY_PREFIX}${encodeURIComponent(meetId)}:${sessionNumber}:${encodeURIComponent(normalizePlatformKey(platform))}`;
 }
+
 export const LIFTING_RESULTS_CHUNK_MARKER = '__chunk_';
