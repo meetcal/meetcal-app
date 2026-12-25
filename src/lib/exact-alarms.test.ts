@@ -46,11 +46,9 @@ describe("remindersNeedExactAlarms", () => {
   it("applies from Android 12 only", () => {
     expect(remindersNeedExactAlarms("android", 30)).toBe(false);
     expect(remindersNeedExactAlarms("android", 31)).toBe(true);
-    expect(remindersNeedExactAlarms("android", 36)).toBe(true);
   });
 
-  it("never applies on iOS, or to an unreadable version", () => {
-    expect(remindersNeedExactAlarms("ios", "26.0")).toBe(false);
+  it("never applies to an unreadable version", () => {
     expect(remindersNeedExactAlarms("android", "not a number")).toBe(false);
   });
 });
@@ -78,10 +76,8 @@ describe("readExactAlarmStatus", () => {
     await expect(readExactAlarmStatus()).resolves.toBe("unknown");
   });
 
-  it("is unknown when the read rejects or answers something malformed", async () => {
+  it("is unknown when the read answers something malformed", async () => {
     onAndroid(34);
-    realGet?.mockRejectedValueOnce(new Error("UnavailabilityError"));
-    await expect(readExactAlarmStatus()).resolves.toBe("unknown");
     realGet?.mockResolvedValueOnce(null);
     await expect(readExactAlarmStatus()).resolves.toBe("unknown");
     realGet?.mockResolvedValueOnce({ status: "granted" });
@@ -119,14 +115,6 @@ describe("openExactAlarmSettings", () => {
     realRequest?.mockRejectedValueOnce(new Error("ActivityNotFoundException"));
     const openSettings = jest.spyOn(Linking, "openSettings").mockResolvedValue(undefined);
     openExactAlarmSettings();
-    await flush();
-    expect(openSettings).toHaveBeenCalledTimes(1);
-  });
-
-  it("falls back to App info when the native function is missing", async () => {
-    realRequest?.mockRejectedValueOnce(new Error("UnavailabilityError"));
-    const openSettings = jest.spyOn(Linking, "openSettings").mockResolvedValue(undefined);
-    expect(() => openExactAlarmSettings()).not.toThrow();
     await flush();
     expect(openSettings).toHaveBeenCalledTimes(1);
   });

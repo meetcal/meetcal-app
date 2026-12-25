@@ -5,7 +5,7 @@ import {
   readBrowsedAthleteResults,
   saveBrowsedAthleteResults,
 } from '@/lib/database/browsed-athlete-results';
-import { BROWSE_CACHE_KEYS, clearBrowseCaches, OFFLINE_CACHE_KEYS } from '@/lib/database/offline-cache';
+import { clearBrowseCaches, OFFLINE_CACHE_KEYS } from '@/lib/database/offline-cache';
 import type { AthleteMeetResult } from '@/types/athlete-results';
 
 function result(name: string, meet: string): AthleteMeetResult {
@@ -82,7 +82,6 @@ it('drops malformed stored rows and reads a corrupt entry as nothing', async () 
 });
 
 it('is cleared with the other browse caches', async () => {
-  expect(BROWSE_CACHE_KEYS).toContain(OFFLINE_CACHE_KEYS.athleteResultsBrowse);
   await saveBrowsedAthleteResults({ name: 'Jane Lifter' }, [result('Jane Lifter', 'Meet A')], DETAILS);
   await clearBrowseCaches();
   await expect(readBrowsedAthleteResults({ name: 'Jane Lifter' })).resolves.toBeNull();

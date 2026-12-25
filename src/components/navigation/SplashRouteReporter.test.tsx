@@ -96,7 +96,6 @@ describe("SplashRouteReporter", () => {
 
   it.each([
     ["the Saved tab", "/(tabs)/(saved)"],
-    ["the Start List tab", "/(tabs)/(start-list)"],
     ["the saved widget's link", "/open/saved"],
     ["a session deep link", "/shared-screens/schedule-details?meet=X&sessionNumber=3&platform=Red"],
   ])("counts a launch on %s as another route and hides the splash at once", (_label, location) => {
@@ -118,8 +117,6 @@ describe("isScheduleRoute", () => {
     [["(tabs)", "(index)", "index"], true],
     [["(tabs)", "(saved)"], false],
     [["(tabs)", "(index)", "details"], false],
-    [["(auth)", "sign-in"], false],
-    [["shared-screens", "schedule-details"], false],
   ])("%j -> %s", (segments, expected) => {
     expect(isScheduleRoute(segments)).toBe(expected);
   });

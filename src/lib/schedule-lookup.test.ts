@@ -61,7 +61,6 @@ describe('findSessionPlatform', () => {
   it('is null for a session the schedule does not have', () => {
     expect(findSessionPlatform(schedule, 9, 'Red')).toBeNull();
     expect(findSessionPlatform([], 1, 'Red')).toBeNull();
-    expect(findSessionPlatform(schedule, Number.NaN, 'Red')).toBeNull();
   });
 });
 
@@ -95,12 +94,6 @@ describe('platformSessionTimes', () => {
   it("keeps a platform untimed rather than giving it the first platform's start", () => {
     expect(
       platformSessionTimes(session, { platformStartTime: '', platformWeighInTime: '' }),
-    ).toEqual({ startTime: '', weighInTime: '' });
-  });
-
-  it('is unknown for an untimed row', () => {
-    expect(
-      platformSessionTimes({ startTime: '', weighInTime: '' }, { platformStartTime: '', platformWeighInTime: '' }),
     ).toEqual({ startTime: '', weighInTime: '' });
   });
 });

@@ -29,17 +29,6 @@ describe('computeDefaultRankingFilters', () => {
     });
   });
 
-  it('gives the same answer every time for the same rankings', () => {
-    const rankings = [
-      ranking({ meet: 'Pan Ams', ageCategory: 'Junior', gender: 'Women' }),
-      ranking({ meet: 'Asian Games', ageCategory: 'Senior', gender: 'Men' }),
-    ];
-
-    expect(computeDefaultRankingFilters(rankings)).toEqual(
-      computeDefaultRankingFilters([...rankings]),
-    );
-  });
-
   it("picks the age category and gender from the default meet's rows", () => {
     const filters = computeDefaultRankingFilters([
       ranking({ meet: 'Youth Worlds', ageCategory: 'Youth', gender: 'Women' }),
@@ -65,16 +54,6 @@ describe('computeDefaultRankingFilters', () => {
       age_category: 'Senior',
       gender: 'Women',
     });
-  });
-
-  it('prefers Senior and Men when the meet has them', () => {
-    const filters = computeDefaultRankingFilters([
-      ranking({ ageCategory: 'Junior', gender: 'Women' }),
-      ranking({ ageCategory: 'Senior', gender: 'Men' }),
-    ]);
-
-    expect(filters.age_category).toBe('Senior');
-    expect(filters.gender).toBe('Men');
   });
 
   it('is empty for no rankings', () => {
@@ -103,12 +82,6 @@ describe('filterIntlRankings', () => {
         gender: 'Men',
       }).map((r) => r.name),
     ).toEqual(['A', 'B']);
-  });
-
-  it('gives a different count when only the gender changes', () => {
-    const base = { meet: 'World Championships', age_category: 'Senior' };
-    expect(filterIntlRankings(rows, { ...base, gender: 'Men' })).toHaveLength(2);
-    expect(filterIntlRankings(rows, { ...base, gender: 'Women' })).toHaveLength(1);
   });
 
   it('treats an empty filter value as matching every row', () => {

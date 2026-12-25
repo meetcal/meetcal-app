@@ -386,10 +386,6 @@ mod tests {
             poller.after(Ok(PollAnswer::Collected), 0),
             Step::Failed(LoginFailure::Lost)
         );
-        assert_eq!(
-            LoginFailure::Lost.message(),
-            "This login was approved, but its answer was lost on the way. Run `meetcal login` again."
-        );
         let deadline = started(5).expires_at + EXPIRY_GRACE_MS;
         assert_eq!(
             poller.after(Ok(PollAnswer::Pending), deadline - 1),

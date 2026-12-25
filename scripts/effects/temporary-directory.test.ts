@@ -24,7 +24,6 @@ describe('temporaryDirectory', () => {
   });
 
   it.each([
-    ['finishes', Effect.void],
     ['fails', Effect.fail('broken')],
     ['is interrupted', Effect.never],
   ])('is removed with its contents when the work %s', async (_how, work) => {

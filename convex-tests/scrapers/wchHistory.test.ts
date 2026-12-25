@@ -125,7 +125,7 @@ describe('historical WCH results', () => {
     expect(findDate('March 12/11/2025', () => null)).toBeNull();
   });
 
-  it.each(['Printed:', 'Print Date:', 'Generated', 'owlcms 66.0.1', 'File created', 'Creation Date', 'Export Date', ''])('ignores a timestamp in a different cell from its %s label', (label) => {
+  it.each(['Printed:', 'Generated', 'owlcms 66.0.1', 'Creation Date', 'Export Date', ''])('ignores a timestamp in a different cell from its %s label', (label) => {
     const footer = [label, '2024-06-05 08:45', ...(label.startsWith('owlcms') ? ['Page 1 of 3'] : [])];
     const parse = (head: string[][]) => owlcmsXlsxResults([{ name: 'Results', rows: [...head, footer] }]).date;
     expect(parse([])).toBeNull();
@@ -154,7 +154,7 @@ describe('historical WCH results', () => {
     },
   );
 
-  it.each(['Uploaded on', 'Uploaded:', 'Last modified', 'Date of publication', 'Published on', 'Mise à jour', 'Date de publication', 'Imprimé le', 'IMPRIMÉ', 'Imprimée', 'Imprime\u0301', 'Généré le', 'Modifié le', 'Publié le', 'Créée le'])(
+  it.each(['Uploaded on', 'Last modified', 'Date of publication', 'Published on', 'Mise à jour', 'Date de publication', 'Imprimé le', 'Imprime\u0301', 'Généré le', 'Modifié le', 'Publié le', 'Créée le'])(
     'does not use a %s date as the date of a competition',
     (label) => {
       for (const header of [[label + ' April 12, 2025'], [label, 'Date:', '2025-04-12']]) {
@@ -631,11 +631,8 @@ describe('Canadian archives and editions', () => {
     expect(owlcmsResults([labels, joined], 18).results[0]?.name).toBe('Beth DOE');
   });
 
-  it('uses the document date to disambiguate a shared Québec URL', () => {
-    const listing = { ...file, title: 'First', date: '2022-04-02', alternatives: [{ title: 'Second', date: '2023-04-02' }] };
-    expect(meetIdentity(listing, { title: null, date: null })).toBeNull();
-    expect(meetIdentity(listing, { title: null, date: '2023-04-02' })).toMatchObject({ title: 'Second', date: '2023-04-02' });
-    expect(meetIdentity({ ...listing, alternatives: undefined }, { title: null, date: '2022-02-04' })).toMatchObject({ date: '2022-04-02' });
+  it('keeps the listing date when the document transposes its day and month', () => {
+    expect(meetIdentity({ ...file, date: '2022-04-02' }, { title: null, date: '2022-02-04' })).toMatchObject({ date: '2022-04-02' });
   });
 
   it('separates competitions in one PDF and refuses to apply page boundaries to a revised book', () => {

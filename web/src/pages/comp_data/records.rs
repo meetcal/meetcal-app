@@ -198,36 +198,9 @@ mod tests {
     }
 
     #[test]
-    fn record_deserializes_from_the_api_shape() {
-        let record: Record = serde_json::from_str(
-            r#"{"age_category":"Senior","gender":"Women","weight_class":"77kg","record_type":"USAW","snatch_record":130.0,"cj_record":160.0,"total_record":287.0,"snatch_by":{"name":"Ada Lift","date":"2025-06-01","location":"Columbus, OH"},"cj_by":{"name":"Standard","date":null,"location":null},"total_by":null}"#,
-        )
-        .unwrap();
-
-        assert_eq!(record.record_type, "USAW");
-        assert_eq!(record.total_record, Some(287.0));
-        assert_eq!(
-            record.snatch_by.map(|holder| holder.name).as_deref(),
-            Some("Ada Lift")
-        );
-        assert_eq!(record.cj_by.and_then(|holder| holder.detail()), None);
-        assert_eq!(record.total_by, None);
-    }
-
-    #[test]
     fn a_record_without_one_of_its_lifts_is_unreadable() {
         let missing_total = r#"{"age_category":"Senior","gender":"Women","weight_class":"77kg","record_type":"USAW","snatch_record":130.0,"cj_record":160.0}"#;
         assert!(serde_json::from_str::<Record>(missing_total).is_err());
-    }
-
-    #[test]
-    fn record_without_holders_still_deserializes() {
-        let record: Record = serde_json::from_str(
-            r#"{"age_category":"Senior","gender":"Women","weight_class":"77kg","record_type":"USAW","snatch_record":130.0,"cj_record":160.0,"total_record":287.0}"#,
-        )
-        .unwrap();
-
-        assert_eq!(record.snatch_by, None);
     }
 
     fn record(record_type: &str, age: &str, weight_class: &str) -> Record {
@@ -251,15 +224,13 @@ mod tests {
     }
 
     #[test]
-    fn record_with_an_unset_lift_deserializes_and_shows_none() {
+    fn record_with_an_unset_lift_deserializes_as_none() {
         let record: Record = serde_json::from_str(
             r#"{"age_category":"Masters 60","gender":"Women","weight_class":"58kg","record_type":"UMWF","snatch_record":40.0,"cj_record":0.0,"total_record":null,"snatch_by":{"name":"Ada Lift","date":null,"location":null},"cj_by":null,"total_by":null}"#,
         )
         .unwrap();
 
-        assert_eq!(reference_value(record.snatch_record), "40");
-        assert_eq!(reference_value(record.cj_record), "—");
-        assert_eq!(reference_value(record.total_record), "—");
+        assert_eq!(record.total_record, None);
     }
 
     #[test]

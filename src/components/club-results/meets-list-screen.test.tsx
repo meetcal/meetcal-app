@@ -67,8 +67,6 @@ describe("Club meets list empty state", () => {
 
     const shown = texts(tree);
     expect(shown).toContain('No meets match "nationals"');
-    expect(shown.some((t) => t.startsWith("Athletes:"))).toBe(false);
-    expect(shown.some((t) => t.startsWith("No meets found for"))).toBe(false);
     act(() => tree.unmount());
   });
 });

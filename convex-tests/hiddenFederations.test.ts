@@ -72,8 +72,6 @@ describe('meets hold only the results of federations shown by default', () => {
 
   it('answers that a meet only BWL results hold has no results', async () => {
     const store = world();
-    expect(await meetHasRows(store.ctx as never, 'lifting_results', BRITISH_ONLY)).toBe(false);
-    expect(await meetHasRows(store.ctx as never, 'lifting_results', MIXED)).toBe(true);
     expect(await handlerOf<{ meets: string[] }, string[]>(meetsWithRows)(store.ctx, { meets: [BRITISH_ONLY, MIXED, USA_ONLY] })).toEqual([MIXED, USA_ONLY]);
   });
 

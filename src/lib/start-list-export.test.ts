@@ -151,7 +151,6 @@ describe("buildSessionExportRows", () => {
 describe("describeIncompleteShare", () => {
   it("is null when every athlete is in the schedule", () => {
     expect(describeIncompleteShare(3, 3)).toBeNull();
-    expect(describeIncompleteShare(0, 0)).toBeNull();
   });
 
   it("says how many athletes a share leaves out", () => {

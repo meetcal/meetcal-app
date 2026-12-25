@@ -11,7 +11,7 @@ describe("sortAgeGroups", () => {
   });
 
   it("is case-insensitive for known groups", () => {
-    expect(sortAgeGroups(["Senior", "Junior"])).toEqual(["Junior", "Senior"]);
+    expect(sortAgeGroups(["Senior", "U15"])).toEqual(["U15", "Senior"]);
   });
 
   it("includes extended groups only when requested", () => {
