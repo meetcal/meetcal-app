@@ -1,4 +1,54 @@
-import { HISTORY_REFRESH_TTL_MS, planHistoryDownload, pruneHistorySyncedAt, prunePendingHistory } from "@/lib/database/history-download-state";
+import AsyncStorage from "@react-native-async-storage/async-storage";
+import type { MeetName } from "@/data/types/meet";
+import {
+  addPendingHistoryNames,
+  HISTORY_REFRESH_TTL_MS,
+  markHistorySynced,
+  planHistoryDownload,
+  pruneHistorySyncedAt,
+  prunePendingHistory,
+  readHistorySyncedAt,
+  readPendingHistory,
+  writePendingHistory,
+} from "@/lib/database/history-download-state";
+import { clearStorage, storedItems } from "@/test-support/stored";
+
+describe("history state that cannot be read for a moment", () => {
+  const FIRST = "Meet A" as MeetName;
+  const SECOND = "Meet B" as MeetName;
+
+  beforeEach(async () => {
+    clearStorage();
+    jest.spyOn(console, "warn").mockImplementation(() => {});
+    await writePendingHistory(FIRST, { names: ["Athlete A"], since: Date.now() });
+    await markHistorySynced(FIRST);
+    jest.mocked(AsyncStorage.getItem).mockRejectedValueOnce(new Error("disk"));
+  });
+
+  afterEach(() => {
+    jest.restoreAllMocks();
+  });
+
+  it.each([
+    ["recording a download", () => writePendingHistory(SECOND, { names: ["Athlete B"], since: Date.now() })],
+    ["adding names", () => addPendingHistoryNames(SECOND, ["Athlete B"])],
+    ["finishing a download", () => writePendingHistory(SECOND, null)],
+  ])("is kept, and %s says it was not saved", async (_, save) => {
+    const before = { ...storedItems() };
+    await expect(save()).resolves.toBe(false);
+    expect(storedItems()).toEqual(before);
+    await expect(readPendingHistory()).resolves.toHaveProperty([FIRST]);
+  });
+
+  it("is kept when a meet is marked as synced", async () => {
+    await markHistorySynced(SECOND);
+    expect(Object.keys(await readHistorySyncedAt())).toEqual([FIRST]);
+  });
+
+  it("reads as nothing recorded", async () => {
+    await expect(readPendingHistory()).resolves.toEqual({});
+  });
+});
 
 describe("pruneHistorySyncedAt", () => {
   it("drops a stamp exactly the TTL old", () => {

@@ -14,16 +14,27 @@ type PendingHistory = { names: string[]; since: number; full?: boolean };
 
 const historyStateWrites = createWriteChain();
 
+function parseRecord(raw: string | null): Record<string, unknown> {
+  if (!raw) return {};
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    return isRecord(parsed) ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+async function storedHistorySyncedAt(): Promise<Record<string, number>> {
+  const out: Record<string, number> = {};
+  for (const [meet, value] of Object.entries(parseRecord(await AsyncStorage.getItem(HISTORY_SYNCED_AT_KEY)))) {
+    if (typeof value === 'number' && Number.isFinite(value)) out[meet] = value;
+  }
+  return out;
+}
+
 export async function readHistorySyncedAt(): Promise<Record<string, number>> {
   try {
-    const raw = await AsyncStorage.getItem(HISTORY_SYNCED_AT_KEY);
-    const parsed: unknown = raw ? JSON.parse(raw) : null;
-    if (!isRecord(parsed)) return {};
-    const out: Record<string, number> = {};
-    for (const [meet, value] of Object.entries(parsed)) {
-      if (typeof value === 'number' && Number.isFinite(value)) out[meet] = value;
-    }
-    return out;
+    return await storedHistorySyncedAt();
   } catch {
     return {};
   }
@@ -44,7 +55,7 @@ export async function markHistorySynced(meet: MeetName): Promise<void> {
   try {
     await historyStateWrites(async () => {
       const now = Date.now();
-      const stamps = pruneHistorySyncedAt(await readHistorySyncedAt(), now);
+      const stamps = pruneHistorySyncedAt(await storedHistorySyncedAt(), now);
       stamps[meet] = now;
       await AsyncStorage.setItem(HISTORY_SYNCED_AT_KEY, JSON.stringify(stamps));
     });
@@ -53,23 +64,20 @@ export async function markHistorySynced(meet: MeetName): Promise<void> {
   }
 }
 
+async function storedPendingHistory(): Promise<Record<string, PendingHistory>> {
+  const out: Record<string, PendingHistory> = {};
+  for (const [meet, entry] of Object.entries(parseRecord(await AsyncStorage.getItem(HISTORY_PENDING_KEY)))) {
+    if (!isRecord(entry) || !Array.isArray(entry.names)) continue;
+    if (typeof entry.since !== 'number' || !Number.isFinite(entry.since)) continue;
+    const names = entry.names.filter((name): name is string => typeof name === 'string' && name.length > 0);
+    out[meet] = { names, since: entry.since, full: entry.full !== false };
+  }
+  return out;
+}
+
 export async function readPendingHistory(): Promise<Record<string, PendingHistory>> {
   try {
-    const raw = await AsyncStorage.getItem(HISTORY_PENDING_KEY);
-    const parsed: unknown = raw ? JSON.parse(raw) : null;
-    if (!isRecord(parsed)) return {};
-    const out: Record<string, PendingHistory> = {};
-    for (const [meet, value] of Object.entries(parsed)) {
-      if (!isRecord(value)) continue;
-      const entry = value;
-      if (!Array.isArray(entry.names)) continue;
-      if (typeof entry.since !== 'number' || !Number.isFinite(entry.since)) continue;
-      const names = entry.names.filter(
-        (name): name is string => typeof name === 'string' && name.length > 0,
-      );
-      out[meet] = { names, since: entry.since, full: entry.full !== false };
-    }
-    return out;
+    return await storedPendingHistory();
   } catch {
     return {};
   }
@@ -89,7 +97,7 @@ export function prunePendingHistory(
 export async function writePendingHistory(meet: MeetName, entry: PendingHistory | null): Promise<boolean> {
   try {
     await historyStateWrites(async () => {
-      const current = await readPendingHistory();
+      const current = await storedPendingHistory();
       if (entry === null && !current[meet]) return;
       const next = prunePendingHistory(current, Date.now());
       if (entry === null) delete next[meet];
@@ -108,7 +116,7 @@ export async function addPendingHistoryNames(meet: MeetName, names: readonly str
   try {
     await historyStateWrites(async () => {
       const now = Date.now();
-      const next = prunePendingHistory(await readPendingHistory(), now);
+      const next = prunePendingHistory(await storedPendingHistory(), now);
       const current = next[meet];
       const merged = Array.from(new Set([...(current?.names ?? []), ...names]));
       const full = current ? current.full !== false : false;
