@@ -1,5 +1,5 @@
 import type { Doc } from '../_generated/dataModel';
-import { isoDaysAfter } from './dates';
+import { isoDateOf, isoDaysAfter } from './dates';
 import { isPlaceholderMeet, type SessionRow, type ZoneFormatters } from './meetData';
 import { todayAtMeet } from './meetStatus';
 import { normalizeName } from './names';
@@ -8,6 +8,8 @@ import { compareBytes } from './sort';
 export const UPCOMING_ENTRY_MAX_DAYS = 14;
 
 export const UPCOMING_ENTRY_MEETS_MAX = 60;
+
+const LARGEST_UTC_OFFSET_MS = 14 * 60 * 60 * 1000;
 
 export type UpcomingEntry = {
   meet: string;
@@ -25,7 +27,11 @@ export type UpcomingEntry = {
   start_time: string | null;
 };
 
-export type EntrantIdentity = { nameKeys: ReadonlySet<string>; memberships: ReadonlySet<string> };
+export type EntrantIdentity = { nameKeys: ReadonlySet<string>; memberships: ReadonlySet<string>; registeredMeets: ReadonlySet<string> };
+
+export function latestStartWithin(now: number, days: number): string {
+  return isoDaysAfter(isoDateOf(now + LARGEST_UTC_OFFSET_MS), days);
+}
 
 export function meetsStartingWithin(meets: readonly Doc<'meets'>[], now: number, days: number): Doc<'meets'>[] {
   const formatters: ZoneFormatters = new Map();
@@ -40,8 +46,8 @@ export function meetsStartingWithin(meets: readonly Doc<'meets'>[], now: number,
   return within;
 }
 
-export function entrantIdentity(name: string, lifterNameKeys: readonly string[], lifterMemberships: readonly string[]): EntrantIdentity {
-  return { nameKeys: new Set([normalizeName(name), ...lifterNameKeys]), memberships: new Set(lifterMemberships) };
+export function entrantIdentity(name: string, lifterNameKeys: readonly string[], lifterMemberships: readonly string[], registeredMeets: readonly string[]): EntrantIdentity {
+  return { nameKeys: new Set([normalizeName(name), ...lifterNameKeys]), memberships: new Set(lifterMemberships), registeredMeets: new Set(registeredMeets) };
 }
 
 export function isEntrant(identity: EntrantIdentity, row: Pick<SessionRow, 'name' | 'member_id'>): boolean {

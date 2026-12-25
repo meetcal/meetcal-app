@@ -1,5 +1,5 @@
 import { isListOf, isPairOf, isRecord, isString, isStringList, parsedAs, itemAt } from './lib/json';
-import { MEMBER_REGISTRATIONS_MAX, STANDARDS_MAX, readAll } from './lib/boundedRead';
+import { STANDARDS_MAX, readAll } from './lib/boundedRead';
 import { v } from 'convex/values';
 import { checkPass, premiumQuery, premiumRead } from './lib/access';
 import { chunks, mapLimited } from './lib/concurrency';
@@ -25,6 +25,7 @@ import {
   lifterCard,
   lifterOfMembership,
   newestFirst,
+  registrationsOfMember,
   rowsByLifter,
   rowsOfLifter,
   unlinked,
@@ -154,13 +155,7 @@ export const eliteMembers = internalQuery({
     };
     const members = await Promise.all(
       memberIds.map(async (memberId): Promise<[string, { member: EliteMember; lifter: string | null } | null]> => {
-        const rows = await readAll(
-          ctx.db
-            .query('athletes')
-            .withIndex('by_memberId', (q) => q.eq('memberId', memberId)),
-          MEMBER_REGISTRATIONS_MAX,
-          'registrations of one member',
-        );
+        const rows = await registrationsOfMember(ctx, memberId);
         const registrations = await Promise.all(
           rows.map(async (row): Promise<EliteRegistration> => ({
             name: row.name,
