@@ -39,11 +39,7 @@ function parseExplicitMeetDownloads(raw: string): ExplicitMeetDownloads {
   }
 }
 
-const storedDownloads = storedText(EXPLICIT_MEET_DOWNLOADS_KEY).pipe(Effect.map((raw) => (raw ? parseExplicitMeetDownloads(raw) : {})));
-
-export function getExplicitMeetDownloads(): Promise<ExplicitMeetDownloads> {
-  return promised(storedDownloads);
-}
+export const storedDownloads = storedText(EXPLICIT_MEET_DOWNLOADS_KEY).pipe(Effect.map((raw) => (raw ? parseExplicitMeetDownloads(raw) : {})));
 
 const explicitDownloadsWrites = createWriteChain();
 
@@ -61,9 +57,9 @@ export function markMeetExplicitlyDownloaded(meetId: MeetName, downloaded: boole
   return promised(inTurn(explicitDownloadsWrites, downloadMarked(meetId, downloaded, options?.endDate)));
 }
 
-export function forgetAllMeetDownloads(): Promise<void> {
-  return promised(inTurn(explicitDownloadsWrites, removeStored(EXPLICIT_MEET_DOWNLOADS_KEY)));
-}
+export const downloadForgotten = (meetId: MeetName) => inTurn(explicitDownloadsWrites, downloadMarked(meetId, false, undefined));
+
+export const allDownloadsForgotten = inTurn(explicitDownloadsWrites, removeStored(EXPLICIT_MEET_DOWNLOADS_KEY));
 
 const endDatesUpdated = Effect.fnUntraced(function* (endDates: ReadonlyMap<string, string>) {
   const downloads = yield* storedDownloads;
@@ -77,9 +73,8 @@ const endDatesUpdated = Effect.fnUntraced(function* (endDates: ReadonlyMap<strin
   if (changed) yield* storeJson(EXPLICIT_MEET_DOWNLOADS_KEY, downloads);
 });
 
-export function updateDownloadEndDates(endDates: ReadonlyMap<string, string>): Promise<void> {
-  return promised(inTurn(explicitDownloadsWrites, endDatesUpdated(endDates)));
-}
+export const downloadEndDatesUpdated = (endDates: ReadonlyMap<string, string>) =>
+  inTurn(explicitDownloadsWrites, endDatesUpdated(endDates));
 
 export function isMeetExplicitlyDownloaded(meetId: MeetName): Promise<boolean> {
   return promised(
@@ -90,12 +85,14 @@ export function isMeetExplicitlyDownloaded(meetId: MeetName): Promise<boolean> {
   );
 }
 
-export async function getExplicitlyDownloadedMeetIds(): Promise<Set<string>> {
-  return new Set(Object.keys(await getExplicitMeetDownloads()));
+export const downloadedMeetIds = storedDownloads.pipe(Effect.map((downloads) => new Set(Object.keys(downloads))));
+
+export function getExplicitlyDownloadedMeetIds(): Promise<Set<string>> {
+  return promised(downloadedMeetIds);
 }
 
 export async function getExplicitMeetDownloadEntries(): Promise<{ meet: MeetName; endDate?: string }[]> {
-  const downloads = await getExplicitMeetDownloads();
+  const downloads = await promised(storedDownloads);
   return Object.entries(downloads).map(([meet, entry]) => ({
     meet: meet as MeetName,
     ...(entry.endDate ? { endDate: entry.endDate } : {}),

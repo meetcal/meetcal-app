@@ -122,7 +122,7 @@ jest.mock("@/lib/api/meets-api", () => ({
 jest.mock("@/lib/database/meet-data-clears", () => ({
   clearImplicitMeetData: (...args: unknown[]) =>
     mockClearImplicitMeetData(...(args as [string | undefined])),
-  clearMeetData: (...args: unknown[]) => mockClearMeetData.apply(null, args),
+  meetDataCleared: (meet: string) => jest.requireActual<typeof import("effect/Effect")>("effect/Effect").promise(() => mockClearMeetData(meet)),
 }));
 
 jest.mock("@/lib/database/athlete-history-clears", () => ({
@@ -142,7 +142,7 @@ jest.mock("@/lib/database/meet-data-reads", () => ({
 jest.mock("@/lib/database/meet-downloads-registry", () => ({
   isMeetExplicitlyDownloaded: async (meet: string) =>
     mockIsExplicitlyDownloaded(meet),
-  getExplicitlyDownloadedMeetIds: async () => ({
+  downloadedMeetIds: jest.requireActual<typeof import("effect/Effect")>("effect/Effect").succeed({
     has: (meet: string) => mockIsExplicitlyDownloaded(meet),
   }),
 }));

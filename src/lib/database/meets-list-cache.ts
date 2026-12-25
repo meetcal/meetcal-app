@@ -1,5 +1,8 @@
-import AsyncStorage from '@react-native-async-storage/async-storage';
+import * as Effect from 'effect/Effect';
+
 import type { Meet } from '@/data/types/meet';
+import { decoding, loggedAs, storedText, storeJson } from '@/lib/device-storage';
+import { promised } from '@/lib/effects';
 import { isValidTimeZone } from '@/utils/timezone';
 
 export const MEETS_LIST_CACHE_KEY = '@meets_list_cache_v1';
@@ -20,21 +23,22 @@ function isCachedMeet(value: unknown): value is Meet {
   );
 }
 
-export async function getCachedMeets(): Promise<Meet[]> {
-  try {
-    const cached = await AsyncStorage.getItem(MEETS_LIST_CACHE_KEY);
-    if (!cached) return [];
-    const parsed: unknown = JSON.parse(cached);
-    if (!Array.isArray(parsed)) return [];
-    return parsed.filter(isCachedMeet);
-  } catch (error) {
-    console.error('Error reading cached meets list:', error);
-    return [];
-  }
+function parseCachedMeets(cached: string): Meet[] {
+  const parsed: unknown = JSON.parse(cached);
+  return Array.isArray(parsed) ? parsed.filter(isCachedMeet) : [];
 }
 
-export async function setCachedMeets(meets: Meet[]): Promise<void> {
-  await AsyncStorage.setItem(MEETS_LIST_CACHE_KEY, JSON.stringify(meets));
+export const cachedMeets = storedText(MEETS_LIST_CACHE_KEY).pipe(
+  Effect.flatMap((cached) => decoding(() => (cached ? parseCachedMeets(cached) : []))),
+  Effect.catch((failure) => loggedAs<Meet[]>([], 'Error reading cached meets list:')(failure)),
+);
+
+export function getCachedMeets(): Promise<Meet[]> {
+  return promised(cachedMeets);
+}
+
+export function setCachedMeets(meets: Meet[]): Promise<void> {
+  return promised(storeJson(MEETS_LIST_CACHE_KEY, meets));
 }
 
 export async function getCachedMeetByName(name: string): Promise<Meet | null> {

@@ -24,17 +24,13 @@ export const athletesFromPayload = (payload: string) =>
     return Array.isArray(parsed) ? normalizeLiftResults(parsed) : [];
   });
 
-const storedAthletes = Effect.fnUntraced(
+export const storedAthletes = Effect.fnUntraced(
   function* (meetId: string) {
     const payload = yield* storedText(athletesStorageKey(meetId));
     return payload ? yield* athletesFromPayload(payload) : [];
   },
   (work) => work.pipe(Effect.catch(loggedAs<LiftResult[]>([], 'Error reading stored athletes:'))),
 );
-
-export function readStoredAthletes(meetId: string): Promise<LiftResult[]> {
-  return promised(storedAthletes(meetId));
-}
 
 function parseSchedule(payload: string): Schedule | null {
   const parsed: unknown = JSON.parse(payload);

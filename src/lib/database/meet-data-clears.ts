@@ -1,11 +1,16 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import * as Effect from 'effect/Effect';
+
+import { inTurn } from '@/lib/data/write-chain';
+import { decoding, logged, loggedAs, removeStored, storage } from '@/lib/device-storage';
+import { promised } from '@/lib/effects';
 import { MeetName } from '@/data/types/meet';
-import { clearPackageEtag } from './package-etags';
+import { packageEtagCleared } from './package-etags';
 import { runMeetClear } from './offline-clears';
-import { getStore, meetDataWrites, updateStore } from './offline-store-index';
-import { readStoredAthletes } from './meet-data-reads';
-import { forgetAllMeetDownloads, getExplicitlyDownloadedMeetIds, markMeetExplicitlyDownloaded } from './meet-downloads-registry';
-import { clearStoredLiftingResultsValue } from './lifting-results-blob';
+import { inMeetTurn, offlineStore, storeUpdatedInTurn } from './offline-store-index';
+import { storedAthletes } from './meet-data-reads';
+import { allDownloadsForgotten, downloadedMeetIds, downloadForgotten } from './meet-downloads-registry';
+import { liftingResultsCleared } from './lifting-results-blob';
 import {
   ATHLETES_KEY_PREFIX,
   athletesStorageKey,
@@ -16,52 +21,46 @@ import {
   scheduleStorageKey,
   SESSION_ATHLETES_KEY_PREFIX,
 } from './offline-storage-keys';
-import { removeManyBatched } from './storage-batches';
-import { pruneAthleteHistoryExclusiveToRoster } from './athlete-history-clears';
+import { removeAllStored } from './storage-batches';
+import { historyExclusiveToRosterPruned } from './athlete-history-clears';
 
-export async function readStorageKeysForMeetClear(
-  meetCount: number,
-): Promise<readonly string[]> {
-  if (meetCount <= 0) return [];
-  return AsyncStorage.getAllKeys();
+type MeetClearOptions = {
+  storageKeys?: readonly string[];
+  pruneHistory?: boolean;
+  downloadsForgotten?: boolean;
+};
+
+export const allStorageKeys = storage(() => AsyncStorage.getAllKeys());
+
+function leftoverMeetKeys(meet: MeetName, storageKeys: readonly string[]): string[] {
+  const sessionAthletesPrefix = `${SESSION_ATHLETES_KEY_PREFIX}${encodeURIComponent(meet)}:`;
+  const chunkPrefix = `${liftingResultsStorageKey(meet)}${LIFTING_RESULTS_CHUNK_MARKER}`;
+  return storageKeys.filter((key) => key.startsWith(sessionAthletesPrefix) || key.startsWith(chunkPrefix));
 }
 
-export async function clearMeetData(
-  meet: MeetName,
-  options?: {
-    storageKeys?: readonly string[];
-    pruneHistory?: boolean;
-    downloadsForgotten?: boolean;
-  },
-): Promise<void> {
-  return runMeetClear(meet, () => meetDataWrites(meet, async () => {
-    try {
-      await clearPackageEtag(meet);
-      const rosterNames =
-        options?.pruneHistory === false ? [] : (await readStoredAthletes(meet)).map((athlete) => athlete.name);
-      if (!options?.downloadsForgotten) await markMeetExplicitlyDownloaded(meet, false);
-      await AsyncStorage.removeItem(scheduleStorageKey(meet));
-      await AsyncStorage.removeItem(athletesStorageKey(meet));
-      const liftingResultsKey = liftingResultsStorageKey(meet);
-      await clearStoredLiftingResultsValue(liftingResultsKey);
-      const keys = options?.storageKeys ?? (await AsyncStorage.getAllKeys());
-      const sessionAthletesPrefix = `${SESSION_ATHLETES_KEY_PREFIX}${encodeURIComponent(meet)}:`;
-      const chunkPrefix = `${liftingResultsKey}${LIFTING_RESULTS_CHUNK_MARKER}`;
-      const leftoverKeys = keys.filter(
-        (key) => key.startsWith(sessionAthletesPrefix) || key.startsWith(chunkPrefix),
-      );
-      await removeManyBatched(leftoverKeys);
-      if (rosterNames.length > 0) {
-        await pruneAthleteHistoryExclusiveToRoster(meet, rosterNames, await getStore(), keys);
-      }
-      await updateStore((store) => {
-        delete store.meets[meet];
-      });
-    } catch (error) {
-      console.error('Error clearing meet data:', error);
-      throw error;
-    }
-  }));
+const meetDataRemoved = Effect.fnUntraced(function* (meet: MeetName, options: MeetClearOptions) {
+  yield* packageEtagCleared(meet);
+  const rosterNames = options.pruneHistory === false ? [] : (yield* storedAthletes(meet)).map((athlete) => athlete.name);
+  if (!options.downloadsForgotten) yield* downloadForgotten(meet);
+  yield* removeStored(scheduleStorageKey(meet));
+  yield* removeStored(athletesStorageKey(meet));
+  yield* liftingResultsCleared(liftingResultsStorageKey(meet));
+  const keys = options.storageKeys ?? (yield* allStorageKeys);
+  yield* removeAllStored(yield* decoding(() => leftoverMeetKeys(meet, keys)));
+  if (rosterNames.length > 0) yield* historyExclusiveToRosterPruned(meet, rosterNames, yield* offlineStore, keys);
+  yield* storeUpdatedInTurn((store) => {
+    delete store.meets[meet];
+  });
+});
+
+export const meetDataCleared = (meet: MeetName, options: MeetClearOptions = {}) =>
+  inTurn(
+    (task) => runMeetClear(meet, task),
+    inMeetTurn(meet, meetDataRemoved(meet, options).pipe(Effect.tapError(logged('Error clearing meet data:')))),
+  );
+
+export function clearMeetData(meet: MeetName, options?: MeetClearOptions): Promise<void> {
+  return promised(meetDataCleared(meet, options));
 }
 
 function meetIdOfStorageKey(key: string): string | null {
@@ -85,67 +84,53 @@ function meetIdOfStorageKey(key: string): string | null {
   return null;
 }
 
-export async function listStoredMeets(
-  extraMeetIds: readonly string[] = [],
-): Promise<{ meetIds: MeetName[]; storageKeys: readonly string[] }> {
-  const store = await getStore();
-  const storageKeys = await AsyncStorage.getAllKeys();
+export const storedMeets = Effect.fnUntraced(function* (extraMeetIds: Iterable<string> = []) {
+  const store = yield* offlineStore;
+  const storageKeys = yield* allStorageKeys;
   const meetIds = new Set<string>([...extraMeetIds, ...Object.keys(store.meets)]);
   for (const key of storageKeys) {
     const meetId = meetIdOfStorageKey(key);
     if (meetId) meetIds.add(meetId);
   }
   return { meetIds: Array.from(meetIds) as MeetName[], storageKeys };
+});
+
+const allMeetDataCleared = Effect.gen(function* () {
+  const downloaded = yield* downloadedMeetIds.pipe(
+    Effect.catch(
+      loggedAs(new Set<string>(), 'Clearing the meets found in storage; the list of downloads could not be read:'),
+    ),
+  );
+  const { meetIds, storageKeys } = yield* storedMeets(downloaded);
+  yield* allDownloadsForgotten;
+
+  let failed = 0;
+  for (const meetId of meetIds) {
+    failed += yield* meetDataCleared(meetId, { storageKeys, pruneHistory: false, downloadsForgotten: true }).pipe(
+      Effect.as(0),
+      Effect.catch(loggedAs(1, 'Error clearing meet data during clear-all:')),
+    );
+  }
+  return { failed };
+});
+
+export function clearAllMeetData(): Promise<{ failed: number }> {
+  return promised(allMeetDataCleared.pipe(Effect.catch(loggedAs({ failed: 1 }, 'Error clearing all meet data:'))));
 }
 
-export async function clearAllMeetData(): Promise<{ failed: number }> {
-  try {
-    const downloaded = await getExplicitlyDownloadedMeetIds().catch((error) => {
-      console.error('Clearing the meets found in storage; the list of downloads could not be read:', error);
-      return [];
-    });
-    const { meetIds, storageKeys } = await listStoredMeets([...downloaded]);
-    await forgetAllMeetDownloads();
-
-    let failed = 0;
-    for (const meetId of meetIds) {
-      try {
-        await clearMeetData(meetId, { storageKeys, pruneHistory: false, downloadsForgotten: true });
-      } catch (error) {
-        failed += 1;
-        console.error('Error clearing meet data during clear-all:', error);
-      }
-    }
-    return { failed };
-  } catch (error) {
-    console.error('Error clearing all meet data:', error);
-    return { failed: 1 };
+const implicitMeetDataCleared = Effect.fnUntraced(function* (exceptMeet: MeetName | undefined, skip: (meet: MeetName) => boolean) {
+  const { meetIds, storageKeys } = yield* storedMeets();
+  const explicitlyDownloaded = yield* downloadedMeetIds;
+  for (const meetId of meetIds) {
+    if (meetId === exceptMeet || explicitlyDownloaded.has(meetId) || skip(meetId)) continue;
+    yield* meetDataCleared(meetId, { storageKeys }).pipe(Effect.catch(logged('Error clearing implicit meet:')));
   }
-}
+});
 
-export async function clearImplicitMeetData(
-  exceptMeet?: MeetName,
-  options?: { skip?: (meet: MeetName) => boolean },
-): Promise<void> {
-  try {
-    const { meetIds, storageKeys: listing } = await listStoredMeets();
-    const explicitlyDownloaded = await getExplicitlyDownloadedMeetIds();
-    const implicitMeetIds = meetIds.filter((meetId) => {
-      const meetName = meetId as MeetName;
-      if (exceptMeet && meetName === exceptMeet) return false;
-      return !explicitlyDownloaded.has(meetName);
-    });
-    const storageKeys = listing;
-
-    for (const meetId of implicitMeetIds) {
-      if (options?.skip?.(meetId as MeetName)) continue;
-      try {
-        await clearMeetData(meetId as MeetName, { storageKeys });
-      } catch (error) {
-        console.error('Error clearing implicit meet:', error);
-      }
-    }
-  } catch (error) {
-    console.error('Error clearing implicit meet data:', error);
-  }
+export function clearImplicitMeetData(exceptMeet?: MeetName, options?: { skip?: (meet: MeetName) => boolean }): Promise<void> {
+  return promised(
+    implicitMeetDataCleared(exceptMeet, options?.skip ?? (() => false)).pipe(
+      Effect.catch(logged('Error clearing implicit meet data:')),
+    ),
+  );
 }

@@ -1,12 +1,17 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { clearAllPackageEtags } from './package-etags';
-import { forgetHistoryState } from './history-download-state';
+import * as Effect from 'effect/Effect';
+
+import { inTurn } from '@/lib/data/write-chain';
+import { logged, loggedAs, storage } from '@/lib/device-storage';
+import { promised } from '@/lib/effects';
+import { allPackageEtagsCleared } from './package-etags';
+import { historyStateForgotten } from './history-download-state';
 import { runHistoryClear } from './offline-clears';
 import { normalizeAthleteName } from '@/lib/athletes';
 import { ATHLETE_BESTS_KEY_PREFIX, ATHLETE_HISTORY_KEY_PREFIX, LIFTING_RESULTS_CHUNK_MARKER } from './offline-storage-keys';
-import { removeManyBatched } from './storage-batches';
-import { getStore, type OfflineStore } from './offline-store-index';
-import { readStoredAthletes } from './meet-data-reads';
+import { removeAllStored } from './storage-batches';
+import { offlineStore, type OfflineStore } from './offline-store-index';
+import { storedAthletes } from './meet-data-reads';
 
 function athleteNameOfStorageKey(key: string): string | null {
   const prefix = key.startsWith(ATHLETE_HISTORY_KEY_PREFIX)
@@ -29,41 +34,34 @@ function athleteNamesWithStoredDataInListing(storageKeys: readonly string[]): Se
   return names;
 }
 
-async function removeAthleteKeysFromListing(
-  storageKeys: readonly string[],
-  normalizedNames: ReadonlySet<string>,
-): Promise<number> {
+const athletesRemoved = Effect.fnUntraced(function* (storageKeys: readonly string[], normalizedNames: ReadonlySet<string>) {
   if (normalizedNames.size === 0) return 0;
   const keys = storageKeys.filter((key) => {
     const name = athleteNameOfStorageKey(key);
     return name !== null && normalizedNames.has(name);
   });
-  await removeManyBatched(keys);
+  yield* removeAllStored(keys);
   return keys.length;
-}
+});
 
-async function readRemainingRosterNames(
-  store: OfflineStore,
-  exceptMeet: string,
-): Promise<Set<string>> {
+const remainingRosterNames = Effect.fnUntraced(function* (store: OfflineStore, exceptMeet: string) {
   const names = new Set<string>();
   for (const meetId of Object.keys(store.meets)) {
     if (meetId === exceptMeet) continue;
-    const roster = await readStoredAthletes(meetId);
-    for (const athlete of roster) {
+    for (const athlete of yield* storedAthletes(meetId)) {
       const normalized = normalizeAthleteName(athlete.name);
       if (normalized) names.add(normalized);
     }
   }
   return names;
-}
+});
 
-export async function pruneAthleteHistoryExclusiveToRoster(
+export const historyExclusiveToRosterPruned = Effect.fnUntraced(function* (
   meet: string,
   rosterNames: readonly string[],
   store: OfflineStore,
   storageKeys: readonly string[],
-): Promise<number> {
+) {
   const withStoredData = athleteNamesWithStoredDataInListing(storageKeys);
   const candidates = new Set<string>();
   for (const name of rosterNames) {
@@ -72,53 +70,49 @@ export async function pruneAthleteHistoryExclusiveToRoster(
   }
   if (candidates.size === 0) return 0;
 
-  const shared = await readRemainingRosterNames(store, meet);
+  const shared = yield* remainingRosterNames(store, meet);
   const exclusive = new Set<string>();
   for (const name of candidates) {
     if (!shared.has(name)) exclusive.add(name);
   }
-  return removeAthleteKeysFromListing(storageKeys, exclusive);
-}
+  return yield* athletesRemoved(storageKeys, exclusive);
+});
 
-export async function pruneOrphanedAthleteHistory(
-  options?: { keepNames?: readonly string[] },
-): Promise<number> {
-  try {
-    const storageKeys = await AsyncStorage.getAllKeys();
-    const withStoredData = athleteNamesWithStoredDataInListing(storageKeys);
-    if (withStoredData.size === 0) return 0;
+const orphanedHistoryPruned = Effect.fnUntraced(function* (keepNames: readonly string[]) {
+  const storageKeys = yield* storage(() => AsyncStorage.getAllKeys());
+  const withStoredData = athleteNamesWithStoredDataInListing(storageKeys);
+  if (withStoredData.size === 0) return 0;
 
-    const store = await getStore();
-    const keep = await readRemainingRosterNames(store, '');
-    for (const name of options?.keepNames ?? []) {
-      const normalized = normalizeAthleteName(name);
-      if (normalized) keep.add(normalized);
-    }
-    const orphaned = new Set<string>();
-    for (const name of withStoredData) {
-      if (!keep.has(name)) orphaned.add(name);
-    }
-    return await removeAthleteKeysFromListing(storageKeys, orphaned);
-  } catch (error) {
-    console.error('Error pruning orphaned athlete history:', error);
-    return 0;
+  const keep = yield* remainingRosterNames(yield* offlineStore, '');
+  for (const name of keepNames) {
+    const normalized = normalizeAthleteName(name);
+    if (normalized) keep.add(normalized);
   }
-}
-
-export async function clearAllAthleteHistory(): Promise<void> {
-  try {
-    await runHistoryClear(removeAllAthleteHistory);
-  } catch (error) {
-    console.error('Error clearing athlete history:', error);
+  const orphaned = new Set<string>();
+  for (const name of withStoredData) {
+    if (!keep.has(name)) orphaned.add(name);
   }
+  return yield* athletesRemoved(storageKeys, orphaned);
+});
+
+export function pruneOrphanedAthleteHistory(options?: { keepNames?: readonly string[] }): Promise<number> {
+  return promised(
+    orphanedHistoryPruned(options?.keepNames ?? []).pipe(Effect.catch(loggedAs(0, 'Error pruning orphaned athlete history:'))),
+  );
 }
 
-async function removeAllAthleteHistory(): Promise<void> {
-  const keys = await AsyncStorage.getAllKeys();
+const allHistoryRemoved = Effect.gen(function* () {
+  const keys = yield* storage(() => AsyncStorage.getAllKeys());
   const athleteHistoryKeys = keys.filter(
     (k) => k.startsWith(ATHLETE_HISTORY_KEY_PREFIX) || k.startsWith(ATHLETE_BESTS_KEY_PREFIX),
   );
-  const removals = await Promise.allSettled([removeManyBatched(athleteHistoryKeys), clearAllPackageEtags(), forgetHistoryState()]);
-  const failed = removals.find((removal) => removal.status === 'rejected');
-  if (failed) throw failed.reason;
+  const removals = yield* Effect.all([removeAllStored(athleteHistoryKeys), allPackageEtagsCleared, historyStateForgotten], {
+    concurrency: 'unbounded',
+    mode: 'result',
+  });
+  for (const removal of removals) yield* Effect.fromResult(removal);
+});
+
+export function clearAllAthleteHistory(): Promise<void> {
+  return promised(inTurn(runHistoryClear, allHistoryRemoved).pipe(Effect.catch(logged('Error clearing athlete history:'))));
 }

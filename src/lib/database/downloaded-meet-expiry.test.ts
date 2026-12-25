@@ -53,6 +53,18 @@ describe("downloaded meet expiry on the server's clock", () => {
     await expect(isMeetExplicitlyDownloadedFor("Ended")).resolves.toBe(false);
   });
 
+  it("clears nothing, and does not reject, when the list of downloads cannot be read", async () => {
+    const logged = jest.spyOn(console, "error").mockImplementation(() => {});
+    const disk = new Error("disk");
+    await markMeetExplicitlyDownloaded("Ended" as never, true, { endDate: "2020-01-01" });
+    jest.mocked(AsyncStorage.getItem).mockRejectedValueOnce(disk);
+
+    await expect(clearExpiredDownloadedMeets()).resolves.toBeUndefined();
+    await expect(isMeetExplicitlyDownloadedFor("Ended")).resolves.toBe(true);
+    expect(logged).toHaveBeenCalledWith("Error clearing expired downloaded meets:", disk);
+    logged.mockRestore();
+  });
+
   it("leaves an ended meet alone when there is no server clock sample yet", async () => {
     await saveMeetAthletes("Ended", [athlete("Ended")] as never);
     await markMeetExplicitlyDownloaded("Ended" as never, true, { endDate: "2020-01-01" });

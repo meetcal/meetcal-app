@@ -1,11 +1,14 @@
+import * as Effect from 'effect/Effect';
+
 import { isRecord } from '@/lib/is-record';
-import AsyncStorage from '@react-native-async-storage/async-storage';
 import { MeetName } from '@/data/types/meet';
-import { clearMeetData } from '@/lib/database/meet-data-clears';
-import { getExplicitlyDownloadedMeetIds } from '@/lib/database/meet-downloads-registry';
+import { meetDataCleared } from '@/lib/database/meet-data-clears';
+import { downloadedMeetIds } from '@/lib/database/meet-downloads-registry';
 import { MEETS_LIST_CACHE_KEY } from './meets-list-cache';
-import { createWriteChain } from '@/lib/data/write-chain';
-import { clearPackageEtag } from './package-etags';
+import { createWriteChain, inTurn } from '@/lib/data/write-chain';
+import { decoding, logged, loggedAs, removeStored, storedText, storeJson } from '@/lib/device-storage';
+import { promised } from '@/lib/effects';
+import { packageEtagCleared } from './package-etags';
 import { fullPrefetchRequests, isMeetBeingOpened } from './prefetch-requests';
 
 const MAX_CACHED_MEETS = 3;
@@ -22,127 +25,104 @@ interface CacheInfo {
   meets: { [key: string]: MeetInfo };
 }
 
-export async function clearCachedMeetsList(): Promise<void> {
-  try {
-    await cacheInfoWrites(() => AsyncStorage.removeMany([MEETS_LIST_CACHE_KEY, MEET_CACHE_KEY]));
-  } catch (error) {
-    console.error('Error clearing cached meets list:', error);
-  }
-}
-
-async function getCacheInfo(): Promise<CacheInfo> {
-  const info = await AsyncStorage.getItem(MEET_CACHE_KEY);
-  try {
-    if (info) {
-      const parsed: unknown = JSON.parse(info);
-      if (isRecord(parsed)) {
-        const candidate = parsed;
-        if (isRecord(candidate.meets)) {
-          const meets: Record<string, MeetInfo> = {};
-          let totalSize = 0;
-          for (const [name, value] of Object.entries(candidate.meets)) {
-            if (!isRecord(value)) continue;
-            const entry = value;
-            if (
-              typeof entry.lastAccessed !== 'number' || !Number.isFinite(entry.lastAccessed) || entry.lastAccessed < 0 ||
-              typeof entry.size !== 'number' || !Number.isFinite(entry.size) || entry.size < 0
-            ) continue;
-            Object.defineProperty(meets, name, {
-              value: { lastAccessed: entry.lastAccessed, size: entry.size },
-              enumerable: true, configurable: true, writable: true,
-            });
-            totalSize += entry.size;
-          }
-          return { totalSize, meets };
-        }
-      }
-    }
-    return {
-      totalSize: 0,
-      meets: {}
-    };
-  } catch (error) {
-    console.error('Error getting cache info:', error);
-    return {
-      totalSize: 0,
-      meets: {}
-    };
-  }
-}
-
 const cacheInfoWrites = createWriteChain();
 
-async function updateCacheInfo(mutate: (info: CacheInfo) => void): Promise<void> {
-  try {
-    await cacheInfoWrites(async () => {
-      const info = await getCacheInfo();
-      mutate(info);
-      await AsyncStorage.setItem(MEET_CACHE_KEY, JSON.stringify(info));
+export function clearCachedMeetsList(): Promise<void> {
+  return promised(
+    inTurn(cacheInfoWrites, removeStored(MEETS_LIST_CACHE_KEY, MEET_CACHE_KEY)).pipe(
+      Effect.catch(logged('Error clearing cached meets list:')),
+    ),
+  );
+}
+
+const isSizeOrTime = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value) && value >= 0;
+
+function parseCacheInfo(payload: string): CacheInfo {
+  const parsed: unknown = JSON.parse(payload);
+  const meets: Record<string, MeetInfo> = {};
+  let totalSize = 0;
+  if (!isRecord(parsed) || !isRecord(parsed.meets)) return { totalSize, meets };
+  for (const [name, entry] of Object.entries(parsed.meets)) {
+    if (!isRecord(entry) || !isSizeOrTime(entry.lastAccessed) || !isSizeOrTime(entry.size)) continue;
+    Object.defineProperty(meets, name, {
+      value: { lastAccessed: entry.lastAccessed, size: entry.size },
+      enumerable: true, configurable: true, writable: true,
     });
-  } catch (error) {
-    console.error('Error saving cache info:', error);
+    totalSize += entry.size;
   }
+  return { totalSize, meets };
 }
 
-export async function touchMeetAccess(meet: MeetName) {
-  await updateCacheInfo((info) => {
-    info.meets[meet] = {
-      lastAccessed: Date.now(),
-      size: info.meets[meet]?.size ?? 0,
-    };
-  });
+const cacheInfo = Effect.gen(function* () {
+  const payload = yield* storedText(MEET_CACHE_KEY);
+  const none: CacheInfo = { totalSize: 0, meets: {} };
+  if (!payload) return none;
+  return yield* decoding(() => parseCacheInfo(payload)).pipe(Effect.catch(loggedAs(none, 'Error getting cache info:')));
+});
+
+const cacheInfoMutated = Effect.fnUntraced(function* (mutate: (info: CacheInfo) => void) {
+  const info = yield* cacheInfo;
+  mutate(info);
+  yield* storeJson(MEET_CACHE_KEY, info);
+});
+
+const cacheInfoUpdated = (mutate: (info: CacheInfo) => void) =>
+  inTurn(cacheInfoWrites, cacheInfoMutated(mutate)).pipe(Effect.catch(logged('Error saving cache info:')));
+
+export function touchMeetAccess(meet: MeetName): Promise<void> {
+  return promised(
+    cacheInfoUpdated((info) => {
+      info.meets[meet] = {
+        lastAccessed: Date.now(),
+        size: info.meets[meet]?.size ?? 0,
+      };
+    }),
+  );
 }
 
-async function evictUnlessUsed(meet: MeetName, snapshot: MeetInfo): Promise<boolean> {
-  const latest = (await getCacheInfo()).meets[meet];
+const evictedUnlessUsed = Effect.fnUntraced(function* (meet: MeetName, snapshot: MeetInfo) {
+  const latest = (yield* cacheInfo).meets[meet];
   if (latest && latest.lastAccessed !== snapshot.lastAccessed) return false;
   if (isMeetBeingOpened(meet)) return false;
-  await clearPackageEtag(meet);
+  yield* packageEtagCleared(meet);
   if (isMeetBeingOpened(meet)) return false;
-  await clearMeetData(meet);
+  yield* meetDataCleared(meet);
   return true;
-}
+});
 
-export async function cleanupOldMeetData() {
-  let info: CacheInfo;
-  let explicitlyDownloaded: Set<string>;
-  try {
-    info = await getCacheInfo();
-    explicitlyDownloaded = await getExplicitlyDownloadedMeetIds();
-  } catch (error) {
-    console.warn('Could not read which meets are cached or downloaded; evicting none:', error);
-    return;
-  }
-
+const oldMeetDataEvicted = Effect.fnUntraced(function* (info: CacheInfo, explicitlyDownloaded: ReadonlySet<string>) {
   const meets = Object.entries(info.meets) as [MeetName, MeetInfo][];
   meets.sort(([, a], [, b]) => b.lastAccessed - a.lastAccessed);
 
   let implicitKept = 0;
   const evicted: { meet: MeetName; lastAccessed: number }[] = [];
   for (const [meet, snapshot] of meets) {
-    if (explicitlyDownloaded.has(meet)) {
-      continue;
-    }
-    if (fullPrefetchRequests.has(meet)) {
-      continue;
-    }
+    if (explicitlyDownloaded.has(meet) || fullPrefetchRequests.has(meet)) continue;
     implicitKept += 1;
-    if (implicitKept <= MAX_CACHED_MEETS) {
-      continue;
-    }
-    try {
-      if (await evictUnlessUsed(meet, snapshot)) evicted.push({ meet, lastAccessed: snapshot.lastAccessed });
-    } catch (error) {
-      console.warn(`Could not evict ${meet}; it is tried again after the next download:`, error);
-    }
+    if (implicitKept <= MAX_CACHED_MEETS) continue;
+    const isEvicted = yield* evictedUnlessUsed(meet, snapshot).pipe(
+      Effect.catch(loggedAs(false, `Could not evict ${meet}; it is tried again after the next download:`, 'warn')),
+    );
+    if (isEvicted) evicted.push({ meet, lastAccessed: snapshot.lastAccessed });
   }
 
   if (evicted.length === 0) return;
-  await updateCacheInfo((info) => {
+  yield* cacheInfoUpdated((current) => {
     for (const { meet, lastAccessed } of evicted) {
-      const current = info.meets[meet];
-      if (current && current.lastAccessed !== lastAccessed) continue;
-      delete info.meets[meet];
+      const latest = current.meets[meet];
+      if (latest && latest.lastAccessed !== lastAccessed) continue;
+      delete current.meets[meet];
     }
   });
+});
+
+export function cleanupOldMeetData(): Promise<void> {
+  return promised(
+    Effect.gen(function* () {
+      return [yield* cacheInfo, yield* downloadedMeetIds] as const;
+    }).pipe(
+      Effect.catch(loggedAs(null, 'Could not read which meets are cached or downloaded; evicting none:', 'warn')),
+      Effect.flatMap((read) => (read ? oldMeetDataEvicted(...read) : Effect.void)),
+    ),
+  );
 }

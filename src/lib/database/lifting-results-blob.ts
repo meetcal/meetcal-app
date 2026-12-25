@@ -4,7 +4,7 @@ import * as Effect from 'effect/Effect';
 
 import type { AthleteMeetResult } from '@/data/types/athletes';
 import { decoding, logged, loggedAs, removeStored, storage, storedText } from '@/lib/device-storage';
-import { caught, promised, type Caught } from '@/lib/effects';
+import { caught, type Caught } from '@/lib/effects';
 import { readOldFormat } from '@/lib/old-formats';
 import { Buffer } from 'buffer';
 import { deflate, inflate } from 'pako';
@@ -129,17 +129,13 @@ function decodeLiftingResults(encoded: string): AthleteMeetResult[] {
   return toCachedLiftResults(parsed);
 }
 
-const liftingResultsCleared = Effect.fnUntraced(function* (liftingResultsKey: string) {
+export const liftingResultsCleared = Effect.fnUntraced(function* (liftingResultsKey: string) {
   const current = yield* storedText(liftingResultsKey);
   if (!current) return;
   const manifest = parseLiftingResultsManifest(current);
   if (manifest) yield* removeAllStored([liftingResultsKey, ...getManifestChunkKeys(liftingResultsKey, manifest)]);
   else yield* removeStored(liftingResultsKey);
 });
-
-export function clearStoredLiftingResultsValue(liftingResultsKey: string): Promise<void> {
-  return promised(liftingResultsCleared(liftingResultsKey));
-}
 
 const payloadRead = Effect.fnUntraced(function* (liftingResultsKey: string, payload: string) {
   const parsed = yield* decoding((): unknown => JSON.parse(payload));

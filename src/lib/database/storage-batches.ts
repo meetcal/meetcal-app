@@ -2,7 +2,6 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Effect from 'effect/Effect';
 
 import { storage } from '@/lib/device-storage';
-import { promised } from '@/lib/effects';
 
 const STORAGE_REMOVE_BATCH_SIZE = 500;
 
@@ -33,7 +32,3 @@ export const storeTexts = Effect.fnUntraced(function* (pairs: readonly [string, 
     yield* storage(() => AsyncStorage.setMany(Object.fromEntries(pairs.slice(offset, offset + STORAGE_WRITE_BATCH_SIZE))));
   }
 });
-
-export function removeManyBatched(keys: readonly string[]): Promise<void> {
-  return promised(removeAllStored(keys));
-}

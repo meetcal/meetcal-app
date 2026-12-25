@@ -1,12 +1,13 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import type { MeetName } from "@/data/types/meet";
 import {
-  clearAllPackageEtags,
+  allPackageEtagsCleared,
   clearPackageEtag,
   getStoredPackageEtag,
   PACKAGE_ETAG_STORAGE_KEY,
   savePackageEtag,
 } from "@/lib/database/package-etags";
+import { promised } from "@/lib/effects";
 import { clearStorage, failNextWriteOf, isStored, whileFirstReads } from "@/test-support/stored";
 
 const FIRST = "Meet A" as MeetName;
@@ -22,7 +23,7 @@ describe("package etags changed at once", () => {
   });
 
   it("are all cleared, along with one being saved", async () => {
-    await whileFirstReads(() => savePackageEtag(FIRST, "one"), clearAllPackageEtags);
+    await whileFirstReads(() => savePackageEtag(FIRST, "one"), () => promised(allPackageEtagsCleared));
     expect(isStored(PACKAGE_ETAG_STORAGE_KEY)).toBe(false);
   });
 });
