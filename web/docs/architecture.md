@@ -274,7 +274,7 @@ in the sitemap.
   in a submission) means that try was stored after all, and counts as sent. A retry that changed a
   field or the set of files uploads them again and is a new submission: a second email, and one more
   of the day's five. `code: "not_uploaded"` means the server no longer has a file (it deletes uploads
-  no submission lists after a day): the form drops the uploads it kept, uploads the files again and
+  no submission lists after a day, and a submission with its files after 30): the form drops the uploads it kept, uploads the files again and
   sends once more, or shows the server's `error` when it had just uploaded them. The app follows the
   same rules (`sendMeetSubmission` in `../src/lib/meet-submission.ts`). On a first try the refusal shows the server's `error`. On any
   error the form keeps what the user entered. Done, the page thanks the user and offers to send another meet.
