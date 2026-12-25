@@ -190,7 +190,6 @@ const CORPUS: CorpusEntry[] = [
     clean: "export { parseClockTime } from '@/utils/timezone';\n",
   },
   {
-    rule: 'meetcal-layers/layer-order',
     rule: 'meetcal-dates/one-date-parser',
     file: 'src/lib/corpus/looseClock.ts',
     violation: String.raw`export const clock = /^([01]?\d|2[0-3]):([0-5]\d)(?::([0-5]\d))?$/;`,
@@ -265,7 +264,7 @@ export const time = new RegExp('^\\d{2}:\\d{2}$');`,
       "import { deferred, flushEffects } from '@/test-support/async';\ndeclare const flushOutbox: () => Promise<void>;\nconst flushing = flushOutbox();\nexport { deferred, flushEffects, flushing };\n",
   },
   {
-    rule: 'meetcal-layers/lib-below-ui',
+    rule: 'meetcal-layers/layer-order',
     file: 'src/utils/corpus/layer.ts',
     violation: "export { thing } from '@/components/ui/Button';\n",
     clean: "export { thing } from '@/utils/dateTime';\n",
