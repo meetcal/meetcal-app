@@ -217,7 +217,7 @@ One partner reads premium data without a subscriber: Atlas, whose Convex backend
 
 A caller has an active entitlement when their `entitlements` row (`convex/entitlements.ts`) is active and not past `expiresAt`. The row is RevenueCat's answer for the Clerk user id (the app user id RevenueCat knows them by), fetched from RevenueCat's REST API whenever:
 
-- RevenueCat's webhook (`POST /revenuecat/webhook` on the `.convex.site` host) reports any event for the user. Configure it in RevenueCat with every event type and an Authorization header value, and set that value as `REVENUECAT_WEBHOOK_AUTH`. A failure answers 500, so RevenueCat retries.
+- RevenueCat's webhook (`POST /revenuecat/webhook` on the `.convex.site` host) reports any event for the user. Configure it in RevenueCat with every event type and an Authorization header value, and set that value as `REVENUECAT_WEBHOOK_AUTH`. Every user the event names is asked about even when one of them fails; any failure answers 500, so RevenueCat retries.
 - The app, website or CLI calls `entitlements:refresh` because `accessPass:pass` answered 403 for a user RevenueCat says subscribes (at most once a minute per user on the server; a call RevenueCat did not answer does not count, so the next one asks again). This covers a purchase before its webhook lands, and lifetime purchases, which never send a renewal.
 - `npx convex run entitlements:sync '{"userId":"user_…"}'`, for support.
 

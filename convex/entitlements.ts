@@ -214,13 +214,16 @@ export const revenuecatWebhook = httpAction(async (ctx, request) => {
   } catch {
     return new Response('body is not JSON', { status: 400 });
   }
-  try {
-    for (const userId of webhookUserIds(body)) await syncEntitlement(ctx, userId);
-  } catch (error) {
-    console.error('revenuecat webhook: could not update an entitlement', error);
-    return new Response('could not update entitlement', { status: 500 });
+  let failed = false;
+  for (const userId of webhookUserIds(body)) {
+    try {
+      await syncEntitlement(ctx, userId);
+    } catch (error) {
+      failed = true;
+      console.error('revenuecat webhook: could not update an entitlement', error);
+    }
   }
-  return new Response(null, { status: 200 });
+  return failed ? new Response('could not update entitlement', { status: 500 }) : new Response(null, { status: 200 });
 });
 
 export const BACKFILL_BATCH = 50;

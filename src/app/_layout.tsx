@@ -41,7 +41,7 @@ import {
   useTheme,
 } from "@/contexts/ThemeContext";
 import { posthog } from "@/lib/posthog";
-import { signOutOfPurchases } from "@/lib/purchases-sign-out";
+import { signInToPurchases, signOutOfPurchases } from "@/lib/purchases-account";
 import {
   getNotificationDeepLink,
   getOneSignalDeepLink,
@@ -312,8 +312,8 @@ function RootLayoutContent() {
         forgetRevenueCatIdentity();
         if (user?.id) {
           const userId = user.id;
-          const { customerInfo } = await Purchases.logIn(userId);
-          if (cancelled) return;
+          const customerInfo = await signInToPurchases(userId, () => !cancelled);
+          if (customerInfo === null) return;
           const paywall = confirmRevenueCatIdentity(
             userId,
             hasSubscriptionEntitlement(customerInfo),
