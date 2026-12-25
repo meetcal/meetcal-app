@@ -5,7 +5,7 @@ import { testsThatReadAsText } from './read-diff';
 
 describe('testsThatReadAsText', () => {
   it.each([
-    ['cli/src/commands/qualify.rs', 'convex-tests/cli-qualify-classes.test.ts'],
+    ['cli/src/utils/access.rs', 'convex-tests/access.test.ts'],
     ['web/src/utils/api/meet_submissions.rs', 'src/lib/meet-submission.test.ts'],
     ['plugins/ios-app-intents/Entities.swift', 'src/lib/premium-surfaces.test.ts'],
     ['plugins/ios-app-intents/SnippetViews.swift', 'convex-tests/access.test.ts'],
