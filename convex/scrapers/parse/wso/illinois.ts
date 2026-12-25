@@ -1,6 +1,5 @@
+import { LIFT_NAMES, liftNamed, liftOf, recordClass, setLift, type LiftName, type WsoRecord } from '../../lib/recordClass';
 import { recordHolder } from '../holder';
-import { LIFT_NAMES, liftNamed, liftOf, recordClass, setLift, type LiftName } from '../recordClass';
-import type { WsoRecord } from './common';
 
 const MONTH = String.raw`(?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|June?|July?|Aug(?:ust)?|Sep(?:t(?:ember)?)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)`;
 const MONTH_DATE = String.raw`${MONTH}\.?\s+\d{1,2},?\s+\d{4}`;

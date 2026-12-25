@@ -5,6 +5,8 @@ const ONE_OWNER_RULE = 'meetcal-owners/one-owner';
 const RENDER_APP_MODAL =
   'Render AppModal from @/components/ui/AppModal: it hands its content the iPhone Duo side band to clear (useScreenHorizontalInsets).';
 
+const TEST_SUPPORT = 'convex-tests/support/';
+
 const OWNED_NAMES = [
   {
     kind: 'import',
@@ -29,10 +31,73 @@ const OWNED_NAMES = [
     instead: 'Call syncRecordType or storeFederationStandards: they check the prune before they write, and refuse one that would empty a set.',
   },
   {
+    kind: 'import',
+    names: ['MEET_ROSTER_MAX', 'MEET_SESSIONS_MAX', 'EVENT_RESULTS_MAX'],
+    in: 'convex/',
+    owners: ['convex/lib/meetReads.ts'],
+    instead: 'Read a whole roster, schedule or event through rosterDocs, sessionDocs, eventResultDocs or sport80EntrantDocs.',
+  },
+  {
+    kind: 'import',
+    names: ['normalizeFederation'],
+    in: 'convex/',
+    owners: ['convex/lib/federations.ts', 'convex/ingest/results.ts'],
+    instead: 'Call federationOfRow, which reads a row with no federation as the default one, or federationToStore.',
+  },
+  {
+    kind: 'declaration',
+    names: ['DAY_MS', 'HOUR_MS'],
+    in: 'convex/',
+    owners: ['convex/lib/dates.ts'],
+    instead: 'Import it from convex/lib/dates.ts.',
+  },
+  {
+    kind: 'declaration',
+    names: ['squash'],
+    in: 'convex/',
+    owners: ['convex/lib/normalize.ts'],
+    instead: 'Import it from convex/lib/normalize.ts.',
+  },
+  {
+    kind: 'literal',
+    names: ['deleted_users'],
+    in: 'convex/',
+    owners: ['convex/lib/access.ts', 'convex/users.ts'],
+    instead: 'Call isDeletedUser or refuseDeletedUser.',
+  },
+  {
+    kind: 'declaration',
+    names: ['statusOf', 'failureOf'],
+    in: 'convex-tests/',
+    owners: [`${TEST_SUPPORT}errors.ts`],
+    instead: 'Import it from convex-tests/support/errors.ts.',
+  },
+  {
+    kind: 'declaration',
+    names: ['clerk', 'meetcal'],
+    in: 'convex-tests/',
+    owners: [`${TEST_SUPPORT}identity.ts`],
+    instead: 'Import it from convex-tests/support/identity.ts, which holds every field Convex passes.',
+  },
+  {
+    kind: 'declaration',
+    names: ['handlerOf'],
+    in: 'convex-tests/',
+    owners: [`${TEST_SUPPORT}fakeDb.ts`],
+    instead: 'Import it from convex-tests/support/fakeDb.ts.',
+  },
+  {
+    kind: 'member',
+    names: ['_handler'],
+    in: 'convex-tests/',
+    owners: [`${TEST_SUPPORT}fakeDb.ts`, 'convex-tests/chaos/world.ts'],
+    instead: 'Call handlerOf from convex-tests/support/fakeDb.ts.',
+  },
+  {
     kind: 'literal',
     names: ['snatchRecord', 'snatchBy'],
     in: 'convex/scrapers/',
-    owners: ['convex/scrapers/parse/recordClass.ts'],
+    owners: ['convex/scrapers/lib/recordClass.ts'],
     instead: 'Use RecordClass, LIFT_NAMES, liftNamed, liftOf and setLift instead of another lift type or map.',
   },
 ];

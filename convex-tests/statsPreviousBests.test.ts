@@ -1,48 +1,10 @@
-import { computeStatsRows, previousBests, statsPreviousBestKeys, type PreviousBest } from '../convex/lib/meetData';
+import { fakeDb } from './support/fakeDb';
+import { computeStatsRows, previousBests, statsPreviousBestKeys, type PreviousBest } from '../convex/lib/clubStats';
 
 type Row = Record<string, unknown>;
 
-function fakeCtx(tables: Record<string, Row[]>) {
-  const reads = { resultsBefore: 0 };
-  const ctx = {
-    db: {
-      query: (table: string) => ({
-        withIndex: (_index: string, build: (q: unknown) => unknown) => {
-          const filters: ((row: Row) => boolean)[] = [];
-          let ranged = false;
-          const q = {
-            eq: (field: string, value: unknown) => {
-              filters.push((row) => row[field] === value);
-              return q;
-            },
-            lt: (field: string, value: string) => {
-              ranged = true;
-              filters.push((row) => String(row[field]) < value);
-              return q;
-            },
-          };
-          build(q);
-          return {
-            first: async () => (tables[table] ?? []).find((row) => filters.every((f) => f(row))) ?? null,
-            unique: async () => (tables[table] ?? []).find((row) => filters.every((f) => f(row))) ?? null,
-            take: async (count: number) => {
-              const rows = (tables[table] ?? []).filter((row) => filters.every((f) => f(row)));
-              if (ranged) reads.resultsBefore += 1;
-              return rows.slice(0, count);
-            },
-          };
-        },
-      }),
-    },
-  };
-  return { ctx: ctx as never, reads };
-}
-
-let created = 0;
 function result(name: string, meet: string, date: string, total: number | undefined, federation = 'USAW'): Row {
-  created += 1;
   return {
-    _creationTime: created,
     name,
     nameKey: name.toLowerCase(),
     meet,
@@ -71,19 +33,27 @@ const tables = {
   ],
 };
 
+async function statsRows(known?: PreviousBest[], club?: string) {
+  const { db } = fakeDb(tables);
+  const query = jest.spyOn(db, 'query');
+  const rows = await computeStatsRows({ db } as never, 'Nationals', club, known);
+  return { rows, resultReads: query.mock.calls.filter(([table]) => table === 'lifting_results').length };
+}
+
+async function everyPreviousBest() {
+  const ctx = { db: fakeDb(tables).db } as never;
+  return await previousBests(ctx, await statsPreviousBestKeys(ctx, 'Nationals'));
+}
+
+const readsBeyondTheMeet = async (known: PreviousBest[], club?: string) =>
+  (await statsRows(known, club)).resultReads - (await statsRows(await everyPreviousBest(), club)).resultReads;
+
 describe('stats previous bests', () => {
   it('read in batches beforehand give the same rows as reading them in the build', async () => {
-    const inline = await computeStatsRows(fakeCtx(tables).ctx, 'Nationals');
-
-    const { ctx, reads } = fakeCtx(tables);
-    const wanted = await statsPreviousBestKeys(ctx, 'Nationals');
-    const known = await previousBests(ctx, wanted);
-    reads.resultsBefore = 0;
-    const assembled = await computeStatsRows(ctx, 'Nationals', undefined, known);
-
-    expect(assembled).toEqual(inline);
-    expect(reads.resultsBefore).toBe(0);
-    expect(Object.fromEntries(assembled.map((row) => [row.name, row.previous_best]))).toEqual({
+    const assembled = await statsRows(await everyPreviousBest());
+    expect(assembled.rows).toEqual((await statsRows()).rows);
+    expect(assembled.resultReads).toBe(1);
+    expect(Object.fromEntries(assembled.rows.map((row) => [row.name, row.previous_best]))).toEqual({
       Ann: 190,
       Bea: null,
       Cat: null,
@@ -91,18 +61,14 @@ describe('stats previous bests', () => {
   });
 
   it('reads only the athletes missing from what was handed in', async () => {
-    const { ctx, reads } = fakeCtx(tables);
     const known: PreviousBest[] = [{ key: 'ann', before: '2026-06-20', best: 190 }];
-    const rows = await computeStatsRows(ctx, 'Nationals', undefined, known);
-    expect(reads.resultsBefore).toBe(2);
-    expect(rows.find((row) => row.name === 'Bea')?.previous_best).toBeNull();
+    expect(await readsBeyondTheMeet(known)).toBe(2);
+    expect((await statsRows(known)).rows.find((row) => row.name === 'Bea')?.previous_best).toBeNull();
   });
 
   it('does not reuse a best handed in for another date', async () => {
-    const { ctx, reads } = fakeCtx(tables);
     const stale: PreviousBest[] = [{ key: 'ann', before: '2026-01-10', best: 999 }];
-    const rows = await computeStatsRows(ctx, 'Nationals', 'North', stale);
-    expect(reads.resultsBefore).toBe(2);
-    expect(rows.find((row) => row.name === 'Ann')?.previous_best).toBe(190);
+    expect(await readsBeyondTheMeet(stale, 'North')).toBe(2);
+    expect((await statsRows(stale, 'North')).rows.find((row) => row.name === 'Ann')?.previous_best).toBe(190);
   });
 });

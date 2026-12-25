@@ -1,27 +1,29 @@
-import { isStringList } from './lib/json';
+import { isStringList, typedKeys } from './lib/json';
 import { readAll } from './lib/boundedRead';
 import { v } from 'convex/values';
 import { internal } from './_generated/api';
 import { internalMutation, mutation, query, type MutationCtx, type QueryCtx } from './_generated/server';
-import type { Doc } from './_generated/dataModel';
-import { requireUserId } from './lib/access';
+import type { Doc, TableNames } from './_generated/dataModel';
+import { requireUserId, isDeletedUser } from './lib/access';
 import { deleteMeetSubmission } from './lib/meetSubmissions';
 import { compareCollated } from './lib/sort';
+import { USER_ROWS } from './lib/userRows';
 import { apiError, isValidIsoDate, requireNonEmpty } from './lib/validation';
+import { DAY_MS } from './lib/dates';
+import {
+  MAX_SAVED_SESSION_ID_LEN,
+  MAX_SAVED_SESSION_MEET_LEN,
+  MAX_SAVED_SESSION_FIELD_LEN,
+  MAX_SAVED_SESSION_NOTES_LEN,
+  MAX_SAVED_SESSION_ATHLETE_NAME_LEN,
+  MAX_SAVED_SESSION_ATHLETE_NAMES,
+  MAX_SAVED_SESSIONS_PER_USER,
+  MAX_SAVED_SESSION_DEVICE_LEN,
+} from './lib/requestLimits';
 
-export const MAX_SAVED_SESSION_ID_LEN = 256;
-export const MAX_SAVED_SESSION_MEET_LEN = 256;
-export const MAX_SAVED_SESSION_FIELD_LEN = 64;
-export const MAX_SAVED_SESSION_NOTES_LEN = 2000;
-export const MAX_SAVED_SESSION_ATHLETE_NAME_LEN = 128;
-export const MAX_SAVED_SESSION_ATHLETE_NAMES = 64;
-export const MAX_SAVED_SESSIONS_PER_USER = 500;
 export const USER_SAVED_SESSIONS_MAX = 2 * MAX_SAVED_SESSIONS_PER_USER;
-export const MAX_SAVED_SESSION_DEVICE_LEN = 64;
-export const SAVED_SESSION_WRITE_ORDER_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+export const SAVED_SESSION_WRITE_ORDER_TTL_MS = 7 * DAY_MS;
 export const SAVED_SESSION_WRITE_ORDER_PRUNE_BATCH = 32;
-
-export { requireUserId };
 
 type RawArgs = Record<string, unknown>;
 
@@ -389,48 +391,23 @@ export const deleteUserData = internalMutation({
   args: { userId: v.string() },
   handler: async (ctx, { userId }) => {
     if (userId.trim() === '') throw new Error('userId is required');
-    const tombstone = await ctx.db
-      .query('deleted_users')
-      .withIndex('by_userId', (q) => q.eq('userId', userId))
-      .first();
-    if (!tombstone) await ctx.db.insert('deleted_users', { userId, deletedAt: Date.now() });
-    const batches = await Promise.all([
-      ctx.db.query('saved_sessions').withIndex('by_userId', (q) => q.eq('userId', userId)).take(USER_DATA_DELETE_BATCH),
-      ctx.db.query('user_preferences').withIndex('by_userId', (q) => q.eq('userId', userId)).take(USER_DATA_DELETE_BATCH),
-      ctx.db.query('saved_session_revisions').withIndex('by_userId_and_updatedAt', (q) => q.eq('userId', userId)).take(USER_DATA_DELETE_BATCH),
-      ctx.db.query('saved_session_resets').withIndex('by_userId_and_updatedAt', (q) => q.eq('userId', userId)).take(USER_DATA_DELETE_BATCH),
-      ctx.db.query('entitlements').withIndex('by_userId', (q) => q.eq('userId', userId)).take(USER_DATA_DELETE_BATCH),
-      ctx.db.query('entitlement_syncs').withIndex('by_userId', (q) => q.eq('userId', userId)).take(USER_DATA_DELETE_BATCH),
-      ctx.db.query('api_tokens').withIndex('by_userId', (q) => q.eq('userId', userId)).take(USER_DATA_DELETE_BATCH),
-      ctx.db.query('meet_submission_upload_urls').withIndex('by_userId_and_createdAt', (q) => q.eq('userId', userId)).take(USER_DATA_DELETE_BATCH),
-      ctx.db.query('schedule_drafts').withIndex('by_userId_and_updatedAt', (q) => q.eq('userId', userId)).take(USER_DATA_DELETE_BATCH),
-      ctx.db.query('schedule_publications').withIndex('by_userId_and_createdAt', (q) => q.eq('userId', userId)).take(USER_DATA_DELETE_BATCH),
-      ctx.db.query('meet_organizers').withIndex('by_userId', (q) => q.eq('userId', userId)).take(USER_DATA_DELETE_BATCH),
-      ctx.db.query('connector_grants').withIndex('by_userId', (q) => q.eq('userId', userId)).take(USER_DATA_DELETE_BATCH),
-    ]);
-    for (const rows of batches) for (const row of rows) await ctx.db.delete(row._id);
+    if (!(await isDeletedUser(ctx, userId))) await ctx.db.insert('deleted_users', { userId, deletedAt: Date.now() });
+    const deleted: Partial<Record<TableNames, number>> = {};
+    let more = false;
+    for (const table of typedKeys(USER_ROWS)) {
+      const rows = await USER_ROWS[table](ctx, userId).take(USER_DATA_DELETE_BATCH);
+      for (const row of rows) await ctx.db.delete(row._id);
+      deleted[table] = rows.length;
+      more ||= rows.length === USER_DATA_DELETE_BATCH;
+    }
     const submissions = await ctx.db
       .query('meet_submissions')
       .withIndex('by_userId_and_createdAt', (q) => q.eq('userId', userId))
       .take(MEET_SUBMISSION_DELETE_BATCH);
     for (const submission of submissions) await deleteMeetSubmission(ctx, submission._id);
-    const more = batches.some((rows) => rows.length === USER_DATA_DELETE_BATCH) || submissions.length === MEET_SUBMISSION_DELETE_BATCH;
+    deleted.meet_submissions = submissions.length;
+    more ||= submissions.length === MEET_SUBMISSION_DELETE_BATCH;
     if (more) await ctx.scheduler.runAfter(0, internal.users.deleteUserData, { userId });
-    const [sessions, preferences, revisions, resets, entitlements, entitlementSyncs, apiTokens, meetSubmissionUploadUrls, scheduleDrafts, schedulePublications, meetOrganizers] = batches.map((rows) => rows.length);
-    return {
-      sessions,
-      preferences,
-      revisions,
-      resets,
-      entitlements,
-      entitlementSyncs,
-      apiTokens,
-      meetSubmissions: submissions.length,
-      meetSubmissionUploadUrls,
-      scheduleDrafts,
-      schedulePublications,
-      meetOrganizers,
-      more,
-    };
+    return { deleted, more };
   },
 });

@@ -1,7 +1,7 @@
+import { NO_LIFTS, liftNamed, recordClass, type ReadLifts, type WsoRecord } from '../../lib/recordClass';
 import { itemAt } from '../../../lib/json';
 import { parseCsv } from '../../lib/csv';
-import { liftNamed, NO_LIFTS, recordClass, type ReadLifts } from '../recordClass';
-import { columnDLift, type WsoRecord } from './common';
+import { columnDLift } from './common';
 
 export const OHIO_SHEET_ID = '1fX-Ft3PuLn8BCE2thhwPEXFTEUTN7yJGxWi7LMajAD8';
 

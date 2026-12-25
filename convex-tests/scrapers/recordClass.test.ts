@@ -1,4 +1,4 @@
-import { LIFT_NAMES, liftNamed, liftOf, recordClass, setLift, SPELLINGS_OF_LIFTS } from '../../convex/scrapers/parse/recordClass';
+import { LIFT_NAMES, SPELLINGS_OF_LIFTS, liftNamed, liftOf, recordClass, setLift } from '../../convex/scrapers/lib/recordClass';
 
 const ohioGirls = { wso: 'Ohio', ageCategory: 'U15', gender: 'Women', weightClass: '48' };
 const ann = { name: 'Ann Lee', date: '2026-03-01' };

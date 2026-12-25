@@ -64,7 +64,7 @@ export const stagedConvexApiSteps = (stagedPaths: readonly string[]): CheckStep[
     ? [{ name: 'Convex API types', command: [...CONVEX_API_TYPES_STEP.command, '--write', '--stage'] }]
     : [];
 
-export const HOOK_RUNNER_PATH = 'scripts/hooks/run-git-hook.ts';
+const HOOK_RUNNER_PATH = 'scripts/hooks/run-git-hook.ts';
 const BLOCK_START = '# >>> meetcal git hook';
 const BLOCK_END = '# <<< meetcal git hook';
 

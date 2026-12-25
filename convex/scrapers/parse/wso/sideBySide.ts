@@ -1,8 +1,7 @@
+import { recordClass, type ReadLift, type WsoRecord } from '../../lib/recordClass';
 import { itemAt } from '../../../lib/json';
 import { parseCsv } from '../../lib/csv';
 import { recordHolder, recordLift } from '../holder';
-import { recordClass, type ReadLift } from '../recordClass';
-import type { WsoRecord } from './common';
 
 export type SideBySide = {
   womenColumn: number;

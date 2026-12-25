@@ -12,7 +12,7 @@ import { BrowserlessKeyError, BrowserlessQuotaError, ChallengeError, unblockedHt
 import { parsing, runScraper, SourceUnreadable, storing, type StoreFailed } from './lib/sourceError';
 import { sourcesFailed } from '../lib/cronAlerts';
 import { classKey } from '../lib/normalize';
-import { LIFT_NAMES, liftOf, setLift, type RecordClassName } from './parse/recordClass';
+import { LIFT_NAMES, liftOf, setLift, type RecordClassName } from './lib/recordClass';
 import { recordRow } from './lib/recordRows';
 import { IWF_PAGES, parseIwfWikitext, wikitextOf, wikitextUrl, type IwfRecord } from './parse/iwfRecords';
 import { iwfSiteUrl, parseIwfSiteHtml } from './parse/iwfSite';
