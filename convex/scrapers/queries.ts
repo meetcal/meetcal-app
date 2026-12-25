@@ -7,7 +7,6 @@ import type { Doc } from '../_generated/dataModel';
 import { meetByName, oldestMeet } from '../lib/meetData';
 import { isAnotherEvent } from '../lib/meetStatus';
 import { isoDateOf } from '../lib/dates';
-import { memberIdNamesLifter } from '../lib/memberIds';
 import { DEFAULT_FEDERATION, federationOfRow } from '../lib/federations';
 import { canonicalMeetDate, isMeetTimeZone } from '../lib/validation';
 import { oneClockCountryZone, usTerritoryTimeZone } from './lib/countries';
@@ -117,11 +116,10 @@ const MEMBER_WSO_READS = 50;
 const MEMBER_LOOKUP_BATCH = 250;
 
 export const memberWsos = internalQuery({
-  args: { members: v.array(v.object({ memberId: v.string(), name: v.string() })) },
-  handler: async (ctx, { members }): Promise<Record<string, string>> => {
-    if (members.length > 500) throw new Error('at most 500 members per call');
-    const names = new Map(members.filter(({ memberId }) => /^\d+$/.test(memberId)).map(({ memberId, name }) => [memberId, name]));
-    const ids = [...names.keys()];
+  args: { memberIds: v.array(v.string()) },
+  handler: async (ctx, { memberIds }): Promise<Record<string, string>> => {
+    if (memberIds.length > 500) throw new Error('at most 500 memberIds per call');
+    const ids = [...new Set(memberIds.filter((id) => /^\d+$/.test(id)))];
     const meetDates = new Map<string, Promise<string>>();
     const meetDate = (meet: string) => {
       if (!meetDates.has(meet)) meetDates.set(meet, meetByName(ctx, meet).then((row) => (row ? (canonicalMeetDate(row.startDate) ?? '') : '')));
@@ -135,7 +133,7 @@ export const memberWsos = internalQuery({
       let best: { wso: string; date: string; created: number } | null = null;
       for (const row of rows) {
         const wso = (row.wso ?? '').trim();
-        if (wso === '' || !memberIdNamesLifter({ memberId, name: row.name }, [names.get(memberId) ?? ''])) continue;
+        if (wso === '') continue;
         const date = await meetDate(row.meet);
         if (best === null || date > best.date || (date === best.date && row._creationTime > best.created)) best = { wso, date, created: row._creationTime };
       }

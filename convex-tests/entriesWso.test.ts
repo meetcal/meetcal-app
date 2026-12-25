@@ -26,9 +26,6 @@ const entry = (memberId: string, extra: Record<string, unknown> = {}) => ({
   ...extra,
 });
 
-type MembersAsked = { members: { memberId: string; name: string }[] };
-const asking = (...memberIds: string[]): MembersAsked => ({ members: memberIds.map((memberId) => ({ memberId, name: `Member ${memberId}` })) });
-
 describe('WSOs for synced entries (#345)', () => {
   it("finds each member's WSO in their most recent registration naming one", async () => {
     const { db } = fakeDb({
@@ -39,19 +36,14 @@ describe('WSOs for synced entries (#345)', () => {
         registration('2', 'Synced Meet', ' '),
       ],
     });
-    const found = await handlerOf<MembersAsked, Record<string, string>>(memberWsos)({ db }, asking('1', '2', '3', 'noid:someone'));
+    const found = await handlerOf<{ memberIds: string[] }, Record<string, string>>(memberWsos)({ db }, { memberIds: ['1', '2', '3', 'noid:someone'] });
     expect(found).toEqual({ 1: 'Carolina' });
-    await expect(handlerOf<MembersAsked, unknown>(memberWsos)({ db }, asking(...Array.from({ length: 501 }, (_, i) => String(i))))).rejects.toThrow('at most 500');
-  });
-
-  it('leaves out the WSO of a stranger whose lot number is the member’s number', async () => {
-    const { db } = fakeDb({ athletes: [{ ...registration('395', 'Masters Open', 'Florida'), name: 'Lori Fox' }] });
-    expect(await handlerOf<MembersAsked, Record<string, string>>(memberWsos)({ db }, asking('395'))).toEqual({});
+    await expect(handlerOf<{ memberIds: string[] }, unknown>(memberWsos)({ db }, { memberIds: Array.from({ length: 501 }, (_, i) => String(i)) })).rejects.toThrow('at most 500');
   });
 
   it("takes the WSO of the latest meet, not the row stored last", async () => {
     const meetRow = (name: string, startDate: string) => ({ name, startDate, endDate: startDate });
-    const memberWso = handlerOf<MembersAsked, Record<string, string>>(memberWsos);
+    const memberWso = handlerOf<{ memberIds: string[] }, Record<string, string>>(memberWsos);
     const { db } = fakeDb({
       meets: [meetRow('Nationals 2026', '2026-06-01'), meetRow('Open 2024', '2024-03-01'), meetRow('Same Day A', '2025-05-05'), meetRow('Same Day B', '2025-05-05')],
       athletes: [
@@ -63,14 +55,14 @@ describe('WSOs for synced entries (#345)', () => {
         registration('44', 'Same Day B', 'Iowa'),
       ],
     });
-    expect(await memberWso({ db }, asking('42', '43', '44'))).toEqual({ 42: 'California', 43: 'Florida', 44: 'Iowa' });
+    expect(await memberWso({ db }, { memberIds: ['42', '43', '44'] })).toEqual({ 42: 'California', 43: 'Florida', 44: 'Iowa' });
   });
 
   it('finds a WSO behind many newer registrations naming none', async () => {
     const { db } = fakeDb({
       athletes: [registration('17', 'Hand-loaded 2020', 'Carolina'), ...Array.from({ length: 60 }, (_, i) => registration('17', `Synced ${i}`, undefined))],
     });
-    expect(await handlerOf<MembersAsked, Record<string, string>>(memberWsos)({ db }, asking('17'))).toEqual({ 17: 'Carolina' });
+    expect(await handlerOf<{ memberIds: string[] }, Record<string, string>>(memberWsos)({ db }, { memberIds: ['17'] })).toEqual({ 17: 'Carolina' });
   });
 
   it('gives a placed entrant a WSO it lacks, and changes nothing else on it', async () => {
