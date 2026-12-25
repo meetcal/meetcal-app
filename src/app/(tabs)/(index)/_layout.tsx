@@ -14,5 +14,8 @@ export default function IndexLayout() {
           color: colors.headerTitle,
         }
       }}
-    />);
+    >
+      <Stack.Screen name="index" options={{ title: 'Schedule' }} />
+    </Stack>
+  );
 }

@@ -59,6 +59,8 @@ export function UpdateNotification() {
                 disabled={isDownloading}
               >
                 <Text
+                  numberOfLines={1}
+                  adjustsFontSizeToFit
                   style={[styles.laterButtonText, { color: colors.link }]}
                 >
                   Later
@@ -81,7 +83,7 @@ export function UpdateNotification() {
                     <Text style={styles.updateButtonText}>Updating...</Text>
                   </View>
                 ) : (
-                  <Text style={styles.updateButtonText}>Update Now</Text>
+                  <Text numberOfLines={1} adjustsFontSizeToFit style={styles.updateButtonText}>Update Now</Text>
                 )}
               </TouchableOpacity>
             </>

@@ -140,6 +140,8 @@ export function CalendarDestinationPickerModal({
   );
 }
 
+const OPTION_TEXT_MIN_WIDTH = 160;
+
 const styles = StyleSheet.create({
   header: {
     paddingHorizontal: 16,
@@ -150,6 +152,7 @@ const styles = StyleSheet.create({
     justifyContent: "space-between",
   },
   title: {
+    flexShrink: 1,
     fontSize: 18,
     fontWeight: "600",
   },
@@ -175,10 +178,12 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
+    flexWrap: "wrap",
     gap: 12,
   },
   optionText: {
     flex: 1,
+    minWidth: OPTION_TEXT_MIN_WIDTH,
   },
   optionTitle: {
     fontSize: 16,
@@ -193,11 +198,13 @@ const styles = StyleSheet.create({
     fontWeight: "500",
   },
   clearButton: {
+    paddingHorizontal: 16,
     paddingVertical: 14,
     alignItems: "center",
     borderTopWidth: StyleSheet.hairlineWidth,
   },
   clearText: {
+    textAlign: "center",
     fontSize: 16,
     fontWeight: "600",
   },
