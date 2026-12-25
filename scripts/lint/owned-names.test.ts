@@ -1,6 +1,8 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 
+import * as Effect from 'effect/Effect';
+
 import { ONE_OWNER_RULE, OWNED_NAMES, type OwnedName } from '../../lint-owners.cjs';
 import { lintProbes, type LintFinding } from './oxlint-probe';
 
@@ -81,7 +83,7 @@ describe('one-owner', () => {
   let findings: LintFinding[] = [];
 
   beforeAll(async () => {
-    findings = await lintProbes([...REPORTED, ...ALLOWED].map(([file, source]) => ({ file, source })), PROBE_CONFIG);
+    findings = await Effect.runPromise(lintProbes([...REPORTED, ...ALLOWED].map(([file, source]) => ({ file, source })), PROBE_CONFIG));
   }, LINT_TIMEOUT_MS);
 
   it.each(REPORTED)('reports an owned name in %s', (file) => {
