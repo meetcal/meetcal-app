@@ -528,7 +528,7 @@ export const settleWchResultFile = internalMutation({
   },
 });
 
-export const WCH_FORGET_PAGE = 100;
+const MAX_WCH_COPIES_PER_CALL = 100;
 
 const COPY_FILE_LIMIT = 3;
 const copyGroup = v.object({
@@ -597,7 +597,7 @@ export const removeWchResultCopies = internalMutation({
     if (!files.length || files.length > COPY_FILE_LIMIT || new Set(files.map((f) => f.url)).size !== files.length)
       throw new Error('expected distinct Canadian result files within the copy verification limit');
     const count = files.reduce((total, file) => total + file.pairs.length, 0);
-    if (count > WCH_FORGET_PAGE || files.some((f) => !f.pairs.length)) throw new Error('invalid number of Canadian copies');
+    if (count > MAX_WCH_COPIES_PER_CALL || files.some((f) => !f.pairs.length)) throw new Error('invalid number of Canadian copies');
     const ids = files.flatMap(({ pairs }) => pairs.flatMap(({ keep, remove }) => [keep, remove]));
     if (new Set(ids).size !== ids.length) throw new Error('each Canadian result must occur in exactly one pair');
     const checked = [];
@@ -611,33 +611,5 @@ export const removeWchResultCopies = internalMutation({
         checked.flatMap((file) => file.removed),
       ),
     };
-  },
-});
-
-export const wchResultFileUrls = internalQuery({
-  args: {},
-  handler: async (ctx): Promise<string[]> => (await ctx.db.query('wch_result_files').take(WCH_FORGET_PAGE)).map((file) => file.url),
-});
-
-export const forgetWchResultFile = internalMutation({
-  args: { url: v.string() },
-  handler: async (ctx, { url }): Promise<{ deleted: number }> => {
-    const entry = await ledgerEntry(ctx, url);
-    if (entry === null) return { deleted: 0 };
-    const deleted = await deleteDropped(ctx, keysOf(entry));
-    await ctx.db.delete(entry._id);
-    return { deleted };
-  },
-});
-
-export const deleteUnlistedWchResults = internalMutation({
-  args: {},
-  handler: async (ctx): Promise<{ deleted: number }> => {
-    if ((await ctx.db.query('wch_result_files').first()) !== null) throw new Error('the ledger still lists files: forget them before deleting the WCH results none lists');
-    const rows = await ctx.db
-      .query('lifting_results')
-      .withIndex('by_federation_age_and_date', (q) => q.eq('federation', WCH_FEDERATION))
-      .take(WCH_FORGET_PAGE);
-    return { deleted: await deleteResultRows(ctx, rows) };
   },
 });

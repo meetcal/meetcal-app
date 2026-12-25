@@ -1,7 +1,7 @@
 import type { AthleteBests, AthleteMeetResult } from "@/data/types/athletes";
 
 const mockFetchApiYearBestsByNames = jest.fn();
-const mockFetchApiResultsByNames = jest.fn();
+const mockLatestRows = jest.fn();
 const mockRequestedOptions: unknown[] = [];
 
 jest.mock("@/lib/api/results-api", () => ({
@@ -9,9 +9,8 @@ jest.mock("@/lib/api/results-api", () => ({
     mockRequestedOptions.push(options);
     return jest
       .requireActual("@/test-support/latest-bests")
-      .answerBestsOrLatest(names, cutoffDate, options, mockFetchApiYearBestsByNames, mockFetchApiResultsByNames);
+      .answerBestsOrLatest(names, cutoffDate, options, mockFetchApiYearBestsByNames, mockLatestRows);
   },
-  fetchApiResultsByNames: (...args: unknown[]) => mockFetchApiResultsByNames(...args),
 }));
 
 jest.mock("@/lib/networkUtils", () => ({
@@ -75,7 +74,7 @@ beforeEach(() => {
   jest.resetModules();
   mockStore.clear();
   mockFetchApiYearBestsByNames.mockReset();
-  mockFetchApiResultsByNames.mockReset();
+  mockLatestRows.mockReset();
 });
 
 describe("deriveRowBests", () => {
@@ -110,7 +109,7 @@ describe("one stored meaning for both screens (#320)", () => {
     mockFetchApiYearBestsByNames.mockImplementation(async (names: string[]) =>
       Object.fromEntries(names.map((name) => [name, { bestSnatch: 0, bestCJ: 0, bestTotal: 0 }])),
     );
-    mockFetchApiResultsByNames.mockResolvedValue([
+    mockLatestRows.mockResolvedValue([
       liftRow({ name: "Athlete X", meet: "Last Meet", date: "2025-04-01", ...LAST_MEET }),
     ]);
   });
@@ -152,7 +151,7 @@ describe("lookUpAthleteBests", () => {
       A: { bestSnatch: 100, bestCJ: 120, bestTotal: 220 },
       B: { bestSnatch: 0, bestCJ: 0, bestTotal: 0 },
     });
-    mockFetchApiResultsByNames.mockRejectedValue(new Error("timed out"));
+    mockLatestRows.mockRejectedValue(new Error("timed out"));
 
     await expect(lookUpAthleteBests(["A", "B"])).rejects.toThrow("timed out");
     expect([...mockStore.keys()]).toEqual([]);
@@ -166,7 +165,7 @@ describe("lookUpAthleteBests with the latest meet in one answer", () => {
       A: { bestSnatch: 100, bestCJ: 120, bestTotal: 220 },
       B: { bestSnatch: 0, bestCJ: 0, bestTotal: 0 },
     });
-    mockFetchApiResultsByNames.mockResolvedValue([
+    mockLatestRows.mockResolvedValue([
       { name: "B", meet: "Old", date: "2019-05-01", snatch_best: 70, cj_best: 90, total: 160 },
     ]);
 

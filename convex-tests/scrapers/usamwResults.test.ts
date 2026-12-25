@@ -2,7 +2,6 @@ import {
   checkUsamwRows,
   inferWeightCategory,
   normalizeResultName,
-  parseUsamwResults,
   parseUsamwRows,
   slugEventId,
   usamwRowProblems,
@@ -37,7 +36,7 @@ describe('USAMW result PDFs (port of usamw_results.py)', () => {
       ...line(20, ['1', '113', 'PASKIEWICZ', 'Lynn', 'Unattached', '66.20', '70', '38', '40*', '40*', '48', '50', '52', '90', '266.665'], xs),
       ...line(30, ['2', '123', 'SOUTHARD', 'Marlene', 'Boise', '66.64', '73', '30', '33*', '34*', '40', '-', '46', '76', '242.260'], xs),
     ];
-    const rows = parseUsamwResults([page], '2026 Elite Invitational', '2026-07-09');
+    const rows = parseUsamwRows([page], '2026 Elite Invitational', '2026-07-09').map(({ row }) => row);
     expect(rows.map((r) => [r.name, r.age, r.bodyWeight, r.snatch1, r.snatch2, r.snatch3, r.snatchBest, r.cj2, r.cjBest, r.total])).toEqual([
       ['Lynn Paskiewicz', "Women's Masters (70-74) 69kg", 66.2, 38, -40, -40, 38, 50, 52, 90],
       ['Marlene Southard', "Women's Masters (70-74) 69kg", 66.64, 30, -33, -34, 30, 0, 46, 76],
@@ -50,7 +49,7 @@ describe('USAMW result PDFs (port of usamw_results.py)', () => {
       ...line(10, ['Age', 'Group', 'M40', 'Weight', 'Category', '88']),
       ...line(20, ['1', '7', 'SMITH', 'John', 'USA', '87.5', '41', '100', '105*', '105', '130', '135', '140*', '240']),
     ];
-    const rows = parseUsamwResults([page], 'Meet', '2026-03-29');
+    const rows = parseUsamwRows([page], 'Meet', '2026-03-29').map(({ row }) => row);
     expect(rows.map((r) => [r.name, r.age, r.snatch2, r.snatchBest, r.cj3, r.cjBest, r.total])).toEqual([['John Smith', "Men's Masters (40-44) 88kg", -105, 105, -140, 135, 240]]);
   });
 
@@ -59,7 +58,7 @@ describe('USAMW result PDFs (port of usamw_results.py)', () => {
       ...line(10, ['Age', 'Group', 'W65', 'Weight', 'Category', '77']),
       ...line(20, ['1', '9', 'TRIVIZ', 'Dolores', 'USA', '5150', '74.50', '69', '40', '43', '46*', '48', '51*', '51*', '91']),
     ];
-    const rows = parseUsamwResults([page], '2026 USA Masters Nationals', '2026-03-29');
+    const rows = parseUsamwRows([page], '2026 USA Masters Nationals', '2026-03-29').map(({ row }) => row);
     expect(rows.map((r) => [r.name, r.bodyWeight, r.snatch1, r.snatch3, r.snatchBest, r.cj1, r.cjBest, r.total])).toEqual([
       ['Dolores Triviz', 74.5, 40, -46, 43, 48, 48, 91],
     ]);
@@ -96,13 +95,13 @@ describe('USAMW result PDFs (port of usamw_results.py)', () => {
 
   it('finds body weights out of range and attempts that go down', () => {
     const row = itemAt(
-      parseUsamwResults(
+      parseUsamwRows(
         [[...line(10, ['Age', 'Group', 'W70', 'Weight', 'Category', '69']), ...line(20, ['1', '2', 'DOWNS', 'Jane', 'USA', '970', '71', '40', '38', '42', '50', '52', '55', '97'])]],
         'Meet',
         '2026-03-29',
       ),
       0,
-    );
+    ).row;
     expect(usamwRowProblems(row)).toEqual(['body weight 970', 'snatch attempts 40, 38, 42 go down']);
   });
 
@@ -113,7 +112,7 @@ describe('USAMW result PDFs (port of usamw_results.py)', () => {
       ...line(30, ['2', '8', 'ADT2', 'ROE', 'Sam', 'USA', '86.10', '42', '90', '95', '100', '120', '125', '130', '230']),
       ...line(40, ['3', '9', 'LEE', 'Ann', 'USA', '85.00', '43', '80', '85', '90', '100', '105', '110', '200']),
     ];
-    const rows = parseUsamwResults([page], 'Meet', '2026-03-29');
+    const rows = parseUsamwRows([page], 'Meet', '2026-03-29').map(({ row }) => row);
     expect(rows.map((r) => [r.name, r.bodyWeight, r.total])).toEqual([
       ['Jason Farrow', 87.5, 250],
       ['Sam Roe', 86.1, 230],

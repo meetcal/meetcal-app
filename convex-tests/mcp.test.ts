@@ -1,9 +1,9 @@
 /** @jest-environment node */
 import { fakeMutationCtx, handlerOf } from './fakeDb';
 import { worker } from '../convex/mcpAccess';
-import { readFileSync } from 'node:fs';
 import { answer } from '../convex/lib/mcp';
 import { isRecord } from '../convex/lib/json';
+import { readFromProject } from '@/test-support/project-files';
 
 const run = jest.fn(async (_call: string) => ({ ok: true, text: '[{"total":200}]' }));
 const message = { jsonrpc: '2.0', id: 7, method: 'tools/call', params: { name: 'search', arguments: { name: 'A' } } };
@@ -12,7 +12,7 @@ const headers = new Headers();
 beforeEach(() => run.mockClear());
 
 test('the website forwards MCP and protected resource discovery to the same deployment', () => {
-  const config: unknown = JSON.parse(readFileSync('web/vercel.json', 'utf8'));
+  const config: unknown = JSON.parse(readFromProject('web', 'vercel.json'));
   if (!isRecord(config)) throw new Error('Expected Vercel configuration');
   for (const source of ['/mcp', '/oauth/register', '/oauth/authorize', '/oauth/token', '/.well-known/oauth-authorization-server', '/.well-known/oauth-protected-resource', '/.well-known/oauth-protected-resource/mcp']) {
     expect(config.rewrites).toContainEqual({ source, destination: 'https://disciplined-hare-790.convex.site' + source });

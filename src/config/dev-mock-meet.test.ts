@@ -1,7 +1,6 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import {
   getMockAthletesWithSession,
-  getMockedMeet,
   getMockSchedule,
   isMockedMeet,
 } from "@/config/dev-mock-meet";
@@ -12,13 +11,13 @@ describe("dev mock meet hydration", () => {
   it("resolves concurrent reads to the persisted meet (no hydration race)", async () => {
     await AsyncStorage.setItem("@dev_mock_meet", "Race Meet");
 
-    const [mocked, isMocked] = await Promise.all([
-      getMockedMeet(),
+    const answers = await Promise.all([
+      isMockedMeet("Race Meet"),
+      isMockedMeet("Another Meet"),
       isMockedMeet("Race Meet"),
     ]);
 
-    expect(mocked).toBe("Race Meet");
-    expect(isMocked).toBe(true);
+    expect(answers).toEqual([true, false, true]);
   });
 });
 
