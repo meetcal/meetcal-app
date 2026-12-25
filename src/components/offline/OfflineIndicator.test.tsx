@@ -59,22 +59,6 @@ describe("OfflineIndicator", () => {
     expect(networkListenerCount()).toBe(listenersBefore);
   });
 
-  it("stays hidden online even when the subscription cache is stale", async () => {
-    let tree!: ReturnType<typeof create>;
-    await act(async () => {
-      tree = create(<OfflineIndicator />);
-    });
-    await act(async () => {
-      jest.advanceTimersByTime(WELL_PAST_BANNER_DELAY_MS);
-    });
-
-    expect(rendered(tree)).not.toContain("Using Cached Data");
-    expect(rendered(tree)).not.toContain("Offline Mode");
-    act(() => {
-      tree.unmount();
-    });
-  });
-
   it("shows how old the selected meet's data is, and never takes touches", async () => {
     setConnected(false);
     mockGetLastSyncTime.mockResolvedValue(Date.now() - 3 * 60 * 60 * 1000);

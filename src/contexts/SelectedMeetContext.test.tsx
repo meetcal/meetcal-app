@@ -9,7 +9,6 @@ import {
 } from "@/contexts/SelectedMeetContext";
 import { RECONNECT_REFETCH_JITTER_MAX_MS } from "@/lib/networkUtils";
 import { dropAndRestoreConnection } from "@/test-support/network";
-import { scheduleScreenOutcome } from "@/lib/startup-timing";
 import { deferred, flushEffects, flushPromises } from "@/test-support/async";
 
 const mockGetCachedMeets = jest.fn<Promise<Meet[]>, []>();

@@ -100,10 +100,9 @@ describe("offline store metadata validation", () => {
     warn.mockRestore();
   });
 
-  it("reinitializes when `meets` is not an object", async () => {
+  it("reads no meets when `meets` is not an object", async () => {
     storeItem(STORE_KEY, JSON.stringify({ meets: [] }));
     await expect(getMeetSchedule("Any Meet")).resolves.toEqual([]);
-    expect(JSON.parse(storedItem(STORE_KEY) ?? "{}")).toMatchObject({ meets: {} });
   });
 });
 

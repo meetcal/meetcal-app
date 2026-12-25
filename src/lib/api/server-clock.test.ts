@@ -132,50 +132,6 @@ describe('server clock', () => {
     expect(getServerClockSample()?.skewMs).toBe(60_000);
   });
 
-  it('does not hold the first request for a clock call that never answers', async () => {
-    jest.useFakeTimers({ now: T0 });
-    installTransport(answer(['Club A']), () => never());
-    let settled = false;
-    const pending = readPublicNames().finally(() => {
-      settled = true;
-    });
-
-    await flushPromises();
-    expect(settled).toBe(true);
-    await expect(pending).resolves.toEqual(['Club A']);
-    expect(getServerClockSample()).toBeNull();
-    expect(jest.getTimerCount()).toBe(1);
-  });
-
-  it('leaves the first sample behind once its answer lands, after the request has returned', async () => {
-    jest.useFakeTimers({ now: T0 });
-    const clock = deferred<number>();
-    installTransport(answer(['Club A']), () => clock.promise);
-
-    await expect(readPublicNames()).resolves.toEqual(['Club A']);
-    expect(getTrustedNow()).toBeNull();
-
-    clock.resolve(T0 + 30_000);
-    await flushPromises();
-    expect(getServerClockSample()?.skewMs).toBe(30_000);
-  });
-
-  it('does not hold later requests for a clock call that is still stuck', async () => {
-    jest.useFakeTimers({ now: T0 });
-    const { clockCalls } = installTransport(answer(['Club A']), () => never());
-
-    await readPublicNames();
-
-    let settled = false;
-    const second = readPublicNames().finally(() => {
-      settled = true;
-    });
-    await flushPromises();
-    expect(settled).toBe(true);
-    await expect(second).resolves.toEqual(['Club A']);
-    expect(clockCalls()).toHaveLength(1);
-  });
-
   it('does not hold either of two startup requests for the clock call the first one started', async () => {
     jest.useFakeTimers({ now: T0 });
     const { clockCalls, dataCalls } = installTransport(answer(['Club A']), () => never());

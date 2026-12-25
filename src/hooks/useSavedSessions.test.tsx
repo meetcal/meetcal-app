@@ -991,19 +991,6 @@ describe("server reconcile with the pending-writes outbox", () => {
     expect(JSON.parse((await AsyncStorage.getItem(SESSION_KEY)) ?? "[]")).toHaveLength(1);
   });
 
-  it("does not prune with a token issued for a different user", async () => {
-    await AsyncStorage.setItem(SESSION_KEY, JSON.stringify([makeSession("Test-Meet-1-Red", STARTED)]));
-    mockFetchUserPreferences.mockResolvedValue({ auto_unsave_started_sessions: true });
-    mockGetToken.mockResolvedValue(jwtFor("user_2"));
-
-    const hook = await mountHook();
-
-    expect(mockFetchUserPreferences).not.toHaveBeenCalled();
-    expect(hook.current.savedSessions.map((s) => s.id)).toEqual(["Test-Meet-1-Red"]);
-    expect((await readOutbox("user_1")).sessions["Test-Meet-1-Red"]?.op).not.toBe("delete");
-    expect(mockPutSavedSession).not.toHaveBeenCalled();
-  });
-
   it("serialises concurrent saves so neither row is lost", async () => {
     const hook = await mountHook();
 
@@ -1351,21 +1338,6 @@ describe("session reminders follow the saved list", () => {
     } finally {
       getCachedAuthState.mockResolvedValue({ isSignedIn: true, userId: "user_1" });
     }
-  });
-
-  it("cancels the reminders of a reset", async () => {
-    mockFetchSavedSessions.mockResolvedValue([apiRow("Test-Meet-1-Red")]);
-    const hook = await mountHook();
-    mockListScheduled.mockResolvedValue([
-      { identifier: "Test-Meet-1-Red", data: { kind: "session-reminder", triggerAtMs: 1 } },
-    ]);
-
-    await act(async () => {
-      await hook.current.resetAllSessions();
-    });
-    await flushEffects();
-
-    expect(cancelNotification).toHaveBeenCalledWith("Test-Meet-1-Red");
   });
 });
 

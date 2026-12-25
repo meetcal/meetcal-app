@@ -1,7 +1,6 @@
 /**
  * @jest-environment-options {"deviceTimeZone": "America/Los_Angeles"}
  */
-import { convertZonedLocalToUTC } from '@/utils/timezone';
 import { selectNextSession } from '@/lib/next-session';
 import { mapApiMeet, mapApiSchedule, type ApiMeet } from '@/lib/api/api-meet-mappers';
 
@@ -93,17 +92,6 @@ describe('a meet in a zone outside the US', () => {
       ['January 15, 2026', '2026-01-15'],
       ['January 16, 2026', '2026-01-16'],
     ]);
-  });
-
-  it('turns a session time into the instant it happens at the meet', () => {
-    const tokyo = mapApiMeet(apiMeet('Asia/Tokyo', '2026-06-20'));
-    expect(convertZonedLocalToUTC('2026-06-20', '9:00 AM', tokyo.time.timeZoneIdentifier).toISOString()).toBe(
-      '2026-06-20T00:00:00.000Z',
-    );
-    const kolkata = mapApiMeet(apiMeet('Asia/Kolkata', '2026-06-20'));
-    expect(convertZonedLocalToUTC('2026-06-20', '10:00 AM', kolkata.time.timeZoneIdentifier).toISOString()).toBe(
-      '2026-06-20T04:30:00.000Z',
-    );
   });
 
   it("picks the next session by the meet's date, a day ahead of this device's", () => {

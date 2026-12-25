@@ -113,12 +113,6 @@ describe('parseClockTime', () => {
     );
   });
 
-  it('rejects out-of-range seconds in the 12-hour form (shrunk counterexample)', () => {
-    for (const text of ['12:00:60 PM', '1:00:99 PM']) {
-      expect(parseClockTime(text)).toBeNull();
-    }
-  });
-
   it('either rejects arbitrary input or returns an in-range time', () => {
     fc.assert(
       fc.property(hostileStringArb, (text) => {

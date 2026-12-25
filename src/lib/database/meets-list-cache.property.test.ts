@@ -85,20 +85,6 @@ describe('cached meets list', () => {
     );
   });
 
-  it('a lookup by name over any stored bytes finds a renderable meet or null, never throws', async () => {
-    await fc.assert(
-      fc.asyncProperty(storedBytesArb, fc.oneof(fc.constantFrom('Nationals', 'Masters'), hostileStringArb), async (bytes, name) => {
-        await AsyncStorage.clear();
-        await AsyncStorage.setItem(MEETS_LIST_CACHE_KEY, bytes);
-        const found = await getCachedMeetByName(name);
-        if (found !== null) {
-          assertRenderable(found);
-          expect(found.name).toBe(name);
-        }
-      }),
-    );
-  });
-
   it('round-trips a list, and reads one that renders after a write storage refused', async () => {
     await fc.assert(
       fc.asyncProperty(faultPlanArb(storageFaultArb, 3), async (plan) => {

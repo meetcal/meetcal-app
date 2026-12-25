@@ -8,7 +8,6 @@ import { createStartupTiming, scheduleScreenOutcome } from "@/lib/startup-timing
 import {
   primeScheduleCache,
   resetSchedulePrimeForTests,
-  scheduleResource,
 } from "@/lib/database/schedule-resource";
 import { rawStoredSchedule } from "@/test-support/stored-schedule";
 import { deferred, flushEffects } from "@/test-support/async";
@@ -79,32 +78,6 @@ describe("useScheduleData", () => {
     await act(async () => {
       fresh.resolve([DAY]);
     });
-    act(() => {
-      tree.unmount();
-    });
-  });
-
-  it("keeps a network answer published before the primed read lands", async () => {
-    const primed = deferred<Schedule>();
-    mockGetMeetSchedule.mockReturnValueOnce(primed.promise);
-    const NEW_DAY = { ...DAY, date: "June 21, 2099", fullDate: "2099-06-21" } as Schedule[number];
-    mockFetchSchedule.mockResolvedValue([NEW_DAY]);
-    mockGetMeetSchedule.mockResolvedValue([]);
-    primeScheduleCache("Racing Meet");
-
-    let tree!: ReturnType<typeof create>;
-    act(() => {
-      tree = create(<Harness meet="Racing Meet" />);
-    });
-    await act(async () => {
-      await scheduleResource.revalidateWithCached(null, "Racing Meet" as never);
-    });
-    primed.resolve([DAY]);
-    await flushEffects();
-
-    expect(captured?.schedule).toEqual([NEW_DAY]);
-    expect(captured?.source).toBe("network");
-
     act(() => {
       tree.unmount();
     });

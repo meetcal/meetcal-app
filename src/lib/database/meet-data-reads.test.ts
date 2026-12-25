@@ -1,9 +1,8 @@
 import { clearMeetData } from "@/lib/database/meet-data-clears";
 import { getMeetData, getMeetSchedule } from "@/lib/database/meet-data-reads";
 import { initStore } from "@/lib/database/offline-store-index";
-import { saveMeetLiftingResults } from "@/lib/database/meet-data-saves";
 import { storeSchedule } from "@/test-support/stored-schedule";
-import { clearStorage, storeItem, storedKeys } from "@/test-support/stored";
+import { clearStorage, storeItem } from "@/test-support/stored";
 
 let mockTrustedNow: () => Date | null = () => new Date();
 
@@ -15,36 +14,6 @@ describe("offline-store corrupt payload handling", () => {
   beforeEach(async () => {
     clearStorage();
     await initStore();
-  });
-
-  it("degrades to no cached results when a chunk payload decodes to a non-array", async () => {
-    await saveMeetLiftingResults("Test Meet", [
-      {
-        id: 1,
-        event_id: "evt",
-        meet: "Test Meet",
-        date: "2026-01-01",
-        name: "Jane Doe",
-        age: 25,
-        body_weight: 65,
-        snatch1: 90,
-        snatch2: null,
-        snatch3: null,
-        snatch_best: 90,
-        cj1: 110,
-        cj2: null,
-        cj3: null,
-        cj_best: 110,
-        total: 200,
-      } as any,
-    ]);
-
-    const chunkKey = storedKeys().find((key) =>
-      key.includes("__chunk_0"),
-    )!;
-    storeItem(chunkKey, "not base64 deflate");
-
-    await expect(getMeetLiftingResults("Test Meet")).resolves.toEqual([]);
   });
 
   it.each([

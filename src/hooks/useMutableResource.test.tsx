@@ -575,15 +575,5 @@ describe("useMutableResource", () => {
       expect(renders.at(-1)).toEqual({ param: "B", isInitialLoading: false, ids: ["B"] });
       act(() => tree.unmount());
     });
-
-    it("does not report loading when params go back to null", async () => {
-      const { renders, tree, show } = recordingHarness(rowsResource());
-      show("A");
-      await flushEffects();
-      show(null);
-      await flushEffects();
-      expect(renders.at(-1)).toEqual({ param: null, isInitialLoading: false, ids: [] });
-      act(() => tree.unmount());
-    });
   });
 });

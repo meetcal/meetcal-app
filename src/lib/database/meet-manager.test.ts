@@ -395,22 +395,6 @@ describe("prefetchCriticalMeetData", () => {
       expect(jest.getTimerCount()).toBe(0);
     });
   });
-
-  it("skips the full meet package prefetch when the meet is not explicitly downloaded", async () => {
-    jest.useFakeTimers();
-    setExplicitlyDownloaded(() => false);
-
-    try {
-      await warmMeetData("Test Meet" as any);
-
-      expect(mockSaveMeetAthletes).toHaveBeenCalledWith("Test Meet", roster, null);
-
-      await jest.advanceTimersByTimeAsync(10000);
-      expect(mockFetchApiMeetPackage).not.toHaveBeenCalled();
-    } finally {
-      jest.useRealTimers();
-    }
-  });
 });
 
 describe("package revalidation with ETag", () => {

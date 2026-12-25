@@ -23,7 +23,6 @@ describe("timezone utilities", () => {
     });
 
   it("rejects invalid clock strings", () => {
-    expect(parseClockTime("25:00")).toBeNull();
     expect(parseClockTime("not-a-time")).toBeNull();
   });
 

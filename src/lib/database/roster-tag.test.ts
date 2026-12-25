@@ -2,7 +2,6 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 
 import type { LiftResult } from "@/data/types/athletes";
 import type { Schedule } from "@/types/schedule";
-import { clearMeetData } from "@/lib/database/meet-data-clears";
 import { markMeetAthletesCurrent, saveMeetAthletes } from "@/lib/database/meet-data-saves";
 import { storeSchedule } from "@/test-support/stored-schedule";
 import { getMeetAthletesSyncedAt, getMeetAthletesTag } from "@/lib/database/offline-store-index";

@@ -1,5 +1,5 @@
 import { clearHttpValidatorCache } from '@/lib/api/revalidated-reads';
-import { formatApiTime, mapApiMeet, mapApiSchedule, normalizePlatform, readPackageSchedule } from '@/lib/api/api-meet-mappers';
+import { formatApiTime, mapApiMeet, mapApiSchedule, readPackageSchedule } from '@/lib/api/api-meet-mappers';
 import { readApiAthlete, readApiAthletes, readApiLiftingResult, mapApiYearBests } from '@/lib/api/api-athlete-mappers';
 import { resetServerClockForTests } from '@/lib/api/server-clock';
 import { setApiTransportForTests } from './transport';

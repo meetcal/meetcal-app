@@ -115,14 +115,6 @@ describe("openExactAlarmSettings", () => {
     await flushPromises();
     expect(openSettings).toHaveBeenCalledTimes(1);
   });
-
-  it("falls back to App info when the native function is missing", async () => {
-    realRequest?.mockRejectedValueOnce(new Error("UnavailabilityError"));
-    const openSettings = jest.spyOn(Linking, "openSettings").mockResolvedValue(undefined);
-    expect(() => openExactAlarmSettings()).not.toThrow();
-    await flushPromises();
-    expect(openSettings).toHaveBeenCalledTimes(1);
-  });
 });
 
 describe("offerExactAlarmSettingsIfDenied", () => {

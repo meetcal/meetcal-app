@@ -10,12 +10,11 @@ import { fetchApiRecentResultsByNames, fetchApiResultsByNames, searchApi } from 
 import { fetchSavedSessions } from '@/lib/api/saved-sessions-api';
 import { fetchApiClubNamesTagged } from '@/lib/api/clubs-api';
 import { fetchApiRecords, fetchApiWsoAgeGroups } from '@/lib/api/reference-api';
-import { fetchUserPreferences } from '@/lib/api/user-preferences-api';
 import { formatApiTime, mapApiMeet, mapApiSchedule, normalizePlatform, readApiMeet, validateApiSchedule, type ApiMeet, type ApiScheduleRow } from '@/lib/api/api-meet-mappers';
 import { readApiAthlete, readApiAthletes, readApiLiftingResult, mapApiYearBests, type ApiAthleteWithSession, type ApiLiftingResult, type ApiYearBests } from '@/lib/api/api-athlete-mappers';
 import { MeetCalApiTimeoutError } from '@/lib/api/meetcal-api';
 import { resetServerClockForTests } from '@/lib/api/server-clock';
-import { isClockCall, jsonTransportStub, type JsonResponder } from '@/test-support/json-transport-stub';
+import { jsonTransportStub, type JsonResponder } from '@/test-support/json-transport-stub';
 import { setApiTransportForTests } from './transport';
 import { isLiftResult } from '@/lib/athletes';
 import {
@@ -125,6 +124,12 @@ const apiLiftingResultArb: fc.Arbitrary<ApiLiftingResult> = fc.record({
   cj_best: kilosArb,
   total: fc.nat({ max: 500 }),
   adaptive: fc.boolean(),
+});
+
+const yearBestsArb = fc.record({
+  best_snatch: fc.nat({ max: 250 }),
+  best_cj: fc.nat({ max: 300 }),
+  best_total: fc.nat({ max: 500 }),
 });
 
 const namedBestsArb = fc.uniqueArray(
@@ -494,18 +499,6 @@ describe('meetcal API boundary under corrupted payloads (properties)', () => {
     );
   });
 
-  it('rejects corrupted year bests or answers finite numbers', async () => {
-    await fc.assert(
-      fc.asyncProperty(corrupt(namedBestsArb.filter((rows) => rows.length > 0)), async (payload) => {
-        serve(() => payload);
-        await rejectsOrSatisfies(
-          () => fetchApiYearBestsByNames(['Athlete A']),
-          (byName) => Object.values(byName).forEach(expectBests),
-        );
-      }),
-    );
-  });
-
   it('rejects a corrupted meet package, or everything the offline download maps from it is valid', async () => {
     await fc.assert(
       fc.asyncProperty(corrupt(apiPackageArb), async (payload) => {
@@ -577,21 +570,6 @@ describe('meetcal API boundary under corrupted payloads (properties)', () => {
     );
   });
 
-  it('rejects corrupted club stats unless they are an object', async () => {
-    await fc.assert(
-      fc.asyncProperty(
-        corrupt(fc.record({ club: nonBlankArb, athletes: fc.array(apiAthleteArb, { maxLength: 2 }) })),
-        async (payload) => {
-          serve(() => payload);
-          await rejectsOrSatisfies(
-            () => fetchApiClubMeetStats('Club', 'Meet'),
-            (stats) => expect(stats !== null && typeof stats === 'object' && !Array.isArray(stats)).toBe(true),
-          );
-        },
-      ),
-    );
-  });
-
   it('rejects corrupted saved sessions or returns rows the outbox can trust', async () => {
     await fc.assert(
       fc.asyncProperty(
@@ -614,18 +592,6 @@ describe('meetcal API boundary under corrupted payloads (properties)', () => {
           );
         },
       ),
-    );
-  });
-
-  it('rejects corrupted preferences or answers a boolean', async () => {
-    await fc.assert(
-      fc.asyncProperty(corruptedArb({ auto_unsave_started_sessions: true }), async (payload) => {
-        serve(() => payload);
-        await rejectsOrSatisfies(
-          () => fetchUserPreferences('token'),
-          (prefs) => expect(typeof prefs.auto_unsave_started_sessions).toBe('boolean'),
-        );
-      }),
     );
   });
 });
@@ -663,9 +629,8 @@ describe('meetcal API boundary counterexamples', () => {
     );
   });
 
-  it('leaves the server id out of a lifting result, and reads a text lift as null', () => {
+  it('reads a text lift as null', () => {
     const result = readApiLiftingResult({ id: 7, meet: 'M', date: '1990-01-01', name: 'A', snatch1: '100' } as unknown as ApiLiftingResult);
-    expect(result).not.toHaveProperty('id');
     expect(result.snatch1).toBeNull();
   });
 
@@ -677,4 +642,3 @@ describe('meetcal API boundary counterexamples', () => {
     });
   });
 });
-

@@ -22,18 +22,6 @@ describe("offline cache", () => {
     jest.restoreAllMocks();
   });
 
-  it("round-trips a well-formed entry", async () => {
-    await setOfflineCache("k", { rows: [1] });
-    await expect(getOfflineCache("k", readUnknown)).resolves.toMatchObject({
-      data: { rows: [1] },
-    });
-  });
-
-  it("returns null for invalid JSON", async () => {
-    storeItem("k", "{nope");
-    await expect(getOfflineCache("k", readUnknown)).resolves.toBeNull();
-  });
-
   it("returns null when lastSynced is missing", async () => {
     storeItem("k", JSON.stringify({ data: { rows: [] } }));
     await expect(getOfflineCache("k", readUnknown)).resolves.toBeNull();

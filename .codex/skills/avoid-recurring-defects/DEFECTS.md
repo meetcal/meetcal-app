@@ -136,6 +136,14 @@ A feature moves to another tool and its options stay behind (the simulator lease
 
 **Looks like:** a migration from keys or shapes no build ever stored (three saved-session keys were read on every launch of the Saved tab for 21 months), or a reader of a real old format that nothing says when to delete.
 
-**Do instead:** before writing a migration, name the commit that wrote the old format (`git log -S'<key>' -- .`) and the date it was last written. No commit, no migration. Then add the format to `OLD_FORMATS` in `src/lib/old-formats.ts` with both dates, and read it through `readOldFormat`: six months for what the app can download again, a year for what the user made.
+**Do instead:** before writing a migration, name the commit that wrote the old format (`git log -S'<key>' -- .`) and the day the first build without its writer shipped (`docs/testing.md`, Old stored formats). No commit, no migration. Then add the format to `OLD_FORMATS` in `src/lib/old-formats.ts` with that day and the day its reader goes, and read it through `readOldFormat`: six months for what the app can download again, a year for what the user made.
 
 **Search:** `rg -i "legacy|migrat|older build" src --glob '!*.test.*'`; every hit that reads storage names its `OLD_FORMATS` entry.
+
+## A Test That Our Code Cannot Fail
+
+**Looks like:** a test that parses a literal and asserts the same literal in the matching field (clap, serde, JSON), sorts or sums a list with code written in the test, asserts a value its own helper built, checks that a removed command, flag or string is still gone, compares today's code with a copy of the code it replaced, or repeats a case that another test already fails for. Seen as one parse file for each CLI command, hand-written JSON beside the wire fixtures, and one browser spec run in five projects that differ in nothing it checks.
+
+**Do instead:** before writing a test, name the one-line change to our code that would make it fail, and check that no other test fails for that change. If there is none, do not write it. A comparison with replaced code belongs to the pull request that replaces it, and is deleted before the merge.
+
+**Search:** `rg -l "parse_from" cli/tests`, `rg "not\.toContain|doesNotMatch|assert!\(!" -g '*test*'` for strings that no longer exist in the source, and `rg "\b(old|legacy|previous)[A-Z]\w+ = \(|function (old|legacy)" convex-tests src scripts -g '*test*'`.

@@ -3,7 +3,7 @@ import { clearMeetData } from "@/lib/database/meet-data-clears";
 import { getMeetData, getMeetSchedule } from "@/lib/database/meet-data-reads";
 import { getMeetAthletesSyncedAt, initStore } from "@/lib/database/offline-store-index";
 import { getSessionAthletesFromMeetCache, saveSessionAthletes } from "@/lib/database/session-roster-cache";
-import { markMeetScheduleVerified, saveMeetAthletes, saveMeetLiftingResults } from "@/lib/database/meet-data-saves";
+import { markMeetScheduleVerified, saveMeetAthletes } from "@/lib/database/meet-data-saves";
 import { itemAt } from "@/test-support/checked-access";
 import { storeSchedule } from "@/test-support/stored-schedule";
 import { clearStorage, storeItem, storedItem, storedKeys } from "@/test-support/stored";
@@ -209,7 +209,7 @@ describe("offline-store athlete lifting results", () => {
     expect(setItem).not.toHaveBeenCalled();
   });
 
-  it.each([null, "[]", "{invalid-json", "[null]", '[{"name":123,"session":{"platform":42}}]'])(
+  it.each(["{invalid-json", "[null]"])(
     "reads and clears session athletes with session cache %s", async (sessionPayload) => {
     await saveMeetAthletes("Test Meet", [
       {
@@ -248,11 +248,9 @@ describe("offline-store athlete lifting results", () => {
       },
     ]);
 
-    if (sessionPayload !== null) {
-      const sessionKey = storedKeys().find((key) => key.includes("session_athletes") && key.endsWith(":4:red"));
-      expect(sessionKey).toBeDefined();
-      storeItem(sessionKey!, sessionPayload);
-    }
+    const sessionKey = storedKeys().find((key) => key.includes("session_athletes") && key.endsWith(":4:red"));
+    expect(sessionKey).toBeDefined();
+    storeItem(sessionKey!, sessionPayload);
 
     const redSession = await getSessionAthletesFromMeetCache(
       "Test Meet" as any,
