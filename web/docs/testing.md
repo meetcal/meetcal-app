@@ -5,8 +5,8 @@ below from `web/`. CI (`.github/workflows/web.yml` at the repository root) runs
 all of them on every change to `web/`. A pull request that changes only what the
 Rust tests read from elsewhere (`convex/`, the wire fixtures) runs the Rust checks
 and the audits, and skips the site build, the config tests and the browser tests: the site is built and
-tested from `web/` alone, which CI enforces by checking out nothing else for
-those jobs. Pushes to `master` always run everything.
+tested in the browser from `web/` alone, which CI enforces by checking out no other
+folder for those two jobs. Pushes to `master` always run everything.
 
 ## Rust checks
 
