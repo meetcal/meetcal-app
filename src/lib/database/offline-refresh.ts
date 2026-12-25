@@ -1,6 +1,5 @@
 import { isNetworkAvailable } from '@/lib/networkUtils';
-import { prefetchMeetData } from '@/lib/database/meet-manager';
-import { markMeetExplicitlyDownloaded } from '@/lib/database/meet-downloads-registry';
+import { downloadMeetForOffline } from '@/lib/database/offline-datasets';
 
 export type RefreshableDownload = {
   id: string;
@@ -38,12 +37,7 @@ export async function refreshOfflineDownloads(
     ...items.map((item) => ({ title: item.title, run: item.download })),
     ...meets.map((meet) => ({
       title: meet.name,
-      run: async () => {
-        await prefetchMeetData(meet.name, { forceHistoryRefresh: true });
-        await markMeetExplicitlyDownloaded(meet.name, true, {
-          endDate: meet.endDate ?? undefined,
-        });
-      },
+      run: () => downloadMeetForOffline(meet, { forceHistoryRefresh: true }),
     })),
   ];
 

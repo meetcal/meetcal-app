@@ -2,36 +2,18 @@ import {
   useSelectedMeet,
 } from "@/contexts/SelectedMeetContext";
 import {
-  downloadAdaptiveRecordsForOffline,
-} from "@/lib/database/fetch-adaptive-records";
-import {
-  downloadQualifyingTotalsForOffline,
-} from "@/lib/database/fetch-qualifying-totals";
-import {
-  downloadRecordsForOffline,
-} from "@/lib/database/fetch-records";
-import {
-  downloadStandardsForOffline,
-} from "@/lib/database/fetch-standards";
-import {
-  downloadWSORecordsForOffline,
-} from "@/lib/database/fetch-wso-records";
-import {
-  downloadIntlRankingsForOffline,
-} from "@/lib/database/fetchIntlRankings";
+  clearOfflineDatasets,
+  OFFLINE_DATASETS,
+  offlineDatasetStatuses,
+} from "@/lib/database/offline-datasets";
 import {
   describeOfflineRefresh,
   refreshOfflineDownloads,
 } from "@/lib/database/offline-refresh";
-import {
-  clearBrowseCaches,
-  clearOfflineCache,
-  getOfflineCacheSyncedAt,
-  OFFLINE_CACHE_KEYS,
-} from "@/lib/database/offline-cache";
+import { clearBrowseCaches } from "@/lib/database/offline-cache";
 import { clearAllAthleteHistory } from "@/lib/database/athlete-history-clears";
 import { clearAllMeetData } from "@/lib/database/meet-data-clears";
-import { getExplicitlyDownloadedMeetIds, markMeetExplicitlyDownloaded } from "@/lib/database/meet-downloads-registry";
+import { getExplicitlyDownloadedMeetIds } from "@/lib/database/meet-downloads-registry";
 import { getLastSyncTime } from "@/lib/database/offline-store-index";
 import {
   getAnywhereOnEarthDate,
@@ -59,19 +41,13 @@ import {
   describeDownloadStatus,
   isRowStatusKnown,
   getMeetDownloadId,
-  getMeetNameFromDownloadId,
   selectDownloadableMeets,
-  type DownloadItem,
   type DownloadStatus,
   type DownloadStatusesLoad,
 } from "@/utils/offline";
 
 export const useOfflineData = () => {
   const { availableMeets, isLoading: isMeetLoading } = useSelectedMeet();
-  const availableMeetNames = useMemo(
-    () => availableMeets.map((meet) => meet.name),
-    [availableMeets],
-  );
   const [downloadStatuses, setDownloadStatuses] = useState<
     Record<string, DownloadStatus>
   >({});
@@ -103,117 +79,9 @@ export const useOfflineData = () => {
     [statusesLoad],
   );
 
-  const competitionItems: Omit<DownloadItem, "status" | "isDownloading">[] =
-    useMemo(
-      () => [
-        {
-          id: "standards",
-          title: "A/B Standards",
-          onDownload: async () => {
-            await downloadStandardsForOffline();
-          },
-          onDelete: async () => {
-            await clearOfflineCache(OFFLINE_CACHE_KEYS.standards);
-          },
-        },
-        {
-          id: "adaptiveRecords",
-          title: "Adaptive Records",
-          onDownload: async () => {
-            await downloadAdaptiveRecordsForOffline();
-          },
-          onDelete: async () => {
-            await clearOfflineCache(OFFLINE_CACHE_KEYS.adaptiveRecords);
-          },
-        },
-        {
-          id: "records",
-          title: "National & World Records",
-          onDownload: async () => {
-            await downloadRecordsForOffline();
-          },
-          onDelete: async () => {
-            await clearOfflineCache(OFFLINE_CACHE_KEYS.records);
-          },
-        },
-        {
-          id: "intlRankings",
-          title: "International Rankings",
-          onDownload: async () => {
-            await downloadIntlRankingsForOffline();
-          },
-          onDelete: async () => {
-            await clearOfflineCache(OFFLINE_CACHE_KEYS.intlRankings);
-          },
-        },
-        {
-          id: "qualifyingTotals",
-          title: "Qualifying Totals",
-          onDownload: async () => {
-            await downloadQualifyingTotalsForOffline();
-          },
-          onDelete: async () => {
-            await clearOfflineCache(OFFLINE_CACHE_KEYS.qualifyingTotals);
-          },
-        },
-        {
-          id: "wsoRecords",
-          title: "WSO Records",
-          onDownload: async () => {
-            await downloadWSORecordsForOffline();
-          },
-          onDelete: async () => {
-            await clearOfflineCache(OFFLINE_CACHE_KEYS.wsoRecords);
-          },
-        },
-      ],
-      []
-    );
-    
       const loadStatuses = useCallback(async () => {
-        const nextStatuses: Record<string, DownloadStatus> = {};
-    
-        const [
-          standardsCache,
-          totalsCache,
-          rankingsCache,
-          recordsCache,
-          wsoCache,
-          adaptiveCache,
-        ] = await Promise.all([
-          getOfflineCacheSyncedAt(OFFLINE_CACHE_KEYS.standards),
-          getOfflineCacheSyncedAt(OFFLINE_CACHE_KEYS.qualifyingTotals),
-          getOfflineCacheSyncedAt(OFFLINE_CACHE_KEYS.intlRankings),
-          getOfflineCacheSyncedAt(OFFLINE_CACHE_KEYS.records),
-          getOfflineCacheSyncedAt(OFFLINE_CACHE_KEYS.wsoRecords),
-          getOfflineCacheSyncedAt(OFFLINE_CACHE_KEYS.adaptiveRecords),
-        ]);
+        const nextStatuses = await offlineDatasetStatuses();
 
-        nextStatuses.standards = {
-          isDownloaded: standardsCache !== null,
-          lastSynced: standardsCache,
-        };
-        nextStatuses.qualifyingTotals = {
-          isDownloaded: totalsCache !== null,
-          lastSynced: totalsCache,
-        };
-        nextStatuses.intlRankings = {
-          isDownloaded: rankingsCache !== null,
-          lastSynced: rankingsCache,
-        };
-        nextStatuses.records = {
-          isDownloaded: recordsCache !== null,
-          lastSynced: recordsCache,
-        };
-        nextStatuses.wsoRecords = {
-          isDownloaded: wsoCache !== null,
-          lastSynced: wsoCache,
-        };
-        nextStatuses.adaptiveRecords = {
-          isDownloaded: adaptiveCache !== null,
-          lastSynced: adaptiveCache,
-        };
-    
         const downloadedMeetIds = await getExplicitlyDownloadedMeetIds();
         for (const meet of availableMeets) {
           const explicitlyDownloaded = downloadedMeetIds.has(meet.name);
@@ -251,16 +119,6 @@ export const useOfflineData = () => {
         if (!claimOfflineItem(id)) return;
         try {
           await action();
-          const meetName = getMeetNameFromDownloadId(
-            id,
-            availableMeetNames,
-          );
-          if (meetName) {
-            const meetDetails = availableMeets.find((meet) => meet.name === meetName);
-            await markMeetExplicitlyDownloaded(meetName, true, {
-              endDate: meetDetails?.dates?.end,
-            });
-          }
         } catch (error) {
           console.error("Download failed:", error);
           Alert.alert(
@@ -316,13 +174,7 @@ export const useOfflineData = () => {
         try {
           const statuses = await loadStatuses();
           const result = await refreshOfflineDownloads(
-            competitionItems
-              .filter((item) => statuses[item.id]?.isDownloaded)
-              .map((item) => ({
-                id: item.id,
-                title: item.title,
-                download: item.onDownload,
-              })),
+            OFFLINE_DATASETS.filter(({ id }) => statuses[id]?.isDownloaded),
             availableMeets
               .filter(
                 (meet) =>
@@ -347,12 +199,7 @@ export const useOfflineData = () => {
         if (!claimBulkAction("delete")) return;
         try {
           await Promise.all([
-            clearOfflineCache(OFFLINE_CACHE_KEYS.standards),
-            clearOfflineCache(OFFLINE_CACHE_KEYS.qualifyingTotals),
-            clearOfflineCache(OFFLINE_CACHE_KEYS.intlRankings),
-            clearOfflineCache(OFFLINE_CACHE_KEYS.records),
-            clearOfflineCache(OFFLINE_CACHE_KEYS.wsoRecords),
-            clearOfflineCache(OFFLINE_CACHE_KEYS.adaptiveRecords),
+            clearOfflineDatasets(),
             clearBrowseCaches(),
           ]);
     
@@ -410,7 +257,6 @@ export const useOfflineData = () => {
     statusesLoad,
     isRefreshingAll,
     isDeletingAll,
-    competitionItems,
     formatLastSynced,
     isRowReady,
     handleDownload,

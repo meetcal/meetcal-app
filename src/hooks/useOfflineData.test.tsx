@@ -4,6 +4,7 @@ import { act, create } from "react-test-renderer";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { BROWSE_CACHE_KEYS, OFFLINE_CACHE_KEYS } from "@/lib/database/offline-cache";
 import { resetOfflineActivityForTests } from "@/lib/database/offline-activity";
+import { downloadMeetForOffline } from "@/lib/database/offline-datasets";
 import { useOfflineData } from "@/hooks/useOfflineData";
 import { describeDownloadStatus, isRowStatusKnown } from "@/utils/offline";
 
@@ -345,16 +346,20 @@ describe("useOfflineData delete all", () => {
 });
 
 describe("useOfflineData single download", () => {
+  const downloadMeetB = () => downloadMeetForOffline({ name: "Meet B", endDate: "2099-07-02" });
+
   it("marks a meet downloaded, with its end date, only after the download succeeds", async () => {
     const tree = await mount();
-    const action = jest.fn(async () => {});
+    mockPrefetchMeetData.mockImplementation(async () => {
+      expect(mockMarkMeetExplicitlyDownloaded).not.toHaveBeenCalled();
+    });
 
     await act(async () => {
-      await captured!.handleDownload("meet:Meet B", action);
+      await captured!.handleDownload("meet:Meet B", downloadMeetB);
     });
     await flush();
 
-    expect(action).toHaveBeenCalledTimes(1);
+    expect(mockPrefetchMeetData).toHaveBeenCalledTimes(1);
     expect(mockMarkMeetExplicitlyDownloaded).toHaveBeenCalledWith("Meet B", true, {
       endDate: "2099-07-02",
     });
@@ -364,31 +369,16 @@ describe("useOfflineData single download", () => {
 
   it("surfaces a failed download and never marks the meet downloaded", async () => {
     const tree = await mount();
-    const action = jest.fn(async () => {
-      throw new Error("MeetCal API error 500");
-    });
+    mockPrefetchMeetData.mockRejectedValue(new Error("MeetCal API error 500"));
 
     await act(async () => {
-      await captured!.handleDownload("meet:Meet B", action);
+      await captured!.handleDownload("meet:Meet B", downloadMeetB);
     });
     await flush();
 
     expect(mockMarkMeetExplicitlyDownloaded).not.toHaveBeenCalled();
     expect(alertSpy.mock.calls.at(-1)?.[0]).toBe("Download Failed");
     expect(captured!.downloadingItems.size).toBe(0);
-    act(() => tree.unmount());
-  });
-
-  it("does not mark a meet for a competition item or a meet the app no longer lists", async () => {
-    const tree = await mount();
-
-    await act(async () => {
-      await captured!.handleDownload("standards", async () => {});
-      await captured!.handleDownload("meet:Removed Meet", async () => {});
-    });
-    await flush();
-
-    expect(mockMarkMeetExplicitlyDownloaded).not.toHaveBeenCalled();
     act(() => tree.unmount());
   });
 });

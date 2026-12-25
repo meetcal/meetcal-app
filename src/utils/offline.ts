@@ -13,15 +13,6 @@ export type DownloadStatus = {
 
 export type DownloadStatusesLoad = "loading" | "loaded" | "failed";
 
-export type DownloadItem = {
-  id: string;
-  title: string;
-  onDownload: () => Promise<void>;
-  onDelete: () => Promise<void>;
-  status: DownloadStatus | undefined;
-  isDownloading: boolean;
-};
-
 const DOWNLOADABLE_MEET_WINDOW_DAYS = 21;
 
 function shiftCalendarDate(from: string, days: number): string {
@@ -64,13 +55,3 @@ export function isRowStatusKnown(
 }
 
 export const getMeetDownloadId = (meetName: string) => `meet:${meetName}`;
-
-export const getMeetNameFromDownloadId = (
-  id: string,
-  meetNames: string[],
-): string | null => {
-  if (!id.startsWith("meet:")) return null;
-  const meetName = id.slice("meet:".length);
-  return meetNames.includes(meetName) ? meetName : null;
-};
-

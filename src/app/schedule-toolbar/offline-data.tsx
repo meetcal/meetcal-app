@@ -4,9 +4,11 @@ import { IconSymbol } from "@/components/ui/IconSymbol";
 import { ThemedText } from "@/components/ui/ThemedText";
 import { ThemedView } from "@/components/ui/ThemedView";
 import { useAppColors } from "@/hooks/useAppColors";
-import { prefetchMeetData } from "@/lib/database/meet-manager";
+import { downloadMeetForOffline, OFFLINE_DATASETS } from "@/lib/database/offline-datasets";
+import { clearOfflineCache } from "@/lib/database/offline-cache";
 import { clearMeetData } from "@/lib/database/meet-data-clears";
 import { useOfflineData } from "@/hooks/useOfflineData";
+import { getMeetDownloadId } from "@/utils/offline";
 import { Stack } from "expo-router";
 import React from "react";
 import {
@@ -42,7 +44,6 @@ function OfflineDataContent() {
     statusesLoad,
     isRefreshingAll,
     isDeletingAll,
-    competitionItems,
     formatLastSynced,
     isRowReady,
     handleDownload,
@@ -172,7 +173,7 @@ function OfflineDataContent() {
               </View>
             )}
             {filteredMeets.map((meet) => {
-              const id = `meet:${meet.name}`;
+              const id = getMeetDownloadId(meet.name);
               const status = downloadStatuses[id];
               const isDownloading = downloadingItems.has(id);
               return (
@@ -185,7 +186,7 @@ function OfflineDataContent() {
                   disabled={rowsDisabled || !isRowReady(status)}
                   colors={colors}
                   onDownload={() =>
-                    handleDownload(id, () => prefetchMeetData(meet.name))
+                    handleDownload(id, () => downloadMeetForOffline({ name: meet.name, endDate: meet.dates?.end }))
                   }
                   onDelete={() =>
                     handleDelete(meet.name, id, () => clearMeetData(meet.name))
@@ -206,7 +207,7 @@ function OfflineDataContent() {
               { backgroundColor: colors.card, borderColor: colors.border },
             ]}
           >
-            {competitionItems.map((item) => {
+            {OFFLINE_DATASETS.map((item) => {
               const status = downloadStatuses[item.id];
               const isDownloading = downloadingItems.has(item.id);
               return (
@@ -218,9 +219,9 @@ function OfflineDataContent() {
                   isDownloading={isDownloading}
                   disabled={rowsDisabled || !isRowReady(status)}
                   colors={colors}
-                  onDownload={() => handleDownload(item.id, item.onDownload)}
+                  onDownload={() => handleDownload(item.id, item.download)}
                   onDelete={() =>
-                    handleDelete(item.title, item.id, item.onDelete)
+                    handleDelete(item.title, item.id, () => clearOfflineCache(item.cacheKey))
                   }
                 />
               );
