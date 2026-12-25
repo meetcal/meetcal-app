@@ -1,5 +1,5 @@
 import { MAINTAINED_WSOS } from '../../convex/lib/wsoSources';
-import { fetchSheetText, SHEET_RETRY, WSO_SOURCES } from '../../convex/scrapers/wsoRecords';
+import { fetchSheetText, WSO_SOURCES } from '../../convex/scrapers/wsoRecords';
 
 describe('maintained WSOs', () => {
   it('lists exactly the WSOs the wso-records job scrapes', () => {
@@ -15,7 +15,7 @@ describe('Google Sheets requests', () => {
     jest.useRealTimers();
   });
 
-  it('tries a throttled tab again after 2, 4 and 8 seconds', async () => {
+  it('tries a throttled tab again after 2 and then 4 seconds', async () => {
     jest.useFakeTimers();
     const fetchMock = jest
       .fn()
@@ -29,7 +29,6 @@ describe('Google Sheets requests', () => {
     await jest.advanceTimersByTimeAsync(4000);
     await expect(text).resolves.toBe('a,b');
     expect(fetchMock).toHaveBeenCalledTimes(3);
-    expect([1, 2, 3].map(SHEET_RETRY.delayMs)).toEqual([2000, 4000, 8000]);
   });
 
   it('gives up after four tries, and does not retry a missing tab', async () => {

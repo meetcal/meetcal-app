@@ -45,7 +45,7 @@ it('never sends a refused request', async () => {
 
 it('carries a request made with node:https, and records what it answered', async () => {
   network = installSourceNetwork(async ({ url }) => answer(`page at ${url}`));
-  const body = await fetchPageText('https://usamasters.net/events', 1_000);
+  const body = await fetchPageText('https://usamasters.net/events', { timeoutMs: 1_000 });
   expect(body).toBe('page at https://usamasters.net/events');
   expect(network.exchanges.map(({ method, url }) => [method, url])).toEqual([['GET', 'https://usamasters.net/events']]);
 });

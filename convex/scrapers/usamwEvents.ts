@@ -4,7 +4,7 @@ import * as Effect from 'effect/Effect';
 import { v } from 'convex/values';
 import { internalAction, type ActionCtx } from '../_generated/server';
 import { internal } from '../_generated/api';
-import { requested } from './lib/http';
+import { requested, SLOW_SITE_TIMEOUT_MS } from './lib/http';
 import { fetchPageText } from './lib/incompleteChain';
 import { parsing, runScraper, SourceUnreadable, storing } from './lib/sourceError';
 import { EVENTS_URL, parseUsamwEvents, type UndatedEvent, type UsamwEvent } from './parse/usamwEvents';
@@ -36,7 +36,7 @@ export function usamwEventFailures(result: Pick<RunResult, 'ambiguousEvents' | '
 }
 
 const syncEvents = Effect.fnUntraced(function* (ctx: ActionCtx, dryRun: boolean | undefined) {
-  const page = yield* requested(() => fetchPageText(EVENTS_URL, 45_000));
+  const page = yield* requested(() => fetchPageText(EVENTS_URL, { timeoutMs: SLOW_SITE_TIMEOUT_MS }));
   const { events, undated } = yield* parsing(() => parseUsamwEvents(page));
   if (events.length === 0) return yield* new SourceUnreadable({ message: 'usamw events: parsed 0 events' });
   for (const event of events) if (event.timeZone === undefined) console.warn(`usamw events: no time zone for ${event.name} (${event.venueCity}, ${event.venueState})`);

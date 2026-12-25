@@ -8,7 +8,7 @@ import type { AttemptFailed } from '../lib/effects';
 import { errorMessage } from '../lib/errors';
 import { internalAction, type ActionCtx } from '../_generated/server';
 import { internal } from '../_generated/api';
-import { fetchJson, requested, retrying, throttledOrTransient, type RetryPolicy } from './lib/http';
+import { fetchJson, requested, retrying, THROTTLED_RETRY, throttledOrTransient, type RetryPolicy } from './lib/http';
 import { BrowserlessKeyError, BrowserlessQuotaError, ChallengeError, unblockedHtml } from './lib/browserless';
 import { parsing, runScraper, SourceUnreadable, storing } from './lib/sourceError';
 import { sourcesFailed } from '../lib/cronAlerts';
@@ -20,7 +20,6 @@ import { iwfSiteUrl, parseIwfSiteHtml } from './parse/iwfSite';
 
 const WIKIPEDIA_USER_AGENT = 'MeetCal/1.0 (https://meetcal.app; https://github.com/meetcal/meetcal-app) iwf-world-records';
 const WIKIPEDIA_TIMEOUT_MS = 15_000;
-export const WIKIPEDIA_RETRY: RetryPolicy = { attempts: 4, delayMs: (attempt) => 2 ** attempt * 1000, retryIf: throttledOrTransient };
 
 const IWF_TIMEOUT_MS = 60_000;
 const IWF_BUDGET_MS = 5 * 60_000;
@@ -52,8 +51,7 @@ const fromIwfSite = Effect.fnUntraced(function* (token: string) {
 });
 
 const wikitext = Effect.fnUntraced(function* (page: string) {
-  const read = requested(() => fetchJson(wikitextUrl(page), { timeoutMs: WIKIPEDIA_TIMEOUT_MS, headers: { 'User-Agent': WIKIPEDIA_USER_AGENT } }));
-  const answer = yield* retrying(read, WIKIPEDIA_RETRY);
+  const answer = yield* requested(() => fetchJson(wikitextUrl(page), { timeoutMs: WIKIPEDIA_TIMEOUT_MS, retry: THROTTLED_RETRY, headers: { 'User-Agent': WIKIPEDIA_USER_AGENT } }));
   return yield* parsing(() => wikitextOf(answer, page));
 });
 

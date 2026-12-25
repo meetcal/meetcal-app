@@ -1,4 +1,4 @@
-import { fetchBytes, HttpStatusError } from '../../convex/scrapers/lib/http';
+import { fetchBytes, HttpStatusError, SLOW_SITE_TIMEOUT_MS } from '../../convex/scrapers/lib/http';
 import { downloadWchFile, workbookHash } from '../../convex/scrapers/lib/wchDownload';
 
 jest.mock('../../convex/scrapers/lib/http', () => ({
@@ -59,13 +59,13 @@ it('uses a current official copy in preference to an archived one', async () => 
   fetchFile.mockResolvedValueOnce(bytes('%PDF-1.5'));
   await expect(downloadWchFile(oldJunior)).resolves.toMatchObject({ format: 'pdf' });
   expect(fetchFile).toHaveBeenCalledTimes(1);
-  expect(fetchFile).toHaveBeenCalledWith(currentJunior, expect.any(Number));
+  expect(fetchFile).toHaveBeenCalledWith(currentJunior, { timeoutMs: SLOW_SITE_TIMEOUT_MS });
 });
 
 it('requires a byte-for-byte match when falling back to an archived public PDF', async () => {
   fetchFile.mockRejectedValueOnce(new HttpStatusError(currentJunior, 404)).mockResolvedValueOnce(bytes('%PDF-different'));
   await expect(downloadWchFile(oldJunior)).rejects.toThrow('differs');
-  expect(fetchFile).toHaveBeenLastCalledWith(expect.stringContaining('https://web.archive.org/web/20200920134220id_/'), expect.any(Number));
+  expect(fetchFile).toHaveBeenLastCalledWith(expect.stringContaining('https://web.archive.org/web/20200920134220id_/'), { timeoutMs: SLOW_SITE_TIMEOUT_MS });
 });
 
 it('does not request a snapshot for an outage', async () => {

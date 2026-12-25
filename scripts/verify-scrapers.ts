@@ -4,7 +4,7 @@ import { parseArgs } from 'node:util';
 import * as Effect from 'effect/Effect';
 
 import { errorMessage } from '../convex/lib/errors';
-import { fetchWidgetPage } from '../convex/scrapers/meets';
+import { fetchJson } from '../convex/scrapers/lib/http';
 import { readAllWidgetPages, widgetPageUrl } from '../convex/scrapers/parse/meets';
 import { runScript } from './effects/run-script';
 import { attempt, ScriptError, UsageError } from './effects/script-error';
@@ -83,7 +83,7 @@ const LISTED_BEFORE_ITS_DETAILS = {
 };
 
 const everyListedMeet = async (): Promise<TableRows> => {
-  const listed = await readAllWidgetPages((page) => fetchWidgetPage(widgetPageUrl('', page)));
+  const listed = await readAllWidgetPages((page) => fetchJson(widgetPageUrl('', page)));
   return { meets: listed.flatMap(({ id, name }) => (id === null ? [] : [{ name, sourceId: id, ...LISTED_BEFORE_ITS_DETAILS }])) };
 };
 

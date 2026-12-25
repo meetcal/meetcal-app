@@ -207,12 +207,16 @@ describe('the BWL backfill', () => {
     const { ctx, scheduled } = deployment();
     const step = handlerOf<Record<string, unknown>>(backfill);
     const position = { federation: 'BWL', fromYear: 2025, year: 2026, offset: 4 };
-    await step(ctx, position);
+    const failedOnce = step(ctx, position);
+    await jest.runAllTimersAsync();
+    await failedOnce;
     expect(scheduled).toEqual([{ name: 'scrapers/sport80:backfill', delayMs: BACKFILL_RETRY_DELAY_MS, args: { ...position, attempt: 2 } }]);
-    const stopped = await step(ctx, { ...position, attempt: BACKFILL_ATTEMPTS }).then(
+    const lastAttempt = step(ctx, { ...position, attempt: BACKFILL_ATTEMPTS }).then(
       () => '',
       (error: unknown) => (error instanceof Error ? error.message : String(error)),
     );
+    await jest.runAllTimersAsync();
+    const stopped = await lastAttempt;
     expect(stopped).toContain(`stopped after ${BACKFILL_ATTEMPTS} attempts`);
     expect(stopped).toContain(JSON.stringify(position));
     expect(scheduled).toHaveLength(1);
