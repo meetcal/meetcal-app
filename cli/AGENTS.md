@@ -51,6 +51,8 @@ Run from this folder.
 | Release build | `cargo build --release` |
 | Dependency audit | `mise run audit` |
 
+Development builds keep file and line numbers in backtraces but leave out variable names, so tests compile faster (`[profile.dev]` in `Cargo.toml`). To inspect variables in a debugger, set `CARGO_PROFILE_DEV_DEBUG=full` for that command.
+
 ## Verify
 
 | Gate | Command | Pass when |
