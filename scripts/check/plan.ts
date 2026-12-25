@@ -140,7 +140,7 @@ const AUDIT_STEPS: Readonly<Record<Audit, CheckStep>> = {
   cli: { name: 'CLI dependency audit', command: [...CARGO, 'audit'], cwd: 'cli' },
 };
 
-const COMMENTS_STEP: CheckStep = { name: 'Comments', command: ['bun', 'scripts/comments/run-comment-check.ts'] };
+export const COMMENTS_STEP: CheckStep = { name: 'Comments', command: ['bun', 'scripts/comments/run-comment-check.ts'] };
 
 export const DOC_REFERENCES_STEP: CheckStep = { name: 'Doc references', command: ['bun', 'scripts/check/doc-refs.ts'] };
 export const CONVEX_CALLERS_STEP: CheckStep = { name: 'Convex callers', command: ['bun', 'scripts/check/convex-callers.ts'] };
