@@ -62,7 +62,8 @@ const questionsAboutReplacedLines = ({ added, removed }: DiffLines, find: FindLi
     .map(({ text, places }) => [`  You replaced \`${text.slice(0, 100)}\`. The same line still stands here: does it need the same change?`, ...shown(places)].join('\n'));
 };
 
-const WHERE_ELSE = '  Where else is what you just changed or fixed? Search for it, fix the others, and name in your report the search you ran and any place you left.';
+const WHERE_ELSE =
+  '  Where else is what you just changed or fixed? Search for what the code does, not only for the component or name you touched, since a copy often has another shape. AGENTS.md asks for every copy in this same change: fix them instead of offering to, and name in your report the search you ran and any place you left.';
 
 export const questionsFor = (lines: DiffLines, find: FindLine): string[] => [
   ...questionsAboutAddedLines(lines.added),
