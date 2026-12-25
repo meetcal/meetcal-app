@@ -10,11 +10,10 @@ import { getMeetData } from "@/lib/database/meet-data-reads";
 import { initStore } from "@/lib/database/offline-store-index";
 import { saveMeetAthletes, saveMeetLiftingResults } from "@/lib/database/meet-data-saves";
 import { normalizeAthleteName } from "@/lib/athletes";
+import { clearStorage, isStored, removeStoredItem, storeItem, storedItem, storedKeys } from "@/test-support/stored";
 
 const saveAthleteHistory = (name: string, results: Parameters<typeof saveAthleteHistoryBatch>[0][number]["results"]) =>
   saveAthleteHistoryBatch([{ name, results }]);
-
-const mockStorage = new Map<string, string>();
 
 let mockTrustedNow: () => Date | null = () => new Date();
 
@@ -23,32 +22,9 @@ jest.mock("@/lib/api/server-clock", () => ({
   getTrustedNow: () => mockTrustedNow(),
 }));
 
-jest.mock("@react-native-async-storage/async-storage", () => ({
-  __esModule: true,
-  default: {
-    getItem: jest.fn(async (key: string) => mockStorage.get(key) ?? null),
-    setItem: jest.fn(async (key: string, value: string) => {
-      mockStorage.set(key, value);
-    }),
-    removeItem: jest.fn(async (key: string) => {
-      mockStorage.delete(key);
-    }),
-    setMany: jest.fn(async (entries: Record<string, string>) => {
-      Object.entries(entries).forEach(([key, value]) => mockStorage.set(key, value));
-    }),
-    getMany: jest.fn(async (keys: string[]) =>
-      Object.fromEntries(keys.map((key) => [key, mockStorage.get(key) ?? null])),
-    ),
-    removeMany: jest.fn(async (keys: string[]) => {
-      keys.forEach((key) => mockStorage.delete(key));
-    }),
-    getAllKeys: jest.fn(async () => Array.from(mockStorage.keys())),
-  },
-}));
-
 describe("clearAllAthleteHistory", () => {
   beforeEach(async () => {
-    mockStorage.clear();
+    clearStorage();
     await initStore();
   });
 
@@ -94,8 +70,8 @@ describe("clearAllAthleteHistory", () => {
 
   it("reaps chunk keys orphaned by an interrupted write", async () => {
     await saveAthleteHistory("Jane Doe", [row()]);
-    mockStorage.set("meetcal_athlete_history_jane doe__chunk_7", "orphan");
-    mockStorage.delete("meetcal_athlete_history_jane doe");
+    storeItem("meetcal_athlete_history_jane doe__chunk_7", "orphan");
+    removeStoredItem("meetcal_athlete_history_jane doe");
 
     await clearAllAthleteHistory();
 
@@ -120,12 +96,12 @@ describe("clearAllAthleteHistory", () => {
   });
 
   it("drops the package validators that vouched for the deleted history", async () => {
-    mockStorage.set(PACKAGE_ETAG_STORAGE_KEY, JSON.stringify({ "Meet A": '"abc"' }));
+    storeItem(PACKAGE_ETAG_STORAGE_KEY, JSON.stringify({ "Meet A": '"abc"' }));
     await saveAthleteHistory("Jane Doe", [row()]);
 
     await clearAllAthleteHistory();
 
-    expect(mockStorage.has(PACKAGE_ETAG_STORAGE_KEY)).toBe(false);
+    expect(isStored(PACKAGE_ETAG_STORAGE_KEY)).toBe(false);
   });
 
   it("reports which athletes have no history blob, reading manifests only", async () => {
@@ -157,12 +133,12 @@ describe("athlete history pruning", () => {
     adaptive: false,
   });
   const keysFor = (name: string) =>
-    Array.from(mockStorage.keys()).filter(
+    storedKeys().filter(
       (k) => k.startsWith(`${HISTORY_PREFIX}${name}`) || k === `${BESTS_PREFIX}${name}`,
     );
 
   beforeEach(async () => {
-    mockStorage.clear();
+    clearStorage();
     await initStore();
   });
 
@@ -204,7 +180,7 @@ describe("athlete history pruning", () => {
 
     const removes = (AsyncStorage.removeMany as jest.Mock).mock.calls.map(([keys]) => keys.length);
     expect(Math.max(...removes)).toBeLessThanOrEqual(500);
-    expect(Array.from(mockStorage.keys()).filter((k) => k.startsWith(HISTORY_PREFIX))).toEqual([]);
+    expect(storedKeys().filter((k) => k.startsWith(HISTORY_PREFIX))).toEqual([]);
   });
 
   it("does not read other rosters when the cleared meet's athletes have no history", async () => {
@@ -240,7 +216,7 @@ describe("athlete history pruning", () => {
       ["On Roster", "Orphan", "Incoming"].map((name) => ({ name, results: [row(name)] })),
     );
     await saveAthleteBestsBatch({ Orphan: { snatch_best: 1, cj_best: 2, total: 3 } });
-    mockStorage.set(`${HISTORY_PREFIX}orphan__chunk_3_g2`, "stale");
+    storeItem(`${HISTORY_PREFIX}orphan__chunk_3_g2`, "stale");
     jest.clearAllMocks();
 
     await expect(pruneOrphanedAthleteHistory({ keepNames: ["Incoming"] })).resolves.toBe(4);
@@ -285,10 +261,10 @@ describe("athlete history pruning", () => {
     await saveAthleteHistoryBatch([{ name: nfd, results: [row(nfd)] }]);
     await saveAthleteBestsBatch({ [nfd]: { snatch_best: 1, cj_best: 2, total: 3 } });
     for (const prefix of [HISTORY_PREFIX, BESTS_PREFIX]) {
-      for (const key of Array.from(mockStorage.keys())) {
+      for (const key of storedKeys()) {
         if (!key.startsWith(`${prefix}${newKey}`)) continue;
-        mockStorage.set(`${prefix}${oldKey}${key.slice(`${prefix}${newKey}`.length)}`, mockStorage.get(key)!);
-        mockStorage.delete(key);
+        storeItem(`${prefix}${oldKey}${key.slice(`${prefix}${newKey}`.length)}`, storedItem(key)!);
+        removeStoredItem(key);
       }
     }
 
@@ -302,15 +278,15 @@ describe("athlete history pruning", () => {
     const nfc = "José Núñez".normalize("NFC");
     const oldKey = nfc.normalize("NFD").toLowerCase();
     await saveMeetAthletes("Browsed", [athlete("Browsed", nfc)] as never);
-    mockStorage.set(`${HISTORY_PREFIX}${oldKey}`, "old manifest");
-    mockStorage.set(`${HISTORY_PREFIX}${oldKey}__chunk_0`, "old chunk");
-    mockStorage.set(`${BESTS_PREFIX}${oldKey}`, "old bests");
+    storeItem(`${HISTORY_PREFIX}${oldKey}`, "old manifest");
+    storeItem(`${HISTORY_PREFIX}${oldKey}__chunk_0`, "old chunk");
+    storeItem(`${BESTS_PREFIX}${oldKey}`, "old bests");
     await saveAthleteHistoryBatch([{ name: nfc, results: [row(nfc)] }]);
 
     await clearMeetData("Browsed" as never);
 
     expect(
-      Array.from(mockStorage.keys()).filter(
+      storedKeys().filter(
         (k) => k.startsWith(HISTORY_PREFIX) || k.startsWith(BESTS_PREFIX),
       ),
     ).toEqual([]);

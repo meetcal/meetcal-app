@@ -3,8 +3,7 @@ import { getMeetData, getMeetSchedule } from "@/lib/database/meet-data-reads";
 import { initStore } from "@/lib/database/offline-store-index";
 import { saveMeetLiftingResults } from "@/lib/database/meet-data-saves";
 import { storeSchedule } from "@/test-support/stored-schedule";
-
-const mockStorage = new Map<string, string>();
+import { clearStorage, storeItem, storedKeys } from "@/test-support/stored";
 
 let mockTrustedNow: () => Date | null = () => new Date();
 
@@ -12,33 +11,40 @@ jest.mock("@/lib/api/server-clock", () => ({
   getTrustedNow: () => mockTrustedNow(),
 }));
 
-jest.mock("@react-native-async-storage/async-storage", () => ({
-  __esModule: true,
-  default: {
-    getItem: jest.fn(async (key: string) => mockStorage.get(key) ?? null),
-    setItem: jest.fn(async (key: string, value: string) => {
-      mockStorage.set(key, value);
-    }),
-    removeItem: jest.fn(async (key: string) => {
-      mockStorage.delete(key);
-    }),
-    setMany: jest.fn(async (entries: Record<string, string>) => {
-      Object.entries(entries).forEach(([key, value]) => mockStorage.set(key, value));
-    }),
-    getMany: jest.fn(async (keys: string[]) =>
-      Object.fromEntries(keys.map((key) => [key, mockStorage.get(key) ?? null])),
-    ),
-    removeMany: jest.fn(async (keys: string[]) => {
-      keys.forEach((key) => mockStorage.delete(key));
-    }),
-    getAllKeys: jest.fn(async () => Array.from(mockStorage.keys())),
-  },
-}));
-
 describe("offline-store corrupt payload handling", () => {
   beforeEach(async () => {
-    mockStorage.clear();
+    clearStorage();
     await initStore();
+  });
+
+  it("degrades to no cached results when a chunk payload decodes to a non-array", async () => {
+    await saveMeetLiftingResults("Test Meet", [
+      {
+        id: 1,
+        event_id: "evt",
+        meet: "Test Meet",
+        date: "2026-01-01",
+        name: "Jane Doe",
+        age: 25,
+        body_weight: 65,
+        snatch1: 90,
+        snatch2: null,
+        snatch3: null,
+        snatch_best: 90,
+        cj1: 110,
+        cj2: null,
+        cj3: null,
+        cj_best: 110,
+        total: 200,
+      } as any,
+    ]);
+
+    const chunkKey = storedKeys().find((key) =>
+      key.includes("__chunk_0"),
+    )!;
+    storeItem(chunkKey, "not base64 deflate");
+
+    await expect(getMeetLiftingResults("Test Meet")).resolves.toEqual([]);
   });
 
   it.each([
@@ -68,7 +74,7 @@ describe("offline-store corrupt payload handling", () => {
         ],
       },
     ] as never);
-    mockStorage.set("meetcal_schedule_Test Meet", payload);
+    storeItem("meetcal_schedule_Test Meet", payload);
 
     await expect(getMeetSchedule("Test Meet")).resolves.toEqual([]);
     await expect(
@@ -81,7 +87,7 @@ describe("offline-store corrupt payload handling", () => {
   });
 
   it("survives a truncated store payload when clearing a meet", async () => {
-    mockStorage.set("meetcal_offline_store", "{\"meets\":");
+    storeItem("meetcal_offline_store", "{\"meets\":");
 
     await expect(clearMeetData("Test Meet" as any)).resolves.toBeUndefined();
   });

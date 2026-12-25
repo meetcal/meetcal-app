@@ -176,7 +176,7 @@ describe("useScheduleData", () => {
     await flush();
 
     expect(captured!.schedule).toEqual([DAY]);
-    await expect(rawStoredSchedule("Empty Response Meet")).resolves.toBeNull();
+    expect(rawStoredSchedule("Empty Response Meet")).toBeNull();
 
     act(() => {
       tree.unmount();
@@ -193,7 +193,7 @@ describe("useScheduleData", () => {
     });
     await flush();
 
-    await expect(rawStoredSchedule("Fresh Schedule Meet")).resolves.toEqual([DAY]);
+    expect(rawStoredSchedule("Fresh Schedule Meet")).toEqual([DAY]);
     expect(captured!.schedule).toEqual([DAY]);
 
     act(() => {

@@ -8,6 +8,7 @@ import commentPolicy from './comment-policy.cjs';
 import layers from './lint-layers.cjs';
 import owners from './lint-owners.cjs';
 import requestTimeouts from './lint-request-timeouts.cjs';
+import testRules from './lint-tests.cjs';
 
 const MEETCAL_RULE_MODULES = [
   'comment-policy.cjs',
@@ -17,6 +18,7 @@ const MEETCAL_RULE_MODULES = [
   'lint-layers.cjs',
   'lint-owners.cjs',
   'lint-request-timeouts.cjs',
+  'lint-tests.cjs',
 ].map((module) => join(import.meta.dirname, module));
 const installedPackage = createRequire(import.meta.url).resolve;
 const THIRD_PARTY_PLUGINS = [
@@ -191,6 +193,7 @@ export default defineConfig({
     { files: JEST_FILES, env: { jest: true } },
     { files: MODULES_THAT_LOAD_AFTER_JEST_RESETS_OR_MOCKS, rules: { 'typescript/no-require-imports': 'off' } },
     ...PRODUCTION_SOURCE_OVERRIDES,
+    { files: TESTS, rules: { [testRules.NO_ASYNC_STORAGE_MOCK_RULE]: 'error' } },
     commentPolicy.noCommentsOverride(),
   ],
 });

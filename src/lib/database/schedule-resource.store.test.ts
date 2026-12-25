@@ -42,7 +42,7 @@ describe("storing a schedule", () => {
   it("never replaces a stored schedule with an empty one", async () => {
     await storeSchedule("Test Meet", saturday("10:00 AM"));
     await storeSchedule("Test Meet", []);
-    await expect(rawStoredSchedule("Test Meet")).resolves.toEqual(saturday("10:00 AM"));
+    expect(rawStoredSchedule("Test Meet")).toEqual(saturday("10:00 AM"));
   });
 
   it("moves the last updated time when a later check finds the same schedule", async () => {
@@ -139,7 +139,7 @@ describe("a stored schedule's shape", () => {
 
     expect(result.stored).toBe(false);
     expect(() => requireStored(result)).toThrow("could not be stored");
-    await expect(rawStoredSchedule("Bad Meet")).resolves.toBeNull();
+    expect(rawStoredSchedule("Bad Meet")).toBeNull();
     warn.mockRestore();
   });
 });

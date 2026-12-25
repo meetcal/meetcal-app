@@ -4,8 +4,7 @@ import { getMeetData, getMeetSchedule } from "@/lib/database/meet-data-reads";
 import { getMeetWriteGeneration, initStore } from "@/lib/database/offline-store-index";
 import { saveMeetAthletes } from "@/lib/database/meet-data-saves";
 import { storeSchedule } from "@/test-support/stored-schedule";
-
-const mockStorage = new Map<string, string>();
+import { clearStorage, isStored, removeStoredItem, storeItem, storedItem, storedKeys } from "@/test-support/stored";
 
 let mockTrustedNow: () => Date | null = () => new Date();
 
@@ -13,32 +12,9 @@ jest.mock("@/lib/api/server-clock", () => ({
   getTrustedNow: () => mockTrustedNow(),
 }));
 
-jest.mock("@react-native-async-storage/async-storage", () => ({
-  __esModule: true,
-  default: {
-    getItem: jest.fn(async (key: string) => mockStorage.get(key) ?? null),
-    setItem: jest.fn(async (key: string, value: string) => {
-      mockStorage.set(key, value);
-    }),
-    removeItem: jest.fn(async (key: string) => {
-      mockStorage.delete(key);
-    }),
-    setMany: jest.fn(async (entries: Record<string, string>) => {
-      Object.entries(entries).forEach(([key, value]) => mockStorage.set(key, value));
-    }),
-    getMany: jest.fn(async (keys: string[]) =>
-      Object.fromEntries(keys.map((key) => [key, mockStorage.get(key) ?? null])),
-    ),
-    removeMany: jest.fn(async (keys: string[]) => {
-      keys.forEach((key) => mockStorage.delete(key));
-    }),
-    getAllKeys: jest.fn(async () => Array.from(mockStorage.keys())),
-  },
-}));
-
 describe("meet write generation", () => {
   beforeEach(async () => {
-    mockStorage.clear();
+    clearStorage();
     await initStore();
   });
 
@@ -91,12 +67,12 @@ describe("offline store metadata validation", () => {
   const STORE_KEY = "meetcal_offline_store";
 
   beforeEach(() => {
-    mockStorage.clear();
+    clearStorage();
   });
 
   it("drops corrupt meet entries and keeps only what the index holds instead of throwing", async () => {
     const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
-    mockStorage.set(
+    storeItem(
       STORE_KEY,
       JSON.stringify({
         meets: {
@@ -116,7 +92,7 @@ describe("offline store metadata validation", () => {
 
     await expect(getMeetSchedule("Good Meet")).resolves.toEqual([]);
     await clearMeetData("New Meet" as never);
-    const stored = JSON.parse(mockStorage.get(STORE_KEY) ?? "{}");
+    const stored = JSON.parse(storedItem(STORE_KEY) ?? "{}");
     expect(Object.keys(stored.meets).sort()).toEqual(["Bare Meet", "Good Meet"]);
     expect(stored.meets["Good Meet"]).toEqual({ lastSyncTime: 5, athletesSyncedAt: 0 });
     expect(stored.meets["Bare Meet"]).toEqual({ lastSyncTime: 0, athletesSyncedAt: 0 });
@@ -124,9 +100,10 @@ describe("offline store metadata validation", () => {
     warn.mockRestore();
   });
 
-  it("reads no meets when `meets` is not an object", async () => {
-    mockStorage.set(STORE_KEY, JSON.stringify({ meets: [] }));
+  it("reinitializes when `meets` is not an object", async () => {
+    storeItem(STORE_KEY, JSON.stringify({ meets: [] }));
     await expect(getMeetSchedule("Any Meet")).resolves.toEqual([]);
+    expect(JSON.parse(storedItem(STORE_KEY) ?? "{}")).toMatchObject({ meets: {} });
   });
 });
 
@@ -142,10 +119,10 @@ describe("store index writes", () => {
     adaptive: false,
   });
   const storedMeetIds = () =>
-    Object.keys(JSON.parse(mockStorage.get("meetcal_offline_store") ?? "{}").meets ?? {}).sort();
+    Object.keys(JSON.parse(storedItem("meetcal_offline_store") ?? "{}").meets ?? {}).sort();
 
   beforeEach(async () => {
-    mockStorage.clear();
+    clearStorage();
     await initStore();
   });
 
@@ -162,7 +139,7 @@ describe("store index writes", () => {
     });
     getAllKeys.mockImplementationOnce(async () => {
       await listingGate;
-      return Array.from(mockStorage.keys());
+      return storedKeys();
     });
 
     const clearing = clearMeetData("Old Meet" as never);
@@ -188,7 +165,7 @@ describe("store index writes", () => {
     removeItem.mockImplementationOnce(async (key: string) => {
       parked = true;
       await removalGate;
-      mockStorage.delete(key);
+      removeStoredItem(key);
     });
 
     const clearing = clearMeetData("Reopened" as never);
@@ -224,7 +201,7 @@ describe("store index writes", () => {
         failedOnce = true;
         throw new Error("SQLITE_BUSY");
       }
-      mockStorage.set(key, value);
+      storeItem(key, value);
     });
     try {
       await saveMeetAthletes("A", [athlete("A")] as never);
@@ -237,40 +214,40 @@ describe("store index writes", () => {
   });
 
   it("clears a meet's data by its fixed key names when its index entry is gone", async () => {
-    mockStorage.set("meetcal_schedule_Lost Meet", "[]");
-    mockStorage.set("meetcal_athletes_Lost Meet", "[]");
-    mockStorage.set(
+    storeItem("meetcal_schedule_Lost Meet", "[]");
+    storeItem("meetcal_athletes_Lost Meet", "[]");
+    storeItem(
       "meetcal_lifting_results_Lost Meet",
       JSON.stringify({ format: "deflate-base64-chunks-v1", chunks: 1 }),
     );
-    mockStorage.set("meetcal_lifting_results_Lost Meet__chunk_0", "abc");
-    mockStorage.set("meetcal_lifting_results_Lost Meet__chunk_4_g3", "stale");
-    mockStorage.set("meetcal_session_athletes_Lost%20Meet:1:Red", "[]");
-    mockStorage.set("meetcal_lifting_results_Lost Meet 2", "[]");
+    storeItem("meetcal_lifting_results_Lost Meet__chunk_0", "abc");
+    storeItem("meetcal_lifting_results_Lost Meet__chunk_4_g3", "stale");
+    storeItem("meetcal_session_athletes_Lost%20Meet:1:Red", "[]");
+    storeItem("meetcal_lifting_results_Lost Meet 2", "[]");
 
     await clearMeetData("Lost Meet" as never);
 
-    expect(Array.from(mockStorage.keys()).filter((k) => k.includes("Lost")).sort()).toEqual([
+    expect(storedKeys().filter((k) => k.includes("Lost")).sort()).toEqual([
       "meetcal_lifting_results_Lost Meet 2",
     ]);
   });
 
   it("finds and clears meets that have data on disk but no index entry", async () => {
     await saveMeetAthletes("Indexed", [athlete("Indexed")] as never);
-    mockStorage.set("meetcal_schedule_Orphaned", "[]");
-    mockStorage.set("meetcal_lifting_results_Orphaned__chunk_0", "abc");
+    storeItem("meetcal_schedule_Orphaned", "[]");
+    storeItem("meetcal_lifting_results_Orphaned__chunk_0", "abc");
 
     const { meetIds } = await listStoredMeets(["In Window"]);
     expect([...meetIds].sort()).toEqual(["In Window", "Indexed", "Orphaned"]);
 
     await clearAllMeetData();
 
-    expect(Array.from(mockStorage.keys()).filter((k) => k.includes("Orphaned"))).toEqual([]);
-    expect(mockStorage.has("meetcal_athletes_Indexed")).toBe(false);
+    expect(storedKeys().filter((k) => k.includes("Orphaned"))).toEqual([]);
+    expect(isStored("meetcal_athletes_Indexed")).toBe(false);
   });
 
   it("does not write the index back when reading it finds no valid payload", async () => {
-    mockStorage.set("meetcal_offline_store", "{truncated");
+    storeItem("meetcal_offline_store", "{truncated");
     const setItem = AsyncStorage.setItem as jest.Mock;
     setItem.mockClear();
 
@@ -281,7 +258,7 @@ describe("store index writes", () => {
 
     const indexWrites = setItem.mock.calls.filter(([key]) => key === "meetcal_offline_store");
     expect(indexWrites).toHaveLength(0);
-    expect(mockStorage.get("meetcal_offline_store")).toBe("{truncated");
+    expect(storedItem("meetcal_offline_store")).toBe("{truncated");
   });
 
   it("adds no entry on a read and removes the entry when the meet is cleared", async () => {
@@ -292,6 +269,6 @@ describe("store index writes", () => {
     expect(storedMeetIds()).toEqual(["Opened"]);
     await clearMeetData("Opened" as never);
     expect(storedMeetIds()).toEqual([]);
-    expect(mockStorage.has("meetcal_athletes_Opened")).toBe(false);
+    expect(isStored("meetcal_athletes_Opened")).toBe(false);
   });
 });

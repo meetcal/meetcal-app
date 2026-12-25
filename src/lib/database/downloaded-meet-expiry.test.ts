@@ -4,8 +4,7 @@ import { getExplicitlyDownloadedMeetIds, markMeetExplicitlyDownloaded } from "@/
 import { getMeetData } from "@/lib/database/meet-data-reads";
 import { initStore } from "@/lib/database/offline-store-index";
 import { saveMeetAthletes } from "@/lib/database/meet-data-saves";
-
-const mockStorage = new Map<string, string>();
+import { clearStorage, removeStoredItem, storeItem, storedItem } from "@/test-support/stored";
 
 let mockTrustedNow: () => Date | null = () => new Date();
 let mockAwaitServerClock = async (): Promise<void> => {};
@@ -13,29 +12,6 @@ let mockAwaitServerClock = async (): Promise<void> => {};
 jest.mock("@/lib/api/server-clock", () => ({
   awaitServerClock: () => mockAwaitServerClock(),
   getTrustedNow: () => mockTrustedNow(),
-}));
-
-jest.mock("@react-native-async-storage/async-storage", () => ({
-  __esModule: true,
-  default: {
-    getItem: jest.fn(async (key: string) => mockStorage.get(key) ?? null),
-    setItem: jest.fn(async (key: string, value: string) => {
-      mockStorage.set(key, value);
-    }),
-    removeItem: jest.fn(async (key: string) => {
-      mockStorage.delete(key);
-    }),
-    setMany: jest.fn(async (entries: Record<string, string>) => {
-      Object.entries(entries).forEach(([key, value]) => mockStorage.set(key, value));
-    }),
-    getMany: jest.fn(async (keys: string[]) =>
-      Object.fromEntries(keys.map((key) => [key, mockStorage.get(key) ?? null])),
-    ),
-    removeMany: jest.fn(async (keys: string[]) => {
-      keys.forEach((key) => mockStorage.delete(key));
-    }),
-    getAllKeys: jest.fn(async () => Array.from(mockStorage.keys())),
-  },
 }));
 
 describe("downloaded meet expiry on the server's clock", () => {
@@ -53,7 +29,7 @@ describe("downloaded meet expiry on the server's clock", () => {
   const isoDate = (ms: number) => new Date(ms).toISOString().slice(0, 10);
 
   beforeEach(async () => {
-    mockStorage.clear();
+    clearStorage();
     await initStore();
     mockTrustedNow = () => new Date();
   });
@@ -127,7 +103,7 @@ describe("downloaded meet expiry on the server's clock", () => {
     const realRemove = removeItem.getMockImplementation();
     removeItem.mockImplementation(async (key: string) => {
       if (key === "meetcal_athletes_Bad") throw new Error("I/O error");
-      mockStorage.delete(key);
+      removeStoredItem(key);
     });
 
     try {
@@ -141,7 +117,7 @@ describe("downloaded meet expiry on the server's clock", () => {
   });
 
   const listMeets = (meets: { name: string; end: string }[]) =>
-    mockStorage.set(
+    storeItem(
       "@meets_list_cache_v1",
       JSON.stringify(
         meets.map(({ name, end }) => ({
@@ -160,10 +136,10 @@ describe("downloaded meet expiry on the server's clock", () => {
     await clearExpiredDownloadedMeets();
 
     await expect(isMeetExplicitlyDownloadedFor("Postponed")).resolves.toBe(true);
-    const downloads = JSON.parse(mockStorage.get("meetcal_explicit_meet_downloads") ?? "{}");
+    const downloads = JSON.parse(storedItem("meetcal_explicit_meet_downloads") ?? "{}");
     expect(downloads.Postponed.endDate).toBe("2099-06-20");
 
-    mockStorage.delete("@meets_list_cache_v1");
+    removeStoredItem("@meets_list_cache_v1");
     await clearExpiredDownloadedMeets();
     await expect(isMeetExplicitlyDownloadedFor("Postponed")).resolves.toBe(true);
   });

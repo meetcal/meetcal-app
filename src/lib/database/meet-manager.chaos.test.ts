@@ -23,6 +23,7 @@ import {
 } from '@/test-support/chaos';
 import { itemAt, valueAt } from '@/test-support/checked-access';
 import { isPremiumCall, setAccessPassSource } from '@/lib/api/premium-queries';
+import { storedItem } from '@/test-support/stored';
 import { subscribeTestUser } from '@/test-support/subscriber';
 
 beforeEach(subscribeTestUser);
@@ -213,8 +214,7 @@ function pendingNames(): unknown {
 }
 
 function storedJson(key: string): Record<string, unknown> {
-  const raw = (AsyncStorage as unknown as { __INTERNAL_MOCK_STORAGE__: Record<string, string> })
-    .__INTERNAL_MOCK_STORAGE__[key];
+  const raw = storedItem(key);
   try {
     const parsed: unknown = raw ? JSON.parse(raw) : {};
     return parsed && typeof parsed === 'object' ? (parsed as Record<string, unknown>) : {};
@@ -300,13 +300,10 @@ async function checkDownloadUnderChaos(
     expect(state.overlapped).toBe(false);
     assertRetryPolicy(state.chaos);
 
-    const plausibleWrongAnswer = transportPlan.some(
-      (fault) => fault.kind === 'garbage' && Array.isArray(fault.value),
-    );
     const claimed = outcome === 'resolved' || storedJson(HISTORY_SYNCED_AT_KEY)[MEET] !== undefined;
     if (claimed) {
       expect(await findAthleteNamesWithoutHistory(names)).toEqual([]);
-      if (!plausibleWrongAnswer) expect(await historyComplete(names)).toBe(true);
+      expect(await historyComplete(names)).toBe(true);
     }
 
     const healthy: ServerState = { chaos: null, inFlight: 0, maxInFlight: 0, overlapped: false };
@@ -318,7 +315,7 @@ async function checkDownloadUnderChaos(
     }
     expect(healthy.maxInFlight).toBeLessThanOrEqual(1);
     expect(await findAthleteNamesWithoutHistory(names)).toEqual([]);
-    if (!plausibleWrongAnswer) expect(await historyComplete(names)).toBe(true);
+    expect(await historyComplete(names)).toBe(true);
     expect(storedJson(ETAG_KEY)[MEET]).toBe(ETAG);
 }
 
@@ -378,7 +375,7 @@ describe('offline meet download under transport and storage chaos', () => {
     const state: ServerState = { chaos: null, inFlight: 0, maxInFlight: 0, overlapped: false };
     state.chaos = installChaosTransport(backend(names, state), [
       { kind: 'pass' },
-      { kind: 'garbage', value: [] },
+      { kind: 'garbage', value: { json: '[]' } },
     ]);
     try {
       expect(await runDownload('prefetch')).toBe('resolved');

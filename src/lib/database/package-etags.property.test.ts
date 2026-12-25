@@ -2,6 +2,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as fc from 'fast-check';
 import { getStoredPackageEtag, savePackageEtag } from '@/lib/database/package-etags';
 import { corruptedArb, hostileStringArb } from '@/test-support/arbitraries';
+import { storedJson } from '@/test-support/stored';
 
 jest.mock('@/lib/networkUtils', () => ({ isNetworkAvailable: jest.fn(async () => true) }));
 
@@ -18,12 +19,6 @@ function bytesAround(valid: unknown): fc.Arbitrary<string> {
     fc.jsonValue({ maxDepth: 3 }).map((value) => JSON.stringify(value)),
     corruptedArb(valid).map((value) => JSON.stringify(value) ?? ''),
   );
-}
-
-function stored(key: string): unknown {
-  const raw = (AsyncStorage as unknown as { __INTERNAL_MOCK_STORAGE__: Record<string, string> })
-    .__INTERNAL_MOCK_STORAGE__[key];
-  return raw === undefined ? undefined : JSON.parse(raw);
 }
 
 beforeEach(async () => {
@@ -60,7 +55,7 @@ describe('package ETags on disk', () => {
         await AsyncStorage.clear();
         await AsyncStorage.setItem(ETAG_KEY, bytes);
         await savePackageEtag(meet, etag);
-        const blob = stored(ETAG_KEY) as Record<string, unknown>;
+        const blob = storedJson(ETAG_KEY) as Record<string, unknown>;
         expect(blob !== null && typeof blob === 'object' && !Array.isArray(blob)).toBe(true);
         for (const value of Object.values(blob)) {
           expect(typeof value).toBe('string');

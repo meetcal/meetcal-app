@@ -19,6 +19,7 @@ const oxlintLintedPaths = [
   'lint-layers.cjs',
   'lint-owners.cjs',
   'lint-request-timeouts.cjs',
+  'lint-tests.cjs',
   'metro/',
   'metro.config.js',
   'oxlint.config.ts',

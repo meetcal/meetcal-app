@@ -1,8 +1,7 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { clearAllAthleteHistory } from "@/lib/database/athlete-history-clears";
 import { ATHLETE_BESTS_EMPTY_TTL_MS, ATHLETE_BESTS_TTL_MS, getStoredAthleteBestsForNames, isAthleteBestsFresh, saveAthleteBestsBatch } from "@/lib/database/athlete-bests-store";
-
-const mockStorage = new Map<string, string>();
+import { clearStorage, isStored, storeItem, storedKeys } from "@/test-support/stored";
 
 let mockTrustedNow: () => Date | null = () => new Date();
 
@@ -10,34 +9,11 @@ jest.mock("@/lib/api/server-clock", () => ({
   getTrustedNow: () => mockTrustedNow(),
 }));
 
-jest.mock("@react-native-async-storage/async-storage", () => ({
-  __esModule: true,
-  default: {
-    getItem: jest.fn(async (key: string) => mockStorage.get(key) ?? null),
-    setItem: jest.fn(async (key: string, value: string) => {
-      mockStorage.set(key, value);
-    }),
-    removeItem: jest.fn(async (key: string) => {
-      mockStorage.delete(key);
-    }),
-    setMany: jest.fn(async (entries: Record<string, string>) => {
-      Object.entries(entries).forEach(([key, value]) => mockStorage.set(key, value));
-    }),
-    getMany: jest.fn(async (keys: string[]) =>
-      Object.fromEntries(keys.map((key) => [key, mockStorage.get(key) ?? null])),
-    ),
-    removeMany: jest.fn(async (keys: string[]) => {
-      keys.forEach((key) => mockStorage.delete(key));
-    }),
-    getAllKeys: jest.fn(async () => Array.from(mockStorage.keys())),
-  },
-}));
-
 describe("cached athlete bests", () => {
   const NOW = Date.UTC(2026, 5, 20, 12);
 
   beforeEach(() => {
-    mockStorage.clear();
+    clearStorage();
   });
 
   it("round-trips bests under the normalized name and skips blank names", async () => {
@@ -90,11 +66,11 @@ describe("cached athlete bests", () => {
   });
 
   it("reads an entry stored before bests carried a time as always stale", async () => {
-    mockStorage.set(
+    storeItem(
       "meetcal_athlete_bests_jane doe",
       JSON.stringify({ snatch_best: null, cj_best: null, total: null }),
     );
-    mockStorage.set(
+    storeItem(
       "meetcal_athlete_bests_john roe",
       JSON.stringify({ snatch_best: 80, cj_best: 100, total: 180 }),
     );
@@ -122,12 +98,12 @@ describe("cached athlete bests", () => {
 
   it("reads corrupt or mistyped blobs as missing or null, never as numbers", async () => {
     await saveAthleteBestsBatch({ "Jane Doe": { snatch_best: 90, cj_best: 110, total: 200 } }, NOW);
-    const key = Array.from(mockStorage.keys()).find((k) => k.includes("jane doe"))!;
+    const key = storedKeys().find((k) => k.includes("jane doe"))!;
 
-    mockStorage.set(key, "{truncated");
+    storeItem(key, "{truncated");
     await expect(getStoredAthleteBestsForNames(["Jane Doe"], NOW)).resolves.toEqual({});
 
-    mockStorage.set(
+    storeItem(
       key,
       JSON.stringify({ v: 2, fetchedAt: NOW, bests: { snatch_best: "90", cj_best: null, total: 200 } }),
     );
@@ -139,7 +115,7 @@ describe("cached athlete bests", () => {
       },
     });
 
-    mockStorage.set(key, JSON.stringify({ v: 2, fetchedAt: "yesterday", bests: null }));
+    storeItem(key, JSON.stringify({ v: 2, fetchedAt: "yesterday", bests: null }));
     await expect(getStoredAthleteBestsForNames(["Jane Doe"], NOW)).resolves.toEqual({});
   });
 
@@ -192,13 +168,13 @@ describe("cached athlete bests", () => {
 
   it("is removed by clearAllAthleteHistory along with the history", async () => {
     await saveAthleteBestsBatch({ "Jane Doe": { snatch_best: 90, cj_best: 110, total: 200 } }, NOW);
-    mockStorage.set("meetcal_schedule_Meet A", "[]");
+    storeItem("meetcal_schedule_Meet A", "[]");
 
     await clearAllAthleteHistory();
 
     expect(
-      Array.from(mockStorage.keys()).filter((k) => k.startsWith("meetcal_athlete_bests_")),
+      storedKeys().filter((k) => k.startsWith("meetcal_athlete_bests_")),
     ).toEqual([]);
-    expect(mockStorage.has("meetcal_schedule_Meet A")).toBe(true);
+    expect(isStored("meetcal_schedule_Meet A")).toBe(true);
   });
 });

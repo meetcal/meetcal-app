@@ -6,18 +6,7 @@ import { PrefetchCancelledError } from "@/lib/database/prefetch-requests";
 import { runHistoryClear, runMeetClear } from "@/lib/database/offline-clears";
 import { readApiLiftingResult } from "@/lib/api/api-athlete-mappers";
 import { itemAt } from "@/test-support/checked-access";
-
-jest.mock("@react-native-async-storage/async-storage", () => ({
-  __esModule: true,
-  default: {
-    getItem: jest.fn(async () => null),
-    setItem: jest.fn(async () => undefined),
-    removeItem: jest.fn(async () => undefined),
-    setMany: jest.fn(async () => undefined),
-    getMany: jest.fn(async () => ({})),
-    removeMany: jest.fn(async () => undefined),
-  },
-}));
+import { clearStorage, seedStorage } from "@/test-support/stored";
 
 jest.mock("@/lib/networkUtils", () => ({
   isNetworkAvailable: jest.fn(async () => true),
@@ -181,7 +170,10 @@ jest.mock("@/lib/database/meet-data-saves", () => ({
   markMeetAthletesCurrent: (meet: string) => mockMarkMeetAthletesCurrent(meet),
 }));
 
-const mockGetItem = AsyncStorage.getItem as jest.Mock;
+beforeEach(() => {
+  jest.clearAllMocks();
+  clearStorage();
+});
 
 const beginMeetClear = (meet: string) => runMeetClear(meet, async () => {});
 
@@ -194,7 +186,6 @@ describe("prefetchCriticalMeetData", () => {
   ];
 
   beforeEach(() => {
-    jest.clearAllMocks();
     mockFetchAthletesWithSession.mockResolvedValue(roster);
     mockFetchApiMeetPackage.mockResolvedValue({
       meet: {},
@@ -204,10 +195,6 @@ describe("prefetchCriticalMeetData", () => {
       recent_results_by_name: {},
       year_bests_by_name: {},
     });
-  });
-
-  afterEach(() => {
-    mockGetItem.mockImplementation(async () => null);
   });
 
   it("issues one roster request and no per-session duplicates of it", async () => {
@@ -457,17 +444,16 @@ describe("package revalidation with ETag", () => {
     year_bests_by_name: {},
   };
 
+  const seedJson = (entries: Record<string, unknown>) =>
+    seedStorage(Object.fromEntries(Object.entries(entries).map(([key, value]) => [key, JSON.stringify(value)])));
+
   const storedEtags = (
     etags: Record<string, string>,
     historySyncedAt: Record<string, number> = Object.fromEntries(
       Object.keys(etags).map((meet) => [meet, Date.now()]),
     ),
   ) => {
-    mockGetItem.mockImplementation(async (key: string) => {
-      if (key === PACKAGE_ETAG_KEY) return JSON.stringify(etags);
-      if (key === "@meet_history_synced_at_v1") return JSON.stringify(historySyncedAt);
-      return null;
-    });
+    seedJson({ [PACKAGE_ETAG_KEY]: etags, "@meet_history_synced_at_v1": historySyncedAt });
   };
   const savedEtags = (): Record<string, string>[] =>
     mockSetItem.mock.calls
@@ -475,13 +461,11 @@ describe("package revalidation with ETag", () => {
       .map(([, value]) => JSON.parse(value as string));
 
   beforeEach(() => {
-    jest.clearAllMocks();
     mockFetchApiResultsByNames.mockResolvedValue([]);
     setExplicitlyDownloaded(() => true);
   });
 
   afterEach(() => {
-    mockGetItem.mockImplementation(async () => null);
     mockGetMeetData.mockResolvedValue(emptyMeetData);
   });
 
@@ -675,15 +659,12 @@ describe("package revalidation with ETag", () => {
 
   it("resumes an unfinished history refresh with only the athletes it did not reach", async () => {
     const pendingSince = Date.now() - 60_000;
-    mockGetItem.mockImplementation(async (key: string) => {
-      if (key === PACKAGE_ETAG_KEY) return JSON.stringify({ "Etag Meet Resume": '"abc"' });
-      if (key === "@meet_history_synced_at_v1") return JSON.stringify({});
-      if (key === "@meet_history_pending_v1") {
-        return JSON.stringify({
-          "Etag Meet Resume": { names: ["Athlete C", "Withdrawn"], since: pendingSince },
-        });
-      }
-      return null;
+    seedJson({
+      [PACKAGE_ETAG_KEY]: { "Etag Meet Resume": '"abc"' },
+      "@meet_history_synced_at_v1": {},
+      "@meet_history_pending_v1": {
+        "Etag Meet Resume": { names: ["Athlete C", "Withdrawn"], since: pendingSince },
+      },
     });
     mockGetMeetData.mockResolvedValue({
       ...emptyMeetData,
@@ -751,15 +732,16 @@ describe("package revalidation with ETag", () => {
       etag: '"new-tag"',
       package: freshPackage,
     });
-    const defaultSetItem = mockSetItem.getMockImplementation();
-    mockSetItem.mockImplementation(async (key: string) => {
+    const write = mockSetItem.getMockImplementation()!;
+    mockSetItem.mockImplementation(async (key: string, value: string) => {
       if (key === "@meet_history_pending_v1") throw new Error("disk full");
+      return write(key, value);
     });
 
     try {
       await prefetchMeetData("Etag Meet Unrecorded" as any);
     } finally {
-      mockSetItem.mockImplementation(defaultSetItem ?? (async () => undefined));
+      mockSetItem.mockImplementation(write);
       jest.restoreAllMocks();
     }
 
@@ -767,15 +749,12 @@ describe("package revalidation with ETag", () => {
   });
 
   it("resumes an unfinished refresh together with a changed package's athletes", async () => {
-    mockGetItem.mockImplementation(async (key: string) => {
-      if (key === PACKAGE_ETAG_KEY) return JSON.stringify({ "Etag Meet Changed": '"old"' });
-      if (key === "@meet_history_pending_v1") {
-        return JSON.stringify({
-          "Etag Meet Changed": { names: ["Athlete B"], since: Date.now() - 60_000 },
-        });
-      }
-      if (key === "@meet_package_year_bests_v1") return JSON.stringify({ "Etag Meet Changed": {} });
-      return null;
+    seedJson({
+      [PACKAGE_ETAG_KEY]: { "Etag Meet Changed": '"old"' },
+      "@meet_history_pending_v1": {
+        "Etag Meet Changed": { names: ["Athlete B"], since: Date.now() - 60_000 },
+      },
+      "@meet_package_year_bests_v1": { "Etag Meet Changed": {} },
     });
     mockFetchApiMeetPackageConditional.mockResolvedValueOnce({
       status: "fresh",
@@ -789,15 +768,10 @@ describe("package revalidation with ETag", () => {
   });
 
   it("fetches only the athletes whose results or year bests changed when a known package changes", async () => {
-    mockGetItem.mockImplementation(async (key: string) => {
-      if (key === PACKAGE_ETAG_KEY) return JSON.stringify({ "Etag Meet Live": '"old"' });
-      if (key === "@meet_history_synced_at_v1") {
-        return JSON.stringify({ "Etag Meet Live": Date.now() - 60_000 });
-      }
-      if (key === "@meet_package_year_bests_v1") {
-        return JSON.stringify({ "Etag Meet Live": { "athlete c": [90, 110, 200] } });
-      }
-      return null;
+    seedJson({
+      [PACKAGE_ETAG_KEY]: { "Etag Meet Live": '"old"' },
+      "@meet_history_synced_at_v1": { "Etag Meet Live": Date.now() - 60_000 },
+      "@meet_package_year_bests_v1": { "Etag Meet Live": { "athlete c": [90, 110, 200] } },
     });
     const unchanged = { name: "Athlete A", date: "2026-10-10", total: 200 };
     mockGetMeetLiftingResults.mockResolvedValueOnce([readApiLiftingResult(unchanged as any)]);
@@ -841,15 +815,10 @@ describe("package revalidation with ETag", () => {
   });
 
   it("compares a changed package's bests with the last ingested package, not the shared store", async () => {
-    mockGetItem.mockImplementation(async (key: string) => {
-      if (key === PACKAGE_ETAG_KEY) return JSON.stringify({ "Etag Meet Ada": '"old"' });
-      if (key === "@meet_history_synced_at_v1") {
-        return JSON.stringify({ "Etag Meet Ada": Date.now() - 60_000 });
-      }
-      if (key === "@meet_package_year_bests_v1") {
-        return JSON.stringify({ "Etag Meet Ada": { ada: [40, 50, 90] } });
-      }
-      return null;
+    seedJson({
+      [PACKAGE_ETAG_KEY]: { "Etag Meet Ada": '"old"' },
+      "@meet_history_synced_at_v1": { "Etag Meet Ada": Date.now() - 60_000 },
+      "@meet_package_year_bests_v1": { "Etag Meet Ada": { ada: [40, 50, 90] } },
     });
     mockFetchApiMeetPackageConditional.mockResolvedValueOnce({
       status: "fresh",
@@ -868,12 +837,9 @@ describe("package revalidation with ETag", () => {
   });
 
   it("refreshes the whole roster for a changed package with no recorded bests to compare", async () => {
-    mockGetItem.mockImplementation(async (key: string) => {
-      if (key === PACKAGE_ETAG_KEY) return JSON.stringify({ "Etag Meet New Code": '"old"' });
-      if (key === "@meet_history_synced_at_v1") {
-        return JSON.stringify({ "Etag Meet New Code": Date.now() - 60_000 });
-      }
-      return null;
+    seedJson({
+      [PACKAGE_ETAG_KEY]: { "Etag Meet New Code": '"old"' },
+      "@meet_history_synced_at_v1": { "Etag Meet New Code": Date.now() - 60_000 },
     });
     mockFetchApiMeetPackageConditional.mockResolvedValueOnce({
       status: "fresh",
@@ -923,17 +889,14 @@ describe("package revalidation with ETag", () => {
   });
 
   it("starts over when the unfinished refresh is older than the TTL", async () => {
-    mockGetItem.mockImplementation(async (key: string) => {
-      if (key === PACKAGE_ETAG_KEY) return JSON.stringify({ "Etag Meet Old Pending": '"abc"' });
-      if (key === "@meet_history_pending_v1") {
-        return JSON.stringify({
-          "Etag Meet Old Pending": {
-            names: ["Athlete B"],
-            since: Date.now() - HISTORY_REFRESH_TTL_MS - 1,
-          },
-        });
-      }
-      return null;
+    seedJson({
+      [PACKAGE_ETAG_KEY]: { "Etag Meet Old Pending": '"abc"' },
+      "@meet_history_pending_v1": {
+        "Etag Meet Old Pending": {
+          names: ["Athlete B"],
+          since: Date.now() - HISTORY_REFRESH_TTL_MS - 1,
+        },
+      },
     });
     mockGetMeetData.mockResolvedValue({
       ...emptyMeetData,
@@ -1038,11 +1001,7 @@ describe("package revalidation with ETag", () => {
   });
 
   it("drops corrupt stored ETags instead of carrying them forward", async () => {
-    mockGetItem.mockImplementation(async (key: string) =>
-      key === PACKAGE_ETAG_KEY
-        ? JSON.stringify({ "Good Meet": '"g"', "Bad Meet": 42, "Empty Meet": "" })
-        : null,
-    );
+    seedJson({ [PACKAGE_ETAG_KEY]: { "Good Meet": '"g"', "Bad Meet": 42, "Empty Meet": "" } });
     mockFetchApiMeetPackageConditional.mockResolvedValueOnce({
       status: "fresh",
       etag: '"new"',
@@ -1084,7 +1043,6 @@ describe("downloads and the clears that remove their data", () => {
   };
 
   beforeEach(() => {
-    jest.clearAllMocks();
     mockFetchApiResultsByNames.mockResolvedValue([]);
     setExplicitlyDownloaded(() => true);
   });

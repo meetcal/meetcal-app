@@ -143,6 +143,14 @@ const CORPUS: CorpusEntry[] = [
   },
   {
     rule: 'meetcal-layers/layer-order',
+    rule: 'meetcal-tests/no-async-storage-mock',
+    file: 'src/lib/corpus/storage.test.ts',
+    violation: 'jest.mock("@react-native-async-storage/async-storage", () => ({ getItem: jest.fn() }));\n',
+    clean:
+      'import AsyncStorage from "@react-native-async-storage/async-storage";\njest.spyOn(AsyncStorage, "getItem").mockRejectedValueOnce(new Error("disk"));\n',
+  },
+  {
+    rule: 'meetcal-layers/lib-below-ui',
     file: 'src/utils/corpus/layer.ts',
     violation: "export { thing } from '@/components/ui/Button';\n",
     clean: "export { thing } from '@/utils/dateTime';\n",
@@ -209,13 +217,12 @@ const CORPUS: CorpusEntry[] = [
   },
 ];
 
-const probesOf = (entry: CorpusEntry, index: number): [LintProbe, LintProbe] => {
-  const cleanFile = entry.file.replace(/(\.[a-z]+)$/, `Clean${index}$1`);
-  return [
-    { file: entry.file.replace(/(\.[a-z]+)$/, `${index}$1`), source: entry.violation },
-    { file: cleanFile, source: entry.clean },
-  ];
-};
+const FILE_ENDING = /((?:\.test)?\.[a-z]+)$/;
+
+const probesOf = (entry: CorpusEntry, index: number): [LintProbe, LintProbe] => [
+  { file: entry.file.replace(FILE_ENDING, `${index}$1`), source: entry.violation },
+  { file: entry.file.replace(FILE_ENDING, `Clean${index}$1`), source: entry.clean },
+];
 
 const ruleFindings = (findings: readonly LintFinding[], file: string, rule: string) =>
   findings.filter((finding) => finding.file === file && finding.ruleId === rule);

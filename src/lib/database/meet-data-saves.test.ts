@@ -6,8 +6,7 @@ import { getSessionAthletesFromMeetCache, saveSessionAthletes } from "@/lib/data
 import { markMeetScheduleVerified, saveMeetAthletes, saveMeetLiftingResults } from "@/lib/database/meet-data-saves";
 import { itemAt } from "@/test-support/checked-access";
 import { storeSchedule } from "@/test-support/stored-schedule";
-
-const mockStorage = new Map<string, string>();
+import { clearStorage, storeItem, storedItem, storedKeys } from "@/test-support/stored";
 
 let mockTrustedNow: () => Date | null = () => new Date();
 
@@ -15,32 +14,9 @@ jest.mock("@/lib/api/server-clock", () => ({
   getTrustedNow: () => mockTrustedNow(),
 }));
 
-jest.mock("@react-native-async-storage/async-storage", () => ({
-  __esModule: true,
-  default: {
-    getItem: jest.fn(async (key: string) => mockStorage.get(key) ?? null),
-    setItem: jest.fn(async (key: string, value: string) => {
-      mockStorage.set(key, value);
-    }),
-    removeItem: jest.fn(async (key: string) => {
-      mockStorage.delete(key);
-    }),
-    setMany: jest.fn(async (entries: Record<string, string>) => {
-      Object.entries(entries).forEach(([key, value]) => mockStorage.set(key, value));
-    }),
-    getMany: jest.fn(async (keys: string[]) =>
-      Object.fromEntries(keys.map((key) => [key, mockStorage.get(key) ?? null])),
-    ),
-    removeMany: jest.fn(async (keys: string[]) => {
-      keys.forEach((key) => mockStorage.delete(key));
-    }),
-    getAllKeys: jest.fn(async () => Array.from(mockStorage.keys())),
-  },
-}));
-
 describe("offline-store athlete lifting results", () => {
   beforeEach(async () => {
-    mockStorage.clear();
+    clearStorage();
     await initStore();
   });
 
@@ -97,12 +73,12 @@ describe("offline-store athlete lifting results", () => {
       gender: "Women", weightClass: "71kg", entryTotal: 200, adaptive: false,
     };
     await saveMeetAthletes("Test Meet", [athlete]);
-    mockStorage.set("meetcal_athletes_Test Meet", JSON.stringify([
+    storeItem("meetcal_athletes_Test Meet", JSON.stringify([
       null, { ...athlete, name: 123 }, athlete,
     ]));
     expect((await getMeetData("Test Meet")).athletes).toEqual([athlete]);
     await expect(saveMeetAthletes("Test Meet", [athlete])).resolves.toBe(true);
-    expect(JSON.parse(mockStorage.get("meetcal_athletes_Test Meet")!)).toEqual([athlete]);
+    expect(JSON.parse(storedItem("meetcal_athletes_Test Meet")!)).toEqual([athlete]);
   });
 
   it("never replaces a stored roster with an empty one", async () => {
@@ -113,11 +89,11 @@ describe("offline-store athlete lifting results", () => {
     };
     await saveMeetAthletes("Test Meet", [athlete] as never);
     const syncedAt = (await getMeetData("Test Meet" as any)).athletesSyncedAt;
-    const rosterPayload = mockStorage.get("meetcal_athletes_Test Meet");
+    const rosterPayload = storedItem("meetcal_athletes_Test Meet");
 
     await expect(saveMeetAthletes("Test Meet", [])).resolves.toBe(false);
 
-    expect(mockStorage.get("meetcal_athletes_Test Meet")).toBe(rosterPayload);
+    expect(storedItem("meetcal_athletes_Test Meet")).toBe(rosterPayload);
     const meetData = await getMeetData("Test Meet" as any);
     expect(meetData.athletes).toHaveLength(1);
     expect(meetData.athletesSyncedAt).toBe(syncedAt);
@@ -133,15 +109,15 @@ describe("offline-store athlete lifting results", () => {
       session: { number: 4, platform: "Red" },
     };
     await saveSessionAthletes("Test Meet", 4, "Red", [athlete] as never);
-    const sessionKey = Array.from(mockStorage.keys()).find((key) =>
+    const sessionKey = storedKeys().find((key) =>
       key.includes("session_athletes") && key.endsWith(":4:red"),
     );
     expect(sessionKey).toBeDefined();
-    const payload = mockStorage.get(sessionKey!);
+    const payload = storedItem(sessionKey!);
 
     await saveSessionAthletes("Test Meet", 4, "Red", []);
 
-    expect(mockStorage.get(sessionKey!)).toBe(payload);
+    expect(storedItem(sessionKey!)).toBe(payload);
     await expect(
       getSessionAthletesFromMeetCache("Test Meet" as any, 4, "Red"),
     ).resolves.toHaveLength(1);
@@ -149,7 +125,7 @@ describe("offline-store athlete lifting results", () => {
 
   it("stores an empty roster when nothing was stored before", async () => {
     await expect(saveMeetAthletes("Empty Meet", [])).resolves.toBe(true);
-    expect(mockStorage.get("meetcal_athletes_Empty Meet")).toBe("[]");
+    expect(storedItem("meetcal_athletes_Empty Meet")).toBe("[]");
   });
 
   it("writes the roster blob again once the payload actually changes", async () => {
@@ -272,9 +248,11 @@ describe("offline-store athlete lifting results", () => {
       },
     ]);
 
-    const sessionKey = Array.from(mockStorage.keys()).find((key) => key.includes("session_athletes") && key.endsWith(":4:red"));
-    expect(sessionKey).toBeDefined();
-    mockStorage.set(sessionKey!, sessionPayload);
+    if (sessionPayload !== null) {
+      const sessionKey = storedKeys().find((key) => key.includes("session_athletes") && key.endsWith(":4:red"));
+      expect(sessionKey).toBeDefined();
+      storeItem(sessionKey!, sessionPayload);
+    }
 
     const redSession = await getSessionAthletesFromMeetCache(
       "Test Meet" as any,
@@ -294,7 +272,7 @@ describe("offline-store athlete lifting results", () => {
 
 describe("roster freshness stamp", () => {
   beforeEach(async () => {
-    mockStorage.clear();
+    clearStorage();
     await initStore();
   });
 
@@ -332,7 +310,7 @@ describe("schedule sync stamp (#397)", () => {
   ] as any;
 
   beforeEach(async () => {
-    mockStorage.clear();
+    clearStorage();
     await initStore();
   });
 
@@ -349,7 +327,7 @@ describe("schedule sync stamp (#397)", () => {
 
   it("does not rewind a newer stamp a save wrote while the check waited", async () => {
     await storeSchedule("Stamp Meet", SCHEDULE);
-    const index = JSON.parse(mockStorage.get("meetcal_offline_store")!);
+    const index = JSON.parse(storedItem("meetcal_offline_store")!);
     const savedAt: number = index.meets["Stamp Meet"].lastSyncTime;
     const stale = JSON.parse(JSON.stringify(index));
     stale.meets["Stamp Meet"].lastSyncTime = savedAt - 60 * 60_000;
@@ -361,7 +339,7 @@ describe("schedule sync stamp (#397)", () => {
 
   it("does not create an entry for a meet with nothing stored", async () => {
     await expect(markMeetScheduleVerified("Unknown Meet")).resolves.toBe(false);
-    expect(JSON.parse(mockStorage.get("meetcal_offline_store") ?? "{}").meets?.["Unknown Meet"]).toBeUndefined();
+    expect(JSON.parse(storedItem("meetcal_offline_store") ?? "{}").meets?.["Unknown Meet"]).toBeUndefined();
   });
 
   it("reads the schedule without the roster", async () => {

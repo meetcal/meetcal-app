@@ -2,6 +2,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as fc from 'fast-check';
 import { touchMeetAccess } from '@/lib/database/meet-cache-eviction';
 import { corruptedArb, hostileStringArb } from '@/test-support/arbitraries';
+import { storedJson } from '@/test-support/stored';
 
 jest.mock('@/lib/networkUtils', () => ({ isNetworkAvailable: jest.fn(async () => true) }));
 
@@ -13,12 +14,6 @@ function bytesAround(valid: unknown): fc.Arbitrary<string> {
     fc.jsonValue({ maxDepth: 3 }).map((value) => JSON.stringify(value)),
     corruptedArb(valid).map((value) => JSON.stringify(value) ?? ''),
   );
-}
-
-function stored(key: string): unknown {
-  const raw = (AsyncStorage as unknown as { __INTERNAL_MOCK_STORAGE__: Record<string, string> })
-    .__INTERNAL_MOCK_STORAGE__[key];
-  return raw === undefined ? undefined : JSON.parse(raw);
 }
 
 beforeEach(async () => {
@@ -50,7 +45,7 @@ describe('cache-eviction bookkeeping on disk', () => {
           await touchMeetAccess(meet);
           jest.useRealTimers();
 
-          const info = stored(CACHE_INFO_KEY) as { totalSize: unknown; meets: Record<string, unknown> };
+          const info = storedJson(CACHE_INFO_KEY) as { totalSize: unknown; meets: Record<string, unknown> };
           expect(Number.isFinite(info.totalSize)).toBe(true);
           expect(info.meets !== null && typeof info.meets === 'object' && !Array.isArray(info.meets)).toBe(true);
           for (const entry of Object.values(info.meets)) {

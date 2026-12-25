@@ -46,13 +46,13 @@ describe("SyncManager", () => {
     await new SyncManager("Test Meet").syncIfNeeded();
 
     expect(mockFetchSchedule).toHaveBeenCalledWith("Test Meet");
-    await expect(rawStoredSchedule("Test Meet")).resolves.toEqual(schedule);
+    expect(rawStoredSchedule("Test Meet")).toEqual(schedule);
   });
 
   it("does not overwrite the offline schedule with an empty response", async () => {
     mockFetchSchedule.mockResolvedValue([]);
     await new SyncManager("Test Meet").syncIfNeeded();
-    await expect(rawStoredSchedule("Test Meet")).resolves.toBeNull();
+    expect(rawStoredSchedule("Test Meet")).toBeNull();
   });
 
   it("does not rewrite an unchanged schedule, but records that it was checked", async () => {
@@ -60,7 +60,7 @@ describe("SyncManager", () => {
     mockGetMeetSchedule.mockResolvedValue(schedule);
     mockFetchSchedule.mockResolvedValue(schedule);
     await new SyncManager("Test Meet").syncIfNeeded();
-    await expect(rawStoredSchedule("Test Meet")).resolves.toBeNull();
+    expect(rawStoredSchedule("Test Meet")).toBeNull();
     expect(mockMarkVerified).toHaveBeenCalledWith("Test Meet");
   });
 
@@ -68,7 +68,7 @@ describe("SyncManager", () => {
     mockGetMeetSchedule.mockResolvedValue([]);
     mockFetchSchedule.mockResolvedValue([{ date: "d", fullDate: "2099-01-01", sessions: [] }]);
     await new SyncManager("Test Meet").syncIfNeeded();
-    await expect(rawStoredSchedule("Test Meet")).resolves.not.toBeNull();
+    expect(rawStoredSchedule("Test Meet")).not.toBeNull();
     expect(mockMarkVerified).not.toHaveBeenCalled();
   });
 

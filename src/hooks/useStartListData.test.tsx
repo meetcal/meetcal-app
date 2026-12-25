@@ -173,7 +173,7 @@ describe("useStartListData", () => {
     expect(hook.athletes).toEqual(FRESH.athletes);
     expect(hook.schedule).toEqual(FRESH.schedule);
     expect(saveMeetAthletes).toHaveBeenCalledWith("Meet A", FRESH.athletes, null);
-    await expect(rawStoredSchedule("Meet A")).resolves.toEqual(FRESH.schedule);
+    expect(rawStoredSchedule("Meet A")).toEqual(FRESH.schedule);
   });
 
   it("keeps the cached half when only one fetch fails", async () => {
