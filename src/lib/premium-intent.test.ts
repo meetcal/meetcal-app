@@ -117,13 +117,13 @@ describe("premium intent across sign-in", () => {
   });
 
   it("reads the premium entitlement from CustomerInfo", () => {
-    expect(hasSubscriptionEntitlement(customerInfo({ Subscriptions: {} }))).toBe(true);
+    expect(hasSubscriptionEntitlement(customerInfo({ Subscriptions: { productIdentifier: "meetcal_quarterly" } }))).toBe(true);
     expect(hasSubscriptionEntitlement(customerInfo({}))).toBe(false);
     expect(hasSubscriptionEntitlement(customerInfo({ Other: {} }))).toBe(false);
   });
 
   it("honours the dev subscription simulation like the subscription context", () => {
     mockSimulated.value = false;
-    expect(hasSubscriptionEntitlement(customerInfo({ Subscriptions: {} }))).toBe(false);
+    expect(hasSubscriptionEntitlement(customerInfo({ Subscriptions: { productIdentifier: "meetcal_quarterly" } }))).toBe(false);
   });
 });

@@ -4,9 +4,6 @@ import { act, create } from "react-test-renderer";
 import { networkListenerCount, setConnected } from "@/test-support/network";
 import { OfflineIndicator } from "./OfflineIndicator";
 
-jest.mock("@/contexts/SubscriptionContext", () => ({
-  useSubscription: () => ({ isUsingStaleCache: true, lastSyncTimestamp: 1 }),
-}));
 jest.mock("@/contexts/SelectedMeetContext", () => ({
   useSelectedMeet: () => ({ selectedMeet: "Meet A" }),
 }));
