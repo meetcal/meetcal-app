@@ -23,7 +23,7 @@ You review one change and report; you do not fix, commit, push, merge or spawn s
 
 ## Trace Every Change
 
-The bugs reviews miss sit in paths the author never ran. Go through the diff hunk by hunk and answer each question that applies, by reading the code it leads to. An answer you cannot give from the code is a test to run.
+The bugs reviews miss sit in paths the author never ran. Go through the diff hunk by hunk and answer each question that applies, by reading the code it leads to. An answer you cannot give from the code is a test to run. "It is unlikely" is not an answer: when an input the code accepts can lose, hide or corrupt data, that is a finding, with a low severity if it is rare.
 
 | The diff adds or changes | Ask |
 | --- | --- |
@@ -38,4 +38,6 @@ The bugs reviews miss sit in paths the author never ran. Go through the diff hun
 
 ## Report
 
-List only findings you confirmed by reading the code or running a focused test, most severe first. Give each one the file and line, what goes wrong, the input or state that triggers it, and the fix you would make. Then list what you checked and found sound, so the author knows the review's reach. Write "No findings" when nothing survived confirmation.
+List only findings you confirmed by reading the code or running a focused test, most severe first. Give each one the file and line, what goes wrong, the input or state that triggers it, and the fix you would make. Write "No findings" when nothing survived confirmation.
+
+Then give the trace, so the author knows the review's reach: a table with one row for each `await` or write, fallback, limit, comparison and ordering the diff adds or changes, holding its line and your answer to its question ("rejects: the loop stops, so the meets after it are never cleaned up: finding 2"). Fill it in before you write the findings; a row whose answer is a failure belongs in them. Close with what else you checked and found sound, and what you could not run.
