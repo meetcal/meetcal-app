@@ -5,8 +5,9 @@ import * as Result from 'effect/Result';
 import { v } from 'convex/values';
 import { internalAction, type ActionCtx } from '../_generated/server';
 import { internal } from '../_generated/api';
-import { fetchBytes, fetchText, requested } from './lib/http';
+import { fetchBytes, fetchText, requested, SLOW_SITE_TIMEOUT_MS } from './lib/http';
 import { pdfLines } from './lib/pdf';
+import { NOT_REACHED, runBudget } from './lib/budget';
 import { decoding, parsing, runScraper, SourceUnreadable, storing } from './lib/sourceError';
 import {
   discoverRankingPdfs,
@@ -26,7 +27,7 @@ type GroupCounts = Omit<GroupResult, 'meet' | 'gender' | 'ageCategory' | 'pruned
 type DeletedGroups = { deletedGroups: { meet: string; gender: string; ageCategory: string; deleted: number }[] };
 
 const readPdf = Effect.fnUntraced(function* (title: string, url: string) {
-  const bytes = yield* requested(() => fetchBytes(url, 60_000));
+  const bytes = yield* requested(() => fetchBytes(url, { timeoutMs: SLOW_SITE_TIMEOUT_MS }));
   const pages = yield* decoding(() => pdfLines(bytes));
   return yield* parsing((): ParsedPdf => {
     const lines = pages.flat();
@@ -38,11 +39,16 @@ const readPdf = Effect.fnUntraced(function* (title: string, url: string) {
 const syncIntlRankings = Effect.fnUntraced(function* (ctx: ActionCtx, { dryRun, allowShrink }: { dryRun?: boolean; allowShrink?: boolean }) {
   const pdfs: ParsedPdf[] = [];
   const failures: SourceFailure[] = [];
-  const page = yield* requested(() => fetchText(RANKINGS_PAGE_URL, 60_000));
+  const budget = runBudget();
+  const page = yield* requested(() => fetchText(RANKINGS_PAGE_URL, { timeoutMs: SLOW_SITE_TIMEOUT_MS }));
   const listed = yield* parsing(() => discoverRankingPdfs(page));
   if (listed.length === 0) return yield* new SourceUnreadable({ message: 'intl rankings: no PDFs on the standings page' });
   for (const { title, url } of listed) {
-    const pdf = yield* Effect.result(readPdf(title, url));
+    if (budget.spent()) {
+      failures.push({ source: title, error: NOT_REACHED, notReached: true });
+      continue;
+    }
+    const pdf = yield* Effect.result(budget.beforeHardStop(readPdf(title, url)));
     if (Result.isSuccess(pdf)) pdfs.push(pdf.success);
     else failures.push({ source: title, error: `${url}: ${pdf.failure.message}` });
   }

@@ -6,7 +6,7 @@ import { typedKeys } from '../lib/json';
 import { BC_RECORDS_URL, NOVA_SCOTIA_RECORDS } from '../lib/wch';
 import { RECORD_PROVINCES } from '../lib/wsoSources';
 import { pdfRunLines } from './lib/pdf';
-import { fetchTextRetrying } from './lib/transientFetch';
+import { fetchText } from './lib/http';
 import { downloadWchFile } from './lib/wchDownload';
 import { readWorkbook } from './lib/xlsxRead';
 import { parseMbRecords, parseOnRecords, parseQcRecords } from './parse/provinces/pdfs';
@@ -23,15 +23,15 @@ async function bytes(url: string, format: 'pdf' | 'xlsx') {
 
 const pdf = async (url: string) => await pdfRunLines(await bytes(url, 'pdf'), { asDisplayed: true });
 const sheets = async (url: string) => readWorkbook(await bytes(url, 'xlsx'));
-const page = (source: keyof typeof PROVINCE_PAGES) => fetchTextRetrying(PROVINCE_PAGES[source]);
+const page = (source: keyof typeof PROVINCE_PAGES) => fetchText(PROVINCE_PAGES[source]);
 
 async function ontario() {
   return parseOnRecords(await pdf(onRecordLink(await page('ON'))));
 }
 
 async function novaScotia() {
-  const link = nsRecordsCsv(await fetchTextRetrying(NOVA_SCOTIA_RECORDS));
-  return parseNsRecords(await fetchTextRetrying(link));
+  const link = nsRecordsCsv(await fetchText(NOVA_SCOTIA_RECORDS));
+  return parseNsRecords(await fetchText(link));
 }
 
 async function quebec() {
@@ -53,7 +53,7 @@ async function saskatchewan() {
 }
 
 const scrapers: Record<keyof typeof RECORD_PROVINCES, () => Promise<WsoRecord[]>> = {
-  BC: async () => parseBcRecords(await fetchTextRetrying(BC_RECORDS_URL)),
+  BC: async () => parseBcRecords(await fetchText(BC_RECORDS_URL)),
   MB: manitoba,
   NS: novaScotia,
   ON: ontario,

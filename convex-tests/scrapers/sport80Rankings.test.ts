@@ -1,6 +1,6 @@
 import { daysBetween } from '../../convex/lib/dates';
 import { halvesOf, MAX_RANKINGS_RANGES, RANKINGS_PAGE_ROWS, RANKINGS_UNSPLIT_DAYS, Sport80 } from '../../convex/scrapers/lib/sport80Api';
-import { TRANSIENT_RETRY } from '../../convex/scrapers/lib/transientFetch';
+import { TRANSIENT_RETRY } from '../../convex/scrapers/lib/http';
 
 type Request = { start: string; end: string; rows: number; page: string | null };
 

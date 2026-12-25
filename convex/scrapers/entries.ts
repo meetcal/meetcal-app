@@ -6,32 +6,32 @@ import { v } from 'convex/values';
 import { DAY_MS, isoDateOf } from '../lib/dates';
 import { internalAction, type ActionCtx } from '../_generated/server';
 import { internal } from '../_generated/api';
-import { fetchJson, requested } from './lib/http';
+import { fetchJson, requested, SLOW_SITE_TIMEOUT_MS, type RequestOptions } from './lib/http';
 import { entriesEndpoint, entriesEventId, entryFromRow, meetFromTitle, readEntriesTable, unstoredEntriesMessage, type Entry, type EntryRow } from './parse/entries';
 import { sourcesFailed } from '../lib/cronAlerts';
 import { NOT_REACHED, runBudget, type RunBudget } from './lib/budget';
 import { parsing, runScraper, SourceUnreadable, storing } from './lib/sourceError';
 
-const entriesTable = Effect.fnUntraced(function* (url: string) {
-  const answer = yield* requested(() => fetchJson(url, { timeoutMs: 60_000 }));
+const entriesTable = Effect.fnUntraced(function* (url: string, retry: RequestOptions['retry']) {
+  const answer = yield* requested(() => fetchJson(url, { timeoutMs: SLOW_SITE_TIMEOUT_MS, retry }));
   return yield* parsing(() => readEntriesTable(answer));
 });
 
-const entriesTitle = Effect.fnUntraced(function* (pageUrl: string) {
+const entriesTitle = Effect.fnUntraced(function* (pageUrl: string, retry?: RequestOptions['retry']) {
   const endpoint = yield* parsing(() => entriesEndpoint(pageUrl));
-  const { title } = yield* entriesTable(endpoint);
+  const { title } = yield* entriesTable(endpoint, retry);
   if (!title) return yield* new SourceUnreadable({ message: `no table title at ${endpoint}` });
   return meetFromTitle(title);
 });
 
-export const fetchEntriesMeet = (pageUrl: string): Promise<string> => runScraper(entriesTitle(pageUrl));
+export const fetchEntriesMeet = (pageUrl: string): Promise<string> => runScraper(entriesTitle(pageUrl, 'none'));
 
-const listedEntries = Effect.fnUntraced(function* (pageUrl: string, meet: string) {
+const listedEntries = Effect.fnUntraced(function* (pageUrl: string, meet: string, retry: RequestOptions['retry']) {
   const endpoint = yield* parsing(() => entriesEndpoint(pageUrl));
   const rows: EntryRow[] = [];
   let total = Infinity;
   for (let page = 0; rows.length < total && page < 50; page++) {
-    const table = yield* entriesTable(`${endpoint}?data=1&p=${page}&l=100&sort=&d=asc&s=`);
+    const table = yield* entriesTable(`${endpoint}?data=1&p=${page}&l=100&sort=&d=asc&s=`, retry);
     total = table.total ?? 0;
     if (!table.data?.length) break;
     for (const row of table.data) rows.push(row);
@@ -69,9 +69,9 @@ const storedTarget = Effect.fnUntraced(function* (ctx: ActionCtx, url: string) {
   return target;
 });
 
-const knownEntries = (ctx: ActionCtx, url: string, meet: string) => listedEntries(url, meet).pipe(Effect.flatMap((entries) => withKnownWsos(ctx, entries)));
+const knownEntries = (ctx: ActionCtx, url: string, meet: string, retry?: RequestOptions['retry']) => listedEntries(url, meet, retry).pipe(Effect.flatMap((entries) => withKnownWsos(ctx, entries)));
 
-export const readEntries = (ctx: ActionCtx, url: string, meet: string): Promise<Entry[]> => runScraper(knownEntries(ctx, url, meet));
+export const readEntries = (ctx: ActionCtx, url: string, meet: string): Promise<Entry[]> => runScraper(knownEntries(ctx, url, meet, 'none'));
 
 type MeetResult = {
   label: string;

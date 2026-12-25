@@ -3,13 +3,11 @@ import { daysBetween, isoDaysAfter } from '../../lib/dates';
 import { errorMessage } from '../../lib/errors';
 import { rowCount } from '../../lib/json';
 import { SPORT80_SITES, type Sport80Federation } from '../../lib/sport80Sites';
-import { retryable, withRetries, type RetryPolicy } from './http';
-import { gaveUp, TRANSIENT_RETRY } from './transientFetch';
+import { gaveUp, retryable, SLOW_SITE_TIMEOUT_MS, TRANSIENT_RETRY, withRetries, type RetryPolicy } from './http';
 
 type Dict = Record<string, unknown>;
 
 const MAX_PAGES = 50;
-const REQUEST_TIMEOUT_MS = 60_000;
 const EVENT_INDEX_PAGE_ROWS = 1000;
 const TABLE_PAGE_ROWS = 2000;
 export const RANKINGS_PAGE_ROWS = [2000, 1000, 500] as const;
@@ -77,7 +75,7 @@ export class Sport80 {
   private constructor(private readonly env: Sport80Env) {}
 
   static async connect(federation: Sport80Federation): Promise<Sport80> {
-    const response = await fetch(`${SPORT80_SITES[federation].origin}/public/rankings/`, { signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) });
+    const response = await fetch(`${SPORT80_SITES[federation].origin}/public/rankings/`, { signal: AbortSignal.timeout(SLOW_SITE_TIMEOUT_MS) });
     if (!response.ok) throw new Error(`sport80: rankings page failed with ${response.status}`);
     const page = await response.text();
     const match = /window\.env = ({.*?});/s.exec(page);
@@ -102,7 +100,7 @@ export class Sport80 {
           method,
           headers: this.headers(),
           body: payload === undefined ? undefined : JSON.stringify(payload),
-          signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+          signal: AbortSignal.timeout(SLOW_SITE_TIMEOUT_MS),
         });
         if (!response.ok) throw new Sport80HttpError(method, path, response.status);
         return readTablePage(await response.json());

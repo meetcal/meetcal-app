@@ -5,7 +5,12 @@ import * as Schedule from 'effect/Schedule';
 import { errorMessage } from '../../lib/errors';
 
 export const USER_AGENT = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36';
-const DEFAULT_TIMEOUT_MS = 30_000;
+export const PAGE_TIMEOUT_MS = 30_000;
+export const SLOW_SITE_TIMEOUT_MS = 60_000;
+export const LARGE_FILE_TIMEOUT_MS = 120_000;
+
+export type RequestOptions = { timeoutMs?: number; retry?: RetryPolicy | 'none' };
+type JsonOptions = RequestOptions & { headers?: Record<string, string> };
 
 async function send(url: string, timeoutMs: number, headers: Record<string, string> = {}, post?: { body: string }): Promise<Response> {
   const method = post ? 'POST' : 'GET';
@@ -19,7 +24,7 @@ async function send(url: string, timeoutMs: number, headers: Record<string, stri
   return response;
 }
 
-const get = (url: string, timeoutMs: number, headers: Record<string, string> = {}) => send(url, timeoutMs, headers);
+const get = (url: string, timeoutMs: number, headers?: Record<string, string>) => send(url, timeoutMs, headers);
 
 export class HttpStatusError extends Error {
   constructor(
@@ -32,37 +37,37 @@ export class HttpStatusError extends Error {
   }
 }
 
-export async function fetchJson(url: string, { timeoutMs = DEFAULT_TIMEOUT_MS, headers = {} }: { timeoutMs?: number; headers?: Record<string, string> } = {}): Promise<unknown> {
-  return (await (await get(url, timeoutMs, { accept: 'application/json', ...headers })).json()) as unknown;
-}
+const getting = <T>(url: string, { timeoutMs = PAGE_TIMEOUT_MS, retry, headers }: JsonOptions, read: (response: Response) => Promise<T>): Promise<T> =>
+  answered(url, retry, async () => read(await get(url, timeoutMs, headers)));
 
-export async function postJson(
-  url: string,
-  body: unknown,
-  { timeoutMs = DEFAULT_TIMEOUT_MS, headers = {} }: { timeoutMs?: number; headers?: Record<string, string> } = {},
-): Promise<unknown> {
-  const response = await send(url, timeoutMs, { accept: 'application/json', 'content-type': 'application/json', ...headers }, { body: JSON.stringify(body) });
-  return (await response.json()) as unknown;
-}
+export const fetchJson = (url: string, { headers, ...options }: JsonOptions = {}): Promise<unknown> =>
+  getting(url, { ...options, headers: { accept: 'application/json', ...headers } }, (response) => response.json());
 
-export async function fetchText(url: string, timeoutMs = DEFAULT_TIMEOUT_MS): Promise<string> {
-  return await (await get(url, timeoutMs)).text();
-}
+export const postJson = (url: string, body: unknown, { timeoutMs = PAGE_TIMEOUT_MS, retry, headers }: JsonOptions = {}): Promise<unknown> =>
+  answered(
+    url,
+    retry,
+    async () => {
+      const response = await send(url, timeoutMs, { accept: 'application/json', 'content-type': 'application/json', ...headers }, { body: JSON.stringify(body) });
+      return (await response.json()) as unknown;
+    },
+    'POST',
+  );
 
-export async function fetchBytes(url: string, timeoutMs = DEFAULT_TIMEOUT_MS): Promise<Uint8Array> {
-  return new Uint8Array(await (await get(url, timeoutMs)).arrayBuffer());
-}
+export const fetchText = (url: string, options: RequestOptions = {}): Promise<string> => getting(url, options, (response) => response.text());
+
+export const fetchBytes = (url: string, options: RequestOptions = {}): Promise<Uint8Array> => getting(url, options, async (response) => new Uint8Array(await response.arrayBuffer()));
 
 const PDF_HEADER_WINDOW = 1024;
 
-export async function fetchPdf(url: string, timeoutMs = DEFAULT_TIMEOUT_MS): Promise<Uint8Array> {
-  const response = await get(url, timeoutMs, { accept: 'application/pdf' });
-  const bytes = new Uint8Array(await response.arrayBuffer());
-  if (!Buffer.from(bytes.buffer, bytes.byteOffset, Math.min(bytes.length, PDF_HEADER_WINDOW)).includes('%PDF-')) {
-    throw new Error(`GET ${url} returned ${response.headers.get('content-type') ?? 'no content type'}, not a PDF (${bytes.length} bytes)`);
-  }
-  return bytes;
-}
+export const fetchPdf = (url: string, options: RequestOptions = {}): Promise<Uint8Array> =>
+  getting(url, { ...options, headers: { accept: 'application/pdf' } }, async (response) => {
+    const bytes = new Uint8Array(await response.arrayBuffer());
+    if (!Buffer.from(bytes.buffer, bytes.byteOffset, Math.min(bytes.length, PDF_HEADER_WINDOW)).includes('%PDF-')) {
+      throw new Error(`GET ${url} returned ${response.headers.get('content-type') ?? 'no content type'}, not a PDF (${bytes.length} bytes)`);
+    }
+    return bytes;
+  });
 
 export function absoluteUrl(href: string, base: string): string {
   return new URL(href, base).toString();
@@ -85,14 +90,13 @@ export function retryable(failure: unknown): boolean {
   const error = originalError(failure);
   if (!(error instanceof Error)) return false;
   if (error.name === 'TimeoutError') return true;
-  const cause = 'cause' in error ? error.cause : undefined;
-  if (error instanceof TypeError && cause instanceof Error && 'code' in cause) {
-    return TRANSIENT_CODES.has(String(cause.code));
-  }
-  return false;
+  const coded = error instanceof TypeError ? error.cause : error;
+  return coded instanceof Error && 'code' in coded && TRANSIENT_CODES.has(String(coded.code));
 }
 
-export function throttledOrTransient(error: unknown): boolean {
+export function throttledOrTransient(failure: unknown): boolean {
+  const answer = originalError(failure);
+  const error = answer instanceof RequestGaveUp ? answer.cause : answer;
   if (error instanceof HttpStatusError) return error.status === 429 || error.status >= 500;
   return retryable(error);
 }
@@ -123,3 +127,25 @@ export const retrying = <A, E, F = E>(
 
 export const withRetries = <T>(run: () => Promise<T>, policy: RetryPolicy, giveUp?: (error: unknown, attempts: number) => unknown): Promise<T> =>
   Effect.runPromise(retrying(Effect.tryPromise({ try: run, catch: (error) => error }), policy, giveUp));
+
+export const TRANSIENT_RETRY: RetryPolicy = { attempts: 3, delayMs: (attempt) => 1_000 * attempt, retryIf: throttledOrTransient };
+
+export const THROTTLED_RETRY: RetryPolicy = { attempts: 4, delayMs: (attempt) => 2 ** attempt * 1_000, retryIf: throttledOrTransient };
+
+export class RequestGaveUp extends Data.TaggedError('RequestGaveUp')<{ message: string; cause: unknown }> {
+  override readonly name = 'Error';
+}
+
+export function gaveUp(url: string, method = 'GET') {
+  return (failure: unknown, attempts: number): RequestGaveUp => {
+    const error = originalError(failure);
+    const cause = error instanceof Error && 'cause' in error ? error.cause : undefined;
+    const detail = cause instanceof Error ? ` (${'code' in cause ? `${String(cause.code)}: ` : ''}${cause.message})` : '';
+    return new RequestGaveUp({ message: `${method} ${url} failed after ${attempts} attempt(s): ${errorMessage(error)}${detail}`, cause: error });
+  };
+}
+
+export function answered<T>(url: string, retry: RetryPolicy | 'none' = TRANSIENT_RETRY, read: () => Promise<T>, method = 'GET'): Promise<T> {
+  if (retry === 'none') return read();
+  return withRetries(read, retry, (error, attempts) => (throttledOrTransient(error) || error instanceof TypeError ? gaveUp(url, method)(error, attempts) : error));
+}
