@@ -87,3 +87,35 @@ it('rechecks the whole edition after a stale preview, keeping original IDs and h
     }),
   );
 });
+
+const reading = fc.record({ present: fc.array(fc.boolean(), { minLength: 8, maxLength: 8 }), gain: fc.integer({ min: 0, max: 5 }) });
+
+it('keeps the ledger, the results and the histories in step through every read of a file, and changes nothing once it is final', async () => {
+  await fc.assert(
+    fc.asyncProperty(bestSeries, fc.array(reading, { minLength: 1, maxLength: 4 }), async (bests, readings) => {
+      const t = chaosBackend();
+      const snapshot = () =>
+        t.run(async ({ db }) => ({ rows: await db.query('lifting_results').take(bests.length + 1), files: await db.query('wch_result_files').take(2) }));
+      const read = ({ present, gain }: { present: boolean[]; gain: number }) => {
+        const rows = bests.flatMap((best, index) => (index === 0 || present[index] ? [result(`Athlete ${index}`, best + gain)] : []));
+        const file = { eventId, date, meet, url, source: 'on', status: 'stored' as const, contentHash: `read ${gain}`, results: rows.map(({ name }) => ({ name, age })) };
+        return t.mutation(internal.ingest.settleWchResultFile, { file, rows, allowShrink: true });
+      };
+      for (const one of readings) {
+        await read(one);
+        const { rows, files } = await snapshot();
+        expect(files).toHaveLength(1);
+        expect(files[0]?.results.map(({ name }) => name).sort()).toEqual(rows.map(({ name }) => name).sort());
+        expect(await historyMismatches(t)).toEqual([]);
+      }
+      const finish = internal.ingest.finishWchFiles;
+      const { rows } = await snapshot();
+      await expect(t.mutation(finish, { files: [{ url, results: rows.length + 1 }] })).rejects.toThrow('expected');
+      await t.mutation(finish, { files: [{ url, results: rows.length }] });
+      const final = await snapshot();
+      expect(final.files[0]?.final).toBe(true);
+      for (const one of readings) await expect(read(one)).rejects.toThrow('final');
+      expect(await snapshot()).toEqual(final);
+    }),
+  );
+});
