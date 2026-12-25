@@ -23,10 +23,15 @@ const miseTools = Object.fromEntries(
 );
 
 test("local builds and CI use the Trunk the deploy installs", () => {
-  const deployed = only(vercelBuild, /cargo install trunk --version (\S+)/g, "Trunk install in vercel-build.sh");
+  const deployed = only(vercelBuild, /^trunk_version="([^"]+)"$/gm, "Trunk version in vercel-build.sh");
   const ci = only(workflow, /cargo install trunk --version (\S+)/g, "Trunk install in web.yml");
   assert.equal(ci, deployed);
   assert.equal(miseTools["cargo:trunk"], deployed);
+});
+
+test("the deploy pins the SHA-256 of the Trunk it downloads", () => {
+  const digest = only(vercelBuild, /^trunk_sha256="([^"]+)"$/gm, "Trunk SHA-256 in vercel-build.sh");
+  assert.match(digest, /^[0-9a-f]{64}$/);
 });
 
 test("local audits use the cargo-audit that CI installs", () => {
