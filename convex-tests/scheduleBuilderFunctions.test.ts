@@ -381,7 +381,7 @@ describe('load', () => {
   it('refuses a completed meet', async () => {
     const store = actionServer({ meets: [{ ...meetRow, status: 'completed' }] });
     expect(await failureOf(store.load(URL))).toEqual(OVER);
-    expect(fetchWidgetPageMock).not.toHaveBeenCalled();
+    expect(fetchJsonMock).not.toHaveBeenCalled();
   });
 
   describe('a title a finished meet with no event id has (#878)', () => {
@@ -405,7 +405,7 @@ describe('load', () => {
     });
 
     it('refuses an event Sport80 no longer lists as upcoming', async () => {
-      fetchWidgetPageMock.mockResolvedValue({ total: 0, data: [] });
+      fetchJsonMock.mockResolvedValue({ total: 0, data: [] });
       const store = actionServer({ meets: [finishedOn('2026-08-01')] });
       expect(await failureOf(store.load(URL))).toEqual(OVER);
     });
