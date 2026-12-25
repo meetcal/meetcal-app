@@ -33,7 +33,6 @@ export const MUTATION_TARGETS: Readonly<Record<MutationArea, Readonly<Record<str
       'src/lib/api/meetcal-api.contract.test.ts',
       'src/lib/api/meetcal-api.property.test.ts',
       'src/lib/api/meetcal-api.wire.test.ts',
-      'src/lib/api/results-api.test.ts',
     ],
     'src/lib/api/transport.ts': [
       'src/lib/api/transport.test.ts',

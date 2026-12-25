@@ -1,12 +1,13 @@
 import { clearHttpValidatorCache } from '@/lib/api/revalidated-reads';
-import { fetchApiAdaptiveRecords, fetchApiIntlRankings, fetchApiNationalRankings, fetchApiQualifyingTotals, fetchApiRecords, fetchApiStandards, fetchApiWsoList, fetchApiWsoRecords } from '@/lib/api/reference-api';
+import { fetchApiAdaptiveRecords, fetchApiIntlRankingsTagged, fetchApiNationalRankingsTagged, fetchApiQualifyingTotalsTagged, fetchApiRecords, fetchApiStandardsTagged, fetchApiWsoListTagged, fetchApiWsoRecordsTagged } from '@/lib/api/reference-api';
 import { fetchApiMeetByName, fetchApiMeets, fetchApiSchedule } from '@/lib/api/meets-api';
-import { fetchApiClubNames } from '@/lib/api/clubs-api';
+import { fetchApiClubNamesTagged } from '@/lib/api/clubs-api';
 import { resetServerClockForTests } from '@/lib/api/server-clock';
-import { callQuery, isClockCall } from './json-transport-stub';
+import { callQuery, isClockCall } from '@/test-support/json-transport-stub';
 import { setApiTransportForTests, TransportRequestError, type ApiCall } from './transport';
 import { itemAt } from '@/test-support/checked-access';
 import { subscribeTestUser } from '@/test-support/subscriber';
+import { freshAnswer } from '@/test-support/fresh-answer';
 
 beforeEach(subscribeTestUser);
 
@@ -106,16 +107,32 @@ describe('conditional reads for reference data', () => {
     await expect(fetchApiRecords()).resolves.toEqual([recordRow()]);
   });
 
+  it.each([
+    ['fetchApiStandardsTagged', fetchApiStandardsTagged],
+    ['fetchApiQualifyingTotalsTagged', fetchApiQualifyingTotalsTagged],
+    ['fetchApiIntlRankingsTagged', fetchApiIntlRankingsTagged],
+    ['fetchApiNationalRankingsTagged', (tag: string | null) => fetchApiNationalRankingsTagged(tag, 'USAW', 'Senior 89')],
+    ['fetchApiWsoRecordsTagged', (tag: string | null) => fetchApiWsoRecordsTagged(tag, 'Ohio')],
+    ['fetchApiWsoListTagged', fetchApiWsoListTagged],
+    ['fetchApiClubNamesTagged', fetchApiClubNamesTagged],
+  ])('%s sends the tag of a stored copy, and says to keep the copy when nothing changed', async (_name, read) => {
+    const { sentTag, dataCalls } = queueTransport([{ etag: '"stored"' }]);
+
+    await expect(read('"stored"')).resolves.toEqual({ status: 'unchanged', tag: '"stored"' });
+    expect(sentTag(0)).toBe('"stored"');
+    expect(dataCalls()).toHaveLength(1);
+  });
+
   it('returns a fresh copy of a cached string list on every call', async () => {
     queueTransport([
       { etag: '"w1"', body: ['Ohio', 'Carolina'] },
       { etag: '"w1"' },
     ]);
 
-    const first = await fetchApiWsoList();
+    const first = await freshAnswer(fetchApiWsoListTagged(null));
     first.sort();
     first.push('Mutated');
-    await expect(fetchApiWsoList()).resolves.toEqual(['Ohio', 'Carolina']);
+    await expect(freshAnswer(fetchApiWsoListTagged(null))).resolves.toEqual(['Ohio', 'Carolina']);
   });
 
   it('replaces the remembered rows when the etag changes', async () => {
@@ -125,10 +142,10 @@ describe('conditional reads for reference data', () => {
       { etag: '"s2"' },
     ]);
 
-    await fetchApiStandards();
-    await expect(fetchApiStandards()).resolves.toMatchObject([{ standard_a: 310 }]);
+    await freshAnswer(fetchApiStandardsTagged(null));
+    await expect(freshAnswer(fetchApiStandardsTagged(null))).resolves.toMatchObject([{ standard_a: 310 }]);
     expect(sentTag(1)).toBe('"s1"');
-    await expect(fetchApiStandards()).resolves.toMatchObject([{ standard_a: 310 }]);
+    await expect(freshAnswer(fetchApiStandardsTagged(null))).resolves.toMatchObject([{ standard_a: 310 }]);
     expect(sentTag(2)).toBe('"s2"');
   });
 
@@ -148,8 +165,8 @@ describe('conditional reads for reference data', () => {
       { etag: null, body: [{ ...row, total: 385 }] },
     ]);
 
-    await expect(fetchApiIntlRankings()).resolves.toEqual([row]);
-    await expect(fetchApiIntlRankings()).resolves.toEqual([{ ...row, total: 385 }]);
+    await expect(freshAnswer(fetchApiIntlRankingsTagged(null))).resolves.toEqual([row]);
+    await expect(freshAnswer(fetchApiIntlRankingsTagged(null))).resolves.toEqual([{ ...row, total: 385 }]);
     expect(sentTag(0)).toBeUndefined();
     expect(sentTag(1)).toBeUndefined();
   });
@@ -162,14 +179,14 @@ describe('conditional reads for reference data', () => {
       { etag: '"c1"', body: ['Club A'] },
     ]);
 
-    await expect(fetchApiQualifyingTotals()).rejects.toThrow(
+    await expect(freshAnswer(fetchApiQualifyingTotalsTagged(null))).rejects.toThrow(
       '/data/qualifying-totals expected an array response',
     );
-    await expect(fetchApiQualifyingTotals()).resolves.toEqual([]);
+    await expect(freshAnswer(fetchApiQualifyingTotalsTagged(null))).resolves.toEqual([]);
     expect(sentTag(1)).toBeUndefined();
 
-    await expect(fetchApiClubNames()).rejects.toThrow('/clubs expected a string array response');
-    await expect(fetchApiClubNames()).resolves.toEqual(['Club A']);
+    await expect(freshAnswer(fetchApiClubNamesTagged(null))).rejects.toThrow('/clubs expected a string array response');
+    await expect(freshAnswer(fetchApiClubNamesTagged(null))).resolves.toEqual(['Club A']);
     expect(sentTag(3)).toBeUndefined();
   });
 
@@ -186,7 +203,7 @@ describe('conditional reads for reference data', () => {
       },
     ]);
 
-    await expect(fetchApiQualifyingTotals()).resolves.toEqual([
+    await expect(freshAnswer(fetchApiQualifyingTotalsTagged(null))).resolves.toEqual([
       {
         event_name: 'Nationals',
         age_category: 'Senior',
@@ -206,11 +223,11 @@ describe('conditional reads for reference data', () => {
     });
 
     for (let pass = 0; pass < 2; pass += 1) {
-      await expect(fetchApiNationalRankings('USAW', 'Senior 89')).resolves.toMatchObject([{ name: 'Senior 89||' }]);
-      await expect(fetchApiNationalRankings('USAW', 'Junior 89')).resolves.toMatchObject([{ name: 'Junior 89||' }]);
+      await expect(freshAnswer(fetchApiNationalRankingsTagged(null, 'USAW', 'Senior 89'))).resolves.toMatchObject([{ name: 'Senior 89||' }]);
+      await expect(freshAnswer(fetchApiNationalRankingsTagged(null, 'USAW', 'Junior 89'))).resolves.toMatchObject([{ name: 'Junior 89||' }]);
       await expect(fetchApiAdaptiveRecords('Men', 'BWL')).resolves.toMatchObject([{ weight_class: '71kg' }]);
       await expect(fetchApiAdaptiveRecords('Women', 'BWL')).resolves.toMatchObject([{ weight_class: '71kg' }]);
-      await expect(fetchApiWsoRecords('Ohio', 'Senior', 'Men')).resolves.toHaveLength(1);
+      await expect(freshAnswer(fetchApiWsoRecordsTagged(null, 'Ohio', 'Senior', 'Men'))).resolves.toHaveLength(1);
     }
 
     const validators = dataCalls().map((call) => call.args.ifNoneMatch);
@@ -230,8 +247,8 @@ describe('conditional reads for reference data', () => {
       { etag: '"o1"' },
     ]);
 
-    await fetchApiWsoRecords('Ohio');
-    await fetchApiWsoRecords('Ohio', undefined, undefined);
+    await freshAnswer(fetchApiWsoRecordsTagged(null, 'Ohio'));
+    await freshAnswer(fetchApiWsoRecordsTagged(null, 'Ohio', undefined, undefined));
     expect(sentTag(1)).toBe('"o1"');
   });
 
@@ -251,11 +268,11 @@ describe('conditional reads for reference data', () => {
 
     await fetchApiMeets();
     await fetchApiRecords();
-    await fetchApiStandards();
-    await fetchApiQualifyingTotals();
-    await fetchApiIntlRankings();
-    await fetchApiWsoList();
-    await fetchApiClubNames();
+    await freshAnswer(fetchApiStandardsTagged(null));
+    await freshAnswer(fetchApiQualifyingTotalsTagged(null));
+    await freshAnswer(fetchApiIntlRankingsTagged(null));
+    await freshAnswer(fetchApiWsoListTagged(null));
+    await freshAnswer(fetchApiClubNamesTagged(null));
     await fetchApiAdaptiveRecords('Men', 'BWL');
     await fetchApiAdaptiveRecords('Women', 'BWL');
     for (let i = 0; i < 8; i += 1) {
@@ -263,7 +280,7 @@ describe('conditional reads for reference data', () => {
       await fetchApiSchedule(`Meet ${i}`);
     }
     for (let i = 0; i < 30; i += 1) {
-      await fetchApiNationalRankings('USAW', `Category ${i}`);
+      await freshAnswer(fetchApiNationalRankingsTagged(null, 'USAW', `Category ${i}`));
     }
 
     transport.mockClear();
