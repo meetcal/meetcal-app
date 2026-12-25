@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
+import { openApp } from "./support/app";
 
 const vercelConfig = JSON.parse(
   readFileSync(join(process.cwd(), "vercel.json"), "utf8"),
@@ -47,7 +48,7 @@ test("production CSP allows the Wasm app and authentication bootstrap", async ({
     await route.fulfill({ response, headers });
   });
 
-  await page.goto("/");
+  await openApp(page, "/");
   await expect(page.getByRole("heading", { level: 1 })).toHaveText(
     "Your Competition Schedule, Simplified",
   );
@@ -56,6 +57,7 @@ test("production CSP allows the Wasm app and authentication bootstrap", async ({
     () => (window as typeof window & { __meetcalCspViolations: string[] }).__meetcalCspViolations,
   );
   expect(violations).toEqual([]);
+  await page.unrouteAll({ behavior: "ignoreErrors" });
 });
 
 test("an auth SDK file that fails its integrity check never runs", async ({ page }) => {
@@ -116,4 +118,5 @@ test("an auth SDK file that fails its integrity check never runs", async ({ page
     () => (window as typeof window & { __meetcalCspViolations: string[] }).__meetcalCspViolations,
   );
   expect(violations).toEqual([]);
+  await page.unrouteAll({ behavior: "ignoreErrors" });
 });

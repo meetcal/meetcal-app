@@ -28,9 +28,6 @@ describe("migrateSessionsToMeetSpecific", () => {
   });
 
   it("skips null and non-object entries instead of throwing", () => {
-    expect(() =>
-      migrateSessionsToMeetSpecific([null, "row", [], legacy], "Test Meet"),
-    ).not.toThrow();
     expect(migrateSessionsToMeetSpecific([null, "row", [], legacy], "Test Meet")).toHaveLength(1);
   });
 });

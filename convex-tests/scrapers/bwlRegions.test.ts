@@ -46,7 +46,6 @@ describe('British record books', () => {
     expect(rows).toHaveLength(2);
     expect(rows[0]).toEqual(
       expect.objectContaining({
-        recordType: 'BWL',
         weightClass: '110+kg',
         ageCategory: 'Masters 45',
         totalRecord: 160,

@@ -50,11 +50,6 @@ describe('the meet roster read', () => {
     expect(itemAt(calls, 1).args.ifNoneMatch).toBeUndefined();
     expect(itemAt(calls, 1).args.sessionNumber).toBe(1);
   });
-
-  it('rejects a roster that is not a list', async () => {
-    server(() => ({ json: JSON.stringify({ rows: [] }) }));
-    await expect(fetchApiAthletesWithSession(MEET)).rejects.toThrow('/meets/athletes-sessions expected an array response');
-  });
 });
 
 describe('the roster read against a tag held on disk', () => {

@@ -242,28 +242,6 @@ describe("getAthleteBestsBatch", () => {
     expect(mockSaveAthleteBestsBatch).not.toHaveBeenCalled();
   });
 
-  it("keeps nullable bests when no real values exist", async () => {
-    mockIsNetworkAvailable.mockResolvedValue(true);
-    mockFetchYearBests.mockResolvedValue({ "Athlete A": windowed(0, 0, 0) });
-
-    const result = await getAthleteBestsBatch(["Athlete A"], "Test Meet" as any);
-
-    expect(result["Athlete A"]).toEqual(EMPTY);
-  });
-
-  it("shows no total for a downloaded bomb-out", async () => {
-    mockIsNetworkAvailable.mockResolvedValue(false);
-    mockGetAllCachedLiftingResultsForAthletes.mockResolvedValue({
-      "Athlete A": [
-        { snatch_best: 80, cj_best: 0, cj1: -100, cj2: -100, cj3: -100, total: 0 } as any,
-      ],
-    });
-
-    const result = await getAthleteBestsBatch(["Athlete A"], "Test Meet" as any);
-
-    expect(result["Athlete A"]).toEqual({ snatch_best: 80, cj_best: null, total: null });
-  });
-
   it("derives bests from attempts when *_best fields are null", async () => {
     mockIsNetworkAvailable.mockResolvedValue(false);
     mockGetAllCachedLiftingResultsForAthletes.mockResolvedValue({

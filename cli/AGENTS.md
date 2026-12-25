@@ -51,6 +51,8 @@ Run from this folder.
 | Release build | `cargo build --release` |
 | Dependency audit | `mise run audit` |
 
+Development builds keep file and line numbers in backtraces but leave out variable names, so tests compile faster (`[profile.dev]` in `Cargo.toml`). To inspect variables in a debugger, set `CARGO_PROFILE_DEV_DEBUG=full` for that command.
+
 ## Verify
 
 | Gate | Command | Pass when |
@@ -65,7 +67,7 @@ Run from this folder.
 
 List what you ran in the PR's test plan, and anything you could not run and why. Unit tests use answer shapes written by hand, and CI never calls a deployment, so this local run is the only check that a command still works against live data.
 
-CI (`.github/workflows/cli.yml` at the root) runs `cargo fmt --check`, `clippy -D warnings`, `cargo test --locked`, the changelog check on pull requests and `cargo audit` (also weekly, since advisories arrive without a change here), and the CLI Size workflow (`.github/workflows/cli-size.yml`, on changes to `cli/`) builds the release binary to check it against `scripts/check-size.sh`'s budgets (`cargo build --release` then `scripts/check-size.sh target/release/meetcal` runs the same check locally). The release workflow checks the changelog's section for the tagged version, and runs the tests and the audit again before it builds, and the size check on the Linux x64 archive before it uploads.
+CI (`.github/workflows/cli.yml` at the root) runs `cargo fmt --check`, `clippy -D warnings`, `cargo test --locked`, the changelog check on pull requests and `cargo audit` (also weekly, since advisories arrive without a change here), and the CLI Size workflow (`.github/workflows/cli-size.yml`, on changes to `cli/`) builds the release binary to check it against `scripts/check-size.sh`'s budgets (`cargo build --release` then `scripts/check-size.sh target/release/meetcal` runs the same check locally). The release workflow checks the changelog's section for the tagged version, runs the tests and the audit again beside the builds, before it publishes, and runs the size check on the Linux x64 archive before it uploads.
 
 ## Code Quality
 

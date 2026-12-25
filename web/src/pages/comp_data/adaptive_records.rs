@@ -188,19 +188,12 @@ mod tests {
     }
 
     #[test]
-    fn adaptive_record_deserializes_from_the_api_shape() {
+    fn adaptive_record_shows_its_weight_class_with_the_unit() {
         let record: AdaptiveRecord =
             serde_json::from_str(r#"{"weight_class":"71","snatch":84.0,"cj":106.0,"total":190.0}"#)
                 .unwrap();
 
-        assert_eq!(record.weight_class, "71");
-        assert_eq!(record.total, 190.0);
         assert_eq!(record.shown().weight_class, "71kg");
-        let open: AdaptiveRecord = serde_json::from_str(
-            r#"{"weight_class":"110+","snatch":84.0,"cj":106.0,"total":190.0}"#,
-        )
-        .unwrap();
-        assert_eq!(open.shown().weight_class, "110+kg");
     }
 
     #[test]

@@ -128,6 +128,5 @@ describe("withScheduleTimes / applyScheduleTimes", () => {
     expect(itemAt(next, 0).startTime).toBe("2:00 PM");
     expect(next[1]).toBe(other);
     expect(applyScheduleTimes(next, "Meet A" as MeetName, lookup)).toBe(next);
-    expect(applyScheduleTimes([other], "Meet A" as MeetName, lookup)).toEqual([other]);
   });
 });

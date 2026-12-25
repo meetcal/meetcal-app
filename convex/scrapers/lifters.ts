@@ -1,6 +1,6 @@
 'use node';
 
-import { v } from 'convex/values';
+import { v, type ObjectType } from 'convex/values';
 import { errorMessage } from '../lib/errors';
 import { internalAction, type ActionCtx } from '../_generated/server';
 import { internal } from '../_generated/api';
@@ -11,6 +11,7 @@ import { DAY_MS, isoDateOf, isoDaysAfter } from '../lib/dates';
 import { condenseSightings, isSport80Result, needsSourceHistories, SAME_MEET_TOLERANCE_DAYS, SOURCE_DATE_TOLERANCE_DAYS, type SourceResult } from '../lib/lifters';
 import { chunks, mapLimited } from '../lib/concurrency';
 import { logInLines } from '../lib/logLines';
+import { backfillStateArgs, carryFailures, MAX_REPORTED_FAILURES, runBackfillStep, type BackfillStep } from './lib/backfill';
 import { Sport80, Sport80HttpError, type RankingsReading } from './lib/sport80Api';
 import { federationOfSiteId, sourceIdOf, sport80FederationArg, sport80FederationOf, SPORT80_FEDERATIONS, type Sport80Federation } from '../lib/sport80Sites';
 import { formatAthleteResults, lifterSighting, rankingClasses, rankingClassIds, type LifterSighting, type RankingClass } from './parse/sport80';
@@ -27,7 +28,6 @@ export const NIGHTLY_LINK_BUDGET_MS = 3 * 60 * 1000;
 export const RECENT_INSERT_DAYS = 10;
 export const IN_FLIGHT_WRITE_MS = 10 * 60 * 1000;
 export const BACKFILL_FROM = '1900-01-01';
-export const MAX_REPORTED_FAILURES = 200;
 
 export type LinkCounts = { history: number; fit: number; unlinked: number; changed: number };
 
@@ -386,11 +386,7 @@ export const run = internalAction({
   },
 });
 
-export const BACKFILL_ATTEMPTS = 3;
-export const BACKFILL_RETRY_DELAY_MS = 60_000;
-
 const linkCountsArg = v.object({ history: v.number(), fit: v.number(), unlinked: v.number(), changed: v.number() });
-const failureArg = v.object({ source: v.string(), error: v.string() });
 
 const backfillArgs = {
   federation: v.optional(sport80FederationArg),
@@ -400,32 +396,14 @@ const backfillArgs = {
   unreadClassIds: v.optional(v.array(v.number())),
   after: v.optional(v.string()),
   previewLinks: v.optional(v.boolean()),
-  failures: v.optional(v.array(failureArg)),
-  failureCount: v.optional(v.number()),
   links: v.optional(linkCountsArg),
-  attempt: v.optional(v.number()),
+  ...backfillStateArgs,
 };
 
-type BackfillArgs = {
-  federation?: Sport80Federation;
-  stage?: 'rankings' | 'link';
-  offset?: number;
-  classIds?: number[];
-  unreadClassIds?: number[];
-  after?: string;
-  previewLinks?: boolean;
-  failures?: SourceFailure[];
-  failureCount?: number;
-  links?: LinkCounts;
-  attempt?: number;
-};
+type BackfillArgs = ObjectType<typeof backfillArgs>;
+type Backfilled = { links: LinkCounts; failureCount: number; failures: SourceFailure[] };
 
-type BackfillStep =
-  | { next: BackfillArgs }
-  | { stop: { reason: string; resume: BackfillArgs } }
-  | { done: { links: LinkCounts; failureCount: number; failures: SourceFailure[] } };
-
-async function backfillStep(ctx: ActionCtx, args: BackfillArgs): Promise<BackfillStep> {
+async function backfillStep(ctx: ActionCtx, args: BackfillArgs): Promise<BackfillStep<BackfillArgs, Backfilled>> {
   const failures: SourceFailure[] = [];
   const sport80 = connectOnce();
   const carried = (links: LinkCounts) => {
@@ -434,8 +412,7 @@ async function backfillStep(ctx: ActionCtx, args: BackfillArgs): Promise<Backfil
       federation: args.federation,
       previewLinks: args.previewLinks,
       links,
-      failureCount: (args.failureCount ?? 0) + failures.length,
-      failures: [...(args.failures ?? []), ...failures].slice(0, MAX_REPORTED_FAILURES),
+      ...carryFailures(args, failures),
     };
   };
   const federation = args.federation ?? 'USAW';
@@ -467,7 +444,7 @@ async function backfillStep(ctx: ActionCtx, args: BackfillArgs): Promise<Backfil
     if (unread.size > 0) {
       return {
         stop: {
-          reason: `the rankings of ${unread.size} weight class(es) could not be read, so no name was linked: a lifter only they name would be passed over`,
+          reason: `stopped before linking: the rankings of ${unread.size} weight class(es) could not be read, so no name was linked: a lifter only they name would be passed over`,
           resume: { federation: args.federation, previewLinks: args.previewLinks, links, stage: 'rankings', classIds: [...unread] },
         },
       };
@@ -493,40 +470,18 @@ async function backfillStep(ctx: ActionCtx, args: BackfillArgs): Promise<Backfil
   return { done: carried(links) };
 }
 
-function resumeArgs({ attempt: _attempt, ...position }: BackfillArgs): BackfillArgs {
-  return position;
-}
-
 export const backfill = internalAction({
   args: backfillArgs,
   handler: async (ctx, args): Promise<void> => {
-    let step: BackfillStep;
-    try {
-      step = await backfillStep(ctx, args);
-    } catch (error) {
-      const attempt = args.attempt ?? 1;
-      if (attempt < BACKFILL_ATTEMPTS) {
-        console.error(`lifters backfill: attempt ${attempt} of ${JSON.stringify(resumeArgs(args))} failed, retrying: ${errorMessage(error)}`);
-        await ctx.scheduler.runAfter(BACKFILL_RETRY_DELAY_MS, internal.scrapers.lifters.backfill, { ...args, attempt: attempt + 1 });
-        return;
-      }
-      throw new Error(
-        `lifters backfill stopped after ${attempt} attempts: ${errorMessage(error)}. ` +
-          `Resume it by running scrapers/lifters:backfill (with --prod on production) with these arguments:\n${JSON.stringify(resumeArgs(args))}`,
-      );
-    }
-    if ('next' in step) {
-      console.log(`lifters backfill: next ${JSON.stringify(resumeArgs(step.next))}`);
-      await ctx.scheduler.runAfter(0, internal.scrapers.lifters.backfill, step.next);
-      return;
-    }
-    if ('stop' in step) {
-      throw new Error(
-        `lifters backfill stopped before linking: ${step.stop.reason}. ` +
-          `Read them again by running scrapers/lifters:backfill (with --prod on production) with these arguments:\n${JSON.stringify(step.stop.resume)}`,
-      );
-    }
-    const { links, failureCount, failures } = step.done;
+    const done = await runBackfillStep({
+      job: 'lifters',
+      functionName: 'scrapers/lifters:backfill',
+      args,
+      step: (position) => backfillStep(ctx, position),
+      schedule: (delayMs, next) => ctx.scheduler.runAfter(delayMs, internal.scrapers.lifters.backfill, next),
+    });
+    if (done === null) return;
+    const { links, failureCount, failures } = done;
     console.log(`lifters backfill done${args.previewLinks ? ' (links previewed, not written)' : ''}: ${JSON.stringify(links)}, ${failureCount} failure(s)`);
     if (failureCount > 0) throw sourcesFailed(`lifters backfill: ${failureCount} problem(s), the rest was stored`, failures);
   },

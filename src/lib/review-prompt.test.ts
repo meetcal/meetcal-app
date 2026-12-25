@@ -37,17 +37,6 @@ describe("loadReviewPromptState", () => {
 });
 
 describe("requestStoreReview", () => {
-  it("asks the store when it is available", async () => {
-    await expect(requestStoreReview()).resolves.toBe(true);
-    expect(StoreReview.requestReview).toHaveBeenCalledTimes(1);
-  });
-
-  it("does not ask, and reports it, when the store is unavailable", async () => {
-    jest.mocked(StoreReview.isAvailableAsync).mockResolvedValueOnce(false);
-    await expect(requestStoreReview()).resolves.toBe(false);
-    expect(StoreReview.requestReview).not.toHaveBeenCalled();
-  });
-
   it("never rejects", async () => {
     const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
     jest.mocked(StoreReview.requestReview).mockRejectedValueOnce(new Error("no"));

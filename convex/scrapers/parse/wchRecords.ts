@@ -3,9 +3,9 @@ import { isRecord, kindOf } from '../../lib/json';
 import type { SourceFailure } from '../../lib/cronAlerts';
 import type { Cell, Sheet } from '../../lib/xlsx';
 import { isValidIsoDate } from '../../lib/validation';
-import { WCH_FEDERATION } from '../../lib/wch';
 import { parseHtml } from '../lib/html';
-import { recordHolder, type RecordHolder } from './holder';
+import { recordHolder } from './holder';
+import { LIFT_NAMES, liftNamed, recordClass, type LiftName, type ReadLift, type RecordClass, type RecordClassName, type RecordGroup } from './recordClass';
 import { formatWeightClass } from './records';
 import { documentDay } from './wchDates';
 
@@ -13,30 +13,9 @@ export const WCH_RECORDS_PAGE = 'https://weightliftingcanada.ca/events-results/'
 export const WCH_RECORDS_MEDIA_API =
   'https://weightliftingcanada.ca/wp-json/wp/v2/media?search=Records&mime_type=application/vnd.openxmlformats-officedocument.spreadsheetml.sheet&orderby=date&order=desc&per_page=20';
 
-export type WchRecord = {
-  recordType: typeof WCH_FEDERATION;
-  ageCategory: string;
-  gender: string;
-  weightClass: string;
-  snatchRecord: number | null;
-  cjRecord: number | null;
-  totalRecord: number | null;
-  snatchBy?: RecordHolder;
-  cjBy?: RecordHolder;
-  totalBy?: RecordHolder;
-};
+export type ParsedWchRecords = { records: RecordClass[]; failures: SourceFailure[] };
 
-export type ParsedWchRecords = { records: WchRecord[]; failures: SourceFailure[] };
-
-export type LiftField = 'snatchRecord' | 'cjRecord' | 'totalRecord';
-
-const HOLDER_OF: Record<LiftField, 'snatchBy' | 'cjBy' | 'totalBy'> = { snatchRecord: 'snatchBy', cjRecord: 'cjBy', totalRecord: 'totalBy' };
-
-const LIFT_FIELDS: readonly LiftField[] = ['snatchRecord', 'cjRecord', 'totalRecord'];
-
-export type ReadLift = { field: LiftField; value: number | null; holder: RecordHolder | undefined };
-
-type WchClass = { ageCategory: string; gender: string; weightClass: string };
+export type LabelledLift = ReadLift & { lift: LiftName };
 
 export const squash = (text: string) => text.replace(/\s+/g, ' ').trim();
 
@@ -76,40 +55,26 @@ export function wchWeightClass(raw: string): string {
   return weightClass;
 }
 
-export function wchRecordClass(group: WchClass, lifts: readonly ReadLift[], { allowMissing }: { allowMissing: boolean }): WchRecord | null {
-  const read = new Map<LiftField, ReadLift>();
-  for (const lift of lifts) {
-    if (read.has(lift.field)) throw new Error(`${group.weightClass} lists its ${lift.field} twice`);
-    read.set(lift.field, lift);
+export function wchRecordClass(name: RecordClassName, lifts: readonly LabelledLift[], { allowMissing }: { allowMissing: boolean }): RecordClass | null {
+  const read = new Map<LiftName, ReadLift>();
+  for (const { lift, value, by } of lifts) {
+    if (read.has(lift)) throw new Error(`${name.weightClass} lists its ${lift} twice`);
+    read.set(lift, { value, by });
   }
-  const missing = LIFT_FIELDS.filter((field) => !read.has(field));
-  if (missing.length) throw new Error(`${group.weightClass} has no ${missing.join(', ')}`);
-  if ([...read.values()].every((lift) => lift.value === null)) {
-    if (allowMissing) return null;
-    throw new Error(`${group.weightClass} has no record`);
-  }
-  const record: WchRecord = { recordType: WCH_FEDERATION, ...group, snatchRecord: null, cjRecord: null, totalRecord: null };
-  for (const { field, value, holder } of read.values()) {
-    if (value === null && !allowMissing) throw new Error(`${group.weightClass} has no ${field}`);
-    record[field] = value;
-    if (holder) record[HOLDER_OF[field]] = holder;
-  }
-  return record;
+  const [snatch, cj, total] = LIFT_NAMES.map((lift) => read.get(lift));
+  if (!snatch || !cj || !total) throw new Error(`${name.weightClass} has no ${LIFT_NAMES.filter((lift) => !read.has(lift)).join(', ')}`);
+  const unset = LIFT_NAMES.filter((lift) => read.get(lift)?.value === null);
+  if (allowMissing && unset.length === LIFT_NAMES.length) return null;
+  if (!allowMissing && unset.length > 0) throw new Error(`${name.weightClass} has no ${unset.length === LIFT_NAMES.length ? 'record' : unset.join(', ')}`);
+  return recordClass(name, { snatch, cj, total });
 }
 
 export const NATIONAL_AGES = ['Junior', 'Senior'] as const;
 export const GENDERS = ['Women', 'Men'] as const;
 
-const NATIONAL_LIFTS: Record<string, LiftField> = {
-  snatch: 'snatchRecord',
-  'clean & jerk': 'cjRecord',
-  'clean and jerk': 'cjRecord',
-  total: 'totalRecord',
-};
-
 const REQUIRED_COLUMNS = ['category', 'lift', 'record', 'athlete', 'date'] as const;
 
-export function nationalGroup(title: string): { ageCategory: string; gender: string } | null {
+export function nationalGroup(title: string): RecordGroup | null {
   const match = /^(Junior|Senior) (Women|Men)$/i.exec(squash(title));
   if (!match) return null;
   const age = (match[1] ?? '').toLowerCase() === 'junior' ? 'Junior' : 'Senior';
@@ -146,23 +111,23 @@ function recordValue(cell: Cell | undefined): number {
   return value;
 }
 
-function readBlock(block: Block, group: { ageCategory: string; gender: string }): WchRecord[] {
+function readBlock(block: Block, group: RecordGroup): RecordClass[] {
   const [header, ...rows] = block.rows;
   const columns = columnsOf(header);
   const at = (row: readonly Cell[], name: string) => {
     const index = columns.get(name);
     return index === undefined ? undefined : row[index];
   };
-  const classes = new Map<string, ReadLift[]>();
+  const classes = new Map<string, LabelledLift[]>();
   for (const row of rows) {
     const weightClass = wchWeightClass(cellText(at(row, 'category')));
     const liftName = cellText(at(row, 'lift'));
-    const field = NATIONAL_LIFTS[liftName.toLowerCase()];
-    if (!field) throw new Error(`${weightClass} has an unreadable lift ${JSON.stringify(liftName)}`);
+    const lift = liftNamed(liftName);
+    if (!lift) throw new Error(`${weightClass} has an unreadable lift ${JSON.stringify(liftName)}`);
     const value = recordValue(at(row, 'record'));
-    const holder = recordHolder(value, cellText(at(row, 'athlete')), wchRecordDate(at(row, 'date')), cellText(at(row, 'session')));
+    const by = recordHolder(value, cellText(at(row, 'athlete')), wchRecordDate(at(row, 'date')), cellText(at(row, 'session')));
     const lifts = classes.get(weightClass) ?? [];
-    lifts.push({ field, value, holder });
+    lifts.push({ lift, value, by });
     classes.set(weightClass, lifts);
   }
   if (classes.size === 0) throw new Error('lists no weight classes');
@@ -172,7 +137,7 @@ function readBlock(block: Block, group: { ageCategory: string; gender: string })
 export function parseWchNationalRecords(sheets: readonly Sheet[]): ParsedWchRecords {
   const sheet = sheets.find((s) => s.name.trim().toLowerCase() === 'records');
   if (!sheet) throw new Error(`the records workbook has no Records sheet (it has ${sheets.map((s) => JSON.stringify(s.name)).join(', ') || 'none'})`);
-  const records: WchRecord[] = [];
+  const records: RecordClass[] = [];
   const failures: SourceFailure[] = [];
   const read = new Set<string>();
   for (const block of blocksOf(sheet.rows)) {

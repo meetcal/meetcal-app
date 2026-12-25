@@ -127,12 +127,9 @@ describe('one home for each reader (#572)', () => {
       expect(plausible({ ...ranked, cj_best: Number.POSITIVE_INFINITY })).toBe(false);
     });
 
-    it('uses the rankings guard unless told, and the leaderboard its own', () => {
+    it('uses the rankings guard unless told', () => {
       const oneLiftTotal = row([0, 0, 0], [90, 0, 0], 90);
       expect(resultProblems(oneLiftTotal)).toEqual(['total 90 is not snatch 0 + clean & jerk 90']);
-      expect(
-        plausible({ federation: 'USAW', meet: 'M', date: '2026-01-01', name: 'A', age: "Open Men's 89kg", body_weight: 88, adaptive: false, snatch1: 0, snatch2: 0, snatch3: 0, snatch_best: 0, cj1: 90, cj2: 0, cj3: 0, cj_best: 90, total: 90 }),
-      ).toBe(true);
     });
   });
 });

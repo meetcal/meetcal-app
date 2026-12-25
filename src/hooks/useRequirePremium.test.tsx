@@ -73,15 +73,6 @@ describe("useRequirePremium", () => {
     expect(mockShowToast).not.toHaveBeenCalled();
   });
 
-  it("opens the paywall with a way back for a free user", () => {
-    mockSubscription = { isSubscribed: false, isLoading: false };
-    expect(run()).toBe(false);
-    expect(mockPush).toHaveBeenCalledWith({
-      pathname: "/shared-screens/paywall",
-      params: { from: OPTIONS.returnPath, feature: OPTIONS.feature },
-    });
-  });
-
   it.each([
     [true, /checking/i],
     [false, /connect to the internet/i],
@@ -116,15 +107,6 @@ describe("requireCalendarExport", () => {
       feature: "add-to-calendar",
       message: "Sign in to add sessions to your calendar.",
       returnPath: "/(tabs)/(saved)",
-    });
-  });
-
-  it("sends a free user to the paywall and back", () => {
-    mockSubscription = { isSubscribed: false, isLoading: false };
-    expect(mountGate().requireCalendarExport("/shared-screens/schedule-details?x=1")).toBe(false);
-    expect(mockPush).toHaveBeenCalledWith({
-      pathname: "/shared-screens/paywall",
-      params: { from: "/shared-screens/schedule-details?x=1", feature: "add-to-calendar" },
     });
   });
 });

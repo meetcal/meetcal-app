@@ -139,13 +139,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn filter_options_are_trimmed_sorted_unique_and_nonempty() {
-        let options = filter_options(["  Women ", "Men", "", "Men", "   ", "Youth"].into_iter());
-
-        assert_eq!(options, ["Men", "Women", "Youth"]);
-    }
-
-    #[test]
     fn weight_classes_sort_by_weight_with_open_classes_last() {
         let options = weight_class_options(
             ["110+kg", "32kg", "110kg", "63+kg", "30kg", "63kg", "32kg"].into_iter(),

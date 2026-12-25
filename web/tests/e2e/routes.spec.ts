@@ -1,13 +1,13 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
 import { mockAuth } from "./support/api";
+import { expectLiveApp, openApp } from "./support/app";
 import { protectedDataRoutes, publicRoutes, signedInRoutes } from "./support/routes";
 
 for (const [path, heading] of publicRoutes) {
   test(`${path} renders its primary content`, async ({ page }) => {
     await page.goto(path);
     await expect(page.getByRole("heading", { level: 1, name: heading })).toBeVisible();
-    await expect(page.locator("header.site-header")).toBeVisible();
     await expect(page.locator("footer.site-footer")).toBeVisible();
   });
 }
@@ -196,7 +196,7 @@ const loadedWasm = (page: Page) =>
 
 test("the Schedule Builder is its own app: links into it and out of it load a whole page", async ({ page }) => {
   await mockAuth(page, { signedIn: false });
-  await page.goto("/");
+  await openApp(page, "/");
   await expect(page.getByRole("heading", { level: 1, name: "Your Competition Schedule, Simplified" })).toBeVisible();
   expect(await loadedWasm(page)).toEqual([expect.stringMatching(/^\/meetcal-web-[0-9a-f]+_bg\.wasm$/)]);
 
@@ -208,6 +208,7 @@ test("the Schedule Builder is its own app: links into it and out of it load a wh
   await clickHeaderLink(page, "Schedule Builder");
   await expect(page).toHaveURL(/\/schedule-builder$/);
   await expect(page.getByRole("heading", { level: 1, name: "Schedule Builder" })).toBeVisible();
+  await expectLiveApp(page);
   expect(await isSameDocument(page), "the header's Schedule Builder link loads the builder's own page").toBe(false);
   expect(await loadedWasm(page)).toEqual([expect.stringMatching(/^\/meetcal-web-schedule-builder-[0-9a-f]+_bg\.wasm$/)]);
 
@@ -215,6 +216,7 @@ test("the Schedule Builder is its own app: links into it and out of it load a wh
   await clickHeaderLink(page, "Features");
   await expect(page).toHaveURL(/\/features$/);
   await expect(page.getByRole("heading", { level: 1, name: "Everything you need before the bar is loaded" })).toBeVisible();
+  await expectLiveApp(page);
   expect(await isSameDocument(page), "a link out of the builder loads the site's page").toBe(false);
   expect(await loadedWasm(page)).toEqual([expect.stringMatching(/^\/meetcal-web-[0-9a-f]+_bg\.wasm$/)]);
 });

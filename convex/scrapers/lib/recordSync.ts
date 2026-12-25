@@ -1,66 +1,65 @@
+import * as Effect from 'effect/Effect';
+
 import type { ActionCtx } from '../../_generated/server';
 import { internal } from '../../_generated/api';
 import { sourcesFailed, type SourceFailure } from '../../lib/cronAlerts';
-import { previewPrune, writeThenPrune } from './prune';
-import { recordRow, type RowOutcome as Outcome, tally, type ScrapedLifts } from './recordRows';
+import type { RecordClass, RecordGroup } from '../parse/recordClass';
+import { previewPrune, writeThenPrune, type PruneOptions } from './prune';
+import { recordRow, syncSummary, tally, type RowOutcome, type SyncCounts } from './recordRows';
+import { SourceUnreadable, storing } from './sourceError';
 
-type ScrapedRecord = ScrapedLifts & { recordType: string; ageCategory: string; gender: string; weightClass: string };
+export type RecordSyncResult = SyncCounts & { records: RecordClass[]; failedSections: string[] };
 
-export type RecordSyncResult<Scraped extends ScrapedRecord> = {
-  records: Scraped[];
-  inserted: number;
-  updated: number;
-  deleted: string[];
-  failedSections: string[];
-  pruneRefused?: string;
-};
-
-type RecordSync<Scraped extends ScrapedRecord> = {
+type RecordSync = {
   job: string;
   recordType: string;
   source: string;
-  records: Scraped[];
+  records: RecordClass[];
   failures: SourceFailure[];
   dryRun: boolean | undefined;
   allowShrink: boolean | undefined;
-  groups?: { ageCategory: string; gender: string }[];
+  groups?: RecordGroup[];
+  onFailure?: 'keepStale' | 'pruneReadGroups';
 };
 
-export async function syncRecordType<Scraped extends ScrapedRecord>(
+const NOTHING_WRITTEN = { inserted: 0, updated: 0, unchanged: 0 };
+
+export const syncRecordType = Effect.fnUntraced(function* (
   ctx: Pick<ActionCtx, 'runMutation'>,
-  { job, recordType, source, records, failures, dryRun, allowShrink, groups }: RecordSync<Scraped>,
-): Promise<RecordSyncResult<Scraped>> {
+  { job, recordType, source, records, failures, dryRun, allowShrink = false, groups, onFailure = 'keepStale' }: RecordSync,
+) {
   const failedSections = failures.map((failure) => failure.source);
+  for (const { source: section, error } of failures) console.error(`${job}: ${section}: ${error}`);
+  const keepsStale = failures.length > 0 && onFailure === 'keepStale';
   if (records.length === 0) {
-    if (failures.length) throw sourcesFailed(`${job}: nothing read from ${source}`, failures);
-    throw new Error(`${job}: nothing parsed from ${source}`);
+    if (failures.length) return yield* Effect.fail(sourcesFailed(`${job}: nothing read from ${source}`, failures));
+    return yield* new SourceUnreadable({ message: `${job}: nothing parsed from ${source}` });
   }
-  const prune = (options: { allowShrink: boolean; dryRun: boolean }): Promise<{ deleted: string[] }> =>
-    ctx.runMutation(internal.ingest.pruneRecords, {
-      recordType,
-      ...(groups && { groups }),
-      keep: records.map((r) => ({ ageCategory: r.ageCategory, gender: r.gender, weightClass: r.weightClass })),
-      ...options,
-    });
+  const prune = (options: PruneOptions) =>
+    storing(
+      (): Promise<{ deleted: string[] }> =>
+        ctx.runMutation(internal.ingest.pruneRecords, {
+          recordType,
+          ...(groups && { groups }),
+          keep: records.map(({ ageCategory, gender, weightClass }) => ({ ageCategory, gender, weightClass })),
+          ...options,
+        }),
+    );
   if (dryRun) {
-    const preview = failures.length ? { deleted: [] } : await previewPrune(prune, allowShrink ?? false);
-    return { records, inserted: 0, updated: 0, failedSections, ...preview };
+    const previewed: RecordSyncResult = { records, failedSections, ...NOTHING_WRITTEN, ...(keepsStale ? { deleted: [] } : yield* previewPrune(prune, allowShrink)) };
+    return previewed;
   }
 
-  const upsert = (): Promise<Outcome[]> =>
-    ctx.runMutation(internal.ingest.upsertRecords, {
-      allowShrink: allowShrink ?? false,
-      rows: records.map((r) => recordRow({ recordType: r.recordType }, r)),
-    });
-  const log = (outcomes: Outcome[], deleted: string[]) => {
-    const { inserted, updated } = tally(outcomes);
-    console.log(`${job}: ${records.length} parsed, ${inserted} inserted, ${updated} updated, ${deleted.length} deleted${deleted.length ? ` (${deleted.join(', ')})` : ''}`);
-    return { inserted, updated };
-  };
+  const upsert = storing((): Promise<RowOutcome[]> => ctx.runMutation(internal.ingest.upsertRecords, { allowShrink, rows: records.map((record) => recordRow({ recordType }, record)) }));
+  const store = keepsStale ? upsert.pipe(Effect.map((written) => ({ written, deleted: [] }))) : writeThenPrune(prune, allowShrink, upsert);
+  const { written, deleted } = yield* store.pipe(
+    Effect.mapError((error) => sourcesFailed(`${job}: nothing stored`, [...failures, { source: 'sync', error: error.message }])),
+  );
+  const stored: SyncCounts = { ...tally(written), deleted };
+  console.log(syncSummary(job, `${records.length} parsed`, stored));
   if (failures.length) {
-    log(await upsert(), []);
-    throw sourcesFailed(`${job}: sections not read, stale classes not pruned`, failures);
+    return yield* Effect.fail(sourcesFailed(keepsStale ? `${job}: sections not read, stale classes not pruned` : `${job}: sections not read, the rest was stored`, failures));
   }
-  const { written, deleted } = await writeThenPrune(prune, allowShrink ?? false, upsert);
-  return { records, ...log(written, deleted), deleted, failedSections };
-}
+  const synced: RecordSyncResult = { records, failedSections, ...stored };
+  return synced;
+});

@@ -1,5 +1,6 @@
 import { itemAt } from '../../lib/json';
-import { recordHolder, setHolder, type RecordHolder } from './holder';
+import { recordHolder, type RecordHolder } from './holder';
+import { liftNamed, liftOf, recordClass, setLift, type LiftName, type RecordClass } from './recordClass';
 import { MONTH_NUMBERS, pad2 } from '../../lib/dates';
 import { unescapeHtml } from '../lib/html';
 import type { PdfLine, PdfLineOptions } from '../lib/pdf';
@@ -7,19 +8,6 @@ import type { PdfLine, PdfLineOptions } from '../lib/pdf';
 export const PAGE_URL = 'https://usamasters.net/masters-records-grand-slam';
 
 export const PDF_OPTIONS = { xTolerance: 2, yTolerance: 2, asDisplayed: true } as const satisfies PdfLineOptions;
-
-export type UsamwRecord = {
-  recordType: 'USAMW';
-  ageCategory: string;
-  gender: string;
-  weightClass: string;
-  snatchRecord: number | null;
-  cjRecord: number | null;
-  totalRecord: number | null;
-  snatchBy?: RecordHolder;
-  cjBy?: RecordHolder;
-  totalBy?: RecordHolder;
-};
 
 export function discoverRecordPdfs(page: string): { Men: string; Women: string } {
   const html = unescapeHtml(page);
@@ -46,6 +34,7 @@ export function ageCategory(text: string): string | null {
   return open ? `Masters ${open[1]}` : null;
 }
 
+const LIFTS_USAMW_ABBREVIATES: Readonly<Record<string, LiftName>> = { SNA: 'snatch', CNJ: 'cj', CLEAN: 'cj', TOT: 'total' };
 const LINE = /^(\d+\+?)\s+(SNA|SNATCH|CNJ|C&J|CLEAN|TOT|TOTAL)\s+(\d+(?:\.\d+)?)\b/i;
 
 const LATEST_TWO_DIGIT_YEAR_IN_THE_2000S = 50;
@@ -116,35 +105,33 @@ function lineHolder(value: number, rest: string, cells: string[] | undefined): R
   return recordHolder(value, name, recordsDate(words[at] ?? ''), competition, site);
 }
 
-type Lift = 'snatchRecord' | 'cjRecord' | 'totalRecord';
-
 const LIFT_CORRECTIONS: readonly {
   gender: string;
   ageCategory: string;
   weightClass: string;
-  lift: Lift;
+  lift: LiftName;
   holder: RecordHolder;
   printed: number;
   value: number;
 }[] = [
-  { gender: 'Women', ageCategory: 'Masters 40', weightClass: '86kg', lift: 'totalRecord', holder: { name: 'ONG Jaquelin', date: '2026-09-24' }, printed: 1744, value: 174 },
-  { gender: 'Women', ageCategory: 'Masters 55', weightClass: '69kg', lift: 'snatchRecord', holder: { name: 'NICHOLS Stacy', date: '2026-09-19' }, printed: 488, value: 48 },
+  { gender: 'Women', ageCategory: 'Masters 40', weightClass: '86kg', lift: 'total', holder: { name: 'ONG Jaquelin', date: '2026-09-24' }, printed: 1744, value: 174 },
+  { gender: 'Women', ageCategory: 'Masters 55', weightClass: '69kg', lift: 'snatch', holder: { name: 'NICHOLS Stacy', date: '2026-09-19' }, printed: 488, value: 48 },
 ];
 
-const HOLDER_OF: Record<Lift, 'snatchBy' | 'cjBy' | 'totalBy'> = { snatchRecord: 'snatchBy', cjRecord: 'cjBy', totalRecord: 'totalBy' };
-
-function correctLifts(record: UsamwRecord): string[] {
-  return LIFT_CORRECTIONS.filter(
-    (c) =>
-      c.gender === record.gender &&
-      c.ageCategory === record.ageCategory &&
-      c.weightClass === record.weightClass &&
-      record[c.lift] === c.printed &&
-      record[HOLDER_OF[c.lift]]?.name === c.holder.name &&
-      record[HOLDER_OF[c.lift]]?.date === c.holder.date,
-  ).map((c) => {
-    record[c.lift] = c.value;
-    return `${record.gender} ${record.ageCategory} ${record.weightClass} ${c.lift}: printed ${c.printed}, stored ${c.value}`;
+function correctLifts(record: RecordClass): string[] {
+  return LIFT_CORRECTIONS.filter((correction) => {
+    const { value, by } = liftOf(record, correction.lift);
+    return (
+      correction.gender === record.gender &&
+      correction.ageCategory === record.ageCategory &&
+      correction.weightClass === record.weightClass &&
+      value === correction.printed &&
+      by?.name === correction.holder.name &&
+      by.date === correction.holder.date
+    );
+  }).map(({ lift, printed, value }) => {
+    setLift(record, lift, value, liftOf(record, lift).by);
+    return `${record.gender} ${record.ageCategory} ${record.weightClass} ${lift}: printed ${printed}, stored ${value}`;
   });
 }
 
@@ -152,8 +139,8 @@ function weightOrder(weightClass: string): number {
   return Number(weightClass.replace('+kg', '.5').replace('kg', ''));
 }
 
-export function parseRecordPages(pages: (string | PdfLine)[][], gender: string, corrections: string[] = []): UsamwRecord[] {
-  const byKey = new Map<string, UsamwRecord>();
+export function parseRecordPages(pages: (string | PdfLine)[][], gender: string, corrections: string[] = []): RecordClass[] {
+  const byKey = new Map<string, RecordClass>();
   for (const page of pages) {
     const nonEmpty = page
       .map((l) => (typeof l === 'string' ? { text: l.trim(), cells: undefined } : { text: l.text.trim(), cells: lineCells(l) }))
@@ -169,33 +156,15 @@ export function parseRecordPages(pages: (string | PdfLine)[][], gender: string, 
       if (!match) continue;
       const weightClass = `${match[1]}kg`;
       const key = `${age}|${gender}|${weightClass}`;
-      const record = byKey.get(key) ?? {
-        recordType: 'USAMW' as const,
-        ageCategory: age,
-        gender,
-        weightClass,
-        snatchRecord: null,
-        cjRecord: null,
-        totalRecord: null,
-      };
+      const record = byKey.get(key) ?? recordClass({ ageCategory: age, gender, weightClass });
       const value = Math.trunc(Number(match[3]));
-      const lift = itemAt(match, 2).toUpperCase();
-      const holder = lineHolder(value, line.slice(match[0].length), cells);
-      if (lift.startsWith('SNA')) {
-        record.snatchRecord = value;
-        setHolder(record, 'snatchBy', holder);
-      } else if (lift === 'CNJ' || lift === 'C&J' || lift.startsWith('CLEAN')) {
-        record.cjRecord = value;
-        setHolder(record, 'cjBy', holder);
-      } else if (lift.startsWith('TOT')) {
-        record.totalRecord = value;
-        setHolder(record, 'totalBy', holder);
-      }
+      const lift = LIFTS_USAMW_ABBREVIATES[itemAt(match, 2).toUpperCase()] ?? liftNamed(itemAt(match, 2));
+      if (lift) setLift(record, lift, value, lineHolder(value, line.slice(match[0].length), cells));
       byKey.set(key, record);
     }
   }
   for (const record of byKey.values()) corrections.push(...correctLifts(record));
-  const ageNumber = (r: UsamwRecord) => Number(/\d+/.exec(r.ageCategory)![0]);
+  const ageNumber = (r: RecordClass) => Number(/\d+/.exec(r.ageCategory)![0]);
   return [...byKey.values()].sort(
     (a, b) =>
       (a.gender < b.gender ? -1 : a.gender > b.gender ? 1 : 0) ||

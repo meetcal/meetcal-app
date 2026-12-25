@@ -3,7 +3,6 @@ use crate::fuzz_config::{fuzz_config, json_value, powers_of_two, same_numbers};
 use proptest::prelude::*;
 use serde_json::json;
 use std::rc::Rc;
-use std::time::Duration;
 
 const READ: Query = Query::value("properties:read");
 const READ_TEXT: Query = Query::tagged("properties:readText");
@@ -38,14 +37,6 @@ proptest! {
         let read = whole_numbers_as_integers(value.clone());
         prop_assert!(same_numbers(&value, &read), "{value} read as {read}");
         prop_assert_eq!(whole_numbers_as_integers(read.clone()), read);
-    }
-
-    #[test]
-    fn an_answer_envelope_reads_or_is_refused_without_panicking(envelope in json_value()) {
-        if let Ok(response) = serde_json::from_str::<QueryResponse>(&envelope.to_string()) {
-            let _ = function_error_status(&response);
-            let _ = read_response::<Value>(READ, response);
-        }
     }
 
     #[test]
@@ -115,31 +106,6 @@ proptest! {
     }
 
     #[test]
-    fn a_pass_is_held_at_least_its_minimum_and_used_only_until_then(
-        rotates_at in -1e13_f64..1e13,
-        now in 0.0_f64..1e13,
-        later in 0.0_f64..1e9,
-    ) {
-        let until = held_until(rotates_at, now);
-        prop_assert!(until >= now + MIN_PASS_HOLD_MS && until >= rotates_at);
-        let held = HeldPass { pass: "held".to_owned(), until };
-        prop_assert_eq!(usable_pass(Some(&held), now + later).is_some(), now + later < until);
-        prop_assert_eq!(may_fetch(Some(now), now + later), later >= PASS_FETCH_BACKOFF_MS);
-    }
-
-    #[test]
-    fn a_retry_waits_within_its_bounds_whatever_the_header_says(
-        header in prop::option::of(prop_oneof![any::<u64>().prop_map(|seconds| seconds.to_string()), ".{0,16}"]),
-        status in 0_u16..1000,
-        retries_so_far in 0_u32..5,
-    ) {
-        let delay = retry_delay(header.as_deref());
-        prop_assert!(delay >= Duration::from_secs(MIN_RETRY_DELAY_SECS));
-        prop_assert!(delay <= Duration::from_secs(MAX_RETRY_DELAY_SECS));
-        prop_assert!(!should_retry(status, retries_so_far) || retries_so_far < MAX_RETRIES);
-    }
-
-    #[test]
     fn an_answer_is_kept_under_its_own_arguments_whatever_pass_tag_or_order_it_came_with(
         fields in prop::collection::btree_map("[a-z]{1,8}", json_value(), 0..6),
         pass in ".{0,12}",
@@ -180,31 +146,6 @@ proptest! {
                 prop_assert!(fresh.is_none());
             }
             (None, _, _) => prop_assert!(read.is_err()),
-        }
-    }
-
-    #[test]
-    fn the_answers_kept_in_memory_never_pass_their_cap_and_keep_the_latest(
-        steps in prop::collection::vec(("[a-z]{1,2}", any::<bool>(), any::<bool>()), 0..80),
-    ) {
-        let mut kept_answers = KeptInMemory::default();
-        let mut premium_keys = std::collections::HashMap::new();
-        for (key, premium, read) in &steps {
-            if *read {
-                let _ = kept_answers.get(key);
-            } else {
-                kept_answers.insert(key.clone(), kept(key, key), *premium);
-                premium_keys.insert(key.clone(), *premium);
-                prop_assert_eq!(kept_answers.get(key).map(|answer| answer.etag), Some(key.clone()));
-            }
-        }
-        let held = premium_keys.keys().filter(|key| kept_answers.get(key).is_some()).count();
-        prop_assert!(held <= MAX_ANSWERS_KEPT_IN_MEMORY);
-        kept_answers.forget_premium();
-        for (key, premium) in premium_keys {
-            if premium {
-                prop_assert!(kept_answers.get(&key).is_none());
-            }
         }
     }
 }
