@@ -122,7 +122,10 @@ export async function readStoredBests(names: readonly string[]): Promise<BestsBy
   return Object.fromEntries(uniqueNames.map((name) => [name, stored[name]?.bests ?? emptyBests()]));
 }
 
-export async function loadBests(names: readonly string[]): Promise<BestsByName> {
+export async function loadBests(
+  names: readonly string[],
+  { onDownloaded }: { onDownloaded?: (bests: BestsByName) => void } = {},
+): Promise<BestsByName> {
   const bests: BestsByName = {};
   const keepRemembered = (name: string): boolean => {
     const remembered = recall(name);
@@ -142,7 +145,13 @@ export async function loadBests(names: readonly string[]): Promise<BestsByName> 
   if (needingLookup.length === 0) return bests;
 
   const lookups = Array.from(lookupsFor(needingLookup));
+  let isSettled = false;
+  const downloaded = onDownloaded && fallbackBests(needingLookup, stored);
+  void downloaded?.then((found) => {
+    if (!isSettled) onDownloaded?.(found);
+  });
   const outcomes = await Promise.allSettled(lookups.map(([lookup]) => lookup));
+  isSettled = true;
   const failures: unknown[] = [];
   const notAnswered: string[] = [];
   outcomes.forEach((outcome, index) => {
@@ -154,7 +163,12 @@ export async function loadBests(names: readonly string[]): Promise<BestsByName> 
     }
   });
 
-  if (notAnswered.length > 0) Object.assign(bests, await fallbackBests(notAnswered, stored));
+  if (notAnswered.length > 0) {
+    const fallback = await (downloaded ?? fallbackBests(notAnswered, stored));
+    for (const name of notAnswered) {
+      if (fallback[name]) bests[name] = fallback[name];
+    }
+  }
   if (failures.length > 0 && Object.keys(bests).length === 0) throw failures[0];
   return bests;
 }

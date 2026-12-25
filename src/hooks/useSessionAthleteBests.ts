@@ -84,7 +84,11 @@ export function useSessionAthleteBests(
           });
         }
 
-        const bestsMap = await loadBests(athleteNames);
+        const bestsMap = await loadBests(athleteNames, {
+          onDownloaded: (downloaded) => {
+            if (!cancelled) setAthleteBests((shown) => ({ ...shown, ...downloaded }));
+          },
+        });
         if (cancelled) return;
         setAthleteBests(bestsMap);
 

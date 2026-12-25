@@ -217,6 +217,43 @@ describe("loadBests for one athlete", () => {
   });
 });
 
+describe("bests shown while a lookup runs", () => {
+  it("hands over the downloaded bests of the names it asks about, before the answer", async () => {
+    const pending = Promise.withResolvers<unknown>();
+    mockFetchApiYearBestsByNames.mockReturnValue(pending.promise);
+    mockGetStoredAthleteBestsForNames.mockResolvedValue({
+      Fresh: storedBests({ snatch_best: null, cj_best: null, total: null }, true),
+    });
+    mockGetAllCachedLiftingResultsForAthletes.mockResolvedValue({
+      Asked: [liftRow({ date: "2099-01-01", snatch_best: 100, cj_best: 120, total: 220 })],
+    });
+    const onDownloaded = jest.fn();
+
+    const loading = athleteBests.loadBests(["Fresh", "Asked"], { onDownloaded });
+    await flushPromises();
+    expect(onDownloaded.mock.calls).toEqual([[{ Asked: bests(100, 120, 220) }]]);
+    expect(mockGetAllCachedLiftingResultsForAthletes).toHaveBeenCalledWith(["Asked"]);
+
+    pending.reject(new Error("timed out"));
+    await expect(loading).resolves.toEqual({ Fresh: bests(0, 0, 0), Asked: bests(100, 120, 220) });
+    expect(mockGetAllCachedLiftingResultsForAthletes).toHaveBeenCalledTimes(1);
+  });
+
+  it("never replaces an answer with downloaded bests read after it", async () => {
+    const history = Promise.withResolvers<Record<string, AthleteMeetResult[]>>();
+    mockGetAllCachedLiftingResultsForAthletes.mockReturnValue(history.promise);
+    answerWindow({ bestSnatch: 105, bestCJ: 125, bestTotal: 230 });
+    const onDownloaded = jest.fn();
+
+    await expect(athleteBests.loadBests(["Asked"], { onDownloaded })).resolves.toEqual({
+      Asked: bests(105, 125, 230),
+    });
+    history.resolve({ Asked: [liftRow({ date: "2099-01-01", snatch_best: 100, cj_best: 120, total: 220 })] });
+    await flushPromises();
+    expect(onDownloaded).not.toHaveBeenCalled();
+  });
+});
+
 describe("offline fallback date window", () => {
   it("compares result dates as calendar dates, keeping a result on the cutoff day", async () => {
     const { getHistoryCutoffDate, YEAR_BESTS_YEARS } = jest.requireActual<
