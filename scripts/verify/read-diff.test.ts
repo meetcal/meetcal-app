@@ -7,6 +7,10 @@ describe('testsThatReadAsText', () => {
     ['web/src/utils/api/meet_submissions.rs', 'src/lib/meet-submission.test.ts'],
     ['plugins/ios-app-intents/Entities.swift', 'src/lib/premium-surfaces.test.ts'],
     ['plugins/ios-app-intents/SnippetViews.swift', 'convex-tests/access.test.ts'],
+    ['fixtures/wire/meetSubmissions.submit.json', 'convex-tests/wireFixtures.test.ts'],
+    ['fixtures/wire/meetSubmissions.submit.json', 'src/lib/api/meetcal-api.wire.test.ts'],
+    ['convex-tests/scrapers/fixtures/wch-markers-men-2026-20261219.json', 'convex-tests/scrapers/wchQualifyingTotals.test.ts'],
+    ['convex-tests/scrapers/pdfRunLines.mjs', 'convex-tests/scrapers/usamw.test.ts'],
   ])('finds the test that reads %s, though it never spells the whole path', (path, test) => {
     expect(testsThatReadAsText([path])).toContain(test);
   });

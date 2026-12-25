@@ -33,7 +33,14 @@ export const whatWasChecked = (): string => {
   return uncommitted === 0 ? `Checked commit ${commit}.` : `Checked ${commit} with ${uncommitted} uncommitted files: commit them and run again before you push.`;
 };
 
-const READ_AS_TEXT = /\.(?:rs|swift|kt)$|^(?:web|cli)\/.*\.json$/;
+const READ_AS_TEXT = /\.(?:rs|swift|kt)$|^(?:web|cli|fixtures|scripts)\/.*\.json$|\/fixtures\/|\.mjs$/;
+
+const WIRE_FIXTURE_TESTS = ['convex-tests/wireFixtures.test.ts', 'src/lib/api/meetcal-api.wire.test.ts'];
+
+const testsOfFixtures = (paths: readonly string[]): string[] => [
+  ...(paths.some((path) => path.startsWith('fixtures/wire/')) ? WIRE_FIXTURE_TESTS : []),
+  ...(paths.some((path) => path.startsWith('convex-tests/scrapers/fixtures/')) ? globSync('convex-tests/scrapers/*.test.ts') : []),
+];
 
 const nativeFolder = (path: string): string[] => /^(?:plugins|targets)\/([^/]+)\//.exec(path)?.slice(1) ?? [];
 
@@ -46,5 +53,5 @@ export const testsThatReadAsText = (paths: readonly string[]): string[] => {
   const found = [...names].flatMap((name) =>
     spawnSync('git', ['grep', '-lwF', '--untracked', '-e', name, '--', '*.test.ts', '*.test.tsx'], { encoding: 'utf8' }).stdout.split('\n').filter(Boolean),
   );
-  return [...new Set(found)];
+  return [...new Set([...testsOfFixtures(paths), ...found])];
 };

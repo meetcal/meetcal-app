@@ -54,6 +54,29 @@ describe('findTwins', () => {
     expect(namesOf(first, top)).toEqual([['first', 'top']]);
   });
 
+  it.each([
+    ['an index file', "import { cut } from './x';", "import { cut } from '@/lib/x/index';"],
+    ['an extension', "import { cut } from './x';", "import { cut } from '@/lib/x.ts';"],
+    ['a node: prefix', "import { cut } from 'path';", "import { cut } from 'node:path';"],
+    ['an assets alias', "import { cut } from '@/assets/x';", "import { cut } from '../../assets/x';"],
+    ['a default import', "import React from 'react';", "import * as React from 'react';"],
+    ['a module that re-exports it by name', "import { cut } from './named';", "import { cut } from './x';"],
+    ['a module that re-exports everything', "import { cut } from './all';", "import { cut } from './x';"],
+    ['the file that declares it', "import { Cut as cut } from './b';", 'class Cut {}\nconst cut = Cut;'],
+  ])('finds a copy that reaches the same import through %s', (spelling, first, second) => {
+    const used = spelling === 'a default import' ? 'React' : 'cut';
+    const copied = spelling === 'the file that declares it' ? 'Cut' : used;
+    const body = (name: string) => `(list: string[]) => list.filter(Boolean).map((row) => new ${name}(row, 4));`;
+    const modules = [
+      { path: 'src/lib/x.ts', text: 'export const cut = 1;' },
+      { path: 'src/lib/named.ts', text: "export { cut } from './x';" },
+      { path: 'src/lib/all.ts', text: "export * from './x';" },
+    ];
+    const a = { path: 'src/lib/a.ts', text: `${first}\nconst a = ${body(used)}` };
+    const b = { path: 'src/lib/b.ts', text: `${second}\nconst b = ${body(copied)}` };
+    expect(namesOf(...modules, a, b)).toEqual([['a', 'b']]);
+  });
+
   it('does not ask the app and Convex to share a function they cannot import from each other', () => {
     expect(namesOf(squash, { ...squash, path: 'src/lib/a.ts' })).toEqual([]);
   });

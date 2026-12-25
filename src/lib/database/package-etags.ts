@@ -19,12 +19,12 @@ function parsePackageEtags(raw: string): Record<string, string> {
   return etags;
 }
 
-async function readStoredPackageEtags(): Promise<Record<string, string>> {
+export async function readStoredPackageEtags(): Promise<Record<string, string>> {
   const raw = await AsyncStorage.getItem(PACKAGE_ETAG_STORAGE_KEY);
   return raw ? parsePackageEtags(raw) : {};
 }
 
-export async function readPackageEtags(): Promise<Record<string, string>> {
+async function readPackageEtags(): Promise<Record<string, string>> {
   try {
     return await readStoredPackageEtags();
   } catch (error) {
