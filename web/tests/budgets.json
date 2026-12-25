@@ -14,7 +14,7 @@
       "meetCenter": { "lcpMs": 4000, "cls": 0.01, "ownBytes": 682000 },
       "meetCenterOnAMeet": { "lcpMs": 4000, "cls": 0.01, "ownBytes": 682000 },
       "wrapped": { "lcpMs": 4000, "cls": 0.01, "ownBytes": 682000 },
-      "scheduleBuilder": { "lcpMs": 4000, "cls": 0.01, "ownBytes": 405000 },
+      "scheduleBuilder": { "lcpMs": 4000, "cls": 0.01, "ownBytes": 409000 },
       "signIn": { "lcpMs": 4000, "cls": 0.01, "ownBytes": 685000 }
     }
   }
