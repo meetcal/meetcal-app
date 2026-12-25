@@ -9,7 +9,7 @@ use crate::utils::bests::NAMES_PER_BESTS_READ;
 use crate::utils::device_login::MAX_DEVICE_NAME_CHARS;
 use crate::utils::federations::HIDDEN_FEDERATIONS;
 use crate::utils::filters::MAX_YEARS;
-use crate::utils::weight_class::WeightClass;
+use meetcal_wire::weight_class::WeightClass;
 
 const INSTALLED_CLIS: &str = "released CLIs keep the value they were built with, so a lower server \
                               limit refuses their requests (400): raise a limit freely, and never \

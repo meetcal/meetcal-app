@@ -18,59 +18,34 @@ enum IntentFailure {
     }
 }
 
-enum PremiumFeature: String, AppEnum {
-    case qualifyingTotals
-    case standards
-    case rankings
-    case records
+enum PremiumFeature {
+    case compData(CompDataDestination)
     case athleteResults
-
-    static var typeDisplayRepresentation = TypeDisplayRepresentation(name: "Premium Feature")
-
-    static var caseDisplayRepresentations: [PremiumFeature: DisplayRepresentation] = [
-        .qualifyingTotals: "Qualifying Totals",
-        .standards: "A/B Standards",
-        .rankings: "International Rankings",
-        .records: "Records",
-        .athleteResults: "Athlete Results",
-    ]
 
     var title: String {
         switch self {
-        case .qualifyingTotals: return "Qualifying Totals"
-        case .standards: return "A/B Standards"
-        case .rankings: return "International Rankings"
-        case .records: return "Records"
+        case .compData(let set): return set.title
         case .athleteResults: return "Athlete Results"
         }
     }
 
     var noun: String {
         switch self {
-        case .qualifyingTotals: return "qualifying totals"
-        case .standards: return "A/B standards"
-        case .rankings: return "international rankings"
-        case .records: return "records"
+        case .compData(let set): return set.noun
         case .athleteResults: return "athlete results"
         }
     }
 
     var systemImage: String {
         switch self {
-        case .qualifyingTotals: return "target"
-        case .standards: return "chart.bar"
-        case .rankings: return "globe.americas.fill"
-        case .records: return "medal.fill"
+        case .compData(let set): return set.systemImage
         case .athleteResults: return "trophy.fill"
         }
     }
 
     var url: URL {
         switch self {
-        case .qualifyingTotals: return MeetCalDeepLinks.qualifyingTotals
-        case .standards: return MeetCalDeepLinks.standards
-        case .rankings: return MeetCalDeepLinks.rankings
-        case .records: return MeetCalDeepLinks.records
+        case .compData(let set): return set.url
         case .athleteResults: return URL(string: "meetcal:///shared-screens/paywall?feature=athlete-results")!
         }
     }
@@ -121,17 +96,17 @@ struct OpenPremiumFeatureIntent: AppIntent {
     static var openAppWhenRun = true
     static var isDiscoverable = false
 
-    @Parameter(title: "Feature")
-    var feature: PremiumFeature
+    @Parameter(title: "Link")
+    var link: URL
 
     init() {}
 
     init(feature: PremiumFeature) {
-        self.feature = feature
+        self.link = feature.url
     }
 
     func perform() async throws -> some IntentResult {
-        try await AppLink.open(feature.url)
+        try await AppLink.open(link)
         return .result()
     }
 }
@@ -667,51 +642,85 @@ private func kgString(_ value: Double?) -> String {
     return "\(value)kg"
 }
 
-private func compDataEntities(category: String, rows: [SnippetRow]) -> [CompDataRowEntity] {
-    rows.enumerated().map { index, row in
-        CompDataRowEntity(
-            id: "\(category)-\(index)-\(row.leading)-\(row.title)-\(row.trailing ?? "")",
-            category: category,
-            leading: row.leading,
-            title: row.title,
-            subtitle: row.subtitle,
-            trailing: row.trailing
+struct CompDataAnswer {
+    let dialog: IntentDialog
+    let view: SnippetListView
+    let rows: [CompDataRowEntity]
+
+    init(dialog: IntentDialog, view: SnippetListView, rows: [CompDataRowEntity] = []) {
+        self.dialog = dialog
+        self.view = view
+        self.rows = rows
+    }
+
+    init(_ set: CompDataDestination, text: String, title: String, subtitle: String, emptyMessage: String, rows: [SnippetRow]) {
+        self.init(
+            dialog: "\(text)",
+            view: SnippetListView(
+                title: title,
+                subtitle: subtitle,
+                rows: rows,
+                emptyMessage: emptyMessage,
+                systemImage: set.systemImage,
+                rowLimit: set.rowLimit
+            ),
+            rows: rows.enumerated().map { index, row in
+                CompDataRowEntity(
+                    id: "\(title)-\(index)-\(row.leading)-\(row.title)-\(row.trailing ?? "")",
+                    category: title,
+                    leading: row.leading,
+                    title: row.title,
+                    subtitle: row.subtitle,
+                    trailing: row.trailing
+                )
+            }
         )
     }
 }
 
-private func compDataResult(
-    payload: SharedDataPayload?,
-    fallbackTitle: String,
-    systemImage: String,
-    rowLimit: Int = SnippetListView.defaultRowLimit
-) -> (IntentDialog, SnippetListView, [CompDataRowEntity]) {
-    guard let payload else {
-        let view = SnippetListView(
-            title: fallbackTitle,
-            subtitle: nil,
-            rows: [],
-            emptyMessage: "Open MeetCal and choose filters to see this data.",
-            systemImage: systemImage
-        )
-        return ("Open MeetCal and choose your filters to see \(fallbackTitle).", view, [])
+private func gatedCompDataAnswer(
+    _ set: CompDataDestination,
+    filters: CompDataFilters,
+    live: (CompDataFilters) async throws -> CompDataAnswer
+) async -> CompDataAnswer {
+    guard PremiumGate.isUnlocked else {
+        let (dialog, view) = PremiumGate.lockedAnswer(.compData(set))
+        return CompDataAnswer(dialog: dialog, view: view)
     }
+    if filters.isEmpty, let saved = savedCompDataAnswer(set) { return saved }
+    do {
+        return try await live(filters)
+    } catch {
+        let (dialog, view) = PremiumGate.failedAnswer(error, for: .compData(set))
+        return CompDataAnswer(dialog: dialog, view: view)
+    }
+}
 
-    let rows = payload.rows.map {
-        SnippetRow(leading: $0.leading, title: $0.title, subtitle: $0.subtitle, trailing: $0.trailing)
+private extension CompDataDestination {
+    var rowLimit: Int { self == .rankings ? SnippetListView.defaultRowLimit : .max }
+
+    var savedPayload: SharedDataPayload? {
+        switch self {
+        case .qualifyingTotals: return SharedStore.qualifyingTotalsPayload()
+        case .standards: return SharedStore.standardsPayload()
+        case .rankings: return SharedStore.intlRankingsPayload()
+        case .records: return nil
+        }
     }
-    let dialog: IntentDialog = payload.rows.isEmpty
-        ? "\(payload.emptyMessage)"
-        : "Here are your \(payload.title)."
-    let view = SnippetListView(
+}
+
+private func savedCompDataAnswer(_ set: CompDataDestination) -> CompDataAnswer? {
+    guard let payload = set.savedPayload, !payload.rows.isEmpty else { return nil }
+    return CompDataAnswer(
+        set,
+        text: "Here are your \(payload.title).",
         title: payload.title,
         subtitle: payload.subtitle,
-        rows: rows,
         emptyMessage: payload.emptyMessage,
-        systemImage: systemImage,
-        rowLimit: rowLimit
+        rows: payload.rows.map {
+            SnippetRow(leading: $0.leading, title: $0.title, subtitle: $0.subtitle, trailing: $0.trailing)
+        }
     )
-    return (dialog, view, compDataEntities(category: payload.title, rows: rows))
 }
 
 func weightClassKey(_ value: String) -> String {
@@ -723,12 +732,37 @@ func weightClassKey(_ value: String) -> String {
     return isPlus ? "+\(number)" : number
 }
 
-private func missDialog(
+private func liveCompDataAnswer<Row>(
+    _ set: CompDataDestination,
+    filters: CompDataFilters,
+    tableAgeCategories: [String?],
+    list: CompDataList<Row>,
+    row: (Row) -> SnippetRow
+) -> CompDataAnswer {
+    let rows = list.rows.prefix(set.rowLimit).map(row)
+    return CompDataAnswer(
+        set,
+        text: rows.isEmpty
+            ? missText(
+                noun: set.noun,
+                filterLabels: list.labels,
+                askedAgeCategory: filters.ageCategory,
+                tableAgeCategories: tableAgeCategories
+            )
+            : "Here are \(set.noun) from MeetCal.",
+        title: set.title,
+        subtitle: filterSubtitle(list.labels),
+        emptyMessage: "No \(set.noun) found",
+        rows: rows
+    )
+}
+
+private func missText(
     noun: String,
     filterLabels: [String?],
     askedAgeCategory: String?,
     tableAgeCategories: [String?]
-) -> IntentDialog {
+) -> String {
     let described = filterLabels.compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " ")
     var text = described.isEmpty
         ? "I couldn't find \(noun)."
@@ -742,7 +776,7 @@ private func missDialog(
             : available.dropLast().joined(separator: ", ") + " and " + (available.last ?? "")
         text += " \(noun.prefix(1).uppercased() + noun.dropFirst()) exist for \(list)."
     }
-    return "\(text)"
+    return text
 }
 
 private func filterSubtitle(_ parts: [String?]) -> String {
@@ -750,22 +784,10 @@ private func filterSubtitle(_ parts: [String?]) -> String {
     return joined.isEmpty ? "Latest data" : joined
 }
 
-private func liveOrUnreachable(
-    _ feature: PremiumFeature,
-    _ load: () async throws -> (IntentDialog, SnippetListView, [CompDataRowEntity])
-) async -> (IntentDialog, SnippetListView, [CompDataRowEntity]) {
-    do {
-        return try await load()
-    } catch {
-        let (dialog, view) = PremiumGate.failedAnswer(error, for: feature)
-        return (dialog, view, [])
-    }
-}
-
-private func liveQualifyingTotalsResult(filters: CompDataFilters) async throws -> (IntentDialog, SnippetListView, [CompDataRowEntity]) {
+private func liveQualifyingTotalsResult(filters: CompDataFilters) async throws -> CompDataAnswer {
     let apiRows = try await MeetCalAPI.shared.qualifyingTotals()
     let list = CompDataDefaults.totals(in: apiRows, given: filters)
-    let rows = list.rows.map {
+    return liveCompDataAnswer(.qualifyingTotals, filters: filters, tableAgeCategories: apiRows.map(\.age_category), list: list) {
         SnippetRow(
             leading: $0.weight_class ?? "",
             title: $0.event_name ?? "Qualifying Total",
@@ -773,29 +795,12 @@ private func liveQualifyingTotalsResult(filters: CompDataFilters) async throws -
             trailing: kgString($0.qualifying_total)
         )
     }
-    let view = SnippetListView(
-        title: "Qualifying Totals",
-        subtitle: filterSubtitle(list.labels),
-        rows: rows,
-        emptyMessage: "No qualifying totals found",
-        systemImage: "target",
-        rowLimit: rows.count
-    )
-    let dialog: IntentDialog = rows.isEmpty
-        ? missDialog(
-            noun: "qualifying totals",
-            filterLabels: list.labels,
-            askedAgeCategory: filters.ageCategory,
-            tableAgeCategories: apiRows.map(\.age_category)
-        )
-        : "Here are qualifying totals from MeetCal."
-    return (dialog, view, compDataEntities(category: "Qualifying Totals", rows: rows))
 }
 
-private func liveStandardsResult(filters: CompDataFilters) async throws -> (IntentDialog, SnippetListView, [CompDataRowEntity]) {
+private func liveStandardsResult(filters: CompDataFilters) async throws -> CompDataAnswer {
     let apiRows = try await MeetCalAPI.shared.standards()
     let list = CompDataDefaults.standards(in: apiRows, given: filters)
-    let rows = list.rows.map {
+    return liveCompDataAnswer(.standards, filters: filters, tableAgeCategories: apiRows.map(\.age_category), list: list) {
         SnippetRow(
             leading: $0.weight_class ?? "",
             title: kgString($0.standard_a),
@@ -803,30 +808,13 @@ private func liveStandardsResult(filters: CompDataFilters) async throws -> (Inte
             trailing: kgString($0.standard_b)
         )
     }
-    let view = SnippetListView(
-        title: "A/B Standards",
-        subtitle: filterSubtitle(list.labels),
-        rows: rows,
-        emptyMessage: "No standards found",
-        systemImage: "chart.bar",
-        rowLimit: rows.count
-    )
-    let dialog: IntentDialog = rows.isEmpty
-        ? missDialog(
-            noun: "standards",
-            filterLabels: list.labels,
-            askedAgeCategory: filters.ageCategory,
-            tableAgeCategories: apiRows.map(\.age_category)
-        )
-        : "Here are A and B standards from MeetCal."
-    return (dialog, view, compDataEntities(category: "A/B Standards", rows: rows))
 }
 
-private func liveRankingsResult(filters: CompDataFilters) async throws -> (IntentDialog, SnippetListView, [CompDataRowEntity]) {
+private func liveRankingsResult(filters: CompDataFilters) async throws -> CompDataAnswer {
     let apiRows = try await MeetCalAPI.shared.intlRankings()
     let list = CompDataDefaults.rankings(in: apiRows, given: filters)
-    let selected = list.rows.sorted { ($0.ranking ?? Int.max) < ($1.ranking ?? Int.max) }
-    let rows = selected.prefix(SnippetListView.defaultRowLimit).map {
+        .sorted { ($0.ranking ?? Int.max) < ($1.ranking ?? Int.max) }
+    return liveCompDataAnswer(.rankings, filters: filters, tableAgeCategories: apiRows.map(\.age_category), list: list) {
         SnippetRow(
             leading: $0.ranking.map { "#\($0)" } ?? "",
             title: $0.name ?? "Athlete",
@@ -834,28 +822,12 @@ private func liveRankingsResult(filters: CompDataFilters) async throws -> (Inten
             trailing: $0.percent_a.map { "\($0)%" }
         )
     }
-    let view = SnippetListView(
-        title: "International Rankings",
-        subtitle: filterSubtitle(list.labels),
-        rows: rows,
-        emptyMessage: "No rankings found",
-        systemImage: "globe.americas.fill"
-    )
-    let dialog: IntentDialog = rows.isEmpty
-        ? missDialog(
-            noun: "international rankings",
-            filterLabels: list.labels,
-            askedAgeCategory: filters.ageCategory,
-            tableAgeCategories: apiRows.map(\.age_category)
-        )
-        : "Here are international rankings from MeetCal."
-    return (dialog, view, compDataEntities(category: "International Rankings", rows: rows))
 }
 
-private func liveRecordsResult(filters: CompDataFilters) async throws -> (IntentDialog, SnippetListView, [CompDataRowEntity]) {
+private func liveRecordsResult(filters: CompDataFilters) async throws -> CompDataAnswer {
     let apiRows = try await MeetCalAPI.shared.records()
     let list = CompDataDefaults.records(in: apiRows, given: filters)
-    let rows = list.rows.map {
+    return liveCompDataAnswer(.records, filters: filters, tableAgeCategories: apiRows.map(\.age_category), list: list) {
         SnippetRow(
             leading: $0.weight_class ?? "",
             title: "Sn \(kgString($0.snatch_record))",
@@ -863,23 +835,6 @@ private func liveRecordsResult(filters: CompDataFilters) async throws -> (Intent
             trailing: "Total \(kgString($0.total_record))"
         )
     }
-    let view = SnippetListView(
-        title: "Records",
-        subtitle: filterSubtitle(list.labels),
-        rows: rows,
-        emptyMessage: "No records found",
-        systemImage: "medal.fill",
-        rowLimit: rows.count
-    )
-    let dialog: IntentDialog = rows.isEmpty
-        ? missDialog(
-            noun: "records",
-            filterLabels: list.labels,
-            askedAgeCategory: filters.ageCategory,
-            tableAgeCategories: apiRows.map(\.age_category)
-        )
-        : "Here are records from MeetCal."
-    return (dialog, view, compDataEntities(category: "Records", rows: rows))
 }
 
 struct GetQualifyingTotalsIntent: AppIntent {
@@ -899,34 +854,14 @@ struct GetQualifyingTotalsIntent: AppIntent {
     var event: String?
 
     func perform() async throws -> some IntentResult & ReturnsValue<[CompDataRowEntity]> & ProvidesDialog & ShowsSnippetView {
-        guard PremiumGate.isUnlocked else {
-            let (dialog, view) = PremiumGate.lockedAnswer(.qualifyingTotals)
-            return .result(value: [CompDataRowEntity](), dialog: dialog, view: view)
-        }
         let filters = CompDataFilters(
             gender: gender?.apiValue,
             ageCategory: ageCategory?.apiValue,
             weightClass: CompDataFilters.clean(weightClass),
             event: CompDataFilters.clean(event)
         )
-        if filters.isEmpty {
-            var (dialog, view, rows) = compDataResult(
-                payload: SharedStore.qualifyingTotalsPayload(),
-                fallbackTitle: "Qualifying Totals",
-                systemImage: "target",
-                rowLimit: .max
-            )
-            if rows.isEmpty {
-                (dialog, view, rows) = await liveOrUnreachable(.qualifyingTotals) {
-                    try await liveQualifyingTotalsResult(filters: filters)
-                }
-            }
-            return .result(value: rows, dialog: dialog, view: view)
-        }
-        let (dialog, view, rows) = await liveOrUnreachable(.qualifyingTotals) {
-            try await liveQualifyingTotalsResult(filters: filters)
-        }
-        return .result(value: rows, dialog: dialog, view: view)
+        let answer = await gatedCompDataAnswer(.qualifyingTotals, filters: filters, live: liveQualifyingTotalsResult)
+        return .result(value: answer.rows, dialog: answer.dialog, view: answer.view)
     }
 }
 
@@ -944,33 +879,13 @@ struct GetStandardsIntent: AppIntent {
     var weightClass: String?
 
     func perform() async throws -> some IntentResult & ReturnsValue<[CompDataRowEntity]> & ProvidesDialog & ShowsSnippetView {
-        guard PremiumGate.isUnlocked else {
-            let (dialog, view) = PremiumGate.lockedAnswer(.standards)
-            return .result(value: [CompDataRowEntity](), dialog: dialog, view: view)
-        }
         let filters = CompDataFilters(
             gender: gender?.apiValue,
             ageCategory: ageCategory?.apiValue,
             weightClass: CompDataFilters.clean(weightClass)
         )
-        if filters.isEmpty {
-            var (dialog, view, rows) = compDataResult(
-                payload: SharedStore.standardsPayload(),
-                fallbackTitle: "A/B Standards",
-                systemImage: "chart.bar",
-                rowLimit: .max
-            )
-            if rows.isEmpty {
-                (dialog, view, rows) = await liveOrUnreachable(.standards) {
-                    try await liveStandardsResult(filters: filters)
-                }
-            }
-            return .result(value: rows, dialog: dialog, view: view)
-        }
-        let (dialog, view, rows) = await liveOrUnreachable(.standards) {
-            try await liveStandardsResult(filters: filters)
-        }
-        return .result(value: rows, dialog: dialog, view: view)
+        let answer = await gatedCompDataAnswer(.standards, filters: filters, live: liveStandardsResult)
+        return .result(value: answer.rows, dialog: answer.dialog, view: answer.view)
     }
 }
 
@@ -991,33 +906,14 @@ struct GetRankingsIntent: AppIntent {
     var weightClass: String?
 
     func perform() async throws -> some IntentResult & ReturnsValue<[CompDataRowEntity]> & ProvidesDialog & ShowsSnippetView {
-        guard PremiumGate.isUnlocked else {
-            let (dialog, view) = PremiumGate.lockedAnswer(.rankings)
-            return .result(value: [CompDataRowEntity](), dialog: dialog, view: view)
-        }
         let filters = CompDataFilters(
             gender: gender?.apiValue,
             ageCategory: ageCategory?.apiValue,
             weightClass: CompDataFilters.clean(weightClass),
             meet: CompDataFilters.clean(meet)
         )
-        if filters.isEmpty {
-            var (dialog, view, rows) = compDataResult(
-                payload: SharedStore.intlRankingsPayload(),
-                fallbackTitle: "International Rankings",
-                systemImage: "globe.americas.fill"
-            )
-            if rows.isEmpty {
-                (dialog, view, rows) = await liveOrUnreachable(.rankings) {
-                    try await liveRankingsResult(filters: filters)
-                }
-            }
-            return .result(value: rows, dialog: dialog, view: view)
-        }
-        let (dialog, view, rows) = await liveOrUnreachable(.rankings) {
-            try await liveRankingsResult(filters: filters)
-        }
-        return .result(value: rows, dialog: dialog, view: view)
+        let answer = await gatedCompDataAnswer(.rankings, filters: filters, live: liveRankingsResult)
+        return .result(value: answer.rows, dialog: answer.dialog, view: answer.view)
     }
 }
 
@@ -1038,20 +934,14 @@ struct GetRecordsIntent: AppIntent {
     var weightClass: String?
 
     func perform() async throws -> some IntentResult & ReturnsValue<[CompDataRowEntity]> & ProvidesDialog & ShowsSnippetView {
-        guard PremiumGate.isUnlocked else {
-            let (dialog, view) = PremiumGate.lockedAnswer(.records)
-            return .result(value: [CompDataRowEntity](), dialog: dialog, view: view)
-        }
         let filters = CompDataFilters(
             gender: gender?.apiValue,
             ageCategory: ageCategory?.apiValue,
             weightClass: CompDataFilters.clean(weightClass),
             recordType: CompDataFilters.clean(recordType)
         )
-        let (dialog, view, rows) = await liveOrUnreachable(.records) {
-            try await liveRecordsResult(filters: filters)
-        }
-        return .result(value: rows, dialog: dialog, view: view)
+        let answer = await gatedCompDataAnswer(.records, filters: filters, live: liveRecordsResult)
+        return .result(value: answer.rows, dialog: answer.dialog, view: answer.view)
     }
 }
 

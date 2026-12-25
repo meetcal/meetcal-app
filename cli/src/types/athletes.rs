@@ -1,21 +1,15 @@
+use meetcal_wire::answers::Athlete;
+use meetcal_wire::envelope::sent_or_null;
 use serde::Deserialize;
 
 #[derive(Debug, Deserialize)]
-pub(crate) struct Athletes {
-    pub(crate) adaptive: bool,
-    pub(crate) age: f64,
-    pub(crate) club: String,
-    pub(crate) entry_total: f64,
-    pub(crate) gender: String,
-    pub(crate) name: String,
-    pub(crate) session_number: Option<f64>,
-    pub(crate) session_platform: Option<String>,
-    pub(crate) weight_class: String,
-    pub(crate) wso: Option<String>,
-    #[serde(default)]
+pub(crate) struct SeatedAthlete {
+    #[serde(flatten)]
+    pub(crate) athlete: Athlete,
+    #[serde(deserialize_with = "sent_or_null")]
     pub(crate) date: Option<String>,
-    #[serde(default)]
+    #[serde(deserialize_with = "sent_or_null")]
     pub(crate) weigh_in_time: Option<String>,
-    #[serde(default)]
+    #[serde(deserialize_with = "sent_or_null")]
     pub(crate) start_time: Option<String>,
 }

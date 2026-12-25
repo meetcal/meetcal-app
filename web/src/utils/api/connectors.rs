@@ -1,5 +1,6 @@
 use super::*;
 use anyhow::Result;
+use meetcal_wire::envelope::NoArgs;
 use serde::Deserialize;
 use serde_json::json;
 

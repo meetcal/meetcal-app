@@ -2,7 +2,9 @@ use super::*;
 use crate::utils::http::{OK, SERVICE_UNAVAILABLE, TOO_MANY_REQUESTS};
 use crate::utils::sources::quoted_list;
 use anyhow::Result;
-use serde::{Deserialize, Serialize};
+use meetcal_wire::answers::AccessPass;
+use meetcal_wire::envelope::{FunctionError, TextAnswer, read_value};
+use meetcal_wire::query::REFRESH_ENTITLEMENT;
 use serde_json::Value;
 use serde_json::json;
 use std::{cell::RefCell, time::Duration};
@@ -35,56 +37,26 @@ fn answer(value: Value) -> QueryResponse {
 }
 
 #[test]
-fn the_name_lists_read_the_servers_answers() {
-    for (query, fixture) in [
-        (queries::WSO_LIST, wire_fixture!("reference.wsoList")),
-        (
-            queries::REGISTRATION_WSOS,
-            wire_fixture!("reference.registrationWsos"),
-        ),
-        (queries::CLUBS, wire_fixture!("reference.clubs")),
-    ] {
-        for names in wire::read::<Vec<String>>(query, fixture) {
-            assert!(!names.is_empty(), "{}", query.function);
-        }
-    }
-}
-
-#[test]
 fn the_pass_and_the_entitlement_read_the_servers_answers() {
-    wire::read_function::<AccessPass>(ACCESS_PASS, wire_fixture!("accessPass.pass"));
-    wire::read_function::<Entitlement>(REFRESH_ENTITLEMENT, wire_fixture!("entitlements.refresh"));
-    for response in wire::responses(ACCESS_PASS, wire_fixture!("accessPass.pass")) {
+    for response in wire::responses("accessPass:pass") {
         assert!(matches!(
             read_pass_answer(response).unwrap(),
             PassAnswer::Granted(pass) if pass.pass == "fixture-pass"
         ));
     }
-    for response in wire::responses(REFRESH_ENTITLEMENT, wire_fixture!("entitlements.refresh")) {
+    for response in wire::responses(REFRESH_ENTITLEMENT) {
         assert!(read_entitlement(response).unwrap());
     }
 }
 
 #[test]
 fn a_meet_submission_reads_the_servers_answers() {
-    wire::read_function::<UploadTarget>(
-        MEET_SUBMISSION_UPLOAD_URL,
-        wire_fixture!("meetSubmissions.generateUploadUrl"),
-    );
-    wire::read_function::<SubmissionAnswer>(
-        MEET_SUBMISSION_SUBMIT,
-        wire_fixture!("meetSubmissions.submit"),
-    );
-    for response in wire::responses(
-        MEET_SUBMISSION_UPLOAD_URL,
-        wire_fixture!("meetSubmissions.generateUploadUrl"),
-    ) {
+    wire::fixture("meetSubmissions:generateUploadUrl").read_values::<UploadTarget>();
+    wire::fixture("meetSubmissions:submit").read_values::<SubmissionAnswer>();
+    for response in wire::responses(MEET_SUBMISSION_UPLOAD_URL) {
         assert!(read_upload_url(response).unwrap().starts_with("https://"));
     }
-    for response in wire::responses(
-        MEET_SUBMISSION_SUBMIT,
-        wire_fixture!("meetSubmissions.submit"),
-    ) {
+    for response in wire::responses(MEET_SUBMISSION_SUBMIT) {
         assert_eq!(
             read_submitted(response).unwrap(),
             MeetSubmissionOutcome::Submitted
@@ -101,33 +73,10 @@ fn production_builds_read_the_production_deployment() {
 
 #[test]
 fn the_premium_actions_wait_longer_than_a_query() {
-    for action in actions::ALL {
-        assert!(SUBSCRIPTION_ACTIONS.contains(&action.function));
-        assert!(!SUBSCRIPTION_FUNCTIONS.contains(&action.function));
-        assert!(action.timeout > REQUEST_TIMEOUT);
-    }
-}
-
-#[test]
-fn requests_name_the_function_and_its_arguments_as_json() {
-    #[derive(Serialize)]
-    #[serde(rename_all = "camelCase")]
-    struct Args {
-        age_category: &'static str,
-    }
-    let body = serde_json::to_value(QueryRequest {
-        path: queries::NATIONAL_RANKINGS.function,
-        args: &Args {
-            age_category: "Open Men's 60kg",
-        },
-        format: "json",
-    })
-    .unwrap();
-    assert_eq!(
-        body,
-        json!({"path": "reference:nationalRankings", "args": {"ageCategory": "Open Men's 60kg"}, "format": "json"})
-    );
-    assert_eq!(serde_json::to_value(NoArgs {}).unwrap(), json!({}));
+    let action = actions::WSO_ELITE;
+    assert!(SUBSCRIPTION_ACTIONS.contains(&action.function));
+    assert!(!SUBSCRIPTION_FUNCTIONS.contains(&action.function));
+    assert!(action.answer_within > REQUEST_TIMEOUT);
 }
 
 #[test]
@@ -137,28 +86,29 @@ fn the_queries_convex_gates_carry_the_pass_and_the_rest_do_not() {
         "PREMIUM_FUNCTIONS",
     );
     let args = json!({"startDate": "2026-01-01", "endDate": "2026-12-31"});
-    for query in queries::ALL {
-        let is_gated = gated.contains(&query.function);
-        assert_eq!(query.is_premium(), is_gated, "{}", query.function);
-        assert_eq!(carries_pass(*query, &args), is_gated, "{}", query.function);
+    let shared = queries::ALL.iter().map(|(function, _)| *function);
+    for function in shared.chain([queries::CLUB_MEETS.function]) {
+        let is_gated = gated.contains(&function);
+        assert_eq!(is_premium(function), is_gated, "{function}");
+        assert_eq!(carries_pass(function, &args), is_gated, "{function}");
     }
-    for ungated in [ACCESS_PASS, REFRESH_ENTITLEMENT] {
+    for ungated in [queries::ACCESS_PASS.function, REFRESH_ENTITLEMENT] {
         assert!(!gated.contains(&ungated), "{ungated}");
     }
 }
 
 #[test]
 fn only_a_dated_search_carries_the_pass() {
-    assert!(queries::SEARCH.is_premium());
+    assert!(is_premium(SEARCH_FUNCTION));
     let dated = json!({"query": "Smith", "startDate": "2026-01-01", "endDate": "2026-12-31"});
-    assert!(carries_pass(queries::SEARCH, &dated));
+    assert!(carries_pass(SEARCH_FUNCTION, &dated));
     for suggestion in [
         json!({"query": "Smi"}),
         json!({"query": "Smi", "startDate": "2026-01-01"}),
         json!({"query": "Smi", "endDate": "2026-12-31"}),
         json!({"query": "Smi", "startDate": null, "endDate": null}),
     ] {
-        assert!(!carries_pass(queries::SEARCH, &suggestion), "{suggestion}");
+        assert!(!carries_pass(SEARCH_FUNCTION, &suggestion), "{suggestion}");
     }
 }
 
@@ -210,7 +160,7 @@ fn pass_answers_grant_the_pass_or_ask_for_a_refresh() {
         .unwrap(),
         PassAnswer::Granted(AccessPass {
             pass: "p1".to_owned(),
-            rotates_at: 1_800_000_000_000.0
+            rotates_at: 1_800_000_000_000
         })
     );
     assert_eq!(
@@ -248,7 +198,7 @@ fn pass_answers_grant_the_pass_or_ask_for_a_refresh() {
 fn the_pass_answer_decides_who_sees_data_pages() {
     let pass = AccessPass {
         pass: "p1".to_owned(),
-        rotates_at: 1.0,
+        rotates_at: 1,
     };
     assert_eq!(refusal_of(Ok(PassAnswer::Granted(pass.clone()))), Ok(pass));
     assert_eq!(
@@ -309,9 +259,9 @@ fn a_read_of_someone_without_an_entitlement_is_never_sent_and_fails_as_convex_wo
     for refusal in [PassRefusal::SignedOut, PassRefusal::SubscriptionRequired] {
         let (response, sent, _) = read_and_record(None, Err(refusal), None);
         let response = response.unwrap();
-        assert_eq!(function_error_status(&response), Some(401));
+        assert_eq!(response.status(), Some(401));
         assert_eq!(
-            answer_value(response).unwrap_err().to_string(),
+            response.value().unwrap_err().to_string(),
             "Access pass required"
         );
         assert!(sent.is_empty());
@@ -338,7 +288,7 @@ fn a_read_refused_for_a_stale_pass_is_sent_once_more_with_a_fresh_one() {
 
     let (response, sent, _) =
         read_and_record(Some("old"), Err(PassRefusal::SignedOut), Some("old"));
-    assert_eq!(function_error_status(&response.unwrap()), Some(403));
+    assert_eq!(response.unwrap().status(), Some(403));
     assert_eq!(sent, ["old"]);
 }
 
@@ -427,10 +377,8 @@ fn device_login_calls_send_the_user_code_in_camel_case() {
 
 #[test]
 fn device_logins_read_the_servers_answers() {
-    let described = wire::read_function::<Option<PendingDeviceLogin>>(
-        DEVICE_LOGIN_DESCRIBE,
-        wire_fixture!("deviceLogin.describe"),
-    );
+    let described =
+        wire::fixture("deviceLogin:describe").read_values::<Option<PendingDeviceLogin>>();
     assert_eq!(
         described,
         [
@@ -442,29 +390,23 @@ fn device_logins_read_the_servers_answers() {
             None
         ]
     );
-    for (function, fixture) in [
-        (DEVICE_LOGIN_APPROVE, wire_fixture!("deviceLogin.approve")),
-        (DEVICE_LOGIN_DENY, wire_fixture!("deviceLogin.deny")),
-    ] {
-        wire::read_function::<Decided>(function, fixture);
-        for response in wire::responses(function, fixture) {
+    wire::fixture("deviceLogin:approve").read_values::<Decided>();
+    wire::fixture("deviceLogin:deny").read_values::<Decided>();
+    for function in [DEVICE_LOGIN_APPROVE, DEVICE_LOGIN_DENY] {
+        for response in wire::responses(function) {
             assert_eq!(
                 read_device_login_outcome(function, response).unwrap(),
                 DeviceLoginOutcome::Done
             );
         }
     }
-    let revoked =
-        wire::read_function::<Revoked>(REVOKE_ALL_CLI, wire_fixture!("apiTokens.revokeAllCli"));
+    let revoked = wire::fixture("apiTokens:revokeAllCli").read_values::<Revoked>();
     assert_eq!(revoked[0].ended, 1);
 }
 
 #[test]
 fn connectors_read_the_servers_answers() {
-    let described = wire::read_function::<Option<Connector>>(
-        CONNECTOR_DESCRIBE,
-        wire_fixture!("connectors.describe"),
-    );
+    let described = wire::fixture("connectors:describe").read_values::<Option<Connector>>();
     assert_eq!(
         described,
         [
@@ -476,13 +418,12 @@ fn connectors_read_the_servers_answers() {
             None
         ]
     );
-    let decided =
-        wire::read_function::<Option<String>>(CONNECTOR_DECIDE, wire_fixture!("connectors.decide"));
+    let decided = wire::fixture("connectors:decide").read_values::<Option<String>>();
     assert_eq!(
         decided.iter().map(Option::is_some).collect::<Vec<_>>(),
         [true, false]
     );
-    let revoked = wire::read_function::<u64>(CONNECTORS_REVOKE, wire_fixture!("connectors.revoke"));
+    let revoked = wire::fixture("connectors:revoke").read_values::<u64>();
     assert_eq!(revoked, [1]);
 }
 
@@ -597,13 +538,9 @@ fn signing_out_cli_logins_answers_how_many_ended() {
 
 #[test]
 fn only_a_daily_limit_tells_the_user_to_come_back_tomorrow() {
-    let refusal = |said: &str| FunctionError {
-        status: Some(429),
-        code: None,
-        message: said.to_owned(),
-    };
+    let publishes = FunctionError::refused(429, "at most 10 schedule publishes a day");
     assert_eq!(
-        over_the_daily_limit(refusal("at most 10 schedule publishes a day")).to_string(),
+        over_the_daily_limit(publishes).to_string(),
         "At most 10 schedule publishes a day. Please try again tomorrow."
     );
     assert_eq!(
@@ -627,68 +564,6 @@ fn only_mutations_are_not_retried_by_themselves() {
     assert!(Endpoint::Query.retries());
     assert!(Endpoint::Action.retries());
     assert!(!Endpoint::Mutation.retries());
-}
-
-#[test]
-fn whole_numbers_in_value_answers_fit_integer_fields() {
-    #[derive(Deserialize)]
-    struct Stats {
-        gold_medals: u64,
-        total_weight_lifted: f64,
-        snatch_make_rate: i64,
-    }
-    let stats: Stats = read_response(
-        queries::CLUB_MEET_STATS,
-        answer(json!({"status": "success", "value": {
-            "gold_medals": 3.0, "total_weight_lifted": 74.5, "snatch_make_rate": 67.0
-        }})),
-    )
-    .unwrap();
-    assert_eq!(stats.gold_medals, 3);
-    assert_eq!(stats.total_weight_lifted, 74.5);
-    assert_eq!(stats.snatch_make_rate, 67);
-}
-
-#[test]
-fn text_answers_carry_the_body_as_json_text() {
-    let value = json!({"json": "[1,2]"});
-    let rows: Vec<u32> = read_response(
-        queries::RECORDS,
-        answer(json!({"status": "success", "value": value})),
-    )
-    .unwrap();
-    assert_eq!(rows, [1, 2]);
-}
-
-#[test]
-fn a_text_answer_without_its_body_is_an_error() {
-    let error = read_response::<Vec<u32>>(
-        queries::RECORDS,
-        answer(json!({"status": "success", "value": {"etag": "\"x\""}})),
-    )
-    .unwrap_err();
-    assert_eq!(error.to_string(), UNREADABLE_MESSAGE);
-}
-
-#[test]
-fn function_errors_explain_themselves() {
-    let error = read_response::<Value>(
-        queries::REGISTRATION_WSOS,
-        answer(json!({
-            "status": "error",
-            "errorMessage": "[Request ID: 1] Server Error\nUncaught ConvexError: {\"status\":400}",
-            "errorData": {"status": 400, "error": "year must be a four-digit year"}
-        })),
-    )
-    .unwrap_err();
-    assert_eq!(error.to_string(), "Year must be a four-digit year");
-
-    let error = read_response::<Value>(
-        queries::REGISTRATION_WSOS,
-        answer(json!({"status": "error", "errorMessage": "Server Error"})),
-    )
-    .unwrap_err();
-    assert_eq!(error.to_string(), "MeetCal could not answer: Server Error");
 }
 
 #[test]
@@ -747,14 +622,14 @@ fn missing_or_invalid_retry_after_falls_back_to_one_second() {
 
 #[test]
 fn unreadable_answers_never_name_the_function() {
-    let error = read_response::<Vec<u32>>(
+    let error = read_response(
         queries::ATHLETE,
         answer(json!({"status": "success", "value": {"not": "a list"}})),
     )
     .unwrap_err();
     assert_eq!(error.to_string(), UNREADABLE_MESSAGE);
 
-    let error = read_response::<Vec<u32>>(
+    let error = read_response(
         queries::RECORDS,
         answer(json!({"status": "success", "value": {"json": "not json"}})),
     )
@@ -782,7 +657,6 @@ fn answers_to_other_arguments_or_functions_are_kept_apart() {
 
 #[test]
 fn an_unchanged_answer_reads_the_text_kept_under_its_tag() {
-    let query = queries::RECORDS;
     let kept = KeptAnswer {
         etag: "\"v1\"".to_owned(),
         json: std::rc::Rc::from("[1,2]"),
@@ -791,7 +665,7 @@ fn an_unchanged_answer_reads_the_text_kept_under_its_tag() {
         etag: Some("\"v1\"".to_owned()),
         json: None,
     };
-    let (text, fresh) = text_of(query, unchanged, Some(kept.clone())).unwrap();
+    let (text, fresh) = text_of(unchanged, Some(kept.clone())).unwrap();
     assert_eq!(&*text, "[1,2]");
     assert!(fresh.is_none());
 
@@ -799,7 +673,7 @@ fn an_unchanged_answer_reads_the_text_kept_under_its_tag() {
         etag: Some("\"v2\"".to_owned()),
         json: Some("[3]".to_owned()),
     };
-    let (text, fresh) = text_of(query, changed, Some(kept.clone())).unwrap();
+    let (text, fresh) = text_of(changed, Some(kept.clone())).unwrap();
     assert_eq!(&*text, "[3]");
     assert_eq!(fresh.map(|fresh| fresh.etag).as_deref(), Some("\"v2\""));
 
@@ -807,46 +681,19 @@ fn an_unchanged_answer_reads_the_text_kept_under_its_tag() {
         etag: None,
         json: Some("[4]".to_owned()),
     };
-    let (_, fresh) = text_of(query, untagged, None).unwrap();
+    let (_, fresh) = text_of(untagged, None).unwrap();
     assert!(fresh.is_none(), "an answer without a tag is never kept");
 
     let other_tag = TextAnswer {
         etag: Some("\"v3\"".to_owned()),
         json: None,
     };
-    assert!(text_of(query, other_tag, Some(kept)).is_err());
+    assert!(text_of(other_tag, Some(kept)).is_none());
     let nothing_kept = TextAnswer {
         etag: Some("\"v1\"".to_owned()),
         json: None,
     };
-    assert!(text_of(query, nothing_kept, None).is_err());
-}
-
-#[test]
-fn only_queries_whose_convex_function_takes_a_tag_are_sent_one() {
-    let sources = [
-        ("reference", include_str!("../../../../convex/reference.ts")),
-        ("meets", include_str!("../../../../convex/meets.ts")),
-        ("results", include_str!("../../../../convex/results.ts")),
-    ];
-    for query in queries::ALL {
-        let (module, name) = query.function.split_once(':').unwrap();
-        let (_, source) = sources
-            .iter()
-            .find(|(file, _)| *file == module)
-            .unwrap_or_else(|| panic!("this test does not read convex/{module}.ts"));
-        let args = source
-            .split_once(&format!("export const {name} = "))
-            .and_then(|(_, declared)| declared.split_once("handler"))
-            .map(|(args, _)| args)
-            .unwrap_or_else(|| panic!("{} is not in convex/", query.function));
-        assert_eq!(
-            query.revalidates,
-            args.contains("ifNoneMatch"),
-            "{} revalidates unlike its Convex arguments",
-            query.function
-        );
-    }
+    assert!(text_of(nothing_kept, None).is_none());
 }
 
 #[test]
@@ -1152,8 +999,8 @@ fn schedule_options_and_edits_are_sent_as_convex_validates_them() {
             { "kind": "setSessionTime", "session": 1, "date": "2026-11-14", "startTime": "10:30" }
         ])
     );
-    let stored: Vec<BuilderEdit> = serde_json::from_value(whole_numbers_as_integers(
-        json!([{ "kind": "swapSessions", "session": 1.0, "withSession": 2.0 }]),
+    let stored: Vec<BuilderEdit> = read_value(json!(
+        [{ "kind": "swapSessions", "session": 1.0, "withSession": 2.0 }]
     ))
     .unwrap();
     assert_eq!(stored.first(), edits.get(2));
@@ -1169,8 +1016,7 @@ fn schedule_options_and_edits_are_sent_as_convex_validates_them() {
 
 #[test]
 fn a_sport80_load_says_when_it_may_be_asked_again_only_when_it_was_too_soon() {
-    let loaded =
-        wire::read_function::<LoadedMeet>(BUILDER_LOAD, wire_fixture!("scheduleBuilderLoad.load"));
+    let loaded = wire::fixture("scheduleBuilderLoad:load").read_values::<LoadedMeet>();
     let [reused] = loaded.as_slice() else {
         panic!("one load is recorded");
     };
@@ -1187,10 +1033,7 @@ fn a_sport80_load_says_when_it_may_be_asked_again_only_when_it_was_too_soon() {
 
 #[test]
 fn meet_searches_read_each_match_and_its_entries_list() {
-    let found = wire::read_function::<MeetMatches>(
-        BUILDER_SEARCH,
-        wire_fixture!("scheduleBuilderLoad.search"),
-    );
+    let found = wire::fixture("scheduleBuilderLoad:search").read_values::<MeetMatches>();
     let entries = found
         .iter()
         .flat_map(|found| &found.results)

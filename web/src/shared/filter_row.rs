@@ -1,12 +1,12 @@
 use super::address::{HistoryEntry, PageAddress};
 use super::filters::{filter_options, weight_class_options};
-use super::format::WeightClass;
 use super::ui::FilterSelect;
 use leptos::prelude::*;
+use meetcal_wire::weight_class::ClassLabel;
 
 enum FilterValue<R: 'static> {
     Text(fn(&R) -> &str),
-    WeightClass(fn(&R) -> &WeightClass),
+    WeightClass(fn(&R) -> &ClassLabel),
 }
 
 impl<R> Clone for FilterValue<R> {
@@ -55,7 +55,7 @@ impl<R> Filter<R> {
         Self::text("Age", "age", "All Ages", value)
     }
 
-    pub(crate) const fn weight_class(value: fn(&R) -> &WeightClass) -> Self {
+    pub(crate) const fn weight_class(value: fn(&R) -> &ClassLabel) -> Self {
         Self {
             label: "Weight Class",
             param: "class",
@@ -71,7 +71,7 @@ impl<R> Filter<R> {
     fn value_of<'a>(&self, row: &'a R) -> &'a str {
         match self.value {
             FilterValue::Text(value) => value(row),
-            FilterValue::WeightClass(value) => value(row).as_str(),
+            FilterValue::WeightClass(value) => value(row),
         }
     }
 
@@ -161,7 +161,7 @@ mod tests {
 
     struct Lift {
         gender: &'static str,
-        class: WeightClass,
+        class: ClassLabel,
     }
 
     const GENDER: Filter<Lift> = Filter::gender(|lift| lift.gender);
@@ -176,7 +176,7 @@ mod tests {
         ]
         .map(|(gender, class)| Lift {
             gender,
-            class: WeightClass::from(class.to_owned()),
+            class: ClassLabel::from(class),
         })
     }
 

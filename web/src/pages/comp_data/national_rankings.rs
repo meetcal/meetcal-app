@@ -1,17 +1,19 @@
 use crate::routes::catalog;
 use crate::shared::{
     address::{draft_of, query_param, use_page_address},
-    format::{GENDERS, NO_VALUE, format_us_date},
+    format::{GENDERS, NO_VALUE, us_date},
     loading::{Load, LoadState, load_error},
     ui::{
         ChoiceSelect, DataPage, DataStatus, SelectOptions, StaticRowsTable, StatusTone,
         TableSkeleton,
     },
 };
-use crate::utils::api::{Query, queries, query_with};
+use crate::utils::api::{queries, query_with};
 use anyhow::Result;
 use leptos::prelude::*;
-use serde::{Deserialize, Serialize, de::DeserializeOwned};
+use meetcal_wire::answers::{NationalRanking, RankingInAYear};
+use meetcal_wire::query::Query;
+use serde::{Serialize, de::DeserializeOwned};
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -22,52 +24,44 @@ struct NationalRankingQuery {
     year: Option<String>,
 }
 
-#[derive(Clone, Debug, Deserialize)]
-struct NationalRanking {
-    rank: u32,
-    name: String,
-    total: f64,
-}
-
-#[derive(Clone, Debug, Deserialize)]
-struct RankingInAYear {
-    #[serde(flatten)]
-    ranking: NationalRanking,
-    date: String,
-}
-
 #[derive(Clone)]
 struct RankingRow {
-    ranking: NationalRanking,
+    rank: usize,
+    name: String,
+    total: f64,
     date: Option<String>,
 }
 
 impl From<NationalRanking> for RankingRow {
     fn from(ranking: NationalRanking) -> Self {
         Self {
-            ranking,
+            rank: ranking.rank,
+            name: ranking.name,
+            total: ranking.total,
             date: None,
         }
     }
 }
 
 impl From<RankingInAYear> for RankingRow {
-    fn from(RankingInAYear { ranking, date }: RankingInAYear) -> Self {
+    fn from(ranking: RankingInAYear) -> Self {
         Self {
-            ranking,
-            date: Some(date),
+            rank: ranking.rank,
+            name: ranking.name,
+            total: ranking.total,
+            date: Some(ranking.date),
         }
     }
 }
 
 async fn ranking_rows<T>(
-    convex_query: Query,
+    convex_query: Query<Vec<T>>,
     query: &NationalRankingQuery,
 ) -> Result<Vec<RankingRow>>
 where
     T: DeserializeOwned + Into<RankingRow>,
 {
-    let rankings = query_with::<Vec<T>, _>(convex_query, query).await?;
+    let rankings = query_with(convex_query, query).await?;
     Ok(rankings.into_iter().map(Into::into).collect())
 }
 
@@ -142,7 +136,7 @@ const CLASS_ERAS: &[ClassEra] = &[
 ];
 
 #[derive(Clone, Debug, PartialEq)]
-#[cfg_attr(test, derive(Deserialize))]
+#[cfg_attr(test, derive(serde::Deserialize))]
 struct DivisionGroup {
     label: String,
     divisions: Vec<String>,
@@ -246,9 +240,9 @@ pub fn NationalRankings() -> impl IntoView {
         move || request.get(),
         |query| async move {
             if query.year.is_some() {
-                ranking_rows::<RankingInAYear>(queries::NATIONAL_RANKINGS_BY_YEAR, &query).await
+                ranking_rows(queries::NATIONAL_RANKINGS_BY_YEAR, &query).await
             } else {
-                ranking_rows::<NationalRanking>(queries::NATIONAL_RANKINGS, &query).await
+                ranking_rows(queries::NATIONAL_RANKINGS, &query).await
             }
         },
     );
@@ -444,39 +438,31 @@ fn NationalRankingsForm(
 
 const RANKING_HEADERS: &[&str] = &["Rank", "Athlete", "Total", "Date"];
 
-fn ranking_row(RankingRow { ranking, date }: &RankingRow) -> AnyView {
-    view! { <tr><td>{ranking.rank}</td><td>{ranking.name.clone()}</td><td>{ranking.total}</td><td>{date.as_deref().map_or_else(|| NO_VALUE.to_owned(), format_us_date)}</td></tr> }.into_any()
+fn ranking_row(ranking: &RankingRow) -> AnyView {
+    view! { <tr><td>{ranking.rank}</td><td>{ranking.name.clone()}</td><td>{ranking.total}</td><td>{ranking.date.as_deref().map_or_else(|| NO_VALUE.to_owned(), us_date)}</td></tr> }.into_any()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::utils::api::{queries, wire, wire_fixture};
+    use crate::utils::api::wire;
 
     #[test]
-    fn national_rankings_read_the_servers_answers() {
-        let all_time: Vec<Vec<NationalRanking>> = wire::read(
-            queries::NATIONAL_RANKINGS,
-            wire_fixture!("reference.nationalRankings"),
+    fn a_ranking_shows_its_date_only_when_it_is_one_years() {
+        let row = |date: Option<&str>| (1, 184.0, date.map(str::to_owned));
+        let shown = |row: RankingRow| (row.rank, row.total, row.date);
+        let all_time = wire::read(queries::NATIONAL_RANKINGS).concat();
+        let all_time = all_time.into_iter().map(RankingRow::from).map(shown);
+        assert_eq!(
+            all_time.collect::<Vec<_>>(),
+            [row(None), row(None), row(None)]
         );
-        let ranks = |rankings: &[NationalRanking]| {
-            rankings
-                .iter()
-                .map(|ranking| (ranking.rank, ranking.total))
-                .collect::<Vec<_>>()
-        };
-        assert_eq!(ranks(&all_time.concat()), [(1, 184.0); 3]);
-        let by_year: Vec<Vec<RankingInAYear>> = wire::read(
-            queries::NATIONAL_RANKINGS_BY_YEAR,
-            wire_fixture!("reference.nationalRankingsByYear"),
+        let by_year = wire::read(queries::NATIONAL_RANKINGS_BY_YEAR).concat();
+        let by_year = by_year.into_iter().map(RankingRow::from).map(shown);
+        assert_eq!(
+            by_year.collect::<Vec<_>>(),
+            [row(Some("2026-03-07")), row(Some("2026-01-01"))]
         );
-        let by_year = by_year.concat();
-        assert_eq!(by_year[0].date, "2026-03-07");
-        let in_the_year = by_year
-            .into_iter()
-            .map(|row| row.ranking)
-            .collect::<Vec<_>>();
-        assert_eq!(ranks(&in_the_year), [(1, 184.0); 2]);
     }
 
     #[test]

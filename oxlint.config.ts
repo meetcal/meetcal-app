@@ -191,7 +191,7 @@ export default defineConfig({
   env: { browser: true, es2024: true },
   globals: { __DEV__: 'readonly', exports: 'readonly', global: 'readonly', module: 'readonly', process: 'readonly', require: 'readonly' },
   settings: { react: { version: '19.2' } },
-  ignorePatterns: ['dist/**', '.expo/**', 'coverage/**', 'convex/_generated/**', 'web/**', 'cli/**', 'ios/**', 'android/**', 'reports/**', '.stryker-tmp/**'],
+  ignorePatterns: ['dist/**', '.expo/**', 'coverage/**', 'convex/_generated/**', 'web/**', 'cli/**', 'crates/**', 'ios/**', 'android/**', 'reports/**', '.stryker-tmp/**'],
   rules: { ...EXPO_BASE_RULES, ...JSX_LAYOUT_RULES },
   overrides: [
     { files: ['**/*.ts', '**/*.tsx', '**/*.d.ts', '**/*.mts', '**/*.cts'], rules: EXPO_TYPESCRIPT_RULES },

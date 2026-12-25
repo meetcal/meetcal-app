@@ -1,9 +1,9 @@
 use anyhow::Result;
 
-use crate::types::wrapped::WrappedAnswer;
 use crate::utils::access::Access;
 use crate::utils::backend::{convex_url, default_access, queries, query_from};
-use crate::utils::folding::fold;
+use meetcal_wire::answers::WrappedAnswer;
+use meetcal_wire::names::fold;
 
 pub(crate) async fn get_wrapped(name: &str, year: i32) -> Result<WrappedAnswer> {
     get_wrapped_from(&convex_url(), default_access(), name, year).await

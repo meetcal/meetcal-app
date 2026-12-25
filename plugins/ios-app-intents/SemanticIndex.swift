@@ -5,62 +5,74 @@ import AppIntents
 import CoreSpotlight
 import UniformTypeIdentifiers
 
-extension SavedSessionEntity: IndexedEntity {
+protocol SpotlightItem: IndexedEntity {
+    var spotlightTitle: String { get }
+    var spotlightDetail: String { get }
+    var spotlightKeywords: [String] { get }
+}
+
+extension SpotlightItem {
     var attributeSet: CSSearchableItemAttributeSet {
-        let attributes = CSSearchableItemAttributeSet(contentType: UTType.text)
-        attributes.title = "Session \(sessionNumber) — \(meet)"
-        var descriptionParts: [String] = [platform]
-        if !weightClass.isEmpty { descriptionParts.append(weightClass) }
-        if !startTime.isEmpty { descriptionParts.append(startTime) }
-        attributes.contentDescription = descriptionParts.joined(separator: " • ")
-        attributes.keywords = ["session", "saved", meet, platform, weightClass].filter { !$0.isEmpty }
-        return attributes
+        spotlightAttributes(title: spotlightTitle, detail: spotlightDetail, keywords: spotlightKeywords)
     }
 }
 
-extension MeetEntity: IndexedEntity {
-    var attributeSet: CSSearchableItemAttributeSet {
-        let attributes = CSSearchableItemAttributeSet(contentType: UTType.text)
-        attributes.title = name
-        attributes.contentDescription = [dates, location].filter { !$0.isEmpty }.joined(separator: " • ")
-        attributes.keywords = ["meet", "competition", name, location].filter { !$0.isEmpty }
-        return attributes
-    }
+private func spotlightAttributes(title: String, detail: String?, keywords: [String]) -> CSSearchableItemAttributeSet {
+    let attributes = CSSearchableItemAttributeSet(contentType: UTType.text)
+    attributes.title = title
+    attributes.contentDescription = detail
+    attributes.keywords = keywords.filter { !$0.isEmpty }
+    return attributes
 }
 
-extension AthleteEntity: IndexedEntity {
-    var attributeSet: CSSearchableItemAttributeSet {
-        let attributes = CSSearchableItemAttributeSet(contentType: UTType.text)
-        attributes.title = name
-        attributes.contentDescription = indexDetail
-        attributes.keywords = indexKeywords
-        return attributes
-    }
-
-    var indexDetail: String {
-        [weightClass, club, meet]
-            .compactMap { $0 }
-            .filter { !$0.isEmpty }
-            .joined(separator: " • ")
-    }
-
-    var indexKeywords: [String] {
-        ["athlete", "lifter", name, club ?? "", weightClass ?? ""].filter { !$0.isEmpty }
-    }
+private func spotlightLine(_ parts: [String?]) -> String {
+    parts.compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " • ")
 }
 
-extension SessionEntity: IndexedEntity {
+extension SavedSessionEntity: SpotlightItem {
+    var spotlightTitle: String { "Session \(sessionNumber) — \(meet)" }
+    var spotlightDetail: String { scheduleLine }
+    var spotlightKeywords: [String] { ["session", "saved", meet, platform, weightClass] }
+}
+
+extension MeetEntity: SpotlightItem {
+    var spotlightTitle: String { name }
+    var spotlightDetail: String { spotlightLine([dates, location]) }
+    var spotlightKeywords: [String] { ["meet", "competition", name, location] }
+}
+
+extension AthleteEntity: SpotlightItem {
+    var spotlightTitle: String { name }
+    var spotlightDetail: String { spotlightLine([weightClass, club, meet]) }
+    var spotlightKeywords: [String] { ["athlete", "lifter", name, club ?? "", weightClass ?? ""] }
+}
+
+extension SessionEntity: SpotlightItem {
+    var spotlightTitle: String { "Session \(sessionNumber) — \(meet)" }
+    var spotlightDetail: String { scheduleLine }
+    var spotlightKeywords: [String] { ["session", meet, platform, weightClass ?? ""] }
+}
+
+@available(iOS 18.4, *)
+protocol SemanticEntity: IndexedEntity {
+    var title: String { get }
+    var detail: String? { get }
+    var keywords: [String] { get }
+}
+
+@available(iOS 18.4, *)
+extension SemanticEntity {
+    var displayRepresentation: DisplayRepresentation {
+        DisplayRepresentation(title: "\(title)", subtitle: detail.map { "\($0)" })
+    }
+
     var attributeSet: CSSearchableItemAttributeSet {
-        let attributes = CSSearchableItemAttributeSet(contentType: UTType.text)
-        attributes.title = "Session \(sessionNumber) — \(meet)"
-        attributes.contentDescription = scheduleLine
-        attributes.keywords = ["session", meet, platform, weightClass ?? ""].filter { !$0.isEmpty }
-        return attributes
+        spotlightAttributes(title: title, detail: detail, keywords: keywords)
     }
 }
 
 @available(iOS 18.4, *)
-struct SemanticSavedSessionEntity: IndexedEntity, Identifiable {
+struct SemanticSavedSessionEntity: SemanticEntity, Identifiable {
     static var typeDisplayRepresentation = TypeDisplayRepresentation(name: "Saved Session")
     static var defaultQuery = SemanticSavedSessionQuery()
 
@@ -74,32 +86,13 @@ struct SemanticSavedSessionEntity: IndexedEntity, Identifiable {
 
     var keywords: [String]
 
-    var displayRepresentation: DisplayRepresentation {
-        DisplayRepresentation(title: "\(title)", subtitle: detail.map { "\($0)" })
-    }
-
-    var attributeSet: CSSearchableItemAttributeSet {
-        let attributes = CSSearchableItemAttributeSet(contentType: UTType.text)
-        attributes.title = title
-        attributes.contentDescription = detail
-        attributes.keywords = keywords
-        return attributes
-    }
-
     init(_ session: SavedSessionEntity) {
-        let title = "Session \(session.sessionNumber) — \(session.meet)"
-        let detail = [session.platform, session.weightClass, session.startTime]
-            .filter { !$0.isEmpty }
-            .joined(separator: " • ")
-        let keywords = ["session", "saved", session.meet, session.platform, session.weightClass]
-            .filter { !$0.isEmpty }
-
         self.id = session.id
         self._title = EntityProperty<String>(indexingKey: \.title)
         self._detail = EntityProperty<String?>(indexingKey: \.contentDescription)
-        self.keywords = keywords
-        self.title = title
-        self.detail = detail
+        self.keywords = session.spotlightKeywords
+        self.title = session.spotlightTitle
+        self.detail = session.spotlightDetail
     }
 }
 
@@ -116,7 +109,7 @@ struct SemanticSavedSessionQuery: EntityQuery {
 }
 
 @available(iOS 18.4, *)
-struct SemanticMeetEntity: IndexedEntity, Identifiable {
+struct SemanticMeetEntity: SemanticEntity, Identifiable {
     static var typeDisplayRepresentation = TypeDisplayRepresentation(name: "Meet")
     static var defaultQuery = SemanticMeetQuery()
 
@@ -130,27 +123,13 @@ struct SemanticMeetEntity: IndexedEntity, Identifiable {
 
     var keywords: [String]
 
-    var displayRepresentation: DisplayRepresentation {
-        DisplayRepresentation(title: "\(title)", subtitle: detail.map { "\($0)" })
-    }
-
-    var attributeSet: CSSearchableItemAttributeSet {
-        let attributes = CSSearchableItemAttributeSet(contentType: UTType.text)
-        attributes.title = title
-        attributes.contentDescription = detail
-        attributes.keywords = keywords
-        return attributes
-    }
-
     init(_ meet: MeetEntity) {
-        let detail = [meet.dates, meet.location].filter { !$0.isEmpty }.joined(separator: " • ")
-
         self.id = meet.id
         self._title = EntityProperty<String>(indexingKey: \.title)
         self._detail = EntityProperty<String?>(indexingKey: \.contentDescription)
-        self.keywords = ["meet", "competition", meet.name, meet.location].filter { !$0.isEmpty }
-        self.title = meet.name
-        self.detail = detail
+        self.keywords = meet.spotlightKeywords
+        self.title = meet.spotlightTitle
+        self.detail = meet.spotlightDetail
     }
 }
 
@@ -167,7 +146,7 @@ struct SemanticMeetQuery: EntityQuery {
 }
 
 @available(iOS 18.4, *)
-struct SemanticAthleteEntity: IndexedEntity, Identifiable {
+struct SemanticAthleteEntity: SemanticEntity, Identifiable {
     static var typeDisplayRepresentation = TypeDisplayRepresentation(name: "Athlete")
     static var defaultQuery = SemanticAthleteQuery()
 
@@ -181,25 +160,13 @@ struct SemanticAthleteEntity: IndexedEntity, Identifiable {
 
     var keywords: [String]
 
-    var displayRepresentation: DisplayRepresentation {
-        DisplayRepresentation(title: "\(title)", subtitle: detail.map { "\($0)" })
-    }
-
-    var attributeSet: CSSearchableItemAttributeSet {
-        let attributes = CSSearchableItemAttributeSet(contentType: UTType.text)
-        attributes.title = title
-        attributes.contentDescription = detail
-        attributes.keywords = keywords
-        return attributes
-    }
-
     init(_ athlete: AthleteEntity) {
         self.id = athlete.id
         self._title = EntityProperty<String>(indexingKey: \.title)
         self._detail = EntityProperty<String?>(indexingKey: \.contentDescription)
-        self.keywords = athlete.indexKeywords
-        self.title = athlete.name
-        self.detail = athlete.indexDetail
+        self.keywords = athlete.spotlightKeywords
+        self.title = athlete.spotlightTitle
+        self.detail = athlete.spotlightDetail
     }
 }
 
@@ -212,7 +179,7 @@ struct SemanticAthleteQuery: EntityQuery {
 }
 
 @available(iOS 18.4, *)
-struct SemanticSessionEntity: IndexedEntity, Identifiable {
+struct SemanticSessionEntity: SemanticEntity, Identifiable {
     static var typeDisplayRepresentation = TypeDisplayRepresentation(name: "Session")
     static var defaultQuery = SemanticSessionQuery()
 
@@ -226,30 +193,13 @@ struct SemanticSessionEntity: IndexedEntity, Identifiable {
 
     var keywords: [String]
 
-    var displayRepresentation: DisplayRepresentation {
-        DisplayRepresentation(title: "\(title)", subtitle: detail.map { "\($0)" })
-    }
-
-    var attributeSet: CSSearchableItemAttributeSet {
-        let attributes = CSSearchableItemAttributeSet(contentType: UTType.text)
-        attributes.title = title
-        attributes.contentDescription = detail
-        attributes.keywords = keywords
-        return attributes
-    }
-
     init(_ session: SessionEntity) {
-        let title = "Session \(session.sessionNumber) — \(session.meet)"
-        let detail = session.scheduleLine
-        let keywords = ["session", session.meet, session.platform, session.weightClass ?? ""]
-            .filter { !$0.isEmpty }
-
         self.id = session.id
         self._title = EntityProperty<String>(indexingKey: \.title)
         self._detail = EntityProperty<String?>(indexingKey: \.contentDescription)
-        self.keywords = keywords
-        self.title = title
-        self.detail = detail
+        self.keywords = session.spotlightKeywords
+        self.title = session.spotlightTitle
+        self.detail = session.spotlightDetail
     }
 }
 
@@ -269,6 +219,13 @@ enum SemanticIndexDonator {
         await DonationQueue.shared.enqueue().value
     }
 
+    private struct Donation {
+        var savedSessions: [SavedSessionEntity]
+        var sessions: [SessionEntity] = []
+        var athletes: [AthleteEntity] = []
+        var meets: [MeetEntity] = []
+    }
+
     fileprivate static func replaceIndex() async {
         guard CSSearchableIndex.isIndexingAvailable() else { return }
         let index = CSSearchableIndex.default()
@@ -278,62 +235,48 @@ enum SemanticIndexDonator {
             SavedSessionEntity(shared: $0, fallbackMeet: selectedMeet)
         }
 
-        var sessions: [SessionEntity] = []
-        var athletes: [AthleteEntity] = []
-        let meets: [MeetEntity]
+        var donation = Donation(savedSessions: savedSessions)
         do {
             if !selectedMeet.isEmpty {
-                sessions = try await SessionQuery.sessions(forMeet: selectedMeet)
+                donation.sessions = try await SessionQuery.sessions(forMeet: selectedMeet)
                 let roster = (try? await MeetCalAPI.shared.athletes(meet: selectedMeet)) ?? []
-                athletes = Array(AthleteQuery.uniqueAthletes(roster).prefix(maxDonatedAthletes))
+                donation.athletes = Array(AthleteQuery.uniqueAthletes(roster).prefix(maxDonatedAthletes))
             }
             let apiMeets = try await MeetCalAPI.shared.meets()
-            meets = apiMeets.prefix(maxDonatedMeets).map { MeetEntity(api: $0) }
+            donation.meets = apiMeets.prefix(maxDonatedMeets).map { MeetEntity(api: $0) }
+            try? await index.deleteAllSearchableItems()
         } catch {
-            await replace(savedSessions: savedSessions, in: index)
-            return
+            donation = Donation(savedSessions: savedSessions)
         }
 
-        try? await index.deleteAllSearchableItems()
-
-        await replace(savedSessions: savedSessions, in: index)
-
-        if !sessions.isEmpty {
-            if #available(iOS 18.4, *) {
-                try? await index.indexAppEntities(sessions.map(SemanticSessionEntity.init))
-            } else {
-                try? await index.indexAppEntities(sessions)
-            }
-        }
-
-        if !athletes.isEmpty {
-            if #available(iOS 18.4, *) {
-                try? await index.indexAppEntities(athletes.map(SemanticAthleteEntity.init))
-            } else {
-                try? await index.indexAppEntities(athletes)
-            }
-        }
-
-        if !meets.isEmpty {
-            if #available(iOS 18.4, *) {
-                try? await index.indexAppEntities(meets.map(SemanticMeetEntity.init))
-            } else {
-                try? await index.indexAppEntities(meets)
-            }
-        }
+        await removeSavedSessions(from: index)
+        await add(donation, to: index)
     }
 
-    private static func replace(savedSessions: [SavedSessionEntity], in index: CSSearchableIndex) async {
+    private static func removeSavedSessions(from index: CSSearchableIndex) async {
         if #available(iOS 18.4, *) {
             try? await index.deleteAppEntities(ofType: SemanticSavedSessionEntity.self)
         }
         try? await index.deleteAppEntities(ofType: SavedSessionEntity.self)
-        guard !savedSessions.isEmpty else { return }
+    }
+
+    private static func add(_ donation: Donation, to index: CSSearchableIndex) async {
         if #available(iOS 18.4, *) {
-            try? await index.indexAppEntities(savedSessions.map(SemanticSavedSessionEntity.init))
+            await add(donation.savedSessions.map(SemanticSavedSessionEntity.init), to: index)
+            await add(donation.sessions.map(SemanticSessionEntity.init), to: index)
+            await add(donation.athletes.map(SemanticAthleteEntity.init), to: index)
+            await add(donation.meets.map(SemanticMeetEntity.init), to: index)
         } else {
-            try? await index.indexAppEntities(savedSessions)
+            await add(donation.savedSessions, to: index)
+            await add(donation.sessions, to: index)
+            await add(donation.athletes, to: index)
+            await add(donation.meets, to: index)
         }
+    }
+
+    private static func add<Entity: IndexedEntity>(_ entities: [Entity], to index: CSSearchableIndex) async {
+        guard !entities.isEmpty else { return }
+        try? await index.indexAppEntities(entities)
     }
 }
 

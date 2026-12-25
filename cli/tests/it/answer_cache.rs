@@ -28,7 +28,7 @@ async fn schedule(base_url: &str, access: &Access) -> Value {
     query_from(
         base_url,
         access,
-        queries::MEET_SCHEDULE,
+        queries::MEET_SCHEDULE.reading::<Value>(),
         &json!({"meet": "Test Meet"}),
     )
     .await
@@ -36,9 +36,14 @@ async fn schedule(base_url: &str, access: &Access) -> Value {
 }
 
 async fn records(base_url: &str, access: &Access) -> Value {
-    query_from(base_url, access, queries::RECORDS, &json!({}))
-        .await
-        .unwrap()
+    query_from(
+        base_url,
+        access,
+        queries::RECORDS.reading::<Value>(),
+        &json!({}),
+    )
+    .await
+    .unwrap()
 }
 
 #[tokio::test]

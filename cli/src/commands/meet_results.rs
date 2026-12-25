@@ -2,24 +2,22 @@ use std::collections::HashMap;
 
 use anyhow::{Result, anyhow, bail};
 use clap::Parser;
+use meetcal_wire::answers::LiftingResult;
+use meetcal_wire::names::fold;
 use tokio::task::JoinSet;
 
-use crate::types::editions::{EditionAnswer, EditionSummary, MeetSummary};
-use crate::{
-    types::lifting_results::LiftingResults,
-    utils::{
-        backend::{queries, query, query_each},
-        cell::Cell,
-        folding::fold,
-        format::capitalized,
-        make_rate::make_rate_tables,
-        meet_names::{SPONSOR_WORDS, editions_by_year, series_name},
-        names::{MAX_NAME_PAGES, NameKind, just_before, meet_names_between, not_found},
-        output::{self, Column, Report, Rows, column},
-        stats::{
-            Division, Gender, Lift, QPOINTS_LABEL, SINCLAIR_LABEL, row_qpoints, row_sinclair,
-            valid_lift, valid_total,
-        },
+use crate::types::editions::{EditionSummary, MeetSummary};
+use crate::utils::{
+    backend::{queries, query, query_each},
+    cell::Cell,
+    format::capitalized,
+    make_rate::make_rate_tables,
+    meet_names::{SPONSOR_WORDS, editions_by_year, series_name},
+    names::{MAX_NAME_PAGES, NameKind, just_before, meet_names_between, not_found},
+    output::{self, Column, Report, Rows, column},
+    stats::{
+        Division, Gender, Lift, QPOINTS_LABEL, SINCLAIR_LABEL, row_qpoints, row_sinclair,
+        valid_lift, valid_total,
     },
 };
 
@@ -61,14 +59,12 @@ async fn edition_summaries(meets: &[String]) -> Result<Vec<EditionSummary>> {
         .chunks(SUMMARY_MEETS_PER_READ)
         .map(|batch| serde_json::json!({ "meets": batch }))
         .collect();
-    Ok(
-        query_each::<Vec<EditionAnswer>>(queries::MEET_SUMMARIES, reads)
-            .await?
-            .into_iter()
-            .flatten()
-            .map(EditionSummary::from)
-            .collect(),
-    )
+    Ok(query_each(queries::MEET_SUMMARIES, reads)
+        .await?
+        .into_iter()
+        .flatten()
+        .map(EditionSummary::from)
+        .collect())
 }
 
 pub async fn run(args: MeetResultsArgs) -> Result<()> {
@@ -127,7 +123,7 @@ pub async fn run(args: MeetResultsArgs) -> Result<()> {
     Ok(())
 }
 
-async fn meet_rows(meet: &str) -> Result<Vec<LiftingResults>> {
+async fn meet_rows(meet: &str) -> Result<Vec<LiftingResult>> {
     query(queries::MEET_RESULTS, &serde_json::json!({ "meet": meet })).await
 }
 
@@ -232,10 +228,10 @@ pub(crate) fn year_in(meet: &str) -> Option<(usize, i32)> {
 
 const GENDERS: [Gender; 2] = [Gender::Men, Gender::Women];
 
-pub(crate) fn performances(rows: &[LiftingResults]) -> Vec<Vec<&LiftingResults>> {
+pub(crate) fn performances(rows: &[LiftingResult]) -> Vec<Vec<&LiftingResult>> {
     type Performance = (String, String, [u64; 7]);
     let mut in_first_seen_order: Vec<Performance> = Vec::new();
-    let mut rows_of: HashMap<Performance, Vec<&LiftingResults>> = HashMap::new();
+    let mut rows_of: HashMap<Performance, Vec<&LiftingResult>> = HashMap::new();
     for row in rows {
         let lifts = [
             row.body_weight,
@@ -259,17 +255,17 @@ pub(crate) fn performances(rows: &[LiftingResults]) -> Vec<Vec<&LiftingResults>>
         .collect()
 }
 
-fn one_row_per_performance(rows: &[LiftingResults]) -> Vec<&LiftingResults> {
+fn one_row_per_performance(rows: &[LiftingResult]) -> Vec<&LiftingResult> {
     performances(rows)
         .into_iter()
         .filter_map(|group| group.first().copied())
         .collect()
 }
 
-type Score = fn(&LiftingResults) -> Option<f64>;
+type Score = fn(&LiftingResult) -> Option<f64>;
 
-fn top_table(results: &[LiftingResults], score: Score, label: Column, gender: Gender) -> Rows {
-    let mut ranked: Vec<(&LiftingResults, f64)> = performances(results)
+fn top_table(results: &[LiftingResult], score: Score, label: Column, gender: Gender) -> Rows {
+    let mut ranked: Vec<(&LiftingResult, f64)> = performances(results)
         .into_iter()
         .filter_map(|group| {
             group
@@ -302,7 +298,7 @@ fn top_table(results: &[LiftingResults], score: Score, label: Column, gender: Ge
     Rows::new(columns, rows)
 }
 
-fn result_rows(results: &[LiftingResults]) -> Rows {
+fn result_rows(results: &[LiftingResult]) -> Rows {
     let columns = [
         column("name", "Name"),
         column("class", "Class"),
@@ -318,7 +314,7 @@ fn result_rows(results: &[LiftingResults]) -> Rows {
         column("sinclair", SINCLAIR_LABEL),
         column("q_points", QPOINTS_LABEL),
     ];
-    let mut sorted: Vec<&LiftingResults> = results.iter().collect();
+    let mut sorted: Vec<&LiftingResult> = results.iter().collect();
     sorted.sort_by(|a, b| b.total.total_cmp(&a.total));
     let rows = sorted.into_iter().map(|result| {
         let [sn1, sn2, sn3, cj1, cj2, cj3] = result.attempts().map(Cell::number);
@@ -368,7 +364,7 @@ fn summary_rows(summary: &MeetSummary) -> Rows {
     )
 }
 
-fn heaviest_lifts(results: &[LiftingResults]) -> Rows {
+fn heaviest_lifts(results: &[LiftingResult]) -> Rows {
     let columns = [
         column("lift", "Lift"),
         column("weight", "Weight"),
@@ -448,7 +444,7 @@ fn edition_rows<'a>(editions: impl Iterator<Item = &'a EditionSummary>) -> Rows 
 }
 
 pub(crate) fn report(
-    results: &[LiftingResults],
+    results: &[LiftingResult],
     this_edition: &EditionSummary,
     earlier: &[EditionSummary],
     other_years: &[String],
@@ -461,7 +457,7 @@ pub(crate) fn report(
         .headed("heaviest_lifts", "HEAVIEST LIFTS", heaviest_lifts(results));
     for (score, label, key, heading) in [
         (
-            row_qpoints as fn(&LiftingResults) -> Option<f64>,
+            row_qpoints as fn(&LiftingResult) -> Option<f64>,
             column("q_points", QPOINTS_LABEL),
             "top_qpoints",
             "TOP Q-POINTS",

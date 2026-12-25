@@ -1,9 +1,7 @@
-use unicode_normalization::UnicodeNormalization;
-
-pub(crate) fn fold(value: &str) -> String {
-    if value.is_ascii() {
-        let mut folded = String::with_capacity(value.len());
-        for word in value.split_whitespace() {
+pub fn fold(name: &str) -> String {
+    if name.is_ascii() {
+        let mut folded = String::with_capacity(name.len());
+        for word in name.split_whitespace() {
             if !folded.is_empty() {
                 folded.push(' ');
             }
@@ -11,50 +9,30 @@ pub(crate) fn fold(value: &str) -> String {
         }
         return folded;
     }
-    value
-        .nfc()
-        .collect::<String>()
+    icu_normalizer::ComposingNormalizerBorrowed::new_nfc()
+        .normalize(name)
         .split_whitespace()
         .collect::<Vec<_>>()
         .join(" ")
         .to_lowercase()
 }
 
-pub(crate) fn folded_words(value: &str) -> String {
-    fold(value)
-        .chars()
-        .map(|character| {
-            if character.is_alphanumeric() {
-                character
-            } else {
-                ' '
-            }
-        })
-        .collect::<String>()
-        .split_whitespace()
-        .collect::<Vec<_>>()
-        .join(" ")
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::testing::fuzz_config;
+    use proptest::prelude::*;
 
     #[test]
-    fn fold_composes_accents_like_the_server() {
+    fn names_fold_as_the_server_folds_them() {
         assert_eq!(fold("Jose\u{301}  Garci\u{301}a"), fold("JOSÉ García"));
+        assert_eq!(fold("Jose\u{301}"), "jos\u{e9}");
         assert_eq!(fold(" Jane   Doe "), "jane doe");
         assert_eq!(fold("\tJANE\x0bDoe\r\n"), "jane doe");
         assert_eq!(fold(""), "");
         assert_eq!(fold("ΣΟΦΙΑ  Παπαδοπουλος"), "σοφια παπαδοπουλος");
+        assert_eq!(fold("\u{1112}\u{1161}\u{11ab}"), "\u{d55c}");
     }
-}
-
-#[cfg(test)]
-mod properties {
-    use super::*;
-    use crate::fuzz_config::fuzz_config;
-    use proptest::prelude::*;
 
     proptest! {
         #![proptest_config(fuzz_config())]
@@ -65,8 +43,6 @@ mod properties {
             prop_assert_eq!(fold(&folded), folded.clone());
             prop_assert_eq!(folded.trim(), folded.as_str());
             prop_assert!(!folded.contains("  "));
-            let words = folded_words(&name);
-            prop_assert_eq!(folded_words(&words), words);
         }
 
         #[test]

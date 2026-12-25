@@ -2,15 +2,49 @@ use super::address::{PageAddress, query_param};
 use super::filter_row::{Filter, FilterRow, known_choices};
 use super::loading::{Load, LoadState, load_error};
 use leptos::prelude::*;
-use serde::Deserialize;
+use meetcal_wire::answers::{QualifyingTotalCategory, RecordCategory};
+use meetcal_wire::query::Query;
+use serde::de::DeserializeOwned;
 use serde_json::{Map, Value};
 
-#[derive(Clone, Debug, Deserialize, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Category {
-    #[serde(alias = "record_type", alias = "event_name")]
-    pub kind: String,
-    pub gender: String,
-    pub age_category: String,
+    kind: String,
+    gender: String,
+    age_category: String,
+}
+
+impl From<RecordCategory> for Category {
+    fn from(category: RecordCategory) -> Self {
+        Self {
+            kind: category.record_type,
+            gender: category.gender,
+            age_category: category.age_category,
+        }
+    }
+}
+
+impl From<QualifyingTotalCategory> for Category {
+    fn from(category: QualifyingTotalCategory) -> Self {
+        Self {
+            kind: category.event_name,
+            gender: category.gender,
+            age_category: category.age_category,
+        }
+    }
+}
+
+pub(crate) fn load_categories<C>(query: Query<Vec<C>>) -> Load<(), Vec<Category>>
+where
+    C: DeserializeOwned + Into<Category> + 'static,
+{
+    Load::new(
+        || Some(()),
+        move |()| async move {
+            let categories = crate::utils::api::query(query).await?;
+            Ok(categories.into_iter().map(Into::into).collect())
+        },
+    )
 }
 
 #[derive(Clone, Copy)]
@@ -108,7 +142,7 @@ pub(crate) fn narrowing_row(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::utils::api::{queries, wire, wire_fixture};
+    use crate::utils::api::{queries, wire};
 
     const RECORDS: Narrowing = Narrowing::by(
         "Organization",
@@ -126,28 +160,23 @@ mod tests {
     }
 
     #[test]
-    fn both_tables_read_the_servers_categories() {
-        let records: Vec<Vec<Category>> = wire::read(
-            queries::RECORD_CATEGORIES,
-            wire_fixture!("reference.recordCategories"),
-        );
-        let totals: Vec<Vec<Category>> = wire::read(
-            queries::QUALIFYING_TOTAL_CATEGORIES,
-            wire_fixture!("reference.qualifyingTotalCategories"),
-        );
+    fn both_tables_narrow_by_the_servers_categories() {
+        fn categories<C: Into<Category>>(answers: Vec<Vec<C>>) -> Vec<Category> {
+            answers.into_iter().flatten().map(Into::into).collect()
+        }
         assert_eq!(
-            records,
-            [vec![
+            categories(wire::read(queries::RECORD_CATEGORIES)),
+            [
                 category("USAW", "Men", "Senior"),
-                category("USAW", "Women", "Senior"),
-            ]]
+                category("USAW", "Women", "Senior")
+            ]
         );
         assert_eq!(
-            totals,
-            [vec![
+            categories(wire::read(queries::QUALIFYING_TOTAL_CATEGORIES)),
+            [
                 category("National Championships", "Men", "Senior"),
                 category("National Championships", "Women", "Senior"),
-            ]]
+            ]
         );
     }
 

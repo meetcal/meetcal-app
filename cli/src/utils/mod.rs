@@ -11,7 +11,6 @@ pub mod device_login;
 pub mod dirs;
 pub(crate) mod federations;
 pub mod filters;
-pub(crate) mod folding;
 pub mod format;
 pub mod groups;
 pub mod make_rate;
@@ -25,7 +24,6 @@ pub mod stats;
 pub mod transport;
 pub mod update_notice;
 pub mod upgrade;
-pub(crate) mod weight_class;
 pub mod wrapped;
 
 #[cfg(test)]

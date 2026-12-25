@@ -1,5 +1,6 @@
 use super::*;
 use anyhow::Result;
+use meetcal_wire::envelope::{FunctionError, NoArgs};
 use serde::{Deserialize, Serialize};
 
 pub(super) const DEVICE_LOGIN_DESCRIBE: &str = "deviceLogin:describe";

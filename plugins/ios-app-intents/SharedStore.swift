@@ -1,8 +1,6 @@
 import Foundation
 
 enum SharedStore {
-    static let appGroupIdentifier = MeetCalShared.appGroupIdentifier
-
     static var defaults: UserDefaults {
         MeetCalShared.defaults
     }

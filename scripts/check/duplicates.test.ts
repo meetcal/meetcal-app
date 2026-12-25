@@ -38,6 +38,7 @@ describe('measureDuplication', () => {
     ['a helper pasted into a screen', 'source', 'src/lib/one.ts', 'src/app/two.tsx', TYPESCRIPT],
     ['a table of a few long lines', 'source', 'src/lib/one.ts', 'src/lib/two.ts', SHORT_TABLE],
     ['a block that crosses the website and the CLI', 'source', 'web/src/one.rs', 'cli/src/two.rs', RUST],
+    ['a block that crosses the shared crate and the CLI', 'source', 'crates/meetcal-wire/src/one.rs', 'cli/src/two.rs', RUST],
     ['a Swift function pasted in the plugins', 'native', 'plugins/ios-app-intents/One.swift', 'targets/SavedWidget/Two.swift', SWIFT],
     ['a pasted test helper', 'tests', 'src/lib/one.test.ts', 'convex-tests/two.test.ts', TYPESCRIPT],
   ])('fails %s', async (_name, scope, first, second, source) => {

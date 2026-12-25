@@ -1,12 +1,10 @@
 pub mod commands;
-#[cfg(test)]
-mod fuzz_config;
 pub mod parser;
 #[cfg(test)]
 mod server_limits;
 #[cfg(test)]
 mod title_case;
-pub mod types;
+mod types;
 pub mod utils;
 
 use parser::Commands;

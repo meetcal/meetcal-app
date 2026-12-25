@@ -938,10 +938,10 @@ dependencies = [
  "any_spawner",
  "anyhow",
  "futures",
- "icu_normalizer",
  "js-sys",
  "leptos",
  "leptos_router",
+ "meetcal-wire",
  "proc-macro2",
  "proptest",
  "serde",
@@ -949,6 +949,16 @@ dependencies = [
  "wasm-bindgen",
  "wasm-bindgen-futures",
  "web-sys",
+]
+
+[[package]]
+name = "meetcal-wire"
+version = "0.1.0"
+dependencies = [
+ "icu_normalizer",
+ "proptest",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

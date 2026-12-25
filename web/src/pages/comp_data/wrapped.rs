@@ -6,9 +6,10 @@ use crate::shared::{
     loading::{Load, LoadState, load_error},
     ui::{DataMetric, DataPage, DataStatus, StatusTone, TableSkeleton},
 };
-use crate::utils::api::{queries, query_with, sent_or_null};
+use crate::utils::api::{queries, query_with};
 use leptos::prelude::*;
-use serde::{Deserialize, Serialize};
+use meetcal_wire::answers::{WrappedAnswer, WrappedStats};
+use serde::Serialize;
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -17,46 +18,6 @@ struct WrappedRequest {
     year: i32,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     picked: bool,
-}
-
-#[derive(Clone, Debug, Deserialize, PartialEq)]
-#[serde(tag = "kind", rename_all = "camelCase")]
-enum WrappedAnswer {
-    Athlete {
-        name: String,
-        stats: WrappedStats,
-    },
-    Ambiguous {
-        names: Vec<String>,
-        truncated: bool,
-    },
-    Narrow,
-    TooManyResults {
-        name: String,
-    },
-    #[serde(rename = "none")]
-    NoResults {
-        suggestions: Vec<String>,
-    },
-}
-
-#[derive(Clone, Debug, Deserialize, PartialEq)]
-#[serde(rename_all = "camelCase")]
-struct WrappedStats {
-    total_weight_lifted: f64,
-    total_meets: u32,
-    make_percentage: f64,
-    best_snatch: f64,
-    best_clean_jerk: f64,
-    best_total: f64,
-    average_total: f64,
-    #[serde(deserialize_with = "sent_or_null")]
-    top_meet: Option<String>,
-    #[serde(deserialize_with = "sent_or_null")]
-    improvement_from_first: Option<f64>,
-    longest_make_streak: u32,
-    #[serde(deserialize_with = "sent_or_null")]
-    favorite_attempt: Option<u8>,
 }
 
 const WRAPPED_YEARS: std::ops::RangeInclusive<i32> = 1900..=2100;
@@ -141,7 +102,7 @@ pub fn Wrapped() -> impl IntoView {
     let wrapped = Load::new(
         move || request.get(),
         |request| async move {
-            query_with::<WrappedAnswer, _>(queries::WRAPPED, &request)
+            query_with(queries::WRAPPED, &request)
                 .await
                 .map(|answer| (request, answer))
         },
@@ -287,43 +248,7 @@ mod tests {
     }
 
     use super::*;
-    use crate::utils::api::{read_body, wire, wire_fixture};
     use serde_json::json;
-
-    #[test]
-    fn every_kind_of_wrapped_answer_reads_the_servers_answer() {
-        let answers: Vec<WrappedAnswer> =
-            wire::read(queries::WRAPPED, wire_fixture!("results.wrapped"));
-        let kinds: Vec<_> = answers
-            .iter()
-            .map(|answer| match answer {
-                WrappedAnswer::Athlete { .. } => "athlete",
-                WrappedAnswer::Ambiguous { .. } => "ambiguous",
-                WrappedAnswer::Narrow => "narrow",
-                WrappedAnswer::TooManyResults { .. } => "tooManyResults",
-                WrappedAnswer::NoResults { .. } => "none",
-            })
-            .collect();
-        assert_eq!(
-            kinds,
-            [
-                "athlete",
-                "ambiguous",
-                "athlete",
-                "none",
-                "tooManyResults",
-                "narrow"
-            ]
-        );
-    }
-
-    fn answer(value: serde_json::Value) -> WrappedAnswer {
-        read_body(
-            queries::WRAPPED,
-            &serde_json::value::to_raw_value(&value).unwrap(),
-        )
-        .unwrap()
-    }
 
     fn request(query: &str) -> WrappedRequest {
         WrappedRequest {
@@ -382,105 +307,6 @@ mod tests {
             serde_json::to_value(picked).unwrap(),
             json!({"query": "Ann Smith", "year": 2026, "picked": true})
         );
-    }
-
-    #[test]
-    fn an_athlete_answer_reads_its_stats_even_as_floats() {
-        let parsed = answer(json!({
-            "kind": "athlete",
-            "name": "Test Athlete",
-            "stats": {
-                "totalWeightLifted": 1234.0, "totalMeets": 3.0, "makePercentage": 83.33333333333334,
-                "bestSnatch": 100.0, "bestCleanJerk": 125.5, "bestTotal": 225.0, "averageTotal": 212.5,
-                "topMeet": "Spring Open", "improvementFromFirst": -5.0, "longestMakeStreak": 7.0,
-                "favoriteAttempt": 2.0, "yearRank": "Meet Regular"
-            }
-        }));
-        assert_eq!(
-            parsed,
-            WrappedAnswer::Athlete {
-                name: "Test Athlete".to_owned(),
-                stats: WrappedStats {
-                    total_weight_lifted: 1234.0,
-                    total_meets: 3,
-                    make_percentage: 83.33333333333334,
-                    best_snatch: 100.0,
-                    best_clean_jerk: 125.5,
-                    best_total: 225.0,
-                    average_total: 212.5,
-                    top_meet: Some("Spring Open".to_owned()),
-                    improvement_from_first: Some(-5.0),
-                    longest_make_streak: 7,
-                    favorite_attempt: Some(2),
-                },
-            }
-        );
-    }
-
-    #[test]
-    fn an_athlete_answer_without_a_top_meet_change_or_favorite_reads_them_as_none() {
-        let WrappedAnswer::Athlete { stats, .. } = answer(json!({
-            "kind": "athlete",
-            "name": "Test Athlete",
-            "stats": {
-                "totalWeightLifted": 0.0, "totalMeets": 1.0, "makePercentage": 0.0,
-                "bestSnatch": 0.0, "bestCleanJerk": 0.0, "bestTotal": 0.0, "averageTotal": 0.0,
-                "topMeet": null, "improvementFromFirst": null, "longestMakeStreak": 0.0,
-                "favoriteAttempt": null, "yearRank": "Rising Star"
-            }
-        })) else {
-            panic!("expected an athlete");
-        };
-        assert_eq!(stats.top_meet, None);
-        assert_eq!(stats.improvement_from_first, None);
-        assert_eq!(stats.favorite_attempt, None);
-    }
-
-    #[test]
-    fn the_other_kinds_read_as_themselves() {
-        assert_eq!(
-            answer(
-                json!({"kind": "ambiguous", "names": ["Ann Smith", "John Smith"], "truncated": true})
-            ),
-            WrappedAnswer::Ambiguous {
-                names: vec!["Ann Smith".to_owned(), "John Smith".to_owned()],
-                truncated: true,
-            }
-        );
-        assert_eq!(answer(json!({"kind": "narrow"})), WrappedAnswer::Narrow);
-        assert_eq!(
-            answer(json!({"kind": "tooManyResults", "name": "Test Athlete"})),
-            WrappedAnswer::TooManyResults {
-                name: "Test Athlete".to_owned()
-            }
-        );
-        assert_eq!(
-            answer(json!({"kind": "none", "suggestions": ["Ann Lee"]})),
-            WrappedAnswer::NoResults {
-                suggestions: vec!["Ann Lee".to_owned()]
-            }
-        );
-    }
-
-    #[test]
-    fn an_unknown_kind_or_a_malformed_answer_is_an_error() {
-        for value in [
-            json!({"kind": "something"}),
-            json!({"names": ["Ann Lee"]}),
-            json!({"kind": "ambiguous", "names": ["Ann Lee"]}),
-            json!({"kind": "none"}),
-            json!({"kind": "athlete", "name": "Test Athlete"}),
-            json!({"kind": "athlete", "name": "Test Athlete", "stats": {"totalMeets": 2.5}}),
-        ] {
-            assert!(
-                read_body::<WrappedAnswer>(
-                    queries::WRAPPED,
-                    &serde_json::value::to_raw_value(&value).unwrap()
-                )
-                .is_err(),
-                "{value}"
-            );
-        }
     }
 
     #[test]

@@ -1,6 +1,5 @@
+use meetcal_wire::envelope::whole_number;
 use serde::Deserialize;
-
-use crate::utils::backend::whole_number;
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -32,17 +31,4 @@ pub(crate) enum PollAnswer {
     Expired,
     Collected,
     Approved(Issued),
-}
-
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub(crate) struct AccessPass {
-    pub(crate) pass: String,
-    #[serde(deserialize_with = "whole_number")]
-    pub(crate) rotates_at: i64,
-}
-
-#[derive(Debug, Deserialize)]
-pub(crate) struct Refreshed {
-    pub(crate) active: bool,
 }

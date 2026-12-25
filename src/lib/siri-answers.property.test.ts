@@ -311,10 +311,11 @@ describe("what each Siri answer carries", () => {
     expect(guard).toBeLessThan(perform.indexOf(read));
   });
 
-  it.each(["liveQualifyingTotalsResult", "liveStandardsResult", "liveRecordsResult"])("draws every weight class in %s", (name) => {
-    const body = declaration("Intents.swift", `func ${name}`);
-    expect(body).toContain("rowLimit: rows.count\n");
-    expect(body).not.toContain(".prefix(");
+  it("draws every weight class of totals, standards and records, and limits only the rankings", () => {
+    const intents = readIntentSource("Intents.swift");
+    expect(intents).toContain("var rowLimit: Int { self == .rankings ? SnippetListView.defaultRowLimit : .max }\n");
+    expect(declaration("Intents.swift", "struct CompDataAnswer")).toContain("rowLimit: set.rowLimit\n");
+    expect(readIntentSource("SnippetViews.swift")).toContain("ForEach(rows.prefix(rowLimit)) { row in\n");
   });
 });
 
@@ -346,7 +347,7 @@ describe("the Siri actions that open a screen", () => {
   it("each open the link of their own screen from inside the app", () => {
     const opening = intents.filter(({ body }) => /openAppWhenRun=true|supportedModes|AppLink/.test(body));
     expect(Object.fromEntries(opening.map(({ name, body }) => [name, /tryawaitAppLink\.open\((.*)\)return\.result\(\)\}$/.exec(body)?.[1]]))).toEqual({
-      OpenPremiumFeatureIntent: "feature.url",
+      OpenPremiumFeatureIntent: "link",
       OpenSessionDetailsIntent: "session.deepLinkURL??MeetCalDeepLinks.saved",
       OpenSavedSessionsIntent: "MeetCalDeepLinks.saved",
       OpenCompDataIntent: "destination.url",

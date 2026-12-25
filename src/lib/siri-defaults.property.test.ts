@@ -25,12 +25,6 @@ const SEASON = new RegExp(swiftString("seasonPattern"));
 const EVENT_PATTERNS = swiftList("eventPatterns").map((pattern) => new RegExp(pattern));
 const RECORD_TYPE = swiftString("recordType");
 const AGE_ORDER = swiftList("ageCategoryOrder");
-const NOT_IN_RECORDS_ORDER = Array.from(
-  capture(swiftDefaults, /static let recordsAgeCategoryOrder = ageCategoryOrder\.filter \{ !\[(.*)\]\.contains\(\$0\) \}$/m).matchAll(/"([^"]*)"/g),
-  (match) => itemAt(match, 1),
-);
-const RECORDS_AGE_ORDER = AGE_ORDER.filter((age) => !NOT_IN_RECORDS_ORDER.includes(age));
-const isInRecordsOrder = (age: string) => !NOT_IN_RECORDS_ORDER.includes(age.toLowerCase());
 
 const byName = (a: string, b: string) => a.localeCompare(b, undefined, { sensitivity: "base" });
 const distinct = (values: string[]) => Array.from(new Set(values));
@@ -42,20 +36,18 @@ function siriEvent(events: readonly string[]): string | undefined {
   return preferred.find((event) => event !== undefined) ?? sorted[0];
 }
 
-function siriAgeRank(category: string, order: readonly string[]): number {
+function siriAgeRank(category: string): number {
   const name = category.toLowerCase();
-  const known = order.indexOf(name);
-  return known >= 0 ? known : order.length + (name.startsWith("masters") ? 1 : 0);
+  const known = AGE_ORDER.indexOf(name);
+  return known >= 0 ? known : AGE_ORDER.length + (name.startsWith("masters") ? 1 : 0);
 }
 
-function siriAgeOrder(order: readonly string[]) {
-  return (a: string, b: string): number => {
-    const rank = siriAgeRank(a, order);
-    if (rank !== siriAgeRank(b, order)) return rank - siriAgeRank(b, order);
-    const ages = [a, b].map((category) => Number(/[0-9]+/.exec(category)?.[0]));
-    const comparesAges = rank > order.length && ages.every(Number.isFinite);
-    return comparesAges ? itemAt(ages, 0) - itemAt(ages, 1) : byName(a, b);
-  };
+function byAge(a: string, b: string): number {
+  const rank = siriAgeRank(a);
+  if (rank !== siriAgeRank(b)) return rank - siriAgeRank(b);
+  const ages = [a, b].map((category) => Number(/[0-9]+/.exec(category)?.[0]));
+  const comparesAges = rank > AGE_ORDER.length && ages.every(Number.isFinite);
+  return comparesAges ? itemAt(ages, 0) - itemAt(ages, 1) : byName(a, b);
 }
 
 type Row = { list: string; ageCategory: string; gender: string; weightClass: string };
@@ -72,13 +64,13 @@ const matchingRows = <T extends Row>(rows: readonly T[], given: Given): T[] =>
       (given.weightClass ?? row.weightClass) === row.weightClass,
   );
 
-function siriChoice(rows: readonly Row[], given: Given, preferred: Preferred, order = AGE_ORDER): Partial<Choice> {
+function siriChoice(rows: readonly Row[], given: Given, preferred: Preferred): Partial<Choice> {
   const matching = matchingRows(rows, given);
   if (matching.length === 0) return { list: given.list, ageCategory: given.ageCategory, gender: given.gender };
   const list = preferred(distinct(matching.map((row) => row.list)));
   const listRows = matching.filter((row) => row.list === list);
   const ages = distinct(listRows.map((row) => row.ageCategory));
-  const ageCategory = ages.includes(AGE_CATEGORY) ? AGE_CATEGORY : ages.sort(siriAgeOrder(order))[0];
+  const ageCategory = ages.includes(AGE_CATEGORY) ? AGE_CATEGORY : ages.sort(byAge)[0];
   const ageRows = listRows.filter((row) => row.ageCategory === ageCategory);
   const genders = distinct(ageRows.map((row) => row.gender));
   return { list, ageCategory, gender: genders.includes(GENDER) ? GENDER : genders.sort(byName)[0] };
@@ -113,7 +105,7 @@ const SWIFT_STEPS = `    static func totals(in rows: [APIQualifyingTotalRow], gi
     }
 
     static func records(in rows: [APIRecordRow], given: CompDataFilters) -> CompDataList<APIRecordRow> {
-        list(in: rows, given: given, preferred: recordType(in:), ageOrder: recordsAgeCategoryOrder) {
+        list(in: rows, given: given, preferred: recordType(in:)) {
             CompDataKey(list: $0.record_type, ageCategory: $0.age_category, gender: $0.gender, weightClass: $0.weight_class)
         }
     }
@@ -122,7 +114,6 @@ const SWIFT_STEPS = `    static func totals(in rows: [APIQualifyingTotalRow], gi
         in rows: [Row],
         given: CompDataFilters,
         preferred: ([String]) -> String?,
-        ageOrder: [String] = ageCategoryOrder,
         key: (Row) -> CompDataKey
     ) -> CompDataList<Row> {
         let askedLists = given.list.map { SpokenName.matches($0, in: distinct(rows.map { key($0).list })) }
@@ -144,7 +135,7 @@ const SWIFT_STEPS = `    static func totals(in rows: [APIQualifyingTotalRow], gi
         }
         let name = preferred(distinct(matching.map { key($0).list }))
         let listRows = matching.filter { key($0).list == name }
-        let ageCategory = ageCategory(in: distinct(listRows.map { key($0).ageCategory }), order: ageOrder)
+        let ageCategory = ageCategory(in: distinct(listRows.map { key($0).ageCategory }))
         let ageRows = listRows.filter { key($0).ageCategory == ageCategory }
         let gender = gender(in: distinct(ageRows.map { key($0).gender }))
         return CompDataList(
@@ -192,21 +183,21 @@ const SWIFT_STEPS = `    static func totals(in rows: [APIQualifyingTotalRow], gi
         return Int(event[prefix].dropLast()) ?? 0
     }
 
-    static func ageCategory(in categories: [String], order: [String]) -> String? {
-        categories.contains(ageCategory) ? ageCategory : categories.min { isYounger($0, $1, order: order) }
+    static func ageCategory(in categories: [String]) -> String? {
+        categories.contains(ageCategory) ? ageCategory : categories.min(by: isYounger)
     }
 
-    private static func isYounger(_ lhs: String, _ rhs: String, order: [String]) -> Bool {
-        let ranks = (ageRank(lhs, order: order), ageRank(rhs, order: order))
+    private static func isYounger(_ lhs: String, _ rhs: String) -> Bool {
+        let ranks = (ageRank(lhs), ageRank(rhs))
         if ranks.0 != ranks.1 { return ranks.0 < ranks.1 }
-        guard ranks.0 > order.count, let lhsAge = firstNumber(in: lhs), let rhsAge = firstNumber(in: rhs)
+        guard ranks.0 > ageCategoryOrder.count, let lhsAge = firstNumber(in: lhs), let rhsAge = firstNumber(in: rhs)
         else { return precedes(lhs, rhs) }
         return lhsAge < rhsAge
     }
 
-    private static func ageRank(_ category: String, order: [String]) -> Int {
+    private static func ageRank(_ category: String) -> Int {
         let name = category.lowercased()
-        return order.firstIndex(of: name) ?? order.count + (name.hasPrefix("masters") ? 1 : 0)
+        return ageCategoryOrder.firstIndex(of: name) ?? ageCategoryOrder.count + (name.hasPrefix("masters") ? 1 : 0)
     }
 
     private static func firstNumber(in text: String) -> Int? {
@@ -263,7 +254,7 @@ const eventArb = fc.oneof(
   fc.constantFrom("IMWA Worlds", "Master's Pan Ams", "nationals", "12027 Nationals", "2027Nationals"),
 );
 const ageArb = fc.constantFrom(
-  "U11", "U13", "U15", "U17", "Youth", "Junior", "University", "U23", "U25", "Senior", "Adaptive", "Open",
+  "U11", "U13", "U15", "U17", "Youth", "Collegiate", "Junior", "University", "U23", "U25", "Senior", "Adaptive", "Open",
   "Masters", "Masters 35", "Masters 40", "Masters 100",
 );
 const rankingAgeArb = fc.constantFrom("U15", "U17", "Youth", "Junior", "University", "Senior");
@@ -337,8 +328,8 @@ describe("the list Siri answers from (`CompDataDefaults` in plugins/ios-app-inte
     const appFederation = (types: string[]) =>
       types.includes(DEFAULT_RECORD_FEDERATION) ? DEFAULT_RECORD_FEDERATION : itemAt(types.sort(byName), 0);
     fc.assert(
-      fc.property(askedArb(fc.constantFrom("USAW", "UMWF", "IWF"), ageArb.filter(isInRecordsOrder)), ({ rows, given }) => {
-        expect(siriChoice(rows, given, siriRecordType, RECORDS_AGE_ORDER)).toEqual(
+      fc.property(askedArb(fc.constantFrom("USAW", "UMWF", "IWF"), ageArb), ({ rows, given }) => {
+        expect(siriChoice(rows, given, siriRecordType)).toEqual(
           screenChoice(rows, given, appFederation),
         );
       }),
@@ -355,12 +346,10 @@ describe("the list Siri answers from (`CompDataDefaults` in plugins/ios-app-inte
   });
 
   it("orders age categories as the app does", () => {
-    expect([...AGE_ORDER].reverse().sort(siriAgeOrder(AGE_ORDER))).toEqual(AGE_ORDER);
+    expect([...AGE_ORDER].reverse().sort(byAge)).toEqual(AGE_ORDER);
     fc.assert(
       fc.property(fc.uniqueArray(ageArb, { minLength: 1 }), (ages) => {
-        expect([...ages].sort(siriAgeOrder(AGE_ORDER))).toEqual(sortAgeGroups(ages));
-        const inRecordsOrder = ages.filter(isInRecordsOrder);
-        expect([...inRecordsOrder].sort(siriAgeOrder(RECORDS_AGE_ORDER))).toEqual(sortAgeGroups(inRecordsOrder));
+        expect([...ages].sort(byAge)).toEqual(sortAgeGroups(ages));
       }),
     );
   });
@@ -392,8 +381,14 @@ describe("the list Siri answers from (`CompDataDefaults` in plugins/ios-app-inte
       new RegExp(`^    let apiRows = try await MeetCalAPI\\.shared\\.\\w+\\(\\)\\n    let list = CompDataDefaults\\.${choose}\\(in: apiRows, given: filters\\)\\n`),
     );
     expect(body.match(/\bapiRows\b(?!\.map\(\\\.age_category\))/g)).toHaveLength(2);
-    expect(body).not.toMatch(/\.filter\b|filters\.(?!ageCategory,$)/m);
+    expect(body).not.toMatch(/\.filter\b|filters\./);
+  });
+
+  it("is what every live answer shows and describes", () => {
+    const body = capture(readIntentSource("Intents.swift"), /^private func liveCompDataAnswer<Row>\(([\s\S]*?)^\}/m);
+    expect(body).toContain("let rows = list.rows.prefix(set.rowLimit).map(row)\n");
     expect(body).toContain("subtitle: filterSubtitle(list.labels)");
+    expect(body).not.toMatch(/\.filter\b|filters\.(?!ageCategory,$)/m);
   });
 });
 

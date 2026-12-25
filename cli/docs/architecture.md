@@ -13,15 +13,17 @@ POST https://disciplined-hare-790.convex.cloud/api/query
 { "path": "reference:wsoRecords", "args": { "wso": "Carolina", "ageCategory": "Senior", "gender": "Men" }, "format": "json" }
 ```
 
-- `queries` lists every Convex function the CLI reads, each with the Rust API route it replaced
-  (the CLI read `api.meetcal.app` through 2.0.1). Commands call
+- `queries` lists every Convex function the CLI reads: the shared crate's
+  (`../crates/meetcal-wire/src/query.rs`), which the website reads too, and the CLI's own
+  (`backend/catalog.rs`). Each is a `Query<A>` that carries its answer's type `A`, so no command can
+  read one as another's. Commands call
   `query(queries::RECORDS, &NoArgs {})` or `query(queries::WSO_RECORDS, &args)`.
 - An answer carries its body one of two ways, recorded on the `Query`:
   - `Body::JsonText`: `{ json }` or `{ etag, json }`, the body as JSON text. Most list answers come
     this way.
   - `Body::Value`: the answer is the body (`results:search`, `reference:clubMeetStats`). Convex
-    writes its numbers as floats; `backend/wire.rs` turns whole numbers back into integers before
-    parsing.
+    writes its numbers as floats; the shared crate's `envelope.rs` turns whole numbers back into
+    integers before parsing.
 - `reference:clubAthletes` and `reference:wsoAthletes` are paged: `query_all_pages` sends
   `cursor: null`, then each returned `cursor`, and concatenates each page's
   `{ json, cursor, isDone }` rows until `isDone`, failing after `MAX_PAGES`. Rows are not ordered
@@ -263,7 +265,8 @@ edition shows the meet's own dates when they fall in its year, else its results'
 1. A module in `src/commands/` with an `Args` struct (clap `Parser`, with doc comments; they are
    the help text) and `pub async fn run(args) -> Result<()>`.
 2. The subcommand in `src/parser.rs` and its arm in `src/lib.rs`.
-3. Any new Convex query in `queries` (`src/utils/backend/catalog.rs`), with the answer type in `src/types/`. What
+3. Any new Convex query in `queries` (`src/utils/backend/catalog.rs`), with the answer type in `src/types/`; when the website reads it
+   too, both go in `../crates/meetcal-wire/src/`. What
    two commands share goes in `src/utils/`; a command never imports another command.
 4. Output through `output::emit(Report::…)`, with rows of typed `Cell`s, never `println!`, so
    `--format` works.
