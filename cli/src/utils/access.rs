@@ -41,7 +41,11 @@ pub(crate) const PREMIUM_FUNCTIONS: &[&str] = &[
     "meets:packageForMeet",
 ];
 
-pub(crate) const PREMIUM_ACTIONS: &[&str] = &["results:leaderboard", "results:wsoElite"];
+pub(crate) const PREMIUM_ACTIONS: &[&str] = &[
+    "results:leaderboard",
+    "results:groupYears",
+    "results:wsoElite",
+];
 
 pub(crate) const PASS_ARGUMENT: &str = "pass";
 
@@ -356,6 +360,7 @@ mod tests {
             PREMIUM_ACTIONS,
             [
                 functions::LEADERBOARD.function,
+                functions::GROUP_YEARS.function,
                 functions::WSO_ELITE.function
             ]
         );

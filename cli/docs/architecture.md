@@ -160,11 +160,11 @@ another release list (the tests' local server).
 | Wrapped | `wrapped`, `compare` | `results:wrapped` (public: the server scores the year, `convex/lib/wrapped.ts`) |
 | Standards | `qualify` | `results:athlete`, `reference:standards`, `reference:qualifyingTotals` |
 | Meets | `meets`, `meet-info`, `schedule`, `meet`, `meet-results` | `meets:list`, `meets:completed`, `meets:details`, `meets:schedule`, `meets:athletesSessions` with `results:bests`, `results:byMeet` with `results:meetSummaries` (each edition's headline numbers, summarized on the server, `convex/lib/meetSummary.ts`) |
-| Attendance | `attendance` | `meets:namesMatching`, `meets:attendance` |
-| Leaderboard | `leaderboard` | `results:leaderboard`, an action that ranks every athlete in the range on the server (`convex/lib/leaderboard.ts`, the rules `Filters`, `rank` and `stats.rs` hold here); with `--wso`/`--club`, the group's registrations and `results:recent`, ranked here |
+| Attendance | `attendance` | `meets:namesMatching`, `meets:attendance` (`byYear`: a row for each year a name was used, `convex/lib/attendance.ts`) |
+| Leaderboard | `leaderboard` | `results:leaderboard`, an action that ranks every athlete in the range, or with `--wso`/`--club` the group's, on the server (`convex/lib/leaderboard.ts`) |
 | Names | `clubs`, `wsos` | `reference:clubs`, `reference:registrationWsos`, `reference:wsoList`, `reference:wsoAgeGroups` |
-| Clubs | `club-results`, `club-wrapped`, `club-compare`, `club-trends` | `reference:clubMeetStats`, `reference:clubAthletes`, `results:recent`, `results:byNames`, `results:groupMedals` |
-| WSOs | `wso`, `wso-wrapped`, `wso-compare`, `wso-trends` | `reference:wsoMeetStats`, `results:byNames`, `results:groupMedals`, `reference:wsoAthletes`, `results:recent` |
+| Clubs | `club-results`, `club-wrapped`, `club-compare`, `club-trends` | `reference:clubMeetStats`; the other three `results:groupYears` |
+| WSOs | `wso`, `wso-wrapped`, `wso-compare`, `wso-trends` | `reference:wsoMeetStats`; the other three `results:groupYears` |
 | WSO elite | `elite` | `reference:registrationWsos`, then `results:wsoElite`, an action that finds the WSO's members and ranks each list on the server (`convex/lib/elite.ts`) |
 | Reference | `records`, `standards`, `qualifying-totals`, `intl-rankings`, `nat-rankings`, `nat-ranking-year`, `wso-records`, `adaptive-records` | the matching `reference:*` query |
 | Login | `login`, `logout` | `deviceLogin:start`, `deviceLogin:poll` (actions), `accessPass:pass`, `apiTokens:revoke` (mutation) |
@@ -179,28 +179,20 @@ table and filter it here. A division with no national rankings is an error that 
 
 ### Club and WSO reports
 
-`club-wrapped`, `club-compare`, `wso-wrapped` and `wso-compare` share `group_wrapped.rs`:
+`club-wrapped`, `club-compare`, `club-trends` and their `wso-` twins print the answer of
+`results:groupYears`, a premium action that finds the group's members, counts their results and
+answers finished figures for each calendar year (`convex/lib/groupStats.ts`, by the rules of
+`results:wrapped`); trends asks for medals and the top lifters too. The CLI holds no results of a
+group and scores nothing. `leaderboard --club` and `--wso` ask `results:leaderboard` with the group.
+All of them go through `Group::ask` (`src/utils/groups.rs`), which turns the server's 404 (nobody
+entered a meet for that name) into the message with the closest names.
 
-1. Read the group's registrations across meets (`reference:clubAthletes` or
-   `reference:wsoAthletes`, a page at a time). A registration records the club and WSO the athlete entered under at
-   that meet, so an athlete who changed WSOs counts for each at the right meets.
-2. Read those athletes' results since a cutoff (`results:recent`, 50 names per call).
-3. Keep only results from meets where the athlete registered with the group
-   (`filter_membership_results`), then summarize by calendar year (`calculate_wrapped_stats`).
-   This scoring is local because the group's rows are premium data; an athlete's own Wrapped
-   (`wrapped`, `compare`) is the server's `results:wrapped` answer, scored with the app's rules.
-
-Registration events and results meets do not always share a name: USA Weightlifting publishes some
-national events' start lists under one combined name and their results under the individual
-championships. `src/utils/meet_names.rs` matches them (`equivalent_meets`) and lists the results
-meets to read for a registration event (`result_meet_aliases`), deliberately narrowly so one
-national event is never credited to another.
+Which results count is the server's rule: those of meets the lifter entered for the group, found
+under the meet's own name or a results title linked to it (`docs/backend.md`, "Results under another
+name"). An event whose results are published under other titles is linked there, never named here.
 
 `wso` (one WSO at one meet) prints the server's `reference:wsoMeetStats` answer through the same
-report as `club-results` (`club_results::report`); it computes nothing itself. `club-trends` and
-`wso-trends` ask `results:groupMedals` for each meet the group lifted at (every spelling of its
-name, and the members registered there, 2,000 a call): the server places the meet's results
-(`convex/lib/placings.ts`) and answers the members' medals by year.
+report as `club-results` (`club_results::report`); it computes nothing itself.
 
 ### Names and suggestions
 
@@ -242,7 +234,7 @@ Keep `println!` out of commands, or `--format` stops working for them.
 2021–2024 coefficients, in `SINCLAIR_MEN` / `SINCLAIR_WOMEN`: change them there when a newer set is
 confirmed); Q-points (the authors' published formula, `QPOINTS_MEN` / `QPOINTS_WOMEN`, with its
 50/41 kg bodyweight floor; not computed for youth divisions, which the formula does not cover);
-attempt habits; bomb-outs; and PR detection over an athlete's history in date order.
+attempt habits; and bomb-outs. PRs are the server's (`prs` in `results:athlete`).
 Two guards cover source errors: Sinclair and Q-points need a bodyweight of 15–250 kg, and a result whose total
 is not its snatch plus clean & jerk is left out of Sinclair and leaderboards.
 
@@ -250,9 +242,9 @@ is not its snatch plus clean & jerk is left out of Sinclair and leaderboards.
 
 The CLI does not read every result in a range: `leaderboard` asks `results:leaderboard`, an action
 that pages through the range on the server (a month at a time, 2,000 rows per internal query) and
-answers only the ranked rows and the range's federations (for the unknown-federation message). Its
-rules are a port of `Filters::keeps`, `rank` and `stats.rs` (`convex/lib/leaderboard.ts`), which
-still rank `--wso` and `--club` leaderboards here; change both together. `meets:namesPage` lists distinct meet
+answers only the ranked rows and the range's federations (for the unknown-federation message). With
+`--club` or `--wso` it ranks the group's results instead, with no limit on the range or the rows.
+`meets:namesPage` lists distinct meet
 names in the results or the registrations by skipping along the meet index, one read per meet.
 `attendance` asks `meets:namesMatching` for the names holding every word (the server folds names
 and words, `convex/lib/meetNameMatch.ts`), then counts each matched edition with

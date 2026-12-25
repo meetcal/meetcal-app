@@ -33,18 +33,25 @@ export const MEET_EDITION_SPAN_DAYS = 10;
 const wasTaken = (attempt: number | null | undefined): attempt is number => typeof attempt === 'number' && attempt !== 0;
 const wasMade = (attempt: number | null | undefined): attempt is number => typeof attempt === 'number' && attempt > 0;
 
-const attemptsOf = (row: ApiLiftingResult) => [row.snatch1, row.snatch2, row.snatch3, row.cj1, row.cj2, row.cj3];
+export type LiftedRow = Pick<
+  ApiLiftingResult,
+  'meet' | 'date' | 'snatch1' | 'snatch2' | 'snatch3' | 'snatch_best' | 'cj1' | 'cj2' | 'cj3' | 'cj_best' | 'total'
+>;
+
+const attemptsOf = (row: LiftedRow) => [row.snatch1, row.snatch2, row.snatch3, row.cj1, row.cj2, row.cj3];
 const meetKey = (meet: string) => meet.trim().toLowerCase();
 
 function withinOneEdition(a: string, b: string): boolean {
   return daysBetween(a, b) <= MEET_EDITION_SPAN_DAYS;
 }
 
-export function distinctLifts(rows: readonly ApiLiftingResult[]): ApiLiftingResult[] {
-  const keptBySignature = new Map<string, ApiLiftingResult[]>();
-  const kept: ApiLiftingResult[] = [];
+export const numbersLifted = (row: LiftedRow): string => JSON.stringify([...attemptsOf(row), row.total]);
+
+export function distinctLifts<Row extends LiftedRow>(rows: readonly Row[]): Row[] {
+  const keptBySignature = new Map<string, Row[]>();
+  const kept: Row[] = [];
   for (const row of rows) {
-    const signature = JSON.stringify([...attemptsOf(row), row.total]);
+    const signature = numbersLifted(row);
     const sameNumbers = keptBySignature.get(signature) ?? [];
     const duplicate = sameNumbers.some(
       (other) => other.date === row.date || (meetKey(other.meet) === meetKey(row.meet) && withinOneEdition(other.date, row.date)),
@@ -57,7 +64,7 @@ export function distinctLifts(rows: readonly ApiLiftingResult[]): ApiLiftingResu
   return kept;
 }
 
-function plausible(row: ApiLiftingResult): boolean {
+function plausible(row: LiftedRow): boolean {
   return isPlausibleResult({
     snatch1: row.snatch1,
     snatch2: row.snatch2,
@@ -71,7 +78,7 @@ function plausible(row: ApiLiftingResult): boolean {
   });
 }
 
-function meetEditions(rows: readonly ApiLiftingResult[]): string[] {
+function meetEditions(rows: readonly LiftedRow[]): string[] {
   const firstDays = new Map<string, string[]>();
   return rows.map((row) => {
     const name = meetKey(row.meet);
@@ -86,8 +93,11 @@ function meetEditions(rows: readonly ApiLiftingResult[]): string[] {
   });
 }
 
-export function wrappedStats(rows: readonly ApiLiftingResult[]): WrappedStats {
-  const lifts = distinctLifts(rows.filter(plausible));
+export const countedLifts = <Row extends LiftedRow>(rows: readonly Row[]): Row[] => distinctLifts(rows.filter(plausible));
+
+export const wrappedStats = (rows: readonly LiftedRow[]): WrappedStats => liftStats(countedLifts(rows));
+
+export function liftStats(lifts: readonly LiftedRow[]): WrappedStats {
   const editions = meetEditions(lifts);
   const meetNames = new Map<string, string>();
   let totalWeight = 0;
@@ -171,7 +181,7 @@ export function wrappedStats(rows: readonly ApiLiftingResult[]): WrappedStats {
 
 export type WrappedSearch = { matched_name: string | null; suggestions: string[]; results: ApiLiftingResult[]; truncated: boolean };
 
-const inDateOrder = (rows: readonly ApiLiftingResult[]) => [...rows].sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
+export const inDateOrder = <Row extends { date: string }>(rows: readonly Row[]): Row[] => [...rows].sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
 
 export function selectWrapped(search: WrappedSearch): WrappedAnswer {
   const rows = search.results;

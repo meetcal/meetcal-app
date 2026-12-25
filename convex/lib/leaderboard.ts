@@ -1,4 +1,5 @@
 import { genderNamedByWords, type Gender } from './gender';
+import { askedGroup, type Group } from './group';
 import { countedRowKey } from './lifterKeys';
 import { isPlausibleResult, LEADERBOARD_GUARD } from './plausible';
 import type { ApiLiftingResult } from './results';
@@ -11,6 +12,7 @@ export type LeaderboardMetric = 'total' | 'snatch' | 'cj' | 'sinclair' | 'qpoint
 export const DEFAULT_LEADERBOARD_LIMIT = 50;
 export const MAX_LEADERBOARD_LIMIT = 500;
 export const MAX_LEADERBOARD_YEARS = 5;
+export const MAX_ROWS_IN_AN_ANSWER = 8192;
 
 
 export const SINCLAIR_MEN = [0.722762521, 193.609] as const;
@@ -368,13 +370,17 @@ export type LeaderboardArgs = {
   federation?: string;
   adaptive?: boolean;
   limit?: number;
+  club?: string;
+  wso?: string;
 };
 
-export type CheckedLeaderboardArgs = { from: string; to: string; by: LeaderboardMetric; limit: number; filters: LeaderboardFilters };
+export type CheckedLeaderboardArgs = { from: string; to: string; by: LeaderboardMetric; limit: number; group: Group | null; filters: LeaderboardFilters };
 
 export function checkLeaderboardArgs(args: LeaderboardArgs): CheckedLeaderboardArgs {
-  requireDateRange(args, { years: MAX_LEADERBOARD_YEARS, subject: 'a leaderboard covers' });
-  const limit = requireCountUpTo('limit', args.limit ?? DEFAULT_LEADERBOARD_LIMIT, MAX_LEADERBOARD_LIMIT);
+  const group = askedGroup(args);
+  requireDateRange(args, group === null ? { years: MAX_LEADERBOARD_YEARS, subject: 'a leaderboard covers' } : null);
+  const asked = requireCountUpTo('limit', args.limit ?? DEFAULT_LEADERBOARD_LIMIT, group === null ? MAX_LEADERBOARD_LIMIT : Number.MAX_SAFE_INTEGER);
+  const limit = Math.min(asked, MAX_ROWS_IN_AN_ANSWER);
   if ((args.by === 'sinclair' || args.by === 'qpoints') && args.gender === undefined) {
     throw apiError(400, 'Sinclair and Q-points score men and women on separate scales: add a gender');
   }
@@ -389,6 +395,7 @@ export function checkLeaderboardArgs(args: LeaderboardArgs): CheckedLeaderboardA
     to: args.to,
     by: args.by,
     limit,
+    group,
     filters: {
       gender: args.gender,
       category,

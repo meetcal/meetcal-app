@@ -1,18 +1,15 @@
-use crate::support::requests::request_bodies;
 use crate::support::server::{
     DROPPED, FUNCTION_FAILED, NOT_FOUND, OK, RATE_LIMITED, UNAVAILABLE, reply, serve,
 };
 use meetcal::utils::access::Access;
-use meetcal::utils::backend::{
-    Endpoint, USER_AGENT, call_function, queries, query_all_pages_from, query_from,
-};
+use meetcal::utils::backend::{Endpoint, USER_AGENT, call_function, queries, query_from};
 use serde_json::{Value, json};
 
 async fn fetch(base_url: &str) -> anyhow::Result<Value> {
     query_from(
         base_url,
         &Access::anonymous(),
-        queries::CLUB_ATHLETES,
+        queries::CLUB_MEET_STATS,
         &json!({ "club": "Test Barbell" }),
     )
     .await
@@ -44,7 +41,7 @@ async fn succeeds_after_a_429() {
             .expect("the request body is JSON");
         assert_eq!(
             body,
-            json!({"path": "reference:clubAthletes", "args": {"club": "Test Barbell"}, "format": "json"})
+            json!({"path": "reference:clubMeetStats", "args": {"club": "Test Barbell"}, "format": "json"})
         );
     }
 }
@@ -92,7 +89,7 @@ async fn gives_up_on_a_connection_that_keeps_dropping() {
 
     assert_eq!(
         error.to_string(),
-        "The connection to MeetCal dropped while reading reference:clubAthletes. Check your \
+        "The connection to MeetCal dropped while reading reference:clubMeetStats. Check your \
          internet connection and try again."
     );
     assert_eq!(requests.lock().unwrap().len(), 3);
@@ -127,7 +124,9 @@ async fn gives_up_after_the_retry_limit() {
         error.to_string(),
         "The MeetCal API is rate limiting requests right now; try again in 7 seconds"
     );
-    assert!(format!("{error:#}").contains("reference:clubAthletes returned 429 Too Many Requests"));
+    assert!(
+        format!("{error:#}").contains("reference:clubMeetStats returned 429 Too Many Requests")
+    );
     assert_eq!(requests.lock().unwrap().len(), 3);
 }
 
@@ -142,7 +141,7 @@ async fn does_not_retry_a_404() {
 
     assert_eq!(
         error.to_string(),
-        "MeetCal query reference:clubAthletes returned an error"
+        "MeetCal query reference:clubMeetStats returned an error"
     );
     assert_eq!(requests.lock().unwrap().len(), 1);
 }
@@ -162,48 +161,9 @@ async fn explains_a_query_that_failed_without_retrying() {
 
     assert_eq!(
         error.to_string(),
-        "MeetCal could not answer reference:clubAthletes: club must not be empty"
+        "MeetCal could not answer reference:clubMeetStats: club must not be empty"
     );
     assert_eq!(requests.lock().unwrap().len(), 1);
-}
-
-#[tokio::test]
-async fn pages_through_a_paged_query_with_its_cursor() {
-    let (base_url, requests) = serve(vec![
-        reply(
-            OK,
-            None,
-            r#"{"status":"success","value":{"json":"[{\"meet\":\"Meet B\"}]","cursor":"c1","isDone":false}}"#,
-        ),
-        reply(RATE_LIMITED, Some("1"), r#"{"error":"rate limited"}"#),
-        reply(
-            OK,
-            None,
-            r#"{"status":"success","value":{"json":"[{\"meet\":\"Meet A\"}]","cursor":"c2","isDone":true}}"#,
-        ),
-    ]);
-
-    let rows: Vec<Value> = query_all_pages_from(
-        &base_url,
-        &Access::anonymous(),
-        queries::CLUB_ATHLETES,
-        &json!({ "club": "Test Barbell" }),
-    )
-    .await
-    .expect("paging should succeed");
-
-    assert_eq!(rows, [json!({"meet": "Meet B"}), json!({"meet": "Meet A"})]);
-    assert_eq!(
-        request_bodies(&requests)
-            .iter()
-            .map(|body| body["args"].clone())
-            .collect::<Vec<_>>(),
-        [
-            json!({"club": "Test Barbell", "cursor": null}),
-            json!({"club": "Test Barbell", "cursor": "c1"}),
-            json!({"club": "Test Barbell", "cursor": "c1"}),
-        ]
-    );
 }
 
 #[tokio::test]
@@ -316,7 +276,7 @@ async fn an_answer_cut_short_every_time_says_to_check_the_connection() {
 
     assert_eq!(
         error.to_string(),
-        "The connection to MeetCal dropped while reading reference:clubAthletes. Check your \
+        "The connection to MeetCal dropped while reading reference:clubMeetStats. Check your \
          internet connection and try again."
     );
     assert_eq!(requests.lock().unwrap().len(), 3);

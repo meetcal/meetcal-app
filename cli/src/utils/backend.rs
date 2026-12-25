@@ -17,8 +17,6 @@ pub(crate) const CONVEX_URL_ENV: &str = "MEETCAL_CONVEX_URL";
 
 pub const USER_AGENT: &str = concat!("meetcal-cli/", env!("CARGO_PKG_VERSION"));
 
-pub(crate) const MAX_PAGES: usize = 100;
-
 static ACCESS: OnceLock<Access> = OnceLock::new();
 
 pub fn set_hosted_access(pass: Option<String>) -> Result<()> {
@@ -104,10 +102,7 @@ pub mod queries {
     pub(crate) const MEET_ATHLETES: Query = Query::revalidated("meets:athletes");
     pub(crate) const MEET_ATHLETES_SESSIONS: Query = Query::revalidated("meets:athletesSessions");
     pub(crate) const MEET_RESULTS: Query = Query::revalidated("results:byMeet");
-    pub(crate) const RESULTS_BY_NAMES: Query = Query::text("results:byNames");
-    pub(crate) const RECENT_RESULTS: Query = Query::text("results:recent");
     pub(crate) const BESTS: Query = Query::value("results:bests");
-    pub(crate) const GROUP_MEDALS: Query = Query::value("results:groupMedals");
     pub(crate) const MEET_SUMMARIES: Query = Query::value("results:meetSummaries");
     pub const SEARCH: Query = Query::value("results:search");
     pub(crate) const ATHLETE: Query = Query::value("results:athlete");
@@ -128,10 +123,8 @@ pub mod queries {
     pub(crate) const WSO_LIST: Query = Query::revalidated("reference:wsoList");
     pub(crate) const REGISTRATION_WSOS: Query = Query::value("reference:registrationWsos");
     pub(crate) const WSO_AGE_GROUPS: Query = Query::revalidated("reference:wsoAgeGroups");
-    pub const CLUB_ATHLETES: Query = Query::value("reference:clubAthletes");
-    pub(crate) const CLUB_MEET_STATS: Query = Query::value("reference:clubMeetStats");
+    pub const CLUB_MEET_STATS: Query = Query::value("reference:clubMeetStats");
     pub(crate) const WSO_MEET_STATS: Query = Query::value("reference:wsoMeetStats");
-    pub(crate) const WSO_ATHLETES: Query = Query::value("reference:wsoAthletes");
     pub(crate) const ACCESS_PASS: Query = Query::value("accessPass:pass");
 }
 
@@ -146,6 +139,10 @@ pub mod functions {
 
     pub const LEADERBOARD: PremiumAction = PremiumAction {
         function: "results:leaderboard",
+        answer_within: Duration::from_secs(120),
+    };
+    pub(crate) const GROUP_YEARS: PremiumAction = PremiumAction {
+        function: "results:groupYears",
         answer_within: Duration::from_secs(120),
     };
     pub(crate) const WSO_ELITE: PremiumAction = PremiumAction {
@@ -259,13 +256,6 @@ impl QueryResponse {
 
 #[derive(Serialize)]
 pub struct NoArgs {}
-
-#[derive(Serialize)]
-struct PagedArgs<'a, A: Serialize + ?Sized> {
-    #[serde(flatten)]
-    args: &'a A,
-    cursor: Option<&'a str>,
-}
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -575,34 +565,6 @@ async fn call(
         .with_context(|| format!("Failed to parse MeetCal's answer to {function}"))
 }
 
-pub(crate) async fn query_all_pages<T, A>(query: Query, args: &A) -> Result<Vec<T>>
-where
-    T: DeserializeOwned,
-    A: Serialize + ?Sized,
-{
-    query_all_pages_from(&convex_url(), default_access(), query, args).await
-}
-
-pub async fn query_all_pages_from<T, A>(
-    base_url: &str,
-    access: &Access,
-    query: Query,
-    args: &A,
-) -> Result<Vec<T>>
-where
-    T: DeserializeOwned,
-    A: Serialize + ?Sized,
-{
-    collect_pages(query.function, |cursor| async move {
-        let args = PagedArgs {
-            args,
-            cursor: cursor.as_deref(),
-        };
-        query_from::<Page, _>(base_url, access, query, &args).await
-    })
-    .await
-}
-
 pub(crate) const CONCURRENT_READS: usize = 12;
 
 pub(crate) async fn query_each<T>(query: Query, args: Vec<Value>) -> Result<Vec<T>>
@@ -640,18 +602,6 @@ where
     }
     answers.sort_by_key(|(index, _)| *index);
     Ok(answers.into_iter().map(|(_, answer)| answer).collect())
-}
-
-pub(crate) async fn collect_pages<T, F, Fut>(function: &str, fetch: F) -> Result<Vec<T>>
-where
-    T: DeserializeOwned,
-    F: FnMut(Option<String>) -> Fut,
-    Fut: Future<Output = Result<Page>>,
-{
-    match collect_pages_within(function, MAX_PAGES, fetch).await? {
-        PagesRead::All(rows) => Ok(rows),
-        PagesRead::CutShort(_) => Err(unfinished(function, MAX_PAGES)),
-    }
 }
 
 pub(crate) enum PagesRead<T> {
@@ -871,30 +821,9 @@ mod tests {
     }
 
     #[test]
-    fn paged_requests_add_the_cursor_to_the_arguments() {
-        let args = json!({ "club": "Test Barbell" });
-        let first = PagedArgs {
-            args: &args,
-            cursor: None,
-        };
-        let later = PagedArgs {
-            args: &args,
-            cursor: Some("c1"),
-        };
-        assert_eq!(
-            serde_json::to_value(first).unwrap(),
-            json!({"club": "Test Barbell", "cursor": null})
-        );
-        assert_eq!(
-            serde_json::to_value(later).unwrap(),
-            json!({"club": "Test Barbell", "cursor": "c1"})
-        );
-    }
-
-    #[test]
     fn a_page_is_a_value_answer_carrying_its_rows_as_json_text() {
         let page: Page = read_answer(
-            queries::CLUB_ATHLETES,
+            queries::MEET_NAMES_PAGE,
             answer(json!({"status": "success", "value": {
                 "json": "[1,2]", "cursor": "c1", "isDone": false
             }})),
@@ -911,13 +840,13 @@ mod tests {
             json!({"json": [], "cursor": "c", "isDone": true}),
         ] {
             let error = read_answer::<Page>(
-                queries::WSO_ATHLETES,
+                queries::MEET_NAMES_PAGE,
                 answer(json!({"status": "success", "value": value})),
             )
             .unwrap_err();
             assert_eq!(
                 error.to_string(),
-                "Unexpected answer from MeetCal query reference:wsoAthletes"
+                "Unexpected answer from MeetCal query meets:namesPage"
             );
         }
     }
@@ -931,45 +860,18 @@ mod tests {
         ]
         .into_iter();
         let mut cursors = Vec::new();
-        let rows: Vec<u32> = collect_pages("test:paged", |cursor| {
+        let read = collect_pages_within::<u32, _, _>("test:paged", 3, |cursor| {
             cursors.push(cursor);
             let next = pages.next().expect("no more pages");
             async move { Ok(next) }
         })
         .await
         .unwrap();
-        assert_eq!(rows, [3, 2, 1]);
+        assert!(matches!(read, PagesRead::All(rows) if rows == [3, 2, 1]));
         assert_eq!(
             cursors,
             [None, Some("c1".to_string()), Some("c2".to_string())]
         );
-    }
-
-    #[tokio::test]
-    async fn paging_stops_at_the_page_limit() {
-        let mut calls = 0;
-        let error = collect_pages::<u32, _, _>("test:paged", |_| {
-            calls += 1;
-            let next = page(&[calls], &format!("c{calls}"), false);
-            async move { Ok(next) }
-        })
-        .await
-        .unwrap_err();
-        assert_eq!(calls as usize, MAX_PAGES);
-        assert_eq!(
-            error.to_string(),
-            format!("MeetCal query test:paged did not finish within {MAX_PAGES} pages")
-        );
-
-        let mut calls = 0;
-        let rows: Vec<u32> = collect_pages("test:paged", |_| {
-            calls += 1;
-            let next = page(&[calls], "c", calls as usize == MAX_PAGES);
-            async move { Ok(next) }
-        })
-        .await
-        .unwrap();
-        assert_eq!(rows.len(), MAX_PAGES);
     }
 
     #[tokio::test]
@@ -1029,19 +931,20 @@ mod tests {
             },
         ]
         .into_iter();
-        let error = collect_pages::<u32, _, _>("test:paged", |_| {
+        let error = collect_pages_within::<u32, _, _>("test:paged", 9, |_| {
             let next = pages.next().expect("no more pages");
             async move { Ok(next) }
         })
         .await
-        .unwrap_err();
+        .err()
+        .expect("the page fails the read");
         assert_eq!(
             error.to_string(),
             "Unexpected answer from MeetCal query test:paged"
         );
 
         let mut calls = 0;
-        let error = collect_pages::<u32, _, _>("test:paged", |_| {
+        let error = collect_pages_within::<u32, _, _>("test:paged", 9, |_| {
             calls += 1;
             let result = if calls == 1 {
                 Ok(page(&[1], "c1", false))
@@ -1051,7 +954,8 @@ mod tests {
             async move { result }
         })
         .await
-        .unwrap_err();
+        .err()
+        .expect("the page fails the read");
         assert_eq!(calls, 2);
         assert_eq!(
             error.to_string(),

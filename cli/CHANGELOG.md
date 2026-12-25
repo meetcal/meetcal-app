@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+### Changed
+
+- `club-wrapped`, `club-compare`, `club-trends` and the `wso-` commands print figures MeetCal's
+  servers score by the rules of an athlete's own Wrapped. A result published twice (under a youth and
+  a senior division) counts once and a result with a source error does not count, so results, weight
+  lifted, make rate, average total and meets change for groups with such rows. When two meets tie for
+  the top meet, the later one is shown.
+- `leaderboard --club` and `--wso` are ranked on the servers by the same rules as every other
+  leaderboard, still with no limit on the range or the rows.
+- `club-trends` and `wso-trends` list lifters tied on their best total by who set it first.
+- `attendance` counts a name used every year without downloading its results, so it no longer needs a
+  subscription for one.
+- Asking for a club or WSO nobody has registered with gives one message in every club and WSO report.
+
 ### Fixed
 
 - `login` keeps waiting for approval when the connection drops for a moment. One refused connection
@@ -13,6 +27,11 @@
   the dates on its results, which can all be the last day. Meets of one year are listed by those dates.
 - `nat-rankings` and `nat-ranking-year` fail and name the division, federation and year when nobody is
   ranked, instead of printing an empty table.
+- Club and WSO reports and leaderboards count meets whose results are published under another name,
+  such as the 2026 New Jersey WSO Championship.
+- `leaderboard --help` names every age category it accepts, Masters 30 to Masters 95.
+- `club-results` and `wso` show a failed read as the failure it is, instead of reporting that the meet
+  has no athletes.
 
 ## 4.1.0
 

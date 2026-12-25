@@ -1,27 +1,20 @@
-use std::collections::HashMap;
-
 use anyhow::{Result, bail};
 use clap::{Parser, ValueEnum};
 use comfy_table::Table;
 use serde::Deserialize;
 use serde_json::{Map, Value};
 
-use crate::commands::group_wrapped::{
-    ClubMembership, distinct_names, filter_membership_results, get_club_memberships,
-    get_recent_results, get_wso_memberships,
-};
 use crate::commands::wrapped::current_year;
-use crate::types::lifting_results::LiftingResults;
-use crate::utils::backend::{HIDDEN_FEDERATIONS, functions, is_hidden_federation, premium_action};
-use crate::utils::filters::{category, parse_date, plus_years, unknown_federation, year_range};
+use crate::utils::backend::{HIDDEN_FEDERATIONS, functions, premium_action};
+use crate::utils::filters::{
+    CATEGORY_HELP, category, parse_date, plus_years, unknown_federation, year_range,
+};
 use crate::utils::format::{display_body_weight, us_date};
-use crate::utils::lifters::counted_key;
-use crate::utils::names::{NameKind, not_found};
+use crate::utils::groups::Group;
 use crate::utils::output::{self, Report};
 use crate::utils::progress::Progress;
 use crate::utils::stats::{
-    Division, Gender, QPOINTS_LABEL, SINCLAIR_LABEL, SINCLAIR_WITH_COEFFICIENTS, number, plausible,
-    points, row_qpoints, row_sinclair,
+    Gender, QPOINTS_LABEL, SINCLAIR_LABEL, SINCLAIR_WITH_COEFFICIENTS, number, points,
 };
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, ValueEnum)]
@@ -36,20 +29,6 @@ pub enum Metric {
 }
 
 impl Metric {
-    fn value(self, row: &LiftingResults) -> Option<f64> {
-        if !plausible(row) {
-            return None;
-        }
-        let value = match self {
-            Metric::Total => row.total,
-            Metric::Snatch => row.snatch_best,
-            Metric::Cj => row.cj_best,
-            Metric::Sinclair => row_sinclair(row)?,
-            Metric::Qpoints => row_qpoints(row)?,
-        };
-        (value > 0.0).then_some(value)
-    }
-
     pub(crate) fn server_name(self) -> &'static str {
         match self {
             Metric::Total => "total",
@@ -115,7 +94,7 @@ pub struct LeaderboardArgs {
     #[arg(long, short = 'g', value_parser = crate::utils::filters::parse_gender)]
     pub gender: Option<Gender>,
 
-    #[arg(help = "Age category: Senior, Junior, U17, U15, U13, U11, or Masters 35 … Masters 90")]
+    #[arg(help = CATEGORY_HELP)]
     #[arg(long, short = 'a', short_alias = 'c')]
     pub category: Option<String>,
 
@@ -163,28 +142,6 @@ pub(crate) struct Filters {
 }
 
 impl Filters {
-    pub(crate) fn keeps(&self, row: &LiftingResults) -> bool {
-        let division = Division::parse(&row.age);
-        (self.adaptive || !row.adaptive)
-            && self
-                .gender
-                .is_none_or(|gender| division.gender == Some(gender))
-            && self.category.as_deref().is_none_or(|wanted| {
-                division
-                    .category
-                    .as_deref()
-                    .is_some_and(|category| category.eq_ignore_ascii_case(wanted.trim()))
-            })
-            && self
-                .division
-                .as_deref()
-                .is_none_or(|text| row.age.to_lowercase().contains(&text.trim().to_lowercase()))
-            && match self.federation.as_deref() {
-                Some(federation) => row.federation.eq_ignore_ascii_case(federation.trim()),
-                None => !is_hidden_federation(&row.federation),
-            }
-    }
-
     fn arguments(&self, fields: &mut Map<String, Value>) {
         if let Some(gender) = self.gender {
             fields.insert("gender".into(), gender.label().into());
@@ -204,35 +161,6 @@ impl Filters {
     }
 }
 
-pub(crate) fn rank<'a>(
-    rows: &'a [LiftingResults],
-    metric: Metric,
-    filters: &Filters,
-    limit: usize,
-) -> Vec<(&'a LiftingResults, f64)> {
-    let mut best: HashMap<String, (&LiftingResults, f64)> = HashMap::new();
-    for row in rows.iter().filter(|row| filters.keeps(row)) {
-        let Some(value) = metric.value(row) else {
-            continue;
-        };
-        best.entry(counted_key(row))
-            .and_modify(|current| {
-                if value > current.1 || (value == current.1 && row.date < current.0.date) {
-                    *current = (row, value);
-                }
-            })
-            .or_insert((row, value));
-    }
-    let mut ranked: Vec<(&LiftingResults, f64)> = best.into_values().collect();
-    ranked.sort_by(|a, b| {
-        b.1.total_cmp(&a.1)
-            .then_with(|| a.0.date.cmp(&b.0.date))
-            .then_with(|| a.0.name.cmp(&b.0.name))
-    });
-    ranked.truncate(limit);
-    ranked
-}
-
 #[derive(Clone, Debug, Deserialize, PartialEq)]
 pub(crate) struct LeaderboardRow {
     pub(crate) name: String,
@@ -249,25 +177,6 @@ pub(crate) struct LeaderboardRow {
     pub(crate) value: f64,
 }
 
-impl LeaderboardRow {
-    fn ranked(row: &LiftingResults, value: f64) -> Self {
-        Self {
-            name: row.name.clone(),
-            date: row.date.clone(),
-            meet: row.meet.clone(),
-            age: row.age.clone(),
-            federation: row.federation.clone(),
-            body_weight: row.body_weight,
-            snatch_best: row.snatch_best,
-            cj_best: row.cj_best,
-            total: row.total,
-            sinclair: row_sinclair(row),
-            qpoints: row_qpoints(row),
-            value,
-        }
-    }
-}
-
 #[derive(Debug, Deserialize)]
 pub(crate) struct LeaderboardAnswer {
     pub(crate) rows: Vec<LeaderboardRow>,
@@ -280,14 +189,23 @@ pub(crate) fn leaderboard_arguments(
     metric: Metric,
     filters: &Filters,
     limit: u32,
-) -> Value {
+) -> Map<String, Value> {
     let mut fields = Map::new();
     fields.insert("from".into(), from.into());
     fields.insert("to".into(), to.into());
     fields.insert("by".into(), metric.server_name().into());
     filters.arguments(&mut fields);
     fields.insert("limit".into(), limit.into());
-    Value::Object(fields)
+    fields
+}
+
+const RANKING_LABEL: &str = "Ranking results on MeetCal";
+
+fn scope_of(group: Group<'_>) -> String {
+    match group {
+        Group::Club(club) => format!("club {club}"),
+        Group::Wso(wso) => format!("WSO {wso}"),
+    }
 }
 
 pub async fn run(args: LeaderboardArgs) -> Result<()> {
@@ -309,50 +227,28 @@ pub async fn run(args: LeaderboardArgs) -> Result<()> {
         adaptive: args.adaptive,
     };
 
-    if args.club.is_none()
-        && args.wso.is_none()
-        && let Some(problem) = server_scope_problem(&from, &to, args.limit)
-    {
-        bail!(problem);
-    }
-
-    let group = if let Some(club) = &args.club {
-        let memberships = get_club_memberships(club).await?;
-        if memberships.is_empty() {
-            let message = format!("No meet registrations found for club \"{club}\"");
-            return Err(not_found(NameKind::Club, club, message).await);
-        }
-        Some((format!("club {club}"), memberships))
-    } else if let Some(wso) = &args.wso {
-        let memberships = get_wso_memberships(wso).await?;
-        if memberships.is_empty() {
-            let message = format!("No meet registrations found for WSO \"{wso}\"");
-            return Err(not_found(NameKind::Wso, wso, message).await);
-        }
-        Some((format!("WSO {wso}"), memberships))
-    } else {
-        None
-    };
-    let (scope, ranked, federations) = match group {
-        Some((scope, memberships)) => {
-            let rows = group_rows(&memberships, &from, &to).await?;
-            let ranked: Vec<LeaderboardRow> = rank(&rows, args.by, &filters, args.limit as usize)
-                .into_iter()
-                .map(|(row, value)| LeaderboardRow::ranked(row, value))
-                .collect();
-            let federations = rows.into_iter().map(|row| row.federation).collect();
-            (scope, ranked, federations)
+    let group = args
+        .club
+        .as_deref()
+        .map(Group::Club)
+        .or(args.wso.as_deref().map(Group::Wso));
+    let fields = leaderboard_arguments(&from, &to, args.by, &filters, args.limit);
+    let (scope, LeaderboardAnswer { rows, federations }) = match group {
+        Some(group) => {
+            let answer = group
+                .ask(functions::LEADERBOARD, fields, RANKING_LABEL)
+                .await?;
+            (scope_of(group), answer)
         }
         None => {
-            let mut progress = Progress::new("Ranking results on MeetCal");
+            if let Some(problem) = server_scope_problem(&from, &to, args.limit) {
+                bail!(problem);
+            }
+            let mut progress = Progress::new(RANKING_LABEL);
             progress.update("");
-            let answer: LeaderboardAnswer = premium_action(
-                functions::LEADERBOARD,
-                &leaderboard_arguments(&from, &to, args.by, &filters, args.limit),
-            )
-            .await?;
+            let answer = premium_action(functions::LEADERBOARD, &Value::Object(fields)).await?;
             drop(progress);
-            ("all athletes".to_string(), answer.rows, answer.federations)
+            ("all athletes".to_string(), answer)
         }
     };
     let scope = match &args.federation {
@@ -382,7 +278,7 @@ pub async fn run(args: LeaderboardArgs) -> Result<()> {
         us_date(&to)
     );
     output::emit(
-        report(&ranked)
+        report(&rows)
             .titled(title)
             .when_empty("No results match those filters."),
     );
@@ -395,19 +291,6 @@ pub(crate) fn report(ranked: &[LeaderboardRow]) -> Report {
         table(ranked, us_date),
         table(ranked, str::to_string),
     )
-}
-
-async fn group_rows(
-    memberships: &[ClubMembership],
-    from: &str,
-    to: &str,
-) -> Result<Vec<LiftingResults>> {
-    let names = distinct_names(memberships);
-    let results = get_recent_results(&names, from).await?;
-    Ok(filter_membership_results(memberships, results)
-        .into_iter()
-        .filter(|row| row.date.as_str() <= to)
-        .collect())
 }
 
 pub(crate) fn table(ranked: &[LeaderboardRow], date: fn(&str) -> String) -> Table {
@@ -446,177 +329,7 @@ pub(crate) fn table(ranked: &[LeaderboardRow], date: fn(&str) -> String) -> Tabl
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::utils::stats::tests::row;
-
-    fn rows() -> Vec<LiftingResults> {
-        vec![
-            row(
-                "Ada",
-                "2026-01-01",
-                "M1",
-                "Open Women's 64kg",
-                63.0,
-                [85.0, 0.0, 0.0],
-                [105.0, 0.0, 0.0],
-            ),
-            row(
-                "Ada",
-                "2026-05-01",
-                "M2",
-                "Open Women's 64kg",
-                63.0,
-                [88.0, 0.0, 0.0],
-                [108.0, 0.0, 0.0],
-            ),
-            row(
-                "Bo",
-                "2026-02-01",
-                "M1",
-                "Open Men's 89kg",
-                88.0,
-                [140.0, 0.0, 0.0],
-                [175.0, 0.0, 0.0],
-            ),
-            row(
-                "Cy",
-                "2026-03-01",
-                "M1",
-                "Women's Masters (45-49) 71kg",
-                70.0,
-                [60.0, 0.0, 0.0],
-                [75.0, 0.0, 0.0],
-            ),
-        ]
-    }
-
-    #[test]
-    fn ranks_each_athlete_once_by_their_best() {
-        let rows = rows();
-        let ranked = rank(&rows, Metric::Total, &Filters::default(), 10);
-        let names: Vec<&str> = ranked.iter().map(|(r, _)| r.name.as_str()).collect();
-        assert_eq!(names, ["Bo", "Ada", "Cy"]);
-        assert_eq!(ranked[1].0.date, "2026-05-01");
-    }
-
-    #[test]
-    fn ranks_two_lifters_of_one_name_apart_and_an_unlinked_row_as_the_sole_lifter_it_fits() {
-        let mut rows = rows();
-        rows[0].lifter_id = Some("L1".to_owned());
-        rows[1].lifter_id = Some("L2".to_owned());
-        let ranked = rank(&rows, Metric::Total, &Filters::default(), 10);
-        let names: Vec<&str> = ranked.iter().map(|(r, _)| r.name.as_str()).collect();
-        assert_eq!(names, ["Bo", "Ada", "Ada", "Cy"]);
-        rows[1].lifter_id = None;
-        let ranked = rank(&rows, Metric::Total, &Filters::default(), 10);
-        let names: Vec<&str> = ranked.iter().map(|(r, _)| r.name.as_str()).collect();
-        assert_eq!(names, ["Bo", "Ada", "Ada", "Cy"]);
-        rows[1].sole_lifter_id = Some("L1".to_owned());
-        let ranked = rank(&rows, Metric::Total, &Filters::default(), 10);
-        let names: Vec<&str> = ranked.iter().map(|(r, _)| r.name.as_str()).collect();
-        assert_eq!(names, ["Bo", "Ada", "Cy"]);
-    }
-
-    #[test]
-    fn filters_by_gender_category_and_division() {
-        let rows = rows();
-        let women = Filters {
-            gender: Some(Gender::Women),
-            ..Filters::default()
-        };
-        assert_eq!(rank(&rows, Metric::Snatch, &women, 10).len(), 2);
-        let masters = Filters {
-            category: Some("masters 45".into()),
-            ..Filters::default()
-        };
-        assert_eq!(rank(&rows, Metric::Total, &masters, 10)[0].0.name, "Cy");
-        let class = Filters {
-            division: Some("89kg".into()),
-            ..Filters::default()
-        };
-        assert_eq!(rank(&rows, Metric::Total, &class, 10)[0].0.name, "Bo");
-    }
-
-    #[test]
-    fn sinclair_can_reorder_a_leaderboard() {
-        let rows = rows();
-        let ranked = rank(&rows, Metric::Sinclair, &Filters::default(), 1);
-        assert_eq!(ranked.len(), 1);
-        assert_eq!(ranked[0].0.name, "Bo");
-    }
-
-    #[test]
-    fn qpoints_rank_juniors_seniors_and_masters() {
-        let mut rows = rows();
-        rows.push(row(
-            "Yu",
-            "2026-04-01",
-            "M1",
-            "Men's 16-17 Age Group 81kg",
-            80.0,
-            [150.0, 0.0, 0.0],
-            [190.0, 0.0, 0.0],
-        ));
-        let ranked = rank(&rows, Metric::Qpoints, &Filters::default(), 10);
-        let names: Vec<&str> = ranked.iter().map(|(r, _)| r.name.as_str()).collect();
-        assert!(!names.contains(&"Yu"), "youth divisions have no Q-points");
-        assert_eq!(names.len(), 3);
-    }
-
-    #[test]
-    fn british_results_are_ranked_only_when_asked_for() {
-        let mut rows = rows();
-        let mut british = row(
-            "Ramiro",
-            "2025-06-01",
-            "British Senior Championships 2025",
-            "Men's Senior 110Kg",
-            109.0,
-            [170.0, 0.0, 0.0],
-            [202.0, 0.0, 0.0],
-        );
-        british.federation = "BWL".into();
-        rows.push(british);
-        let names = |filters: &Filters| -> Vec<String> {
-            rank(&rows, Metric::Total, filters, 10)
-                .iter()
-                .map(|(row, _)| row.name.clone())
-                .collect()
-        };
-        assert!(!names(&Filters::default()).contains(&"Ramiro".to_string()));
-        let bwl = Filters {
-            federation: Some("bwl".into()),
-            ..Filters::default()
-        };
-        assert_eq!(names(&bwl), ["Ramiro"]);
-    }
-
-    #[test]
-    fn canadian_results_are_ranked_only_when_asked_for() {
-        let mut rows = rows();
-        let mut canadian = row(
-            "Maude",
-            "2026-05-17",
-            "2026 Canadian Senior Championships",
-            "Senior Men's 110kg",
-            109.0,
-            [171.0, 0.0, 0.0],
-            [203.0, 0.0, 0.0],
-        );
-        canadian.federation = "WCH".into();
-        rows.push(canadian);
-        let names = |filters: &Filters| -> Vec<String> {
-            rank(&rows, Metric::Total, filters, 10)
-                .iter()
-                .map(|(row, _)| row.name.clone())
-                .collect()
-        };
-        assert!(!names(&Filters::default()).contains(&"Maude".to_string()));
-        let wch = Filters {
-            federation: Some("wch".into()),
-            ..Filters::default()
-        };
-        assert_eq!(names(&wch), ["Maude"]);
-    }
+    use crate::utils::filters::CATEGORIES;
 
     #[test]
     fn the_age_category_is_dash_a_and_the_old_dash_c_still_works_unlisted() {
@@ -626,6 +339,18 @@ mod tests {
         let help = LeaderboardArgs::command().render_help().to_string();
         assert!(help.contains("-a, --category"), "{help}");
         assert!(!help.contains("-c,"), "{help}");
+    }
+
+    #[test]
+    fn the_category_help_names_the_accepted_categories() {
+        use clap::CommandFactory;
+        let help = LeaderboardArgs::command()
+            .render_help()
+            .to_string()
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ");
+        assert!(help.contains(CATEGORIES), "{help}");
     }
 
     #[test]
@@ -666,7 +391,13 @@ mod tests {
             ..Filters::default()
         };
         assert_eq!(
-            leaderboard_arguments("2025-01-01", "2025-12-31", Metric::Sinclair, &filters, 25),
+            Value::Object(leaderboard_arguments(
+                "2025-01-01",
+                "2025-12-31",
+                Metric::Sinclair,
+                &filters,
+                25
+            )),
             serde_json::json!({
                 "from": "2025-01-01",
                 "to": "2025-12-31",
@@ -683,7 +414,13 @@ mod tests {
             ..Filters::default()
         };
         assert_eq!(
-            leaderboard_arguments("2025-01-01", "2025-12-31", Metric::Cj, &adaptive, 500),
+            Value::Object(leaderboard_arguments(
+                "2025-01-01",
+                "2025-12-31",
+                Metric::Cj,
+                &adaptive,
+                500
+            )),
             serde_json::json!({
                 "from": "2025-01-01",
                 "to": "2025-12-31",
@@ -693,27 +430,5 @@ mod tests {
                 "limit": 500,
             })
         );
-    }
-
-    #[test]
-    fn reads_the_servers_rows_and_ranks_a_groups_rows_into_the_same_shape() {
-        let answer: LeaderboardAnswer = serde_json::from_value(serde_json::json!({
-            "rows": [{
-                "name": "Bo", "date": "2026-02-01", "meet": "M1", "age": "Open Men's 89kg",
-                "federation": "USAW", "body_weight": 88.0, "snatch_best": 140.0, "cj_best": 175.0,
-                "total": 315.0, "sinclair": 382.5, "qpoints": null, "value": 315.0
-            }],
-            "federations": ["USAW", "USAMW"]
-        }))
-        .unwrap();
-        assert_eq!(answer.rows[0].qpoints, None);
-        assert_eq!(answer.federations, ["USAW", "USAMW"]);
-        let rows = rows();
-        let (row, value) = rank(&rows, Metric::Total, &Filters::default(), 1)[0];
-        let ranked = LeaderboardRow::ranked(row, value);
-        assert_eq!(ranked.name, "Bo");
-        assert_eq!(ranked.value, 315.0);
-        assert_eq!(ranked.sinclair, row_sinclair(row));
-        assert_eq!(ranked.qpoints, row_qpoints(row));
     }
 }

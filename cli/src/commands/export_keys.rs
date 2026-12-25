@@ -7,6 +7,7 @@ use crate::commands::{
     wso_records, wsos,
 };
 use crate::types::club::ClubMeetStats;
+use crate::types::group::GroupYear;
 use crate::types::meets::Meet;
 use crate::types::wrapped::WrappedStats;
 use crate::utils::output::Report;
@@ -69,7 +70,9 @@ fn a_meet() -> Meet {
 fn every_commands_report_under_every_flag_that_shapes_it() -> Vec<(&'static str, Report)> {
     let rows = vec![lifter("Ada"), lifter("Bea")];
     let no_stats = WrappedStats::default();
-    let no_group = group_wrapped::calculate_group_stats(&[]);
+    let trend_years = [group_trends::tests::year("2026", None)];
+    let trend_lifters = [group_trends::tests::lifter("Ada")];
+    let no_group = GroupYear::default();
     let edition =
         |rows: &[crate::types::lifting_results::LiftingResults]| meet_results::EditionSummary {
             meet: "Open".into(),
@@ -94,7 +97,12 @@ fn every_commands_report_under_every_flag_that_shapes_it() -> Vec<(&'static str,
         ("attendance", attendance::report("open", &[])),
         (
             "club-compare",
-            group_wrapped::group_comparison_report("Club", "C", 2025, 2026, &no_group, &no_group),
+            group_wrapped::group_comparison_report(
+                "Club",
+                "C",
+                (2025, &no_group),
+                (2026, &no_group),
+            ),
         ),
         (
             "club-results",
@@ -102,11 +110,11 @@ fn every_commands_report_under_every_flag_that_shapes_it() -> Vec<(&'static str,
         ),
         (
             "club-trends",
-            group_trends::report("CLUB — C", &rows, &HashSet::new(), Some(&BTreeMap::new())),
+            group_trends::report("CLUB — C", &trend_years, &trend_lifters, true),
         ),
         (
             "club-trends --no-medals",
-            group_trends::report("CLUB — C", &rows, &HashSet::new(), None),
+            group_trends::report("CLUB — C", &trend_years, &trend_lifters, false),
         ),
         (
             "club-wrapped",
@@ -161,16 +169,21 @@ fn every_commands_report_under_every_flag_that_shapes_it() -> Vec<(&'static str,
         ),
         (
             "wso-compare",
-            group_wrapped::group_comparison_report("WSO", "W", 2025, 2026, &no_group, &no_group),
+            group_wrapped::group_comparison_report(
+                "WSO",
+                "W",
+                (2025, &no_group),
+                (2026, &no_group),
+            ),
         ),
         ("wso-records", wso_records::report(&[])),
         (
             "wso-trends",
-            group_trends::report("WSO — W", &rows, &HashSet::new(), Some(&BTreeMap::new())),
+            group_trends::report("WSO — W", &trend_years, &trend_lifters, true),
         ),
         (
             "wso-trends --no-medals",
-            group_trends::report("WSO — W", &rows, &HashSet::new(), None),
+            group_trends::report("WSO — W", &trend_years, &trend_lifters, false),
         ),
         (
             "wso-wrapped",

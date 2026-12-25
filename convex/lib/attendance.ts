@@ -1,0 +1,63 @@
+import { countedRowKey, type CountedRow } from './lifterKeys';
+import { compareBytes } from './sort';
+
+export type AttendanceFacts = {
+  meet: string;
+  titles: string[];
+  results: readonly (CountedRow & { name: string; date: string })[];
+  registrations: number;
+  scheduled: { startDate: string; endDate: string; status: string } | null;
+};
+
+export type Attendance = {
+  meet: string;
+  lifters: number;
+  registrations: number;
+  first_date: string | null;
+  last_date: string | null;
+  start_date: string | null;
+  end_date: string | null;
+  status: string | null;
+  results_titles: string[];
+};
+
+export type YearAttendance = Attendance & { year: string | null };
+
+export function attendanceOf({ meet, titles, results, registrations, scheduled }: AttendanceFacts): Attendance {
+  const dates = results.map((row) => row.date).sort(compareBytes);
+  return {
+    meet,
+    lifters: new Set(results.map(countedRowKey)).size,
+    registrations,
+    first_date: dates[0] ?? null,
+    last_date: dates[dates.length - 1] ?? null,
+    start_date: scheduled?.startDate ?? null,
+    end_date: scheduled?.endDate ?? null,
+    status: scheduled?.status ?? null,
+    results_titles: titles,
+  };
+}
+
+const yearOf = (date: string) => date.slice(0, 4);
+
+const yearNamedIn = (meet: string): string | null =>
+  meet.split(/[^0-9]+/).find((digits) => digits.length === 4 && digits >= '1950' && digits <= '2100') ?? null;
+
+const scheduledYear = (startDate: string | undefined): string | null => /^[0-9]{4}(?=-)/.exec(startDate ?? '')?.[0] ?? null;
+
+export function attendanceByYear(facts: AttendanceFacts): YearAttendance[] {
+  const { meet, results, registrations, scheduled } = facts;
+  const years = [...new Set(results.map((row) => yearOf(row.date)))].sort(compareBytes);
+  const entered = scheduledYear(scheduled?.startDate) ?? years.at(-1) ?? null;
+  const held = years.map((year) => ({
+    year,
+    ...attendanceOf({
+      ...facts,
+      results: results.filter((row) => yearOf(row.date) === year),
+      registrations: year === entered ? registrations : 0,
+      scheduled: year === entered ? scheduled : null,
+    }),
+  }));
+  if (held.length > 0 && (registrations === 0 || (entered !== null && years.includes(entered)))) return held;
+  return [...held, { year: entered ?? yearNamedIn(meet), ...attendanceOf({ ...facts, results: [], titles: held.length > 0 ? [] : facts.titles }) }];
+}

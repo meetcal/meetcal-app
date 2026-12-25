@@ -2,9 +2,8 @@ use serde::{Deserialize, de::DeserializeOwned};
 use serde_json::{Value, json};
 
 use super::{Body, Query, QueryResponse, functions, queries, read_answer, read_function_value};
-use crate::commands::attendance::MatchingNames;
+use crate::commands::attendance::{Edition, MatchingNames};
 use crate::commands::elite::EliteAnswer;
-use crate::commands::group_trends::YearMedals;
 use crate::commands::intl_rankings::Rankings;
 use crate::commands::meet_results::{EditionAnswer, EditionSummary};
 use crate::commands::nat_ranking_year::NatRankingYear;
@@ -14,6 +13,7 @@ use crate::commands::records::RecordCategory;
 use crate::commands::standards::Standards;
 use crate::types::athletes::Athletes;
 use crate::types::club::ClubMeetStats;
+use crate::types::group::GroupYears;
 use crate::types::lifting_results::{AdaptiveRecord, AthleteAnswer, LiftingResults};
 use crate::types::meets::{Meet, NamedBests, ScheduleRow};
 use crate::types::records::Record;
@@ -141,18 +141,9 @@ fn rosters_read_the_servers_answers() {
 
 #[test]
 fn results_read_the_servers_answers() {
-    for (query, fixture) in [
-        (queries::MEET_RESULTS, wire_fixture!("results.byMeet")),
-        (queries::RESULTS_BY_NAMES, wire_fixture!("results.byNames")),
-        (queries::RECENT_RESULTS, wire_fixture!("results.recent")),
-    ] {
-        let rows: Vec<Vec<LiftingResults>> = read(query, fixture);
-        assert!(
-            rows.iter().flatten().all(|row| !row.name.is_empty()),
-            "{}",
-            query.function
-        );
-    }
+    let rows: Vec<Vec<LiftingResults>> =
+        read(queries::MEET_RESULTS, wire_fixture!("results.byMeet"));
+    assert!(rows.iter().flatten().all(|row| !row.name.is_empty()));
     let bests: Vec<Vec<NamedBests>> = read(queries::BESTS, wire_fixture!("results.bests"));
     let totals: Vec<_> = bests.iter().flatten().map(|row| row.best_total).collect();
     assert_eq!(totals, [184.0, 0.0]);
@@ -401,15 +392,30 @@ fn the_categories_read_the_servers_answers() {
 }
 
 #[test]
-fn group_medals_read_the_servers_answer() {
-    let medals: Vec<Vec<YearMedals>> =
-        read(queries::GROUP_MEDALS, wire_fixture!("results.groupMedals"));
-    let counted: Vec<_> = medals
+fn group_years_read_the_servers_answer() {
+    let answers: Vec<GroupYears> = read_function(
+        functions::GROUP_YEARS.function,
+        wire_fixture!("results.groupYears"),
+    );
+    let shapes: Vec<_> = answers
         .iter()
-        .flatten()
-        .map(|year| (year.year.as_str(), year.gold, year.silver, year.bronze))
+        .map(|answer| {
+            let gold: Vec<_> = answer
+                .years
+                .iter()
+                .map(|year| (year.year.as_str(), year.medals.map(|won| won.gold)))
+                .collect();
+            (gold, answer.top_lifters.as_ref().map(Vec::len))
+        })
         .collect();
-    assert_eq!(counted, [("2026", 2, 0, 0)]);
+    assert_eq!(
+        shapes,
+        [
+            (vec![("2026", Some(2))], Some(2)),
+            (vec![("2026", None)], None),
+            (vec![], None)
+        ]
+    );
 }
 
 #[test]
@@ -455,4 +461,32 @@ fn matching_meet_names_read_the_servers_answer() {
         .map(|answer| (answer.meets.len(), answer.count))
         .collect();
     assert_eq!(counts, [(4, 4), (2, 2), (0, 0)]);
+}
+
+#[test]
+fn attendance_reads_a_row_for_each_year_the_name_was_used() {
+    let answers: Vec<Value> = answers(
+        queries::MEET_ATTENDANCE.function,
+        queries::MEET_ATTENDANCE.body,
+        wire_fixture!("meets.attendance"),
+    );
+    let by_year: Vec<Edition> = read_answer(
+        queries::MEET_ATTENDANCE,
+        QueryResponse::Success {
+            value: answers[1].clone(),
+        },
+    )
+    .unwrap();
+    let rows: Vec<_> = by_year
+        .iter()
+        .map(|row| (row.year.as_deref(), row.lifters, row.registrations))
+        .collect();
+    assert_eq!(
+        rows,
+        [
+            (Some("2024"), 1, 0),
+            (Some("2025"), 1, 0),
+            (Some("2026"), 0, 3)
+        ]
+    );
 }

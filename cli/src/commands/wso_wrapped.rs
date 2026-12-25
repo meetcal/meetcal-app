@@ -1,8 +1,9 @@
 use anyhow::Result;
 use clap::Parser;
 
-use crate::commands::group_wrapped::{Group, run_wrapped};
+use crate::commands::group_wrapped::run_wrapped;
 use crate::commands::wrapped::current_year;
+use crate::utils::groups::Group;
 
 #[derive(Parser)]
 #[command(

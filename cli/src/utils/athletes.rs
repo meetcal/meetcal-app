@@ -1,5 +1,3 @@
-use std::collections::HashMap;
-
 use anyhow::{Context, Result, anyhow};
 use serde::Serialize;
 use serde_json::json;
@@ -9,13 +7,11 @@ use crate::types::lifting_results::{
 };
 use crate::types::wrapped::SearchResponse;
 use crate::utils::backend::{
-    CONCURRENT_READS, FunctionError, HIDDEN_FEDERATIONS, in_order, queries, query, query_each,
+    CONCURRENT_READS, FunctionError, HIDDEN_FEDERATIONS, in_order, queries, query,
 };
 use crate::utils::format::us_date;
 use crate::utils::names::{MAX_SUGGESTIONS, closest};
 use crate::utils::stats::fold;
-
-pub(crate) const NAMES_PER_READ: usize = 50;
 
 const UNKNOWN_LIFTER_STATUS: u16 = 404;
 
@@ -191,20 +187,6 @@ async fn athlete_candidates(name: &str) -> Vec<String> {
         }
     }
     candidates
-}
-
-pub(crate) async fn histories(names: &[String]) -> Result<HashMap<String, Vec<LiftingResults>>> {
-    let batches = names
-        .chunks(NAMES_PER_READ)
-        .map(|batch| json!({ "names": batch }))
-        .collect();
-    let mut by_name: HashMap<String, Vec<LiftingResults>> = HashMap::new();
-    for rows in query_each::<Vec<LiftingResults>>(queries::RESULTS_BY_NAMES, batches).await? {
-        for row in rows {
-            by_name.entry(fold(&row.name)).or_default().push(row);
-        }
-    }
-    Ok(by_name)
 }
 
 #[cfg(test)]

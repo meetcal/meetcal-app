@@ -3,7 +3,7 @@ use std::process::Output;
 use crate::support::answers::{failed, pass, text, value};
 use crate::support::login::{FAR_FUTURE, saved_login};
 use crate::support::run::{meetcal, meetcal_in, scratch};
-use crate::support::server::{OK, Reply, reply, serve};
+use crate::support::server::{Reply, serve};
 use serde_json::json;
 
 fn run(args: &[&str], replies: Vec<Reply>) -> Output {
@@ -64,10 +64,8 @@ fn wso_records_does_not_call_a_wso_unknown_when_its_age_groups_cannot_be_read() 
 
 #[test]
 fn wso_suggestions_never_come_from_the_record_sheets_names() {
-    let no_registrations =
-        json!({ "status": "success", "value": { "json": "[]", "cursor": "end", "isDone": true } });
     let (base_url, requests) = serve(vec![
-        reply(OK, None, no_registrations.to_string()),
+        failed(404, "nobody has entered a meet for that WSO"),
         failed(503, "try again in a minute"),
         text(json!(["Carolina"])),
     ]);

@@ -9,6 +9,7 @@ import { directoryText } from '../convex/lib/directory';
 import { compareBytes } from '../convex/lib/sort';
 import { MEET_NAMES_VIEW, RESULT_NAMES_VIEW } from '../convex/lib/viewKeys';
 import { jsonChunks, textChunks, writeView } from '../convex/lib/views';
+import * as groupResults from '../convex/groupResults';
 import * as meetSubmissions from '../convex/meetSubmissions';
 import * as meets from '../convex/meets';
 import * as reference from '../convex/reference';
@@ -21,7 +22,7 @@ const PASS = 'fixture-pass';
 const USER = 'user_fixture';
 const CLERK_IDENTITY = { subject: USER, issuer: 'https://clerk.example.com' };
 
-const MODULES: Record<string, Record<string, unknown>> = { accessPass, apiTokens, entitlements, meetSubmissions, meets, reference, results };
+const MODULES: Record<string, Record<string, unknown>> = { accessPass, apiTokens, entitlements, groupResults, meetSubmissions, meets, reference, results };
 
 type Kind = 'query' | 'mutation' | 'action';
 
@@ -33,6 +34,7 @@ const SHARED_FUNCTIONS: Record<string, Kind> = {
   'meetSubmissions:submit': 'mutation',
   'meets:athletes': 'query',
   'meets:athletesSessions': 'query',
+  'meets:attendance': 'query',
   'meets:completed': 'query',
   'meets:details': 'query',
   'meets:list': 'query',
@@ -61,6 +63,7 @@ const SHARED_FUNCTIONS: Record<string, Kind> = {
   'results:athlete': 'query',
   'results:byNames': 'query',
   'results:groupMedals': 'query',
+  'results:groupYears': 'action',
   'results:meetSummaries': 'query',
   'results:recent': 'query',
   'results:search': 'query',
@@ -71,6 +74,7 @@ const SHARED_FUNCTIONS: Record<string, Kind> = {
 const UPCOMING = '2026 Wire Fixture Open';
 const ONGOING = '2026 Wire Fixture Games';
 const COMPLETED = '2026 Wire Fixture Classic';
+const YEARLY = 'Wire Fixture Yearly Open';
 const CLUB = 'Wire Fixture Barbell';
 const ONGOING_CLUB = 'Wire Fixture Games Club';
 const WSO = 'Carolina';
@@ -223,6 +227,8 @@ function seed() {
         cjBest: 0,
         total: 0,
       }),
+      result('Yearly Fixture', '2024-05-04', YEARLY, { age: 'Exhibition' }),
+      result('Yearly Fixture', '2025-05-03', YEARLY, { age: 'Exhibition' }),
       result(LIFTER, '2025-11-01', '2025 Wire Fixture Fall Open', { legacyId: 8001, snatchBest: 80, total: 182, snatch3: -84, lifterId: LIFTER_ID, lifterMatch: 'history' }),
       result(BRITISH_LIFTER, '2026-05-02', BRITISH_MEET, {
         eventId: 'bwl-1049',

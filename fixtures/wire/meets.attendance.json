@@ -1,0 +1,85 @@
+{
+  "function": "meets:attendance",
+  "encoding": "jsonText",
+  "answers": [
+    {
+      "args": {
+        "meets": [
+          "2026 Wire Fixture Classic",
+          "Wire Fixture Yearly Open"
+        ]
+      },
+      "body": [
+        {
+          "meet": "2026 Wire Fixture Classic",
+          "lifters": 3,
+          "registrations": 3,
+          "first_date": "2026-03-07",
+          "last_date": "2026-03-08",
+          "start_date": "2026-03-07",
+          "end_date": "2026-03-08",
+          "status": "completed",
+          "results_titles": []
+        },
+        {
+          "meet": "Wire Fixture Yearly Open",
+          "lifters": 1,
+          "registrations": 0,
+          "first_date": "2024-05-04",
+          "last_date": "2025-05-03",
+          "start_date": null,
+          "end_date": null,
+          "status": null,
+          "results_titles": []
+        }
+      ]
+    },
+    {
+      "args": {
+        "meets": [
+          "Wire Fixture Yearly Open",
+          "2026 Wire Fixture Open"
+        ],
+        "byYear": true
+      },
+      "body": [
+        {
+          "year": "2024",
+          "meet": "Wire Fixture Yearly Open",
+          "lifters": 1,
+          "registrations": 0,
+          "first_date": "2024-05-04",
+          "last_date": "2024-05-04",
+          "start_date": null,
+          "end_date": null,
+          "status": null,
+          "results_titles": []
+        },
+        {
+          "year": "2025",
+          "meet": "Wire Fixture Yearly Open",
+          "lifters": 1,
+          "registrations": 0,
+          "first_date": "2025-05-03",
+          "last_date": "2025-05-03",
+          "start_date": null,
+          "end_date": null,
+          "status": null,
+          "results_titles": []
+        },
+        {
+          "year": "2026",
+          "meet": "2026 Wire Fixture Open",
+          "lifters": 0,
+          "registrations": 3,
+          "first_date": null,
+          "last_date": null,
+          "start_date": "2026-11-14",
+          "end_date": "2026-11-15",
+          "status": "upcoming",
+          "results_titles": []
+        }
+      ]
+    }
+  ]
+}

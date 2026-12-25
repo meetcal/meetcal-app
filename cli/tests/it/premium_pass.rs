@@ -13,7 +13,7 @@ async fn read_club(base_url: &str, access: &Access) -> anyhow::Result<Value> {
     query_from(
         base_url,
         access,
-        queries::CLUB_ATHLETES,
+        queries::CLUB_MEET_STATS,
         &json!({ "club": "Test Barbell" }),
     )
     .await
@@ -193,7 +193,7 @@ async fn a_subscription_convex_has_not_heard_of_is_refreshed_and_gets_the_pass()
             json!("accessPass:pass"),
             json!("entitlements:refresh"),
             json!("accessPass:pass"),
-            json!("reference:clubAthletes"),
+            json!("reference:clubMeetStats"),
         ]
     );
     assert_eq!(
@@ -253,7 +253,7 @@ async fn an_expired_or_foreign_login_is_not_sent() {
 
         let bodies = request_bodies(&requests);
         assert_eq!(bodies.len(), 1, "{test}");
-        assert_eq!(bodies[0]["path"], "reference:clubAthletes", "{test}");
+        assert_eq!(bodies[0]["path"], "reference:clubMeetStats", "{test}");
         assert_eq!(authorizations(&requests), [None], "{test}");
     }
 }

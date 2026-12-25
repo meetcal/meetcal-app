@@ -354,30 +354,6 @@ impl PrFlags {
     }
 }
 
-pub(crate) fn pr_flags(rows: &[&LiftingResults]) -> Vec<PrFlags> {
-    let mut best = (0.0f64, 0.0f64, 0.0f64);
-    let mut seen = false;
-    rows.iter()
-        .map(|row| {
-            if !plausible(row) {
-                return PrFlags::default();
-            }
-            let flags = PrFlags {
-                snatch: seen && row.snatch_best > best.0,
-                cj: seen && row.cj_best > best.1,
-                total: seen && row.total > best.2,
-            };
-            best = (
-                best.0.max(row.snatch_best),
-                best.1.max(row.cj_best),
-                best.2.max(row.total),
-            );
-            seen = true;
-            flags
-        })
-        .collect()
-}
-
 fn oldest_first(a: &LiftingResults, b: &LiftingResults) -> std::cmp::Ordering {
     a.date.cmp(&b.date).then_with(|| a.meet.cmp(&b.meet))
 }
@@ -452,14 +428,6 @@ pub(crate) fn number(value: f64) -> String {
     }
 }
 
-pub(crate) fn percentage(part: usize, whole: usize) -> f64 {
-    if whole == 0 {
-        0.0
-    } else {
-        part as f64 / whole as f64 * 100.0
-    }
-}
-
 pub(crate) fn percent(value: Option<f64>) -> String {
     value
         .map(|value| format!("{value:.1}%"))
@@ -508,8 +476,6 @@ pub(crate) mod tests {
             cj_best: cb,
             total: if sb > 0.0 && cb > 0.0 { sb + cb } else { 0.0 },
             adaptive: false,
-            lifter_id: None,
-            sole_lifter_id: None,
         }
     }
 
@@ -724,53 +690,14 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn prs_are_lifts_beating_everything_before() {
-        let first = row(
-            "A",
-            "2026-01-01",
-            "M1",
-            "Open Men's 89kg",
-            88.0,
-            [100.0, 0.0, 0.0],
-            [130.0, 0.0, 0.0],
-        );
-        let second = row(
-            "A",
-            "2026-02-01",
-            "M2",
-            "Open Men's 89kg",
-            88.0,
-            [105.0, 0.0, 0.0],
-            [125.0, 0.0, 0.0],
-        );
-        let third = row(
-            "A",
-            "2026-03-01",
-            "M3",
-            "Open Men's 89kg",
-            88.0,
-            [101.0, 0.0, 0.0],
-            [131.0, 0.0, 0.0],
-        );
-        let flags = pr_flags(&[&first, &second, &third]);
-        assert_eq!(flags[0], PrFlags::default());
-        assert_eq!(
-            flags[1],
-            PrFlags {
-                snatch: true,
-                cj: false,
-                total: false
-            }
-        );
-        assert_eq!(
-            flags[2],
-            PrFlags {
-                snatch: false,
-                cj: true,
-                total: true
-            }
-        );
-        assert_eq!(flags[2].marks(), "CJ T");
+    fn pr_marks_name_the_lifts_in_order() {
+        let flags = PrFlags {
+            snatch: false,
+            cj: true,
+            total: true,
+        };
+        assert_eq!(flags.marks(), "CJ T");
+        assert_eq!(PrFlags::default().marks(), "");
     }
 
     pub(crate) fn raw_row(snatch: [f64; 3], cj: [f64; 3]) -> LiftingResults {
@@ -818,16 +745,6 @@ pub(crate) mod tests {
             ),
             Some(100.0)
         );
-    }
-
-    #[test]
-    fn a_typo_is_no_pr_and_does_not_block_later_prs() {
-        let first = raw_row([60.0, 63.0, 65.0], [85.0, 90.0, 95.0]);
-        let typo = raw_row([-63.0, 633.0, 65.0], [85.0, 90.0, -95.0]);
-        let real = raw_row([66.0, 68.0, 70.0], [90.0, 95.0, 98.0]);
-        let flags = pr_flags(&[&first, &typo, &real]);
-        assert_eq!(flags[1], PrFlags::default());
-        assert!(flags[2].snatch && flags[2].cj && flags[2].total);
     }
 
     #[test]

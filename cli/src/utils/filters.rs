@@ -3,8 +3,14 @@ use chrono::NaiveDate;
 
 use crate::utils::stats::Gender;
 
-pub(crate) const CATEGORIES: &str =
-    "Senior, Junior, U17 (or Youth), U15, U13, U11, or Masters 30 … Masters 95";
+macro_rules! categories {
+    () => {
+        "Senior, Junior, U17 (or Youth), U15, U13, U11, or Masters 30 … Masters 95"
+    };
+}
+
+pub(crate) const CATEGORIES: &str = categories!();
+pub(crate) const CATEGORY_HELP: &str = concat!("Age category: ", categories!());
 
 pub(crate) fn parse_date(value: &str) -> Result<String, String> {
     let value = value.trim();

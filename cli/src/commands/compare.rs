@@ -109,27 +109,48 @@ pub(crate) fn compared_years(
     })
 }
 
-pub(crate) fn comparisons(
-    previous: &WrappedStats,
-    current: &WrappedStats,
-) -> Vec<MetricComparison> {
+pub(crate) struct YearFigures {
+    pub(crate) weight_lifted: f64,
+    pub(crate) meets: usize,
+    pub(crate) make_rate: f64,
+    pub(crate) best_snatch: f64,
+    pub(crate) best_cj: f64,
+    pub(crate) best_total: f64,
+    pub(crate) average_total: f64,
+}
+
+impl From<&WrappedStats> for YearFigures {
+    fn from(stats: &WrappedStats) -> Self {
+        Self {
+            weight_lifted: stats.total_weight_lifted,
+            meets: stats.total_meets,
+            make_rate: stats.make_percentage,
+            best_snatch: stats.best_snatch,
+            best_cj: stats.best_clean_jerk,
+            best_total: stats.best_total,
+            average_total: stats.average_total,
+        }
+    }
+}
+
+pub(crate) fn comparisons(previous: &YearFigures, current: &YearFigures) -> Vec<MetricComparison> {
     [
         (
             "Total Weight Lifted",
-            previous.total_weight_lifted,
-            current.total_weight_lifted,
+            previous.weight_lifted,
+            current.weight_lifted,
             MetricUnit::Kilograms,
         ),
         (
             "Meets",
-            previous.total_meets as f64,
-            current.total_meets as f64,
+            previous.meets as f64,
+            current.meets as f64,
             MetricUnit::Count,
         ),
         (
             "Make Rate",
-            previous.make_percentage,
-            current.make_percentage,
+            previous.make_rate,
+            current.make_rate,
             MetricUnit::Percent,
         ),
         (
@@ -140,8 +161,8 @@ pub(crate) fn comparisons(
         ),
         (
             "Best C&J",
-            previous.best_clean_jerk,
-            current.best_clean_jerk,
+            previous.best_cj,
+            current.best_cj,
             MetricUnit::Kilograms,
         ),
         (
@@ -176,6 +197,23 @@ pub(crate) fn percent_change(current: f64, previous: f64) -> Option<f64> {
     }
 }
 
+pub(crate) fn printed(metrics: Vec<MetricComparison>) -> Vec<[String; 4]> {
+    metrics
+        .into_iter()
+        .map(|metric| {
+            [
+                metric.label.to_string(),
+                format_metric(metric.previous, metric.unit),
+                format_metric(metric.current, metric.unit),
+                metric
+                    .percent_change
+                    .map(|value| format!("{value:+.1}%"))
+                    .unwrap_or_else(|| "N/A".to_string()),
+            ]
+        })
+        .collect()
+}
+
 #[cfg(test)]
 fn render_comparison(
     name: &str,
@@ -194,20 +232,7 @@ pub(crate) fn comparison_report(
     previous: &WrappedStats,
     current: &WrappedStats,
 ) -> Report {
-    let rows = comparisons(previous, current)
-        .into_iter()
-        .map(|metric| {
-            [
-                metric.label.to_string(),
-                format_metric(metric.previous, metric.unit),
-                format_metric(metric.current, metric.unit),
-                metric
-                    .percent_change
-                    .map(|value| format!("{value:+.1}%"))
-                    .unwrap_or_else(|| "N/A".to_string()),
-            ]
-        })
-        .collect();
+    let rows = printed(comparisons(&previous.into(), &current.into()));
     let with_results = YearsWithResults {
         previous: previous.total_meets > 0,
         current: current.total_meets > 0,
@@ -439,8 +464,8 @@ mod tests {
     #[test]
     fn comparisons_include_every_requested_year_metric() {
         let metrics = comparisons(
-            &stats(1_000.0, 2, 50.0, 200.0),
-            &stats(1_500.0, 3, 75.0, 220.0),
+            &(&stats(1_000.0, 2, 50.0, 200.0)).into(),
+            &(&stats(1_500.0, 3, 75.0, 220.0)).into(),
         );
         let labels: Vec<_> = metrics.iter().map(|metric| metric.label).collect();
 

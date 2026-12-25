@@ -73,6 +73,52 @@ describe('results titles of a meet (#362)', () => {
     expect(JSON.parse(answer.json)).toEqual([expect.objectContaining({ meet: NATIONALS, lifters: 3, registrations: 3, first_date: '2026-06-20', results_titles: [JUNIOR, YOUTH] })]);
   });
 
+  describe('counts each year of a name apart when asked', () => {
+    const EVERY_YEAR = 'Spring Open';
+    const byYear = async (store: ReturnType<typeof world>, meets: string[]) =>
+      JSON.parse((await handlerOf<{ meets: string[]; byYear: boolean }, { json: string }>(attendance)(store.ctx, { meets, byYear: true })).json) as Record<string, unknown>[];
+    const held = (name: string, date: string) => ({ ...result(name, EVERY_YEAR, "Open Women's 64kg", 200), date });
+    const spring = (more: Record<string, Record<string, unknown>[]> = {}) =>
+      fakeMutationCtx({
+        lifting_results: [held('Ada', '2023-03-11'), held('Bo', '2023-03-12'), held('Ada', '2024-03-16'), held(' ada ', '2024-03-17')],
+        athletes: [athlete('Ada', 'Club A', EVERY_YEAR), athlete('Cy', 'Club A', EVERY_YEAR)],
+        ...more,
+      });
+
+    it('with the registrations as a third year when the meet starts in one with no results', async () => {
+      const store = spring({ meets: [{ name: EVERY_YEAR, startDate: '2026-03-10', endDate: '2026-03-11', status: 'upcoming' }] });
+      expect(await byYear(store, [EVERY_YEAR])).toEqual([
+        { year: '2023', meet: EVERY_YEAR, lifters: 2, registrations: 0, first_date: '2023-03-11', last_date: '2023-03-12', start_date: null, end_date: null, status: null, results_titles: [] },
+        { year: '2024', meet: EVERY_YEAR, lifters: 1, registrations: 0, first_date: '2024-03-16', last_date: '2024-03-17', start_date: null, end_date: null, status: null, results_titles: [] },
+        { year: '2026', meet: EVERY_YEAR, lifters: 0, registrations: 2, first_date: null, last_date: null, start_date: '2026-03-10', end_date: '2026-03-11', status: 'upcoming', results_titles: [] },
+      ]);
+    });
+
+    it('with the registrations on the newest year when the meet has no start date', async () => {
+      expect((await byYear(spring(), [EVERY_YEAR])).map((row) => [row.year, row.registrations])).toEqual([
+        ['2023', 0],
+        ['2024', 2],
+      ]);
+    });
+
+    it('naming a year from the name when nothing dates the meet, and keeping linked titles on every year', async () => {
+      const store = world();
+      await link(store.ctx, { meet: NATIONALS, titles: [JUNIOR] });
+      expect(await byYear(store, [NATIONALS])).toMatchObject([{ year: '2026', lifters: 2, registrations: 3, results_titles: [JUNIOR] }]);
+      expect(await byYear(store, ['The 2019 Forgotten Open', 'Forgotten Open'])).toMatchObject([
+        { year: '2019', lifters: 0, registrations: 0 },
+        { year: null, lifters: 0, registrations: 0 },
+      ]);
+    });
+
+    it('while a client that does not ask reads one row a name, with the fields it always had', async () => {
+      const answer = await handlerOf<{ meets: string[] }, { json: string }>(attendance)(spring().ctx, { meets: [EVERY_YEAR] });
+      expect(JSON.parse(answer.json)).toEqual([
+        { meet: EVERY_YEAR, lifters: 2, registrations: 2, first_date: '2023-03-11', last_date: '2024-03-17', start_date: null, end_date: null, status: null, results_titles: [] },
+      ]);
+    });
+  });
+
   it('refuses meets whose rows do not fit one call, and answers the same meets asked for in smaller batches (#564)', async () => {
     const store = world();
     await link(store.ctx, { meet: NATIONALS, titles: [JUNIOR, YOUTH] });

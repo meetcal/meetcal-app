@@ -2,9 +2,7 @@ use anyhow::{Result, anyhow};
 use clap::Parser;
 use serde_json::json;
 
-use crate::commands::club_results::{
-    meet_has_results, refuse_uncounted_results, report, results_only_message,
-};
+use crate::commands::club_results::{meet_has_results, report, results_only_message};
 use crate::types::athletes::Athletes;
 use crate::types::club::ClubMeetStats;
 use crate::utils::backend::{queries, query};
@@ -36,27 +34,22 @@ pub async fn run(args: WsoResultsArgs) -> Result<()> {
     )
     .await?;
     if stats.total_athletes == 0 {
-        return Err(nobody_registered(&args.wso, &args.meet).await);
+        return Err(nobody_registered(&args.wso, &args.meet).await?);
     }
-    refuse_uncounted_results("WSO", &args.wso, &args.meet, &stats).await?;
     output::emit(report("WSO", &args.wso, &args.meet, &stats));
     Ok(())
 }
 
-async fn nobody_registered(wso: &str, meet: &str) -> anyhow::Error {
-    let roster: Vec<Athletes> = match query(queries::MEET_ATHLETES, &json!({ "meet": meet })).await
-    {
-        Ok(roster) => roster,
-        Err(error) => return error,
-    };
+async fn nobody_registered(wso: &str, meet: &str) -> Result<anyhow::Error> {
+    let roster: Vec<Athletes> = query(queries::MEET_ATHLETES, &json!({ "meet": meet })).await?;
     if !roster.is_empty() {
-        return anyhow!(no_athletes_message(&roster, wso, meet));
+        return Ok(anyhow!(no_athletes_message(&roster, wso, meet)));
     }
-    if meet_has_results(meet).await {
-        return anyhow!(results_only_message("wso", meet));
+    if meet_has_results(meet).await? {
+        return Ok(anyhow!(results_only_message("wso", meet)));
     }
     let message = format!("No athletes found for meet \"{meet}\"");
-    not_found(NameKind::Meet, meet, message).await
+    Ok(not_found(NameKind::Meet, meet, message).await)
 }
 
 pub(crate) fn no_athletes_message(roster: &[Athletes], wso: &str, meet: &str) -> String {
