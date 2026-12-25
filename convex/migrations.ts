@@ -17,7 +17,6 @@ import { bareWeightClass } from './lib/weightClass';
 import {
   athleteKeys,
   deleteResultRows,
-  queueRelink,
   eventResultsByKey,
   recordWrite,
   resultHints,

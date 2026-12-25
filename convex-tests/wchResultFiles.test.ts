@@ -1,7 +1,8 @@
-import { ALBERTA_2005, WCH_EDITIONS, verifiedEdition } from '../convex/lib/wchEditions';
+import { WCH_EDITIONS, verifiedEdition } from '../convex/lib/wchEditions';
 import { MATCH_SAMPLE, MAX_FILE_ATTEMPTS } from '../convex/lib/wchMatch';
 import { fileFormat } from '../convex/scrapers/lib/fileFormat';
-import { settleWchResultFile, wchFileContext, wchResultFiles } from '../convex/ingest';
+import { finishWchFiles, settleWchResultFile, wchFileContext, wchResultFiles } from '../convex/ingest';
+import { WCH_FINAL_FILES_MAX } from '../convex/ingest/wchResults';
 import { WCH_FILES_OF_ONE_KEY_MAX } from '../convex/ingest/wchFiles';
 import {
   displayName,
@@ -306,8 +307,9 @@ describe('a Canadian file read again', () => {
   });
 
   it.each(['stored', 'failed', 'unreadable'])('finds the original results of a single verified sheet when the old URL is %s', async (status) => {
-    const { title: meet, date, hashes } = ALBERTA_2005;
-    expect(hashes).toHaveLength(1);
+    const edition = WCH_EDITIONS.find(({ hashes }) => hashes.length === 1);
+    if (!edition) throw new Error('missing an edition with one file');
+    const { title: meet, date, hashes } = edition;
     const contentHash = hashes[0] ?? '';
     const old = { meet: 'Alberta Provincials', date: '2005-01-01', eventId: wchEventId('Alberta Provincials', '2005-01-01') };
     const identity = { meet, date, eventId: wchEventId(meet, date) };
@@ -670,10 +672,24 @@ describe('a Canadian file read again', () => {
     await expect(settle({ db }, { ...batch, file: { ...scan, source: 'other' } })).rejects.toThrow('same source and hash');
     await expect(settle({ db }, { ...batch, preserve: false })).rejects.toThrow('guarded');
     await expect(settle({ db }, batch)).resolves.toEqual({ deleted: 0, status: 'stored' });
-    await expect(settle({ db }, batch)).rejects.toThrow('expected an unparsed');
-    await settle({ db }, { file: empty });
+    await expect(settle({ db }, batch)).rejects.toThrow('final');
+    await expect(settle({ db }, { file: empty })).rejects.toThrow('final');
     expect(rows('lifting_results')).toEqual([expect.objectContaining({ ...ann, ...event })]);
-    expect(rows('wch_result_files')[0]).toMatchObject(scan);
+    expect(rows('wch_result_files')[0]).toMatchObject({ ...scan, final: true });
+  });
+
+  it('finishes a stored file only when the ledger and the results both hold the number given', async () => {
+    const finish = handlerOf(finishWchFiles);
+    const { db, rows } = fakeDb({ lifting_results: [ann] });
+    await expect(finish({ db }, { files: [{ url: file.url, results: 1 }] })).rejects.toThrow('no stored Canadian results');
+    await settle({ db }, { file });
+    await expect(finish({ db }, { files: [{ url: file.url, results: 2 }] })).rejects.toThrow('the ledger lists 1 and 1 are stored');
+    await expect(finish({ db: fakeDb({ wch_result_files: rows('wch_result_files') }).db }, { files: [{ url: file.url, results: 1 }] })).rejects.toThrow('lists 1 and 0 are stored');
+    await expect(finish({ db }, { files: Array.from({ length: WCH_FINAL_FILES_MAX + 1 }, () => ({ url: file.url, results: 1 })) })).rejects.toThrow('at most');
+    expect(rows('wch_result_files')[0]?.final).toBeUndefined();
+    await finish({ db }, { files: [{ url: file.url, results: 1 }] });
+    expect(rows('wch_result_files')[0]).toMatchObject({ final: true });
+    await expect(settle({ db }, { file, rows: [input] })).rejects.toThrow('final');
   });
 
   it('cannot move another federation or turn a partial backup into an empty file', async () => {

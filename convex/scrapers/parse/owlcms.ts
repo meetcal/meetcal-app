@@ -492,7 +492,7 @@ function assignProvincialTeams(teams: OwlcmsResult[]) {
   if (provinceOnly || withGuests) for (const { row, province } of recognized) row.province = province;
 }
 
-function readResults(lines: readonly TableLine[], tolerance: number, names?: Header['names'], signedAttempts = false): OwlcmsResult[] {
+function readResults(lines: readonly TableLine[], tolerance: number): OwlcmsResult[] {
   const results: OwlcmsResult[] = [];
   const teams: OwlcmsResult[] = [];
   let header: Header | null = null;
@@ -502,8 +502,6 @@ function readResults(lines: readonly TableLine[], tolerance: number, names?: Hea
     if (isNameHeader(line)) {
       rankedMasters = false;
       const found = headerAt(lines, index);
-      if (found && names) found.names = names;
-      if (found && signedAttempts) found.unsigned = false;
       if (found || !isNameHeader(lines[index - 1] ?? [])) header = found;
       continue;
     }
@@ -517,12 +515,12 @@ function readResults(lines: readonly TableLine[], tolerance: number, names?: Hea
   return results;
 }
 
-export function owlcmsResults(lines: readonly TableLine[], tolerance: number, listingYear: number | null = null, names?: Header['names'], signedAttempts = false): OwlcmsResults {
-  return { ...meetFacts(lines, listingYear), results: completeRows(readResults(lines, tolerance, names, signedAttempts)) };
+export function owlcmsResults(lines: readonly TableLine[], tolerance: number, listingYear: number | null = null): OwlcmsResults {
+  return { ...meetFacts(lines, listingYear), results: completeRows(readResults(lines, tolerance)) };
 }
 
-export const owlcmsPdfResults = (pages: readonly (readonly PdfLine[])[], listingYear: number | null = null, names?: Header['names'], signedAttempts = false): OwlcmsResults =>
-  owlcmsResults(pdfTableLines(resultPages(pages)), PDF_COLUMN_TOLERANCE, listingYear, names, signedAttempts);
+export const owlcmsPdfResults = (pages: readonly (readonly PdfLine[])[], listingYear: number | null = null): OwlcmsResults =>
+  owlcmsResults(pdfTableLines(resultPages(pages)), PDF_COLUMN_TOLERANCE, listingYear);
 
 export function owlcmsXlsxResults(sheets: readonly { name: string; rows: readonly (readonly Cell[])[] }[], listingYear: number | null = null): OwlcmsResults {
   const hasResults = sheets.some((sheet) => /^((wo)?men'?s? )?results?$/i.test(sheet.name));

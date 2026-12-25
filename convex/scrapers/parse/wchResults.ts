@@ -11,10 +11,11 @@ import { squash } from '../../lib/normalize';
 
 export const RECHECK_DAYS = 21;
 
-export type LedgerEntry = { status: 'stored' | 'empty' | 'mirror' | 'failed' | 'unreadable'; attempts: number; date: string | null; checkedAt: number };
+export type LedgerEntry = { status: 'stored' | 'empty' | 'mirror' | 'failed' | 'unreadable'; attempts: number; date: string | null; checkedAt: number; final?: true };
 
 export function isDue(entry: LedgerEntry | undefined, now: number, checkedSince?: number): boolean {
   if (entry === undefined) return true;
+  if (entry.final) return false;
   if (checkedSince !== undefined) return entry.checkedAt < checkedSince;
   if (entry.status === 'unreadable') return false;
   if (entry.status === 'failed' && entry.attempts < MAX_FILE_ATTEMPTS) return true;

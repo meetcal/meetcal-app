@@ -7,7 +7,7 @@ import type { Id } from '../_generated/dataModel';
 import { normalizeName } from '../lib/names';
 import { compareCollated } from '../lib/sort';
 import { RESULT_NAMES_VIEW, SEARCH_SHARD_PREFIX, SEARCH_SHARD_SIZES_VIEW, searchShardKey } from '../lib/viewKeys';
-import { deleteView, deleteViewsWithPrefix, jsonChunks, readViewJsonAnyAge, readViewTextAnyAge, textChunks, writeView } from '../lib/views';
+import { deleteViewsWithPrefix, jsonChunks, readViewJsonAnyAge, readViewTextAnyAge, textChunks, writeView } from '../lib/views';
 import { directoryNames, directoryText, nameBigrams, shardDirectory } from '../lib/directory';
 
 const STALE_SHARD_DELETE_BATCH = 200;

@@ -12,7 +12,8 @@ import { downloadWchFile, workbookHash } from './lib/wchDownload';
 import { pdfRunLines } from './lib/pdf';
 import { readLegacyWorkbook } from './lib/wchLegacyWorkbook';
 import { readWorkbook } from './lib/xlsxRead';
-import { readWchBook, readWchWorkbook, type ParsedFile } from './parse/wchBooks';
+import type { OwlcmsResults } from './parse/owlcms';
+import { readWchBook, readWchWorkbook } from './parse/wchBooks';
 import { isDue, matchSample, matchWindow, meetIdentity, meetTitle, storedResults, type LedgerEntry } from './parse/wchResults';
 import { listFiles, type ResultFile } from './wchListings';
 import { WCH_SOURCES, type WchSource } from '../lib/wch';
@@ -38,6 +39,8 @@ type Settled = {
   error?: string;
 };
 
+type ParsedFile = { file: ResultFile; contentHash: string; parsed: OwlcmsResults };
+
 type SyncOutcome = { files: number; stored: number; failures: SourceFailure[]; notReached: number };
 
 async function listedFiles(budget: RunBudget, sources: readonly WchSource[], failures: SourceFailure[]): Promise<ResultFile[]> {
@@ -61,13 +64,13 @@ async function ledgerOf(ctx: ActionCtx, urls: readonly string[]): Promise<Map<st
   return ledger;
 }
 
-async function parsedFiles(budget: RunBudget, file: ResultFile, format: FileFormat, bytes: Uint8Array, contentHash: string): Promise<ParsedFile[]> {
+async function parsedFile(budget: RunBudget, file: ResultFile, format: FileFormat, bytes: Uint8Array, contentHash: string): Promise<ParsedFile> {
   if (format === 'pdf') {
     const pages = await budget.orStop(pdfRunLines(bytes.slice(), { asDisplayed: true, includeY: true }), READ_DEADLINE_SHARE);
-    return readWchBook(file, contentHash, pages);
+    return { file, contentHash, parsed: readWchBook(file, pages) };
   }
   const sheets = format === 'xls' ? readLegacyWorkbook(bytes) : readWorkbook(bytes);
-  return readWchWorkbook(file, workbookHash(file.url, sheets, contentHash), sheets);
+  return { file, contentHash: workbookHash(file.url, sheets, contentHash), parsed: readWchWorkbook(file, sheets) };
 }
 
 type WritePolicy = { allowShrink: boolean; preserve: boolean };
@@ -78,14 +81,12 @@ async function settle(ctx: ActionCtx, file: Settled, policy: WritePolicy): Promi
 
 const emptyFile = (file: ResultFile) => ({ url: file.url, source: file.source, eventId: null, meet: null, date: file.date, contentHash: null, results: [] });
 
-async function syncFile(ctx: ActionCtx, budget: RunBudget, file: ResultFile, policy: WritePolicy, selected?: Set<string>): Promise<{ stored: boolean; failure?: SourceFailure }> {
+async function syncFile(ctx: ActionCtx, budget: RunBudget, file: ResultFile, policy: WritePolicy): Promise<{ stored: boolean; failure?: SourceFailure }> {
   const failed = async (error: string) => {
-    if (selected && !selected.has(file.url)) return { stored: false, failure: { source: file.url, error } };
     const { status } = await settle(ctx, { ...emptyFile(file), status: 'failed', error }, policy);
     return { stored: false, failure: { source: file.url, error: status === 'unreadable' ? `${error} (given up on after repeated failures)` : error } };
   };
   const unavailable = async (error: string) => {
-    if (selected && !selected.has(file.url)) return { stored: false, failure: { source: file.url, error } };
     await settle(ctx, { ...emptyFile(file), status: 'unreadable', error }, policy);
     return { stored: false };
   };
@@ -100,26 +101,18 @@ async function syncFile(ctx: ActionCtx, budget: RunBudget, file: ResultFile, pol
   }
   if ('unavailable' in document) return await unavailable(document.unavailable);
   const { bytes, format, contentHash } = document;
-  if (file.expectedHash && (format !== file.format || contentHash !== file.expectedHash)) return { stored: false, failure: { source: file.url, error: 'archived Canadian result document has changed' } };
-  let parts: ParsedFile[];
+  const original = await ctx.runQuery(internal.ingest.finalWchFileWithHash, { contentHash });
+  if (original !== null) {
+    await settle(ctx, { ...emptyFile(file), contentHash, status: 'mirror', error: `same file as ${original}` }, policy);
+    return { stored: false };
+  }
+  let part: ParsedFile;
   try {
-    parts = await parsedFiles(budget, file, format, bytes, contentHash);
+    part = await parsedFile(budget, file, format, bytes, contentHash);
   } catch (error) {
     return await failed(`not read as ${format}: ${errorMessage(error)}`);
   }
-  if (selected) {
-    for (const url of selected) {
-      if (!parts.some((part) => part.file.url === url)) return { stored: false, failure: { source: url, error: 'requested part not found in this edition' } };
-    }
-    if (!selected.has(file.url) || policy.allowShrink) parts = parts.filter((part) => selected.has(part.file.url));
-  }
-  let stored = false;
-  for (const part of parts.reverse()) {
-    const outcome = await syncPart(ctx, budget, part, policy);
-    if (outcome.failure) return outcome;
-    stored ||= outcome.stored;
-  }
-  return { stored };
+  return await syncPart(ctx, budget, part, policy);
 }
 
 async function syncPart(ctx: ActionCtx, budget: RunBudget, { file, contentHash, parsed }: ParsedFile, policy: WritePolicy): Promise<{ stored: boolean; failure?: SourceFailure }> {
@@ -170,44 +163,33 @@ const newestFirst = (a: ResultFile, b: ResultFile) => (b.date ?? '').localeCompa
 
 type SyncOptions = { sources: readonly WchSource[]; only?: readonly string[]; allowShrink: boolean; checkedSince?: number };
 
-function requestedFiles(listed: ResultFile[], only: readonly string[] | undefined, failures: SourceFailure[]): Map<string, Set<string>> | undefined {
-  if (!only) return undefined;
+function reportUnavailable(listed: ResultFile[], only: readonly string[], ledger: Map<string, LedgerEntry>, failures: SourceFailure[]) {
   const urls = new Set(listed.map((file) => file.url));
-  const requested = new Map<string, Set<string>>();
-  for (const url of only) {
-    const parent = urls.has(url) ? url : url.replace(/#(?:sheet|page)=[1-9]\d*$/, '');
-    if (!urls.has(parent)) {
-      failures.push({ source: url, error: 'asked for, but no listing read links it' });
-      continue;
-    }
-    const parts = requested.get(parent) ?? new Set<string>();
-    parts.add(url);
-    requested.set(parent, parts);
+  for (const source of new Set(only)) {
+    if (!urls.has(source)) failures.push({ source, error: 'asked for, but no listing read links it' });
+    else if (ledger.get(source)?.final) failures.push({ source, error: 'asked for, but its stored results are final' });
   }
-  return requested;
 }
 
 async function syncFiles(ctx: ActionCtx, { sources, only, allowShrink, checkedSince }: SyncOptions): Promise<SyncOutcome> {
   const budget = runBudget();
   const failures: SourceFailure[] = [];
   const listed = await listedFiles(budget, sources, failures);
-  const requested = requestedFiles(listed, only, failures);
-  const ledger = requested ? null : await ledgerOf(ctx, listed.map((file) => file.url));
+  const ledger = await ledgerOf(ctx, listed.map((file) => file.url));
+  if (only) reportUnavailable(listed, only, ledger, failures);
   const now = Date.now();
-  const due = listed.filter((file) => (requested ? requested.has(file.url) : isDue(ledger?.get(file.url), now, checkedSince))).sort(newestFirst);
+  const readable = (file: ResultFile) => (only ? only.includes(file.url) && !ledger.get(file.url)?.final : isDue(ledger.get(file.url), now, checkedSince));
+  const due = listed.filter(readable).sort(newestFirst);
   let stored = 0;
   let notReached = 0;
   for (const file of due) {
-    const selected = requested?.get(file.url);
     if (budget.spent(READ_SHARE)) {
-      for (const source of selected ?? [file.url]) {
-        failures.push({ source, error: NOT_REACHED, notReached: true });
-        notReached += 1;
-      }
+      failures.push({ source: file.url, error: NOT_REACHED, notReached: true });
+      notReached += 1;
       continue;
     }
     try {
-      const outcome = await syncFile(ctx, budget, file, { allowShrink, preserve: checkedSince !== undefined }, selected);
+      const outcome = await syncFile(ctx, budget, file, { allowShrink, preserve: checkedSince !== undefined });
       if (outcome.stored) stored += 1;
       if (outcome.failure) failures.push(outcome.failure);
     } catch (error) {

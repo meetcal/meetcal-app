@@ -38,10 +38,15 @@ export const wchResultFiles = internalQuery({
     const entries = [];
     for (const url of urls) {
       const entry = await ledgerEntry(ctx, url);
-      if (entry) entries.push({ url, status: entry.status, attempts: entry.attempts, date: entry.date, checkedAt: entry.checkedAt });
+      if (entry) entries.push({ url, status: entry.status, attempts: entry.attempts, date: entry.date, checkedAt: entry.checkedAt, final: entry.final });
     }
     return entries;
   },
+});
+
+export const finalWchFileWithHash = internalQuery({
+  args: { contentHash: v.string() },
+  handler: async (ctx, { contentHash }) => (await filesWithHash(ctx, contentHash)).find((file) => file.final)?.url ?? null,
 });
 
 export const WCH_MATCH_ROWS_MAX = 500;
@@ -408,6 +413,7 @@ export const settleWchResultFile = internalMutation({
     if (preserve && allowShrink) throw new Error('a Canadian backfill cannot prune results');
     const now = Date.now();
     const previous = await ledgerEntry(ctx, file.url);
+    if (previous?.final) throw new Error('the stored results of this Canadian file are final');
     const stored = rows && file.contentHash ? await storedEdition(ctx, file.contentHash, file) : null;
     if (verifiedScan) {
       if (!rows || !preserve) throw new Error('verified Canadian scans require a guarded results batch');
@@ -463,9 +469,27 @@ export const settleWchResultFile = internalMutation({
       });
     }
     const deleted = await deleteDropped(ctx, dropped);
-    const settled = { ...next, attempts: 0, error: file.error, checkedAt: now };
+    const settled = { ...next, attempts: 0, error: file.error, checkedAt: now, ...(verifiedScan ? { final: true as const } : {}) };
     if (previous) await ctx.db.replace(previous._id, { ...settled, firstSeenAt: previous.firstSeenAt });
     else await ctx.db.insert('wch_result_files', { ...settled, firstSeenAt: now });
     return { deleted, status: file.status };
+  },
+});
+
+export const WCH_FINAL_FILES_MAX = 20;
+
+export const finishWchFiles = internalMutation({
+  args: { files: v.array(v.object({ url: v.string(), results: v.number() })) },
+  handler: async (ctx, { files }) => {
+    if (files.length > WCH_FINAL_FILES_MAX) throw new Error(`at most ${WCH_FINAL_FILES_MAX} files a call, got ${files.length}`);
+    for (const { url, results } of files) {
+      const entry = await ledgerEntry(ctx, url);
+      if (entry?.status !== 'stored' || !entry.eventId) throw new Error(`no stored Canadian results for ${url}`);
+      const stored = await eventResultsByKey(ctx, entry.eventId);
+      const held = keysOf(entry).filter((key) => stored.get(resultKey(key))?.some((row) => row.federation === WCH_FEDERATION)).length;
+      if (entry.results.length !== results || held !== results) throw new Error(`expected ${results} results of ${url}, the ledger lists ${entry.results.length} and ${held} are stored`);
+      await ctx.db.patch(entry._id, { final: true });
+    }
+    return { files: files.length };
   },
 });

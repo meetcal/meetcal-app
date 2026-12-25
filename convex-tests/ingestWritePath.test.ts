@@ -18,7 +18,6 @@ import {
   upsertEntryAthletes,
   upsertLiftingResults,
   upsertMeets,
-  upsertStandards,
 } from '../convex/ingest';
 import { itemAt } from '../convex/lib/json';
 import { parseUsamwEvents } from '../convex/scrapers/parse/usamwEvents';

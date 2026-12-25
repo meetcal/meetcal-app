@@ -79,6 +79,7 @@ export const wchResultFileFields = {
     date: v.union(v.string(), v.null()),
     contentHash: v.union(v.string(), v.null()),
     results: v.array(v.object({ name: v.string(), age: v.string() })),
+    final: v.optional(v.literal(true)),
     attempts: v.number(),
     error: v.optional(v.string()),
     firstSeenAt: v.number(),

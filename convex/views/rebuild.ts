@@ -6,14 +6,13 @@ import { internal } from '../_generated/api';
 import { HISTORY_READY, writeHistories } from '../lib/history';
 import { normalizeName } from '../lib/names';
 import { compareBytes, compareCollated } from '../lib/sort';
-import { sourceVersions } from '../schema';
 import { INTERNAL_VIEW_PREFIXES, natKey, RESULT_NAMES_VIEW, viewDependencies } from '../lib/viewKeys';
 import { deleteHeaderAndChunks, jsonChunks, readViewJsonAnyAge, readViewTextAnyAge, textChunks, writeView } from '../lib/views';
 import { directoryNames, directoryText } from '../lib/directory';
 import { buildStats } from './builders';
 import { discoverMeets, loadMeetIndex } from './meetIndex';
 import { rebuildSearchShards } from './searchDirectory';
-import { HINT_DELETE_BATCH, REBUILD_STAGES, REBUILD_STALE_MS, REBUILD_WAIT_MS, REFRESH_BUSY_RETRY_MS, type RebuildPosition, type RebuildStage, STAGE_BUDGET_MS, beginOrRetry, deleteHandled, refreshState, scheduleRefresh } from './shared';
+import { HINT_DELETE_BATCH, REBUILD_STAGES, REBUILD_STALE_MS, REBUILD_WAIT_MS, REFRESH_BUSY_RETRY_MS, type RebuildPosition, type RebuildStage, STAGE_BUDGET_MS, beginOrRetry, refreshState, scheduleRefresh } from './shared';
 
 const PAGE_SIZE = 8000;
 
