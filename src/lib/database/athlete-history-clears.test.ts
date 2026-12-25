@@ -3,6 +3,7 @@ import { clearAllAthleteHistory, pruneOrphanedAthleteHistory } from "@/lib/datab
 import { clearAllMeetData, clearMeetData } from "@/lib/database/meet-data-clears";
 import { clearExpiredDownloadedMeets } from "@/lib/database/downloaded-meet-expiry";
 import { findAthleteNamesWithoutHistory, getAllCachedLiftingResultsForAthlete, saveAthleteHistoryBatch } from "@/lib/database/athlete-history-store";
+import { markHistorySynced, writePendingHistory } from "@/lib/database/history-download-state";
 import { PACKAGE_ETAG_STORAGE_KEY } from "@/lib/database/package-etags";
 import { getStoredAthleteBestsForNames, saveAthleteBestsBatch } from "@/lib/database/athlete-bests-store";
 import { markMeetExplicitlyDownloaded } from "@/lib/database/meet-downloads-registry";
@@ -60,12 +61,39 @@ describe("clearAllAthleteHistory", () => {
 
     expect(AsyncStorage.getAllKeys).toHaveBeenCalledTimes(1);
     expect(AsyncStorage.getItem).not.toHaveBeenCalled();
-    expect(AsyncStorage.removeMany).toHaveBeenCalledTimes(1);
+    const batches = jest.mocked(AsyncStorage.removeMany).mock.calls.filter(([keys]) => keys.some((key) => key.startsWith("meetcal_athlete_")));
+    expect(batches).toHaveLength(1);
 
     const leftovers = (await AsyncStorage.getAllKeys()).filter((k) =>
       k.startsWith("meetcal_athlete_history_"),
     );
     expect(leftovers).toEqual([]);
+  });
+
+  it("forgets the history state, so a damaged record does not outlive Clear Cache", async () => {
+    await markHistorySynced("Meet A");
+    await writePendingHistory("Meet A", { names: ["Jane Doe"], since: Date.now() });
+
+    await clearAllAthleteHistory();
+
+    expect(storedKeys().filter((key) => key.startsWith("@meet_history_"))).toEqual([]);
+  });
+
+  it.each([
+    ["the athletes' histories", "removeMany"],
+    ["the package tags", "removeItem"],
+  ] as const)("still forgets the history state when removing %s fails, and logs why", async (_, method) => {
+    const logged = jest.spyOn(console, "error").mockImplementation(() => {});
+    await saveAthleteHistory("Jane Doe", [row()]);
+    await markHistorySynced("Meet A");
+    const disk = new Error("disk");
+    jest.mocked(AsyncStorage[method]).mockRejectedValueOnce(disk);
+
+    await clearAllAthleteHistory();
+
+    expect(storedKeys().filter((key) => key.startsWith("@meet_history_"))).toEqual([]);
+    expect(logged).toHaveBeenCalledWith("Error clearing athlete history:", disk);
+    logged.mockRestore();
   });
 
   it("reaps chunk keys orphaned by an interrupted write", async () => {

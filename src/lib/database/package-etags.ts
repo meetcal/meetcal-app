@@ -1,7 +1,11 @@
+import * as Effect from 'effect/Effect';
+import * as Result from 'effect/Result';
+
 import { isRecord } from '@/lib/is-record';
-import AsyncStorage from '@react-native-async-storage/async-storage';
 import type { MeetName } from '@/data/types/meet';
-import { createWriteChain } from '@/lib/data/write-chain';
+import { createWriteChain, inTurn } from '@/lib/data/write-chain';
+import { logged, removeStored, storedText, storeJson } from '@/lib/device-storage';
+import { promised } from '@/lib/effects';
 
 export const PACKAGE_ETAG_STORAGE_KEY = '@meet_package_etag_v1';
 
@@ -19,59 +23,50 @@ function parsePackageEtags(raw: string): Record<string, string> {
   return etags;
 }
 
-export async function readStoredPackageEtags(): Promise<Record<string, string>> {
-  const raw = await AsyncStorage.getItem(PACKAGE_ETAG_STORAGE_KEY);
-  return raw ? parsePackageEtags(raw) : {};
+const storedPackageEtags = storedText(PACKAGE_ETAG_STORAGE_KEY).pipe(Effect.map((raw) => (raw ? parsePackageEtags(raw) : {})));
+
+export function readStoredPackageEtags(): Promise<Record<string, string>> {
+  return promised(storedPackageEtags);
 }
 
-async function readPackageEtags(): Promise<Record<string, string>> {
-  try {
-    return await readStoredPackageEtags();
-  } catch (error) {
-    console.error('Error reading package etags:', error);
-    return {};
-  }
-}
-
-async function writePackageEtags(etags: Record<string, string>): Promise<void> {
-  try {
-    await AsyncStorage.setItem(PACKAGE_ETAG_STORAGE_KEY, JSON.stringify(etags));
-  } catch (error) {
-    console.error('Error saving package etags:', error);
-  }
-}
-
-export async function getStoredPackageEtag(meet: MeetName): Promise<string | null> {
-  const etags = await readPackageEtags();
-  const etag = etags[meet];
-  return typeof etag === 'string' && etag.length > 0 ? etag : null;
+export function getStoredPackageEtag(meet: MeetName): Promise<string | null> {
+  return promised(
+    storedPackageEtags.pipe(
+      Effect.map((etags) => {
+        const etag = etags[meet];
+        return typeof etag === 'string' && etag.length > 0 ? etag : null;
+      }),
+      Effect.catch((failure) => logged('Error reading package etags:')(failure).pipe(Effect.as(null))),
+    ),
+  );
 }
 
 const packageEtagWrites = createWriteChain();
 
-export async function savePackageEtag(meet: MeetName, etag: string | null): Promise<void> {
-  await packageEtagWrites(async () => {
-    let etags: Record<string, string>;
-    try {
-      etags = await readStoredPackageEtags();
-    } catch (error) {
-      console.error('Could not read the package etags before changing one:', error);
-      if (!etag) await AsyncStorage.removeItem(PACKAGE_ETAG_STORAGE_KEY);
-      return;
-    }
-    if (etag) {
-      etags[meet] = etag;
-    } else {
-      delete etags[meet];
-    }
-    await writePackageEtags(etags);
-  });
+const packageEtagSaved = Effect.fnUntraced(function* (meet: MeetName, etag: string | null) {
+  const stored = yield* Effect.result(storedPackageEtags);
+  if (Result.isFailure(stored)) {
+    yield* logged('Could not read the package etags before changing one:')(stored.failure);
+    if (!etag) yield* removeStored(PACKAGE_ETAG_STORAGE_KEY);
+    return;
+  }
+  const etags = stored.success;
+  if (etag) {
+    etags[meet] = etag;
+  } else {
+    delete etags[meet];
+  }
+  yield* storeJson(PACKAGE_ETAG_STORAGE_KEY, etags).pipe(Effect.catch(logged('Error saving package etags:')));
+});
+
+export function savePackageEtag(meet: MeetName, etag: string | null): Promise<void> {
+  return promised(inTurn(packageEtagWrites, packageEtagSaved(meet, etag)));
 }
 
-export async function clearPackageEtag(meet: MeetName): Promise<void> {
-  await savePackageEtag(meet, null);
+export function clearPackageEtag(meet: MeetName): Promise<void> {
+  return savePackageEtag(meet, null);
 }
 
-export async function clearAllPackageEtags(): Promise<void> {
-  await packageEtagWrites(() => AsyncStorage.removeItem(PACKAGE_ETAG_STORAGE_KEY));
+export function clearAllPackageEtags(): Promise<void> {
+  return promised(inTurn(packageEtagWrites, removeStored(PACKAGE_ETAG_STORAGE_KEY)));
 }

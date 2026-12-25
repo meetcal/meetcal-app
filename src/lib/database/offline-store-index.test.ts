@@ -1,10 +1,10 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { clearAllMeetData, clearMeetData, listStoredMeets } from "@/lib/database/meet-data-clears";
 import { getMeetData, getMeetSchedule } from "@/lib/database/meet-data-reads";
-import { getMeetWriteGeneration, initStore } from "@/lib/database/offline-store-index";
+import { getMeetWriteGeneration, initStore, updateMeetEntry } from "@/lib/database/offline-store-index";
 import { saveMeetAthletes } from "@/lib/database/meet-data-saves";
 import { storeSchedule } from "@/test-support/stored-schedule";
-import { clearStorage, isStored, removeStoredItem, storeItem, storedItem, storedKeys } from "@/test-support/stored";
+import { clearStorage, isStored, removeStoredItem, storeItem, storedItem, storedKeys, whileFirstReads } from "@/test-support/stored";
 
 let mockTrustedNow: () => Date | null = () => new Date();
 
@@ -180,6 +180,20 @@ describe("store index writes", () => {
     await expect(getMeetData("Reopened" as never)).resolves.toMatchObject({
       athletes: [expect.objectContaining({ name: "Athlete New Roster" })],
     });
+  });
+
+  it("keeps an entry saved while the index is being created", async () => {
+    clearStorage();
+    await whileFirstReads(initStore, () => updateMeetEntry("Early Meet", () => ({ lastSyncTime: 1 })));
+    expect(storedMeetIds()).toEqual(["Early Meet"]);
+  });
+
+  it("logs an index it could not create and lets the app start", async () => {
+    const error = jest.spyOn(console, "error").mockImplementation(() => {});
+    const disk = new Error("disk");
+    jest.mocked(AsyncStorage.getItem).mockRejectedValueOnce(disk);
+    await expect(initStore()).resolves.toBeUndefined();
+    expect(error.mock.lastCall?.[1]).toBe(disk);
   });
 
   it("lands every entry of concurrent saves for different meets", async () => {

@@ -116,18 +116,20 @@ export async function planAthleteHistory(
   rosterNames: readonly string[],
   options: { packageChanged: boolean; changedNames?: readonly string[] | null; force: boolean },
 ): Promise<HistoryPass> {
-  const [syncedAtByMeet, pendingByMeet] = await Promise.all([
+  const [syncedAtByMeet, storedPending] = await Promise.all([
     readHistorySyncedAt(),
     readPendingHistory(),
   ]);
+  const pendingUnreadable = storedPending === 'unreadable';
+  const pending = pendingUnreadable ? undefined : storedPending[meet];
   const plan = await planHistoryDownload({
     rosterNames,
     findMissing: findAthleteNamesWithoutHistory,
-    pending: pendingByMeet[meet],
+    pending,
     syncedAt: syncedAtByMeet[meet] ?? 0,
     packageChanged: options.packageChanged,
     changedNames: options.changedNames,
-    force: options.force,
+    force: options.force || pendingUnreadable,
     now: Date.now(),
   });
 
@@ -139,7 +141,7 @@ export async function planAthleteHistory(
           full: plan.fullRefresh,
         })
       : true;
-  return { ...plan, hadPending: Boolean(pendingByMeet[meet]), recorded };
+  return { ...plan, hadPending: pendingUnreadable || Boolean(pending), recorded };
 }
 
 export async function runAthleteHistory(
