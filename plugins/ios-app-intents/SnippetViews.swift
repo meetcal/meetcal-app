@@ -74,7 +74,7 @@ struct SnippetListView: View {
                         Text(subtitle)
                             .font(.caption)
                             .foregroundStyle(.primary.opacity(0.7))
-                            .lineLimit(1)
+                            .lineLimit(2)
                     }
                 }
                 Spacer()
