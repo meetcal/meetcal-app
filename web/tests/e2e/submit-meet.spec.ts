@@ -236,14 +236,25 @@ test("a refused submission shows why and keeps the form filled", async ({ page }
   expect(calls.submits).toHaveLength(1);
 });
 
+async function submitAndBeThanked(page: Page) {
+  await page.getByRole("button", { name: "Submit Meet" }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "Thanks! We’ll add it soon." })).toBeVisible();
+}
+
+async function refuseFirstSubmits(page: Page, refusals: { status: number; error: string; code?: string }[]) {
+  const submits: Record<string, unknown>[] = [];
+  await routeMutation(page, "meetSubmissions:submit", (args) => {
+    const refusal = refusals[submits.length];
+    submits.push(args);
+    return refusal ? errorAnswer("Server Error", refusal) : { submitted: true };
+  });
+  return submits;
+}
+
 test("correcting a refused submission sends the files already uploaded", async ({ page }) => {
   await mockAuth(page);
   const { calls } = await mockSubmissions(page);
-  const submits: Record<string, unknown>[] = [];
-  await routeMutation(page, "meetSubmissions:submit", (args) => {
-    submits.push(args);
-    return submits.length === 1 ? errorAnswer("Server Error", { status: 400, error: "end date is before the start date" }) : { submitted: true };
-  });
+  const submits = await refuseFirstSubmits(page, [{ status: 400, error: "end date is before the start date" }]);
 
   await page.goto("/submit-meet");
   await fillMeet(page);
@@ -251,18 +262,47 @@ test("correcting a refused submission sends the files already uploaded", async (
   await page.getByRole("button", { name: "Submit Meet" }).click();
   await expect(page.getByRole("alert")).toHaveText("End date is before the start date");
   await page.getByLabel(/End Date/).fill("2026-11-16");
-  await page.getByRole("button", { name: "Submit Meet" }).click();
-
-  await expect(page.getByRole("heading", { level: 1, name: "Thanks! We’ll add it soon." })).toBeVisible();
+  await submitAndBeThanked(page);
   expect(calls.uploads.map(({ token }) => token)).toEqual(["t1", "t2"]);
   expect(submits[1]).toMatchObject({ endDate: "2026-11-16", files: submits[0]?.files });
 });
 
-async function submitAndLoseTheAnswer(page: Page) {
+async function submitOnePdf(page: Page) {
   await page.goto("/submit-meet");
   await fillMeet(page);
   await files(page).setInputFiles([pdf]);
   await page.getByRole("button", { name: "Submit Meet" }).click();
+}
+
+test("a refused form sent again after its uploads were deleted uploads its files again and sends the meet", async ({ page }) => {
+  await mockAuth(page);
+  const { calls } = await mockSubmissions(page);
+  const submits = await refuseFirstSubmits(page, [
+    { status: 429, error: "at most 5 meet submissions a day" },
+    { status: 400, error: "file not uploaded: schedule.pdf", code: "not_uploaded" },
+  ]);
+
+  await submitOnePdf(page);
+  await expect(page.getByRole("alert")).toHaveText("At most 5 meet submissions a day. Please try again tomorrow.");
+  await submitAndBeThanked(page);
+  expect(calls.uploads.map(({ token }) => token)).toEqual(["t1", "t2"]);
+  expect(submits.map(({ files }) => files)).toEqual(["t1", "t1", "t2"].map((token) => [{ storageId: `storage_${token}`, name: "schedule.pdf" }]));
+});
+
+test("files the server says it never got are reported once, not uploaded forever", async ({ page }) => {
+  await mockAuth(page);
+  const { calls } = await mockSubmissions(page);
+  await routeMutation(page, "meetSubmissions:submit", () =>
+    errorAnswer("Server Error", { status: 400, error: "file not uploaded: schedule.pdf", code: "not_uploaded" }),
+  );
+
+  await submitOnePdf(page);
+  await expect(page.getByRole("alert")).toHaveText("File not uploaded: schedule.pdf");
+  expect(calls.uploads).toHaveLength(1);
+});
+
+async function submitAndLoseTheAnswer(page: Page) {
+  await submitOnePdf(page);
   await expect(page.getByRole("alert")).toContainText("MeetCal couldn't be reached");
 }
 
@@ -277,9 +317,7 @@ test("a retry the server answers with its already-submitted code counts as sent,
   });
 
   await submitAndLoseTheAnswer(page);
-  await page.getByRole("button", { name: "Submit Meet" }).click();
-
-  await expect(page.getByRole("heading", { level: 1, name: "Thanks! We’ll add it soon." })).toBeVisible();
+  await submitAndBeThanked(page);
   expect(submits).toBe(2);
   expect(calls.uploadUrls).toHaveLength(1);
 });
@@ -301,9 +339,7 @@ test("a retry corrected after a lost answer uploads its files again and sends th
   await submitAndLoseTheAnswer(page);
   await page.getByLabel(/End Date/).fill("2026-11-16");
   await files(page).setInputFiles([sheet]);
-  await page.getByRole("button", { name: "Submit Meet" }).click();
-
-  await expect(page.getByRole("heading", { level: 1, name: "Thanks! We’ll add it soon." })).toBeVisible();
+  await submitAndBeThanked(page);
   expect(calls.uploads.map(({ token }) => token)).toEqual(["t1", "t2", "t3"]);
   expect(stored).toHaveLength(2);
   expect(stored[1]).toMatchObject({
@@ -322,10 +358,7 @@ test("a first try the server answers with its already-submitted code shows why",
     errorAnswer("Server Error", { status: 400, error: "file already submitted: schedule.pdf", code: "already_submitted" }),
   );
 
-  await page.goto("/submit-meet");
-  await fillMeet(page);
-  await files(page).setInputFiles([pdf]);
-  await page.getByRole("button", { name: "Submit Meet" }).click();
+  await submitOnePdf(page);
   await expect(page.getByRole("alert")).toHaveText("File already submitted: schedule.pdf");
   await expect(page.getByLabel("Meet Name")).toHaveValue("  Ohio Open  ");
 });
@@ -334,10 +367,7 @@ test("a session the server refuses says to sign in again, as /link does", async 
   await mockAuth(page);
   await mockSubmissions(page);
   await routeMutation(page, "meetSubmissions:generateUploadUrl", () => errorAnswer("Server Error", { status: 401, error: "unauthorized" }));
-  await page.goto("/submit-meet");
-  await fillMeet(page);
-  await files(page).setInputFiles([pdf]);
-  await page.getByRole("button", { name: "Submit Meet" }).click();
+  await submitOnePdf(page);
   await expect(page.getByRole("alert")).toHaveText("MeetCal couldn't confirm you're signed in; please sign in again");
 });
 

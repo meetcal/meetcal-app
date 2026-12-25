@@ -284,8 +284,12 @@ in the sitemap.
   files sends the same uploads, so a refusal with `code: "already_submitted"` (the files are already
   in a submission) means that try was stored after all, and counts as sent. A retry that changed a
   field or the set of files uploads them again and is a new submission: a second email, and one more
-  of the day's five. The app follows the same rule (`sendMeetSubmission` in
-  `../src/lib/meet-submission.ts`). On a first try the refusal shows the server's `error`. On any
+  of the day's five. `code: "not_uploaded"` means the server no longer has a file (it deletes uploads
+  no submission lists after a day, and a submission with its files after 30): the form drops the
+  uploads it kept, uploads the files again and sends once more, or shows the server's `error` when it
+  had just uploaded them. A meet that was stored without the form learning it is therefore sent a
+  second time when the form is left open past those 30 days. The app follows the
+  same rules (`sendMeetSubmission` in `../src/lib/meet-submission.ts`). On a first try the refusal shows the server's `error`. On any
   error the form keeps what the user entered. Done, the page thanks the user and offers to send another meet.
 - Upload URLs are on the Convex deployment's own origin, which the CSP's `connect-src` already allows.
 

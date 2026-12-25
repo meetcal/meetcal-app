@@ -108,6 +108,12 @@ describe("SubmitMeetForm", () => {
     expect(onDone).toHaveBeenCalled();
   });
 
+  it("scrolls clear of the number pad, which has no key to close it (#932)", async () => {
+    const tree = await render();
+    const form = tree.root.find((node) => node.props.testID === "submit-meet-form" && node.props.contentContainerStyle !== undefined);
+    expect(form.props).toMatchObject({ automaticallyAdjustKeyboardInsets: true, keyboardDismissMode: "on-drag" });
+  });
+
   it("keeps the form filled and shows why when sending fails", async () => {
     const tree = await render();
     await fill(tree, { name: "Example Open", start: "03062027" });

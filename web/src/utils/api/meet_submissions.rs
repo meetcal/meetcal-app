@@ -83,10 +83,12 @@ pub(crate) async fn upload_meet_submission_file(
 pub(crate) enum MeetSubmissionOutcome {
     Submitted,
     FilesAlreadySubmitted { server_said: String },
+    FilesNotUploaded { server_said: String },
     Refused { server_said: String },
 }
 
 pub(super) const FILE_ALREADY_SUBMITTED_CODE: &str = "already_submitted";
+pub(super) const FILE_NOT_UPLOADED_CODE: &str = "not_uploaded";
 
 pub(crate) async fn submit_meet(submission: &MeetSubmission) -> Result<MeetSubmissionOutcome> {
     let answer = signed_in_call(Endpoint::Mutation, MEET_SUBMISSION_SUBMIT, submission).await?;
@@ -107,6 +109,11 @@ pub(super) fn submission_outcome(
         )),
         Err(error) if error.code.as_deref() == Some(FILE_ALREADY_SUBMITTED_CODE) => {
             Ok(MeetSubmissionOutcome::FilesAlreadySubmitted {
+                server_said: error.sentence(),
+            })
+        }
+        Err(error) if error.code.as_deref() == Some(FILE_NOT_UPLOADED_CODE) => {
+            Ok(MeetSubmissionOutcome::FilesNotUploaded {
                 server_said: error.sentence(),
             })
         }
