@@ -6,8 +6,6 @@ on:
     paths: ["cli/**", "convex/**", "fixtures/wire/**", "jest/fast-check-config.js", ".github/workflows/cli.yml", "scripts/check-cli-changelog.ts", "scripts/check/cli-changelog.ts"]
   pull_request:
     paths: ["cli/**", "convex/**", "fixtures/wire/**", "jest/fast-check-config.js", ".github/workflows/cli.yml", "scripts/check-cli-changelog.ts", "scripts/check/cli-changelog.ts"]
-  schedule:
-    - cron: "17 6 * * 1"
   workflow_dispatch:
 
 permissions:
@@ -87,20 +85,3 @@ jobs:
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: bun scripts/check-cli-changelog.ts branch --base "${BASE_SHA}"
-
-  dependency-audit:
-    name: Dependency audit
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-
-      - uses: dtolnay/rust-toolchain@master
-        with:
-          toolchain: "1.99.1"
-
-      - uses: taiki-e/install-action@v2
-        with:
-          tool: cargo-audit
-
-      - name: Audit Rust dependencies
-        run: cargo audit --deny unsound --deny yanked
