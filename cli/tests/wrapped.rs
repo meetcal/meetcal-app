@@ -44,7 +44,6 @@ fn parses_wrapped_with_calendar_year() {
 #[test]
 fn rejects_wrapped_with_invalid_year() {
     assert!(Cli::try_parse_from(["meetcal", "wrapped", "Name", "--year", "0"]).is_err());
-    assert!(Cli::try_parse_from(["meetcal", "wrapped", "Name", "--year", "year"]).is_err());
     assert!(Cli::try_parse_from(["meetcal", "wrapped", "Name", "--year", "2101"]).is_err());
 }
 

@@ -81,9 +81,13 @@ test("a request a newer choice replaces is aborted in the browser, not left to f
   await mockSubscribedUser(page);
   await routeQuery(page, "meets:list", (route) => route.fulfill(textAnswer([])));
   await routeQuery(page, "meets:completed", (route) => route.fulfill(textAnswer([meet("Meet Alpha"), meet("Meet Bravo")])));
+  const heldPaths: string[] = [];
   const answer = (rows: (meetName: string) => unknown[]) => async (route: Route, args: Record<string, unknown>) => {
     const meetName = String(args.meet);
-    if (meetName === "Meet Alpha") return;
+    if (meetName === "Meet Alpha") {
+      heldPaths.push(String((route.request().postDataJSON() as { path?: string }).path));
+      return;
+    }
     await route.fulfill(textAnswer(rows(meetName)));
   };
   await routeQuery(page, "meets:schedule", answer((meetName) => [scheduleRow(meetName, "Bravo Platform")]));
@@ -102,6 +106,7 @@ test("a request a newer choice replaces is aborted in the browser, not left to f
   await meetSearch.fill("Meet Alpha");
   await page.getByRole("option", { name: "Meet Alpha" }).click();
   await expect(page.getByLabel("Loading data")).toHaveCount(1);
+  await expect.poll(() => heldPaths).toContain("meets:schedule");
   await meetSearch.fill("Meet Bravo");
   await page.getByRole("option", { name: "Meet Bravo" }).click();
   await expect(page.locator("tbody").first()).toContainText("Bravo Platform");
@@ -205,13 +210,17 @@ test("a load that failed offline explains it plainly and loads again on reconnec
 
 test("a request that never answers times out with a clear error", async ({ page }, testInfo) => {
   test.skip(testInfo.project.name !== "desktop-chromium", "The 20 s timeout is the same in every browser.");
-  test.setTimeout(60_000);
+  await page.clock.install();
   await mockSubscribedUser(page);
+  let reads = 0;
   await routeQuery(page, "reference:standards", () => {
+    reads += 1;
   });
 
   await page.goto("/standards");
-  await expect(page.getByRole("alert")).toContainText("MeetCal took too long to answer", { timeout: 30_000 });
+  await expect.poll(() => reads).toBe(1);
+  await page.clock.fastForward(20_000);
+  await expect(page.getByRole("alert")).toContainText("MeetCal took too long to answer");
   await expect(page.getByRole("button", { name: "Try again" })).toBeVisible();
 });
 
@@ -388,7 +397,14 @@ test("a bootstrap that never loads still offers a reload", async ({ page }) => {
   await page.goto("/standards");
   const reload = page.getByRole("link", { name: "Reload the page" });
   await expect(reload).toBeHidden();
-  await expect(reload).toBeVisible({ timeout: 15_000 });
+  const reveal = await page.locator(".app-loading-slow").evaluate((element) => {
+    const [animation] = element.getAnimations();
+    const { playState, effect } = animation;
+    animation.finish();
+    return { playState, delayMs: effect?.getTiming().delay };
+  });
+  expect(reveal).toEqual({ playState: "running", delayMs: 10_000 });
+  await expect(reload).toBeVisible();
   await expect(reload).toHaveCSS("color", await page.evaluate(() => {
     const probe = document.createElement("span");
     probe.style.color = "var(--text)";

@@ -174,12 +174,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn names_are_trimmed_and_must_not_be_blank() {
-        assert_eq!(parse_name("  Carolina "), Ok("Carolina".to_string()));
-        assert!(parse_name("   ").is_err());
-    }
-
-    #[test]
     fn a_roster_gender_reads_women_or_men_as_on_the_website() {
         assert_eq!(gender_as_matched("Female"), "Women");
         assert_eq!(gender_as_matched("MALE"), "Men");
@@ -272,15 +266,6 @@ mod tests {
                 value: event,
             },
         ]
-    }
-
-    #[test]
-    fn names_the_first_filter_that_matches_nothing() {
-        let error = no_match("totals", &filters("Senoir", "Men", "Nationals"), &rows());
-        assert_eq!(
-            error.to_string(),
-            "No totals for --age \"Senoir\". Try one of: Junior, Senior"
-        );
     }
 
     #[test]

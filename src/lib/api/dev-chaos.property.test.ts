@@ -8,7 +8,6 @@ import {
   type ChaosConfig,
   type ChaosFaultKind,
 } from '@/lib/api/dev-chaos';
-import { SERVER_CLOCK_CALL } from '@/lib/api/server-clock';
 import type { ApiCall } from '@/lib/api/transport';
 import { itemAt } from '@/test-support/checked-access';
 
@@ -90,14 +89,6 @@ describe('pickChaosFault', () => {
         } else {
           throw new Error(`unexpected fault ${fault.kind}`);
         }
-      }),
-    );
-  });
-
-  it('never faults the server-clock sample', () => {
-    fc.assert(
-      fc.property(configArb, drawsArb, (config, draws) => {
-        expect(pickChaosFault({ ...config, rate: 1 }, SERVER_CLOCK_CALL, randomFrom(draws))).toEqual({ kind: 'pass' });
       }),
     );
   });

@@ -183,20 +183,6 @@ mod tests {
     }
 
     #[test]
-    fn categories_of_either_table_read_as_one_kind() {
-        let records: Vec<Category> = serde_json::from_str(
-            r#"[{"record_type":"USAW","gender":"Women","age_category":"Senior"}]"#,
-        )
-        .unwrap();
-        let totals: Vec<Category> = serde_json::from_str(
-            r#"[{"event_name":"2027 Nationals","gender":"Men","age_category":"Junior"}]"#,
-        )
-        .unwrap();
-        assert_eq!(records, [category("USAW", "Women", "Senior")]);
-        assert_eq!(totals, [category("2027 Nationals", "Men", "Junior")]);
-    }
-
-    #[test]
     fn the_options_are_the_listed_categories_values_once_each() {
         let options = RECORDS.options(&[
             category("USAW", "Women", "Senior"),

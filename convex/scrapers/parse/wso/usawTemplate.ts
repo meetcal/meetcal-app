@@ -1,18 +1,10 @@
 import { parseCsv } from '../../lib/csv';
-import { recordDate, recordHolder } from '../holder';
-import { intOrNull, type WsoRecord } from './common';
+import { recordDate, recordHolder, recordLift } from '../holder';
+import { liftNamed, recordClass, setLift, type LiftName } from '../recordClass';
+import type { WsoRecord } from './common';
 import { normalizeAgeGroup } from './flat';
 
 const COLUMN = { age: 2, gender: 3, min: 6, max: 7, lift: 8, record: 9, name: 10 } as const;
-
-const LIFTS: Record<string, 'snatch' | 'cj' | 'total'> = {
-  snatch: 'snatch',
-  'clean & jerk': 'cj',
-  'clean and jerk': 'cj',
-  cleanjerk: 'cj',
-  'c&j': 'cj',
-  total: 'total',
-};
 
 const isDate = (text: string | undefined) => /^\d{4}-\d{2}-\d{2}$/.test(recordDate(text) ?? '');
 
@@ -29,7 +21,7 @@ function fits(weightClass: string, min: string): boolean {
   return !/^\d+(?:\.\d+)?$/.test(min) || Number(weightClass) > Number(min);
 }
 
-type Row = { age: string; gender: string; min: string; written: string; cell: (index: number) => string; lift: 'snatch' | 'cj' | 'total' };
+type Row = { age: string; gender: string; min: string; written: string; cell: (index: number) => string; lift: LiftName };
 
 function classNames(rows: readonly Row[], wso: string, warnings: string[]): Map<string, string> {
   const written = new Map<string, { age: string; gender: string; min: string; classes: Set<string> }>();
@@ -63,7 +55,7 @@ export function parseUsawTemplate(csv: string, wso: string): { records: WsoRecor
   for (const line of lines) {
     const cell = (index: number) => (line[index] ?? '').trim();
     const gender = cell(COLUMN.gender) === 'F' ? 'Women' : cell(COLUMN.gender) === 'M' ? 'Men' : null;
-    const lift = LIFTS[cell(COLUMN.lift).toLowerCase()];
+    const lift = liftNamed(cell(COLUMN.lift));
     if (!cell(COLUMN.age) || !gender || !lift) continue;
     const age = normalizeAgeGroup(cell(COLUMN.age));
     if (age.includes('ADAP')) continue;
@@ -77,17 +69,14 @@ export function parseUsawTemplate(csv: string, wso: string): { records: WsoRecor
   const grouped = new Map<string, WsoRecord>();
   for (const { age, gender, min, cell, lift } of parsed) {
     const weightClass = names.get(JSON.stringify([age, gender, min]))!;
-    const recordValue = intOrNull(cell(COLUMN.record));
+    const recordValue = recordLift(cell(COLUMN.record));
     const value = recordValue ? recordValue : null;
     const long = isDate(cell(13));
     const [date, place, event] = long ? [cell(13), cell(14), cell(16)] : [cell(11), cell(12), cell(13)];
     const key = JSON.stringify([age, gender, weightClass]);
-    const entry = grouped.get(key) ?? { wso, ageCategory: age, gender, weightClass: weightClass, snatchRecord: null, cjRecord: null, totalRecord: null };
+    const entry = grouped.get(key) ?? recordClass({ wso, ageCategory: age, gender, weightClass });
     grouped.set(key, entry);
-    entry[`${lift}Record`] = value;
-    const by = recordHolder(value, cell(COLUMN.name), date, event, place);
-    if (by) entry[`${lift}By`] = by;
-    else delete entry[`${lift}By`];
+    setLift(entry, lift, value, recordHolder(value, cell(COLUMN.name), date, event, place));
   }
   return { records: [...grouped.values()], warnings };
 }

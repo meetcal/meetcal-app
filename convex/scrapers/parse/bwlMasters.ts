@@ -45,5 +45,5 @@ export function parseBritishMasters(payload: unknown) {
     genders.add(group.gender);
   }
   requireSections(genders, GENDERS, 'British Masters');
-  return table.records().map(({ wso, weightClass, ...row }) => ({ ...row, recordType: wso, weightClass: `${weightClass}kg` }));
+  return table.records().map(({ wso: _nation, weightClass, ...row }) => ({ ...row, weightClass: `${weightClass}kg` }));
 }

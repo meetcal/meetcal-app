@@ -1,7 +1,8 @@
 import { parseCsvDicts } from '../../lib/csv';
 import { isoDateOf } from '../../../lib/dates';
-import { recordDate, recordHolder } from '../holder';
-import { intOrNull, type WsoRecord } from './common';
+import { recordDate, recordHolder, recordLift } from '../holder';
+import { liftNamed, recordClass, setLift } from '../recordClass';
+import type { WsoRecord } from './common';
 
 export function normalizeAgeGroup(raw: string): string {
   const ageGroup = raw.trim();
@@ -31,8 +32,6 @@ export const FLAT_COLUMNS: FlatColumns = {
   end: 'endDate',
 };
 
-const CJ = new Set(['clean & jerk', 'clean and jerk', 'c&j', 'cleanjerk']);
-
 export function parseFlatSheet(csv: string, wso: string, columns: FlatColumns = FLAT_COLUMNS, today: Date = new Date()): WsoRecord[] {
   const grouped = new Map<string, WsoRecord>();
   const todayIso = isoDateOf(today.getTime());
@@ -43,7 +42,7 @@ export function parseFlatSheet(csv: string, wso: string, columns: FlatColumns = 
     const genderRaw = (row[columns.gender] ?? '').trim();
     const weightMin = (row[columns.min] ?? '').trim();
     const weightMax = (row[columns.max] ?? '').trim();
-    const lift = (row[columns.lift] ?? '').trim().toLowerCase();
+    const lift = liftNamed(row[columns.lift] ?? '');
     const value = (row[columns.record] ?? '').trim();
     if (!ageRaw || !genderRaw) continue;
     const gender = genderRaw === 'F' ? 'Women' : genderRaw === 'M' ? 'Men' : null;
@@ -54,16 +53,13 @@ export function parseFlatSheet(csv: string, wso: string, columns: FlatColumns = 
     if (!weightMax && weightMin) weightClass = `${weightMin}+`;
     else if (weightMax) weightClass = weightMax.includes('>') ? `${weightMax.replaceAll('>', '')}+` : weightMax;
     else continue;
-    const field = lift === 'snatch' ? 'snatch' : CJ.has(lift) ? 'cj' : lift === 'total' ? 'total' : null;
-    if (!field) continue;
+    if (!lift) continue;
     const key = JSON.stringify([age, gender, weightClass]);
-    const entry = grouped.get(key) ?? { wso, ageCategory: age, gender, weightClass: weightClass, snatchRecord: null, cjRecord: null, totalRecord: null };
-    const record = value ? intOrNull(value) : null;
-    entry[`${field}Record`] = record;
+    const entry = grouped.get(key) ?? recordClass({ wso, ageCategory: age, gender, weightClass });
+    const record = value ? recordLift(value) : null;
     const at = (column: string | undefined) => (column ? row[column] : undefined);
     const holder = columns.name && columns.name in row ? recordHolder(record, at(columns.name), at(columns.date), at(columns.location)) : undefined;
-    if (holder) entry[`${field}By`] = holder;
-    else delete entry[`${field}By`];
+    setLift(entry, lift, record, holder);
     grouped.set(key, entry);
   }
   return [...grouped.values()];

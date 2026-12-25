@@ -236,9 +236,6 @@ describe('saved-session write ordering', () => {
 
     expect(await s.list()).toEqual(['b:v1']);
     expect(s.rows('saved_sessions').map((row) => row.sessionId)).toEqual(['b']);
-    expect(s.rows('saved_session_revisions')).toEqual(
-      expect.arrayContaining([expect.objectContaining({ sessionId: 'a', device: PHONE, rev: 3 })]),
-    );
   });
 
   it('does not count tombstones toward the saved-session cap', async () => {

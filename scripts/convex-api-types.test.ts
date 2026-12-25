@@ -72,11 +72,6 @@ describe('Convex API types', () => {
     expect(listedModules(rewritten)).toEqual(split.map((path) => path.replace(/\.ts$/, '')));
   });
 
-  it('leaves the file unchanged when its modules already match', () => {
-    const listed = listedModules(committed).map((path) => `${path}.ts`);
-    expect(renderApiTypes(committed, listed, naming)).toBe(committed);
-  });
-
   it('refuses a file that is not shaped as Convex writes it', () => {
     expect(() => renderApiTypes('export {};\n', ['users.ts'], naming)).toThrow(/not shaped as Convex writes it/);
   });

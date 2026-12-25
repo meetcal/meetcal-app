@@ -1,17 +1,7 @@
-import { recordHolder, recordLift, setHolder, type RecordHolder } from '../holder';
+import { recordHolder, recordLift } from '../holder';
+import type { ReadLift, RecordClass } from '../recordClass';
 
-export type WsoRecord = {
-  wso: string;
-  ageCategory: string;
-  gender: string;
-  weightClass: string;
-  snatchRecord: number | null;
-  cjRecord: number | null;
-  totalRecord: number | null;
-  snatchBy?: RecordHolder;
-  cjBy?: RecordHolder;
-  totalBy?: RecordHolder;
-};
+export type WsoRecord = RecordClass & { wso: string };
 
 export function sheetIdOf(url: string): string {
   return (url.split('/d/')[1] ?? '').split('/')[0] ?? '';
@@ -62,46 +52,12 @@ export function resolveTabs(list: readonly SheetTab[], refs: readonly TabRef[]):
 
 export const gvizCsvFirstTab = (sheetId: string) => `https://docs.google.com/spreadsheets/d/${sheetId}/gviz/tq?tqx=out:csv`;
 
-export function intOrNull(value: string): number | null {
-  return recordLift(value);
-}
-
-export function blankRecord(wso: string, age: string, gender: string, weightClass = ''): WsoRecord {
-  return { wso, ageCategory: age, gender, weightClass: weightClass, snatchRecord: null, cjRecord: null, totalRecord: null };
-}
-
-export type LiftName = 'snatch' | 'cj' | 'total';
-
-export function setLift(record: WsoRecord, lift: LiftName, value: number | null, holder: RecordHolder | undefined): void {
-  record[`${lift}Record`] = value;
-  setHolder(record, `${lift}By`, holder);
-}
-
 export const plusLast = (weightClass: string) =>
   weightClass.includes('+') && !weightClass.endsWith('+') ? `${weightClass.replaceAll('+', '')}+` : weightClass;
 
-export type Lift = { value: number | null; by?: RecordHolder };
-export const NO_LIFT: Lift = { value: null };
-
-export function columnDLift(row: readonly string[]): Lift {
-  const value = intOrNull(row[3] ?? '');
+export function columnDLift(row: readonly string[]): ReadLift {
+  const value = recordLift(row[3] ?? '');
   return { value, by: recordHolder(value, row[1], row[4], row[5], row[6]) };
-}
-
-export function liftsRecord(wso: string, age: string, gender: string, weightClass: string, lifts: { snatch: Lift; cj: Lift; total: Lift }): WsoRecord {
-  const { snatch, cj, total } = lifts;
-  return {
-    wso,
-    ageCategory: age,
-    gender,
-    weightClass: weightClass,
-    snatchRecord: snatch.value,
-    cjRecord: cj.value,
-    totalRecord: total.value,
-    ...(snatch.by && { snatchBy: snatch.by }),
-    ...(cj.by && { cjBy: cj.by }),
-    ...(total.by && { totalBy: total.by }),
-  };
 }
 
 export function gidOf(url: string): string | null {

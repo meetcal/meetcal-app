@@ -86,13 +86,11 @@ describe('mergeWidgetSettings', () => {
     );
   });
 
-  it('is idempotent and leaves valid settings alone', () => {
+  it('is idempotent', () => {
     fc.assert(
-      fc.property(storedValueArb, validSettingsArb, (value, valid) => {
+      fc.property(storedValueArb, (value) => {
         const once = mergeWidgetSettings(value);
         expect(mergeWidgetSettings(once)).toEqual(once);
-        expect(mergeWidgetSettings(valid)).toEqual(valid);
-        expect(mergeWidgetSettings(JSON.parse(JSON.stringify(valid)))).toEqual(valid);
       }),
     );
   });

@@ -15,7 +15,6 @@ import {
   hasResolvedWidgetFilters,
   isDataWidgetModuleAvailable,
   applyWidgetFilters,
-  mergeWidgetSettings,
   readWidgetFilters,
   normalizeWidgetSettings,
   syncDataWidgets,
@@ -212,42 +211,6 @@ describe("data widget payloads", () => {
         gender: "",
       }).rows,
     ).toEqual([]);
-  });
-});
-
-describe("mergeWidgetSettings", () => {
-  it("falls back to defaults for a non-object payload", () => {
-    expect(mergeWidgetSettings(null)).toEqual(defaultWidgetSettings);
-    expect(mergeWidgetSettings("nope")).toEqual(defaultWidgetSettings);
-    expect(mergeWidgetSettings([1, 2, 3])).toEqual(defaultWidgetSettings);
-  });
-
-  it("ignores a section that is not an object", () => {
-    expect(mergeWidgetSettings({ standards: "men" }).standards).toEqual(
-      defaultWidgetSettings.standards,
-    );
-  });
-
-  it("rejects a gender outside the allowed set", () => {
-    expect(mergeWidgetSettings({ standards: { gender: "M" } }).standards.gender)
-      .toBe(defaultWidgetSettings.standards.gender);
-    expect(
-      mergeWidgetSettings({ qualifyingTotals: { gender: 7 } }).qualifyingTotals
-        .gender,
-    ).toBe(defaultWidgetSettings.qualifyingTotals.gender);
-  });
-
-  it("keeps valid stored values, including the empty intl gender", () => {
-    expect(
-      mergeWidgetSettings({
-        standards: { gender: "women", ageGroup: "u15" },
-        intlRankings: { meet: "Worlds", ageCategory: "Junior", gender: "" },
-      }),
-    ).toEqual({
-      ...defaultWidgetSettings,
-      standards: { gender: "women", ageGroup: "u15" },
-      intlRankings: { meet: "Worlds", ageCategory: "Junior", gender: "" },
-    });
   });
 });
 

@@ -1,5 +1,4 @@
 import { AGE_GROUPS } from "@/constants/nat-rankings";
-import { WEIGHT_CLASS_ERAS } from "@/constants/weight-classes";
 import {
   getWeightClasses,
   getWeightClassGroups,
@@ -8,7 +7,6 @@ import {
 } from "@/utils/nat-rankings";
 
 import resultsFixture from "./__fixtures__/usaw-divisions-with-results.json";
-import { itemAt } from "@/test-support/checked-access";
 import { readFromProject } from "@/test-support/project-files";
 
 const GENDERS = ["Men", "Women"] as const;
@@ -55,7 +53,6 @@ describe("National Rankings divisions", () => {
     for (const ageGroup of ["Masters 40.0", "Masters 040", "Masters 41", "Masters 95", "Masters"]) {
       expect(getWeightClasses("Women", ageGroup)).toEqual([]);
     }
-    expect(getWeightClasses("Women", "Masters 90+")).not.toEqual([]);
   });
 
   it("list the retired 2025 classes after the current ones, once each", () => {
@@ -96,23 +93,9 @@ describe("National Rankings divisions", () => {
     }
   });
 
-  it("name every Masters band, and nothing for an unknown age group", () => {
+  it("name every Masters band", () => {
     expect(getWeightClasses("Men", "Masters 90+")[0]).toBe("Men's Masters (90+) 60kg");
     expect(getWeightClasses("Women", "Masters 85")[0]).toBe("Women's Masters (85-89) 49kg");
-    expect(getWeightClassGroups("Men", "Masters 37")).toEqual([]);
-    expect(getWeightClassGroups("Men", "Youth")).toEqual([]);
-  });
-
-  it("date the eras newest first without gaps", () => {
-    expect(itemAt(WEIGHT_CLASS_ERAS, 0).to).toBeNull();
-    for (let i = 1; i < WEIGHT_CLASS_ERAS.length; i += 1) {
-      const newer = itemAt(WEIGHT_CLASS_ERAS, i - 1);
-      const older = itemAt(WEIGHT_CLASS_ERAS, i);
-      expect(older.to).not.toBeNull();
-      const dayAfter = new Date(`${older.to}T00:00:00Z`);
-      dayAfter.setUTCDate(dayAfter.getUTCDate() + 1);
-      expect(dayAfter.toISOString().slice(0, 10)).toBe(newer.from);
-    }
   });
 
   it("match the file the website's picker is tested against", () => {

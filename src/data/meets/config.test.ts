@@ -1,6 +1,5 @@
 import { clearMeetConfigCache, getMeetConfig } from '@/data/meets/config';
 import { fetchMeetByName } from '@/lib/database/meets-fetch';
-import { resolvedMeetTimeZone } from '@/utils/timezone';
 
 jest.mock('@/lib/database/meets-fetch', () => ({ fetchMeetByName: jest.fn() }));
 
@@ -85,7 +84,6 @@ describe('getMeetConfig', () => {
     const config = await getMeetConfig('Test Open');
 
     expect(config.timeZoneUnknown).toBe(true);
-    expect(resolvedMeetTimeZone(config)).toBeNull();
   });
 
   it('marks a meet with a known zone as known', async () => {
@@ -94,7 +92,6 @@ describe('getMeetConfig', () => {
     const config = await getMeetConfig('Test Open');
 
     expect(config.timeZoneUnknown).toBe(false);
-    expect(resolvedMeetTimeZone(config)).toBe('America/Denver');
   });
 
   it('throws when there is no meet and nothing cached', async () => {

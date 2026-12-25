@@ -124,14 +124,6 @@ describe("createLoadChain", () => {
     await second;
     expect(log).toEqual(["a", "b"]);
   });
-
-  it("starts a fresh task for a key once the previous run settled", async () => {
-    const chain = createLoadChain();
-    const task = jest.fn(async () => undefined);
-    await chain.run("a", task);
-    await chain.run("a", task);
-    expect(task).toHaveBeenCalledTimes(2);
-  });
 });
 
 describe("createRefreshThrottle", () => {

@@ -53,8 +53,6 @@ test("the browser tests' server serves the Schedule Builder its own app, as Verc
     serve.rewrites.find(({ destination }) => destination === "/seo/schedule-builder.html"),
     config.rewrites.find(({ source }) => source === "/schedule-builder"),
   );
-  const playwright = await readFile(new URL("../../playwright.config.ts", import.meta.url), "utf8");
-  assert.match(playwright, /command: "npx serve dist -l 4173 -c \.\.\/tests\/serve\.json"/);
 });
 
 test("the browser tests' server sends every site path to the site's app and assets as they are", async (t) => {

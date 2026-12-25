@@ -1,6 +1,7 @@
 import { itemAt } from '../../../lib/json';
 import { parseCsv } from '../../lib/csv';
-import { columnDLift, liftsRecord, NO_LIFT, type Lift, type WsoRecord } from './common';
+import { liftNamed, NO_LIFTS, recordClass, type ReadLifts } from '../recordClass';
+import { columnDLift, type WsoRecord } from './common';
 
 export type PawvTab = { gid: string; gender: 'Men' | 'Women'; base: 'Youth' | 'Junior' | 'Senior' | 'Masters' };
 
@@ -43,10 +44,10 @@ export function parsePawvTab(csv: string, wso: string, { gender, base }: PawvTab
   const records: WsoRecord[] = [];
   let age: string | null = base === 'Junior' || base === 'Senior' ? base : null;
   let weightClass: string | null = null;
-  let lifts: { snatch: Lift; cj: Lift; total: Lift } = { snatch: NO_LIFT, cj: NO_LIFT, total: NO_LIFT };
+  let lifts: ReadLifts = NO_LIFTS;
   const save = () => {
     if (!weightClass || !age) return;
-    records.push(liftsRecord(wso, age, gender, weightClass, lifts));
+    records.push(recordClass({ wso, ageCategory: age, gender, weightClass }, lifts));
   };
 
   for (const row of parseCsv(csv.trim())) {
@@ -58,7 +59,7 @@ export function parsePawvTab(csv: string, wso: string, { gender, base }: PawvTab
         save();
         age = section;
         weightClass = null;
-        lifts = { snatch: NO_LIFT, cj: NO_LIFT, total: NO_LIFT };
+        lifts = NO_LIFTS;
       }
       continue;
     }
@@ -68,13 +69,12 @@ export function parsePawvTab(csv: string, wso: string, { gender, base }: PawvTab
       const parsed = pawvWeightClass(first);
       if (parsed) {
         weightClass = parsed;
-        lifts = { snatch: NO_LIFT, cj: NO_LIFT, total: NO_LIFT };
+        lifts = NO_LIFTS;
       }
       continue;
     }
-    if (first === 'Snatch') lifts.snatch = columnDLift(row);
-    else if (first === 'Clean & Jerk') lifts.cj = columnDLift(row);
-    else if (first === 'Total') lifts.total = columnDLift(row);
+    const lift = liftNamed(first);
+    if (lift) lifts = { ...lifts, [lift]: columnDLift(row) };
   }
   save();
   return records;

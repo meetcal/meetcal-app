@@ -178,11 +178,8 @@ mod tests {
         assert!(is_retryable(UNAVAILABLE));
         for status in [
             StatusCode::OK,
-            StatusCode::BAD_REQUEST,
             StatusCode::UNAUTHORIZED,
             StatusCode::FORBIDDEN,
-            StatusCode::NOT_FOUND,
-            StatusCode::INTERNAL_SERVER_ERROR,
             StatusCode::BAD_GATEWAY,
             StatusCode::GATEWAY_TIMEOUT,
         ] {

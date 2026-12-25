@@ -2,7 +2,7 @@
 
 import { errorMessage } from '../lib/errors';
 
-import { v } from 'convex/values';
+import { v, type ObjectType } from 'convex/values';
 import { internalAction, type ActionCtx } from '../_generated/server';
 import { internal } from '../_generated/api';
 import {
@@ -21,6 +21,7 @@ import {
   type ResultRow,
 } from './parse/sport80';
 import { sourcesFailed, type SourceFailure } from '../lib/cronAlerts';
+import { backfillStateArgs, carryFailures, runBackfillStep, type BackfillStep } from './lib/backfill';
 import { NOT_REACHED, runBudget, type RunBudget } from './lib/budget';
 import { Sport80 } from './lib/sport80Api';
 import { siteIdOf, sport80FederationArg, SPORT80_SITES, type Sport80Federation } from '../lib/sport80Sites';
@@ -130,14 +131,8 @@ export const run = internalAction({
         failures.push({ source: eventSource(meet, eventId), error: NOT_REACHED, notReached: true });
         continue;
       }
-      let table: { rows: Dict[]; notWhole?: string };
-      try {
-        table = await budget.orStop(api.eventResults(eventId), READ_DEADLINE_SHARE);
-      } catch (error) {
-        failures.push({ source: eventSource(meet, eventId), error: `${eventDate(event)}: ${errorMessage(error)}` });
-        continue;
-      }
-      if (table.rows.length) meets.push({ eventId, meet, rows: formatResults(federation, eventId, meet, eventDate(event), table.rows), notWhole: table.notWhole });
+      const read = await readMeet(api, budget, federation, { eventId, meet, date: eventDate(event) }, failures);
+      if (read !== null) meets.push(read);
     }
     for (const id of only ?? []) {
       if (meets.some((m) => m.eventId === id) || failures.some((f) => isSourceOfEvent(f.source, id))) continue;
@@ -165,6 +160,22 @@ export const run = internalAction({
 });
 
 type MeetRead = RunResult['meets'][number];
+
+async function readMeet(
+  api: Sport80,
+  budget: RunBudget,
+  federation: Sport80Federation,
+  { eventId, meet, date }: { eventId: string; meet: string; date: ReturnType<typeof eventDate> },
+  failures: SourceFailure[],
+): Promise<MeetRead | null> {
+  try {
+    const { rows, notWhole } = await budget.orStop(api.eventResults(eventId), READ_DEADLINE_SHARE);
+    return rows.length === 0 ? null : { eventId, meet, rows: formatResults(federation, eventId, meet, date, rows), notWhole };
+  } catch (error) {
+    failures.push({ source: eventSource(meet, eventId), error: `${date}: ${errorMessage(error)}` });
+    return null;
+  }
+}
 
 async function storeMeet(
   ctx: ActionCtx,
@@ -244,12 +255,6 @@ function storedResult(row: ResultRow) {
   };
 }
 
-export const BACKFILL_ATTEMPTS = 3;
-export const BACKFILL_RETRY_DELAY_MS = 60_000;
-export const MAX_REPORTED_BACKFILL_FAILURES = 200;
-
-const backfillFailure = v.object({ source: v.string(), error: v.string() });
-
 const backfillArgs = {
   federation: sport80FederationArg,
   fromYear: v.number(),
@@ -257,22 +262,10 @@ const backfillArgs = {
   offset: v.optional(v.number()),
   allowShrink: v.optional(v.boolean()),
   stored: v.optional(v.number()),
-  failures: v.optional(v.array(backfillFailure)),
-  failureCount: v.optional(v.number()),
-  attempt: v.optional(v.number()),
+  ...backfillStateArgs,
 };
 
-type BackfillArgs = {
-  federation: Sport80Federation;
-  fromYear: number;
-  year?: number;
-  offset?: number;
-  allowShrink?: boolean;
-  stored?: number;
-  failures?: { source: string; error: string }[];
-  failureCount?: number;
-  attempt?: number;
-};
+type BackfillArgs = ObjectType<typeof backfillArgs>;
 
 export function backfillEvents(events: readonly Dict[]): Dict[] {
   const byId = new Map<string, Dict>();
@@ -283,9 +276,9 @@ export function backfillEvents(events: readonly Dict[]): Dict[] {
   return [...byId.values()].sort((a, b) => Number(eventIdOf(a)) - Number(eventIdOf(b)));
 }
 
-type BackfillStep = { next: BackfillArgs } | { done: { stored: number; failureCount: number; failures: SourceFailure[] } };
+type Backfilled = { stored: number; failureCount: number; failures: SourceFailure[] };
 
-async function backfillStep(ctx: ActionCtx, args: BackfillArgs): Promise<BackfillStep> {
+async function backfillStep(ctx: ActionCtx, args: BackfillArgs): Promise<BackfillStep<BackfillArgs, Backfilled>> {
   const { federation, fromYear } = args;
   const year = args.year ?? fromYear;
   const offset = args.offset ?? 0;
@@ -301,16 +294,9 @@ async function backfillStep(ctx: ActionCtx, args: BackfillArgs): Promise<Backfil
     const eventId = event === undefined ? null : eventIdOf(event);
     const meet = event === undefined ? null : eventName(event);
     if (event === undefined || eventId === null || meet === null) continue;
-    let table: { rows: Dict[]; notWhole?: string };
-    try {
-      table = await budget.orStop(api.eventResults(eventId), READ_DEADLINE_SHARE);
-    } catch (error) {
-      failures.push({ source: eventSource(meet, eventId), error: `${eventDate(event)}: ${errorMessage(error)}` });
-      continue;
-    }
-    if (table.rows.length === 0) continue;
-    const rows = formatResults(federation, eventId, meet, eventDate(event), table.rows);
-    const result = await storeMeet(ctx, budget, federation, { eventId, meet, rows, notWhole: table.notWhole }, args.allowShrink ?? false, failures);
+    const read = await readMeet(api, budget, federation, { eventId, meet, date: eventDate(event) }, failures);
+    if (read === null) continue;
+    const result = await storeMeet(ctx, budget, federation, read, args.allowShrink ?? false, failures);
     if (result?.stored) stored += 1;
   }
   for (const failure of failures) console.error(`sport80 backfill ${federation}: ${failure.source}: ${failure.error}`);
@@ -320,41 +306,25 @@ async function backfillStep(ctx: ActionCtx, args: BackfillArgs): Promise<Backfil
     fromYear,
     allowShrink: args.allowShrink,
     stored,
-    failureCount: (args.failureCount ?? 0) + failures.length,
-    failures: [...(args.failures ?? []), ...failures.map(({ source, error }) => ({ source, error }))].slice(0, MAX_REPORTED_BACKFILL_FAILURES),
+    ...carryFailures(args, failures),
   };
   if (reached < events.length) return { next: { ...carried, year, offset: reached } };
   if (year < new Date().getUTCFullYear()) return { next: { ...carried, year: year + 1, offset: 0 } };
   return { done: carried };
 }
 
-function resumeArgs({ attempt: _attempt, ...position }: BackfillArgs): BackfillArgs {
-  return position;
-}
-
 export const backfill = internalAction({
   args: backfillArgs,
   handler: async (ctx, args): Promise<void> => {
-    let step: BackfillStep;
-    try {
-      step = await backfillStep(ctx, args);
-    } catch (error) {
-      const attempt = args.attempt ?? 1;
-      if (attempt < BACKFILL_ATTEMPTS) {
-        console.error(`sport80 backfill: attempt ${attempt} of ${JSON.stringify(resumeArgs(args))} failed, retrying: ${errorMessage(error)}`);
-        await ctx.scheduler.runAfter(BACKFILL_RETRY_DELAY_MS, internal.scrapers.sport80.backfill, { ...args, attempt: attempt + 1 });
-        return;
-      }
-      throw new Error(
-        `sport80 backfill stopped after ${attempt} attempts: ${errorMessage(error)}. ` +
-          `Resume it by running scrapers/sport80:backfill (with --prod on production) with these arguments:\n${JSON.stringify(resumeArgs(args))}`,
-      );
-    }
-    if ('next' in step) {
-      await ctx.scheduler.runAfter(0, internal.scrapers.sport80.backfill, step.next);
-      return;
-    }
-    const { stored, failureCount, failures } = step.done;
+    const done = await runBackfillStep({
+      job: 'sport80',
+      functionName: 'scrapers/sport80:backfill',
+      args,
+      step: (position) => backfillStep(ctx, position),
+      schedule: (delayMs, next) => ctx.scheduler.runAfter(delayMs, internal.scrapers.sport80.backfill, next),
+    });
+    if (done === null) return;
+    const { stored, failureCount, failures } = done;
     console.log(`sport80 backfill ${args.federation} done: ${stored} meets stored from ${args.fromYear} on, ${failureCount} failure(s)`);
     if (failureCount > 0) throw sourcesFailed(`sport80 backfill ${args.federation}: ${failureCount} problem(s), the rest was stored`, failures);
   },
