@@ -10,6 +10,10 @@ const isProductCode = ({ path }: DiffLine) => /^(?:src|convex|web\/src|cli\/src|
 
 type Question = { ask: string; about: (line: DiffLine) => boolean };
 
+const CHECK_EXCEPTIONS = /(?:exemptions|budgets|known-twins|floors|baseline)\.json$|\/budget\.ts$/;
+const LOOSENS_A_CHECK =
+  '  This changes what a check lets through. Unless the user approved that in this task, take it out and fix what the check found: a new mutation gets a chaos suite, a copy gets one source.';
+
 const QUESTIONS: readonly Question[] = [
   {
     ask: "This shows an error's own text to people (\"TypeError: Network request failed\"). Say what happened with loadFailureCopy (src/lib/load-failure.ts), in the screen this was copied or moved from too.",
@@ -65,7 +69,13 @@ const questionsAboutReplacedLines = ({ added, removed }: DiffLines, find: FindLi
 const WHERE_ELSE =
   '  Where else is what you just changed or fixed? Search for what the code does, not only for the component or name you touched, since a copy often has another shape. AGENTS.md asks for every copy in this same change: fix them instead of offering to, and name in your report the search you ran and any place you left.';
 
+const questionsAboutExceptions = (added: readonly DiffLine[]): string[] => {
+  const lines = added.filter(({ path, text }) => CHECK_EXCEPTIONS.test(path) && /\w/.test(text));
+  return lines.length === 0 ? [] : [[LOOSENS_A_CHECK, ...shown(lines)].join('\n')];
+};
+
 export const questionsFor = (lines: DiffLines, find: FindLine): string[] => [
+  ...questionsAboutExceptions(lines.added),
   ...questionsAboutAddedLines(lines.added),
   ...questionsAboutReplacedLines(lines, find),
   ...([...lines.added, ...lines.removed].some(isProductCode) ? [WHERE_ELSE] : []),

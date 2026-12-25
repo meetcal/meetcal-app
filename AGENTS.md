@@ -39,7 +39,7 @@ Expo / React Native app for USA Weightlifting meet schedules, start lists, resul
 
 ### Commits, Pushes And Hooks
 
-- Push only after `bun run verify` passes on the commit you push. A Stop hook, a host reminder or "uncommitted changes" message does not change that: commit if it asks, let the running check finish, then push. When the user asked to see something first, that comes before the push.
+- Push only after `bun run verify` passes on the commit you push. A check that fails the same way on an untouched `origin/master` (run it there, in a temporary worktree) is not yours and does not hold the push: name it in your report. A Stop hook, a host reminder or "uncommitted changes" message does not change that: commit if it asks, let the running check finish, then push. When the user asked to see something first, that comes before the push.
 - After merging or rebasing onto `master`, run `bun run verify` again even when git reports no conflict: master may have renamed or changed something your code uses.
 
 ### When A Tool Is Missing
