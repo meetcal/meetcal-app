@@ -4,16 +4,12 @@ export type ClassFamily = "senior" | "16-17" | "14-15" | "under13";
 
 export interface WeightClassEra {
   label: string;
-  from: string;
-  to: string | null;
   classes: Record<ClassFamily, Record<ClassGender, readonly string[]>>;
 }
 
 export const WEIGHT_CLASS_ERAS: readonly WeightClassEra[] = [
   {
     label: "Current classes",
-    from: "2026-08-01",
-    to: null,
     classes: {
       senior: {
         Men: ["60", "65", "70", "75", "85", "95", "110", "110+"],
@@ -35,8 +31,6 @@ export const WEIGHT_CLASS_ERAS: readonly WeightClassEra[] = [
   },
   {
     label: "2025 classes (before Aug 1, 2026)",
-    from: "2025-06-01",
-    to: "2026-07-31",
     classes: {
       senior: {
         Men: ["60", "65", "71", "79", "88", "94", "110", "110+"],
