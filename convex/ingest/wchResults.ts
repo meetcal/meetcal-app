@@ -10,6 +10,7 @@ import { canadianRegion } from '../lib/wsoSources';
 import { readAll } from '../lib/boundedRead';
 import { exceedsShrink, RESULT_COLUMNS } from '../lib/shrinkGuard';
 import { agreedWchWeight, contradictsWchBest, WCH_FEDERATION, WCH_ID_PREFIX, wchEventId, wchPerformanceKey } from '../lib/wch';
+import { keepVerifiedLifts } from '../lib/wchMerge';
 import { liftingResultsFields, wchResultFileStatus } from '../schema';
 import type { WriteHint } from './hints';
 import { deleteResultRows, eventResultsByKey, resultHints, resultKey, writeResults } from './results';
@@ -388,6 +389,12 @@ function checkScan(file: SettledFile, previous: Doc<'wch_result_files'> | null, 
     throw new Error('expected an unparsed Canadian scan with the same source and hash');
 }
 
+function onlyCanadianMatch(matches: StoredRow[]): StoredRow[] {
+  const canadian = matches.filter(({ federation }) => federation === WCH_FEDERATION);
+  if (canadian.length > 1) throw new Error('multiple Canadian results share a lifter and category');
+  return canadian;
+}
+
 export const settleWchResultFile = internalMutation({
   args: {
     file: settledFile,
@@ -447,7 +454,13 @@ export const settleWchResultFile = internalMutation({
       const newEvent = previous?.eventId !== file.eventId;
       const guardAll = !allowShrink && (preserve || keep || !previous?.results.length || newEvent);
       const guardedKeys = guardAll ? undefined : newEvent && file.eventId ? await heldElsewhere(ctx, file.url, file.eventId) : held;
-      await writeResults(ctx, rows, allowShrink, hints, { guardedKeys });
+      const isGuarded = (row: Incoming) => !guardedKeys || guardedKeys.has(resultKey(row));
+      await writeResults(ctx, rows, {
+        allowShrink,
+        hints,
+        storedMatches: onlyCanadianMatch,
+        merge: (incoming, stored) => (allowShrink && !isGuarded(incoming) ? incoming : keepVerifiedLifts(incoming, stored, isGuarded(incoming))),
+      });
     }
     const deleted = await deleteDropped(ctx, dropped);
     const settled = { ...next, attempts: 0, error: file.error, checkedAt: now };
