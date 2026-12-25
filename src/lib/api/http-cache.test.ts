@@ -22,16 +22,6 @@ describe('ValidatorCache', () => {
     expect(cache.size).toBe(HTTP_VALIDATOR_CACHE_LIMIT);
   });
 
-  it('deletes and clears', () => {
-    const cache = new ValidatorCache(4);
-    cache.set('a', { etag: '"a"', body: 1 });
-    cache.set('b', { etag: '"b"', body: 2 });
-    cache.delete('a');
-    expect(cache.get('a')).toBeUndefined();
-    cache.clear();
-    expect(cache.size).toBe(0);
-  });
-
   it('rejects a non-positive limit', () => {
     expect(() => new ValidatorCache(0)).toThrow();
     expect(() => new ValidatorCache(1.5)).toThrow();

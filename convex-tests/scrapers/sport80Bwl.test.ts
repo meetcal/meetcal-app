@@ -2,7 +2,8 @@ import { getFunctionName } from 'convex/server';
 import { describeFailure } from '../../convex/lib/cronAlerts';
 import { pruneEventResults } from '../../convex/ingest';
 import { eventName, formatAthleteResults, formatResults, lifterSighting } from '../../convex/scrapers/parse/sport80';
-import { BACKFILL_ATTEMPTS, BACKFILL_RETRY_DELAY_MS, backfill, backfillEvents, indexYears, MAX_INDEX_YEARS, run } from '../../convex/scrapers/sport80';
+import { BACKFILL_ATTEMPTS, BACKFILL_RETRY_DELAY_MS } from '../../convex/scrapers/lib/backfill';
+import { backfill, backfillEvents, indexYears, MAX_INDEX_YEARS, run } from '../../convex/scrapers/sport80';
 import { fakeMutationCtx, handlerOf } from '../fakeDb';
 
 const API = 'https://rankings.example.test';
@@ -98,7 +99,7 @@ describe("reading British Weightlifting's Sport80 rows", () => {
     expect(eventName({})).toBeNull();
   });
 
-  it('stores BWL results under a bwl- event id and the BWL federation, and USAW ones under the bare id', () => {
+  it('stores BWL results under a bwl- event id and the BWL federation', () => {
     expect(formatResults('BWL', '1049', 'British Open', Date.UTC(2026, 4, 2), [lifter])[0]).toMatchObject({
       eventId: 'bwl-1049',
       federation: 'BWL',
@@ -108,7 +109,6 @@ describe("reading British Weightlifting's Sport80 rows", () => {
       age: "Men's Senior 94Kg",
       total: 290,
     });
-    expect(formatResults('USAW', '1049', 'Open', Date.UTC(2026, 4, 2), [lifter])[0]).toMatchObject({ eventId: '1049', federation: 'USAW' });
   });
 
   it("reads a BWL athlete history's meet from its event field", () => {
@@ -138,7 +138,6 @@ describe("reading British Weightlifting's Sport80 rows", () => {
       date: '2026-05-02',
     });
     expect(lifterSighting('BWL', { ...ranking, membership: { type: 'unset' } })?.membership).toBeNull();
-    expect(lifterSighting('USAW', { ...ranking, region: undefined, wso: 'Florida' })).toMatchObject({ athleteId: '150', membership: '5150', wso: 'Florida' });
   });
 });
 

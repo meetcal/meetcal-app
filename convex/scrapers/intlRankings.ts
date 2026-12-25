@@ -1,12 +1,13 @@
 'use node';
 
-import { errorMessage } from '../lib/errors';
-
+import * as Effect from 'effect/Effect';
+import * as Result from 'effect/Result';
 import { v } from 'convex/values';
-import { internalAction } from '../_generated/server';
+import { internalAction, type ActionCtx } from '../_generated/server';
 import { internal } from '../_generated/api';
-import { fetchBytes, fetchText } from './lib/http';
+import { fetchBytes, fetchText, requested } from './lib/http';
 import { pdfLines } from './lib/pdf';
+import { decoding, parsing, runScraper, SourceUnreadable, storing } from './lib/sourceError';
 import {
   discoverRankingPdfs,
   parseMeetInfo,
@@ -21,68 +22,70 @@ type GroupResult = { meet: string; gender: string; ageCategory: string; inserted
 type ParsedPdf = { title: string; url: string; info: MeetInfo; rankings: IntlRanking[] };
 type RunResult = { pdfs: ParsedPdf[]; groups: GroupResult[]; failed: string[] };
 
-export const run = internalAction({
-  args: { dryRun: v.optional(v.boolean()), allowShrink: v.optional(v.boolean()) },
-  handler: async (ctx, { dryRun, allowShrink }): Promise<RunResult> => {
-    const pdfs: ParsedPdf[] = [];
-    const failures: SourceFailure[] = [];
-    const listed = discoverRankingPdfs(await fetchText(RANKINGS_PAGE_URL, 60_000));
-    if (listed.length === 0) throw new Error('intl rankings: no PDFs on the standings page');
-    for (const { title, url } of listed) {
-      try {
-        const lines = (await pdfLines(await fetchBytes(url, 60_000))).flat();
-        const info = parseMeetInfo(lines, title, url);
-        pdfs.push({ title, url, info, rankings: parseRankingsTable(lines, info) });
-      } catch (error) {
-        failures.push({ source: title, error: `${url}: ${errorMessage(error)}` });
-      }
-    }
-    const failed = () => failures.map(({ source, error }) => `${source}: ${error}`);
-    if (dryRun) return { pdfs, groups: [], failed: failed() };
+type GroupCounts = Omit<GroupResult, 'meet' | 'gender' | 'ageCategory' | 'pruned'>;
+type DeletedGroups = { deletedGroups: { meet: string; gender: string; ageCategory: string; deleted: number }[] };
 
-    const groups: GroupResult[] = [];
-    for (const pdf of pdfs) {
-      const { meet_name: meet, gender, age_category: ageCategory } = pdf.info;
-      if (!pdf.rankings.length || !meet || !gender || !ageCategory) {
-        failures.push({ source: pdf.title, error: `${pdf.rankings.length} rows; meet=${meet} gender=${gender} age=${ageCategory}` });
-        continue;
-      }
-      try {
-        const counts: Omit<GroupResult, 'meet' | 'gender' | 'ageCategory' | 'pruned'> = await ctx.runMutation(
-          internal.ingest.replaceIntlRankingsGroup,
-          {
-            meet,
-            gender,
-            ageCategory,
-            rankings: pdf.rankings.map((r) => ({
-              ranking: r.ranking,
-              name: r.name,
-              weightClass: r.weight_class,
-              total: r.total ?? undefined,
-              percentA: r.percent_a ?? undefined,
-            })),
-          },
-        );
-        groups.push({ meet, gender, ageCategory, ...counts, pruned: false });
-      } catch (error) {
-        failures.push({ source: pdf.title, error: `${pdf.url}: not stored: ${errorMessage(error)}` });
-      }
+const readPdf = Effect.fnUntraced(function* (title: string, url: string) {
+  const bytes = yield* requested(() => fetchBytes(url, 60_000));
+  const pages = yield* decoding(() => pdfLines(bytes));
+  return yield* parsing((): ParsedPdf => {
+    const lines = pages.flat();
+    const info = parseMeetInfo(lines, title, url);
+    return { title, url, info, rankings: parseRankingsTable(lines, info) };
+  });
+});
+
+const syncIntlRankings = Effect.fnUntraced(function* (ctx: ActionCtx, { dryRun, allowShrink }: { dryRun?: boolean; allowShrink?: boolean }) {
+  const pdfs: ParsedPdf[] = [];
+  const failures: SourceFailure[] = [];
+  const page = yield* requested(() => fetchText(RANKINGS_PAGE_URL, 60_000));
+  const listed = yield* parsing(() => discoverRankingPdfs(page));
+  if (listed.length === 0) return yield* new SourceUnreadable({ message: 'intl rankings: no PDFs on the standings page' });
+  for (const { title, url } of listed) {
+    const pdf = yield* Effect.result(readPdf(title, url));
+    if (Result.isSuccess(pdf)) pdfs.push(pdf.success);
+    else failures.push({ source: title, error: `${url}: ${pdf.failure.message}` });
+  }
+  const failed = () => failures.map(({ source, error }) => `${source}: ${error}`);
+  if (dryRun) return { pdfs, groups: [], failed: failed() };
+
+  const groups: GroupResult[] = [];
+  for (const pdf of pdfs) {
+    const { meet_name: meet, gender, age_category: ageCategory } = pdf.info;
+    if (!pdf.rankings.length || !meet || !gender || !ageCategory) {
+      failures.push({ source: pdf.title, error: `${pdf.rankings.length} rows; meet=${meet} gender=${gender} age=${ageCategory}` });
+      continue;
     }
-    if (failures.length === 0 && groups.length > 0) {
-      let pruned: { deletedGroups: { meet: string; gender: string; ageCategory: string; deleted: number }[] };
-      try {
-        pruned = await ctx.runMutation(internal.ingest.deleteMissingIntlRankingGroups, {
+    const rankings = pdf.rankings.map((r) => ({
+      ranking: r.ranking,
+      name: r.name,
+      weightClass: r.weight_class,
+      total: r.total ?? undefined,
+      percentA: r.percent_a ?? undefined,
+    }));
+    const stored = yield* Effect.result(
+      storing((): Promise<GroupCounts> => ctx.runMutation(internal.ingest.replaceIntlRankingsGroup, { meet, gender, ageCategory, rankings })),
+    );
+    if (Result.isSuccess(stored)) groups.push({ meet, gender, ageCategory, ...stored.success, pruned: false });
+    else failures.push({ source: pdf.title, error: `${pdf.url}: not stored: ${stored.failure.message}` });
+  }
+  if (failures.length === 0 && groups.length > 0) {
+    const { deletedGroups } = yield* storing(
+      (): Promise<DeletedGroups> =>
+        ctx.runMutation(internal.ingest.deleteMissingIntlRankingGroups, {
           groups: groups.map(({ meet, gender, ageCategory }) => ({ meet, gender, ageCategory })),
           allowShrink: allowShrink ?? false,
-        });
-      } catch (error) {
-        throw sourcesFailed('intl rankings: stale groups not pruned', [{ source: 'prune', error: errorMessage(error) }]);
-      }
-      for (const g of pruned.deletedGroups) groups.push({ ...g, inserted: 0, updated: 0, unchanged: 0, pruned: true });
-    }
-    if (failures.length) {
-      throw sourcesFailed(`intl rankings: ${failures.length} PDF(s) not stored, stale groups not pruned`, failures);
-    }
-    return { pdfs, groups, failed: failed() };
-  },
+        }),
+    ).pipe(Effect.mapError((error) => sourcesFailed('intl rankings: stale groups not pruned', [{ source: 'prune', error: error.message }])));
+    for (const g of deletedGroups) groups.push({ ...g, inserted: 0, updated: 0, unchanged: 0, pruned: true });
+  }
+  if (failures.length) {
+    return yield* Effect.fail(sourcesFailed(`intl rankings: ${failures.length} PDF(s) not stored, stale groups not pruned`, failures));
+  }
+  return { pdfs, groups, failed: failed() };
+});
+
+export const run = internalAction({
+  args: { dryRun: v.optional(v.boolean()), allowShrink: v.optional(v.boolean()) },
+  handler: async (ctx, options): Promise<RunResult> => await runScraper(syncIntlRankings(ctx, options)),
 });

@@ -1,48 +1,33 @@
 'use node';
 
+import * as Effect from 'effect/Effect';
 import { v } from 'convex/values';
-import { internalAction } from '../_generated/server';
-import { internal } from '../_generated/api';
-import { fetchBytes } from './lib/http';
+import { internalAction, type ActionCtx } from '../_generated/server';
+import { fetchBytes, requested } from './lib/http';
 import { fetchPageText } from './lib/incompleteChain';
 import { pdfRunLines } from './lib/pdf';
-import { previewPrune, writeThenPrune } from './lib/prune';
-import { recordRow, type RowOutcome, tally } from './lib/recordRows';
-import { discoverRecordPdfs, PAGE_URL, parseRecordPages, PDF_OPTIONS, type UsamwRecord } from './parse/usamw';
+import type { SyncOptions } from './lib/prune';
+import { syncRecordType, type RecordSyncResult } from './lib/recordSync';
+import { decoding, parsing, runScraper } from './lib/sourceError';
+import type { RecordClass } from './parse/recordClass';
+import { discoverRecordPdfs, PAGE_URL, parseRecordPages, PDF_OPTIONS } from './parse/usamw';
 
-type RunResult = { urls: { Men: string; Women: string }; records: UsamwRecord[]; inserted: number; updated: number; unchanged: number; deleted: string[]; pruneRefused?: string; corrections: string[] };
+const syncUsamwRecords = Effect.fnUntraced(function* (ctx: ActionCtx, { dryRun, allowShrink }: SyncOptions) {
+  const page = yield* requested(() => fetchPageText(PAGE_URL, 45_000));
+  const urls = yield* parsing(() => discoverRecordPdfs(page));
+  const records: RecordClass[] = [];
+  const corrections: string[] = [];
+  for (const gender of ['Men', 'Women'] as const) {
+    const bytes = yield* requested(() => fetchBytes(urls[gender], 45_000));
+    const pages = yield* decoding(() => pdfRunLines(bytes, PDF_OPTIONS));
+    records.push(...(yield* parsing(() => parseRecordPages(pages, gender, corrections))));
+  }
+  for (const correction of corrections) console.log(`usamw: corrected ${correction}`);
+  const source = 'the USA Masters record books';
+  return { urls, corrections, ...(yield* syncRecordType(ctx, { job: 'usamw', recordType: 'USAMW', source, records, failures: [], dryRun, allowShrink })) };
+});
 
 export const run = internalAction({
   args: { dryRun: v.optional(v.boolean()), allowShrink: v.optional(v.boolean()) },
-  handler: async (ctx, { dryRun, allowShrink }): Promise<RunResult> => {
-    const urls = discoverRecordPdfs(await fetchPageText(PAGE_URL, 45_000));
-    const records: UsamwRecord[] = [];
-    const corrections: string[] = [];
-    for (const gender of ['Men', 'Women'] as const) {
-      const pages = await pdfRunLines(await fetchBytes(urls[gender], 45_000), PDF_OPTIONS);
-      records.push(...parseRecordPages(pages, gender, corrections));
-    }
-    for (const correction of corrections) console.log(`usamw: corrected ${correction}`);
-    if (records.length === 0) throw new Error('usamw: parsed 0 national records');
-    const prune = (options: { allowShrink: boolean; dryRun: boolean }): Promise<{ deleted: string[] }> =>
-      ctx.runMutation(internal.ingest.pruneRecords, {
-        recordType: 'USAMW',
-        keep: records.map((r) => ({ ageCategory: r.ageCategory, gender: r.gender, weightClass: r.weightClass })),
-        ...options,
-      });
-    if (dryRun) return { urls, records, inserted: 0, updated: 0, unchanged: 0, corrections, ...(await previewPrune(prune, allowShrink ?? false)) };
-
-    const { written: outcomes, deleted } = await writeThenPrune(
-      prune,
-      allowShrink ?? false,
-      (): Promise<RowOutcome[]> =>
-        ctx.runMutation(internal.ingest.upsertRecords, {
-          allowShrink: allowShrink ?? false,
-          rows: records.map((r) => recordRow({ recordType: r.recordType }, r)),
-        }),
-    );
-    const { inserted, updated, unchanged } = tally(outcomes);
-    console.log(`usamw: ${records.length} parsed, ${inserted} inserted, ${updated} updated, ${deleted.length} deleted${deleted.length ? ` (${deleted.join(', ')})` : ''}`);
-    return { urls, records, inserted, updated, unchanged, deleted, corrections };
-  },
+  handler: async (ctx, options): Promise<RecordSyncResult & { urls: { Men: string; Women: string }; corrections: string[] }> => await runScraper(syncUsamwRecords(ctx, options)),
 });

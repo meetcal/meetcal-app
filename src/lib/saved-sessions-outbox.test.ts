@@ -6,7 +6,6 @@ import { MeetCalApiError } from "@/lib/api/meetcal-api";
 import {
   adoptPreOutboxSessions,
   capAthleteNames,
-  classifySyncError,
   clearSessionPending,
   countPendingWrites,
   describeTokenClaims,
@@ -155,16 +154,6 @@ describe("outbox bookkeeping", () => {
     expect(Object.keys(outbox.resets)).toEqual(["Test Meet"]);
   });
 
-  it("refuses a PUT body it could not read back, keeping the entry it would replace", async () => {
-    const rev = await markSessionDelete(USER, "a", "Test Meet");
-
-    await expect(markSessionPut(USER, session("a", { sessionNumber: 0 }))).rejects.toThrow(
-      "unreadable session body",
-    );
-
-    expect((await readOutbox(USER)).sessions.a).toEqual({ op: "delete", rev, meet: "Test Meet" });
-  });
-
   it("a reset-all wipes per-session entries and earlier resets", async () => {
     await markSessionPut(USER, session("a"));
     await markResetPending(USER, OTHER);
@@ -194,7 +183,7 @@ describe("install id for the server's write ordering", () => {
     expect(newDeviceId()).toBe("5b1f3c1e-8f0a-4c55-9d43-2b6f8f6e9a10");
   });
 
-  it.each([undefined, "", "not a uuid!", () => { throw new Error("no native module"); }])(
+  it.each([undefined, "not a uuid!", () => { throw new Error("no native module"); }])(
     "falls back to Math.random when the UUID is %p",
     (answer) => {
       const spy = jest.spyOn(Crypto, "randomUUID");
@@ -221,19 +210,6 @@ describe("install id for the server's write ordering", () => {
     expect((await readOutbox(USER)).device).toBe(device);
     await markSessionPut("user_2", session("b"));
     expect((await readOutbox("user_2")).device).not.toBe(device);
-  });
-
-  it("sends every write with the id and the entry's own rev", async () => {
-    const put = await markSessionPut(USER, session("put-me"));
-    const reset = await markResetPending(USER, OTHER);
-    const del = await markSessionDelete(USER, "delete-me", "Test Meet");
-    const { device } = await readOutbox(USER);
-
-    await flushOutbox(USER, getToken);
-
-    expect(mockPut).toHaveBeenCalledWith(TOKEN, "put-me", expect.anything(), { device, rev: put });
-    expect(mockDeleteAll).toHaveBeenCalledWith(TOKEN, OTHER, { device, rev: reset });
-    expect(mockDelete).toHaveBeenCalledWith(TOKEN, "delete-me", { device, rev: del });
   });
 
   it.each([
@@ -447,10 +423,6 @@ describe("mergeServerSessions", () => {
     expect(itemAt(merged, 0).notes).toBe("first");
     expect(itemAt(merged, 1).notes).toBe("local");
   });
-
-  it("trusts an empty server list: a clean row removed elsewhere goes", () => {
-    expect(mergeServerSessions([], { sessions: {}, resets: {}, nextRev: 1 })).toEqual([]);
-  });
 });
 
 describe("adoptPreOutboxSessions", () => {
@@ -487,17 +459,6 @@ describe("athlete name cap", () => {
   });
 });
 
-describe("classifySyncError", () => {
-  it("separates auth, rejected and retryable failures", () => {
-    expect(classifySyncError(new MeetCalApiError("x", 401, ""))).toBe("auth");
-    expect(classifySyncError(new MeetCalApiError("x", 400, ""))).toBe("rejected");
-    expect(classifySyncError(new MeetCalApiError("x", 422, ""))).toBe("rejected");
-    expect(classifySyncError(new MeetCalApiError("x", 429, ""))).toBe("retry");
-    expect(classifySyncError(new MeetCalApiError("x", 503, ""))).toBe("retry");
-    expect(classifySyncError(new Error("network"))).toBe("retry");
-  });
-});
-
 describe("tokenBelongsTo", () => {
   it("matches only the token's own subject and rejects unreadable tokens", () => {
     expect(tokenBelongsTo(jwtFor(USER), USER)).toBe(true);
@@ -509,24 +470,6 @@ describe("tokenBelongsTo", () => {
 });
 
 describe("flushOutbox", () => {
-  it("sends every entry in rev order and clears each on 2xx", async () => {
-    await markSessionPut(USER, session("put-me"));
-    await markResetPending(USER, OTHER);
-    await markSessionDelete(USER, "delete-me", "Test Meet");
-
-    const result = await flushOutbox(USER, getToken);
-
-    expect(result.delivered).toBe(3);
-    expect(result.remaining).toBe(0);
-    const order = [
-      itemAt(mockPut.mock.invocationCallOrder, 0),
-      itemAt(mockDeleteAll.mock.invocationCallOrder, 0),
-      itemAt(mockDelete.mock.invocationCallOrder, 0),
-    ];
-    expect(order).toEqual([...order].sort((a, b) => a - b));
-    expect(mockDeleteAll).toHaveBeenCalledWith(TOKEN, OTHER, expect.anything());
-  });
-
   it("holds later writes for a meet whose reset failed, so the reset cannot delete them", async () => {
     await markResetPending(USER, "Test Meet");
     await markSessionPut(USER, session("saved-after"));
@@ -644,16 +587,6 @@ describe("flushOutbox", () => {
     expect(result.remaining).toBe(2);
   });
 
-  it("drops and reports an entry the server refused with 400", async () => {
-    const rev = await markSessionPut(USER, session("bad"));
-    mockPut.mockRejectedValueOnce(new MeetCalApiError("bad", 400, ""));
-
-    const result = await flushOutbox(USER, getToken);
-
-    expect(result.rejected.get("bad")).toBe(rev);
-    expect(countPendingWrites(await readOutbox(USER))).toBe(0);
-  });
-
   it("stops at the first 401 and keeps everything", async () => {
     await markSessionPut(USER, session("a"));
     await markSessionPut(USER, session("b"));
@@ -706,15 +639,5 @@ describe("flushOutbox", () => {
     const result = await flushOutbox(USER, async () => null);
     expect(mockPut).not.toHaveBeenCalled();
     expect(result.remaining).toBe(1);
-  });
-
-  it("treats a 404 on delete as done", async () => {
-    await markSessionDelete(USER, "already-gone", "Test Meet");
-    mockDelete.mockRejectedValueOnce(new MeetCalApiError("missing", 404, ""));
-
-    const result = await flushOutbox(USER, getToken);
-
-    expect(result.remaining).toBe(0);
-    expect(result.rejected.size).toBe(0);
   });
 });

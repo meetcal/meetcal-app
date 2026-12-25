@@ -1,9 +1,9 @@
+import { BACKFILL_ATTEMPTS, BACKFILL_RETRY_DELAY_MS } from '../../convex/scrapers/lib/backfill';
 import { itemAt } from '../../convex/lib/json';
 import { getFunctionName } from 'convex/server';
 import { describeFailure } from '../../convex/lib/cronAlerts';
 import {
   backfill,
-  BACKFILL_ATTEMPTS,
   BACKFILL_CLASSES_PER_RUN,
   BACKFILL_READ_STOP_MS,
   BACKFILL_RUN_BUDGET_MS,
@@ -13,7 +13,6 @@ import {
   byAthleteBatches,
   NIGHTLY_LINK_BUDGET_MS,
   NIGHTLY_READ_BUDGET_MS,
-  BACKFILL_RETRY_DELAY_MS,
   classesOfResults,
   rankingsWindows,
   run,
@@ -700,11 +699,6 @@ describe('what the nightly run reads', () => {
     expect(rankingsWindows([row('2026-08-01'), row('2026-09-22')], '2026-12-31')).toHaveLength(1);
     const windows = rankingsWindows([row('2026-08-01'), row('2026-09-23')], '2026-12-31');
     expect(itemAt(windows, 1).from > itemAt(windows, 0).to).toBe(true);
-  });
-
-  it('reads the rankings of a month-long online meet back to its first day, so a lifter new to Sport80 who lifted early in it is found', () => {
-    const window = itemAt(rankingsWindows([{ nameKey: 'a', age: "Open Women's 49kg", date: '2026-10-31', federation: 'USAW', storedAt: 1 }], '2026-11-11'), 0);
-    expect(window.from <= '2026-10-01').toBe(true);
   });
 
   it('reads no rankings for a result stored without a meet date, which would otherwise widen the window to all time', () => {

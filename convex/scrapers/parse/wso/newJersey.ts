@@ -1,7 +1,8 @@
 import { itemAt } from '../../../lib/json';
 import { parseCsv } from '../../lib/csv';
-import { recordHolder } from '../holder';
-import { intOrNull, type WsoRecord } from './common';
+import { recordHolder, recordLift } from '../holder';
+import { LIFT_NAMES, liftOf, recordClass, setLift, type ReadLift } from '../recordClass';
+import type { WsoRecord } from './common';
 
 export const NEW_JERSEY_TABS: readonly [name: string, age: string][] = [
   ['Open Records (all ages)', 'Senior'],
@@ -29,7 +30,7 @@ const cell = (row: readonly string[], column: number) => (row.length > column ? 
 function lift(row: readonly string[], column: number): number | null {
   const text = cell(row, column);
   if (!text) return null;
-  const value = intOrNull(text);
+  const value = recordLift(text);
   return value === 0 ? null : value;
 }
 
@@ -59,35 +60,20 @@ export function parseNewJerseyTab(csv: string, wso: string, age: string): WsoRec
         if (!lastClass[gender]) continue;
         weightClass = `${lastClass[gender]}+`;
       }
-      const record: WsoRecord = {
-        wso,
-        ageCategory: age,
-        gender,
-        weightClass: weightClass,
-        snatchRecord: lift(row, column + 3),
-        cjRecord: lift(row, column + 4),
-        totalRecord: lift(row, column + 5),
-      };
       const athlete = cell(row, column + 1);
       const { date, location } = splitDateLocation(cell(row, column + 2));
-      const snatchBy = recordHolder(record.snatchRecord, athlete, date, location);
-      const cjBy = recordHolder(record.cjRecord, athlete, date, location);
-      const totalBy = recordHolder(record.totalRecord, athlete, date, location);
-      if (snatchBy) record.snatchBy = snatchBy;
-      if (cjBy) record.cjBy = cjBy;
-      if (totalBy) record.totalBy = totalBy;
-      records.push(record);
+      const readLift = (at: number): ReadLift => {
+        const value = lift(row, at);
+        return { value, by: recordHolder(value, athlete, date, location) };
+      };
+      records.push(
+        recordClass({ wso, ageCategory: age, gender, weightClass }, { snatch: readLift(column + 3), cj: readLift(column + 4), total: readLift(column + 5) }),
+      );
       if (!weightClass.endsWith('+')) lastClass[gender] = weightClass;
     }
   });
   return records;
 }
-
-const LIFTS = [
-  ['snatchRecord', 'snatchBy'],
-  ['cjRecord', 'cjBy'],
-  ['totalRecord', 'totalBy'],
-] as const;
 
 export function consolidateRecords(records: readonly WsoRecord[]): WsoRecord[] {
   const grouped = new Map<string, WsoRecord>();
@@ -98,14 +84,10 @@ export function consolidateRecords(records: readonly WsoRecord[]): WsoRecord[] {
       grouped.set(key, { ...record });
       continue;
     }
-    for (const [value, by] of LIFTS) {
-      const incoming = record[value];
-      const current = seen[value];
-      if (incoming === null || (current !== null && incoming <= current)) continue;
-      seen[value] = incoming;
-      const holder = record[by];
-      if (holder) seen[by] = holder;
-      else delete seen[by];
+    for (const lift of LIFT_NAMES) {
+      const incoming = liftOf(record, lift);
+      const current = liftOf(seen, lift).value;
+      if (incoming.value !== null && (current === null || incoming.value > current)) setLift(seen, lift, incoming.value, incoming.by);
     }
   }
   return [...grouped.values()];

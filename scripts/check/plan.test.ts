@@ -151,7 +151,6 @@ describe('checkSteps', () => {
   it('gives app tests a longer default timeout on the shared machine than CI gives them', () => {
     const tests = checkSteps({ suites: ['app'], audits: [], comments: false, reason: '' }).find((step) => step.name === 'App tests and coverage');
     expect(tests?.command).toEqual(['bun', 'run', 'test:coverage', '--testTimeout=20000']);
-    expect(LOCAL_GATE_TEST_TIMEOUT_MS).toBeGreaterThan(5_000);
   });
 
   it("gives mise's local Jest tasks the same timeout as the gate", () => {

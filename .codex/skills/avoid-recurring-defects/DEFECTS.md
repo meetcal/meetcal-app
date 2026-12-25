@@ -169,3 +169,11 @@ Each entry: what it looks like here, what to do instead, and a search that finds
 **Do instead:** delete what the change orphans, in the same pull request.
 
 **Search:** `entire graph neighbors --repo . --head --format agent --symbol <Name> --direction in` for each export you stop using; `rg "allow\(dead_code\)" web/src cli/src`.
+
+## A Test That Our Code Cannot Fail
+
+**Looks like:** a test that parses a literal and asserts the same literal in the matching field (clap, serde, JSON), sorts or sums a list with code written in the test, asserts a value its own helper built, checks that a removed command, flag or string is still gone, compares today's code with a copy of the code it replaced, or repeats a case that another test already fails for. Seen as one parse file for each CLI command, hand-written JSON beside the wire fixtures, and one browser spec run in five projects that differ in nothing it checks.
+
+**Do instead:** before writing a test, name the one-line change to our code that would make it fail, and check that no other test fails for that change. If there is none, do not write it. A comparison with replaced code belongs to the pull request that replaces it, and is deleted before the merge.
+
+**Search:** `rg -l "parse_from" cli/tests`, `rg "not\.toContain|doesNotMatch|assert!\(!" -g '*test*'` for strings that no longer exist in the source, and `rg "\b(old|legacy|previous)[A-Z]\w+ = \(|function (old|legacy)" convex-tests src scripts -g '*test*'`.

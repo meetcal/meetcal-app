@@ -1,7 +1,8 @@
 import { itemAt } from '../../../lib/json';
 import { parseCsv } from '../../lib/csv';
-import { recordHolder } from '../holder';
-import { intOrNull, type WsoRecord } from './common';
+import { recordHolder, recordLift } from '../holder';
+import { recordClass, type ReadLift } from '../recordClass';
+import type { WsoRecord } from './common';
 
 export type SideBySide = {
   womenColumn: number;
@@ -19,7 +20,7 @@ export function parseSideBySide(csv: string, wso: string, layout: SideBySide): W
   const value = (row: readonly string[] | undefined, column: number) => {
     const text = cell(row, column);
     if (!text) return null;
-    const parsed = intOrNull(text);
+    const parsed = recordLift(text);
     return layout.zeroIsEmpty && parsed === 0 ? null : parsed;
   };
   const lastClass: Record<'Men' | 'Women', string | null> = { Men: null, Women: null };
@@ -45,26 +46,13 @@ export function parseSideBySide(csv: string, wso: string, layout: SideBySide): W
         if (!lastClass[gender]) continue;
         weightClass = `${lastClass[gender]}+`;
       }
-      const liftOf = (liftRow: readonly string[] | undefined) => {
+      const liftOf = (liftRow: readonly string[] | undefined): ReadLift => {
         const lift = value(liftRow, column + 2);
         const { name, date, location } = layout.holder;
         const place = location === undefined ? undefined : cell(liftRow, column + location);
-        return { lift, by: recordHolder(lift, cell(liftRow, column + name), cell(liftRow, column + date), place) };
+        return { value: lift, by: recordHolder(lift, cell(liftRow, column + name), cell(liftRow, column + date), place) };
       };
-      const [snatch, cj, total] = [liftOf(row), liftOf(rows[i + 1]), liftOf(rows[i + 2])];
-      const record: WsoRecord = {
-        wso,
-        ageCategory: age,
-        gender,
-        weightClass: weightClass,
-        snatchRecord: snatch.lift,
-        cjRecord: cj.lift,
-        totalRecord: total.lift,
-      };
-      if (snatch.by) record.snatchBy = snatch.by;
-      if (cj.by) record.cjBy = cj.by;
-      if (total.by) record.totalBy = total.by;
-      records.push(record);
+      records.push(recordClass({ wso, ageCategory: age, gender, weightClass }, { snatch: liftOf(row), cj: liftOf(rows[i + 1]), total: liftOf(rows[i + 2]) }));
       if (!weightClass.endsWith('+')) lastClass[gender] = weightClass;
     }
   });

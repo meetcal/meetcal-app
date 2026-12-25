@@ -8,17 +8,17 @@ import {
   recordsWorkbookLink,
   wchRecordDate,
   wchWeightClass,
-  type WchRecord,
 } from '../../convex/scrapers/parse/wchRecords';
-import { mastersGroup, parseWchMastersRecords } from '../../convex/scrapers/parse/wchMastersRecords';
+import { parseWchMastersRecords } from '../../convex/scrapers/parse/wchMastersRecords';
 import { readWorkbook } from '../../convex/scrapers/lib/xlsxRead';
 import type { Cell, Sheet } from '../../convex/lib/xlsx';
+import type { RecordClass } from '../../convex/scrapers/parse/recordClass';
 import { JOBS } from '../../convex/cronJobs';
 
 const workbook = readWorkbook(new Uint8Array(readFileSync(join(__dirname, 'fixtures/wch-records-20261219.xlsx'))));
 const mastersPage = readFileSync(join(__dirname, 'fixtures/wchm-records-20261219.html'), 'utf8');
 
-const find = (records: readonly WchRecord[], ageCategory: string, gender: string, weightClass: string) =>
+const find = (records: readonly RecordClass[], ageCategory: string, gender: string, weightClass: string) =>
   records.find((r) => r.ageCategory === ageCategory && r.gender === gender && r.weightClass === weightClass);
 
 const HEADER: Cell[] = ['Category', 'Lift', 'Record', 'Athlete', 'Province', 'Date', 'Session'];
@@ -52,7 +52,6 @@ describe('Weightlifting Canada national records workbook', () => {
   it('reads the eight classes of each of the four blocks', () => {
     expect(failures).toEqual([]);
     expect(records).toHaveLength(32);
-    expect(records.every((r) => r.recordType === 'WCH')).toBe(true);
     expect(records.filter((r) => r.ageCategory === 'Junior' && r.gender === 'Women').map((r) => r.weightClass)).toEqual([
       '48kg', '53kg', '58kg', '63kg', '69kg', '77kg', '86kg', '86+kg',
     ]);
@@ -63,7 +62,6 @@ describe('Weightlifting Canada national records workbook', () => {
 
   it('stores each lift with its holder and the day it was set', () => {
     expect(find(records, 'Junior', 'Women', '48kg')).toEqual({
-      recordType: 'WCH',
       ageCategory: 'Junior',
       gender: 'Women',
       weightClass: '48kg',
@@ -123,7 +121,7 @@ describe('Weightlifting Canada national records workbook', () => {
     const parsed = parseWchNationalRecords(sheet([...everyBlock(['Junior Men', 'Senior Women']), ...broken, ...block('Youth Men'), ...block('Senior Men')]));
     expect(parsed.records).toHaveLength(2);
     expect(parsed.failures).toEqual([
-      { source: 'Junior Men', error: '60kg has no totalRecord' },
+      { source: 'Junior Men', error: '60kg has no total' },
       { source: 'block Youth Men', error: expect.stringContaining('is not a block the parser knows') },
       { source: 'Senior Men', error: 'the workbook lists this block twice' },
       { source: 'Senior Women', error: 'not in the workbook' },
@@ -132,7 +130,7 @@ describe('Weightlifting Canada national records workbook', () => {
 
   it('refuses a block with a row it cannot read', () => {
     const failuresOf = (rows: Cell[][]) => parseWchNationalRecords(sheet([...everyBlock(['Junior Women']), ...block('Junior Women', rows)])).failures;
-    expect(failuresOf([...classRows('48'), ...classRows('48')])).toEqual([{ source: 'Junior Women', error: '48kg lists its snatchRecord twice' }]);
+    expect(failuresOf([...classRows('48'), ...classRows('48')])).toEqual([{ source: 'Junior Women', error: '48kg lists its snatch twice' }]);
     expect(failuresOf([['48', 'Bench', 100, 'Jane Doe', 'QC', '2025-05-18']])).toEqual([{ source: 'Junior Women', error: '48kg has an unreadable lift "Bench"' }]);
     expect(failuresOf([['48', 'Snatch', '', 'Jane Doe', 'QC', '2025-05-18']])).toEqual([{ source: 'Junior Women', error: 'unreadable record ""' }]);
     expect(failuresOf([])).toEqual([{ source: 'Junior Women', error: 'lists no weight classes' }]);
@@ -176,7 +174,6 @@ describe('Weightlifting Canada masters records page', () => {
   it('reads every class with a record in the twenty-eight age groups', () => {
     expect(failures).toEqual([]);
     expect(records).toHaveLength(200);
-    expect(records.every((r) => r.recordType === 'WCH')).toBe(true);
     expect([...new Set(records.map((r) => `${r.ageCategory} ${r.gender}`))]).toHaveLength(25);
     expect(records.filter((r) => r.ageCategory === 'Masters 30' && r.gender === 'Women').map((r) => r.weightClass)).toEqual([
       '49kg', '53kg', '57kg', '61kg', '69kg', '77kg', '86kg', '86+kg',
@@ -185,7 +182,6 @@ describe('Weightlifting Canada masters records page', () => {
 
   it('stores a record and its holder, meet, place and day', () => {
     expect(find(records, 'Masters 30', 'Men', '60kg')).toEqual({
-      recordType: 'WCH',
       ageCategory: 'Masters 30',
       gender: 'Men',
       weightClass: '60kg',
@@ -224,13 +220,6 @@ describe('Weightlifting Canada masters records page', () => {
     expect(find(partial.records, 'Masters 35', 'Women', '53kg')?.snatchBy).toBeUndefined();
   });
 
-  it('labels the age groups as the USAW masters records do', () => {
-    expect(mastersGroup('M30')).toEqual({ ageCategory: 'Masters 30', gender: 'Men' });
-    expect(mastersGroup('W95')).toEqual({ ageCategory: 'Masters 95', gender: 'Women' });
-    expect(mastersGroup('M100')).toBeNull();
-    expect(mastersGroup('Open')).toBeNull();
-  });
-
   it('names an age group it does not know, an age group with a row it cannot read, and an age group left out', () => {
     const parsed = parseWchMastersRecords(
       mastersPageWith(mastersRow('M100', 'M', 'SNATCH', '40', '60kg') + mastersRow('W35', 'M', 'SNATCH', '40', '49kg')).replace(/<tr><td>WCHM<\/td><td>M95<\/td>.*?<\/tr>\n/g, ''),
@@ -245,8 +234,8 @@ describe('Weightlifting Canada masters records page', () => {
 
   it('refuses a class with a lift twice or a lift missing', () => {
     const lifts = (rows: string) => parseWchMastersRecords(mastersPageWith(rows)).failures;
-    expect(lifts(mastersRow('M40', 'M', 'SNATCH', '120', '60kg'))).toEqual([{ source: 'Masters 40 Men', error: '60kg lists its snatchRecord twice' }]);
-    expect(lifts(mastersRow('M40', 'M', 'SNATCH', '120', '140kg'))).toEqual([{ source: 'Masters 40 Men', error: '140kg has no cjRecord, totalRecord' }]);
+    expect(lifts(mastersRow('M40', 'M', 'SNATCH', '120', '60kg'))).toEqual([{ source: 'Masters 40 Men', error: '60kg lists its snatch twice' }]);
+    expect(lifts(mastersRow('M40', 'M', 'SNATCH', '120', '140kg'))).toEqual([{ source: 'Masters 40 Men', error: '140kg has no cj, total' }]);
     expect(lifts(mastersRow('M40', 'M', 'PRESS', '120', '60kg'))).toEqual([{ source: 'Masters 40 Men', error: '60kg has an unreadable lift "PRESS"' }]);
     expect(lifts(mastersRow('M40', 'M', 'SNATCH', 'n/a', '60kg'))).toEqual([{ source: 'Masters 40 Men', error: '60kg has an unreadable record "n/a"' }]);
   });

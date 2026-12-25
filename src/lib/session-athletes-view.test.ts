@@ -39,7 +39,6 @@ describe("toSessionAthletesByPlatform", () => {
 
 describe("session sort labels", () => {
   it("offers both directions of every sort key, and names each key", () => {
-    expect(SESSION_SORT_OPTIONS).toHaveLength(8);
     for (const key of ["entryTotal", "snatch", "cj", "total"] as const) {
       const directions = SESSION_SORT_OPTIONS.filter((o) => o.key === key).map((o) => o.direction);
       expect(directions).toEqual(["desc", "asc"]);

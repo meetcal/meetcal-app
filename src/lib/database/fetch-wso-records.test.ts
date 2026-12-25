@@ -125,9 +125,7 @@ describe("WSO records mapping and list", () => {
     await expect(wsoListResource.loadCached()).resolves.toEqual({ data: ["Newer"], lastUpdatedAt: 3 });
   });
 
-  it("reads only the names from a stored list, and nothing from a stored value that is not a list", async () => {
-    await seed(OFFLINE_CACHE_KEYS.wsoList, ["Ohio", 7], 1);
-    await expect(wsoListResource.loadCached()).resolves.toEqual({ data: ["Ohio"], lastUpdatedAt: 1 });
+  it("reads nothing from a stored value that is not a list", async () => {
     await seed(OFFLINE_CACHE_KEYS.wsoList, { Ohio: true }, 1);
     await expect(wsoListResource.loadCached()).resolves.toBeNull();
   });

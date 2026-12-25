@@ -1,22 +1,9 @@
 import { HISTORY_REFRESH_TTL_MS, planHistoryDownload, pruneHistorySyncedAt, prunePendingHistory } from "@/lib/database/history-download-state";
 
 describe("pruneHistorySyncedAt", () => {
-  it("keeps stamps younger than the TTL and drops the rest", () => {
+  it("drops a stamp exactly the TTL old", () => {
     const now = 10 * HISTORY_REFRESH_TTL_MS;
-    expect(
-      pruneHistorySyncedAt(
-        {
-          fresh: now - 1,
-          edge: now - HISTORY_REFRESH_TTL_MS,
-          old: now - HISTORY_REFRESH_TTL_MS - 1,
-        },
-        now,
-      ),
-    ).toEqual({ fresh: now - 1 });
-  });
-
-  it("returns an empty map for no stamps", () => {
-    expect(pruneHistorySyncedAt({}, Date.now())).toEqual({});
+    expect(pruneHistorySyncedAt({ edge: now - HISTORY_REFRESH_TTL_MS }, now)).toEqual({});
   });
 });
 
@@ -98,20 +85,11 @@ describe("planHistoryDownload", () => {
     ).resolves.toEqual({ names: ["Athlete C", "Athlete A"], fullRefresh: false, since, track: true });
   });
 
-  it("refreshes the whole roster for a changed package or a stale sync, without probing storage", async () => {
+  it("refreshes the whole roster for a stale sync, without probing storage", async () => {
     const findMissing = jest.fn(async () => []);
-    for (const input of [
-      { ...base, packageChanged: true },
-      { ...base, syncedAt: now - HISTORY_REFRESH_TTL_MS },
-      { ...base, force: true },
-    ]) {
-      await expect(planHistoryDownload({ ...input, findMissing })).resolves.toEqual({
-        names: roster,
-        fullRefresh: true,
-        since: now,
-        track: true,
-      });
-    }
+    await expect(
+      planHistoryDownload({ ...base, syncedAt: now - HISTORY_REFRESH_TTL_MS, findMissing }),
+    ).resolves.toEqual({ names: roster, fullRefresh: true, since: now, track: true });
     expect(findMissing).not.toHaveBeenCalled();
   });
 

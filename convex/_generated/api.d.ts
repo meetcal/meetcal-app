@@ -32,6 +32,7 @@ import type * as lib_access from "../lib/access.js";
 import type * as lib_attempts from "../lib/attempts.js";
 import type * as lib_base64 from "../lib/base64.js";
 import type * as lib_boundedRead from "../lib/boundedRead.js";
+import type * as lib_changedTimelines from "../lib/changedTimelines.js";
 import type * as lib_clubStats from "../lib/clubStats.js";
 import type * as lib_clubs from "../lib/clubs.js";
 import type * as lib_concurrency from "../lib/concurrency.js";
@@ -126,6 +127,7 @@ import type * as scrapers_entries from "../scrapers/entries.js";
 import type * as scrapers_entryTargets from "../scrapers/entryTargets.js";
 import type * as scrapers_intlRankings from "../scrapers/intlRankings.js";
 import type * as scrapers_iwfRecords from "../scrapers/iwfRecords.js";
+import type * as scrapers_lib_backfill from "../scrapers/lib/backfill.js";
 import type * as scrapers_lib_botChallenge from "../scrapers/lib/botChallenge.js";
 import type * as scrapers_lib_browserless from "../scrapers/lib/browserless.js";
 import type * as scrapers_lib_budget from "../scrapers/lib/budget.js";
@@ -167,6 +169,7 @@ import type * as scrapers_parse_provinces_pdfs from "../scrapers/parse/provinces
 import type * as scrapers_parse_provinces_sheets from "../scrapers/parse/provinces/sheets.js";
 import type * as scrapers_parse_provinces_sources from "../scrapers/parse/provinces/sources.js";
 import type * as scrapers_parse_provinces_tables from "../scrapers/parse/provinces/tables.js";
+import type * as scrapers_parse_recordClass from "../scrapers/parse/recordClass.js";
 import type * as scrapers_parse_records from "../scrapers/parse/records.js";
 import type * as scrapers_parse_regionalRecords from "../scrapers/parse/regionalRecords.js";
 import type * as scrapers_parse_sport80 from "../scrapers/parse/sport80.js";
@@ -263,6 +266,7 @@ declare const fullApi: ApiFromModules<{
   "lib/attempts": typeof lib_attempts;
   "lib/base64": typeof lib_base64;
   "lib/boundedRead": typeof lib_boundedRead;
+  "lib/changedTimelines": typeof lib_changedTimelines;
   "lib/clubStats": typeof lib_clubStats;
   "lib/clubs": typeof lib_clubs;
   "lib/concurrency": typeof lib_concurrency;
@@ -357,6 +361,7 @@ declare const fullApi: ApiFromModules<{
   "scrapers/entryTargets": typeof scrapers_entryTargets;
   "scrapers/intlRankings": typeof scrapers_intlRankings;
   "scrapers/iwfRecords": typeof scrapers_iwfRecords;
+  "scrapers/lib/backfill": typeof scrapers_lib_backfill;
   "scrapers/lib/botChallenge": typeof scrapers_lib_botChallenge;
   "scrapers/lib/browserless": typeof scrapers_lib_browserless;
   "scrapers/lib/budget": typeof scrapers_lib_budget;
@@ -398,6 +403,7 @@ declare const fullApi: ApiFromModules<{
   "scrapers/parse/provinces/sheets": typeof scrapers_parse_provinces_sheets;
   "scrapers/parse/provinces/sources": typeof scrapers_parse_provinces_sources;
   "scrapers/parse/provinces/tables": typeof scrapers_parse_provinces_tables;
+  "scrapers/parse/recordClass": typeof scrapers_parse_recordClass;
   "scrapers/parse/records": typeof scrapers_parse_records;
   "scrapers/parse/regionalRecords": typeof scrapers_parse_regionalRecords;
   "scrapers/parse/sport80": typeof scrapers_parse_sport80;

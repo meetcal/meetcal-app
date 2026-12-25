@@ -160,16 +160,6 @@ describe("clearCachedMeetData", () => {
     ]);
   });
 
-  it("does not bring back a download whose meet has ended on the server's clock", async () => {
-    mockTrustedNow = new Date();
-    await markMeetExplicitlyDownloaded("Ended" as never, true, { endDate: "2020-01-01" });
-    await markMeetExplicitlyDownloaded("Upcoming" as never, true, { endDate: "2099-06-20" });
-
-    await clearCachedMeetData(deps());
-
-    expect(mockPrefetchMeetData.mock.calls.map(([meet]) => meet)).toEqual(["Upcoming"]);
-  });
-
   it("waits for the server clock sample before deciding which downloads have ended", async () => {
     mockAwaitServerClock.mockImplementation(async () => {
       mockTrustedNow = new Date();

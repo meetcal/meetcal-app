@@ -1,28 +1,36 @@
 import { run } from '../../convex/scrapers/umwf';
 import { describeFailure } from '../../convex/lib/cronAlerts';
+import { fetchText } from '../../convex/scrapers/lib/http';
+import { parseUmwfSheet } from '../../convex/scrapers/parse/umwf';
 import { handlerOf } from '../fakeDb';
+
+const mockSheet = [
+  ',94 kg Category,Weight,Name,Year Born,Nation,Date,Where,Age',
+  ',Total,250,"DOE, John",1971,USA,13-June-2025,Singapore,54',
+  ',98 kg Category (retired after Singapore World Cup),Weight,Name,Year Born,Nation,Date,Where,Age',
+  ',Total,202,"SCHULTZ, Anthony",1971,AUS,13-June-2025,Singapore,54',
+].join('\n');
 
 jest.mock('../../convex/scrapers/lib/http', () => ({
   ...jest.requireActual('../../convex/scrapers/lib/http'),
   fetchText: jest.fn(async (url: string) => {
     if (url === 'tab-55') throw new Error('fetch failed with 500');
-    return [
-      ',94 kg Category,Weight,Name,Year Born,Nation,Date,Where,Age',
-      ',Total,250,"DOE, John",1971,USA,13-June-2025,Singapore,54',
-      ',98 kg Category (retired after Singapore World Cup),Weight,Name,Year Born,Nation,Date,Where,Age',
-      ',Total,202,"SCHULTZ, Anthony",1971,AUS,13-June-2025,Singapore,54',
-    ].join('\n');
+    return mockSheet;
   }),
 }));
-jest.mock('../../convex/scrapers/parse/umwf', () => ({
-  ...jest.requireActual('../../convex/scrapers/parse/umwf'),
-  MEN_SHEETS: [
-    ['Masters 50', '50'],
-    ['Masters 55', '55'],
-  ],
-  WOMEN_SHEETS: [],
-  sheetCsvUrl: (_base: string, gid: string) => `tab-${gid}`,
-}));
+jest.mock('../../convex/scrapers/parse/umwf', () => {
+  const actual = jest.requireActual<typeof import('../../convex/scrapers/parse/umwf')>('../../convex/scrapers/parse/umwf');
+  return {
+    ...actual,
+    parseUmwfSheet: jest.fn(actual.parseUmwfSheet),
+    MEN_SHEETS: [
+      ['Masters 50', '50'],
+      ['Masters 55', '55'],
+    ],
+    WOMEN_SHEETS: [],
+    sheetCsvUrl: (_base: string, gid: string) => `tab-${gid}`,
+  };
+});
 
 function mutations(refuse = false) {
   return jest.fn(async (_ref: unknown, args: Record<string, unknown>) => {
@@ -35,7 +43,7 @@ function mutations(refuse = false) {
 }
 
 describe('UMWF run (#414, #255)', () => {
-  it('sends a lift the sheet leaves at 0 as missing, since UMWF writes 0 for no record (#573)', async () => {
+  it('sends a lift the sheet leaves empty as missing (#573)', async () => {
     const runMutation = mutations();
     await handlerOf<Record<string, never>>(run)({ runMutation }, {}).catch(() => {});
     const upsert = runMutation.mock.calls.map(([, args]) => args).find((args) => 'rows' in args) as { rows: Record<string, unknown>[] };
@@ -50,19 +58,35 @@ describe('UMWF run (#414, #255)', () => {
   it('prunes only the tabs it read, leaves out the retired class, and still fails naming the tab it could not read', async () => {
     const runMutation = mutations();
     const failure = await handlerOf<Record<string, never>>(run)({ runMutation }, {}).catch((error: unknown) => error);
-    expect(describeFailure(failure).failedSources).toEqual(['men Masters 55']);
+    expect(describeFailure(failure).failedSources).toEqual(['Men Masters 55']);
     const prune = runMutation.mock.calls.map(([, args]) => args).find((args) => 'recordType' in args && !args.dryRun);
     expect(prune).toMatchObject({
       recordType: 'UMWF',
-      groups: [{ ageCategory: 'Masters 50', gender: 'men' }],
-      keep: [{ ageCategory: 'Masters 50', gender: 'men', weightClass: '94kg' }],
+      groups: [{ ageCategory: 'Masters 50', gender: 'Men' }],
+      keep: [{ ageCategory: 'Masters 50', gender: 'Men', weightClass: '94kg' }],
     });
   });
 
   it('keeps the failed tabs in the alert when the prune refuses, and writes nothing', async () => {
     const runMutation = mutations(true);
     const failure = await handlerOf<Record<string, never>>(run)({ runMutation }, {}).catch((error: unknown) => error);
-    expect(describeFailure(failure).failedSources).toEqual(['men Masters 55', 'sync']);
+    expect(describeFailure(failure).failedSources).toEqual(['Men Masters 55', 'sync']);
     expect(runMutation.mock.calls.every(([, args]) => 'recordType' in args && args.dryRun)).toBe(true);
+  });
+
+  it('stores the other tabs when one has no records or cannot be parsed, and names that tab with the reason', async () => {
+    const storesAllBut55 = async (reason: string) => {
+      const runMutation = mutations();
+      const failure = await handlerOf<Record<string, never>>(run)({ runMutation }, {}).catch((error: unknown) => error);
+      expect(describeFailure(failure)).toMatchObject({ failedSources: ['Men Masters 55'], error: expect.stringContaining(reason) });
+      expect(runMutation.mock.calls.map(([, args]) => args).find((args) => 'rows' in args)).toMatchObject({ rows: [{ ageCategory: 'Masters 50', weightClass: '94kg' }] });
+    };
+    (fetchText as jest.Mock).mockResolvedValueOnce(mockSheet).mockResolvedValueOnce('');
+    await storesAllBut55('parsed 0 records (layout changed?)');
+
+    const readable = parseUmwfSheet(mockSheet, 'Masters 50', 'Men');
+    (fetchText as jest.Mock).mockResolvedValueOnce(mockSheet).mockResolvedValueOnce(mockSheet);
+    (parseUmwfSheet as jest.Mock).mockReturnValueOnce(readable).mockImplementationOnce(() => { throw new Error('unreadable cell'); });
+    await storesAllBut55('unreadable cell');
   });
 });

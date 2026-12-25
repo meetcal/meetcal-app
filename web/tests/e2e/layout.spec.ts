@@ -5,7 +5,7 @@ import { openApp } from "./support/app";
 
 test("desktop navigation remains visible and complete", async ({ page, isMobile }) => {
   test.skip(isMobile, "Desktop-only navigation assertion");
-  await page.goto("/");
+  await openApp(page, "/");
   await expect(page.getByRole("navigation", { name: "Primary navigation" })).toBeVisible();
   await expect(page.locator("details.mobile-nav")).toBeHidden();
   await expect(page.getByRole("link", { name: "Competition Data" }).first()).toBeVisible();
@@ -16,7 +16,7 @@ test("desktop navigation remains visible and complete", async ({ page, isMobile 
 
 test("the competition data menu closes after one of its pages is opened", async ({ page, isMobile }) => {
   test.skip(isMobile, "Desktop-only navigation assertion");
-  await page.goto("/");
+  await openApp(page, "/");
   const navigation = page.getByRole("navigation", { name: "Primary navigation" });
   const wrapped = navigation.locator('.nav-menu-panel a[href="/wrapped"]');
   await navigation.getByRole("link", { name: "Competition Data" }).hover();

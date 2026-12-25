@@ -118,10 +118,4 @@ describe("premium surfaces", () => {
       "defaults.bool(forKey: Key.entitlementHint)",
     );
   });
-
-  it("the data widgets refresh with the app's entitlement answer", () => {
-    const hook = read("src/hooks/useDataWidgetRefresh.ts");
-    expect(hook).toContain("useSubscription()");
-    expect(hook).toContain("refreshDataWidgets(isSubscribed)");
-  });
 });

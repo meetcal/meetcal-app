@@ -413,8 +413,10 @@ instead; `/submit-meet`, which the header links to, has its own spec.
 ## Deploying
 
 Vercel's project `meetcal-web` builds this folder (project root `web/`) with
-`scripts/vercel-build.sh`: it installs Rust and Trunk, writes `public/posthog-env.js` from
-`POSTHOG_API_KEY`, and runs `trunk build --release --locked` into `dist/`, which builds both apps. Production deploys from
+`scripts/vercel-build.sh`: it installs Rust, downloads Trunk's prebuilt Linux binary from its GitHub
+release and stops the build unless the archive has the SHA-256 the script pins, writes
+`public/posthog-env.js` from `POSTHOG_API_KEY`, and runs `trunk build --release --locked` into
+`dist/`, which builds both apps. Production deploys from
 `master`, but only when asked: `vercel.json` turns off Vercel's Git deployments
 (`"git": { "deploymentEnabled": false }`), so neither a push, a pull request nor a merge builds
 the site, and the live site can be older than `master`. Deploy from the repository root, not from

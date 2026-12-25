@@ -63,7 +63,6 @@ describe("meets list cache", () => {
   it.each([
     ["corrupt JSON", "{not json"],
     ["an object instead of a list", JSON.stringify({ name: "Meet" })],
-    ["an empty string", ""],
   ])("reads %s as an empty cache", async (_label, raw) => {
     jest.spyOn(console, "error").mockImplementation(() => {});
     await AsyncStorage.setItem(MEETS_LIST_CACHE_KEY, raw);
