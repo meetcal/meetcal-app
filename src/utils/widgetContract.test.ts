@@ -102,6 +102,7 @@ describe("saved-session row contract", () => {
 
   it("both widgets draw the color they are given", () => {
     expect(kotlinReadKeys(KOTLIN_SAVED)).toContain("platformColor");
+    expect(KOTLIN_SAVED).toContain('session.platformColor?.let { setInt(R.id.platform_chip, "setColorFilter", it) }');
     expect(SWIFT_WIDGET).toContain("MeetCalPlatforms.color(session.platform, appColor: session.platformColor)");
   });
 

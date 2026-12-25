@@ -23,7 +23,7 @@ enum CompDataDestination: String, AppEnum {
     var noun: String {
         switch self {
         case .qualifyingTotals: return "qualifying totals"
-        case .standards: return "A/B standards"
+        case .standards: return "A and B standards"
         case .rankings: return "international rankings"
         case .records: return "records"
         }

@@ -15,14 +15,14 @@ const PREMIUM_SCREENS = [
   "src/app/schedule-toolbar/widget-settings.tsx",
 ];
 
-const COMP_DATA_INTENTS: Readonly<Record<string, string>> = {
-  GetQualifyingTotalsIntent: "liveQualifyingTotalsResult",
-  GetStandardsIntent: "liveStandardsResult",
-  GetRankingsIntent: "liveRankingsResult",
-  GetRecordsIntent: "liveRecordsResult",
+const COMP_DATA_INTENTS: Readonly<Record<string, { set: string; live: string }>> = {
+  GetQualifyingTotalsIntent: { set: "qualifyingTotals", live: "liveQualifyingTotalsResult" },
+  GetStandardsIntent: { set: "standards", live: "liveStandardsResult" },
+  GetRankingsIntent: { set: "rankings", live: "liveRankingsResult" },
+  GetRecordsIntent: { set: "records", live: "liveRecordsResult" },
 };
 
-const LIVE_ANSWERS = Object.values(COMP_DATA_INTENTS);
+const LIVE_ANSWERS = Object.values(COMP_DATA_INTENTS).map(({ live }) => live);
 
 const SAVED_PAYLOADS = ["qualifyingTotalsPayload()", "standardsPayload()", "intlRankingsPayload()"];
 
@@ -77,9 +77,9 @@ describe("premium surfaces", () => {
     expect(premiumIntents.map(([name]) => name).sort()).toEqual(
       ["GetAthleteResultsIntent", ...Object.keys(COMP_DATA_INTENTS)].sort(),
     );
-    for (const [name, live] of Object.entries(COMP_DATA_INTENTS)) {
+    for (const [name, { set, live }] of Object.entries(COMP_DATA_INTENTS)) {
       const reads = (declarations.get(name) ?? "").split("\n").filter((line) => PREMIUM_READS.some((read) => line.includes(read)));
-      expect(reads).toEqual([expect.stringMatching(new RegExp(`await gatedCompDataAnswer\\(\\.\\w+, filters: filters, live: ${live}\\)$`))]);
+      expect(reads).toEqual([expect.stringMatching(new RegExp(`await gatedCompDataAnswer\\(\\.${set}, filters: filters, live: ${live}\\)$`))]);
     }
     const athleteResults = declarations.get("GetAthleteResultsIntent") ?? "";
     expect(athleteResults).toContain(GATE);
