@@ -1,5 +1,6 @@
 import { MeetName } from '@/data/types/meet';
 import { normalizeAthleteName, normalizePlatformKey } from '@/lib/athletes';
+import { readOldFormat } from '@/lib/old-formats';
 
 export const SCHEDULE_KEY_PREFIX = 'meetcal_schedule_';
 
@@ -34,8 +35,10 @@ export function getAthleteBestsKey(normalizedName: string): string {
 }
 
 export function legacyAthleteKeyName(name: string): string | null {
-  const legacy = name.trim().toLowerCase().replace(/\s+/g, ' ');
-  return legacy.length > 0 && legacy !== normalizeAthleteName(name) ? legacy : null;
+  return readOldFormat('athleteKeysBeforeNfc', () => {
+    const legacy = name.trim().toLowerCase().replace(/\s+/g, ' ');
+    return legacy.length > 0 && legacy !== normalizeAthleteName(name) ? legacy : null;
+  });
 }
 
 export function getSessionAthletesKey(

@@ -3,8 +3,8 @@ import { readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import * as Effect from 'effect/Effect';
 
+import { dryRunGh, type Gh } from '../effects/gh';
 import {
-  dryRunGh,
   fenced,
   fileMutationIssues,
   fingerprintLine,
@@ -19,7 +19,6 @@ import {
   regressionsBelowFloors,
   renderFloors,
   scoreFloor,
-  type Gh,
   type MutationFloors,
 } from './ratchet';
 import { mutationTargets } from './targets';

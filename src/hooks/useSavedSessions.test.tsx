@@ -1042,22 +1042,6 @@ describe("server reconcile with the pending-writes outbox", () => {
     expect(hook.current.saveSession).toBe(first.saveSession);
     expect(hook.current.removeSession).toBe(first.removeSession);
   });
-
-  it("folds legacy rows into the list once, then drops the legacy key", async () => {
-    await AsyncStorage.setItem(
-      "savedSessions_user_1",
-      JSON.stringify([{ ...makeSession("old"), meet: undefined }]),
-    );
-    const hook = await mountHook();
-
-    await act(async () => {
-      await hook.current.migrateLegacySessions("Test Meet" as never);
-    });
-
-    expect(hook.current.savedSessions.map((s) => s.id)).toEqual(["Test-Meet-1-Red"]);
-    await expect(AsyncStorage.getItem("savedSessions_user_1")).resolves.toBeNull();
-    expect(mockPutSavedSession).toHaveBeenCalledTimes(1);
-  });
 });
 
 describe("destructive writes: resets, removals and batch saves", () => {
@@ -1101,13 +1085,8 @@ describe("destructive writes: resets, removals and batch saves", () => {
     return hook;
   }
 
-  it("resets one meet: only that meet's rows go, locally, on the server and in legacy storage", async () => {
+  it("resets one meet: only that meet's rows go, locally and on the server", async () => {
     const hook = await mountWithTwoMeets();
-    await AsyncStorage.setItem(
-      "savedSessions_user_1",
-      JSON.stringify([makeSession("legacy-a"), { ...makeSession("legacy-b"), meet: OTHER_MEET }]),
-    );
-
     let ok = false;
     await act(async () => {
       ok = await hook.current.resetAllSessions("Test Meet" as never);
@@ -1118,8 +1097,6 @@ describe("destructive writes: resets, removals and batch saves", () => {
     expect(hook.current.savedSessions.map((s) => s.id)).toEqual(["Other-Meet-1-Red"]);
     const stored = JSON.parse((await AsyncStorage.getItem(SESSION_KEY)) ?? "[]");
     expect(stored.map((s: { id: string }) => s.id)).toEqual(["Other-Meet-1-Red"]);
-    const legacy = JSON.parse((await AsyncStorage.getItem("savedSessions_user_1")) ?? "[]");
-    expect(legacy.map((s: { id: string }) => s.id)).toEqual(["legacy-b"]);
     expect(countPendingWrites(await readOutbox("user_1"))).toBe(0);
   });
 

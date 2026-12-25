@@ -8,7 +8,6 @@ import { itemAt } from "@/test-support/checked-access";
 import { showToast } from "@/components/ui/Toast";
 
 const mockResetAllSessions = jest.fn(async () => true);
-const mockMigrateLegacySessions = jest.fn(async () => true);
 let mockSavedSessions: SavedSession[] = [];
 let mockIsLoading = false;
 jest.mock("@/contexts/SavedSessionsContext", () => ({
@@ -19,7 +18,6 @@ jest.mock("@/contexts/SavedSessionsContext", () => ({
     syncFailed: false,
     loadSavedSessions: jest.fn(async () => undefined),
     resetAllSessions: mockResetAllSessions,
-    migrateLegacySessions: mockMigrateLegacySessions,
   }),
 }));
 
@@ -177,11 +175,5 @@ describe("Saved tab", () => {
       type: "error",
       message: "Couldn't load this meet's schedule, so its sessions can't be added yet. Check your connection and try again.",
     });
-  });
-
-  it("runs the legacy migration with no Clerk user", async () => {
-    mockMigrateLegacySessions.mockResolvedValueOnce(false);
-    await render();
-    expect(mockMigrateLegacySessions).toHaveBeenCalledWith("Ended Meet");
   });
 });

@@ -15,7 +15,6 @@ const mockHookValue = {
   removeSession: jest.fn(async () => true),
   isSessionSaved: jest.fn(() => false),
   resetAllSessions: jest.fn(async () => true),
-  migrateLegacySessions: jest.fn(async () => true),
 };
 
 jest.mock("@/hooks/useSavedSessions", () => ({

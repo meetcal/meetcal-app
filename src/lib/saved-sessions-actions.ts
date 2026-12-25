@@ -1,13 +1,7 @@
 import { LiftResult } from '@/data/types/athletes';
 import { MeetName } from '@/data/types/meet';
 import { readLatestSchedule } from '@/lib/database/latest-schedule';
-import { devLog } from '@/lib/logger';
 import { posthog } from '@/lib/posthog';
-import {
-  findLegacySessionsNeedingMigration,
-  removeLegacySavedSessionsKey,
-  resetLegacySavedSessions,
-} from '@/lib/saved-sessions-legacy';
 import {
   mergeWithStoredSession,
   revertRefusedSave,
@@ -247,46 +241,12 @@ export async function resetAllSessions(
       const currentSessions = await deps.readStoredSessions();
       await markResetPending(userId, target);
       await deps.commitSessions(target ? currentSessions.filter(s => s.meet !== target) : []);
-      await resetLegacySavedSessions(userId, target);
       await recordSessionsReset(userId, target);
     });
     await deps.syncOutbox();
     return true;
   } catch (error) {
     console.error('Error resetting sessions:', error);
-    return false;
-  }
-}
-
-export async function migrateLegacySessions(
-  deps: SavedSessionsActionDeps,
-  currentMeet: MeetName,
-): Promise<boolean> {
-  const { userId } = deps;
-  if (!userId) return false;
-  try {
-    const batches = await findLegacySessionsNeedingMigration(userId, currentMeet);
-    if (batches.length === 0) return true;
-    devLog('Saved sessions: migrating legacy rows', batches.map(b => [b.key, b.sessions.length]));
-    const stored = await deps.readStoredSessions();
-    const storedIds = new Set(stored.map((session) => session.id));
-    let allSaved = true;
-    for (const batch of batches) {
-      let batchSaved = true;
-      for (const session of batch.sessions) {
-        if (storedIds.has(session.id)) continue;
-        if (await saveSession(deps, session, { silent: true })) {
-          storedIds.add(session.id);
-        } else {
-          batchSaved = false;
-        }
-      }
-      if (batchSaved) await removeLegacySavedSessionsKey(userId, batch.key);
-      else allSaved = false;
-    }
-    return allSaved;
-  } catch (error) {
-    console.error('Error during session migration:', error);
     return false;
   }
 }

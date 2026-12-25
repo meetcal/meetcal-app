@@ -1,5 +1,6 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import type { AthleteMeetResult } from '@/data/types/athletes';
+import { readOldFormat } from '@/lib/old-formats';
 import { Buffer } from 'buffer';
 import { deflate, inflate } from 'pako';
 import { getManyBatched, removeManyBatched, setManyBatched } from './storage-batches';
@@ -83,7 +84,7 @@ export function toCachedLiftResults(rows: readonly unknown[]): AthleteMeetResult
       `Dropped ${rows.length - valid.length} malformed cached lifting result rows`,
     );
   }
-  return valid.map(withoutTheIdOlderBuildsStored);
+  return readOldFormat('resultRowsWithId', () => valid.map(withoutTheIdOlderBuildsStored));
 }
 
 function withoutTheIdOlderBuildsStored(row: AthleteMeetResult): AthleteMeetResult {

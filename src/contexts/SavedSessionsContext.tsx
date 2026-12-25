@@ -19,7 +19,6 @@ interface SavedSessionsContextType {
   removeSession: (sessionId: string, options?: SessionEditOptions) => Promise<boolean>;
   isSessionSaved: (sessionId: string) => boolean;
   resetAllSessions: (meet?: MeetName) => Promise<boolean>;
-  migrateLegacySessions: (currentMeet: MeetName) => Promise<boolean>;
 }
 
 const SavedSessionsContext = createContext<SavedSessionsContextType | undefined>(undefined);
@@ -38,7 +37,6 @@ const fallbackContext: SavedSessionsContextType = {
   removeSession: async () => false,
   isSessionSaved: () => false,
   resetAllSessions: async () => false,
-  migrateLegacySessions: async () => false,
 };
 
 export function SavedSessionsProvider({ children }: { children: React.ReactNode }) {

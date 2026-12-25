@@ -2,6 +2,7 @@ import { readClubMeets, readClubMeetStats, readStringList, readUnknown } from '.
 import { isRecord } from '@/lib/is-record';
 import { createMutableResource } from '@/lib/data/mutable-resource';
 import { clubMeetsNewestFirst, type ClubMeet } from '@/lib/club-meets';
+import { readOldFormat } from '@/lib/old-formats';
 import type { AthleteClub, ClubMeetStats } from '@/types/club';
 import {
   getOfflineCache,
@@ -96,9 +97,7 @@ async function readClubsCache() {
   return resourceEntry(await getOfflineCache(OFFLINE_CACHE_KEYS.clubs, readStringList));
 }
 
-async function readClubMeetsCache(club: string) {
-  const cached = await readBoundedCacheEntry(OFFLINE_CACHE_KEYS.clubMeets, club, readClubMeets);
-  if (cached) return cached;
+async function rebuildClubMeetsFromAthletes(club: string) {
   const legacy = await readBoundedCacheEntry(OFFLINE_CACHE_KEYS.clubAthletes, club, readUnknown);
   if (!legacy || !Array.isArray(legacy.data)) return null;
   const athletes = legacy.data.filter(
@@ -108,6 +107,11 @@ async function readClubMeetsCache(club: string) {
     data: clubMeetsNewestFirst(athletes.map((athlete) => ({ meet: athlete.meet, date: athlete.meet_date }))),
     lastUpdatedAt: legacy.lastUpdatedAt,
   };
+}
+
+async function readClubMeetsCache(club: string) {
+  const cached = await readBoundedCacheEntry(OFFLINE_CACHE_KEYS.clubMeets, club, readClubMeets);
+  return cached ?? readOldFormat('clubMeetsAsAthletes', () => rebuildClubMeetsFromAthletes(club));
 }
 
 async function readClubMeetStatsCache(club: string, meet: string) {
