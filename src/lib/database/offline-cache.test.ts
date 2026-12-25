@@ -49,9 +49,11 @@ describe("offline cache", () => {
     jest.mocked(AsyncStorage.getItem).mockRejectedValueOnce(broken);
     await expect(getOfflineCache("k", readUnknown)).resolves.toBeNull();
     expect(console.error).toHaveBeenLastCalledWith("Error reading offline cache:", broken);
+    expect(jest.mocked(console.error).mock.lastCall?.[1]).toBe(broken);
     jest.mocked(AsyncStorage.removeItem).mockRejectedValueOnce(broken);
     await expect(clearOfflineCache("k")).resolves.toBeUndefined();
     expect(console.error).toHaveBeenLastCalledWith("Error clearing offline cache:", broken);
+    expect(jest.mocked(console.error).mock.lastCall?.[1]).toBe(broken);
   });
 });
 
@@ -170,6 +172,13 @@ describe("bounded browse caches", () => {
 
     await expect(readBoundedCacheEntry(KEY, "a", readUnknown)).resolves.toMatchObject({ data: "A" });
     await expect(readBoundedCacheEntry(KEY, "b", readUnknown)).resolves.toMatchObject({ data: "B" });
+  });
+
+  it("a removal and a write that overlap lose neither", async () => {
+    await writeBoundedCacheEntry(KEY, "a", "A", 5);
+    await Promise.all([removeBoundedCacheEntry(KEY, "a"), writeBoundedCacheEntry(KEY, "b", "B", 5)]);
+
+    await expect(readBoundedCacheKeys(KEY)).resolves.toEqual(["b"]);
   });
 
   it("a refused write fails its own caller only, and the next write goes ahead", async () => {
