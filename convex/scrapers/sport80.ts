@@ -1,6 +1,7 @@
 'use node';
 
-import { errorMessage } from '../lib/errors';
+import * as Effect from 'effect/Effect';
+import * as Result from 'effect/Result';
 
 import { v, type ObjectType } from 'convex/values';
 import { internalAction, type ActionCtx } from '../_generated/server';
@@ -20,10 +21,13 @@ import {
   pickRequestedEvents,
   type ResultRow,
 } from './parse/sport80';
+import { chunks } from '../lib/concurrency';
+import { computing } from '../lib/effects';
 import { sourcesFailed, type SourceFailure } from '../lib/cronAlerts';
 import { backfillStateArgs, carryFailures, runBackfillStep, type BackfillStep } from './lib/backfill';
-import { NOT_REACHED, runBudget, type RunBudget } from './lib/budget';
-import { Sport80 } from './lib/sport80Api';
+import { NOT_REACHED, runBudget, type OutOfTime, type RunBudget } from './lib/budget';
+import { Sport80, type Sport80Error } from './lib/sport80Api';
+import { parsing, runScraper, storing } from './lib/sourceError';
 import { siteIdOf, sport80FederationArg, SPORT80_SITES, type Sport80Federation } from '../lib/sport80Sites';
 
 type Dict = Record<string, unknown>;
@@ -59,132 +63,144 @@ export function indexYears(asked: readonly number[] | undefined, only: readonly 
   return years;
 }
 
+const runArgs = {
+  federation: v.optional(sport80FederationArg),
+  dryRun: v.optional(v.boolean()),
+  only: v.optional(v.array(v.string())),
+  years: v.optional(v.array(v.number())),
+  continuing: v.optional(v.array(v.string())),
+  allowShrink: v.optional(v.boolean()),
+};
+
+const syncResults = Effect.fnUntraced(function* (ctx: ActionCtx, { federation = 'USAW', dryRun, only, years: askedYears, continuing, allowShrink }: ObjectType<typeof runArgs>) {
+  const year = new Date().getUTCFullYear();
+  const years = yield* computing(() => indexYears(askedYears, only, year));
+  const budget = runBudget();
+  const api = yield* budget.beforeHardStop(Sport80.connect(federation));
+  const failures: SourceFailure[] = [];
+  const failed = () => failures.map(({ source, error }) => `${source}: ${error}`);
+  const events: Dict[] = [];
+  for (const y of years) {
+    const index = yield* Effect.result(budget.beforeHardStop(api.eventIndex(y)));
+    if (Result.isSuccess(index)) events.push(...index.success);
+    else failures.push({ source: `event index ${y}`, error: index.failure.message });
+  }
+  const failedLastRun = storing((): Promise<string[]> => ctx.runQuery(internal.cronStatus.failedSources, { job: SPORT80_SITES[federation].resultsJob }));
+  const knownNames: string[] = continuing ?? (only ? [] : yield* failedLastRun);
+  const requested = only ?? (continuing === undefined ? undefined : failingEventIds(continuing));
+  const stillFailing = requested === undefined ? failingEventIds(knownNames) : [];
+  const nameOf = (id: string) => knownNames.find((source) => isSourceOfEvent(source, id)) ?? eventSource(null, id);
+  const indexUnread = requested === undefined ? 'failed in the last run and the event index it is in could not be read, not synced' : 'asked for, but the event index it is in could not be read, not synced';
+  const notRetried = (ids: readonly string[]) => ids.map((id) => ({ source: nameOf(id), error: indexUnread }));
+  if (!events.length) return yield* Effect.fail(sourcesFailed('sport80: no events fetched', [...failures, ...notRetried(requested ?? stillFailing)]));
+
+  let newest: Dict[];
+  let unreadable: ReturnType<typeof pickNewestEvents>['unreadable'];
+  if (requested) {
+    const asked = pickRequestedEvents(events, requested);
+    ({ picked: newest, unreadable } = asked);
+    const indexes = years.filter((y) => !failures.some((f) => f.source === `event index ${y}`));
+    for (const id of asked.missing) {
+      failures.push({ source: nameOf(id), error: `not in the event index read (${indexes.join(', ')}), not synced` });
+    }
+  } else {
+    const nightly = pickNightlyEvents(events, Date.now(), { stillFailing });
+    ({ newest, unreadable } = nightly);
+    console.log(`sport80: reading ${nightly.recentCount} recent events, ${nightly.retriedCount} that failed last run and ${nightly.rollingCount} older ones due tonight`);
+    if (failures.length > 0) failures.push(...notRetried(nightly.notInTheIndex));
+    if (nightly.rollingLeftOut > 0) {
+      failures.push({ source: 'rolling pass', error: `${nightly.rollingLeftOut} older events due tonight were not read (more than ${MAX_ROLLING_EVENTS_A_NIGHT}); raise ROLLING_NIGHTS in parse/sport80.ts` });
+    }
+  }
+  const reported = new Set<string>();
+  for (const { event, date, recent } of unreadable) {
+    const source = eventSource(eventName(event) ?? '?', eventIdOf(event));
+    const error = `unreadable date ${JSON.stringify(date)}, not synced`;
+    if (reported.has(source)) continue;
+    reported.add(source);
+    if (recent) failures.push({ source, error });
+    else console.warn(`sport80: ${source}: ${error}`);
+  }
+
+  const meets: RunResult['meets'] = [];
+  const seen = new Set<string>();
+  for (const event of newest) {
+    const eventId = eventIdOf(event);
+    const meet = eventName(event);
+    if (!eventId || !meet || seen.has(eventId)) continue;
+    seen.add(eventId);
+    if (!hasResultsRoute(event) || (requested && !requested.includes(eventId))) continue;
+    if (budget.spent(READ_SHARE)) {
+      failures.push({ source: eventSource(meet, eventId), error: NOT_REACHED, notReached: true });
+      continue;
+    }
+    const read = yield* readMeet(api, budget, federation, { eventId, meet, date: eventDate(event) }, failures);
+    if (read !== null) meets.push(read);
+  }
+  for (const id of only ?? []) {
+    if (meets.some((m) => m.eventId === id) || failures.some((f) => isSourceOfEvent(f.source, id))) continue;
+    failures.push({ source: eventSource(null, id), error: 'no results read (no results page, no meet name, or an empty table), not synced' });
+  }
+  for (const failure of failed()) console.error(`sport80: ${failure}`);
+  if (dryRun) {
+    const preview: RunResult = { meets, outcomes: [], failed: failed() };
+    return preview;
+  }
+
+  const outcomes: MeetOutcome[] = [];
+  let storedCount = 0;
+  for (const read of meets) {
+    const stored = yield* storeMeet(ctx, budget, federation, read, allowShrink ?? false, failures);
+    if (stored === null) continue;
+    outcomes.push(stored.outcome);
+    if (stored.stored) storedCount += 1;
+  }
+
+  const inserted = outcomes.filter((o) => o.inserted > 0).map((o) => o.meet);
+  const updated = outcomes.filter((o) => o.inserted === 0 && o.updated > 0).map((o) => o.meet);
+  const deleted = outcomes.reduce((sum, o) => sum + o.deleted, 0);
+  console.log(`sport80: ${meets.length} meets, ${inserted.length} with new results, ${updated.length} updated, ${deleted} stale result(s) deleted`);
+  if (failures.length) return yield* Effect.fail(sourcesFailed(`sport80: ${failures.length} problem(s), ${storedCount} of ${meets.length} meet(s) read were stored`, failures));
+  const answer: RunResult = { meets, outcomes, failed: failed() };
+  return answer;
+});
+
 export const run = internalAction({
-  args: {
-    federation: v.optional(sport80FederationArg),
-    dryRun: v.optional(v.boolean()),
-    only: v.optional(v.array(v.string())),
-    years: v.optional(v.array(v.number())),
-    continuing: v.optional(v.array(v.string())),
-    allowShrink: v.optional(v.boolean()),
-  },
-  handler: async (ctx, { federation = 'USAW', dryRun, only, years: askedYears, continuing, allowShrink }): Promise<RunResult> => {
-    const year = new Date().getUTCFullYear();
-    const years = indexYears(askedYears, only, year);
-    const budget = runBudget();
-    const api = await budget.orStop(Sport80.connect(federation));
-    const failures: SourceFailure[] = [];
-    const failed = () => failures.map(({ source, error }) => `${source}: ${error}`);
-    const events: Dict[] = [];
-    for (const y of years) {
-      try {
-        events.push(...(await budget.orStop(api.eventIndex(y))));
-      } catch (error) {
-        failures.push({ source: `event index ${y}`, error: errorMessage(error) });
-      }
-    }
-    const knownNames: string[] = continuing ?? (only ? [] : await ctx.runQuery(internal.cronStatus.failedSources, { job: SPORT80_SITES[federation].resultsJob }));
-    const requested = only ?? (continuing === undefined ? undefined : failingEventIds(continuing));
-    const stillFailing = requested === undefined ? failingEventIds(knownNames) : [];
-    const nameOf = (id: string) => knownNames.find((source) => isSourceOfEvent(source, id)) ?? eventSource(null, id);
-    const indexUnread = requested === undefined ? 'failed in the last run and the event index it is in could not be read, not synced' : 'asked for, but the event index it is in could not be read, not synced';
-    const notRetried = (ids: readonly string[]) => ids.map((id) => ({ source: nameOf(id), error: indexUnread }));
-    if (!events.length) throw sourcesFailed('sport80: no events fetched', [...failures, ...notRetried(requested ?? stillFailing)]);
-
-    let newest: Dict[];
-    let unreadable: ReturnType<typeof pickNewestEvents>['unreadable'];
-    if (requested) {
-      const asked = pickRequestedEvents(events, requested);
-      ({ picked: newest, unreadable } = asked);
-      const indexes = years.filter((y) => !failures.some((f) => f.source === `event index ${y}`));
-      for (const id of asked.missing) {
-        failures.push({ source: nameOf(id), error: `not in the event index read (${indexes.join(', ')}), not synced` });
-      }
-    } else {
-      const nightly = pickNightlyEvents(events, Date.now(), { stillFailing });
-      ({ newest, unreadable } = nightly);
-      console.log(`sport80: reading ${nightly.recentCount} recent events, ${nightly.retriedCount} that failed last run and ${nightly.rollingCount} older ones due tonight`);
-      if (failures.length > 0) failures.push(...notRetried(nightly.notInTheIndex));
-      if (nightly.rollingLeftOut > 0) {
-        failures.push({ source: 'rolling pass', error: `${nightly.rollingLeftOut} older events due tonight were not read (more than ${MAX_ROLLING_EVENTS_A_NIGHT}); raise ROLLING_NIGHTS in parse/sport80.ts` });
-      }
-    }
-    const reported = new Set<string>();
-    for (const { event, date, recent } of unreadable) {
-      const source = eventSource(eventName(event) ?? '?', eventIdOf(event));
-      const error = `unreadable date ${JSON.stringify(date)}, not synced`;
-      if (reported.has(source)) continue;
-      reported.add(source);
-      if (recent) failures.push({ source, error });
-      else console.warn(`sport80: ${source}: ${error}`);
-    }
-
-    const meets: RunResult['meets'] = [];
-    const seen = new Set<string>();
-    for (const event of newest) {
-      const eventId = eventIdOf(event);
-      const meet = eventName(event);
-      if (!eventId || !meet || seen.has(eventId)) continue;
-      seen.add(eventId);
-      if (!hasResultsRoute(event) || (requested && !requested.includes(eventId))) continue;
-      if (budget.spent(READ_SHARE)) {
-        failures.push({ source: eventSource(meet, eventId), error: NOT_REACHED, notReached: true });
-        continue;
-      }
-      const read = await readMeet(api, budget, federation, { eventId, meet, date: eventDate(event) }, failures);
-      if (read !== null) meets.push(read);
-    }
-    for (const id of only ?? []) {
-      if (meets.some((m) => m.eventId === id) || failures.some((f) => isSourceOfEvent(f.source, id))) continue;
-      failures.push({ source: eventSource(null, id), error: 'no results read (no results page, no meet name, or an empty table), not synced' });
-    }
-    for (const failure of failed()) console.error(`sport80: ${failure}`);
-    if (dryRun) return { meets, outcomes: [], failed: failed() };
-
-    const outcomes: MeetOutcome[] = [];
-    let storedCount = 0;
-    for (const read of meets) {
-      const stored = await storeMeet(ctx, budget, federation, read, allowShrink ?? false, failures);
-      if (stored === null) continue;
-      outcomes.push(stored.outcome);
-      if (stored.stored) storedCount += 1;
-    }
-
-    const inserted = outcomes.filter((o) => o.inserted > 0).map((o) => o.meet);
-    const updated = outcomes.filter((o) => o.inserted === 0 && o.updated > 0).map((o) => o.meet);
-    const deleted = outcomes.reduce((sum, o) => sum + o.deleted, 0);
-    console.log(`sport80: ${meets.length} meets, ${inserted.length} with new results, ${updated.length} updated, ${deleted} stale result(s) deleted`);
-    if (failures.length) throw sourcesFailed(`sport80: ${failures.length} problem(s), ${storedCount} of ${meets.length} meet(s) read were stored`, failures);
-    return { meets, outcomes, failed: failed() };
-  },
+  args: runArgs,
+  handler: async (ctx, args): Promise<RunResult> => await runScraper(syncResults(ctx, args)),
 });
 
 type MeetRead = RunResult['meets'][number];
+type WriteCounts = { inserted: number; updated: number; unchanged: number };
 
-async function readMeet(
+const readMeet = Effect.fnUntraced(function* (
   api: Sport80,
   budget: RunBudget,
   federation: Sport80Federation,
   { eventId, meet, date }: { eventId: string; meet: string; date: ReturnType<typeof eventDate> },
   failures: SourceFailure[],
-): Promise<MeetRead | null> {
-  try {
-    const { rows, notWhole } = await budget.orStop(api.eventResults(eventId), READ_DEADLINE_SHARE);
-    return rows.length === 0 ? null : { eventId, meet, rows: formatResults(federation, eventId, meet, date, rows), notWhole };
-  } catch (error) {
-    failures.push({ source: eventSource(meet, eventId), error: `${date}: ${errorMessage(error)}` });
-    return null;
-  }
-}
+) {
+  const table = budget.beforeHardStop(api.eventResults(eventId), READ_DEADLINE_SHARE);
+  const read = yield* Effect.result(
+    table.pipe(
+      Effect.flatMap(({ rows, notWhole }) =>
+        parsing((): MeetRead | null => (rows.length === 0 ? null : { eventId, meet, rows: formatResults(federation, eventId, meet, date, rows), notWhole })),
+      ),
+    ),
+  );
+  if (Result.isSuccess(read)) return read.success;
+  failures.push({ source: eventSource(meet, eventId), error: `${date}: ${read.failure.message}` });
+  return null;
+});
 
-async function storeMeet(
+const storeMeet = Effect.fnUntraced(function* (
   ctx: ActionCtx,
   budget: RunBudget,
   federation: Sport80Federation,
   { eventId, meet, rows, notWhole }: MeetRead,
   allowShrink: boolean,
   failures: SourceFailure[],
-): Promise<{ outcome: MeetOutcome; stored: boolean } | null> {
+) {
   const source = eventSource(meet, eventId);
   if (budget.spent()) {
     failures.push({ source, error: `read but not stored: ${NOT_REACHED}`, notReached: true });
@@ -197,19 +213,18 @@ async function storeMeet(
   if (tooManyUnreadable(outcome.failed, rows.length)) {
     failures.push({ source, error: `${outcome.failed} of ${rows.length} rows unreadable (payload changed?), those not stored` });
   }
-  try {
-    for (let i = 0; i < valid.length; i += INGEST_BATCH) {
-      budget.writeOnlyBeforeTheHardStop();
-      const counts: { inserted: number; updated: number; unchanged: number } = await ctx.runMutation(internal.ingest.upsertLiftingResults, {
-        allowShrink,
-        rows: valid.slice(i, i + INGEST_BATCH).map(storedResult),
-      });
+  const writeRows = Effect.gen(function* () {
+    for (const batch of chunks(valid, INGEST_BATCH)) {
+      yield* computing(() => budget.writeOnlyBeforeTheHardStop());
+      const counts = yield* storing((): Promise<WriteCounts> => ctx.runMutation(internal.ingest.upsertLiftingResults, { allowShrink, rows: batch.map(storedResult) }));
       outcome.inserted += counts.inserted;
       outcome.updated += counts.updated;
       outcome.unchanged += counts.unchanged;
     }
-  } catch (error) {
-    failures.push({ source, error: `not stored: ${errorMessage(error)}` });
+  });
+  const written = yield* Effect.result(writeRows);
+  if (Result.isFailure(written)) {
+    failures.push({ source, error: `not stored: ${written.failure.message}` });
     return { outcome, stored: false };
   }
   const stored = valid.length > 0;
@@ -218,20 +233,22 @@ async function storeMeet(
     failures.push({ source, error: `stale results not deleted: ${notWhole}` });
     return { outcome, stored };
   }
-  try {
+  const deleteStaleRows = Effect.gen(function* () {
     const keep = valid.map((row) => ({ meet: row.meet, name: row.name!, age: row.age, date: row.date }));
     const storedEventId = siteIdOf(federation, eventId);
     for (let call = 0; call < MAX_PRUNE_CALLS; call++) {
-      budget.writeOnlyBeforeTheHardStop();
-      const pruned: { deleted: number; remaining: number } = await ctx.runMutation(internal.ingest.pruneEventResults, { eventId: storedEventId, federation, keep, allowShrink });
+      yield* computing(() => budget.writeOnlyBeforeTheHardStop());
+      const pruned = yield* storing(
+        (): Promise<{ deleted: number; remaining: number }> => ctx.runMutation(internal.ingest.pruneEventResults, { eventId: storedEventId, federation, keep, allowShrink }),
+      );
       outcome.deleted += pruned.deleted;
       if (pruned.remaining === 0 || pruned.deleted === 0) break;
     }
-  } catch (error) {
-    failures.push({ source, error: `stale results not deleted: ${errorMessage(error)}` });
-  }
+  });
+  const deleted = yield* Effect.result(deleteStaleRows);
+  if (Result.isFailure(deleted)) failures.push({ source, error: `stale results not deleted: ${deleted.failure.message}` });
   return { outcome, stored };
-}
+});
 
 function storedResult(row: ResultRow) {
   return {
@@ -278,14 +295,14 @@ export function backfillEvents(events: readonly Dict[]): Dict[] {
 
 type Backfilled = { stored: number; failureCount: number; failures: SourceFailure[] };
 
-async function backfillStep(ctx: ActionCtx, args: BackfillArgs): Promise<BackfillStep<BackfillArgs, Backfilled>> {
+const backfillStep = Effect.fnUntraced(function* (ctx: ActionCtx, args: BackfillArgs): Effect.fn.Return<BackfillStep<BackfillArgs, Backfilled>, OutOfTime | Sport80Error> {
   const { federation, fromYear } = args;
   const year = args.year ?? fromYear;
   const offset = args.offset ?? 0;
   const budget = runBudget();
   const failures: SourceFailure[] = [];
-  const api = await budget.orStop(Sport80.connect(federation));
-  const events = backfillEvents(await budget.orStop(api.eventIndex(year)));
+  const api = yield* budget.beforeHardStop(Sport80.connect(federation));
+  const events = backfillEvents(yield* budget.beforeHardStop(api.eventIndex(year)));
   let reached = offset;
   let stored = args.stored ?? 0;
   while (reached < events.length && !budget.spent(READ_SHARE)) {
@@ -294,9 +311,9 @@ async function backfillStep(ctx: ActionCtx, args: BackfillArgs): Promise<Backfil
     const eventId = event === undefined ? null : eventIdOf(event);
     const meet = event === undefined ? null : eventName(event);
     if (event === undefined || eventId === null || meet === null) continue;
-    const read = await readMeet(api, budget, federation, { eventId, meet, date: eventDate(event) }, failures);
+    const read = yield* readMeet(api, budget, federation, { eventId, meet, date: eventDate(event) }, failures);
     if (read === null) continue;
-    const result = await storeMeet(ctx, budget, federation, read, args.allowShrink ?? false, failures);
+    const result = yield* storeMeet(ctx, budget, federation, read, args.allowShrink ?? false, failures);
     if (result?.stored) stored += 1;
   }
   for (const failure of failures) console.error(`sport80 backfill ${federation}: ${failure.source}: ${failure.error}`);
@@ -311,21 +328,23 @@ async function backfillStep(ctx: ActionCtx, args: BackfillArgs): Promise<Backfil
   if (reached < events.length) return { next: { ...carried, year, offset: reached } };
   if (year < new Date().getUTCFullYear()) return { next: { ...carried, year: year + 1, offset: 0 } };
   return { done: carried };
-}
+});
+
+const backfillResults = Effect.fnUntraced(function* (ctx: ActionCtx, args: BackfillArgs) {
+  const done = yield* runBackfillStep({
+    job: 'sport80',
+    functionName: 'scrapers/sport80:backfill',
+    args,
+    step: (position) => backfillStep(ctx, position),
+    schedule: (delayMs, next) => storing(() => ctx.scheduler.runAfter(delayMs, internal.scrapers.sport80.backfill, next)),
+  });
+  if (done === null) return;
+  const { stored, failureCount, failures } = done;
+  console.log(`sport80 backfill ${args.federation} done: ${stored} meets stored from ${args.fromYear} on, ${failureCount} failure(s)`);
+  if (failureCount > 0) return yield* Effect.fail(sourcesFailed(`sport80 backfill ${args.federation}: ${failureCount} problem(s), the rest was stored`, failures));
+});
 
 export const backfill = internalAction({
   args: backfillArgs,
-  handler: async (ctx, args): Promise<void> => {
-    const done = await runBackfillStep({
-      job: 'sport80',
-      functionName: 'scrapers/sport80:backfill',
-      args,
-      step: (position) => backfillStep(ctx, position),
-      schedule: (delayMs, next) => ctx.scheduler.runAfter(delayMs, internal.scrapers.sport80.backfill, next),
-    });
-    if (done === null) return;
-    const { stored, failureCount, failures } = done;
-    console.log(`sport80 backfill ${args.federation} done: ${stored} meets stored from ${args.fromYear} on, ${failureCount} failure(s)`);
-    if (failureCount > 0) throw sourcesFailed(`sport80 backfill ${args.federation}: ${failureCount} problem(s), the rest was stored`, failures);
-  },
+  handler: async (ctx, args): Promise<void> => await runScraper(backfillResults(ctx, args)),
 });

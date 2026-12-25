@@ -1,7 +1,8 @@
 import React from "react";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
 
-import { ACCESS_PASS_READY_TIMEOUT_MS, accessPassFor, awaitsAccessPassSource, resetAccessPassSourceForTests } from "@/lib/api/premium-queries";
+import { ACCESS_PASS_READY_TIMEOUT_MS, awaitsAccessPassSource, resetAccessPassSourceForTests } from "@/lib/api/premium-queries";
+import { passForRead } from "@/test-support/subscriber";
 import { loadAccessPass } from "@/lib/access-pass";
 import { useServerDataAccess } from "./useServerDataAccess";
 
@@ -64,19 +65,19 @@ describe("useServerDataAccess", () => {
     render();
     await act(async () => {});
     expect(loadAccessPass).toHaveBeenCalledTimes(1);
-    await expect(accessPassFor("results:byNames")).resolves.toBe("p1");
+    await expect(passForRead()).resolves.toBe("p1");
     expect(loadAccessPass).toHaveBeenCalledTimes(1);
   });
 
   it("gives free and signed-out users no pass", async () => {
     mockSubscription.isSubscribed = false;
     render();
-    await expect(accessPassFor("results:byNames")).resolves.toBeUndefined();
+    await expect(passForRead()).resolves.toBeUndefined();
     mockSubscription.isSubscribed = true;
     mockAuth.isSignedIn = false;
     mockAuth.userId = null;
     render();
-    await expect(accessPassFor("results:byNames")).resolves.toBeUndefined();
+    await expect(passForRead()).resolves.toBeUndefined();
     expect(loadAccessPass).not.toHaveBeenCalled();
   });
 
@@ -87,7 +88,7 @@ describe("useServerDataAccess", () => {
     mockHint.state = { isSignedIn: true, timestamp: Date.now(), userId: "user_a" };
     render();
     await act(async () => {});
-    const pending = accessPassFor("results:byNames");
+    const pending = passForRead();
     expect(loadAccessPass).not.toHaveBeenCalled();
     mockAuth.isLoaded = true;
     mockAuth.isSignedIn = true;
@@ -105,7 +106,7 @@ describe("useServerDataAccess", () => {
     render();
     await act(async () => {});
     expect(awaitsAccessPassSource()).toBe(false);
-    await expect(accessPassFor("results:byNames")).resolves.toBeUndefined();
+    await expect(passForRead()).resolves.toBeUndefined();
   });
 
   it("holds a cold start's reads until Clerk loads when the hint has expired", async () => {
@@ -114,7 +115,7 @@ describe("useServerDataAccess", () => {
     mockAuth.userId = null;
     render();
     await act(async () => {});
-    const read = accessPassFor("results:bests");
+    const read = passForRead();
     mockAuth.isLoaded = true;
     mockAuth.isSignedIn = true;
     mockAuth.userId = "user_a";
@@ -126,7 +127,7 @@ describe("useServerDataAccess", () => {
     mockSubscription.isSubscribed = null;
     mockSubscription.isLoading = true;
     render();
-    const read = accessPassFor("results:bests");
+    const read = passForRead();
     mockSubscription.isSubscribed = true;
     mockSubscription.isLoading = false;
     render();
@@ -158,7 +159,7 @@ describe("useServerDataAccess", () => {
       coldStart("user_a");
       render();
       await act(async () => {});
-      const read = accessPassFor("results:byNames");
+      const read = passForRead();
       await act(async () => {
         jest.advanceTimersByTime(ACCESS_PASS_READY_TIMEOUT_MS);
       });
@@ -173,7 +174,7 @@ describe("useServerDataAccess", () => {
     coldStart("user_a");
     render();
     await act(async () => {});
-    const read = accessPassFor("results:byNames");
+    const read = passForRead();
     mockAuth.isLoaded = true;
     render();
     await expect(read).resolves.toBeUndefined();
@@ -184,19 +185,19 @@ describe("useServerDataAccess", () => {
     coldStart("user_a");
     render();
     await act(async () => {});
-    const stale = accessPassFor("results:byNames");
+    const stale = passForRead();
     mockAuth.isLoaded = true;
     mockAuth.isSignedIn = true;
     mockAuth.userId = "user_b";
     render();
     await expect(stale).resolves.toBeUndefined();
-    await expect(accessPassFor("results:byNames")).resolves.toBe("p1");
+    await expect(passForRead()).resolves.toBe("p1");
     expect(loadAccessPass).toHaveBeenCalledTimes(1);
   });
 
   it("forgets the pass when the user changes", async () => {
     render();
-    await accessPassFor("results:byNames");
+    await passForRead();
     mockAuth.userId = "user_b";
     render();
     await act(async () => {});
@@ -211,7 +212,7 @@ describe("the pass kept across restarts", () => {
     mockStored.value = { owner: "user_a", pass: "kept", rotatesAt: Date.now() + 60 * 60_000 };
     render();
     await act(async () => {});
-    await expect(accessPassFor("reference:records")).resolves.toBe("kept");
+    await expect(passForRead()).resolves.toBe("kept");
     expect(loadAccessPass).not.toHaveBeenCalled();
   });
 
@@ -219,7 +220,7 @@ describe("the pass kept across restarts", () => {
     mockStored.value = { owner: "user_b", pass: "theirs", rotatesAt: Date.now() + 60 * 60_000 };
     render();
     await act(async () => {});
-    await expect(accessPassFor("reference:records")).resolves.toBe("p1");
+    await expect(passForRead()).resolves.toBe("p1");
     expect(mockStored.value).toMatchObject({ owner: "user_a", pass: "p1" });
   });
 
@@ -227,7 +228,7 @@ describe("the pass kept across restarts", () => {
     mockStored.value = { owner: "user_a", pass: "old", rotatesAt: Date.now() - 1 };
     render();
     await act(async () => {});
-    await expect(accessPassFor("reference:records")).resolves.toBe("p1");
+    await expect(passForRead()).resolves.toBe("p1");
   });
 
   it("forgets the stored pass on sign-out and when the user does not subscribe", async () => {

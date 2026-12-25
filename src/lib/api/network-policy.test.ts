@@ -1,11 +1,19 @@
+import * as Effect from 'effect/Effect';
+
 import {
   isRetryableReadFailure,
   READ_MAX_ATTEMPTS,
   READ_RETRY_MAX_DELAY_MS,
   readRetryDelayMs,
   startInactivityTimer,
-  withReadRetries,
+  withReadRetries as readRetries,
+  type ReadFailureFacts,
 } from './network-policy';
+
+type Options = { classify: () => ReadFailureFacts; isOnline: () => Promise<boolean>; wait: (ms: number) => Promise<void>; random?: () => number };
+
+const withReadRetries = (run: () => Promise<unknown>, { wait, ...options }: Options): Promise<unknown> =>
+  Effect.runPromise(readRetries(Effect.tryPromise({ try: run, catch: (error) => error }), { ...options, wait: (ms) => Effect.promise(() => wait(ms)) }));
 
 describe('startInactivityTimer', () => {
   beforeEach(() => jest.useFakeTimers());

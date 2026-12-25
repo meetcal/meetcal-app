@@ -1,3 +1,4 @@
+import * as Effect from 'effect/Effect';
 import { ON_RESULTS_URL, QC_EVENTS_URL, SK_RESULTS_URL, WCH_SOURCES } from '../../convex/lib/wch';
 import { findDate } from '../../convex/scrapers/parse/wchDates';
 import { readFileSync } from 'fs';
@@ -25,7 +26,10 @@ import {
   seasonYear,
   type ResultFile,
 } from '../../convex/scrapers/parse/wchListings';
-import { BC_PAGE_PAUSE_MS, listFiles, MAX_DRIVE_FOLDERS } from '../../convex/scrapers/wchListings';
+import { ON_NATIONAL_PAGES } from '../../convex/scrapers/parse/wchArchives';
+import { requested } from '../../convex/scrapers/lib/http';
+import { runScraper } from '../../convex/scrapers/lib/sourceError';
+import { BC_PAGE_PAUSE_MS, listFiles, MAX_DRIVE_FOLDERS, type ReadText } from '../../convex/scrapers/wchListings';
 
 const fixture = (name: string) => readFileSync(join(__dirname, 'fixtures', name), 'utf8');
 
@@ -50,12 +54,14 @@ const driveView = (name: string) => `<html><head><title>${name} - Google Drive</
 
 function fakeFetcher(pages: Record<string, string>) {
   const fetched: string[] = [];
-  const fetchText = (url: string) => {
-    fetched.push(url);
-    const page = pages[url];
-    return page === undefined ? Promise.reject(new Error(`GET ${url} failed with 404`)) : Promise.resolve(page);
-  };
-  return { fetchText, fetched };
+  const readText: ReadText = (url) =>
+    requested(async () => {
+      fetched.push(url);
+      const page = pages[url];
+      if (page === undefined) throw new Error(`GET ${url} failed with 404`);
+      return page;
+    });
+  return { readText, fetched };
 }
 
 describe('dates in Canadian results listings', () => {
@@ -316,54 +322,80 @@ describe('listFiles', () => {
   });
 
   it('reads BC meet pages one at a time, pausing before each, and lists a file shared by two pages once', async () => {
-    const pauses: number[] = [];
-    const { fetchText, fetched } = fakeFetcher({
+    jest.useFakeTimers({ now: 0 });
+    const { readText, fetched } = fakeFetcher({
       [BC_RESULTS_URL]: BC_INDEX,
       'https://bcweightlifting.ca/results/2026-spring-open-results': BC_SPRING_OPEN,
       'https://bcweightlifting.ca/results/2024-a-r-memorial': BC_AR_MEMORIAL,
       'https://bcweightlifting.ca/results/2021-bc-senior-provincials-results': BC_ISLAND,
       'https://bcweightlifting.ca/results/last-chance-national-qualifier': BC_SPRING_OPEN,
     });
-    const files = await listFiles('bc', fetchText, { pause: (ms) => Promise.resolve(void pauses.push(ms)) });
+    const askedAt: number[] = [];
+    const listing = runScraper(listFiles('bc', (url) => (askedAt.push(Date.now()), readText(url))));
+    await jest.runAllTimersAsync();
+    const files = await listing;
+    jest.useRealTimers();
     expect(files.map(({ title }) => title)).toEqual(['2026 Spring Open Results', '2024 A and R Memorial', '2021 Island Invitational']);
     expect(fetched).toHaveLength(5);
-    expect(pauses).toEqual(Array(4).fill(BC_PAGE_PAUSE_MS));
+    expect(askedAt).toEqual([0, 1, 2, 3, 4].map((page) => page * BC_PAGE_PAUSE_MS));
   });
 
   it('walks the Alberta Drive folders', async () => {
-    const { fetchText, fetched } = fakeFetcher({
+    const { readText, fetched } = fakeFetcher({
       [driveFolderUrl(AB_ROOT_FOLDER_ID)]: AB_ROOT,
       [driveFolderUrl('1_jmivoW02yAeUI3KObLtYvYRYRlkYQ3b')]: AB_2026,
       [driveFolderUrl('1g0VK3vch4nbQOeAvAyGyfgTjCQ6l3zVm')]: AB_2021,
       [driveFolderUrl('1VqLIdWxEr1h4WjhAIMXSxAoo3GOu9xHL')]: AB_2021,
     });
-    const files = await listFiles('ab', fetchText);
+    const files = await runScraper(listFiles('ab', readText));
     expect(fetched).toHaveLength(4);
     expect(files).toHaveLength(13);
     expect(files[0]?.title).toBe('Other Comps without Dedicated Files');
     expect(titlesAndDates(files)).toBe(true);
   });
 
+  it('asks for every page of the Ontario archive at the same time, and lists none when one fails', async () => {
+    let open = 0;
+    let most = 0;
+    const archive = (broken?: string): ReadText => (url) =>
+      requested(async () => {
+        most = Math.max(most, (open += 1));
+        await new Promise((resolve) => setImmediate(resolve));
+        open -= 1;
+        if (url === broken) throw new Error('HTTP 503');
+        return `<div><h3>2024 Canadian Senior Championships</h3><p><a href="/${url.split('/').at(-1)}.pdf">Results</a></p></div>`;
+      });
+    const files = await runScraper(listFiles('ontarioArchive', archive()));
+    expect(most).toBe(ON_NATIONAL_PAGES.length);
+    expect(files.map(({ url }) => url)).toEqual(ON_NATIONAL_PAGES.map((page) => `${page}.pdf`));
+    await expect(runScraper(listFiles('ontarioArchive', archive(ON_NATIONAL_PAGES[1])))).rejects.toThrow('HTTP 503');
+  });
+
+  it('answers a listing it cannot parse with a failure its caller can carry on from', async () => {
+    const listed = await runScraper(Effect.result(listFiles('ns', () => Effect.succeed('Date,Event\n2026-01-01,Kaos\n'))));
+    expect(listed).toMatchObject({ failure: { message: expect.stringContaining('no Meet or link column') } });
+  });
+
   it('stops walking Drive folders past the limit', async () => {
     const folderPage = (id: string) =>
       `<div class="flip-entry" id="entry-${id}"><a href="https://drive.google.com/drive/folders/${id}"></a><div class="flip-entry-title">${id}</div></div>`;
-    const fetchText = (url: string) => Promise.resolve(folderPage(`${new URL(url).searchParams.get('id') ?? ''}x`));
-    await expect(listFiles('ab', fetchText)).rejects.toThrow(`more than the ${MAX_DRIVE_FOLDERS} read in one run`);
+    const readText: ReadText = (url) => Effect.succeed(folderPage(`${new URL(url).searchParams.get('id') ?? ''}x`));
+    await expect(runScraper(listFiles('ab', readText))).rejects.toThrow(`more than the ${MAX_DRIVE_FOLDERS} read in one run`);
   });
 
   it('checks each Saskatchewan Drive file and keeps the readable ones', async () => {
     const { driveFiles } = parseSkResults(SK_RESULTS);
     const views = Object.fromEntries(driveFiles.map(({ id }, at) => [driveViewUrl(id), driveView(at % 2 === 0 ? `${id}.xlsx` : `${id}.xls`)]));
     delete views[driveViewUrl(driveFiles[0]?.id ?? '')];
-    const { fetchText, fetched } = fakeFetcher({ [SK_RESULTS_URL]: SK_RESULTS, ...views });
-    const files = await listFiles('sk', fetchText);
+    const { readText, fetched } = fakeFetcher({ [SK_RESULTS_URL]: SK_RESULTS, ...views });
+    const files = await runScraper(listFiles('sk', readText));
     expect(fetched).toHaveLength(1 + driveFiles.length);
     expect(files).toHaveLength(87 + 17);
     expect(files.at(-1)).toEqual({ source: 'sk', url: drive(driveFiles[17]?.id ?? ''), title: driveFiles[17]?.title, date: driveFiles[17]?.date, format: 'xls' });
   });
 
   it('reads the single-page sources', async () => {
-    const { fetchText } = fakeFetcher({
+    const { readText } = fakeFetcher({
       [MB_PAGE_API_URL]: MB_PAGE,
       [ON_RESULTS_URL]: ON_RESULTS,
       [QC_EVENTS_URL]: QC_EVENTS,
@@ -371,14 +403,14 @@ describe('listFiles', () => {
       [MASTERS_RESULTS_URL]: MASTERS_RESULTS,
     });
     for (const source of ['mb', 'on', 'qc', 'ns', 'masters'] as const) {
-      const files = await listFiles(source, fetchText);
+      const files = await runScraper(listFiles(source, readText));
       expect(titlesAndDates(files)).toBe(true);
       expect(files.every((file) => file.source === source)).toBe(true);
     }
   });
 
   it('fails when a listing parses to nothing or cannot be fetched', async () => {
-    await expect(listFiles('on', () => Promise.resolve('<html><body>Maintenance</body></html>'))).rejects.toThrow('on: the results listing parsed to no files');
-    await expect(listFiles('masters', fakeFetcher({}).fetchText)).rejects.toThrow('failed with 404');
+    await expect(runScraper(listFiles('on', () => Effect.succeed('<html><body>Maintenance</body></html>')))).rejects.toThrow('on: the results listing parsed to no files');
+    await expect(runScraper(listFiles('masters', fakeFetcher({}).readText))).rejects.toThrow('failed with 404');
   });
 });
