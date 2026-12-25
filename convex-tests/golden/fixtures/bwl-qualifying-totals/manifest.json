@@ -1,0 +1,32 @@
+{
+  "job": "bwl-qualifying-totals",
+  "only": null,
+  "recordedAt": "2026-12-25T06:23:19.820Z",
+  "seed": {},
+  "exchanges": [
+    {
+      "method": "GET",
+      "url": "https://britishweightlifting.org/wp-json/wp/v2/pages?slug=english-age-group-championships,british-university-and-college-championships,age-group-championships,british-championships,english-championships&_fields=id,slug,content",
+      "body": null,
+      "status": 200,
+      "contentType": "application/json; charset=UTF-8",
+      "file": "01.json.gz"
+    },
+    {
+      "method": "GET",
+      "url": "https://britishweightlifting.org/wp-content/uploads/2026/12/English-Age-Group-Championships-2027-QS-2.pdf",
+      "body": null,
+      "status": 200,
+      "contentType": "application/pdf",
+      "file": "02.pdf.gz"
+    },
+    {
+      "method": "GET",
+      "url": "https://britishweightlifting.org/wp-content/uploads/2026/11/BUCS-Qualification-System-2027-v1.pdf",
+      "body": null,
+      "status": 200,
+      "contentType": "application/pdf",
+      "file": "03.pdf.gz"
+    }
+  ]
+}

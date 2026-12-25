@@ -1,0 +1,152 @@
+{
+  "job": "wch-province-records",
+  "only": null,
+  "recordedAt": "2026-12-25T06:24:25.944Z",
+  "seed": {},
+  "exchanges": [
+    {
+      "method": "GET",
+      "url": "https://bcweightlifting.ca/records",
+      "body": null,
+      "status": 200,
+      "contentType": "text/html; charset=utf-8",
+      "file": "01.html.gz"
+    },
+    {
+      "method": "GET",
+      "url": "https://mbweightlifting.wordpress.com/competition-results/",
+      "body": null,
+      "status": 200,
+      "contentType": "text/html; charset=UTF-8",
+      "file": "02.html.gz"
+    },
+    {
+      "method": "GET",
+      "url": "https://mbweightlifting.wordpress.com/wchm/",
+      "body": null,
+      "status": 200,
+      "contentType": "text/html; charset=UTF-8",
+      "file": "03.html.gz"
+    },
+    {
+      "method": "GET",
+      "url": "https://drive.google.com/uc?export=download&id=1PX8vu8pAlZbZ2WYFCmkQihbDXXJ-hokE",
+      "body": null,
+      "status": 200,
+      "contentType": "application/octet-stream",
+      "file": "04.pdf.gz"
+    },
+    {
+      "method": "GET",
+      "url": "https://drive.google.com/uc?export=download&id=1IasNBAAVYkQ9u3irqub75rrraf1hL1dt",
+      "body": null,
+      "status": 200,
+      "contentType": "application/octet-stream",
+      "file": "05.pdf.gz"
+    },
+    {
+      "method": "GET",
+      "url": "https://mbweightlifting.wordpress.com/wp-content/uploads/2025/08/mwa-8-bw-categories-masters-records-updated-aug-1-2025.pdf",
+      "body": null,
+      "status": 200,
+      "contentType": "application/pdf",
+      "file": "06.pdf.gz"
+    },
+    {
+      "method": "GET",
+      "url": "https://nsweightlifting.ca/provincial-records/",
+      "body": null,
+      "status": 200,
+      "contentType": "text/html; charset=UTF-8",
+      "file": "07.html.gz"
+    },
+    {
+      "method": "GET",
+      "url": "https://docs.google.com/spreadsheets/d/1hQjbbuP6mo2NP8YszTg8nF-cjYy3d-cVxfG6odT7Zj0/gviz/tq?tqx=out:csv&sheet=Records",
+      "body": null,
+      "status": 200,
+      "contentType": "text/csv; charset=utf-8",
+      "file": "08.csv.gz"
+    },
+    {
+      "method": "GET",
+      "url": "https://www.onweightlifting.ca/records",
+      "body": null,
+      "status": 200,
+      "contentType": "text/html; charset=UTF-8",
+      "file": "09.html.gz"
+    },
+    {
+      "method": "GET",
+      "url": "https://www.onweightlifting.ca/_files/ugd/51aedf_76275d9fa8d546f097329805c44fa74e.pdf",
+      "body": null,
+      "status": 200,
+      "contentType": "application/pdf",
+      "file": "10.pdf.gz"
+    },
+    {
+      "method": "GET",
+      "url": "https://fedhaltero.qc.ca/informations.php",
+      "body": null,
+      "status": 200,
+      "contentType": "text/html; charset=UTF-8",
+      "file": "11.html.gz"
+    },
+    {
+      "method": "GET",
+      "url": "https://fedhaltero.qc.ca/Uploads/Records_hommes_QC_nouvelles_cat____gories_31_05_26.pdf",
+      "body": null,
+      "status": 200,
+      "contentType": "application/pdf",
+      "file": "12.pdf.gz"
+    },
+    {
+      "method": "GET",
+      "url": "https://fedhaltero.qc.ca/Uploads/Records_femmes_QC_nouvelles_cat____gories_29_08_26.pdf",
+      "body": null,
+      "status": 200,
+      "contentType": "application/pdf",
+      "file": "13.pdf.gz"
+    },
+    {
+      "method": "GET",
+      "url": "https://fedhaltero.qc.ca/Uploads/QCM_Qu____bec_display_groups_2026_11_25_12h33_26.xlsx",
+      "body": null,
+      "status": 200,
+      "contentType": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      "file": "14.bin.gz"
+    },
+    {
+      "method": "GET",
+      "url": "https://www.saskweightlifting.com/saskatchewan-records",
+      "body": null,
+      "status": 200,
+      "contentType": "text/html;charset=utf-8",
+      "file": "15.html.gz"
+    },
+    {
+      "method": "GET",
+      "url": "https://docs.google.com/spreadsheets/d/172DRl24NQFkhfjuCEaAG-674DA-l1cc0RdeMqaWezq4/export?format=xlsx",
+      "body": null,
+      "status": 200,
+      "contentType": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      "file": "16.bin.gz"
+    },
+    {
+      "method": "GET",
+      "url": "https://docs.google.com/spreadsheets/d/1eVG0BNcQvkoYZnxVBh7vnrj5VIcFRRmf60qcxVaDHA8/export?format=xlsx",
+      "body": null,
+      "status": 200,
+      "contentType": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      "file": "17.bin.gz"
+    },
+    {
+      "method": "GET",
+      "url": "https://docs.google.com/spreadsheets/d/1T42JSnKjANBJK93eS7GaMRKjlwKkF6OT1MDaf2uLO8I/export?format=xlsx",
+      "body": null,
+      "status": 200,
+      "contentType": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      "file": "18.bin.gz"
+    }
+  ]
+}

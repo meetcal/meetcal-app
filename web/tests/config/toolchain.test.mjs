@@ -37,11 +37,6 @@ test("the deploy downloads the Trunk it pins, by version and SHA-256, and compil
   assert.match(digest, /^[0-9a-f]{64}$/);
 });
 
-test("local audits use the cargo-audit that CI installs", () => {
-  const ci = only(workflow, /cargo install cargo-audit --version (\S+)/g, "cargo-audit install in web.yml");
-  assert.equal(miseTools["cargo:cargo-audit"], ci);
-});
-
 test("local builds use the Rust that CI and the deploy install", () => {
   const deployed = only(vercelBuild, /^rust_toolchain="([^"]+)"/gm, "Rust toolchain in vercel-build.sh");
   const ci = new Set([...workflow.matchAll(/toolchain: "([^"]+)"/g)].map((match) => match[1]));

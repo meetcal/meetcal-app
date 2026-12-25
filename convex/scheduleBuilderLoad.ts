@@ -24,6 +24,7 @@ import {
   type WidgetRow,
 } from './scrapers/parse/meets';
 import { SPORT80_SITES } from './lib/sport80Sites';
+import { knownVenuePart } from './lib/venue';
 
 const SPORT80_HOST = new URL(SPORT80_SITES.USAW.origin).host;
 const NOT_UPCOMING = "Sport80 doesn't list this event as upcoming, so MeetCal can't add it";
@@ -165,8 +166,6 @@ export function searchQueryOf(query: string): string {
   return trimmed;
 }
 
-const KNOWN = (part: string) => part !== '' && part !== 'Unknown';
-
 type ListedEvent = WidgetRow & { id: string };
 
 const isListedEvent = (row: WidgetRow): row is ListedEvent => row.isEvent && row.id !== null;
@@ -175,7 +174,7 @@ function placeOf(address: string | null): string {
   const trimmed = address?.trim() ?? '';
   if (trimmed === '') return '';
   const { city, state } = parseAddress(trimmed);
-  return [city, state].filter(KNOWN).join(', ');
+  return [city, state].map(knownVenuePart).filter(Boolean).join(', ');
 }
 
 export function meetMatchOf(row: ListedEvent): MeetMatch {

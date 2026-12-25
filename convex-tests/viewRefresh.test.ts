@@ -68,6 +68,8 @@ async function seedMeets(h: ReturnType<typeof harness>, rosters: Record<string, 
   }
 }
 
+const JUNE_OPEN = { name: 'June Open', startDate: '2026-06-20', endDate: '2026-06-21', venueName: 'Hall', venueStreet: '1 Main St', venueCity: 'Orlando', venueState: 'FL', venueZip: '32801' };
+
 describe('targeted refresh', () => {
   it('sends every hint kind to the builder of each view it can change, and only then consumes it', async () => {
     const h = harness(
@@ -247,7 +249,7 @@ describe('targeted refresh', () => {
   });
 
   it('gives a meet whose roster changed the timelines of its new entrant, though a result of another entrant changed too', async () => {
-    const h = harness({ meets: [{ name: 'June Open' }], athletes: [entrant('Ada', 'June Open')], lifting_results: [] });
+    const h = harness({ meets: [JUNE_OPEN], athletes: [entrant('Ada', 'June Open')], lifting_results: [] });
     await writeView(h.ctx as never, MEET_INDEX_VIEW, jsonChunks(['June Open']), []);
     await rebuildMeet(h.ctx as never, 'June Open');
     await h.fake.db.insert('athletes', entrant('Bo', 'June Open'));
@@ -529,7 +531,7 @@ describe('full rebuild', () => {
       const log = jest.spyOn(console, 'log').mockImplementation(() => {});
       const date = new Date(Date.now() - 30 * 86_400_000).toISOString().slice(0, 10);
       const h = harness({
-        meets: [{ name: 'June Open' }],
+        meets: [JUNE_OPEN],
         athletes: [entrant('Ada', 'June Open')],
         lifting_results: [{ ...result('Ada', date, 100), nameKey: 'an old key' }],
       });
