@@ -207,7 +207,7 @@ it("runs a search typed offline once the connection returns, and says nothing wa
   await advance(SEARCH_DEBOUNCE_MS);
   expect(JSON.stringify(tree.toJSON())).toContain("Offline");
 
-  await act(async () => setConnected(true));
+  await act(async () => dropAndRestoreConnection());
   expect(mockSearch).not.toHaveBeenCalled();
   expect(JSON.stringify(tree.toJSON())).not.toContain("No athletes found");
 
