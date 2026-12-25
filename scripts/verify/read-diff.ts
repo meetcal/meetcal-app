@@ -1,0 +1,25 @@
+import { execFileSync, spawnSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
+
+import { diffLines, type DiffLine, type DiffLines } from './diff-lines';
+
+const READ_WHOLE_REPOSITORY = 256 * 1024 * 1024;
+
+const git = (...args: string[]) => execFileSync('git', args, { encoding: 'utf8', maxBuffer: READ_WHOLE_REPOSITORY });
+
+const linesOfNewFile = (path: string): DiffLine[] => readFileSync(path, 'utf8').split('\n').map((text, index) => ({ path, line: index + 1, text }));
+
+export const linesChangedSinceMaster = (): DiffLines => {
+  const base = git('merge-base', 'origin/master', 'HEAD').trim();
+  const { added, removed } = diffLines(git('diff', '-U0', '--no-renames', '--no-ext-diff', '--no-color', base));
+  const untracked = git('ls-files', '--others', '--exclude-standard', '-z').split('\0').filter((path) => /\.(?:tsx?|rs|swift)$/.test(path));
+  return { added: [...added, ...untracked.flatMap(linesOfNewFile)], removed };
+};
+
+export const linesThatRead = (text: string): DiffLine[] => {
+  const found = spawnSync('git', ['grep', '-nF', '--untracked', '-e', text], { encoding: 'utf8', maxBuffer: READ_WHOLE_REPOSITORY });
+  return found.stdout.split('\n').flatMap((hit) => {
+    const [, path, line, rest] = /^([^:]+):(\d+):(.*)$/.exec(hit) ?? [];
+    return path === undefined || rest === undefined ? [] : [{ path, line: Number(line), text: rest }];
+  });
+};

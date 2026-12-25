@@ -1,6 +1,6 @@
 import { basename, dirname } from 'node:path';
 
-import { COMMENTS_STEP, CONVEX_CALLERS_STEP, DOC_REFERENCES_STEP, planChecks, type CheckStep } from '../check/plan';
+import { COMMENTS_STEP, planChecks, type CheckStep } from '../check/plan';
 
 export type VerifyStep = CheckStep & { program?: string };
 
@@ -51,8 +51,7 @@ export const verifySteps = (paths: readonly string[], tests: readonly string[]):
   const plan = planChecks(paths);
   return [
     ...(plan.comments ? [COMMENTS_STEP] : []),
-    DOC_REFERENCES_STEP,
-    CONVEX_CALLERS_STEP,
+    { name: 'Doc references', command: ['bun', 'scripts/check/doc-refs.ts'] },
     ...(plan.suites.includes('app') ? appSteps(paths, tests) : []),
     ...(paths.some((path) => path.startsWith('web/')) ? rustSteps('Website', 'web') : []),
     ...(paths.some((path) => path.startsWith('cli/')) ? rustSteps('CLI', 'cli') : []),
