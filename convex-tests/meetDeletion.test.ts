@@ -141,6 +141,14 @@ describe('deleting a meet', () => {
     await expect(run(world().ctx, { meets: [] })).rejects.toThrow('name at least one meet');
   });
 
+  it('refuses a blank name, which is what an unfinished builder claim is stored under', async () => {
+    const claim = { meet: '', eventId: '9', loadedAt: 1 };
+    const store = fakeMutationCtx({ meets: [meetRow(MEET, EVENT)], schedule_builder_loads: [claim] });
+    for (const blank of ['', ' ']) await expect(run(store.ctx, { meets: [MEET, blank], dryRun: false })).rejects.toThrow('meet is required');
+    expect(store.rows('schedule_builder_loads')).toEqual([claim]);
+    expect(store.rows('meets')).toHaveLength(1);
+  });
+
   it('covers every table with a meet field, apart from results, rankings and the write order of saved sessions', () => {
     const KEPT = ['intl_rankings', 'lifting_results', 'saved_session_resets', 'wch_result_files'];
     const holdsMeet = Object.entries(schema.tables).flatMap(([table, { validator }]) => (validator.kind === 'object' && 'meet' in validator.fields ? [table] : []));

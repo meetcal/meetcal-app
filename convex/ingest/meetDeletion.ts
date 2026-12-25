@@ -9,6 +9,7 @@ import { meetByName } from '../lib/meetData';
 import { linkedResultTitles, rosterDocs, sessionDocs, sport80EntrantDocs } from '../lib/meetReads';
 import { DOCUMENTS_BEFORE_THE_OVERFLOW_PROBE } from '../lib/readBudget';
 import { ENTRIES_PAGE, entriesEventId, meetOfEntries } from '../lib/sport80Meets';
+import { requireNonEmpty } from '../lib/validation';
 import { viewChunksWithPrefix, viewHeadersWithPrefix } from '../lib/views';
 import { meetViewsPrefix } from '../lib/viewKeys';
 import { recordWrite } from './hints';
@@ -99,6 +100,7 @@ export const deleteMeets = internalMutation({
   handler: async (ctx, { meets, dryRun = true }): Promise<MeetDeletion> => {
     const names = new Set(typeof meets === 'string' ? [meets] : meets);
     if (names.size === 0) throw new Error('name at least one meet to delete');
+    for (const name of names) requireNonEmpty('meet', name);
     const targets = await entryTargetsByMeet(ctx);
     const answer: MeetDeletion = { dryRun, deleted: { ...NONE_DELETED }, meets: [] };
     for (const meet of names) {
