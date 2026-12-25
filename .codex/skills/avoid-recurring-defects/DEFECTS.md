@@ -122,6 +122,14 @@ Each entry: what it looks like here, what to do instead, and a search that finds
 
 **Search:** `rg` the exact expression you just replaced, across `src convex web/src cli/src plugins docs`.
 
+## A Neighbour's Defect Copied With Its Code
+
+**Looks like:** a new screen, query or command is modelled on the one beside it, or both are moved onto one shared piece, and what was wrong with the first is now wrong twice: a raw `TypeError: Network request failed` under a Retry button, a list with no offline state, a filter that skips a hidden federation. "It should look like the club list" asks for its look, not its bugs.
+
+**Do instead:** before you copy or extract, go through the original's states one by one (loading, empty, offline, failed, one row, thousands of rows) and compare each with what the rest of the app does. Where a shared helper exists, use it in the shared piece, so the original is fixed too, and say so in the summary. For a load that failed or is offline that helper is `loadFailureCopy` (`src/lib/load-failure.ts`): an error's own `message` is for the log, never for the screen.
+
+**Search:** `rg "\{(error|\w*Error)(\.message)?\}" src --glob '*.tsx'` for error text shown as it is, and `rg "loadFailureCopy" src` for the screens to follow.
+
 ## State That Does Not Recover After A Failure
 
 **Looks like:** a guard set before the work and never cleared when the work fails: a "requested" ref that blocks a retry after a failed fetch, a throttle kept after the call it throttles failed, a login marked collected before its token exists.
