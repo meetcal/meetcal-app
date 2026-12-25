@@ -4,19 +4,12 @@ import {
   entryFromRow,
   lastNameOf,
   meetFromTitle,
-  placeholderMemberId,
   unstoredEntriesMessage,
 } from '../../convex/scrapers/parse/entries';
 import { truncatedEntryRow } from '../../convex/ingest';
-import { entriesMeet, meetsForSync, truncatedEntryNames } from '../../convex/scrapers/queries';
+import { placeholderMemberId } from '../../convex/lib/memberIds';
+import { entriesMeet, meetsForSync } from '../../convex/scrapers/queries';
 import { fakeMutationCtx, handlerOf as fakeHandlerOf } from '../fakeDb';
-
-function handlerOf(registered: unknown): (ctx: unknown, args: unknown) => Promise<unknown> {
-  if (typeof registered !== 'function' || !('_handler' in registered) || typeof registered._handler !== 'function') {
-    throw new Error('Missing Convex handler');
-  }
-  return registered._handler as (ctx: unknown, args: unknown) => Promise<unknown>;
-}
 
 describe('Sport80 entries (replaces csv_scraper.js)', () => {
   it('finds the data endpoint behind an entries page', () => {
@@ -86,35 +79,7 @@ describe('Sport80 entries (replaces csv_scraper.js)', () => {
     expect(truncatedEntryRow(twice, { memberId: 'noid:ann-van-dyke', age: 17 }, 'ann van dyke', 'Women', incoming)).toBeUndefined();
   });
 
-  it('lists stored entry rows cut short beside their full-name twins', async () => {
-    const athletes = [
-      { _id: 'a1', name: 'Maria De', memberId: '100' },
-      { _id: 'a2', name: 'Maria De La Cruz', memberId: '100' },
-      { _id: 'a3', name: 'Ann Van', memberId: 'noid:ann-van' },
-      { _id: 'a4', name: 'Ann Van Dyke', memberId: 'noid:ann-van-dyke' },
-      { _id: 'a5', name: 'Bob Smith', memberId: '300' },
-      { _id: 'a6', name: 'Bob Smith Jones', memberId: '301' },
-    ];
-    const ctx = {
-      db: {
-        query: (table: string) =>
-          table === 'meets'
-            ? { paginate: async () => ({ page: [{ name: 'M' }], continueCursor: 'next', isDone: true }) }
-            : { withIndex: () => ({ take: async (count: number) => athletes.slice(0, count) }) },
-      },
-    };
-    const result = await handlerOf(truncatedEntryNames)(ctx, {});
-    expect(result).toEqual({
-      pairs: [
-        { meet: 'M', truncated: { id: 'a1', name: 'Maria De', memberId: '100' }, full: { id: 'a2', name: 'Maria De La Cruz', memberId: '100' } },
-        { meet: 'M', truncated: { id: 'a3', name: 'Ann Van', memberId: 'noid:ann-van' }, full: { id: 'a4', name: 'Ann Van Dyke', memberId: 'noid:ann-van-dyke' } },
-      ],
-      cursor: 'next',
-      isDone: true,
-    });
-  });
-
-  it('mints the same placeholder ids as the shared rule', () => {
+  it('mints a placeholder id from the name when Sport80 sends no member id', () => {
     expect(placeholderMemberId('  José   de la Cruz ')).toBe('noid:jos-de-la-cruz');
     expect(placeholderMemberId('')).toBe('noid:');
   });

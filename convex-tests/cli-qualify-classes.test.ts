@@ -1,15 +1,12 @@
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
 import { CLASS_ERAS } from '../convex/lib/referenceData';
-
-const ROOT = join(__dirname, '..');
+import { readFromProject } from '@/test-support/project-files';
 
 function quoted(list: string): string[] {
   return [...list.matchAll(/['"]([^'"]+)['"]/g)].flatMap((match) => match[1] ?? []);
 }
 
 function cliClasses(name: string): string[] {
-  const source = readFileSync(join(ROOT, 'cli', 'src', 'commands', 'qualify.rs'), 'utf8');
+  const source = readFromProject('cli', 'src/commands/qualify.rs');
   const list = new RegExp(`const ${name}: &\\[&str\\] = &\\[([^\\]]*)\\];`).exec(source)?.[1];
   if (list === undefined) throw new Error(`${name} not found in qualify.rs`);
   return quoted(list);

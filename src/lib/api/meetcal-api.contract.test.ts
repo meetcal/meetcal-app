@@ -9,7 +9,7 @@ import { fetchSavedSessions } from '@/lib/api/saved-sessions-api';
 import { mapApiAthletes, mapApiYearBests } from '@/lib/api/api-athlete-mappers';
 import { mapPackageSchedule } from '@/lib/api/api-meet-mappers';
 import { resetServerClockForTests } from '@/lib/api/server-clock';
-import { isClockCall } from './json-transport-stub';
+import { isClockCall } from '@/test-support/json-transport-stub';
 import { setApiTransportForTests, type ApiCall } from './transport';
 import type { MeetName } from '@/data/types/meet';
 import { itemAt, valueAt } from '@/test-support/checked-access';
