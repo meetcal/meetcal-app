@@ -46,7 +46,8 @@ const UNREAD_DATE = new RegExp(`\\b${MONTH}\\.?\\s+\\d|\\b\\d{1,2}\\w*\\s+${MONT
 const MONTH_NAME = 'jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?';
 const WEEKDAY = '(?:mon|tue|tues|wed|wednes|thu|thur|thurs|fri|sat|satur|sun)(?:day)?';
 const DATE_WORD = `(?:${MONTH_NAME}|${WEEKDAY}|\\d{1,2}(?:st|nd|rd|th)?|\\d{4}|dates?|to|through|till|until|and|tb[acd]|tentative)\\b`;
-const ONLY_A_DATE = new RegExp(`^(?!to\\b|through\\b|till\\b|until\\b)(?:${DATE_WORD}|[\\s,.:;&*!()/–—-])+$`, 'i');
+const DATE_PUNCTUATION = '[\\s,.:;&*!()/–—-]';
+const ONLY_A_DATE = new RegExp(`^(?!${DATE_PUNCTUATION}*(?:to|through|till|until)\\b)(?:${DATE_WORD}|${DATE_PUNCTUATION})+$`, 'i');
 
 const UNKNOWN = 'TBD';
 const MAX_ADDRESS_LINE_LENGTH = 60;

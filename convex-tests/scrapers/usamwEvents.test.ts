@@ -84,6 +84,7 @@ describe('USA Masters events (usamasters.net)', () => {
     ['no date, above a deadline in brackets', 'A Masters<br>June 15, 2026 (entry deadline)', { name: 'A Masters' }],
     ['no date, above a period in brackets', 'A Masters<br>May 28, 2026 - May 31, 2027 (qualification period)', { name: 'A Masters' }],
     ['no date, above the end of a period', 'A Masters<br>Until May 28, 2026', { name: 'A Masters' }],
+    ['no date, above the end of a period in brackets', 'A Masters<br>(Until May 28, 2026)', { name: 'A Masters' }],
     ['no date, above a word that starts like a month', 'A Masters<br>Juniors 2026', { name: 'A Masters' }],
     ['a full weekday and an abbreviated month', 'A Masters<br>Thursday, Sept. 9 to Sat. Sept. 11, 2027', { name: 'A Masters', year: 2027 }],
     ['a short weekday and one label', 'A Masters<br>Date: Sat, April 24, 2027', { name: 'A Masters', year: 2027 }],
