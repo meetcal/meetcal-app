@@ -17,28 +17,33 @@ enum CompDataDestination: String, AppEnum {
     ]
 
     var title: String {
+        Self.caseDisplayRepresentations[self].map { String(localized: $0.title) } ?? rawValue
+    }
+
+    var noun: String {
         switch self {
-        case .qualifyingTotals:
-            return "Qualifying Totals"
-        case .standards:
-            return "A/B Standards"
-        case .rankings:
-            return "International Rankings"
-        case .records:
-            return "Records"
+        case .qualifyingTotals: return "qualifying totals"
+        case .standards: return "A/B standards"
+        case .rankings: return "international rankings"
+        case .records: return "records"
+        }
+    }
+
+    var systemImage: String {
+        switch self {
+        case .qualifyingTotals: return "target"
+        case .standards: return "chart.bar"
+        case .rankings: return "globe.americas.fill"
+        case .records: return "medal.fill"
         }
     }
 
     var url: URL {
         switch self {
-        case .qualifyingTotals:
-            return MeetCalDeepLinks.qualifyingTotals
-        case .standards:
-            return MeetCalDeepLinks.standards
-        case .rankings:
-            return MeetCalDeepLinks.rankings
-        case .records:
-            return MeetCalDeepLinks.records
+        case .qualifyingTotals: return MeetCalDeepLinks.qualifyingTotals
+        case .standards: return MeetCalDeepLinks.standards
+        case .rankings: return MeetCalDeepLinks.rankings
+        case .records: return MeetCalDeepLinks.records
         }
     }
 }
@@ -114,6 +119,8 @@ struct CompDataFilters {
         gender == nil && ageCategory == nil && weightClass == nil
             && event == nil && recordType == nil && meet == nil
     }
+
+    var list: String? { event ?? recordType ?? meet }
 
     static func clean(_ value: String?) -> String? {
         guard let trimmed = value?.trimmingCharacters(in: .whitespacesAndNewlines), !trimmed.isEmpty else {

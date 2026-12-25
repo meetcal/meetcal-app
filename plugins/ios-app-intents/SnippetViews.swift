@@ -50,6 +50,8 @@ struct SnippetRow: Identifiable {
 }
 
 struct SnippetListView: View {
+    nonisolated static let defaultRowLimit = 8
+
     let title: String
     let subtitle: String?
     let rows: [SnippetRow]
@@ -90,7 +92,7 @@ struct SnippetListView: View {
                     .buttonStyle(.borderedProminent)
                 }
             } else {
-                ForEach(rows.prefix(8)) { row in
+                ForEach(rows.prefix(Self.defaultRowLimit)) { row in
                     HStack(alignment: .center, spacing: 8) {
                         if !row.leading.isEmpty {
                             SnippetChip(text: row.leading, color: row.leadingColor)

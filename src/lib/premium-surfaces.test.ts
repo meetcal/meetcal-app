@@ -15,16 +15,20 @@ const PREMIUM_SCREENS = [
   "src/app/schedule-toolbar/widget-settings.tsx",
 ];
 
-const PREMIUM_SOURCES = [
-  "liveQualifyingTotalsResult(",
-  "liveStandardsResult(",
-  "liveRankingsResult(",
-  "liveRecordsResult(",
-  "qualifyingTotalsPayload()",
-  "standardsPayload()",
-  "intlRankingsPayload()",
-  "MeetCalAPI.shared.athlete(",
-];
+const COMP_DATA_INTENTS: Readonly<Record<string, string>> = {
+  GetQualifyingTotalsIntent: "liveQualifyingTotalsResult",
+  GetStandardsIntent: "liveStandardsResult",
+  GetRankingsIntent: "liveRankingsResult",
+  GetRecordsIntent: "liveRecordsResult",
+};
+
+const LIVE_ANSWERS = Object.values(COMP_DATA_INTENTS);
+
+const SAVED_PAYLOADS = ["qualifyingTotalsPayload()", "standardsPayload()", "intlRankingsPayload()"];
+
+const PREMIUM_READS = [...LIVE_ANSWERS, ...SAVED_PAYLOADS, "savedCompDataAnswer(", "MeetCalAPI.shared.athlete("];
+
+const GATE = "guard PremiumGate.isUnlocked else";
 
 const PREMIUM_ENDPOINTS = [
   "MeetCalAPI.shared.qualifyingTotals()",
@@ -69,32 +73,30 @@ describe("premium surfaces", () => {
   });
 
   it("every Siri intent that reads premium data checks the entitlement first", () => {
-    const premiumIntents = intentBodies.filter(([, body]) =>
-      PREMIUM_SOURCES.some((source) => body.includes(source)),
+    const premiumIntents = intentBodies.filter(([, body]) => PREMIUM_READS.some((read) => body.includes(read)));
+    expect(premiumIntents.map(([name]) => name).sort()).toEqual(
+      ["GetAthleteResultsIntent", ...Object.keys(COMP_DATA_INTENTS)].sort(),
     );
-    expect(premiumIntents.map(([name]) => name).sort()).toEqual([
-      "GetAthleteResultsIntent",
-      "GetQualifyingTotalsIntent",
-      "GetRankingsIntent",
-      "GetRecordsIntent",
-      "GetStandardsIntent",
-    ]);
-    for (const [name, body] of premiumIntents) {
-      const gate = body.indexOf("guard PremiumGate.isUnlocked else");
-      const firstRead = Math.min(
-        ...PREMIUM_SOURCES.map((source) => body.indexOf(source)).filter((index) => index >= 0),
-      );
-      expect({ name, gated: gate >= 0 && gate < firstRead }).toEqual({ name, gated: true });
+    for (const [name, live] of Object.entries(COMP_DATA_INTENTS)) {
+      const reads = (declarations.get(name) ?? "").split("\n").filter((line) => PREMIUM_READS.some((read) => line.includes(read)));
+      expect(reads).toEqual([expect.stringMatching(new RegExp(`await gatedCompDataAnswer\\(\\.\\w+, filters: filters, live: ${live}\\)$`))]);
     }
+    const athleteResults = declarations.get("GetAthleteResultsIntent") ?? "";
+    expect(athleteResults).toContain(GATE);
+    expect(athleteResults.indexOf(GATE)).toBeLessThan(athleteResults.indexOf("MeetCalAPI.shared.athlete("));
+  });
+
+  it("the shared competition data answer checks the entitlement before it reads", () => {
+    const gated = declarations.get("gatedCompDataAnswer") ?? "";
+    const reads = [gated.indexOf("savedCompDataAnswer("), gated.indexOf("live(filters)")];
+    expect(gated).toContain(GATE);
+    for (const read of reads) expect(read).toBeGreaterThan(gated.indexOf(GATE));
+    expect(intents.split("savedCompDataAnswer(")).toHaveLength(3);
+    expect(intents.split(".savedPayload")).toHaveLength(2);
   });
 
   it("the premium tables are only fetched by the gated lookups", () => {
-    const helpers = new Set([
-      "liveQualifyingTotalsResult",
-      "liveStandardsResult",
-      "liveRankingsResult",
-      "liveRecordsResult",
-    ]);
+    const helpers = new Set(LIVE_ANSWERS);
     for (const [name, body] of declarations) {
       if (helpers.has(name)) continue;
       for (const endpoint of PREMIUM_ENDPOINTS) {
@@ -103,7 +105,7 @@ describe("premium surfaces", () => {
     }
     for (const file of ["Queries.swift", "SemanticIndex.swift", "Entities.swift"]) {
       const source = read(`plugins/ios-app-intents/${file}`);
-      for (const endpoint of [...PREMIUM_ENDPOINTS, ...PREMIUM_SOURCES]) {
+      for (const endpoint of [...PREMIUM_ENDPOINTS, ...PREMIUM_READS]) {
         expect({ file, endpoint, found: source.includes(endpoint) }).toEqual({
           file,
           endpoint,
