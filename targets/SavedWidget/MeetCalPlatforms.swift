@@ -40,8 +40,13 @@ enum MeetCalPlatforms {
         return hexByKey[firstWord] ?? neutralHex
     }
 
-    static func color(_ platform: String) -> Color {
-        let hex = hex(platform)
+    static func hex(fromAppColor appColor: String?) -> UInt32? {
+        guard let appColor, appColor.count == 7, appColor.hasPrefix("#") else { return nil }
+        return UInt32(appColor.dropFirst(), radix: 16)
+    }
+
+    static func color(_ platform: String, appColor: String? = nil) -> Color {
+        let hex = hex(fromAppColor: appColor) ?? hex(platform)
         return Color(
             red: Double((hex >> 16) & 0xFF) / 255,
             green: Double((hex >> 8) & 0xFF) / 255,

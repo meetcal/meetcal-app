@@ -1,4 +1,5 @@
 import { NativeModules } from 'react-native';
+import { platformColor } from '@/constants/Colors';
 import type { SavedSession } from '@/lib/saved-sessions-store';
 import { MeetName } from '@/data/types/meet';
 import { createSessionDetailsDeepLink } from '@/utils/deepLinks';
@@ -71,6 +72,7 @@ export function buildSavedWidgetRows(
       id: session.id,
       meet: session.meet,
       platform: session.platform,
+      platformColor: platformColor(session.platform),
       session_number: session.sessionNumber,
       start_time: session.startTime,
       weigh_in_time: session.weighInTime,
