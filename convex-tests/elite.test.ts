@@ -20,6 +20,7 @@ import {
   standardFor,
   standardTables,
   type EliteAnswer,
+  withoutLotNumberRepeats,
 } from '../convex/lib/elite';
 import { qpoints, type RankedFields, sinclair } from '../convex/lib/leaderboard';
 import {
@@ -370,8 +371,10 @@ describe('results:wsoElite', () => {
   it('scores a member by their name’s results while no lifter holds any of them, and not once a namesake lifter does or two members share the name', async () => {
     const womenOf = async (more: Record<string, Record<string, unknown>[]>) =>
       (await run(actionCtx(more), {})).lists.overall.women.map((row) => row.name);
-    const adaIsL1 = { lifter_memberships: [{ membership: '1', athleteId: 'L1' }] };
+    const adaIsL1 = { lifter_memberships: [{ membership: '1', athleteId: 'L1' }], lifter_names: [{ nameKey: 'ada', athleteId: 'L1' }] };
     expect(await womenOf(adaIsL1)).toEqual(['Ada', 'Bea']);
+    const adasResultIsL2s = { lifting_results: [{ ...stored('Ada', '2025-06-01', "Open Women's 63kg", 62, 90, 110), lifterId: 'L2' }] };
+    expect(await womenOf({ ...adaIsL1, lifter_names: [{ nameKey: 'robin goad', athleteId: 'L1' }], ...adasResultIsL2s })).toEqual(['Ada', 'Bea']);
     expect(
       await womenOf({ ...adaIsL1, lifting_results: [{ ...stored('Ada', '2023-06-01', "Open Women's 63kg", 62, 70, 90), lifterId: 'L2' }] }),
     ).toEqual(['Bea']);
@@ -381,9 +384,45 @@ describe('results:wsoElite', () => {
           { membership: '1', athleteId: 'L1' },
           { membership: '5', athleteId: 'L5' },
         ],
+        lifter_names: ['L1', 'L5'].map((athleteId) => ({ nameKey: 'ada', athleteId })),
         athletes: [registration('5', 'Ada', 'Carolina', 'Nationals 2025', 25)],
       }),
     ).toEqual(['Bea']);
+  });
+
+  it('lists a lifter once who is registered under their membership number and under a lot number', async () => {
+    const answerFor = (lotName: string, lotAge: number) =>
+      run(
+        actionCtx({
+          athletes: [registration('1166', lotName, 'Carolina', 'Nationals 2025', lotAge)],
+          lifter_memberships: [{ membership: '1', athleteId: 'L1' }],
+          lifter_names: [{ nameKey: 'ada', athleteId: 'L1' }],
+          lifting_results: [
+            { ...stored('Ada', '2025-06-01', "Open Women's 63kg", 62, 95, 115), lifterId: 'L1' },
+            { ...stored('Ada', '2023-06-01', "Open Women's 63kg", 62, 70, 90), lifterId: 'L2' },
+          ],
+        }),
+        {},
+      );
+    const once = await answerFor('Ada', 25);
+    expect(once.lists.overall.women.map((row) => [row.name, row.total])).toEqual([
+      ['Ada', 210],
+      ['Bea', 140],
+    ]);
+    const namesake = await answerFor('Ada', 50);
+    expect(namesake.lists.overall.women.map((row) => [row.name, row.total])).toEqual([
+      ['Ada', 210],
+      ['Ada', 200],
+      ['Bea', 140],
+    ]);
+  });
+
+  it('keeps a lot-number member when the results of the name are a different lifter’s than the linked member’s', () => {
+    const member = { name: 'Ada', wso: 'Carolina', gender: 'Women' as const, birthYear: 2000 };
+    const [linked, lot] = [{ memberKey: '1000001', member, lifter: 'L1' }, { memberKey: '1166', member, lifter: null }];
+    expect(withoutLotNumberRepeats([linked, lot], 'L2')).toEqual([linked, lot]);
+    expect(withoutLotNumberRepeats([linked, lot], 'L1')).toEqual([linked]);
+    expect(withoutLotNumberRepeats([linked, lot], null)).toEqual([linked]);
   });
 
   it('scores each list by the method asked for', async () => {

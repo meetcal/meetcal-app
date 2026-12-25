@@ -2,9 +2,9 @@ import { attemptCounts } from './attempts';
 import { isListOf, isNumber, isPairOf, isRecord, isString } from './json';
 import { ATHLETE_RESULTS_MAX, readAll } from './boundedRead';
 import type { QueryCtx } from '../_generated/server';
-import type { Doc } from '../_generated/dataModel';
+import type { Doc, Id } from '../_generated/dataModel';
 import { clubKey, sameClub } from './clubs';
-import { lifterOfMembership } from './lifterHistory';
+import { lifterOfEntry } from './lifterHistory';
 import { apiRowOf, countedLifterOf, entriesOfLifter, rosterPersonKey, soleLiftersAmong } from './lifterKeys';
 import { normalizeName } from './names';
 import { toApiLiftingResult } from './results';
@@ -18,6 +18,7 @@ import { compareBytes, compareCollated } from './sort';
 import { TIMELINE_READ_BATCH, meetResultDocs, rosterDocs } from './meetReads';
 import { isShownByDefault } from './federations';
 import { groupBy } from './groupBy';
+import { mapInBatches } from './concurrency';
 
 export type StatsRow = {
   key: string;
@@ -53,9 +54,10 @@ async function ownEditionResults(ctx: QueryCtx, meet: string): Promise<Doc<'lift
 
 async function statsEntries(ctx: QueryCtx, meet: string): Promise<StatsEntry[]> {
   const [athletes, results] = await Promise.all([rosterDocs(ctx, meet), ownEditionResults(ctx, meet)]);
-  const lifterOfMember = await liftersOfMembers(ctx, athletes);
+  const resultNames = new Set(results.map((row) => normalizeName(row.name)));
+  const entryLifters = await liftersOfEntries(ctx, athletes.filter((athlete) => resultNames.has(normalizeName(athlete.name))));
   const sole = soleLiftersAmong(results.map(apiRowOf));
-  const lifterOfEntry = (entry: Doc<'athletes'>) => lifterOfMember.get(entry.memberId) ?? null;
+  const lifterOfEntry = (entry: Doc<'athletes'>) => entryLifters.get(entry._id) ?? null;
   const roster = groupBy([...athletes].sort(inRosterOrder), (athlete) => normalizeName(athlete.name));
 
   const entered = results.map((row) => {
@@ -88,10 +90,9 @@ async function statsEntries(ctx: QueryCtx, meet: string): Promise<StatsEntry[]> 
   return joined;
 }
 
-async function liftersOfMembers(ctx: QueryCtx, athletes: readonly Doc<'athletes'>[]): Promise<Map<string, string>> {
-  const members = [...new Set(athletes.flatMap((athlete) => (athlete.memberId ? [athlete.memberId] : [])))];
-  const lifters = await Promise.all(members.map(async (memberId) => [memberId, await lifterOfMembership(ctx, memberId)] as const));
-  return new Map(lifters.flatMap(([memberId, lifter]) => (lifter === null ? [] : [[memberId, lifter] as const])));
+async function liftersOfEntries(ctx: QueryCtx, athletes: readonly Doc<'athletes'>[]): Promise<Map<Id<'athletes'>, string>> {
+  const lifters = await mapInBatches(athletes, TIMELINE_READ_BATCH, async (athlete) => [athlete._id, athlete.memberId ? await lifterOfEntry(ctx, athlete) : null] as const);
+  return new Map(lifters.flatMap(([id, lifter]) => (lifter === null ? [] : [[id, lifter] as const])));
 }
 
 function rosterEntryFor(entries: readonly Doc<'athletes'>[], age: string | undefined): Doc<'athletes'> | undefined {

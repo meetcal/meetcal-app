@@ -2,6 +2,7 @@ import type { Doc } from '../_generated/dataModel';
 import { isoDateOf, isoDaysAfter } from './dates';
 import { isPlaceholderMeet, type SessionRow, type ZoneFormatters } from './meetData';
 import { todayAtMeet } from './meetStatus';
+import { memberIdNamesLifter } from './memberIds';
 import { normalizeName } from './names';
 import { compareBytes } from './sort';
 
@@ -51,7 +52,7 @@ export function entrantIdentity(name: string, lifterNameKeys: readonly string[],
 }
 
 export function isEntrant(identity: EntrantIdentity, row: Pick<SessionRow, 'name' | 'member_id'>): boolean {
-  return identity.memberships.has(row.member_id) || identity.nameKeys.has(normalizeName(row.name));
+  return identity.nameKeys.has(normalizeName(row.name)) || (identity.memberships.has(row.member_id) && memberIdNamesLifter({ memberId: row.member_id, name: row.name }, identity.nameKeys));
 }
 
 export function upcomingEntryOf(meet: Doc<'meets'>, row: SessionRow): UpcomingEntry {
