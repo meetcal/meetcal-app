@@ -1,14 +1,12 @@
-use crate::{
-    types::lifting_results::{LiftingResults, PRs, PrMarks},
-    utils::{
-        athletes::{LifterPick, history},
-        cell::Cell,
-        make_rate::make_rate_tables,
-        output::{self, Report, Rows, column},
-    },
+use crate::utils::{
+    athletes::{LifterPick, history},
+    cell::Cell,
+    make_rate::make_rate_tables,
+    output::{self, Report, Rows, column},
 };
 use anyhow::Result;
 use clap::Parser;
+use meetcal_wire::answers::{LiftingResult, PrMarks};
 
 #[derive(Parser)]
 #[command(
@@ -32,7 +30,7 @@ pub async fn run(args: SearchArgs) -> Result<()> {
     Ok(())
 }
 
-pub(crate) fn report(results: &[LiftingResults], prs: &PrMarks) -> Report {
+pub(crate) fn report(results: &[LiftingResult], prs: &PrMarks) -> Report {
     let meets = results.iter().map(|meet| {
         let [sn1, sn2, sn3, cj1, cj2, cj3] = meet.attempts().map(Cell::number);
         [
@@ -79,8 +77,14 @@ pub(crate) fn report(results: &[LiftingResults], prs: &PrMarks) -> Report {
         .table("make_rate", by_lift)
 }
 
-pub(crate) fn get_prs(results: &[LiftingResults], prs: &PrMarks) -> PRs {
-    let at = |index: Option<usize>, lift: fn(&LiftingResults) -> f64| {
+pub(crate) struct PRs {
+    pub(crate) snatch_best: f64,
+    pub(crate) cj_best: f64,
+    pub(crate) total_best: f64,
+}
+
+pub(crate) fn get_prs(results: &[LiftingResult], prs: &PrMarks) -> PRs {
+    let at = |index: Option<usize>, lift: fn(&LiftingResult) -> f64| {
         index.and_then(|index| results.get(index)).map_or(0.0, lift)
     };
     PRs {
@@ -93,8 +97,8 @@ pub(crate) fn get_prs(results: &[LiftingResults], prs: &PrMarks) -> PRs {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::types::lifting_results::ByLift;
     use crate::utils::stats::tests::raw_row;
+    use meetcal_wire::answers::ByLift;
 
     fn current(snatch: Option<usize>, cj: Option<usize>, total: Option<usize>) -> PrMarks {
         PrMarks {

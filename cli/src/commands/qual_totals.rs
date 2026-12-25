@@ -2,13 +2,13 @@ use anyhow::Result;
 use clap::Parser;
 use serde_json::json;
 
-use crate::types::standards::{QualifyingTotal, QualifyingTotalCategory};
 use crate::utils::backend::{queries, query};
 use crate::utils::cell::Cell;
 use crate::utils::federations::HIDDEN_FEDERATIONS;
 use crate::utils::filters::{Criterion, gender_as_matched, no_match};
 use crate::utils::output::{self, Report, Rows, column};
 use crate::utils::stats::Gender;
+use meetcal_wire::answers::{QualifyingTotal, QualifyingTotalCategory};
 
 #[derive(Parser)]
 #[command(

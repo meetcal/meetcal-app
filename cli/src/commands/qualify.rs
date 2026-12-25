@@ -3,8 +3,6 @@ use clap::Parser;
 
 use chrono::Utc;
 
-use crate::types::lifting_results::LiftingResults;
-use crate::types::standards::{QualifyingTotal, Standards};
 use crate::utils::athletes::{LifterPick, history};
 use crate::utils::backend::{NoArgs, queries, query};
 use crate::utils::bests::{YEAR_BESTS_YEARS, cutoff_date};
@@ -16,7 +14,9 @@ use crate::utils::output::{self, Report, Rows, column};
 use crate::utils::stats::{
     Division, Gender, Lift, PLAUSIBLE_BODY_WEIGHT, chronological, valid_lift, valid_total,
 };
-use crate::utils::weight_class::WeightClass;
+use meetcal_wire::answers::LiftingResult;
+use meetcal_wire::answers::{QualifyingTotal, Standard};
+use meetcal_wire::weight_class::WeightClass;
 
 #[derive(Parser)]
 #[command(
@@ -141,7 +141,7 @@ fn class_for(body_weight: f64, classes: &[WeightClass]) -> Option<WeightClass> {
         .find(|class| class.limit() >= body_weight)
 }
 
-pub(crate) fn bests_within(rows: &[LiftingResults], cutoff: &str, limit: f64) -> (f64, f64, f64) {
+pub(crate) fn bests_within(rows: &[LiftingResult], cutoff: &str, limit: f64) -> (f64, f64, f64) {
     rows.iter()
         .filter(|row| !is_hidden_federation(&row.federation))
         .filter(|row| row.date.as_str() >= cutoff)
@@ -166,7 +166,7 @@ pub(crate) struct Target {
     pub(crate) retired: Option<WeightClass>,
 }
 
-fn usa_results(rows: Vec<LiftingResults>) -> Vec<LiftingResults> {
+fn usa_results(rows: Vec<LiftingResult>) -> Vec<LiftingResult> {
     rows.into_iter()
         .filter(|row| !is_hidden_federation(&row.federation))
         .collect()
@@ -175,7 +175,7 @@ fn usa_results(rows: Vec<LiftingResults>) -> Vec<LiftingResults> {
 pub async fn run(args: QualifyArgs) -> Result<()> {
     let (athlete, standards, totals) = tokio::try_join!(
         history(&args.name, &args.pick),
-        query::<Vec<Standards>, _>(queries::STANDARDS, &NoArgs {}),
+        query::<Vec<Standard>, _>(queries::STANDARDS, &NoArgs {}),
         query::<Vec<QualifyingTotal>, _>(queries::QUALIFYING_TOTALS, &NoArgs {}),
     )?;
     let rows = usa_results(athlete.rows);
@@ -208,10 +208,10 @@ pub async fn run(args: QualifyArgs) -> Result<()> {
 }
 
 pub(crate) fn report(
-    latest: &LiftingResults,
+    latest: &LiftingResult,
     target: &Target,
     (snatch, cj, total): (f64, f64, f64),
-    standards: &[Standards],
+    standards: &[Standard],
     totals: &[QualifyingTotal],
 ) -> Report {
     let name = latest.name.clone();
@@ -342,7 +342,7 @@ fn gap_cells(needed: f64, best: f64) -> [Cell; 2] {
     [Cell::number(needed), Cell::text(status)]
 }
 
-pub(crate) fn standards_table(standards: &[Standards], target: &Target, total: f64) -> Rows {
+pub(crate) fn standards_table(standards: &[Standard], target: &Target, total: f64) -> Rows {
     let columns = [
         column("category", "Category"),
         column("level", "Level"),
@@ -500,7 +500,7 @@ mod tests {
             bests_within(&rows, "2025-10-12", target.class.limit()),
             (70.0, 90.0, 160.0)
         );
-        let standard = |weight_class: &str, standard_a: f64| Standards {
+        let standard = |weight_class: &str, standard_a: f64| Standard {
             age_category: "U15".into(),
             gender: "Men".into(),
             weight_class: weight_class.into(),
@@ -627,7 +627,7 @@ mod tests {
 
     #[test]
     fn tables_show_what_is_met_and_what_is_left() {
-        let standards = vec![Standards {
+        let standards = vec![Standard {
             age_category: "Youth".into(),
             gender: "Men".into(),
             weight_class: "+94kg".into(),

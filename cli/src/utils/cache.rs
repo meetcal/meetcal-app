@@ -2,6 +2,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
+use meetcal_wire::envelope::TAG_ARGUMENT;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
@@ -15,8 +16,6 @@ pub(crate) const MAX_CACHE_BYTES: u64 = 64 * 1024 * 1024;
 pub(crate) const MAX_ANSWER_BYTES: usize = 16 * 1024 * 1024;
 
 pub(crate) const ACCESS_PASS_MIN_HOLD_MS: i64 = 5 * 60 * 1000;
-
-pub(crate) const TAG_ARGUMENT: &str = "ifNoneMatch";
 
 const PASS_FILE: &str = "pass.json";
 const ANSWERS_DIR: &str = "answers";
@@ -408,7 +407,7 @@ mod tests {
 #[cfg(test)]
 mod properties {
     use super::*;
-    use crate::fuzz_config::{fuzz_config, json_value};
+    use meetcal_wire::testing::{fuzz_config, json_value};
     use proptest::prelude::*;
 
     proptest! {

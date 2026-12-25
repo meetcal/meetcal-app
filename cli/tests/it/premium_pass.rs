@@ -4,7 +4,7 @@ use crate::support::requests::{authorizations, request_bodies, request_paths};
 use crate::support::run::scratch;
 use crate::support::server::{OK, reply, serve};
 use meetcal::utils::access::{Access, LOGIN_NEEDED};
-use meetcal::utils::backend::{PassRefused, functions, premium_action_from, queries, query_from};
+use meetcal::utils::backend::{PassRefused, actions, premium_action_from, queries, query_from};
 use serde_json::{Value, json};
 
 const ROWS: &str = r#"{"status":"success","value":[{"meet":"Test Meet"}]}"#;
@@ -13,7 +13,7 @@ async fn read_club(base_url: &str, access: &Access) -> anyhow::Result<Value> {
     query_from(
         base_url,
         access,
-        queries::CLUB_MEET_STATS,
+        queries::CLUB_MEET_STATS.reading::<Value>(),
         &json!({ "club": "Test Barbell" }),
     )
     .await
@@ -35,10 +35,10 @@ async fn a_logged_in_read_fetches_the_pass_once_and_carries_it() {
 
     read_club(&base_url, &access).await.unwrap();
     read_club(&base_url, &access).await.unwrap();
-    let _: Value = query_from(
+    query_from(
         &base_url,
         &access,
-        queries::MEET_SCHEDULE,
+        queries::MEET_SCHEDULE.reading::<Value>(),
         &json!({ "meet": "Test Meet" }),
     )
     .await
@@ -271,18 +271,18 @@ async fn only_a_dated_search_fetches_the_pass() {
         FAR_FUTURE,
     ));
 
-    let _: Value = query_from(
+    query_from(
         &base_url,
         &access,
-        queries::SEARCH,
+        queries::SEARCH.reading::<Value>(),
         &json!({"query": "Smi"}),
     )
     .await
     .unwrap();
-    let _: Value = query_from(
+    query_from(
         &base_url,
         &access,
-        queries::SEARCH,
+        queries::SEARCH.reading::<Value>(),
         &json!({"query": "Smith", "startDate": "2026-01-01", "endDate": "2026-12-31"}),
     )
     .await
@@ -313,13 +313,18 @@ async fn a_premium_action_carries_the_pass_and_renews_it_like_a_query() {
     ));
     let args = json!({"from": "2025-01-01", "to": "2025-12-31", "by": "total", "limit": 25});
 
-    let answer: Value = premium_action_from(&base_url, &access, functions::LEADERBOARD, &args)
-        .await
-        .unwrap();
+    let answer = premium_action_from(
+        &base_url,
+        &access,
+        actions::WSO_ELITE.reading::<Value>(),
+        &args,
+    )
+    .await
+    .unwrap();
 
     assert_eq!(answer["federations"], json!(["USAW"]));
     let bodies = request_bodies(&requests);
-    assert_eq!(bodies[1]["path"], "results:leaderboard");
+    assert_eq!(bodies[1]["path"], "results:wsoElite");
     assert_eq!(bodies[1]["args"]["pass"], "old");
     assert_eq!(bodies[3]["args"]["pass"], "new");
     assert_eq!(bodies[3]["args"]["by"], "total");
@@ -335,10 +340,10 @@ async fn a_premium_action_carries_the_pass_and_renews_it_like_a_query() {
 async fn a_refused_premium_action_without_a_login_says_to_log_in() {
     let (base_url, requests) = serve(vec![failed(401, "access pass required")]);
 
-    let error = premium_action_from::<Value, _>(
+    let error = premium_action_from(
         &base_url,
         &Access::anonymous(),
-        functions::LEADERBOARD,
+        actions::WSO_ELITE.reading::<Value>(),
         &json!({"from": "2025-01-01", "to": "2025-12-31", "by": "total"}),
     )
     .await

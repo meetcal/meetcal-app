@@ -3,7 +3,7 @@ use clap::{Parser, ValueEnum};
 use serde_json::{Map, Value};
 
 use crate::types::leaderboard::{LeaderboardAnswer, LeaderboardRow};
-use crate::utils::backend::{functions, premium_action};
+use crate::utils::backend::{actions, premium_action};
 use crate::utils::cell::Cell;
 use crate::utils::federations::HIDDEN_FEDERATIONS;
 use crate::utils::filters::{
@@ -193,7 +193,7 @@ pub async fn run(args: LeaderboardArgs) -> Result<()> {
     let (scope, LeaderboardAnswer { rows, federations }) = match group {
         Some(group) => {
             let answer = group
-                .ask(functions::LEADERBOARD, fields, RANKING_LABEL)
+                .ask(actions::LEADERBOARD, fields, RANKING_LABEL)
                 .await?;
             (scope_of(group), answer)
         }
@@ -203,7 +203,7 @@ pub async fn run(args: LeaderboardArgs) -> Result<()> {
             }
             let mut progress = Progress::new(RANKING_LABEL);
             progress.update("");
-            let answer = premium_action(functions::LEADERBOARD, &Value::Object(fields)).await?;
+            let answer = premium_action(actions::LEADERBOARD, &Value::Object(fields)).await?;
             drop(progress);
             ("all athletes".to_string(), answer)
         }

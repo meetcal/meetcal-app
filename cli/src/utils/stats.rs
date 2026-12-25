@@ -1,5 +1,5 @@
-use crate::types::lifting_results::{LiftingResults, PrMarks};
-use crate::utils::weight_class::WeightClass;
+use meetcal_wire::answers::{LiftingResult, PrMarks};
+use meetcal_wire::weight_class::WeightClass;
 
 pub(crate) const SINCLAIR_MEN: (f64, f64) = (0.722_762_521, 193.609);
 pub(crate) const SINCLAIR_WOMEN: (f64, f64) = (0.787_004_341, 153.757);
@@ -155,7 +155,7 @@ pub(crate) fn qpoints_apply(division: &Division) -> bool {
     )
 }
 
-pub fn row_qpoints(row: &LiftingResults) -> Option<f64> {
+pub fn row_qpoints(row: &LiftingResult) -> Option<f64> {
     let division = Division::parse(&row.age);
     if !plausible(row) || !qpoints_apply(&division) {
         return None;
@@ -163,7 +163,7 @@ pub fn row_qpoints(row: &LiftingResults) -> Option<f64> {
     qpoints(row.total, row.body_weight, division.gender?)
 }
 
-pub fn row_sinclair(row: &LiftingResults) -> Option<f64> {
+pub fn row_sinclair(row: &LiftingResult) -> Option<f64> {
     if !plausible(row) {
         return None;
     }
@@ -174,7 +174,7 @@ pub fn row_sinclair(row: &LiftingResults) -> Option<f64> {
     )
 }
 
-pub(crate) fn consistent_total(row: &LiftingResults) -> bool {
+pub(crate) fn consistent_total(row: &LiftingResult) -> bool {
     row.total <= 0.0 || (row.total - (row.snatch_best + row.cj_best)).abs() <= 0.5
 }
 
@@ -183,14 +183,14 @@ pub(crate) const MAX_CJ: f64 = 275.0;
 pub(crate) const MAX_TOTAL: f64 = 500.0;
 pub(crate) const MAX_ATTEMPT_JUMP: f64 = 1.5;
 
-pub fn plausible(row: &LiftingResults) -> bool {
+pub fn plausible(row: &LiftingResult) -> bool {
     consistent_total(row)
         && row.total <= MAX_TOTAL
         && plausible_lift(row, Lift::Snatch)
         && plausible_lift(row, Lift::CleanAndJerk)
 }
 
-fn plausible_lift(row: &LiftingResults, lift: Lift) -> bool {
+fn plausible_lift(row: &LiftingResult, lift: Lift) -> bool {
     let ceiling = match lift {
         Lift::Snatch => MAX_SNATCH,
         Lift::CleanAndJerk => MAX_CJ,
@@ -215,11 +215,11 @@ fn plausible_lift(row: &LiftingResults, lift: Lift) -> bool {
         })
 }
 
-pub(crate) fn valid_total(row: &LiftingResults) -> Option<f64> {
+pub(crate) fn valid_total(row: &LiftingResult) -> Option<f64> {
     (row.total > 0.0 && plausible(row)).then_some(row.total)
 }
 
-pub(crate) fn valid_lift(row: &LiftingResults, lift: Lift) -> Option<f64> {
+pub(crate) fn valid_lift(row: &LiftingResult, lift: Lift) -> Option<f64> {
     let best = lift.best(row);
     (best > 0.0 && plausible(row)).then_some(best)
 }
@@ -238,14 +238,14 @@ impl Lift {
         }
     }
 
-    pub(crate) fn attempts(self, row: &LiftingResults) -> [f64; 3] {
+    pub(crate) fn attempts(self, row: &LiftingResult) -> [f64; 3] {
         match self {
             Lift::Snatch => [row.snatch1, row.snatch2, row.snatch3],
             Lift::CleanAndJerk => [row.cj1, row.cj2, row.cj3],
         }
     }
 
-    pub(crate) fn best(self, row: &LiftingResults) -> f64 {
+    pub(crate) fn best(self, row: &LiftingResult) -> f64 {
         match self {
             Lift::Snatch => row.snatch_best,
             Lift::CleanAndJerk => row.cj_best,
@@ -253,7 +253,7 @@ impl Lift {
     }
 }
 
-pub(crate) fn bombed_out(row: &LiftingResults) -> bool {
+pub(crate) fn bombed_out(row: &LiftingResult) -> bool {
     row.snatch_best <= 0.0 || row.cj_best <= 0.0 || row.total <= 0.0
 }
 
@@ -274,7 +274,7 @@ impl AttemptHabits {
     }
 }
 
-pub(crate) fn attempt_habits(rows: &[&LiftingResults], lift: Lift) -> AttemptHabits {
+pub(crate) fn attempt_habits(rows: &[&LiftingResult], lift: Lift) -> AttemptHabits {
     let mut habits = AttemptHabits::default();
     let (mut jumps_1_2, mut jumps_2_3, mut shares) = (Vec::new(), Vec::new(), Vec::new());
     for row in rows {
@@ -330,18 +330,18 @@ impl PrFlags {
     }
 }
 
-fn oldest_first(a: &LiftingResults, b: &LiftingResults) -> std::cmp::Ordering {
+fn oldest_first(a: &LiftingResult, b: &LiftingResult) -> std::cmp::Ordering {
     a.date.cmp(&b.date).then_with(|| a.meet.cmp(&b.meet))
 }
 
-pub(crate) fn chronological(rows: &[LiftingResults]) -> Vec<&LiftingResults> {
-    let mut sorted: Vec<&LiftingResults> = rows.iter().collect();
+pub(crate) fn chronological(rows: &[LiftingResult]) -> Vec<&LiftingResult> {
+    let mut sorted: Vec<&LiftingResult> = rows.iter().collect();
     sorted.sort_by(|a, b| oldest_first(a, b));
     sorted
 }
 
-pub(crate) fn chronological_indexes(rows: &[LiftingResults]) -> Vec<(usize, &LiftingResults)> {
-    let mut indexed: Vec<(usize, &LiftingResults)> = rows.iter().enumerate().collect();
+pub(crate) fn chronological_indexes(rows: &[LiftingResult]) -> Vec<(usize, &LiftingResult)> {
+    let mut indexed: Vec<(usize, &LiftingResult)> = rows.iter().enumerate().collect();
     indexed.sort_by(|(a, row_a), (b, row_b)| oldest_first(row_a, row_b).then_with(|| b.cmp(a)));
     indexed
 }
@@ -366,10 +366,11 @@ pub(crate) mod tests {
         bw: f64,
         snatch: [f64; 3],
         cj: [f64; 3],
-    ) -> LiftingResults {
+    ) -> LiftingResult {
         let best = |lifts: [f64; 3]| lifts.iter().copied().fold(0.0, f64::max);
         let (sb, cb) = (best(snatch), best(cj));
-        LiftingResults {
+        LiftingResult {
+            lifter_id: None,
             federation: "USAW".into(),
             meet: meet.into(),
             date: date.into(),
@@ -583,7 +584,7 @@ pub(crate) mod tests {
         assert_eq!(PrFlags::default().marks(), "");
     }
 
-    pub(crate) fn raw_row(snatch: [f64; 3], cj: [f64; 3]) -> LiftingResults {
+    pub(crate) fn raw_row(snatch: [f64; 3], cj: [f64; 3]) -> LiftingResult {
         row(
             "A",
             "2026-04-04",
@@ -634,7 +635,7 @@ pub(crate) mod tests {
 #[cfg(test)]
 mod properties {
     use super::*;
-    use crate::fuzz_config::fuzz_config;
+    use meetcal_wire::testing::fuzz_config;
     use proptest::prelude::*;
 
     fn gender() -> impl Strategy<Value = Gender> {

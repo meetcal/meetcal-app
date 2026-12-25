@@ -1,3 +1,4 @@
+use meetcal_wire::envelope::sent_or_null;
 use serde::de::Error;
 use serde::{Deserialize, Deserializer};
 
@@ -12,7 +13,9 @@ pub(crate) struct LeaderboardRow {
     pub(crate) snatch_best: f64,
     pub(crate) cj_best: f64,
     pub(crate) total: f64,
+    #[serde(deserialize_with = "sent_or_null")]
     pub(crate) sinclair: Option<f64>,
+    #[serde(deserialize_with = "sent_or_null")]
     pub(crate) qpoints: Option<f64>,
     pub(crate) value: f64,
 }

@@ -29,7 +29,7 @@ pub(crate) async fn year_bests(names: &[String]) -> Result<HashMap<String, Named
         .map(|batch| json!({ "names": batch, "cutoffDate": cutoff }))
         .collect();
     let mut bests = HashMap::new();
-    for rows in query_each::<Vec<NamedBests>>(queries::BESTS, batches).await? {
+    for rows in query_each(queries::BESTS, batches).await? {
         for row in rows {
             bests.insert(row.name.clone(), row);
         }

@@ -1,11 +1,11 @@
 use anyhow::Result;
 use clap::Parser;
 
-use crate::types::lifting_results::AdaptiveRecord;
 use crate::utils::backend::{queries, query};
 use crate::utils::cell::Cell;
 use crate::utils::output::{self, Report, Rows, column};
 use crate::utils::stats::Gender;
+use meetcal_wire::answers::AdaptiveRecord;
 use serde_json::json;
 
 #[derive(Parser)]

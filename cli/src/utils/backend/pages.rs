@@ -1,13 +1,10 @@
 use anyhow::{Context, Result, anyhow};
-use serde::{Deserialize, de::DeserializeOwned};
+use serde::de::DeserializeOwned;
 use serde_json::Value;
 use tokio::task::JoinSet;
 
-use super::catalog::Query;
-use super::{convex_url, default_access, query_from};
+use super::{Query, convex_url, default_access, query_from};
 
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
 pub(crate) struct Page {
     pub(crate) json: String,
     pub(crate) cursor: String,
@@ -16,12 +13,12 @@ pub(crate) struct Page {
 
 pub(crate) const CONCURRENT_READS: usize = 12;
 
-pub(crate) async fn query_each<T>(query: Query, args: Vec<Value>) -> Result<Vec<T>>
+pub(crate) async fn query_each<T>(query: Query<T>, args: Vec<Value>) -> Result<Vec<T>>
 where
     T: DeserializeOwned + Send + 'static,
 {
     let jobs = args.into_iter().map(move |args| async move {
-        query_from::<T, _>(&convex_url(), default_access(), query, &args).await
+        query_from(&convex_url(), default_access(), query, &args).await
     });
     in_order(CONCURRENT_READS, jobs).await
 }
@@ -89,52 +86,14 @@ where
 
 #[cfg(test)]
 mod tests {
-    use super::super::catalog::queries;
-    use super::super::wire::{QueryResponse, read_answer};
     use super::*;
-    use serde_json::json;
     use std::time::Duration;
-
-    fn answer(value: Value) -> QueryResponse {
-        serde_json::from_value(value).unwrap()
-    }
 
     fn page(rows: &[u32], cursor: &str, is_done: bool) -> Page {
         Page {
             json: serde_json::to_string(rows).unwrap(),
             cursor: cursor.to_string(),
             is_done,
-        }
-    }
-
-    #[test]
-    fn a_page_is_a_value_answer_carrying_its_rows_as_json_text() {
-        let page: Page = read_answer(
-            queries::MEET_NAMES_PAGE,
-            answer(json!({"status": "success", "value": {
-                "json": "[1,2]", "cursor": "c1", "isDone": false
-            }})),
-        )
-        .unwrap();
-        assert_eq!(page.json, "[1,2]");
-        assert_eq!(page.cursor, "c1");
-        assert!(!page.is_done);
-
-        for value in [
-            json!([1, 2]),
-            json!({"json": "[]", "isDone": true}),
-            json!({"json": "[]", "cursor": "c", "isDone": "yes"}),
-            json!({"json": [], "cursor": "c", "isDone": true}),
-        ] {
-            let error = read_answer::<Page>(
-                queries::MEET_NAMES_PAGE,
-                answer(json!({"status": "success", "value": value})),
-            )
-            .unwrap_err();
-            assert_eq!(
-                error.to_string(),
-                "Unexpected answer from MeetCal query meets:namesPage"
-            );
         }
     }
 

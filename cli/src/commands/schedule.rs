@@ -4,12 +4,12 @@ use anyhow::Result;
 use clap::Parser;
 use serde_json::json;
 
-use crate::types::meets::ScheduleRow;
 use crate::utils::backend::{queries, query};
 use crate::utils::cell::Cell;
 use crate::utils::filters::{Criterion, narrow, parse_date};
 use crate::utils::names::{NameKind, not_found};
 use crate::utils::output::{self, Report, Rows, column};
+use meetcal_wire::answers::ScheduleRow;
 
 #[derive(Parser)]
 #[command(

@@ -3,14 +3,14 @@ use chrono::Utc;
 use serde_json::json;
 use tokio::task::JoinSet;
 
-use crate::types::meets::Meet;
-use crate::types::meets::{MeetName, NamesPage};
+use crate::types::meets::MeetName;
 use crate::utils::backend::{
     NoArgs, Page, PagesRead, collect_pages_within, queries, query, unfinished,
 };
 use crate::utils::federations::HIDDEN_FEDERATIONS;
-use crate::utils::folding::folded_words;
 use crate::utils::format::capitalized;
+use meetcal_wire::answers::Meet;
+use meetcal_wire::names::fold;
 
 pub(crate) const MAX_SUGGESTIONS: usize = 5;
 
@@ -53,6 +53,20 @@ impl NameKind {
     }
 }
 
+pub(crate) fn folded_words(value: &str) -> String {
+    let lettered: String = fold(value)
+        .chars()
+        .map(|character| {
+            if character.is_alphanumeric() {
+                character
+            } else {
+                ' '
+            }
+        })
+        .collect();
+    lettered.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
 pub(crate) async fn upcoming_meets() -> Result<Vec<Meet>> {
     let now = Utc::now().timestamp_millis() / HOUR_MS * HOUR_MS;
     query(queries::UPCOMING_MEETS, &json!({ "now": now })).await
@@ -93,7 +107,7 @@ pub(crate) async fn meet_names_between(
     let read = collect_pages_within(function, max_pages, |cursor| {
         let args = names_page_args(source, &after, &before, cursor);
         async move {
-            let page: NamesPage = query(queries::MEET_NAMES_PAGE, &args).await?;
+            let page = query(queries::MEET_NAMES_PAGE, &args).await?;
             Ok(Page {
                 json: page.json,
                 is_done: page.next.is_none(),
@@ -555,12 +569,17 @@ mod tests {
 #[cfg(test)]
 mod properties {
     use super::*;
-    use crate::fuzz_config::fuzz_config;
-    use crate::utils::folding::fold;
+    use meetcal_wire::testing::fuzz_config;
     use proptest::prelude::*;
 
     proptest! {
         #![proptest_config(fuzz_config())]
+
+        #[test]
+        fn folded_words_fold_to_themselves(name in ".{0,24}") {
+            let words = folded_words(&name);
+            prop_assert_eq!(folded_words(&words), words);
+        }
 
         #[test]
         fn suggestions_are_at_most_the_limit_of_distinct_candidates(

@@ -1,8 +1,8 @@
 use crate::types::group::GroupYear;
-use crate::types::wrapped::WrappedStats;
 use crate::utils::cell::Cell;
 use crate::utils::format::number;
 use crate::utils::output::{Rows, column, export_only};
+use meetcal_wire::answers::WrappedStats;
 
 #[derive(Debug, PartialEq)]
 pub(crate) struct MetricComparison {
