@@ -13,7 +13,7 @@ The watch app shows the sessions saved for the meet selected on the iPhone, that
 | What the iPhone sends and applies | `src/components/navigation/WatchSync.tsx`, `src/hooks/useWatchSync.ts`, `src/lib/watch-snapshot.ts`, `src/lib/watch-changes.ts` |
 | The messages' fields | `src/utils/watchContract.ts` |
 
-The watch compiles the same Swift files as the home screen widget and Siri: the row model and platform colors in `targets/SavedWidget/`, and the Convex client and schedule grouping in `plugins/ios-app-intents/`. `plugins/withWatchTargets.js` adds those files to the watch targets by reference, so there is no copy to keep in step. A Swift file shared with the watch goes in its `SHARED_SOURCES`.
+The watch compiles the same Swift files as the home screen widget and Siri: the row model and platform colors in `targets/SavedWidget/`, and the Convex client and schedule grouping in `plugins/ios-app-intents/`. `plugins/withWatchTargets.js` adds those files to the watch targets by reference, so there is no copy to keep in step. The widgets draw the color the app sends with each saved session (`platformColor`). Siri, the watch and an iPhone widget row saved by an older version read the table in `targets/SavedWidget/MeetCalPlatforms.swift`, and an Android row without a color stays neutral. A Swift file shared with the watch goes in its `SHARED_SOURCES`.
 
 That plugin also creates the complication's target itself. A complication has to be embedded in the watch app, so its target must be made after the watch app's, and `@bacons/apple-targets` makes targets in the order the disk lists them. Prebuild fails if the complication ends up anywhere else.
 

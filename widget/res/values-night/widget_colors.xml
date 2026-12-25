@@ -5,6 +5,5 @@
   <color name="widget_text_secondary">#AEAEB2</color>
   <color name="widget_divider">#38383A</color>
   <color name="widget_bg">#1C1C1E</color>
-  <color name="widget_chip_black">#48484A</color>
   <color name="widget_chip_blue">#0A84FF</color>
 </resources>

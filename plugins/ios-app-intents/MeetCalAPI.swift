@@ -347,7 +347,6 @@ enum PassRefusal: Error {
 
 enum MeetCalAPIError: Error {
     case badStatus(Int)
-    case invalidURL
     case queryFailed
     case functionFailed(status: Int?)
 }

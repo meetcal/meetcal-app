@@ -15,6 +15,7 @@ export const SAVED_WIDGET_ROW_FIELDS = [
   "id",
   "meet",
   "platform",
+  "platformColor",
   "session_number",
   "start_time",
   "start_at_ms",
@@ -32,6 +33,7 @@ export type SavedWidgetRow = {
   id: string;
   meet: string;
   platform: string;
+  platformColor: string;
   session_number: number;
   start_time: string;
   start_at_ms?: number;
