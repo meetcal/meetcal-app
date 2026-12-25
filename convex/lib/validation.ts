@@ -1,5 +1,7 @@
 import { groupOf } from './json';
 import { ConvexError } from 'convex/values';
+import { plusYears } from './dates';
+import { MAX_NAME_LIST_LEN, MAX_NAME_LEN } from './requestLimits';
 
 export type ApiErrorData = { status: number; error: string; max?: number; code?: string };
 
@@ -32,11 +34,21 @@ export function isValidIsoDate(value: string): boolean {
   return days !== undefined && day >= 1 && day <= days;
 }
 
-export function canonicalMeetDate(value: string): string | null {
+export function requireDateRange({ from, to }: { from: string; to: string }, longest: { years: number; subject: string }): void {
+  if (!isValidIsoDate(from)) throw apiError(400, 'from must be a valid YYYY-MM-DD date');
+  if (!isValidIsoDate(to)) throw apiError(400, 'to must be a valid YYYY-MM-DD date');
+  if (to < from) throw apiError(400, 'to must not be before from');
+  if (to >= plusYears(from, longest.years)) throw apiError(400, `${longest.subject} at most ${longest.years} years: narrow the range`);
+}
+
+export function paddedMeetDate(value: string): string | null {
   const match = /^(\d{4})-(\d{1,2})-(\d{1,2})$/.exec(value.trim());
-  if (!match) return null;
-  const date = `${groupOf(match, 1)}-${groupOf(match, 2).padStart(2, '0')}-${groupOf(match, 3).padStart(2, '0')}`;
-  return isValidIsoDate(date) ? date : null;
+  return match && `${groupOf(match, 1)}-${groupOf(match, 2).padStart(2, '0')}-${groupOf(match, 3).padStart(2, '0')}`;
+}
+
+export function canonicalMeetDate(value: string): string | null {
+  const date = paddedMeetDate(value);
+  return date !== null && isValidIsoDate(date) ? date : null;
 }
 
 export function isKnownTimeZone(timeZone: string): boolean {
@@ -67,8 +79,6 @@ export function requirePresentIsoDate(field: string, value: string | undefined):
   return value;
 }
 
-export const MAX_NAME_LIST_LEN = 100;
-export const MAX_NAME_LEN = 400;
 
 export function requireTextList(field: string, values: readonly string[], maxItems: number): void {
   if (values.length === 0) throw apiError(400, `${field} is required`);

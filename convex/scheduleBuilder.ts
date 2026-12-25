@@ -1,13 +1,13 @@
+import { rosterDocs, sessionDocs, sport80EntrantDocs } from './lib/meetReads';
 import { v } from 'convex/values';
 import { internalMutation, mutation, query, type QueryCtx } from './_generated/server';
 import type { Doc, Id } from './_generated/dataModel';
-import { MEET_ROSTER_MAX, MEET_SESSIONS_MAX, readAll } from './lib/boundedRead';
-import { requireUserId } from './lib/access';
+import { refuseDeletedUser, requireUserId } from './lib/access';
 import { meetByName } from './lib/meetData';
 import { hasSession } from './lib/roster';
 import { apiError, requireNonEmpty } from './lib/validation';
 import { buildFromPublished, buildSchedule } from './lib/scheduleBuilder';
-import type { BuiltSchedule, PublishedBase, PublishedBuild, PublishedRow, RosterAthlete } from './lib/scheduleBuilderTypes';
+import type { BuiltSchedule, PublishedBase, PublishedBuild, RosterAthlete } from './lib/scheduleBuilderTypes';
 import { NO_ROSTER_CHANGES, publishedOptions, publishedPlatforms, rosterChangesOf, rosterEntrant, scratchEntrants, scratchRosterChanges, sport80Diff, type Sport80Diff, type RosterChanges } from './lib/scheduleRosterDiff';
 import { addedNote, sport80Changes, withdrawnNote } from './lib/scheduleChanges';
 import { labelOf, ownTimesLabel } from './lib/schedulePublishing';
@@ -26,16 +26,16 @@ import {
   type BuilderOptions,
   type ScheduleBase,
 } from './lib/scheduleBuilderOptions';
+import { DAY_MS, HOUR_MS } from './lib/dates';
 
 export const MAX_DRAFTS_PER_USER = 50;
 export const LOAD_COOLDOWN_MS = 10 * 60 * 1000;
 export const SIGNED_OUT_LOADS_PER_HOUR = 30;
 export const USER_LOADS_PER_HOUR = 10;
-export const LOAD_LOG_RETENTION_MS = 24 * 60 * 60 * 1000;
+export const LOAD_LOG_RETENTION_MS = DAY_MS;
 export const SIGNED_OUT_SEARCHES_PER_HOUR = 60;
 export const USER_SEARCHES_PER_HOUR = 20;
 const COOLDOWN_CLAIMS_READ = 50;
-const HOUR_MS = 60 * 60 * 1000;
 const LOAD_LOG_PRUNE_BATCH = 20;
 
 export const NOT_PUBLISHED = "This meet's schedule is no longer published. Open it again to start from what's on MeetCal now.";
@@ -45,14 +45,6 @@ export async function requireMeet(ctx: QueryCtx, meet: string) {
   const row = await meetByName(ctx, meet);
   if (!row) throw apiError(404, 'meet not found');
   return row;
-}
-
-async function rosterOf(ctx: QueryCtx, meet: string): Promise<RosterAthlete[]> {
-  return readAll(
-    ctx.db.query('athletes').withIndex('by_meet', (q) => q.eq('meet', meet)),
-    MEET_ROSTER_MAX,
-    'athletes of one meet',
-  );
 }
 
 export function checked(options: BuilderOptions, edits: readonly BuilderEdit[], base: ScheduleBase = 'entries'): void {
@@ -73,31 +65,19 @@ export async function scheduleVersion(ctx: QueryCtx, meet: string): Promise<stri
   return versionOf(await revisionOf(ctx, meet));
 }
 
-async function scheduleRowsOf(ctx: QueryCtx, meet: string): Promise<PublishedRow[]> {
-  return readAll(
-    ctx.db.query('session_schedule').withIndex('by_meet', (q) => q.eq('meet', meet)),
-    MEET_SESSIONS_MAX,
-    'sessions of one meet',
-  );
-}
-
 type MeetDates = Pick<Doc<'meets'>, 'name' | 'startDate' | 'endDate'>;
 
 export type PublishedMeet = { version: string | null; options: BuilderOptions; base: PublishedBase; diff: Sport80Diff; checkedAt: number | null };
 
 async function publishedMeetFrom(ctx: QueryCtx, meet: MeetDates, roster: RosterAthlete[]): Promise<PublishedMeet | null> {
   if (!roster.some(hasSession)) return null;
-  const rows = await scheduleRowsOf(ctx, meet.name);
+  const rows = await sessionDocs(ctx, meet.name);
   const check = await ctx.db
     .query('sport80_entrant_checks')
     .withIndex('by_meet', (q) => q.eq('meet', meet.name))
     .first();
   const sport80 = check
-    ? await readAll(
-        ctx.db.query('sport80_entrants').withIndex('by_meet', (q) => q.eq('meet', meet.name)),
-        MEET_ROSTER_MAX,
-        'Sport80 entrants of one meet',
-      )
+    ? await sport80EntrantDocs(ctx, meet.name)
     : null;
   const revision = await revisionOf(ctx, meet.name);
   const base = { rows, roster, sport80 };
@@ -105,11 +85,16 @@ async function publishedMeetFrom(ctx: QueryCtx, meet: MeetDates, roster: RosterA
 }
 
 export async function isPublished(ctx: QueryCtx, meet: string): Promise<boolean> {
-  return (await rosterOf(ctx, meet)).some(hasSession);
+  const seated = await ctx.db
+    .query('athletes')
+    .withIndex('by_meet_and_session', (q) => q.eq('meet', meet).gt('sessionNumber', undefined))
+    .first();
+  if (seated === null) return false;
+  return hasSession(seated) || (await rosterDocs(ctx, meet)).some(hasSession);
 }
 
 async function publishedPlatformsOf(ctx: QueryCtx, meet: string): Promise<Set<string>> {
-  return publishedPlatforms({ rows: await scheduleRowsOf(ctx, meet), roster: await rosterOf(ctx, meet) });
+  return publishedPlatforms({ rows: await sessionDocs(ctx, meet), roster: await rosterDocs(ctx, meet) });
 }
 
 export async function checkedOn(ctx: QueryCtx, meet: string, base: ScheduleBase, options: BuilderOptions): Promise<void> {
@@ -117,7 +102,7 @@ export async function checkedOn(ctx: QueryCtx, meet: string, base: ScheduleBase,
 }
 
 export async function publishedMeetOf(ctx: QueryCtx, meet: MeetDates): Promise<PublishedMeet | null> {
-  return publishedMeetFrom(ctx, meet, await rosterOf(ctx, meet.name));
+  return publishedMeetFrom(ctx, meet, await rosterDocs(ctx, meet.name));
 }
 
 export type BaseBuild =
@@ -125,7 +110,7 @@ export type BaseBuild =
   | { base: 'published'; schedule: PublishedBuild; published: PublishedMeet; changes: RosterChanges };
 
 export async function buildOn(ctx: QueryCtx, meet: MeetDates, base: ScheduleBase, options: BuilderOptions, edits: readonly BuilderEdit[]): Promise<BaseBuild> {
-  const roster = await rosterOf(ctx, meet.name);
+  const roster = await rosterDocs(ctx, meet.name);
   const published = await publishedMeetFrom(ctx, meet, roster);
   if (base === 'entries') {
     if (!published) return { base, schedule: buildSchedule(roster.map(rosterEntrant), options, edits), published, changes: NO_ROSTER_CHANGES };
@@ -139,7 +124,7 @@ export async function buildOn(ctx: QueryCtx, meet: MeetDates, base: ScheduleBase
 
 async function publishedSummaryOf(ctx: QueryCtx, meet: MeetDates, revision: Doc<'schedule_revisions'> | null): Promise<{ version: string | null; options: BuilderOptions } | null> {
   if (!(await isPublished(ctx, meet.name))) return null;
-  return { version: versionOf(revision), options: revision?.options ?? publishedOptions(await scheduleRowsOf(ctx, meet.name), meet) };
+  return { version: versionOf(revision), options: revision?.options ?? publishedOptions(await sessionDocs(ctx, meet.name), meet) };
 }
 
 export const defaults = query({
@@ -301,6 +286,7 @@ function refuseOver(allowance: HourlyAllowance, used: number) {
 export const claimLoad = internalMutation({
   args: { eventId: v.string(), userId: v.optional(v.string()) },
   handler: async (ctx, { eventId, userId }): Promise<{ recentMeet: string; loadedAt: number } | { claim: Id<'schedule_builder_loads'> }> => {
+    if (userId !== undefined) await refuseDeletedUser(ctx, userId);
     const now = Date.now();
     const stale = await ctx.db
       .query('schedule_builder_loads')
@@ -328,7 +314,7 @@ export const finishLoad = internalMutation({
   args: { claim: v.id('schedule_builder_loads'), meet: v.string() },
   handler: async (ctx, { claim, meet }): Promise<number> => {
     const loadedAt = Date.now();
-    await ctx.db.patch(claim, { meet, loadedAt });
+    if (await ctx.db.get(claim)) await ctx.db.patch(claim, { meet, loadedAt });
     return loadedAt;
   },
 });
@@ -336,6 +322,7 @@ export const finishLoad = internalMutation({
 export const claimSearch = internalMutation({
   args: { userId: v.optional(v.string()) },
   handler: async (ctx, { userId }) => {
+    if (userId !== undefined) await refuseDeletedUser(ctx, userId);
     const now = Date.now();
     const stale = await ctx.db
       .query('schedule_builder_searches')

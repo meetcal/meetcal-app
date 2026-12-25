@@ -3,7 +3,7 @@ import * as Effect from 'effect/Effect';
 import type { ActionCtx } from '../../_generated/server';
 import { internal } from '../../_generated/api';
 import { sourcesFailed, type SourceFailure } from '../../lib/cronAlerts';
-import type { RecordClass, RecordGroup } from '../parse/recordClass';
+import type { RecordClass, RecordGroup } from './recordClass';
 import { previewPrune, writeThenPrune, type PruneOptions } from './prune';
 import { recordRow, syncSummary, tally, type RowOutcome, type SyncCounts } from './recordRows';
 import { SourceUnreadable, storing } from './sourceError';

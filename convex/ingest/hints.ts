@@ -1,8 +1,8 @@
+import { scheduleRefresh } from '../views/shared';
 import { type MutationCtx } from '../_generated/server';
 import { mapInBatches } from '../lib/concurrency';
 import { earliestSince } from '../lib/viewKeys';
 import { bumpVersion, type SourceTable } from '../lib/views';
-import { scheduleRefresh } from '../views';
 
 export type WriteHint = { kind: string; key: string; since?: string };
 

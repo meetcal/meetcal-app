@@ -16,6 +16,7 @@ import { Sport80, Sport80HttpError, type RankingsReading } from './lib/sport80Ap
 import { federationOfSiteId, sourceIdOf, sport80FederationArg, sport80FederationOf, SPORT80_FEDERATIONS, type Sport80Federation } from '../lib/sport80Sites';
 import { formatAthleteResults, lifterSighting, rankingClasses, rankingClassIds, type LifterSighting, type RankingClass } from './parse/sport80';
 import { clusterByDate } from '../lib/resultDates';
+import { groupBy } from '../lib/groupBy';
 
 export const SPORT80_CONCURRENCY = 4;
 export const SIGHTINGS_PER_STORE = Math.min(100, MAX_LIFTER_SIGHTINGS);
@@ -79,8 +80,7 @@ export async function readSightings(
 }
 
 export function byAthleteBatches(sightings: readonly LifterSighting[]): LifterSighting[][] {
-  const byAthlete = new Map<string, LifterSighting[]>();
-  for (const sighting of sightings) byAthlete.set(sighting.athleteId, [...(byAthlete.get(sighting.athleteId) ?? []), sighting]);
+  const byAthlete = groupBy(sightings, (sighting) => sighting.athleteId);
   const batches: LifterSighting[][] = [];
   let batch: LifterSighting[] = [];
   for (const group of byAthlete.values()) {

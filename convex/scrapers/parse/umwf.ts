@@ -1,6 +1,6 @@
+import { liftNamed, recordClass, setLift, type RecordClass } from '../lib/recordClass';
 import { itemAt } from '../../lib/json';
 import { recordHolder, recordLift } from './holder';
-import { liftNamed, recordClass, setLift, type RecordClass } from './recordClass';
 import { parseCsv } from '../lib/csv';
 
 export const MEN_BASE_URL =

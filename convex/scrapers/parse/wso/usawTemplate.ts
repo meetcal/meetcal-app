@@ -1,8 +1,8 @@
+import { liftNamed, recordClass, setLift, type LiftName, type WsoRecord } from '../../lib/recordClass';
 import { parseCsv } from '../../lib/csv';
 import { recordDate, recordHolder, recordLift } from '../holder';
-import { liftNamed, recordClass, setLift, type LiftName } from '../recordClass';
-import type { WsoRecord } from './common';
 import { normalizeAgeGroup } from './flat';
+import { groupBy } from '../../../lib/groupBy';
 
 const COLUMN = { age: 2, gender: 3, min: 6, max: 7, lift: 8, record: 9, name: 10 } as const;
 
@@ -25,15 +25,17 @@ type Row = { age: string; gender: string; min: string; written: string; cell: (i
 
 function classNames(rows: readonly Row[], wso: string, warnings: string[]): Map<string, string> {
   const written = new Map<string, { age: string; gender: string; min: string; classes: Set<string> }>();
-  const ladders = new Map<string, number[]>();
   for (const row of rows) {
     const key = JSON.stringify([row.age, row.gender, row.min]);
     const group = written.get(key) ?? { age: row.age, gender: row.gender, min: row.min, classes: new Set<string>() };
     group.classes.add(row.written);
     written.set(key, group);
-    const ladder = JSON.stringify([row.age, row.gender]);
-    if (/^\d+(?:\.\d+)?$/.test(row.min)) ladders.set(ladder, [...(ladders.get(ladder) ?? []), Number(row.min)]);
   }
+  const ladderOf = ({ age, gender }: { age: string; gender: string }) => JSON.stringify([age, gender]);
+  const ladders = groupBy(
+    rows.filter(({ min }) => /^\d+(?:\.\d+)?$/.test(min)),
+    ladderOf,
+  );
   const names = new Map<string, string>();
   for (const [key, { age, gender, min, classes }] of written) {
     const [only] = classes;
@@ -41,7 +43,7 @@ function classNames(rows: readonly Row[], wso: string, warnings: string[]): Map<
       names.set(key, only);
       continue;
     }
-    const next = (ladders.get(JSON.stringify([age, gender])) ?? []).filter((m) => m > Number(min)).sort((a, b) => a - b)[0];
+    const next = (ladders.get(ladderOf({ age, gender })) ?? []).map((row) => Number(row.min)).filter((m) => m > Number(min)).sort((a, b) => a - b)[0];
     const name = next === undefined ? `${min}+` : String(next);
     warnings.push(`${wso} ${age} ${gender} from ${min} kg: the sheet names it ${[...classes].join(', ')}; stored as ${name}`);
     names.set(key, name);

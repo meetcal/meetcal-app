@@ -1,5 +1,6 @@
-import { isAnything } from './lib/json';
-import { MEETS_MAX, MEET_ROSTER_MAX, readAll } from './lib/boundedRead';
+import { linkedResultTitles, resultTitlesOf, sessionRosterDocs } from './lib/meetReads';
+import { isAnything, isString } from './lib/json';
+import { MEETS_MAX, readAll } from './lib/boundedRead';
 import { v } from 'convex/values';
 import { premiumQuery } from './lib/access';
 import { query, type QueryCtx } from './_generated/server';
@@ -13,12 +14,10 @@ import {
   computeTimelines,
   isPlaceholderMeet,
   joinRoster,
-  linkedResultTitles,
   meetByName,
   meetsNamed,
   MEET_ROWS_READ_PER_NAME,
   oldestMeetNamed,
-  resultTitlesOf,
   meetLocalDate,
   narrowSessions,
   meetPageBudget,
@@ -35,11 +34,12 @@ import {
   type ZoneFormatters,
 } from './lib/meetData';
 import { namesOfLifter } from './lib/lifterCandidates';
-import { membershipsOfLifter } from './lib/lifterHistory';
+import { membershipsOfLifter, registrationsOfMember } from './lib/lifterHistory';
 import {
   compareUpcomingEntries,
   entrantIdentity,
   isEntrant,
+  latestStartWithin,
   meetsStartingWithin,
   UPCOMING_ENTRY_MAX_DAYS,
   upcomingEntryOf,
@@ -53,12 +53,12 @@ import { MEET_NAMES_VIEW, meetKey, meetSessionKey } from './lib/viewKeys';
 import { readFreshView, readViewJsonAnyAge } from './lib/views';
 import { apiError, requireCountUpTo, requireIsoDate, requireNonEmpty, requireTextList } from './lib/validation';
 import { isShownByDefault } from './lib/federations';
+import { DAY_MS, HOUR_MS } from './lib/dates';
 
 const UPCOMING_WINDOW_MONTHS = 3;
 
-const MAX_CLIENT_CLOCK_SKEW_MS = 24 * 60 * 60 * 1000;
+const MAX_CLIENT_CLOCK_SKEW_MS = DAY_MS;
 
-const HOUR_MS = 60 * 60 * 1000;
 
 export function upcomingWindowNow(clientNow: number, serverNow: number): number {
   if (!Number.isFinite(clientNow) || clientNow % HOUR_MS !== 0) {
@@ -67,8 +67,6 @@ export function upcomingWindowNow(clientNow: number, serverNow: number): number 
   if (Math.abs(clientNow - serverNow) <= MAX_CLIENT_CLOCK_SKEW_MS) return clientNow;
   return Math.floor(serverNow / HOUR_MS) * HOUR_MS;
 }
-
-export { isPlaceholderMeet };
 
 export const list = query({
   args: { now: v.number(), ifNoneMatch: v.optional(v.string()) },
@@ -82,13 +80,16 @@ export const list = query({
   },
 });
 
-async function upcomingAndOngoingMeets(ctx: QueryCtx) {
+async function upcomingAndOngoingMeets(ctx: QueryCtx, latestStart?: string) {
   const [upcoming = [], ongoing = []] = await Promise.all(
     (['upcoming', 'ongoing'] as const).map((status) =>
       readAll(
         ctx.db
           .query('meets')
-          .withIndex('by_status_and_start_date', (q) => q.eq('status', status)),
+          .withIndex('by_status_and_start_date', (q) => {
+            const withStatus = q.eq('status', status);
+            return latestStart === undefined ? withStatus : withStatus.lte('startDate', latestStart);
+          }),
         MEETS_MAX,
         'meets',
       ),
@@ -105,20 +106,32 @@ export const upcomingEntry = query({
     requireCountUpTo('days', days, UPCOMING_ENTRY_MAX_DAYS);
     const now = upcomingWindowNow(clientNow, Date.now());
     const [meets, identity] = await Promise.all([
-      upcomingAndOngoingMeets(ctx).then((open) => meetsStartingWithin(open, now, days)),
+      upcomingAndOngoingMeets(ctx, latestStartWithin(now, days)).then((open) => meetsStartingWithin(open, now, days)),
       entrantIdentityOf(ctx, name, lifter),
     ]);
     const entries = await Promise.all(
-      meets.map(async (meet) => (await sessionRowsOfMeet(ctx, meet.name)).filter((row) => isEntrant(identity, row)).map((row) => upcomingEntryOf(meet, row))),
+      meets.map(async (meet) => (await entrantRowsOfMeet(ctx, meet.name, identity)).map((row) => upcomingEntryOf(meet, row))),
     );
     return entries.flat().sort(compareUpcomingEntries);
   },
 });
 
 async function entrantIdentityOf(ctx: QueryCtx, name: string, lifter: string | undefined): Promise<EntrantIdentity> {
-  if (lifter === undefined) return entrantIdentity(name, [], []);
+  if (lifter === undefined) return entrantIdentity(name, [], [], []);
   const [nameKeys, memberships] = await Promise.all([namesOfLifter(ctx, lifter), membershipsOfLifter(ctx, lifter)]);
-  return entrantIdentity(name, nameKeys, memberships);
+  const registrations = await Promise.all(memberships.map((membership) => registrationsOfMember(ctx, membership)));
+  return entrantIdentity(name, nameKeys, memberships, registrations.flat().map((registration) => registration.meet));
+}
+
+async function entrantRowsOfMeet(ctx: QueryCtx, meet: string, identity: EntrantIdentity): Promise<SessionRow[]> {
+  if (!identity.registeredMeets.has(meet) && (await freshRosterKeysLackAll(ctx, meet, identity.nameKeys))) return [];
+  return (await sessionRowsOfMeet(ctx, meet)).filter((row) => isEntrant(identity, row));
+}
+
+async function freshRosterKeysLackAll(ctx: QueryCtx, meet: string, nameKeys: ReadonlySet<string>): Promise<boolean> {
+  const view = await readFreshView(ctx, meetKey(meet, 'keys'));
+  if (!view) return false;
+  return (await view.items(isString)).every((key) => !nameKeys.has(key));
 }
 
 async function sessionRowsOfMeet(ctx: QueryCtx, meet: string): Promise<SessionRow[]> {
@@ -327,13 +340,7 @@ export async function liveSessionsJson(
     return JSON.stringify(athletesWithSessions(await computeRoster(ctx, meet), undefined, platform));
   }
   const [sessionAthletes, scheduleRows] = await Promise.all([
-    readAll(
-      ctx.db
-        .query('athletes')
-        .withIndex('by_meet_and_session', (q) => q.eq('meet', meet).eq('sessionNumber', sessionNumber)),
-      MEET_ROSTER_MAX,
-      'athletes of one meet',
-    ),
+    sessionRosterDocs(ctx, meet, sessionNumber),
     computeScheduleRows(ctx, meet),
   ]);
   return JSON.stringify(athletesWithSessions(joinRoster(sessionAthletes, scheduleRows), sessionNumber, platform));
@@ -412,6 +419,7 @@ export async function livePackageJson(
   apiMeet: ReturnType<typeof toApiMeet>,
   bestsSince: string | undefined,
   wantBests: boolean,
+  timelinesOf = computeTimelines,
 ): Promise<string> {
   const schedule = await computeScheduleRows(ctx, meet);
   const roster = await computeRoster(ctx, meet, schedule);
@@ -420,7 +428,7 @@ export async function livePackageJson(
     const names = roster.map((a) => a.name);
     yearBests =
       bestsSince !== undefined && names.length > 0
-        ? yearBestsFromTimelines(names, await computeTimelines(ctx, names, bestsSince), bestsSince)
+        ? yearBestsFromTimelines(names, await timelinesOf(ctx, names, bestsSince), bestsSince)
         : [];
   }
   const staticText = packageStaticText(apiMeet, schedule, roster.map(packageAthlete), await computeMeetResults(ctx, meet));

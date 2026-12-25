@@ -32,6 +32,7 @@ import {
   type PublishedPart,
   type RowTimes,
 } from './scheduleBuilderTypes';
+import { groupBy } from './groupBy';
 
 type Group = { gender: string; ageGroup: AgePool; split: string; splitOf: string; athletes: BuiltAthlete[]; edited: boolean; moved?: boolean; origin?: number; loaded?: number; published?: { slot: number; rows: PublishedPart[] } };
 
@@ -126,15 +127,10 @@ function genderSequences(entrants: readonly BuilderEntrant[], options: BuilderOp
   const ordered = [...pools.values()].sort(
     (a, b) => genderRank(a.gender) - genderRank(b.gender) || compareBytes(a.gender, b.gender) || POOL_ORDER.indexOf(a.ageGroup) - POOL_ORDER.indexOf(b.ageGroup),
   );
-  const sequences = new Map<string, Group[]>();
-  for (const pool of ordered) {
-    const groups =
-      options.grouping === 'weightClass'
-        ? groupsByWeightClass(pool.athletes, options.maxAthletesPerPlatform, pool.gender, pool.ageGroup)
-        : groupsByEntryTotal(pool.athletes, options.maxAthletesPerPlatform, pool.gender, pool.ageGroup);
-    sequences.set(pool.gender, [...(sequences.get(pool.gender) ?? []), ...groups]);
-  }
-  return [...sequences.values()];
+  const groupsOf = options.grouping === 'weightClass' ? groupsByWeightClass : groupsByEntryTotal;
+  return [...groupBy(ordered, (pool) => pool.gender).values()].map((sameGender) =>
+    sameGender.flatMap((pool) => groupsOf(pool.athletes, options.maxAthletesPerPlatform, pool.gender, pool.ageGroup)),
+  );
 }
 
 function segmentsFor(order: BuilderOrder, sequences: Group[][]): Group[][] {

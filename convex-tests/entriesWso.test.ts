@@ -1,6 +1,6 @@
 import { upsertEntryAthletes } from '../convex/ingest';
 import { memberWsos } from '../convex/scrapers/queries';
-import { fakeDb, fakeMutationCtx, handlerOf } from './fakeDb';
+import { fakeDb, fakeMutationCtx, handlerOf } from './support/fakeDb';
 
 const registration = (memberId: string, meet: string, wso: string | undefined) => ({
   memberId,

@@ -1,10 +1,11 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { upcomingEntry } from '../convex/meets';
+import { buildMeet } from '../convex/views/builders';
 import { UPCOMING_ENTRY_MAX_DAYS, UPCOMING_ENTRY_MEETS_MAX } from '../convex/lib/upcomingEntry';
 import { meetKey } from '../convex/lib/viewKeys';
 import { jsonChunks, writeView } from '../convex/lib/views';
-import { fakeDb, handlerOf } from './fakeDb';
+import { fakeDb, handlerOf } from './support/fakeDb';
 
 const NOW = Date.UTC(2026, 11, 17, 15);
 const LIFTER_ID = '40001';
@@ -70,6 +71,20 @@ function seed(extra: Record<string, Record<string, unknown>[]> = {}) {
 }
 
 const ask = (db: unknown, args: Args) => handlerOf<Args, { meet: string; name: string; [key: string]: unknown }[]>(upcomingEntry)({ db }, args);
+
+async function seedWithBuiltMeets(extra: Record<string, Record<string, unknown>[]> = {}) {
+  const store = fakeDb(seed(extra));
+  for (const { name } of store.docs('meets')) await handlerOf(buildMeet)({ db: store.db }, { meet: name });
+  return store;
+}
+
+type Store = Awaited<ReturnType<typeof seedWithBuiltMeets>>;
+
+const makeStartListUnreadable = (store: Store, meetName: string) => writeView({ db: store.db } as never, meetKey(meetName, 'sessions'), ['["not a start-list row"]'], []);
+
+async function dropView(store: Store, key: string) {
+  for (const header of store.docs('views').filter((view) => view.key === key)) await store.db.delete(header._id);
+}
 
 beforeEach(() => {
   jest.spyOn(Date, 'now').mockReturnValue(NOW);
@@ -186,6 +201,65 @@ describe('meets:upcomingEntry', () => {
     await writeView({ db: store.db } as never, meetKey('Christmas Meet', 'sessions'), jsonChunks([viewRow]), []);
     const entries = await ask(store.db, { name: 'Avery Lifter', now: NOW });
     expect(entries.map((entry) => [entry.member_id, entry.session_platform, entry.start_time])).toEqual([['900', 'Gold', '15:00:00']]);
+  });
+
+  it('never opens the start list of a meet whose fresh roster keys hold none of the lifter’s names', async () => {
+    const store = await seedWithBuiltMeets();
+    await makeStartListUnreadable(store, 'New Year Open');
+    expect((await ask(store.db, { name: 'Avery Lifter', now: NOW })).map((entry) => entry.meet)).toEqual(['Christmas Meet']);
+    await expect(ask(store.db, { name: 'Avery Lifter-Married', now: NOW })).rejects.toThrow('not stored in the shape it is read in');
+  });
+
+  it('finds a membership entered under a name the fresh roster keys cannot match', async () => {
+    const store = await seedWithBuiltMeets();
+    const entries = await ask(store.db, { name: 'Nobody Here', lifter: LIFTER_ID, now: NOW });
+    expect(entries.map((entry) => [entry.meet, entry.name, entry.member_id])).toContainEqual(['New Year Open', 'Avery Lifter-Married', '777']);
+  });
+
+  it('finds a name lifter_names holds among the fresh roster keys', async () => {
+    const store = await seedWithBuiltMeets({ lifter_memberships: [] });
+    const entries = await ask(store.db, { name: 'Nobody Here', lifter: LIFTER_ID, now: NOW });
+    expect(entries.map((entry) => [entry.meet, entry.name])).toEqual([['Ongoing Classic', 'Avery Maiden']]);
+  });
+
+  it('finds an entrant with no session through the fresh roster keys', async () => {
+    const store = await seedWithBuiltMeets({ athletes: [entrant('Christmas Meet', '600', 'Unseated Lifter')] });
+    expect(await ask(store.db, { name: 'Unseated Lifter', now: NOW })).toMatchObject([{ meet: 'Christmas Meet', session_number: null, date: null }]);
+  });
+
+  it('reads the live roster while a write to the meet waits for its views, so an entrant added since is found', async () => {
+    const store = await seedWithBuiltMeets();
+    await store.db.insert('athletes', entrant('New Year Open', '950', 'Late Entrant'));
+    await store.db.insert('view_hints', { kind: 'meet', key: 'New Year Open', seq: 0, updatedAt: NOW });
+    expect((await ask(store.db, { name: 'Late Entrant', now: NOW })).map((entry) => entry.meet)).toEqual(['New Year Open']);
+  });
+
+  it('reads the start list of a meet that has one but no roster keys', async () => {
+    const store = await seedWithBuiltMeets();
+    await dropView(store, meetKey('Christmas Meet', 'keys'));
+    expect((await ask(store.db, { name: 'Avery Lifter', now: NOW })).map((entry) => entry.meet)).toEqual(['Christmas Meet']);
+  });
+
+  it('keeps a meet already on the window’s last day in the earliest zone on earth', async () => {
+    const newYear = ['2027-01-01', '2027-01-01'] as const;
+    const { db } = fakeDb(
+      seed({
+        meets: [meet('Kiritimati Open', ...newYear, { timeZone: 'Pacific/Kiritimati' }), meet('Chicago Open', ...newYear)],
+        athletes: [entrant('Kiritimati Open', '500', 'Avery Lifter'), entrant('Chicago Open', '500', 'Avery Lifter')],
+      }),
+    );
+    expect((await ask(db, { name: 'Avery Lifter', now: NOW })).map((entry) => entry.meet)).toEqual(['Kiritimati Open']);
+  });
+
+  it('reads no meet that starts after the window anywhere on earth', async () => {
+    const documentsRead = async (laterMeets: number) => {
+      const { meets, ...rest } = seed();
+      const later = Array.from({ length: laterMeets }, (_, i) => meet(`Later ${i}`, '2027-01-02', '2027-01-02'));
+      const store = fakeDb({ ...rest, meets: [...meets, ...later] });
+      await ask(store.db, { name: 'Avery Lifter', now: NOW });
+      return store.reads.count;
+    };
+    expect(await documentsRead(30)).toBe(await documentsRead(0));
   });
 
   it(`fails loudly past ${UPCOMING_ENTRY_MEETS_MAX} meets in the window rather than answer part of it`, async () => {

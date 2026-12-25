@@ -1,10 +1,10 @@
+import { recordClass } from '../../convex/scrapers/lib/recordClass';
 import type { ActionCtx } from '../../convex/_generated/server';
 import { describeFailure } from '../../convex/lib/cronAlerts';
 import * as federationStandards from '../../convex/scrapers/lib/federationStandards';
 import * as recordSync from '../../convex/scrapers/lib/recordSync';
 import { syncSummary } from '../../convex/scrapers/lib/recordRows';
 import { runScraper } from '../../convex/scrapers/lib/sourceError';
-import { recordClass } from '../../convex/scrapers/parse/recordClass';
 
 const syncRecordType = (...args: Parameters<typeof recordSync.syncRecordType>) => runScraper(recordSync.syncRecordType(...args));
 const storeFederationStandards = (...args: Parameters<typeof federationStandards.storeFederationStandards>) => runScraper(federationStandards.storeFederationStandards(...args));

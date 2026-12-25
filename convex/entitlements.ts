@@ -1,7 +1,7 @@
 import { v } from 'convex/values';
 import { internal } from './_generated/api';
 import { action, httpAction, internalAction, internalMutation, internalQuery, type ActionCtx, type MutationCtx } from './_generated/server';
-import { entitlementIsActive, isMeetCalToken, SUBSCRIPTION_ENTITLEMENT_ID } from './lib/access';
+import { entitlementIsActive, isMeetCalToken, SUBSCRIPTION_ENTITLEMENT_ID, isDeletedUser } from './lib/access';
 import { isRecord } from './lib/json';
 import { apiError } from './lib/validation';
 import { constantTimeEqual } from './lib/webhookSignature';
@@ -127,11 +127,7 @@ export const store = internalMutation({
     syncedAt: v.number(),
   },
   handler: async (ctx, { userId, syncedAt, ...state }) => {
-    const deleted = await ctx.db
-      .query('deleted_users')
-      .withIndex('by_userId', (q) => q.eq('userId', userId))
-      .first();
-    if (deleted) return;
+    if (await isDeletedUser(ctx, userId)) return;
     const sync = await syncRow(ctx, userId);
     if (sync && sync.syncedAt > syncedAt) return;
     if (sync) await ctx.db.patch(sync._id, { syncedAt });
@@ -147,11 +143,7 @@ export const store = internalMutation({
 export const claimRefresh = internalMutation({
   args: { userId: v.string(), now: v.number() },
   handler: async (ctx, { userId, now }): Promise<{ claimed: true; claimedAt: number } | { claimed: false; active: boolean }> => {
-    const deleted = await ctx.db
-      .query('deleted_users')
-      .withIndex('by_userId', (q) => q.eq('userId', userId))
-      .first();
-    if (deleted) return { claimed: false, active: false };
+    if (await isDeletedUser(ctx, userId)) return { claimed: false, active: false };
     const sync = await syncRow(ctx, userId);
     if (sync?.refreshRequestedAt !== undefined && now - sync.refreshRequestedAt < ENTITLEMENT_REFRESH_INTERVAL_MS) {
       const row = await entitlementRow(ctx, userId);

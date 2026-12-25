@@ -1,5 +1,7 @@
 import { genderNamedByWords, type Gender } from './gender';
 import { normalizeName } from './names';
+import { squash } from './normalize';
+import { groupBy } from './groupBy';
 
 export const WCH_FEDERATION = 'WCH';
 
@@ -18,7 +20,7 @@ export const ON_RESULTS_URL = 'https://www.onweightlifting.ca/ontario-results';
 export const ON_RECORDS_URL = 'https://www.onweightlifting.ca/records';
 
 export function wchFullName(text: string): string {
-  const spaced = text.replace(/\s+/g, ' ').trim();
+  const spaced = squash(text);
   const comma = /^([^,]+),\s*(.+)$/.exec(spaced);
   if (comma) return `${comma[2]} ${comma[1]}`.trim();
   return spaced.replace(/^([\p{Lu}'’-]+(?: [\p{Lu}'’-]+)*) (\p{Lu}\p{Ll}.*)$/u, '$2 $1');
@@ -38,14 +40,7 @@ export function sharedAffiliation(group: readonly Affiliation[]) {
 }
 
 export function clearConflictingAffiliations<T extends { name: string }>(rows: readonly T[], evidence: (row: T) => Affiliation, clear: (row: T) => void) {
-  const byName = new Map<string, T[]>();
-  for (const row of rows) {
-    const key = normalizeName(row.name);
-    const named = byName.get(key);
-    if (named) named.push(row);
-    else byName.set(key, [row]);
-  }
-  for (const named of byName.values()) {
+  for (const named of groupBy(rows, (row) => normalizeName(row.name)).values()) {
     if (named.length > 1 && sharedAffiliation(named.map(evidence)).conflict) named.forEach(clear);
   }
 }

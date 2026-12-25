@@ -1,5 +1,5 @@
 export const CLI_CHANGELOG_PATH = 'cli/CHANGELOG.md';
-export const UNRELEASED_HEADING = 'Unreleased';
+const UNRELEASED_HEADING = 'Unreleased';
 export const NO_CHANGELOG_TRAILER = 'Changelog';
 const NO_CHANGELOG_VALUE = 'none';
 

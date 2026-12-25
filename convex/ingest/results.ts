@@ -1,11 +1,12 @@
+import { eventResultDocs } from '../lib/meetReads';
 import { candidateLifters, namesOfLifter, recordLifterName, rowsOfName } from '../lib/lifterCandidates';
 import { isSport80Result, linkFor, mergeSighting, needsSourceHistories, sameLifterFields, sameLink, soleLifterIds, type LifterFields, type SourceHistories } from '../lib/lifters';
 import { v, type Infer } from 'convex/values';
 import { itemAt } from '../lib/json';
-import { EVENT_RESULTS_MAX, MEMBER_REGISTRATIONS_MAX, readAll } from '../lib/boundedRead';
 import { internalMutation, type MutationCtx } from '../_generated/server';
 import type { Doc } from '../_generated/dataModel';
 import { writeHistories } from '../lib/history';
+import { registrationsOfMember } from '../lib/lifterHistory';
 import { isPlausibleResult } from '../lib/plausible';
 import { agreedWchWeight, contradictsWchBest, sharedAffiliation, WCH_FEDERATION } from '../lib/wch';
 import { normalizeFederation } from '../lib/normalize';
@@ -15,6 +16,7 @@ import { normalizeName } from '../lib/names';
 import { clearedColumns, exceedsShrink, RESULT_COLUMNS } from '../lib/shrinkGuard';
 import { liftingResultsFields } from '../schema';
 import { type WriteHint, recordWrite } from './hints';
+import { groupBy } from '../lib/groupBy';
 
 type ResultFields = Pick<Doc<'lifting_results'>, 'federation' | 'age' | 'meet' | 'name' | 'adaptive' | 'date'>;
 
@@ -68,13 +70,7 @@ export function sameEditionRows(stored: readonly Doc<'lifting_results'>[], incom
 
 export async function eventResultsByKey(ctx: MutationCtx, eventId: string): Promise<Map<string, Doc<'lifting_results'>[]>> {
   const byKey = new Map<string, Doc<'lifting_results'>[]>();
-  const rows = await readAll(
-    ctx.db
-      .query('lifting_results')
-      .withIndex('by_event_and_name', (q) => q.eq('eventId', eventId)),
-    EVENT_RESULTS_MAX,
-    'results of one event',
-  );
+  const rows = await eventResultDocs(ctx, eventId);
   for (const row of rows.sort((a, b) => a._creationTime - b._creationTime)) {
     const key = resultKey(row);
     const list = byKey.get(key);
@@ -317,13 +313,7 @@ export const pruneEventResults = internalMutation({
     const names = new Set(keep.map((row) => normalizeName(row.name)));
     const dates = [...new Set(keep.map((row) => row.date))];
     const stored = (
-      await readAll(
-        ctx.db
-          .query('lifting_results')
-          .withIndex('by_event_and_name', (q) => q.eq('eventId', eventId)),
-        EVENT_RESULTS_MAX,
-        'results of one event',
-      )
+      await eventResultDocs(ctx, eventId)
     ).filter((row) => row.federation === federation && !row.adaptive && dates.some((date) => sameEditionDates(row.date, date)));
     const stale = stored.filter((row) => !kept.has(resultKey(row)));
     const dropped = stale.filter((row) => !names.has(normalizeName(row.name)));
@@ -353,8 +343,6 @@ const lifterSightingArg = v.object({
   date: v.string(),
 });
 
-type LifterSightingArg = Infer<typeof lifterSightingArg>;
-
 function lifterFieldsOf(doc: Doc<'lifters'>): LifterFields {
   const { _id, _creationTime, ...fields } = doc;
   return fields;
@@ -374,12 +362,7 @@ async function recordMembership(ctx: MutationCtx, membership: string, athleteId:
 async function memberMeetHints(ctx: MutationCtx, memberships: Iterable<string>): Promise<WriteHint[]> {
   const meets = new Set<string>();
   for (const memberId of memberships) {
-    const registrations = await readAll(
-      ctx.db.query('athletes').withIndex('by_memberId', (q) => q.eq('memberId', memberId)),
-      MEMBER_REGISTRATIONS_MAX,
-      'registrations of one member',
-    );
-    for (const registration of registrations) meets.add(registration.meet);
+    for (const registration of await registrationsOfMember(ctx, memberId)) meets.add(registration.meet);
   }
   return [...meets].map((meet) => ({ kind: 'meet', key: meet }));
 }
@@ -414,8 +397,7 @@ export const upsertLifters = internalMutation({
   args: { sightings: v.array(lifterSightingArg), queueRelinks: v.optional(v.boolean()) },
   handler: async (ctx, { sightings, queueRelinks }) => {
     if (sightings.length > MAX_LIFTER_SIGHTINGS) throw new Error(`at most ${MAX_LIFTER_SIGHTINGS} sightings a call, got ${sightings.length}`);
-    const byAthlete = new Map<string, LifterSightingArg[]>();
-    for (const sighting of sightings) byAthlete.set(sighting.athleteId, [...(byAthlete.get(sighting.athleteId) ?? []), sighting]);
+    const byAthlete = groupBy(sightings, (sighting) => sighting.athleteId);
     let inserted = 0;
     let updated = 0;
     let unchanged = 0;

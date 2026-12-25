@@ -1,8 +1,9 @@
-import { recordHolder, type RecordHolder } from './holder';
-import { liftNamed, recordClass, setLift, type RecordClass } from './recordClass';
+import { liftNamed, recordClass, setLift, type RecordClass, type RecordHolder } from '../lib/recordClass';
+import { recordHolder } from './holder';
 import { pyInt } from '../lib/numbers';
 import { parseHtml, type HTMLElement } from '../lib/html';
 import { absoluteUrl } from '../lib/http';
+import { squash } from '../../lib/normalize';
 
 function isCurrentRecordsText(text: string): boolean {
   return text.includes('American Records') && !text.includes('Former') && !text.includes('Prior');
@@ -60,7 +61,7 @@ export function formatWeightClass(raw: string): string | null {
 }
 
 export function ageCategory(code: string): string | null {
-  const upper = code.trim().replace(/\s+/g, ' ').toUpperCase();
+  const upper = squash(code).toUpperCase();
   const fixed: Record<string, string> = {
     UNI: 'university',
     UNIVERSITY: 'university',
@@ -111,7 +112,7 @@ export function parseRecordsReport(pages: string[][]): ParsedRecords {
   const unknown = new Set<string>();
   for (const lines of pages) {
     for (const line of lines) {
-      const text = line.replace(/\s+/g, ' ').trim();
+      const text = squash(line);
       const row = ADAPTIVE.test(text) ? null : RECORD_ROW.exec(text);
       if (!row) continue;
       const [, code = '', genderCode = '', bodyweight = '', liftLabel = '', value = '', rest] = row;

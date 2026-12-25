@@ -133,6 +133,12 @@ describe('jsonChunks (property)', () => {
     expect(joinJsonChunks(jsonChunks(items))).toBe(JSON.stringify(items));
   });
 
+  it('example: an array one character under the limit stays whole', () => {
+    const items = ['x'.repeat(MAX - 7), 0];
+    expect(JSON.stringify(items)).toHaveLength(MAX - 1);
+    expect(jsonChunks(items)).toEqual([JSON.stringify(items)]);
+  });
+
   it('example: an item exactly filling a chunk stays in one chunk; one more character starts a second', () => {
     const fits = ['x'.repeat(MAX - 4)];
     expect(jsonChunks(fits)).toEqual([JSON.stringify(fits)]);
@@ -169,7 +175,7 @@ describe('jsonChunks (property)', () => {
     );
   });
 
-  it('example: 400,000 three-byte characters in two items no longer share a chunk', () => {
+  it('example: 400,000 three-byte characters in two items do not share a chunk', () => {
     const items = ['中'.repeat(200_000), '中'.repeat(200_000)];
     const chunks = jsonChunks(items);
     expect(chunks).toEqual(items.map((item) => JSON.stringify([item])));

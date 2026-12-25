@@ -1,7 +1,7 @@
 import { describeFailure } from '../../convex/lib/cronAlerts';
 import { ROLLING_NIGHTS } from '../../convex/scrapers/parse/sport80';
 import { run } from '../../convex/scrapers/sport80';
-import { handlerOf } from '../fakeDb';
+import { handlerOf } from '../support/fakeDb';
 
 const API = 'https://rankings.example.test';
 const NOW = Date.UTC(2026, 10, 11, 6, 5);

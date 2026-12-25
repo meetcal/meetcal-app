@@ -1,6 +1,8 @@
+import { clubAthleteCount, computeStatsRows, clubStats } from './lib/clubStats';
+import { rosterDocs } from './lib/meetReads';
 import { errorMessage } from './lib/errors';
 import { canonicalJson, isRecord, isStringList, itemAt } from './lib/json';
-import { MEETS_MAX, MEET_ROSTER_MAX, VIEW_HEADERS_MAX, readAll } from './lib/boundedRead';
+import { MEETS_MAX, VIEW_HEADERS_MAX, readAll } from './lib/boundedRead';
 import { v } from 'convex/values';
 import { isoDateOf } from './lib/dates';
 import { internalAction, internalQuery } from './_generated/server';
@@ -8,12 +10,10 @@ import { api, internal } from './_generated/api';
 import { computeHistory, summaryOf } from './lib/history';
 import {
   addMonths,
-  clubAthleteCount,
-  clubStats,
   computeMeetResults,
   computeScheduleRows,
-  computeStatsRows,
   meetByName,
+  timelinesFromResults,
   toApiMeet,
 } from './lib/meetData';
 import { directoryNames } from './lib/directory';
@@ -62,7 +62,7 @@ export const live = internalQuery({
         const meetRow = await meetByName(ctx, a.meet);
         if (!meetRow) return 'null';
         const since = a.historyCutoffDate === undefined ? undefined : addMonths(a.historyCutoffDate, 12);
-        return await livePackageJson(ctx, a.meet, toApiMeet(meetRow), since, true);
+        return await livePackageJson(ctx, a.meet, toApiMeet(meetRow), since, true, timelinesFromResults);
       }
       case 'records':
         return JSON.stringify(await computeRecords(ctx));
@@ -89,13 +89,7 @@ export const live = internalQuery({
       case 'adaptive':
         return JSON.stringify(await computeAdaptiveRecords(ctx, requireAdaptiveGender(a.gender), a.excludeFederation, ADAPTIVE_RECORDS_SEASON_START));
       case 'clubMeetStats': {
-        const roster = await readAll(
-          ctx.db
-            .query('athletes')
-            .withIndex('by_meet', (q) => q.eq('meet', a.meet)),
-          MEET_ROSTER_MAX,
-          'athletes of one meet',
-        );
+        const roster = await rosterDocs(ctx, a.meet);
         return JSON.stringify(clubStats(await computeStatsRows(ctx, a.meet, a.club), a.club, clubAthleteCount(roster, a.club)));
       }
       case 'byNames':
@@ -135,13 +129,7 @@ export const sample = internalQuery({
 export const meetSample = internalQuery({
   args: { meet: v.string() },
   handler: async (ctx, { meet }) => {
-    const athletes = await readAll(
-      ctx.db
-        .query('athletes')
-        .withIndex('by_meet', (q) => q.eq('meet', meet)),
-      MEET_ROSTER_MAX,
-      'athletes of one meet',
-    );
+    const athletes = await rosterDocs(ctx, meet);
     const sessions = [...new Set(athletes.map((a) => a.sessionNumber).filter((n): n is number => n !== undefined))];
     const platforms = [...new Set(athletes.map((a) => a.sessionPlatform).filter((p): p is string => p !== undefined))];
     const clubs = [...new Set(athletes.map((a) => a.club).filter((club) => club.trim() !== ''))].slice(0, 3);

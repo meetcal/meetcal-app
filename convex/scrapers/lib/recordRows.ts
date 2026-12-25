@@ -1,5 +1,4 @@
-import type { UpsertOutcome } from '../../ingest';
-import type { RecordClass } from '../parse/recordClass';
+import type { RecordClass } from './recordClass';
 
 export function recordRow<Scope extends { recordType: string } | { wso: string }>(scope: Scope, record: RecordClass) {
   return {
@@ -16,7 +15,7 @@ export function recordRow<Scope extends { recordType: string } | { wso: string }
   };
 }
 
-export type RowOutcome = Pick<UpsertOutcome, 'wasInsert' | 'wasChanged'>;
+export type RowOutcome = { wasInsert: boolean; wasChanged: boolean };
 
 export function tally(outcomes: readonly RowOutcome[]): { inserted: number; updated: number; unchanged: number } {
   const inserted = outcomes.filter((outcome) => outcome.wasInsert).length;

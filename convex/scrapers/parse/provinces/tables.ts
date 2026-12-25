@@ -1,9 +1,10 @@
 import { RECORD_PROVINCES } from '../../../lib/wsoSources';
 import { parseHtml } from '../../lib/html';
 import { parseCsv } from '../../lib/csv';
-import { GENDERS, NATIONAL_AGES, squash } from '../wchRecords';
+import { GENDERS, NATIONAL_AGES } from '../wchRecords';
 import { WCHM_AGES } from '../wchMastersRecords';
 import { provincialMasters, regionalTable, requireSections } from '../regionalRecords';
+import { squash } from '../../../lib/normalize';
 
 const BC = RECORD_PROVINCES.BC;
 const NS = RECORD_PROVINCES.NS;

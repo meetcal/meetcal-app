@@ -1,26 +1,16 @@
 import SwiftUI
 import AppIntents
 
-struct SnippetPlatformChip: View {
+struct SnippetChip: View {
     let text: String
-
-    private func color() -> Color {
-        switch text {
-        case "Red": return .red
-        case "White": return .gray
-        case "Stars": return .indigo
-        case "Stripes": return .green
-        case "Rogue": return .black
-        default: return .blue
-        }
-    }
+    let color: Color
 
     var body: some View {
         Text(text)
             .frame(minWidth: 45, minHeight: 20)
             .font(.caption)
             .padding(.horizontal, 10)
-            .background(color())
+            .background(color)
             .foregroundStyle(.white)
             .cornerRadius(10)
     }
@@ -32,9 +22,27 @@ struct SnippetRow: Identifiable {
     let title: String
     let subtitle: String?
     let trailing: String?
+    let leadingColor: Color
 
-    init(leading: String, title: String, subtitle: String? = nil, trailing: String? = nil) {
+    init(platform: String, title: String, subtitle: String? = nil, trailing: String? = nil) {
+        self.init(
+            leading: platform,
+            title: title,
+            subtitle: subtitle,
+            trailing: trailing,
+            leadingColor: MeetCalPlatforms.color(platform)
+        )
+    }
+
+    init(
+        leading: String,
+        title: String,
+        subtitle: String? = nil,
+        trailing: String? = nil,
+        leadingColor: Color = .blue
+    ) {
         self.leading = leading
+        self.leadingColor = leadingColor
         self.title = title
         self.subtitle = subtitle
         self.trailing = trailing
@@ -85,7 +93,7 @@ struct SnippetListView: View {
                 ForEach(rows.prefix(8)) { row in
                     HStack(alignment: .center, spacing: 8) {
                         if !row.leading.isEmpty {
-                            SnippetPlatformChip(text: row.leading)
+                            SnippetChip(text: row.leading, color: row.leadingColor)
                         }
                         VStack(alignment: .leading, spacing: 1) {
                             Text(row.title)

@@ -163,36 +163,19 @@ struct SessionQuery: EntityStringQuery {
         async let details = try? MeetCalAPI.shared.meetDetails(meet: meet)
         let rows = try await MeetCalAPI.shared.schedule(meet: meet)
         let timeZone = await details?.time_zone
-        var firstRows: [String: APIScheduleRow] = [:]
-        var weightClasses: [String: [String]] = [:]
-        for row in rows {
-            let key = makeID(meet: meet, sessionNumber: row.session_id, platform: row.platform)
-            if firstRows[key] == nil { firstRows[key] = row }
-            let listed = weightClasses[key, default: []]
-            if !listed.contains(row.weight_class) {
-                weightClasses[key] = listed + [row.weight_class]
-            }
-        }
-        let grouped = firstRows.map { key, row in
+        return ScheduledSession.grouped(rows: rows, meet: meet, timeZone: timeZone).map { session in
             SessionEntity(
-                id: key,
+                id: makeID(meet: meet, sessionNumber: session.sessionNumber, platform: session.platform),
                 meet: meet,
-                sessionNumber: row.session_id,
-                platform: row.platform,
-                weightClass: weightClasses[key]?.joined(separator: ", "),
-                startTime: APITimeFormat.display(row.start_time),
-                weighInTime: row.weigh_in_time.map(APITimeFormat.display),
-                date: row.date,
+                sessionNumber: session.sessionNumber,
+                platform: session.platform,
+                weightClass: session.weightClass,
+                startTime: session.startTime,
+                weighInTime: session.weighInTime,
+                date: session.date,
                 timeZone: timeZone,
-                startsAt: MeetLocalTime.instant(date: row.date, time: row.start_time, timeZone: timeZone)
+                startsAt: session.startsAt
             )
-        }
-        return grouped.sorted { lhs, rhs in
-            let lhsDate = lhs.date ?? ""
-            let rhsDate = rhs.date ?? ""
-            if lhsDate != rhsDate { return lhsDate < rhsDate }
-            if lhs.sessionNumber != rhs.sessionNumber { return lhs.sessionNumber < rhs.sessionNumber }
-            return lhs.platform < rhs.platform
         }
     }
 

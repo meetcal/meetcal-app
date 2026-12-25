@@ -1,7 +1,6 @@
 import { LiftResult } from '@/data/types/athletes';
 import { MeetName } from '@/data/types/meet';
-import { fetchSchedule } from '@/lib/database/queries';
-import { getMeetData } from '@/lib/database/meet-data-reads';
+import { readLatestSchedule } from '@/lib/database/latest-schedule';
 import { devLog } from '@/lib/logger';
 import { posthog } from '@/lib/posthog';
 import {
@@ -22,6 +21,12 @@ import {
   markSessionPut,
   readOutbox,
 } from '@/lib/saved-sessions-outbox';
+import {
+  hasEditSince,
+  readSessionEditTimes,
+  recordSessionEdits,
+  recordSessionsReset,
+} from '@/lib/session-edit-times';
 import type { SerialQueue } from '@/lib/saved-sessions-queue';
 import type { SavedSession } from '@/lib/saved-sessions-store';
 import type { Schedule as ScheduleType } from '@/types/schedule';
@@ -34,7 +39,11 @@ export interface SavedSessionsActionDeps {
   syncOutbox: () => Promise<FlushResult | null>;
 }
 
-export interface SaveSessionOptions {
+export interface SessionEditOptions {
+  editedAtMs?: number;
+}
+
+export interface SaveSessionOptions extends SessionEditOptions {
   silent?: boolean;
 }
 
@@ -53,6 +62,16 @@ function captureSessionSaved(session: SavedSession, isUpdate: boolean): void {
     is_update: isUpdate,
     athlete_count: session.athleteNames?.length ?? 0,
   });
+}
+
+async function wasEditedLater(
+  userId: string,
+  sessionId: string,
+  meet: MeetName,
+  options: SessionEditOptions | undefined,
+): Promise<boolean> {
+  if (options?.editedAtMs === undefined) return false;
+  return hasEditSince(await readSessionEditTimes(userId), sessionId, meet, options.editedAtMs);
 }
 
 async function revertRefusedSaves(
@@ -98,11 +117,13 @@ export async function saveSession(
   if (!userId) return false;
 
   try {
-    const { isUpdate, ...save } = await queue.run(async () => {
+    const recorded = await queue.run(async () => {
+      if (await wasEditedLater(userId, session.id, session.meet, options)) return null;
       const storedSessions = await deps.readStoredSessions();
       const upsert = upsertSession(storedSessions, session);
       const rev = await markSessionPut(userId, upsert.updatedSession);
       await deps.commitSessions(upsert.nextSessions);
+      await recordSessionEdits(userId, [session.id], options?.editedAtMs);
       return {
         updatedSession: upsert.updatedSession,
         previousSession: upsert.previousSession,
@@ -110,6 +131,8 @@ export async function saveSession(
         rev,
       };
     });
+    if (!recorded) return false;
+    const { isUpdate, ...save } = recorded;
 
     if (!options?.silent) captureSessionSaved(save.updatedSession, isUpdate);
 
@@ -125,18 +148,23 @@ export async function saveSession(
 export async function removeSession(
   deps: SavedSessionsActionDeps,
   sessionId: string,
+  options?: SessionEditOptions,
 ): Promise<boolean> {
   const { userId } = deps;
   if (!userId) return false;
 
   try {
-    await deps.queue.run(async () => {
+    const removed = await deps.queue.run(async () => {
       const currentSessions = await deps.readStoredSessions();
       const found = currentSessions.find(session => session.id === sessionId);
       const meet = found?.meet ?? (await readOutbox(userId)).sessions[sessionId]?.meet;
+      if (meet && (await wasEditedLater(userId, sessionId, meet, options))) return false;
       if (meet) await markSessionDelete(userId, sessionId, meet);
       await deps.commitSessions(currentSessions.filter(session => session.id !== sessionId));
+      await recordSessionEdits(userId, [sessionId], options?.editedAtMs);
+      return true;
     });
+    if (!removed) return false;
 
     await deps.syncOutbox();
 
@@ -165,15 +193,7 @@ export async function saveAllFromAthletes(
   try {
     let schedule = scheduleOverride ?? [];
 
-    if (schedule.length === 0) {
-      try {
-        schedule = await fetchSchedule(meet);
-      } catch (fetchError) {
-        console.warn('saveAllFromAthletes: fetchSchedule failed, falling back to cached schedule', fetchError);
-        const meetData = await getMeetData(meet).catch(() => null);
-        schedule = meetData?.schedule ?? [];
-      }
-    }
+    if (schedule.length === 0) ({ schedule } = await readLatestSchedule(meet));
 
     const rows = sessionsFromAthletes(athletes, meet, schedule);
     total = rows.length;
@@ -194,6 +214,7 @@ export async function saveAllFromAthletes(
         sessions = upsert.nextSessions;
       }
       await deps.commitSessions(sessions);
+      await recordSessionEdits(userId, saves.map((save) => save.updatedSession.id));
       return saves;
     });
     for (const save of recorded) captureSessionSaved(save.updatedSession, save.isUpdate);
@@ -227,6 +248,7 @@ export async function resetAllSessions(
       await markResetPending(userId, target);
       await deps.commitSessions(target ? currentSessions.filter(s => s.meet !== target) : []);
       await resetLegacySavedSessions(userId, target);
+      await recordSessionsReset(userId, target);
     });
     await deps.syncOutbox();
     return true;
