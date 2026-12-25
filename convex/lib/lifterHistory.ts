@@ -3,6 +3,7 @@ import type { QueryCtx } from '../_generated/server';
 import { MEMBER_REGISTRATIONS_MAX, MEMBERSHIPS_OF_LIFTER_MAX, readAll } from './boundedRead';
 import { markOf, readHistories } from './history';
 import { namesOfLifter } from './lifterCandidates';
+import { memberIdNamesLifter } from './memberIds';
 import { newestSpelling } from './names';
 import { prMarks, type PrMarks } from './prs';
 import { bestsSince, ZERO_BESTS, type ApiLiftingResult, type YearBests } from './results';
@@ -106,12 +107,13 @@ export async function lifterById(ctx: QueryCtx, athleteId: string): Promise<Doc<
     .unique();
 }
 
-export async function lifterOfMembership(ctx: QueryCtx, membership: string): Promise<string | null> {
-  const entry = await ctx.db
+export async function lifterOfEntry(ctx: QueryCtx, entry: { memberId: string; name: string }): Promise<string | null> {
+  const membership = await ctx.db
     .query('lifter_memberships')
-    .withIndex('by_membership', (q) => q.eq('membership', membership))
+    .withIndex('by_membership', (q) => q.eq('membership', entry.memberId))
     .first();
-  return entry?.athleteId ?? null;
+  if (membership === null) return null;
+  return memberIdNamesLifter(entry, await namesOfLifter(ctx, membership.athleteId)) ? membership.athleteId : null;
 }
 
 export async function membershipsOfLifter(ctx: QueryCtx, athleteId: string): Promise<string[]> {

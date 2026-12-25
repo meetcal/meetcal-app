@@ -6,7 +6,7 @@ import { itemAt } from '../lib/json';
 import { internalMutation, type MutationCtx } from '../_generated/server';
 import type { Doc } from '../_generated/dataModel';
 import { writeHistories } from '../lib/history';
-import { registrationsOfMember } from '../lib/lifterHistory';
+import { membershipsOfLifter, registrationsOfMember } from '../lib/lifterHistory';
 import { normalizeFederation } from '../lib/normalize';
 import { sourceIdOf, sport80FederationArg } from '../lib/sport80Sites';
 import { sameEditionDates } from '../lib/dates';
@@ -321,7 +321,7 @@ export const upsertLifters = internalMutation({
     let updated = 0;
     let unchanged = 0;
     const changedKeys = new Set<string>();
-    const changedMemberships = new Set<string>();
+    const membersToRefresh = new Set<string>();
     for (const [athleteId, list] of byAthlete) {
       const existing = await ctx.db
         .query('lifters')
@@ -341,14 +341,17 @@ export const upsertLifters = internalMutation({
         updated += 1;
       }
       await recordLifterName(ctx, merged.nameKey, athleteId);
-      if (stored !== null && stored.nameKey !== merged.nameKey) await recordLifterName(ctx, stored.nameKey, athleteId);
+      if (stored !== null && stored.nameKey !== merged.nameKey) {
+        await recordLifterName(ctx, stored.nameKey, athleteId);
+        for (const membership of await membershipsOfLifter(ctx, athleteId)) membersToRefresh.add(membership);
+      }
       if (stored !== null && (stored.nameKey !== merged.nameKey || stored.gender !== merged.gender || stored.birthYear !== merged.birthYear)) {
         for (const nameKey of await namesOfLifter(ctx, athleteId)) changedKeys.add(nameKey);
       }
       const memberships = new Set(list.map((sighting) => sighting.membership).filter((m): m is string => m !== null));
-      for (const membership of memberships) if (await recordMembership(ctx, membership, athleteId)) changedMemberships.add(membership);
+      for (const membership of memberships) if (await recordMembership(ctx, membership, athleteId)) membersToRefresh.add(membership);
     }
-    const meetHints = await memberMeetHints(ctx, changedMemberships);
+    const meetHints = await memberMeetHints(ctx, membersToRefresh);
     if (meetHints.length > 0) await recordWrite(ctx, 'athletes', meetHints);
     if (queueRelinks !== false) for (const nameKey of changedKeys) await queueRelink(ctx, nameKey);
     return { inserted, updated, unchanged, changedKeys: [...changedKeys] };

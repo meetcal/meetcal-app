@@ -325,11 +325,27 @@ describe('club meet stats for two lifters of one name (#247)', () => {
       { membership: 'M1', athleteId: 'L1' },
       { membership: 'M2', athleteId: 'L2' },
     ];
-    const rows = (await computeStats(fakeCtx({ athletes: [x, y], lifting_results: [yResult, xResult], lifter_memberships: memberships }), 'Open')).rows;
+    const rows = (await computeStats(fakeCtx({ athletes: [x, y], lifting_results: [yResult, xResult], lifter_memberships: memberships, lifter_names: ['L1', 'L2'].map((athleteId) => ({ nameKey: 'john smith', athleteId })) }), 'Open')).rows;
     expect(rows.map((r) => [r.club, r.total, r.placings[2]]).sort()).toEqual([
       ['Club X', 300, 1],
       ['Club Y', 270, 2],
     ]);
+  });
+
+  it('keeps a lifter whose meet entry number is another person’s membership number', async () => {
+    const x = { name: 'Lori Fox', meet: 'Open', club: 'Club X', gender: 'F', weightClass: '64', memberId: '1166' };
+    const xResult = { ...result('Lori Fox', 50, 60), lifterId: 'L1' };
+    const tables = {
+      athletes: [x],
+      lifting_results: [xResult],
+      lifter_memberships: [{ membership: '1166', athleteId: 'L2' }],
+      lifter_names: [
+        { nameKey: 'lori fox', athleteId: 'L1' },
+        { nameKey: 'robin goad', athleteId: 'L2' },
+      ],
+    };
+    const rows = (await computeStats(fakeCtx(tables), 'Open')).rows;
+    expect(clubStats(rows, 'Club X', 1).athlete_results.map((r) => [r.name, r.total, r.total_medal])).toEqual([['Lori Fox', 110, 'gold']]);
   });
 
   it('leaves out linked results whose lifters no roster membership names, rather than crediting one entry twice', async () => {
@@ -351,6 +367,7 @@ describe('club meet stats for two lifters of one name (#247)', () => {
         athletes: [x],
         lifting_results: [today, ownEarlier, othersEarlier],
         lifter_memberships: [{ membership: 'M1', athleteId: 'L1' }],
+        lifter_names: [{ nameKey: 'john smith', athleteId: 'L1' }],
       }),
       'Open',
     )).rows;
