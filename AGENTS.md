@@ -65,8 +65,8 @@ The app's code is in `src/`, Expo's project layout; the repository root holds th
 | `src/config/` | Development switches (`development.ts`), the dev mock meet, version announcements |
 | `src/constants/` | Colors and palette, layout tokens, platform ordering, ranking and adaptive constants |
 | `assets/` | Images, fonts, app icons (referenced by `app.config.js`) |
-| `plugins/` | Expo config plugins and the native sources they install: iOS App Intents (`plugins/ios-app-intents/`), the saved-sessions widgets, AsyncStorage size, version sync |
-| `targets/`, `widget/` | Native iOS/Android home-screen widgets |
+| `plugins/` | Expo config plugins and the native sources they install: iOS App Intents (`plugins/ios-app-intents/`), the saved-sessions widgets, the Apple Watch connection (`plugins/ios-watch-sync/`), AsyncStorage size, version sync |
+| `targets/`, `widget/` | Native iOS/Android home-screen widgets, and the Apple Watch app and its complication (`docs/apple-watch.md`) |
 | `scripts/`, `jest/`, `patches/` | Dev scripts, the Jest device-time-zone environment, dependency patches |
 | `convex/` | Backend: queries, ingest mutations, views, crons, scrapers (`convex/scrapers/`). Tests in `convex-tests/`. Deploys to prod through the `merge-and-deploy` skill. See `docs/backend.md` |
 | `web/` | The website: Rust/Leptos (Trunk build, Vercel deploy, Playwright tests). Changing a Convex query's answer changes the site too: check `web/src/pages/comp_data/` |
