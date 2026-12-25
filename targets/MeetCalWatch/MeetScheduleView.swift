@@ -8,6 +8,7 @@ struct MeetScheduleView: View {
     }
 
     private static let anywhereOnEarth = TimeZone(secondsFromGMT: -12 * 60 * 60) ?? .gmt
+    private static let belowDayHeading = UnitPoint(x: 0.5, y: 0.2)
 
     let meet: String
     let timeZone: String?
@@ -63,7 +64,7 @@ struct MeetScheduleView: View {
                 }
             }
             .onAppear {
-                if let day = openingDate(dates), day != dates.first { proxy.scrollTo(day, anchor: .top) }
+                if let day = openingDate(dates), day != dates.first { proxy.scrollTo(day, anchor: Self.belowDayHeading) }
             }
         }
     }
