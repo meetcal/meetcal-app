@@ -142,7 +142,8 @@ meetcal --help
 ```
 
 Development runs from `cli/` (`mise run check-all`, `cargo run -- <command>`); every Convex query it
-reads is in [`cli/src/utils/backend/catalog.rs`](cli/src/utils/backend/catalog.rs), and `MEETCAL_CONVEX_URL`
+reads is in [`cli/src/utils/backend/catalog.rs`](cli/src/utils/backend/catalog.rs), with those the website reads too
+in [`crates/meetcal-wire/src/query.rs`](crates/meetcal-wire/src/query.rs), and `MEETCAL_CONVEX_URL`
 points it at another deployment. The full command reference is in [cli/README.md](cli/README.md),
 and releasing a new version (tag `cli-vX.Y.Z`, then update the
 [Homebrew tap](https://github.com/meetcal/homebrew-tap)) is in

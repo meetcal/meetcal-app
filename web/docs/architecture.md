@@ -43,16 +43,18 @@ POST https://disciplined-hare-790.convex.cloud/api/query
 { "path": "reference:records", "args": {}, "format": "json" }
 ```
 
-- `queries` lists every Convex function the site reads, each with the Rust API route it replaced
-  (the site read `api.meetcal.app` before Convex). Pages call `query(queries::RECORDS)` or
+- `queries` lists every Convex function the site reads: the shared crate's
+  (`../crates/meetcal-wire/src/query.rs`), which the CLI reads too, and the site's own
+  (`catalog.rs`). Each is a `Query<A>` that carries its answer's type `A`, so no page can read one
+  as another's. Pages call `query(queries::RECORDS)` or
   `query_with(queries::WSO_RECORDS, &args)`; they never build a URL.
 - A query's answer carries its body one of two ways, recorded on the `Query`:
   - `Body::JsonText`: `{ json }` or `{ etag, json }`, the body as JSON text. Most list answers
     (records, rankings, rosters, results) come this way because Convex serves text faster than the
     same rows as values.
   - `Body::Value`: the answer is the body (`results:search`, `reference:clubMeetStats`). Convex
-    writes its numbers as floats (`2.0`); `utils/api` turns whole numbers back into integers before
-    parsing.
+    writes its numbers as floats (`2.0`); the shared crate's `envelope.rs` turns whole numbers back
+    into integers before parsing.
 - A query whose Convex function takes `ifNoneMatch` (`Query::tagged`; a test reads `../convex/` to
   keep the list right) is revalidated. `api/kept_answers.rs` keeps its last `{ etag, json }` under the function
   and its arguments (the pass and the tag left out): in memory for the session (the
@@ -129,8 +131,9 @@ instead of rewriting each cell. A reference table declares its filters as `Filte
 address parameter, the first item and the field it reads) and its sorts with `sort_orders!`
 (`filters.rs`: the address value, the label, the direction and the field), and `reference_table.rs`
 draws the selects, reads the choices from the address and orders the rows. It builds the filter
-selects once per answer, outside the rows' reactive closure. A weight class is a `WeightClass`
-(`format.rs`) wherever a row holds one, so it is ordered by weight and written one way. A filter select commits a choice made
+selects once per answer, outside the rows' reactive closure. A weight class is the
+shared crate's `ClassLabel` wherever a row holds one, so it is ordered by weight and written one
+way, as the CLI writes it. A filter select commits a choice made
 with the keyboard (arrow keys, Home, End, typing) once the keys pause (`SELECT_STEP_SETTLE`), so
 stepping through a closed select is one query or one re-render, not one per step; a pick with the
 mouse or a tap commits at once. Records and Qualifying Totals ask Convex for the rows of the chosen organization (or event), gender

@@ -2,11 +2,11 @@
 
 MeetCal Web uses complementary Rust and browser test layers. Run every command below from
 `web/`. CI (`.github/workflows/web.yml` at the repository root) runs all of them except the
-dependency audits on every change to `web/`; the audits have their own workflow
+dependency audits on every change to `web/` or the shared crate (`crates/`); the audits have their own workflow
 (`.github/workflows/dependency-audit.yml`), which runs one when a pull request changes its
 manifest, lockfile or `cargo-audit` version, and all of them every day. A pull request that changes only what the
 Rust tests read from elsewhere (`convex/`) runs the Rust checks and skips
-the site build, the config tests and the browser tests: the site is built from `web/` alone and tested in the
+the site build, the config tests and the browser tests: the site is built from `web/` and `crates/` alone and tested in the
 browser from `web/` and `fixtures/wire/`, which CI enforces by checking out no other folder for those two
 jobs. Pushes to `master` always run everything, and a newer push waits for the run in
 progress instead of cancelling it.
@@ -25,14 +25,16 @@ inspect variables in a debugger, set `CARGO_PROFILE_DEV_DEBUG=full` for that
 command.
 
 The Rust suite covers competition-data filtering helpers, query arguments (the
-camelCase JSON each Convex query takes), nullable values, and answer-shape
-contracts. Put unit tests in a `#[cfg(test)] mod tests` at the bottom of the
+camelCase JSON each Convex query takes), and answer-shape contracts. The answers
+the CLI reads too, the envelope they come in, weight classes, dates and the
+other formats both show are tested in the shared crate (`cargo test --locked`
+from `../crates/meetcal-wire/`). Put unit tests in a `#[cfg(test)] mod tests` at the bottom of the
 module they cover. A new answer type gets a test that parses a real answer's
-shape, including fields that may be absent or `null`.
+shape from its wire fixture (`fixture` in `src/utils/api/wire.rs`), including
+fields that may be absent or `null`.
 
 `src/utils/api/` tests the transport without a network: request bodies, both
-answer forms (`Body::Value` and `Body::JsonText`), function errors, retry
-timing, whole-number floats becoming integers, which queries (and which
+answer forms (`Body::Value` and `Body::JsonText`), retry timing, which queries (and which
 searches) carry the access pass, reading `accessPass:pass`'s answer, how long a
 pass is held, and which function errors renew it, and reading the `deviceLogin`
 answers (a pending login or `null`; `{ ok: true }` or a 404) and
