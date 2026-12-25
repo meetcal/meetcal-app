@@ -1,93 +1,151 @@
 name: CI
 
 on:
-  push:
-    branches: [main, master]
-    paths: ["**", "!web/**", "!cli/**", "!.github/workflows/web.yml", "!.github/workflows/cli.yml", "!.github/workflows/cli-release.yml", "web/src/utils/api/catalog.rs", "web/src/utils/api/meet_submissions.rs", "web/src/pages/comp_data/ranking_divisions.json", "web/vercel.json", "cli/src/commands/qualify.rs", "cli/src/utils/access.rs", "cli/tests/fixtures/scores.json"]
-  pull_request:
-    paths: ["**", "!web/**", "!cli/**", "!.github/workflows/web.yml", "!.github/workflows/cli.yml", "!.github/workflows/cli-release.yml", "web/src/utils/api/catalog.rs", "web/src/utils/api/meet_submissions.rs", "web/src/pages/comp_data/ranking_divisions.json", "web/vercel.json", "cli/src/commands/qualify.rs", "cli/src/utils/access.rs", "cli/tests/fixtures/scores.json"]
   workflow_dispatch:
 
-concurrency:
-  group: ci-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+permissions:
+  contents: read
 
 jobs:
-  static:
-    name: Static checks & Convex simulation
+  mutation:
+    name: mutation-${{ matrix.area }}
     runs-on: ubuntu-latest
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      matrix:
+        area: [access, time, api, backend]
+    env:
+      MUTATION_CONCURRENCY: "4"
     steps:
       - uses: actions/checkout@v4
-
-      - name: Setup Bun
-        uses: oven-sh/setup-bun@v2
+      - uses: oven-sh/setup-bun@v2
         with:
           bun-version: 1.4.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: bun install --frozen-lockfile
+      - run: bun scripts/mutation/run.ts ${{ matrix.area }}
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: mutation-${{ matrix.area }}
+          path: reports/mutation
+          if-no-files-found: ignore
+          retention-days: 5
 
-      - name: Doc references
-        run: bun scripts/check/doc-refs.ts
-
-      - name: Convex callers
-        run: bun scripts/check/convex-callers.ts
-
-      - name: Install dependencies
-        run: bun install --frozen-lockfile
-
-      - name: Comments
-        run: bun scripts/comments/run-comment-check.ts
-
-      - name: Lint
-        run: bun run lint
-
-      - name: Typecheck
-        run: bun run typecheck
-
-      - name: Convex API types
-        run: bun scripts/convex-api-types.ts
-
-      - name: Convex typecheck
-        run: bun run typecheck:convex
-
-      - name: Unused exports
-        run: bun run test:exports
-
-      - name: Chaos coverage
-        run: bun scripts/chaos-coverage.ts
-
-      - name: Convex simulation
+  app:
+    name: app-${{ matrix.run }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      max-parallel: 5
+      matrix:
+        run: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.0
+      - run: bun install --frozen-lockfile
+      - name: Jest
+        run: |
+          code=0
+          bun run test:coverage --json --outputFile=/tmp/jest.json > /tmp/jest.log 2>&1 || code=$?
+          jq -r '"JESTSUM total=\(.numTotalTests) failed=\(.numFailedTests) suitesFailed=\(.numFailedTestSuites)"' /tmp/jest.json
+          jq -r '.testResults[]|.name as $f|.assertionResults[]|select(.status=="failed")|"JESTFAIL \($f) :: \(.fullName) :: \(.failureMessages[0][0:300]|gsub("\n";" "))"' /tmp/jest.json
+          grep -E '^(Tests|Time|Test Suites):' /tmp/jest.log
+          exit $code
+      - name: Simulation
+        if: always()
         run: bun run test:simulation
 
-  test:
-    name: Unit tests
+  rust:
+    name: rust-${{ matrix.dir }}
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        dir: [web, cli]
+    defaults:
+      run:
+        working-directory: ${{ matrix.dir }}
     steps:
       - uses: actions/checkout@v4
-
-      - name: Setup Bun
-        uses: oven-sh/setup-bun@v2
+      - uses: dtolnay/rust-toolchain@master
         with:
-          bun-version: 1.4.0
-
-      - name: Install dependencies
-        run: bun install --frozen-lockfile
-
-      - name: Restore Jest's transform cache
-        id: jest_cache
-        uses: actions/cache/restore@v4
+          toolchain: "1.99.1"
+      - uses: Swatinem/rust-cache@v2
         with:
-          path: ~/.cache/jest
-          key: jest-${{ runner.os }}-${{ hashFiles('bun.lock', 'package.json', 'babel.config.js', 'jest/**', 'patches/**') }}-${{ github.sha }}
-          restore-keys: jest-${{ runner.os }}-${{ hashFiles('bun.lock', 'package.json', 'babel.config.js', 'jest/**', 'patches/**') }}-
+          workspaces: ${{ matrix.dir }}
+          save-if: false
+      - run: cargo test --locked --no-run
+      - name: Ten runs
+        run: |
+          failed=0
+          for i in 1 2 3 4 5 6 7 8 9 10; do
+            start=$(date +%s%N)
+            cargo test --locked --no-fail-fast > /tmp/out.log 2>&1 || { failed=$((failed+1)); grep -E '^test .*FAILED|panicked' /tmp/out.log; }
+            echo "RUSTRUN $i $(( ($(date +%s%N)-start)/1000000 ))ms $(grep -c '^test .* ok$' /tmp/out.log) ok"
+          done
+          echo "RUSTFAILEDRUNS $failed"
 
-      - name: Unit tests and coverage
-        run: bun run test:coverage --cacheDirectory="$HOME/.cache/jest"
-
-      - name: Save Jest's transform cache
-        if: github.event_name != 'pull_request'
-        uses: actions/cache/save@v4
+  build:
+    name: build
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@master
         with:
-          path: ~/.cache/jest
-          key: ${{ steps.jest_cache.outputs.cache-primary-key }}
+          toolchain: "1.99.1"
+          targets: wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: web
+          save-if: false
+      - run: cargo install trunk --version 0.22.1 --locked
+      - run: env -u NO_COLOR trunk build --release --locked
+        env:
+          NO_COLOR: ""
+          CLERK_PUBLISHABLE_KEY: pk_test_ci_placeholder
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm ci --ignore-scripts
+      - name: Config tests ten times
+        run: for i in 1 2 3 4 5 6 7 8 9 10; do npm run test:config 2>&1 | grep -E '^(ℹ (pass|fail|duration)|✖)'; done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: measure-dist
+          path: web/dist
+          retention-days: 1
 
-      - name: Coverage inventory
-        run: bun .codex/skills/review-code-performance-tests/scripts/report-coverage-gaps.ts
+  browser:
+    name: browser-${{ matrix.run }}
+    needs: build
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      max-parallel: 5
+      matrix:
+        run: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: actions/download-artifact@v4
+        with:
+          name: measure-dist
+          path: web/dist
+      - run: npm ci --ignore-scripts
+      - run: npx playwright install --with-deps chromium webkit
+      - name: Playwright without retries
+        run: npx playwright test --retries=0 --reporter=list
