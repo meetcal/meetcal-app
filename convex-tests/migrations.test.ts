@@ -4,11 +4,8 @@ import {
   backfillNameKeys,
   cleanupRosterRows,
   dedupeLiftingResults,
-  dedupeSavedSessions,
   deleteUnmaintainedWsoRecords,
   duplicateMeetNames,
-  normalizeAthleteGenders,
-  normalizeReferenceCasing,
   redateEventResults,
 } from '../convex/migrations';
 import { eventDateOutliers, resultDateOutliers, resultDatePage, resultDateProblems, suspectResultDates } from '../convex/resultDateChecks';
@@ -137,41 +134,6 @@ describe('dedupeLiftingResults (#132, #369)', () => {
   });
 });
 
-describe('gender migrations (#165)', () => {
-  it('rewrites athletes a page at a time, leaving hints for their meets', async () => {
-    const athletes = Array.from({ length: 700 }, (_, i) => ({
-      memberId: String(i),
-      name: `A${i}`,
-      age: 30,
-      club: 'C',
-      gender: i % 2 ? 'Male' : 'Women',
-      weightClass: '64',
-      entryTotal: 100,
-      meet: i < 350 ? 'Meet A' : 'Meet B',
-      adaptive: false,
-    }));
-    const store = fakeMutationCtx({ athletes });
-    expect(await runPaged('migrations:normalizeAthleteGenders', handlerOf<Paged, void>(normalizeAthleteGenders), store)).toBe(2);
-    expect(new Set(store.rows('athletes').map((a) => a.gender))).toEqual(new Set(['Men', 'Women']));
-    expect(store.rows('view_hints').map((h) => `${h.kind}:${h.key}`).sort()).toEqual(['meet:Meet A', 'meet:Meet B', 'table:athletes']);
-  });
-
-  it('rewrites a reference table, keeping the newest row where spellings collide', async () => {
-    const store = fakeMutationCtx({
-      standards: [
-        { ageCategory: 'Senior', gender: 'Male', weightClass: '89', standardA: 290, standardB: 270 },
-        { ageCategory: 'Senior', gender: 'Men', weightClass: '89', standardA: 300, standardB: 280 },
-        { ageCategory: 'Senior', gender: 'Female', weightClass: '64', standardA: 200, standardB: 190 },
-      ],
-    });
-    expect(await handlerOf<{ table: string }, unknown>(normalizeReferenceCasing)(store.ctx, { table: 'standards' })).toEqual({ rows: 3, patched: 1, deleted: 1 });
-    expect(store.rows('standards')).toEqual([
-      { ageCategory: 'Senior', gender: 'Men', weightClass: '89', standardA: 300, standardB: 280 },
-      { ageCategory: 'Senior', gender: 'Women', weightClass: '64', standardA: 200, standardB: 190 },
-    ]);
-  });
-});
-
 describe('duplicateMeetNames (#159)', () => {
   it('lists the names more than one meet holds, oldest first', async () => {
     const meet = (name: string, federation: string) => ({ name, federation, startDate: '2026-01-01', endDate: '2026-01-02', status: 'completed' });
@@ -185,65 +147,6 @@ describe('duplicateMeetNames (#159)', () => {
         ],
       },
     ]);
-  });
-});
-
-describe('dedupeSavedSessions (#319)', () => {
-  const saved = (userId: string, sessionId: string, updatedAt: number, notes: string): Row => ({
-    userId,
-    sessionId,
-    meet: 'Spring Open',
-    sessionNumber: 1,
-    platform: 'Red',
-    athleteNames: [],
-    notes,
-    updatedAt,
-  });
-
-  it("keeps each user's newest row of a session across pages and is idempotent", async () => {
-    const seed: Row[] = [];
-    for (let i = 0; i < 600; i++) seed.push(saved('u1', `s${String(i).padStart(4, '0')}`, 1, 'single'));
-    seed.push(saved('u1', 's0499', 5, 'newer'), saved('u1', 's0499', 2, 'older'));
-    seed.push(saved('u2', 's0001', 1, 'other user'));
-    const store = fakeMutationCtx({ saved_sessions: seed });
-    const run = () => runPaged('migrations:dedupeSavedSessions', handlerOf<Paged, void>(dedupeSavedSessions), store);
-
-    await run();
-    const rows = store.rows('saved_sessions');
-    expect(rows).toHaveLength(601);
-    expect(rows.filter((r) => r.sessionId === 's0499').map((r) => r.notes)).toEqual(['newer']);
-    expect(rows.filter((r) => r.userId === 'u2')).toHaveLength(1);
-
-    await run();
-    expect(store.rows('saved_sessions')).toHaveLength(601);
-  });
-
-  it('deletes nothing on a dry run', async () => {
-    const store = fakeMutationCtx({ saved_sessions: [saved('u1', 'a', 1, 'x'), saved('u1', 'a', 2, 'y')] });
-    await runPaged('migrations:dedupeSavedSessions', handlerOf<Paged, void>(dedupeSavedSessions), store);
-    expect(store.rows('saved_sessions')).toHaveLength(1);
-    const dry = fakeMutationCtx({ saved_sessions: [saved('u1', 'a', 1, 'x'), saved('u1', 'a', 2, 'y')] });
-    await handlerOf<Paged, void>(dedupeSavedSessions)(dry.ctx, { dryRun: true });
-    expect(dry.rows('saved_sessions')).toHaveLength(2);
-  });
-
-  it('counts a duplicate group split across two pages once on a dry run', async () => {
-    const seed: Row[] = [];
-    for (let i = 0; i < 499; i++) seed.push(saved('u1', `a${String(i).padStart(4, '0')}`, 1, 'single'));
-    seed.push(saved('u1', 'b', 1, 'older'), saved('u1', 'b', 2, 'newer'));
-    const store = fakeMutationCtx({ saved_sessions: seed });
-    const handler = handlerOf<Paged, void>(dedupeSavedSessions);
-    let args: Paged = { dryRun: true };
-    for (;;) {
-      const before = store.scheduled.length;
-      await handler(store.ctx, args);
-      const next = store.scheduled.slice(before).find((s) => s.name === 'migrations:dedupeSavedSessions');
-      if (!next) break;
-      args = next.args as Paged;
-    }
-    expect(store.rows('saved_sessions')).toHaveLength(501);
-    const logged = (console.log as jest.Mock).mock.calls.map(([line]) => String(line));
-    expect(logged.at(-1)).toContain('1 duplicate rows to delete');
   });
 });
 

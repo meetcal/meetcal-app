@@ -249,10 +249,6 @@ export function parseUsamwRows(pages: readonly PdfWord[][], meet: string, date: 
   return parseLoose(pages, ctx);
 }
 
-export function parseUsamwResults(pages: readonly PdfWord[][], meet: string, date: string, adaptive = false): UsamwResult[] {
-  return parseUsamwRows(pages, meet, date, adaptive).map(({ row }) => row);
-}
-
 export const BODY_WEIGHT_RANGE = { min: 20, max: 250 } as const;
 
 export function usamwRowProblems(row: UsamwResult): string[] {

@@ -3,7 +3,7 @@ import { addEventListener, fetch as fetchNetInfo, type NetInfoState } from '@rea
 import * as fc from 'fast-check';
 
 import { withTransportFaults, type TransportFault } from '@/lib/api/chaos-transport';
-import { isClockCall } from '@/lib/api/json-transport-stub';
+import { isClockCall } from '@/test-support/json-transport-stub';
 import { setApiTransportForTests, type ApiCall, type Transport } from '@/lib/api/transport';
 import { hostileStringArb } from '@/test-support/arbitraries';
 

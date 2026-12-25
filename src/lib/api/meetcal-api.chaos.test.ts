@@ -5,12 +5,12 @@ import { deleteSavedSession, fetchSavedSessions } from '@/lib/api/saved-sessions
 import { fetchApiAthletes, fetchApiMeetByName, fetchApiMeets } from '@/lib/api/meets-api';
 import { fetchApiClubMeets } from '@/lib/api/clubs-api';
 import { fetchApiMeetPackageConditional, MEET_PACKAGE_TIMEOUT_MS } from '@/lib/api/meet-package-api';
-import { fetchApiWsoRecords, type ApiWsoRecordRow } from '@/lib/api/reference-api';
+import { fetchApiWsoRecordsTagged, type ApiWsoRecordRow } from '@/lib/api/reference-api';
 import { fetchApiYearBestsByNames } from '@/lib/api/results-api';
 import { MeetCalApiError, MeetCalApiTimeoutError } from '@/lib/api/meetcal-api';
 import { resetServerClockForTests } from '@/lib/api/server-clock';
 import type { TransportFault } from './chaos-transport';
-import { isClockCall, jsonTransportStub } from './json-transport-stub';
+import { isClockCall, jsonTransportStub } from '@/test-support/json-transport-stub';
 import { CONVEX_TRANSIENT_MESSAGE, setApiTransportForTests, type ApiCall, type Transport } from './transport';
 import { REQUEST_INACTIVITY_TIMEOUT_MS } from './network-policy';
 import { hostileStringArb } from '@/test-support/arbitraries';
@@ -22,6 +22,7 @@ import {
 } from '@/test-support/chaos';
 import { itemAt } from '@/test-support/checked-access';
 import { subscribeTestUser } from '@/test-support/subscriber';
+import { freshAnswer } from '@/test-support/fresh-answer';
 
 beforeEach(subscribeTestUser);
 
@@ -342,7 +343,7 @@ function createServer() {
 }
 
 function fetchKey(key: WsoKey) {
-  return fetchApiWsoRecords(key.wso, key.ageCategory, key.gender);
+  return freshAnswer(fetchApiWsoRecordsTagged(null, key.wso, key.ageCategory, key.gender));
 }
 
 const wsoKeysArb = fc.uniqueArray(
