@@ -232,6 +232,23 @@ describe('review', () => {
     expect(await page.text()).toContain("This schedule can't be reviewed: the platform name is too long");
   });
 
+  it('explains a decision that cannot be made: none chosen, an expired link, or a schedule that cannot go live', async () => {
+    jest.spyOn(console, 'error').mockImplementation(() => undefined);
+    const post = (decision: string) => new Request('https://x.convex.site/schedule-builder/review', { method: 'POST', body: new URLSearchParams({ id: 'p1', token: 'secret', decision }) });
+    const deciding = (runMutation: () => Promise<unknown>) => ({ runMutation: jest.fn(runMutation) });
+    const read = async (ctx: ReturnType<typeof deciding>, decision: string) => {
+      const page = await handlerOf<Request, Response>(reviewDecisionHttp)(ctx, post(decision));
+      return { status: page.status, text: await page.text() };
+    };
+    const untouched = deciding(async () => null);
+    expect(await read(untouched, 'later')).toEqual({ status: 400, text: expect.stringContaining('Choose Approve or Reject.') });
+    expect(untouched.runMutation).not.toHaveBeenCalled();
+    expect(await read(deciding(async () => null), 'approve')).toEqual({ status: 404, text: expect.stringContaining('This review link is not valid any more.') });
+    const refused = deciding(async () => Promise.reject(new ConvexError({ status: 409, error: 'this meet is over' })));
+    expect(await read(refused, 'approve')).toEqual({ status: 409, text: expect.stringContaining('The schedule could not go live: this meet is over') });
+    expect(console.error).toHaveBeenCalledWith('schedule review: this meet is over');
+  });
+
   it('shows a review page for a valid link, and acts only on a posted decision', async () => {
     const store = server();
     const publicationId = await pendingPublication(store);
@@ -320,6 +337,17 @@ describe('email', () => {
     sendEmailMock.mockClear();
     await store.action(email, { publicationId: row?._id, attempt: 1 });
     expect(sendEmailMock).not.toHaveBeenCalled();
+  });
+
+  it('fails with the original error after the last retry, and names a missing site address', async () => {
+    const store = server();
+    await store.as('user_a')(publish, { meet: MEET, options: options(), edits: [] });
+    const publicationId = store.docs('schedule_publications')[0]?._id;
+    const down = new Error('OneSignal down');
+    sendEmailMock.mockRejectedValueOnce(down);
+    await expect(store.action(email, { publicationId, attempt: EMAIL_RETRY_DELAYS_MS.length })).rejects.toBe(down);
+    process.env = { ...env, MEET_SUBMISSION_EMAIL: 'review@example.com', CONVEX_SITE_URL: '' };
+    await expect(store.action(email, { publicationId, attempt: 0 })).rejects.toThrow('CONVEX_SITE_URL is not set');
   });
 
   it('builds review links on the deployment site', () => {

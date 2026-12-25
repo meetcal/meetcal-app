@@ -2,9 +2,12 @@ import { ConvexError } from 'convex/values';
 import { JOBS, run, watchdog, WATCHDOG_JOB, WATCHDOG_SCHEDULE } from '../convex/cronJobs';
 import { afterRun, describeFailure, sourcesFailed, START_MARGIN_MS, STUCK_AFTER_MS, watch } from '../convex/lib/cronAlerts';
 import { lastScheduled, parseSchedule } from '../convex/lib/cronSchedule';
-import { HEARTBEAT_TIMEOUT_MS, pingHeartbeat } from '../convex/lib/heartbeat';
+import * as Effect from 'effect/Effect';
+import * as heartbeat from '../convex/lib/heartbeat';
+import { HEARTBEAT_TIMEOUT_MS } from '../convex/lib/heartbeat';
 import { handlerOf } from './support/fakeDb';
 
+const pingHeartbeat = (...args: Parameters<typeof heartbeat.pingHeartbeat>) => Effect.runPromise(heartbeat.pingHeartbeat(...args));
 const at = (iso: string) => Date.parse(iso);
 
 describe('alerts for a job that reads many sources (#92)', () => {
@@ -107,6 +110,18 @@ describe('watching the watchdog (#168)', () => {
     await expect(handlerOf<Record<string, never>, unknown>(watchdog)(ctx, {})).rejects.toThrow('query failed');
     expect(ctx.runMutation.mock.calls.at(-1)?.[1]).toEqual({ job: WATCHDOG_JOB, error: 'query failed', failedSources: undefined });
     expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it('emails what a sweep finds and marks it sent, and records an unknown kind of notice as its own failure', async () => {
+    const logged = jest.spyOn(console, 'warn').mockImplementation(() => {});
+    const unsent = [{ kind: 'stuck', detail: 'started …' }];
+    const ctx = watchdogCtx(async () => [{ job: 'entries', unsent }]);
+    await expect(handlerOf<Record<string, never>, unknown>(watchdog)(ctx, {})).resolves.toEqual([{ job: 'entries', ...unsent[0] }]);
+    expect(logged).toHaveBeenCalledWith('cron alert: entries did not finish: started …');
+    expect(ctx.runMutation.mock.calls.map(([, args]) => args)).toContainEqual({ job: 'entries', sent: unsent });
+    const unknown = watchdogCtx(async () => [{ job: 'entries', unsent: [{ kind: 'odd', detail: '' }] }]);
+    await expect(handlerOf<Record<string, never>, unknown>(watchdog)(unknown, {})).rejects.toThrow('unknown kind "odd"');
+    expect(unknown.runMutation.mock.calls.at(-1)?.[1]).toMatchObject({ job: WATCHDOG_JOB, error: expect.stringContaining('unknown kind') });
   });
 
   it('does not ping the heartbeat when its own queued alert cannot be sent', async () => {

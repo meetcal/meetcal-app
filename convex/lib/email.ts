@@ -1,3 +1,7 @@
+import * as Effect from 'effect/Effect';
+import * as Result from 'effect/Result';
+
+import { attempting, thrownError } from './effects';
 import { isRecord } from './json';
 
 export const EMAIL_RETRY_DELAYS_MS = [60_000, 5 * 60_000, 30 * 60_000] as const;
@@ -27,6 +31,18 @@ export async function sendEmail(to: string, subject: string, html: string, optio
   if (!response.ok || id === '') throw new Error(`OneSignal email failed (${response.status}): ${JSON.stringify(isRecord(body) ? (body.errors ?? body) : body)}`);
   return id;
 }
+
+type EmailAttempt = { of: string; attempt: number; send: () => Promise<unknown>; retryAfter: (delayMs: number) => Promise<unknown> };
+
+export const sentOrRescheduled = Effect.fnUntraced(function* ({ of, attempt, send, retryAfter }: EmailAttempt) {
+  const sent = yield* Effect.result(attempting(send));
+  if (Result.isSuccess(sent)) return true;
+  const delay = EMAIL_RETRY_DELAYS_MS[attempt];
+  if (delay === undefined) return yield* Effect.fail(sent.failure);
+  console.warn(`${of}: email failed (attempt ${attempt + 1}), retrying in ${delay / 1000}s:`, thrownError(sent.failure));
+  yield* attempting(() => retryAfter(delay));
+  return false;
+});
 
 export function escapeHtml(text: string): string {
   return text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
