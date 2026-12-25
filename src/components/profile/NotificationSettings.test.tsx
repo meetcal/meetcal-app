@@ -1,6 +1,6 @@
 import React from "react";
 import { Alert, AppState, Platform, Switch } from "react-native";
-import { act, create, type ReactTestRenderer } from "react-test-renderer";
+import { act, type ReactTestRenderer } from "react-test-renderer";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import * as Notifications from "expo-notifications";
 import type { SubscriptionStatus } from "@/app/schedule-toolbar/profile";
@@ -9,8 +9,9 @@ import { subscribeToReminderPreference } from "@/lib/reminder-preference";
 import { NotificationSettings } from "@/components/profile/NotificationSettings";
 import { showToast } from "@/components/ui/Toast";
 import { itemAt } from "@/test-support/checked-access";
+import { flushEffects } from "@/test-support/async";
+import { renderTree } from "@/test-support/render";
 
-jest.mock("@/components/ui/IconSymbol", () => ({ IconSymbol: () => null }));
 jest.mock("@/components/ui/Toast", () => ({ showToast: jest.fn() }));
 jest.mock("expo-notifications", () => ({
   AndroidImportance: { MAX: 5 },
@@ -29,24 +30,15 @@ const mockGetExactAlarms = Notifications.getExactAlarmPermissionsAsync as jest.M
 const requireAuth = jest.fn(() => true);
 const router = { push: jest.fn() };
 
-async function flush(): Promise<void> {
-  await act(async () => {
-    for (let i = 0; i < 20; i += 1) await Promise.resolve();
-  });
-}
-
 async function mount(status: SubscriptionStatus): Promise<ReactTestRenderer> {
-  let renderer!: ReactTestRenderer;
-  await act(async () => {
-    renderer = create(
-      <NotificationSettings
-        subscriptionStatus={status}
-        requireAuth={requireAuth}
-        router={router as never}
-      />,
-    );
-  });
-  await flush();
+  const renderer = renderTree(
+    <NotificationSettings
+      subscriptionStatus={status}
+      requireAuth={requireAuth}
+      router={router as never}
+    />,
+  );
+  await flushEffects();
   return renderer;
 }
 
@@ -96,7 +88,7 @@ describe("NotificationSettings", () => {
     await act(async () => {
       theSwitch(renderer).props.onValueChange();
     });
-    await flush();
+    await flushEffects();
     unsubscribe();
 
     expect(onPreferenceChange).toHaveBeenCalledTimes(1);
@@ -138,7 +130,7 @@ describe("NotificationSettings", () => {
     await act(async () => {
       row.props.onPress();
     });
-    await flush();
+    await flushEffects();
 
     expect((Alert.alert as jest.Mock).mock.calls.map(([title]) => title)).not.toContain(
       "Premium Feature",
@@ -200,7 +192,7 @@ describe("NotificationSettings", () => {
     await act(async () => {
       answer({ status: "granted" });
     });
-    await flush();
+    await flushEffects();
 
     expect(reminderWrites()).toEqual(["true"]);
     expect(theSwitch(renderer).props.disabled).toBe(false);
@@ -208,7 +200,7 @@ describe("NotificationSettings", () => {
     await act(async () => {
       theSwitch(renderer).props.onValueChange(false);
     });
-    await flush();
+    await flushEffects();
 
     expect(reminderWrites()).toEqual(["true", "false"]);
     expect(theSwitch(renderer).props.value).toBe(false);
@@ -241,7 +233,7 @@ describe("NotificationSettings", () => {
       await act(async () => {
         theSwitch(renderer).props.onValueChange();
       });
-      await flush();
+      await flushEffects();
     }
 
     it("offers the exact-alarm settings each time the user turns reminders on while denied", async () => {
@@ -286,7 +278,7 @@ describe("NotificationSettings", () => {
       await act(async () => {
         foreground?.("active");
       });
-      await flush();
+      await flushEffects();
 
       expect(text(renderer)).not.toContain("may arrive late");
     });
@@ -347,7 +339,7 @@ describe("NotificationSettings", () => {
       await act(async () => {
         theSwitch(renderer).props.onValueChange(true);
       });
-      await flush();
+      await flushEffects();
 
       expect(permissionAlerts()).toHaveLength(1);
       expect(reminderWrites()).toEqual([]);

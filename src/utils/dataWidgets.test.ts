@@ -25,11 +25,6 @@ import type { IntlRanking } from "@/lib/database/fetchIntlRankings";
 import type { QualifyingTotalsData } from "@/lib/database/fetch-qualifying-totals";
 import { itemAt } from "@/test-support/checked-access";
 
-jest.mock("@react-native-async-storage/async-storage", () => ({
-  getItem: jest.fn(),
-  setItem: jest.fn(),
-}));
-
 describe("data widget payloads", () => {
   it("includes filtered deep links for each widget kind", () => {
     expect(

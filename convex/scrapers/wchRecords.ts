@@ -3,7 +3,7 @@
 import * as Effect from 'effect/Effect';
 import { v } from 'convex/values';
 import { internalAction, type ActionCtx } from '../_generated/server';
-import { fetchBytes, fetchJson, fetchText, requested, type RequestError } from './lib/http';
+import { fetchBytes, fetchJson, fetchText, requested, type RequestError, SLOW_SITE_TIMEOUT_MS } from './lib/http';
 import type { SyncOptions } from './lib/prune';
 import { readWorkbook } from './lib/xlsxRead';
 import {
@@ -19,24 +19,22 @@ import { WCH_FEDERATION } from '../lib/wch';
 import { syncRecordType, type RecordSyncResult } from './lib/recordSync';
 import { parsing, runScraper, type SourceUnreadable } from './lib/sourceError';
 
-const SOURCE_TIMEOUT_MS = 60_000;
-
 const recordsWorkbookUrl = Effect.gen(function* () {
-  const page = yield* requested(() => fetchText(WCH_RECORDS_PAGE, SOURCE_TIMEOUT_MS));
+  const page = yield* requested(() => fetchText(WCH_RECORDS_PAGE, { timeoutMs: SLOW_SITE_TIMEOUT_MS }));
   const linked = yield* parsing(() => recordsWorkbookLink(page));
   if (linked !== null) return linked;
-  const media = yield* requested(() => fetchJson(WCH_RECORDS_MEDIA_API, { timeoutMs: SOURCE_TIMEOUT_MS }));
+  const media = yield* requested(() => fetchJson(WCH_RECORDS_MEDIA_API, { timeoutMs: SLOW_SITE_TIMEOUT_MS }));
   return yield* parsing(() => newestRecordsWorkbook(media));
 });
 
 const nationalRecords = Effect.gen(function* () {
   const url = yield* recordsWorkbookUrl;
-  const bytes = yield* requested(() => fetchBytes(url, SOURCE_TIMEOUT_MS));
+  const bytes = yield* requested(() => fetchBytes(url, { timeoutMs: SLOW_SITE_TIMEOUT_MS }));
   return yield* parsing(() => parseWchNationalRecords(readWorkbook(bytes)));
 });
 
 const mastersRecords = Effect.gen(function* () {
-  const page = yield* requested(() => fetchText(WCHM_RECORDS_PAGE, SOURCE_TIMEOUT_MS));
+  const page = yield* requested(() => fetchText(WCHM_RECORDS_PAGE, { timeoutMs: SLOW_SITE_TIMEOUT_MS }));
   return yield* parsing(() => parseWchMastersRecords(page));
 });
 
@@ -44,7 +42,7 @@ const readSource = (source: string, read: Effect.Effect<ParsedWchRecords, Reques
   read.pipe(Effect.catch((error) => Effect.succeed({ records: [], failures: [{ source, error: error.message }] })));
 
 const syncWchRecords = Effect.fnUntraced(function* (ctx: ActionCtx, { dryRun, allowShrink }: SyncOptions) {
-  const sources = [yield* readSource('national records', nationalRecords), yield* readSource('masters records', mastersRecords)];
+  const sources = yield* Effect.all([readSource('national records', nationalRecords), readSource('masters records', mastersRecords)], { concurrency: 'unbounded' });
   return yield* syncRecordType(ctx, {
     job: 'wch-records',
     recordType: WCH_FEDERATION,

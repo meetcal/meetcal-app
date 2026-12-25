@@ -3,9 +3,8 @@ use std::time::Duration;
 use anyhow::{Context, Result, ensure};
 use qrcode::{Color, QrCode};
 use reqwest::Url;
-use serde::Deserialize;
 
-use crate::utils::backend::whole_number;
+use crate::types::login::{Issued, PollAnswer, Started};
 
 pub(crate) const MAX_DEVICE_NAME_CHARS: usize = 64;
 
@@ -19,18 +18,6 @@ pub(crate) const EXPIRY_GRACE_MS: i64 = 30_000;
 
 pub(crate) const MAX_POLL_FAILURES: u32 = 5;
 
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub(crate) struct Started {
-    pub(crate) device_code: String,
-    pub(crate) user_code: String,
-    pub(crate) verification_url: String,
-    #[serde(deserialize_with = "whole_number")]
-    pub(crate) expires_at: i64,
-    #[serde(deserialize_with = "whole_number")]
-    pub(crate) interval: i64,
-}
-
 impl Started {
     pub(crate) fn validate(&self) -> Result<()> {
         ensure!(
@@ -40,26 +27,6 @@ impl Started {
         approval_url(&self.verification_url, &self.user_code)?;
         Ok(())
     }
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub(crate) struct Issued {
-    pub(crate) token: String,
-    pub(crate) token_id: String,
-    #[serde(deserialize_with = "whole_number")]
-    pub(crate) expires_at: i64,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
-#[serde(tag = "status", rename_all = "snake_case")]
-pub(crate) enum PollAnswer {
-    Pending,
-    SlowDown,
-    Denied,
-    Expired,
-    Collected,
-    Approved(Issued),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -238,39 +205,14 @@ mod tests {
     }
 
     #[test]
-    fn start_answers_parse() {
-        let answer: Started = serde_json::from_value(json!({
-            "deviceCode": "abc123",
-            "userCode": "BCDF-GHJK",
-            "verificationUrl": "https://meetcal.app/link",
-            "expiresAt": 1_800_000_600_000_i64,
-            "interval": 5,
-        }))
-        .unwrap();
-        assert_eq!(answer.device_code, "abc123");
-        assert_eq!(answer.user_code, "BCDF-GHJK");
-        assert_eq!(answer.expires_at, 1_800_000_600_000);
-        assert_eq!(answer.interval, 5);
-        answer.validate().unwrap();
-
-        let floats: Started = serde_json::from_value(json!({
-            "deviceCode": "abc123",
-            "userCode": "BCDF-GHJK",
-            "verificationUrl": "https://meetcal.app/link",
-            "expiresAt": 1_791_948_423_574.0,
-            "interval": 5.0,
-        }))
-        .unwrap();
-        assert_eq!(floats.expires_at, 1_791_948_423_574);
-        assert_eq!(floats.interval, 5);
-        assert_eq!(Poller::new(&floats).interval(), Duration::from_secs(5));
-
+    fn a_broken_start_answer_is_refused() {
         for broken in [
             json!({"deviceCode": "abc", "userCode": "BCDF-GHJK", "verificationUrl": "https://x", "expiresAt": 1}),
             json!({"deviceCode": "abc", "userCode": "BCDF-GHJK", "verificationUrl": "https://x", "expiresAt": "soon", "interval": 5}),
         ] {
             assert!(serde_json::from_value::<Started>(broken).is_err());
         }
+        started(5).validate().unwrap();
         let mut blank = started(5);
         blank.user_code = " ".to_string();
         assert!(blank.validate().is_err());
@@ -280,52 +222,16 @@ mod tests {
     }
 
     #[test]
-    fn poll_answers_parse() {
-        let parse = |value| serde_json::from_value::<PollAnswer>(value);
-        assert_eq!(
-            parse(json!({"status": "pending"})).unwrap(),
-            PollAnswer::Pending
-        );
-        assert_eq!(
-            parse(json!({"status": "slow_down"})).unwrap(),
-            PollAnswer::SlowDown
-        );
-        assert_eq!(
-            parse(json!({"status": "denied"})).unwrap(),
-            PollAnswer::Denied
-        );
-        assert_eq!(
-            parse(json!({"status": "expired"})).unwrap(),
-            PollAnswer::Expired
-        );
-        assert_eq!(
-            parse(json!({"status": "collected"})).unwrap(),
-            PollAnswer::Collected
-        );
-        assert_eq!(
-            parse(json!({"status": "approved", "token": "jwt", "tokenId": "tid", "expiresAt": 9_000_i64}))
-                .unwrap(),
-            PollAnswer::Approved(Issued {
-                token: "jwt".to_string(),
-                token_id: "tid".to_string(),
-                expires_at: 9_000,
-            })
-        );
-        assert_eq!(
-            parse(json!({"status": "approved", "token": "jwt", "tokenId": "tid", "expiresAt": 1_799_724_241_867.0}))
-                .unwrap(),
-            PollAnswer::Approved(Issued {
-                token: "jwt".to_string(),
-                token_id: "tid".to_string(),
-                expires_at: 1_799_724_241_867,
-            })
-        );
+    fn a_broken_poll_answer_is_refused() {
         for broken in [
             json!({"status": "approved", "token": "jwt"}),
             json!({"status": "waiting"}),
             json!({}),
         ] {
-            assert!(parse(broken.clone()).is_err(), "{broken}");
+            assert!(
+                serde_json::from_value::<PollAnswer>(broken.clone()).is_err(),
+                "{broken}"
+            );
         }
     }
 

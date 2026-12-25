@@ -8,13 +8,8 @@ import { getLastYearBests } from "@/lib/start-list-api";
 import { ActivityIndicator } from "react-native";
 import { AthleteItem, type AthleteRowProps } from "./AthleteItem";
 import { itemAt } from "@/test-support/checked-access";
+import { renderTree } from "@/test-support/render";
 
-jest.mock("react-native-reanimated", () => ({
-  __esModule: true,
-  default: { View: jest.requireActual("react-native").View },
-  FadeIn: { duration: () => ({}) },
-}));
-jest.mock("@/components/ui/IconSymbol", () => ({ IconSymbol: () => null }));
 jest.mock("@/lib/start-list-api", () => ({
   getLastYearBests: jest.fn(async () => ({
     bestSnatch: 0,
@@ -213,11 +208,7 @@ describe("AthleteItem", () => {
 });
 
 function mountRow(props: AthleteRowProps) {
-  let tree!: ReturnType<typeof create>;
-  act(() => {
-    tree = create(<Parent props={props} />);
-  });
-  return tree;
+  return renderTree(<Parent props={props} />);
 }
 
 async function toggleRow(tree: ReturnType<typeof create>) {

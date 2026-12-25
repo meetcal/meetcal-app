@@ -1,13 +1,16 @@
-import { errorMessage } from './lib/errors';
-
+import * as Data from 'effect/Data';
+import * as Effect from 'effect/Effect';
+import * as Result from 'effect/Result';
 import { v } from 'convex/values';
 import { internalAction, type ActionCtx } from './_generated/server';
 import { internal } from './_generated/api';
 import type { FunctionReference } from 'convex/server';
 import { scheduledJobsEnabled } from './lib/cronGate';
 import { lastScheduled } from './lib/cronSchedule';
-import { chainOutcome, describeFailure, latestPerSource, nextLink, queuedNotices, START_MARGIN_MS, type Notice, type RunFailure } from './lib/cronAlerts';
-import { escapeHtml, sendEmail } from './lib/email';
+import { chainOutcome, describeFailure, latestPerSource, nextLink, queuedNotices, START_MARGIN_MS, type Notice, type RunFailure, type SourceFailure } from './lib/cronAlerts';
+import { attempting, computing, runHandler, thrownError } from './lib/effects';
+import { sendEmail } from './lib/email';
+import { escapeHtml } from './lib/escapeHtml';
 import { pingHeartbeat } from './lib/heartbeat';
 import { SPORT80_SITES } from './lib/sport80Sites';
 import { WCH_SOURCES } from './lib/wch';
@@ -17,7 +20,7 @@ type Job = {
   schedule: string;
   run:
     | { kind: 'action'; fn: FunctionReference<'action', 'internal', { dryRun?: boolean }> }
-    | { kind: 'sources'; runLink: (ctx: ActionCtx, pending: readonly string[] | null) => Promise<unknown> }
+    | { kind: 'sources'; runLink: (ctx: Pick<ActionCtx, 'runAction'>, pending: readonly string[] | null) => Promise<unknown> }
     | { kind: 'mutation'; fn: FunctionReference<'mutation', 'internal', Record<string, never>> };
 };
 
@@ -88,11 +91,7 @@ const SUBJECTS: Record<Notice['kind'], string> = {
   recovered: 'is running again',
 };
 
-async function alert(notices: Notice[]): Promise<void> {
-  if (!notices.length) return;
-  for (const n of notices) console.warn(`cron alert: ${n.job} ${SUBJECTS[n.kind]}: ${n.detail}`);
-  const to = process.env.ALERT_EMAIL;
-  if (!to) return;
+function alertEmail(notices: readonly Notice[]): { subject: string; html: string } {
   const deployment = process.env.CONVEX_CLOUD_URL ?? '';
   const [only] = notices;
   const subject =
@@ -100,29 +99,93 @@ async function alert(notices: Notice[]): Promise<void> {
   const items = notices
     .map((n) => `<li><b>${escapeHtml(n.job)}</b> ${SUBJECTS[n.kind]}<pre style="white-space:pre-wrap;margin:4px 0 12px">${escapeHtml(n.detail.slice(0, 4000))}</pre></li>`)
     .join('');
-  await sendEmail(to, subject, `<div style="font-family:-apple-system,Helvetica,Arial,sans-serif"><ul>${items}</ul><p style="color:#6e7781">${escapeHtml(deployment)} · Convex dashboard → Logs for the full run</p></div>`);
+  return { subject, html: `<div style="font-family:-apple-system,Helvetica,Arial,sans-serif"><ul>${items}</ul><p style="color:#6e7781">${escapeHtml(deployment)} · Convex dashboard → Logs for the full run</p></div>` };
 }
 
-async function markAllSent(ctx: ActionCtx, notices: readonly Notice[]): Promise<void> {
+const alert = Effect.fnUntraced(function* (notices: readonly Notice[]) {
+  if (!notices.length) return;
+  for (const n of notices) console.warn(`cron alert: ${n.job} ${SUBJECTS[n.kind]}: ${n.detail}`);
+  const to = process.env.ALERT_EMAIL;
+  if (!to) return;
+  const { subject, html } = yield* computing(() => alertEmail(notices));
+  yield* attempting(() => sendEmail(to, subject, html));
+});
+
+const markAllSent = Effect.fnUntraced(function* (ctx: ActionCtx, notices: readonly Notice[]) {
   for (const [job, sent] of groupBy(notices, (notice) => notice.job)) {
-    await ctx.runMutation(internal.cronStatus.markSent, { job, sent: sent.map(({ kind, detail }) => ({ kind, detail })) });
+    yield* attempting(() => ctx.runMutation(internal.cronStatus.markSent, { job, sent: sent.map(({ kind, detail }) => ({ kind, detail })) }));
   }
-}
+});
 
-async function finishRun(ctx: ActionCtx, job: string, outcome: RunFailure | undefined, extra: Notice[] = []): Promise<boolean> {
+const deliver = Effect.fnUntraced(function* (ctx: ActionCtx, notices: readonly Notice[]) {
+  yield* alert(notices);
+  yield* markAllSent(ctx, notices);
+});
+
+const finishRun = Effect.fnUntraced(function* (ctx: ActionCtx, job: string, outcome: RunFailure | undefined, extra: Notice[] = []) {
   const { error, failedSources } = outcome ?? { error: undefined, failedSources: undefined };
-  const unsent: Notice[] = await ctx.runMutation(internal.cronStatus.finish, { job, error, failedSources });
+  const unsent: Notice[] = yield* attempting(() => ctx.runMutation(internal.cronStatus.finish, { job, error, failedSources }));
   const notices = [...unsent, ...extra];
   if (!notices.length) return true;
-  try {
-    await alert(notices);
-    await markAllSent(ctx, notices);
-    return true;
-  } catch (sendError) {
-    console.error(`cron alert for ${job} could not be sent: ${errorMessage(sendError)}`);
-    return false;
-  }
+  return yield* deliver(ctx, notices).pipe(
+    Effect.match({
+      onSuccess: () => true,
+      onFailure: (sendError) => {
+        console.error(`cron alert for ${job} could not be sent: ${sendError.message}`);
+        return false;
+      },
+    }),
+  );
+});
+
+class JobFailed extends Data.TaggedError('JobFailed')<{ message: string }> {
+  override readonly name = 'Error';
 }
+
+const runWork = (ctx: ActionCtx, work: Job['run'], pending: readonly string[] | null) =>
+  attempting((): Promise<unknown> => {
+    if (work.kind === 'mutation') return ctx.runMutation(work.fn, {});
+    return work.kind === 'sources' ? work.runLink(ctx, pending) : ctx.runAction(work.fn, {});
+  });
+
+const describeResult = (ran: Result.Result<unknown, unknown>): RunFailure | undefined => (Result.isFailure(ran) ? describeFailure(thrownError(ran.failure)) : undefined);
+
+const checkWatchdog = Effect.fnUntraced(function* (ctx: ActionCtx) {
+  yield* attempting(() => ctx.runMutation(internal.cronStatus.raiseAlert, { job: WATCHDOG_JOB, due: lastScheduled(WATCHDOG_SCHEDULE, Date.now() - START_MARGIN_MS) }));
+  const queued: Notice[] = yield* attempting(() => ctx.runQuery(internal.cronStatus.queuedWhileAlerting, { job: WATCHDOG_JOB }));
+  return queued;
+});
+
+type Link = { job: string; pending?: string[]; carried?: SourceFailure[]; continuations?: number };
+
+const runJob = Effect.fnUntraced(function* (ctx: ActionCtx, { job, pending = [], carried = [], continuations = 0 }: Link) {
+  const spec = JOBS[job];
+  if (!spec) return yield* new JobFailed({ message: `unknown cron job ${job}` });
+  if (!scheduledJobsEnabled()) return;
+  yield* attempting(() => ctx.runMutation(internal.cronStatus.start, { job }));
+  const ran = yield* Effect.result(runWork(ctx, spec.run, continuations === 0 ? null : pending));
+  const described = describeResult(ran);
+  if (spec.run.kind === 'sources') {
+    const next = nextLink(described, continuations === 0 ? undefined : pending, continuations);
+    if (next !== null) {
+      const link = { job, pending: next.notReached, carried: latestPerSource(carried, next.failed), continuations: continuations + 1 };
+      yield* attempting(() => ctx.scheduler.runAfter(0, internal.cronJobs.run, link));
+      return;
+    }
+  }
+  const watchdogQueued = yield* checkWatchdog(ctx).pipe(
+    Effect.catch((error) =>
+      Effect.sync((): Notice[] => {
+        console.error(`watchdog check from ${job} failed: ${error.message}`);
+        return [];
+      }),
+    ),
+  );
+  const outcome = chainOutcome(job, carried, described, pending);
+  yield* finishRun(ctx, job, outcome, watchdogQueued);
+  if (Result.isFailure(ran)) return yield* Effect.fail(ran.failure);
+  if (outcome !== undefined) return yield* new JobFailed({ message: outcome.error });
+});
 
 const carriedFailure = v.object({ source: v.string(), error: v.string() });
 
@@ -133,76 +196,32 @@ export const run = internalAction({
     carried: v.optional(v.array(carriedFailure)),
     continuations: v.optional(v.number()),
   },
-  handler: async (ctx, { job, pending = [], carried = [], continuations = 0 }): Promise<void> => {
-    const spec = JOBS[job];
-    if (!spec) throw new Error(`unknown cron job ${job}`);
-    if (!scheduledJobsEnabled()) return;
-    await ctx.runMutation(internal.cronStatus.start, { job });
-    let failure: unknown;
-    try {
-      if (spec.run.kind === 'mutation') await ctx.runMutation(spec.run.fn, {});
-      else if (spec.run.kind === 'sources') await spec.run.runLink(ctx, continuations === 0 ? null : pending);
-      else await ctx.runAction(spec.run.fn, {});
-    } catch (error) {
-      failure = error;
-    }
-    const described = failure === undefined ? undefined : describeFailure(failure);
-    if (spec.run.kind === 'sources') {
-      const next = nextLink(described, continuations === 0 ? undefined : pending, continuations);
-      if (next !== null) {
-        await ctx.scheduler.runAfter(0, internal.cronJobs.run, { job, pending: next.notReached, carried: latestPerSource(carried, next.failed), continuations: continuations + 1 });
-        return;
-      }
-    }
-    let watchdogQueued: Notice[] = [];
-    try {
-      await ctx.runMutation(internal.cronStatus.raiseAlert, {
-        job: WATCHDOG_JOB,
-        due: lastScheduled(WATCHDOG_SCHEDULE, Date.now() - START_MARGIN_MS),
-      });
-      watchdogQueued = await ctx.runQuery(internal.cronStatus.queuedWhileAlerting, { job: WATCHDOG_JOB });
-    } catch (error) {
-      console.error(`watchdog check from ${job} failed: ${errorMessage(error)}`);
-    }
-    const outcome = chainOutcome(job, carried, described, pending);
-    await finishRun(ctx, job, outcome, watchdogQueued);
-    if (failure !== undefined) throw failure;
-    if (outcome !== undefined) throw new Error(outcome.error);
-  },
+  handler: (ctx, link): Promise<void> => runHandler(runJob(ctx, link)),
+});
+
+const sweep = Effect.fnUntraced(function* (ctx: ActionCtx) {
+  const now = Date.now();
+  const statuses = yield* attempting(() => ctx.runQuery(internal.cronStatus.all, {}));
+  const pending = yield* computing(() => [...new Map(statuses.map((s) => [s.job, s]))].flatMap(([job, status]) => queuedNotices(job, status.unsent)));
+  for (const [job, { schedule }] of Object.entries(JOBS)) {
+    const notice: Notice | null = yield* attempting(() => ctx.runMutation(internal.cronStatus.raiseAlert, { job, due: lastScheduled(schedule, now - START_MARGIN_MS) }));
+    if (notice) pending.push(notice);
+  }
+  if (pending.length > 0) yield* deliver(ctx, pending);
+  return pending;
+});
+
+const watch = Effect.fnUntraced(function* (ctx: ActionCtx) {
+  if (!scheduledJobsEnabled()) return [];
+  yield* attempting(() => ctx.runMutation(internal.cronStatus.start, { job: WATCHDOG_JOB }));
+  const swept = yield* Effect.result(sweep(ctx));
+  const delivered = yield* finishRun(ctx, WATCHDOG_JOB, describeResult(swept));
+  if (Result.isFailure(swept)) return yield* Effect.fail(swept.failure);
+  if (delivered) yield* pingHeartbeat(process.env.HEARTBEAT_URL);
+  return swept.success;
 });
 
 export const watchdog = internalAction({
   args: {},
-  handler: async (ctx): Promise<Notice[]> => {
-    if (!scheduledJobsEnabled()) return [];
-    await ctx.runMutation(internal.cronStatus.start, { job: WATCHDOG_JOB });
-    let failure: unknown;
-    let sent: Notice[] = [];
-    try {
-      sent = await sweep(ctx);
-    } catch (error) {
-      failure = error;
-    }
-    const delivered = await finishRun(ctx, WATCHDOG_JOB, failure === undefined ? undefined : describeFailure(failure));
-    if (failure !== undefined) throw failure;
-    if (delivered) await pingHeartbeat(process.env.HEARTBEAT_URL);
-    return sent;
-  },
+  handler: (ctx): Promise<Notice[]> => runHandler(watch(ctx)),
 });
-
-async function sweep(ctx: ActionCtx): Promise<Notice[]> {
-  const now = Date.now();
-  const statuses = new Map((await ctx.runQuery(internal.cronStatus.all, {})).map((s) => [s.job, s]));
-  const pending: Notice[] = [];
-  for (const [job, status] of statuses) {
-    pending.push(...queuedNotices(job, status.unsent));
-  }
-  for (const [job, { schedule }] of Object.entries(JOBS)) {
-    const notice: Notice | null = await ctx.runMutation(internal.cronStatus.raiseAlert, { job, due: lastScheduled(schedule, now - START_MARGIN_MS) });
-    if (notice) pending.push(notice);
-  }
-  if (pending.length === 0) return [];
-  await alert(pending);
-  await markAllSent(ctx, pending);
-  return pending;
-}

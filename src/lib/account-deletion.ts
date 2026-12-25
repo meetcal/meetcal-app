@@ -1,7 +1,8 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { markAccountDeleted } from "@/lib/deleted-accounts";
 import { getOutboxSeededKey, getSavedSessionsOutboxKey } from "@/lib/saved-sessions-outbox";
-import { getAllSavedSessionsKeys } from "@/utils/session";
+import { getSessionEditTimesKey } from "@/lib/session-edit-times";
+import { getSavedSessionsKey } from "@/utils/session";
 
 export const ACCOUNT_DELETION_TITLE = "Delete Your Account";
 
@@ -20,7 +21,17 @@ export function subscriptionManagementUrl(os: string): string {
     : "https://play.google.com/store/account/subscriptions";
 }
 
+function namesTheAppListedButNeverStored(userId: string): string[] {
+  return [`savedSessions_${userId}`, `@savedSessions_${userId}`, `sessions_${userId}`];
+}
+
 export async function clearLocalUserData(userId: string): Promise<void> {
   markAccountDeleted(userId);
-  await AsyncStorage.removeMany([...getAllSavedSessionsKeys(userId), getSavedSessionsOutboxKey(userId), getOutboxSeededKey(userId)]);
+  await AsyncStorage.removeMany([
+    getSavedSessionsKey(userId),
+    ...namesTheAppListedButNeverStored(userId),
+    getSavedSessionsOutboxKey(userId),
+    getOutboxSeededKey(userId),
+    getSessionEditTimesKey(userId),
+  ]);
 }

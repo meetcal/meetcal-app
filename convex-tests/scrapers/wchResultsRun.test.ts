@@ -2,12 +2,11 @@ import { WCH_SOURCES } from '../../convex/lib/wch';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { getFunctionName } from 'convex/server';
-import { settleWchResultFile, upsertLiftingResults, wchFileContext, wchResultFiles } from '../../convex/ingest';
+import { finalWchFileWithHash, finishWchFiles, settleWchResultFile, upsertLiftingResults, wchFileContext, wchResultFiles } from '../../convex/ingest';
 import { backfill, run } from '../../convex/scrapers/wchResults';
 import { describeFailure } from '../../convex/lib/cronAlerts';
 import { NOT_REACHED } from '../../convex/scrapers/lib/budget';
 import type { TableLine } from '../../convex/scrapers/parse/owlcms';
-import * as books from '../../convex/scrapers/parse/wchBooks';
 import type { ResultFile } from '../../convex/scrapers/wchListings';
 import { fakeMutationCtx, handlerOf } from '../support/fakeDb';
 import { JOBS } from '../../convex/cronJobs';
@@ -50,6 +49,7 @@ const listing = (source: string, url: string, title: string, date: string | null
 
 const HANDLERS: Record<string, unknown> = {
   'ingest:wchResultFiles': wchResultFiles,
+  'ingest:finalWchFileWithHash': finalWchFileWithHash,
   'ingest:wchFileContext': wchFileContext,
   'ingest:settleWchResultFile': settleWchResultFile,
   'ingest:upsertLiftingResults': upsertLiftingResults,
@@ -63,7 +63,7 @@ function actionCtx() {
     if (handler === undefined) throw new Error(`unexpected call to ${name}`);
     return handlerOf(handler)(store.ctx, args);
   };
-  return { ...store, ctx: { runQuery: dispatch, runMutation: dispatch, scheduler: store.ctx.scheduler } };
+  return { ...store, store, ctx: { runQuery: dispatch, runMutation: dispatch, scheduler: store.ctx.scheduler } };
 }
 
 const springLines = lines('owlcms-bc-spring-open-2026-lines.json');
@@ -195,24 +195,25 @@ describe('wch-results run', () => {
     expect(failure.failedSources).toEqual(['https://example.test/gone.pdf']);
   });
 
-  it.each(['#page=4', '#sheet=2'])('retries only a requested part of a combined file (%s)', async (suffix) => {
-    const link = SPRING + suffix;
-    const original = listing('bc', SPRING, '2026 Spring Open', '2026-04-12');
-    mockListFiles.mockResolvedValue([original]);
+  it('never reads a final file again, asked for by name or in a backfill, and stores no copy of its bytes', async () => {
+    const listed = [listing('bc', SPRING, '2026 Spring Open', '2026-04-12')];
+    mockListFiles.mockImplementation(async (source) => (source === 'bc' ? listed : []));
     mockBytes.mockResolvedValue(pdf('spring', springLines));
-    const read = books.readWchBook;
-    jest.spyOn(books, 'readWchBook').mockImplementation((file, hash, pages) => [
-      ...read(file, hash, pages),
-      ...read({ ...file, url: link }, hash + suffix, pages),
-    ]);
-    const { ctx, rows } = actionCtx();
-    await expect(runJob(ctx, { sources: ['bc'], only: [link], allowShrink: true })).resolves.toEqual({ files: 1, stored: 1 });
-    expect(mockBytes).toHaveBeenCalledWith(SPRING);
-    expect(rows('wch_result_files')).toEqual([expect.objectContaining({ url: link })]);
-    const missing = SPRING + '#page=999';
-    const failure = describeFailure(await runJob(ctx, { sources: ['bc'], only: [missing] }).catch((error: unknown) => error));
-    expect(failure.failedSources).toEqual([missing]);
-    expect(rows('wch_result_files')).toHaveLength(1);
+    const { ctx, store, rows } = actionCtx();
+    await runJob(ctx);
+    await handlerOf(finishWchFiles)(store.ctx, { files: [{ url: SPRING, results: 6 }] });
+    const before = structuredClone([rows('lifting_results'), rows('wch_result_files')]);
+    mockBytes.mockClear();
+    await handlerOf(backfill)(ctx, { sources: ['bc'] });
+    const failure = describeFailure(await runJob(ctx, { only: [SPRING], allowShrink: true }).catch((error: unknown) => error));
+    expect(failure.failures).toEqual([expect.objectContaining({ source: SPRING, error: 'asked for, but its stored results are final' })]);
+    expect(mockBytes).not.toHaveBeenCalled();
+    expect([rows('lifting_results'), rows('wch_result_files')]).toEqual(before);
+
+    listed.push(listing('bc', MASTERS_COPY, 'Combined Results', '2026-04-12'));
+    await expect(runJob(ctx)).resolves.toEqual({ files: 1, stored: 0 });
+    expect(rows('wch_result_files')).toEqual([before[1]?.[0], expect.objectContaining({ url: MASTERS_COPY, status: 'mirror', results: [] })]);
+    expect(rows('lifting_results')).toEqual(before[0]);
   });
 
   it('refuses a re-read that would delete most of what a file stored before writing any of its new rows', async () => {

@@ -4,8 +4,11 @@ import { act, create } from "react-test-renderer";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { BROWSE_CACHE_KEYS, OFFLINE_CACHE_KEYS } from "@/lib/database/offline-cache";
 import { resetOfflineActivityForTests } from "@/lib/database/offline-activity";
+import { downloadMeetForOffline } from "@/lib/database/offline-datasets";
 import { useOfflineData } from "@/hooks/useOfflineData";
 import { describeDownloadStatus, isRowStatusKnown } from "@/utils/offline";
+import { deferred, flushEffects } from "@/test-support/async";
+import { renderTree } from "@/test-support/render";
 
 const mockIsNetworkAvailable = jest.fn<Promise<boolean>, []>(async () => true);
 jest.mock("@/lib/networkUtils", () => ({
@@ -79,12 +82,6 @@ function Harness() {
   return null;
 }
 
-const flush = async () => {
-  await act(async () => {
-    for (let i = 0; i < 5; i += 1) await new Promise((r) => setTimeout(r, 0));
-  });
-};
-
 type AlertButton = { text: string; onPress?: () => unknown };
 let alertSpy: jest.SpyInstance;
 
@@ -95,15 +92,12 @@ async function tap(text: string) {
   await act(async () => {
     await button.onPress?.();
   });
-  await flush();
+  await flushEffects();
 }
 
 async function mount() {
-  let tree!: ReturnType<typeof create>;
-  await act(async () => {
-    tree = create(<Harness />);
-  });
-  await flush();
+  const tree = renderTree(<Harness />);
+  await flushEffects();
   return tree;
 }
 
@@ -140,7 +134,7 @@ describe("useOfflineData download statuses", () => {
     expect(captured!.statusesLoad).toBe("loading");
     expect(captured!.formatLastSynced(undefined)).toBe("Checking…");
 
-    await flush();
+    await flushEffects();
     expect(captured!.statusesLoad).toBe("loaded");
     expect(captured!.downloadStatuses.standards?.isDownloaded).toBe(true);
     act(() => tree.unmount());
@@ -345,16 +339,20 @@ describe("useOfflineData delete all", () => {
 });
 
 describe("useOfflineData single download", () => {
+  const downloadMeetB = () => downloadMeetForOffline({ name: "Meet B", endDate: "2099-07-02" });
+
   it("marks a meet downloaded, with its end date, only after the download succeeds", async () => {
     const tree = await mount();
-    const action = jest.fn(async () => {});
+    mockPrefetchMeetData.mockImplementation(async () => {
+      expect(mockMarkMeetExplicitlyDownloaded).not.toHaveBeenCalled();
+    });
 
     await act(async () => {
-      await captured!.handleDownload("meet:Meet B", action);
+      await captured!.handleDownload("meet:Meet B", downloadMeetB);
     });
-    await flush();
+    await flushEffects();
 
-    expect(action).toHaveBeenCalledTimes(1);
+    expect(mockPrefetchMeetData).toHaveBeenCalledTimes(1);
     expect(mockMarkMeetExplicitlyDownloaded).toHaveBeenCalledWith("Meet B", true, {
       endDate: "2099-07-02",
     });
@@ -364,44 +362,21 @@ describe("useOfflineData single download", () => {
 
   it("surfaces a failed download and never marks the meet downloaded", async () => {
     const tree = await mount();
-    const action = jest.fn(async () => {
-      throw new Error("MeetCal API error 500");
-    });
+    mockPrefetchMeetData.mockRejectedValue(new Error("MeetCal API error 500"));
 
     await act(async () => {
-      await captured!.handleDownload("meet:Meet B", action);
+      await captured!.handleDownload("meet:Meet B", downloadMeetB);
     });
-    await flush();
+    await flushEffects();
 
     expect(mockMarkMeetExplicitlyDownloaded).not.toHaveBeenCalled();
     expect(alertSpy.mock.calls.at(-1)?.[0]).toBe("Download Failed");
     expect(captured!.downloadingItems.size).toBe(0);
     act(() => tree.unmount());
   });
-
-  it("does not mark a meet for a competition item or a meet the app no longer lists", async () => {
-    const tree = await mount();
-
-    await act(async () => {
-      await captured!.handleDownload("standards", async () => {});
-      await captured!.handleDownload("meet:Removed Meet", async () => {});
-    });
-    await flush();
-
-    expect(mockMarkMeetExplicitlyDownloaded).not.toHaveBeenCalled();
-    act(() => tree.unmount());
-  });
 });
 
 describe("useOfflineData single actions vs bulk actions", () => {
-  function deferred() {
-    let resolve!: () => void;
-    const promise = new Promise<void>((r) => {
-      resolve = r;
-    });
-    return { promise, resolve };
-  }
-
   it("does not remove an item whose Remove is confirmed while Refresh All runs", async () => {
     const gate = deferred();
     mockPrefetchMeetData.mockImplementation(() => gate.promise);
@@ -432,7 +407,7 @@ describe("useOfflineData single actions vs bulk actions", () => {
       gate.resolve();
       await refreshing;
     });
-    await flush();
+    await flushEffects();
     expect(alertSpy.mock.calls.at(-1)?.[0]).toBe("Refresh Complete");
     act(() => tree.unmount());
   });
@@ -460,7 +435,7 @@ describe("useOfflineData single actions vs bulk actions", () => {
     await act(async () => {
       gate.resolve();
     });
-    await flush();
+    await flushEffects();
     act(() => tree.unmount());
   });
 
@@ -482,7 +457,7 @@ describe("useOfflineData single actions vs bulk actions", () => {
     await act(async () => {
       gate.resolve();
     });
-    await flush();
+    await flushEffects();
 
     expect(mockFetchStandards).toHaveBeenCalledTimes(1);
     expect(mockPrefetchMeetData).toHaveBeenCalledTimes(1);
@@ -513,7 +488,7 @@ describe("useOfflineData single actions vs bulk actions", () => {
       gate.resolve();
       await downloading;
     });
-    await flush();
+    await flushEffects();
 
     act(() => captured!.confirmRefreshAll());
     await tap("Refresh All");
@@ -546,14 +521,6 @@ describe("useOfflineData single actions vs bulk actions", () => {
 });
 
 describe("useOfflineData across a remount of the screen", () => {
-  function deferred() {
-    let resolve!: () => void;
-    const promise = new Promise<void>((r) => {
-      resolve = r;
-    });
-    return { promise, resolve };
-  }
-
   it("keeps Refresh All's claim after the user leaves and reopens the screen", async () => {
     const gate = deferred();
     mockPrefetchMeetData.mockImplementation(() => gate.promise);
@@ -597,7 +564,7 @@ describe("useOfflineData across a remount of the screen", () => {
       gate.resolve();
       await refreshing;
     });
-    await flush();
+    await flushEffects();
 
     expect(captured!.isRefreshingAll).toBe(false);
     expect(captured!.downloadingItems.size).toBe(0);
@@ -629,14 +596,13 @@ describe("useOfflineData across a remount of the screen", () => {
       gate.resolve();
       await downloading;
     });
-    await flush();
+    await flushEffects();
     expect(captured!.downloadingItems.has("standards")).toBe(false);
     act(() => second.unmount());
   });
 });
 
 describe("useOfflineData failure paths release their claim", () => {
-
   it("Delete All that fails part-way reports it, and the screen is usable again", async () => {
     mockClearAllAthleteHistory.mockRejectedValueOnce(new Error("disk full"));
     const tree = await mount();

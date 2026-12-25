@@ -1,0 +1,39 @@
+{
+  "function": "users:putSavedSession",
+  "encoding": "value",
+  "answers": [
+    {
+      "args": {
+        "sessionId": "fixture-session-new",
+        "meet": "2026 Wire Fixture Open",
+        "session_number": 1,
+        "platform": "Red",
+        "weight_class": "63",
+        "start_time": "09:00:00",
+        "date": "2026-11-14",
+        "notes": "Bring chalk",
+        "athlete_names": [
+          "Avery Fixture"
+        ],
+        "device": "fixture-device",
+        "rev": 3
+      },
+      "body": {
+        "session_id": "fixture-session-new",
+        "updated_at": 1790856000000
+      }
+    },
+    {
+      "args": {
+        "sessionId": "fixture-session-1-red",
+        "meet": "2026 Wire Fixture Open",
+        "session_number": 1,
+        "platform": "Red"
+      },
+      "body": {
+        "session_id": "fixture-session-1-red",
+        "updated_at": 1790856000000
+      }
+    }
+  ]
+}

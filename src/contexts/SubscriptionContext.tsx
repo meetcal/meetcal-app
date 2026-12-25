@@ -1,14 +1,16 @@
 import { isRecord } from '@/lib/is-record';
-import { createContext, useCallback, useContext, useEffect, useEffectEvent, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as SecureStore from 'expo-secure-store';
 import Purchases, { CustomerInfo } from 'react-native-purchases';
+import { createRequiredContext } from '@/contexts/createRequiredContext';
 import { OneSignal } from 'react-native-onesignal';
 import { getSimulatedSubscriptionStatus } from '@/config/development';
-import { isNetworkAvailable, subscribeToNetworkChanges } from '@/lib/networkUtils';
+import { isNetworkAvailable, watchNetworkStatus } from '@/lib/networkUtils';
 import { devLog, devWarn } from '@/lib/logger';
 import { SUBSCRIPTION_ENTITLEMENT_ID } from '@/lib/premium-intent';
 import type { ConfirmedEntitlement } from '@/lib/confirmed-entitlement';
+import { readOldFormat } from '@/lib/old-formats';
 
 type SubscriptionContextType = {
   isSubscribed: boolean | null;
@@ -70,6 +72,18 @@ async function currentAppUserId(): Promise<string | null> {
   }
 }
 
+async function moveSubscriptionCacheToSecureStore(appUserId: string | null): Promise<SubscriptionCacheData | null> {
+  const raw = await AsyncStorage.getItem(LEGACY_SUBSCRIPTION_CACHE_KEY).catch(() => null);
+  if (raw === null) return null;
+  const parsed = parseSubscriptionCache(raw);
+  const moved = parsed ? { ...parsed, ...(appUserId ? { appUserId } : {}) } : null;
+  if (moved) {
+    await SecureStore.setItemAsync(SUBSCRIPTION_CACHE_KEY, JSON.stringify(moved));
+  }
+  await AsyncStorage.removeItem(LEGACY_SUBSCRIPTION_CACHE_KEY).catch(() => undefined);
+  return moved;
+}
+
 async function readSubscriptionCache(): Promise<SubscriptionCacheData | null> {
   const appUserId = await currentAppUserId();
   const secure = parseSubscriptionCache(await SecureStore.getItemAsync(SUBSCRIPTION_CACHE_KEY));
@@ -78,17 +92,7 @@ async function readSubscriptionCache(): Promise<SubscriptionCacheData | null> {
     return secure;
   }
 
-  const legacyRaw = await AsyncStorage.getItem(LEGACY_SUBSCRIPTION_CACHE_KEY).catch(() => null);
-  if (legacyRaw === null) return null;
-  const parsedLegacy = parseSubscriptionCache(legacyRaw);
-  const legacy = parsedLegacy
-    ? { ...parsedLegacy, ...(appUserId ? { appUserId } : {}) }
-    : null;
-  if (legacy) {
-    await SecureStore.setItemAsync(SUBSCRIPTION_CACHE_KEY, JSON.stringify(legacy));
-  }
-  await AsyncStorage.removeItem(LEGACY_SUBSCRIPTION_CACHE_KEY).catch(() => undefined);
-  return legacy;
+  return readOldFormat('subscriptionCacheInAsyncStorage', () => moveSubscriptionCacheToSecureStore(appUserId));
 }
 
 async function writeSubscriptionCache(data: SubscriptionCacheData): Promise<void> {
@@ -127,7 +131,9 @@ async function checkEntitlementStatus(customerInfo: CustomerInfo): Promise<[bool
   return [hasActiveEntitlement, subscriptionType];
 }
 
-const SubscriptionContext = createContext<SubscriptionContextType | undefined>(undefined);
+const [SubscriptionContextProvider, useSubscription] = createRequiredContext<SubscriptionContextType>('Subscription');
+
+export { useSubscription };
 
 export function SubscriptionProvider({ children }: { children: React.ReactNode }) {
   const [isSubscribed, setIsSubscribed] = useState<boolean | null>(null);
@@ -463,27 +469,21 @@ export function SubscriptionProvider({ children }: { children: React.ReactNode }
     };
   }, [recordConfirmedMembership, beginAnswer, isCurrentAnswer, saveSubscriptionCache]);
 
-  const lastConnectedRef = useRef<boolean | null>(null);
-  const onNetworkChange = useEffectEvent(async (isConnected: boolean) => {
-    devLog('Network state changed:', isConnected);
-    const wasConnected = lastConnectedRef.current;
-    lastConnectedRef.current = isConnected;
-    if (!isConnected || wasConnected === true || isLoading) return;
-
+  const refreshUnsettledSubscription = useEffectEvent(async () => {
+    if (isLoading) return;
     if (isUsingStaleCache || isSubscribed === null) {
-      devLog('Network restored with a stale or unknown entitlement, refreshing subscription...');
+      devLog('Online with a stale or unknown entitlement, refreshing subscription...');
       await checkSubscriptionStatus();
     }
   });
-  useEffect(() => {
-    const unsubscribe = subscribeToNetworkChanges((isConnected) => {
-      void onNetworkChange(isConnected);
-    });
-
-    return () => {
-      unsubscribe();
-    };
-  }, []);
+  useEffect(
+    () =>
+      watchNetworkStatus((isConnected) => {
+        devLog('Network state changed:', isConnected);
+        if (isConnected) void refreshUnsettledSubscription();
+      }),
+    [],
+  );
 
   const [recheckRequest, setRecheckRequest] = useState(0);
   useEffect(() => {
@@ -551,16 +551,8 @@ export function SubscriptionProvider({ children }: { children: React.ReactNode }
   );
 
   return (
-    <SubscriptionContext.Provider value={value}>
+    <SubscriptionContextProvider value={value}>
       {children}
-    </SubscriptionContext.Provider>
+    </SubscriptionContextProvider>
   );
 }
-
-export function useSubscription() {
-  const context = useContext(SubscriptionContext);
-  if (context === undefined) {
-    throw new Error('useSubscription must be used within a SubscriptionProvider');
-  }
-  return context;
-} 

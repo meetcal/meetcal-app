@@ -1,5 +1,5 @@
 import { attemptCounts } from './attempts';
-import { isListOf, isNumber, isPairOf, isRecord, isString, itemAt } from './json';
+import { isListOf, isNumber, isPairOf, isRecord, isString } from './json';
 import { ATHLETE_RESULTS_MAX, readAll } from './boundedRead';
 import type { QueryCtx } from '../_generated/server';
 import type { Doc } from '../_generated/dataModel';
@@ -7,8 +7,13 @@ import { clubKey, sameClub } from './clubs';
 import { lifterOfMembership } from './lifterHistory';
 import { apiRowOf, countedLifterOf, entriesOfLifter, rosterPersonKey, soleLiftersAmong } from './lifterKeys';
 import { normalizeName } from './names';
+import { toApiLiftingResult } from './results';
+import { yearOf } from './dates';
+import { meetByName } from './meetData';
+import { rankedResultOf } from './placings';
 import { bareWeightClass, classNamedIn } from './weightClass';
-import { athleteGenderLabel, normalizeGender } from './normalize';
+import { bestRowOf, countMedals, inRosterOrder, medalFor, medalGroupOf, placeLifters, type Medal, type Placing, type Placings } from './medals';
+import { athleteGenderLabel } from './normalize';
 import { compareBytes, compareCollated } from './sort';
 import { TIMELINE_READ_BATCH, meetResultDocs, rosterDocs } from './meetReads';
 import { isShownByDefault } from './federations';
@@ -24,67 +29,12 @@ export type StatsRow = {
   snatch_best: number;
   cj_best: number;
   total: number;
-  placings: [Placing, Placing, Placing];
+  placings: Placings;
+  other_divisions?: Placings[];
   previous_best: number | null;
 };
 
-export type Placing = number | null;
-
-export function rankingGroup(
-  age: string | undefined,
-  athlete: Pick<Doc<'athletes'>, 'gender' | 'weightClass'> | undefined,
-): string | null {
-  if (age !== undefined && classNamedIn(age, 'atTheEnd') !== null) return age;
-  return athlete ? `${normalizeGender(athlete.gender)}\u0000${athlete.weightClass}\u0000${age ?? ''}` : null;
-}
-
-export type RankedResult = Pick<
-  Doc<'lifting_results'>,
-  'date' | 'bodyWeight' | 'snatch1' | 'snatch2' | 'snatch3' | 'snatchBest' | 'cj1' | 'cj2' | 'cj3' | 'cjBest' | 'total'
->;
-
-export type RankedLift = 'snatch' | 'cj' | 'total';
-
-const BODY_WEIGHT_TIE_BREAK_BEFORE = '2017-01-01';
-
-export type LiftKey = readonly [lift: number, ...tieBreaks: number[]];
-
-function attemptOf(best: number, attempts: readonly (number | undefined)[]): number {
-  const index = best > 0 ? attempts.indexOf(best) : -1;
-  return index === -1 ? 4 : index + 1;
-}
-
-export function liftKey(row: RankedResult, lift: RankedLift): LiftKey {
-  const snatch = row.snatchBest ?? 0;
-  const cj = row.cjBest ?? 0;
-  const [value, bar, attempt] =
-    lift === 'snatch'
-      ? [snatch, snatch, attemptOf(snatch, [row.snatch1, row.snatch2, row.snatch3])]
-      : [lift === 'cj' ? cj : (row.total ?? 0), cj, attemptOf(cj, [row.cj1, row.cj2, row.cj3])];
-  if (row.date >= BODY_WEIGHT_TIE_BREAK_BEFORE) return [value, bar, attempt];
-  const bodyWeight = row.bodyWeight !== undefined && row.bodyWeight > 0 ? row.bodyWeight : Infinity;
-  return [value, bodyWeight, bar, attempt];
-}
-
-function ranksAhead(a: LiftKey, b: LiftKey): boolean {
-  if (a[0] !== b[0]) return a[0] > b[0];
-  for (let i = 1; i < Math.min(a.length, b.length); i += 1) {
-    const [mine, theirs] = [itemAt(a, i), itemAt(b, i)];
-    if (mine !== theirs) return mine < theirs;
-  }
-  return false;
-}
-
-export function rankOf(value: LiftKey, group: readonly LiftKey[]): Placing {
-  if (!(value[0] > 0)) return null;
-  let better = 0;
-  for (const other of group) if (ranksAhead(other, value)) better += 1;
-  return better + 1;
-}
-
-type StatsEntry = { key: string; lifter: string | null; row: Doc<'lifting_results'>; athlete: Doc<'athletes'>; group: string };
-
-type StatsGroups = Map<string, { snatch: LiftKey[]; cj: LiftKey[]; total: LiftKey[] }>;
+type StatsEntry = { key: string; lifter: string | null; row: Doc<'lifting_results'>; athlete: Doc<'athletes'>; placings: Placings; otherDivisions: Placings[] };
 
 export type PreviousBestWanted = { key: string; before: string; lifter?: string | null };
 
@@ -94,59 +44,48 @@ function previousBestId({ key, before, lifter }: PreviousBestWanted): string {
   return `${key}\u0000${before}\u0000${lifter ?? ''}`;
 }
 
-function isBetterResult(row: Doc<'lifting_results'>, current: Doc<'lifting_results'> | undefined): boolean {
-  if (!current) return true;
-  const total = row.total ?? 0;
-  const currentTotal = current.total ?? 0;
-  return (
-    total > currentTotal ||
-    (total === currentTotal && (row.date > current.date || (row.date === current.date && row._creationTime > current._creationTime)))
-  );
+async function ownEditionResults(ctx: QueryCtx, meet: string): Promise<Doc<'lifting_results'>[]> {
+  const [row, results] = await Promise.all([meetByName(ctx, meet), meetResultDocs(ctx, meet)]);
+  const newest = results.reduce((max, { date }) => (date > max ? date : max), '');
+  const years = new Set((row ? [row.startDate, row.endDate] : [newest]).map(yearOf));
+  return results.filter(({ date }) => years.has(yearOf(date)));
 }
 
-async function statsEntries(ctx: QueryCtx, meet: string): Promise<{ joined: StatsEntry[]; groups: StatsGroups }> {
-  const [athletes, results] = await Promise.all([rosterDocs(ctx, meet), meetResultDocs(ctx, meet)]);
+async function statsEntries(ctx: QueryCtx, meet: string): Promise<StatsEntry[]> {
+  const [athletes, results] = await Promise.all([rosterDocs(ctx, meet), ownEditionResults(ctx, meet)]);
   const lifterOfMember = await liftersOfMembers(ctx, athletes);
   const sole = soleLiftersAmong(results.map(apiRowOf));
   const lifterOfEntry = (entry: Doc<'athletes'>) => lifterOfMember.get(entry.memberId) ?? null;
+  const roster = groupBy([...athletes].sort(inRosterOrder), (athlete) => normalizeName(athlete.name));
 
-  const listed = [...athletes].sort(
-    (a, b) =>
-      compareCollated(a.name, b.name) || compareCollated(a.weightClass, b.weightClass) || compareCollated(a.club, b.club),
-  );
-  const roster = groupBy(listed, (athlete) => normalizeName(athlete.name));
-
-  const best = new Map<string, { key: string; lifter: string | null; row: Doc<'lifting_results'>; athlete: Doc<'athletes'> | undefined }>();
-  const members = new Map<string, Map<string, Doc<'lifting_results'>>>();
-  for (const row of results) {
+  const entered = results.map((row) => {
     const key = normalizeName(row.name);
-    const soleLifter = sole.get(key) ?? null;
-    const rowLifter = countedLifterOf(apiRowOf(row));
-    const entries = entriesOfLifter(roster.get(key) ?? [], rowLifter, soleLifter, lifterOfEntry, true);
+    const lifter = countedLifterOf(apiRowOf(row));
+    const entries = entriesOfLifter(roster.get(key) ?? [], lifter, sole.get(key) ?? null, lifterOfEntry, true);
     const athlete = rosterEntryFor(entries, row.age);
-    const lifter = rowLifter === null ? `${key}\u0000${athlete ? entries.indexOf(athlete) : -1}` : `lifter:${rowLifter}`;
-    if (isBetterResult(row, best.get(lifter)?.row)) best.set(lifter, { key, lifter: rowLifter, row, athlete });
-    const group = rankingGroup(row.age, athlete);
-    if (group === null) continue;
-    const inGroup = members.get(group) ?? new Map<string, Doc<'lifting_results'>>();
-    if (isBetterResult(row, inGroup.get(lifter))) inGroup.set(lifter, row);
-    members.set(group, inGroup);
-  }
+    const person = lifter === null ? `${key}\u0000${athlete ? entries.indexOf(athlete) : -1}` : `lifter:${lifter}`;
+    return { key, lifter, person, row, athlete, group: medalGroupOf(row.age, athlete), ranked: rankedResultOf(toApiLiftingResult(row)) };
+  });
+  type Entered = (typeof entered)[number];
+  const resultOf = ({ ranked }: Entered) => ranked;
+  const placed = placeLifters(entered, { groupOf: ({ group }) => group, lifterOf: ({ person }) => person, resultOf });
+  const placingsOf = new Map(placed.map(({ row, placings }) => [row, placings]));
 
   const joined: StatsEntry[] = [];
-  for (const { key, lifter, row, athlete } of best.values()) {
-    if (athlete) joined.push({ key, lifter, row, athlete, group: rankingGroup(row.age, athlete)! });
-  }
-  const groups: StatsGroups = new Map();
-  for (const [group, rows] of members) {
-    const ranked = [...rows.values()];
-    groups.set(group, {
-      snatch: ranked.map((row) => liftKey(row, 'snatch')),
-      cj: ranked.map((row) => liftKey(row, 'cj')),
-      total: ranked.map((row) => liftKey(row, 'total')),
+  const listedOnceForEachClub = ({ person, athlete }: Entered) => (athlete ? `${person}\u0000${clubKey(athlete.club)}` : null);
+  for (const [listing, own] of groupBy(entered, listedOnceForEachClub)) {
+    const best = bestRowOf(own, resultOf);
+    if (listing === null || !best.athlete) continue;
+    joined.push({
+      key: best.key,
+      lifter: best.lifter,
+      row: best.row,
+      athlete: best.athlete,
+      placings: placingsOf.get(best) ?? [null, null, null],
+      otherDivisions: own.map((entry) => (entry === best ? undefined : placingsOf.get(entry))).filter((placings) => placings !== undefined),
     });
   }
-  return { joined, groups };
+  return joined;
 }
 
 async function liftersOfMembers(ctx: QueryCtx, athletes: readonly Doc<'athletes'>[]): Promise<Map<string, string>> {
@@ -165,8 +104,7 @@ function rosterEntryFor(entries: readonly Doc<'athletes'>[], age: string | undef
 const wantedOf = ({ key, lifter, row }: StatsEntry): PreviousBestWanted => ({ key, before: row.date, lifter });
 
 export async function statsPreviousBestKeys(ctx: QueryCtx, meet: string): Promise<PreviousBestWanted[]> {
-  const { joined } = await statsEntries(ctx, meet);
-  return joined.map(wantedOf);
+  return (await statsEntries(ctx, meet)).map(wantedOf);
 }
 
 export async function previousBests(ctx: QueryCtx, wanted: readonly PreviousBestWanted[]): Promise<PreviousBest[]> {
@@ -181,11 +119,11 @@ export async function previousBests(ctx: QueryCtx, wanted: readonly PreviousBest
   return out;
 }
 
-export function sameLifterRows<Row extends { lifterId?: string }>(rows: readonly Row[], lifter: string | null): Row[] {
-  const lifters = new Set(rows.flatMap((row) => (row.lifterId ? [row.lifterId] : [])));
-  if (lifter !== null) lifters.add(lifter);
+export function sameLifterRows<Row extends Parameters<typeof apiRowOf>[0]>(rows: readonly Row[], lifter: string | null): Row[] {
+  const lifterOf = (row: Row) => countedLifterOf(apiRowOf(row));
+  const lifters = new Set([lifter, ...rows.map(lifterOf)].filter((id) => id !== null));
   if (lifters.size <= 1) return [...rows];
-  return rows.filter((row) => (lifter === null ? !row.lifterId : row.lifterId === lifter));
+  return rows.filter((row) => lifterOf(row) === lifter);
 }
 
 async function previousBest(ctx: QueryCtx, key: string, before: string, lifter: string | null): Promise<number | null> {
@@ -197,35 +135,27 @@ async function previousBest(ctx: QueryCtx, key: string, before: string, lifter: 
     'results of one athlete',
   );
   let best: number | null = null;
-  for (const p of sameLifterRows(previous, lifter)) {
-    if (!isShownByDefault(p.federation) || p.total === undefined || !(p.total > 0)) continue;
+  const shown = previous.filter((row) => isShownByDefault(row.federation));
+  for (const p of sameLifterRows(shown, lifter)) {
+    if (p.total === undefined || !(p.total > 0)) continue;
     best = best === null ? p.total : Math.max(best, p.total);
   }
   return best;
 }
 
-export async function computeStatsRows(
-  ctx: QueryCtx,
-  meet: string,
-  onlyClub?: string,
-  known: readonly PreviousBest[] = [],
-): Promise<StatsRow[]> {
-  return (await computeStats(ctx, meet, onlyClub, known)).rows;
-}
-
 export async function computeStats(
   ctx: QueryCtx,
   meet: string,
-  onlyClub?: string,
+  isWanted: (entry: Doc<'athletes'>) => boolean = () => true,
   known: readonly PreviousBest[] = [],
 ): Promise<{ rows: StatsRow[]; latest: string }> {
-  const { joined, groups } = await statsEntries(ctx, meet);
-  const wanted = onlyClub === undefined ? joined : joined.filter(({ athlete }) => sameClub(athlete.club, onlyClub));
+  const joined = await statsEntries(ctx, meet);
+  const wanted = joined.filter(({ athlete }) => isWanted(athlete));
   const found = new Map(known.map((p) => [previousBestId(p), p.best]));
   const missing = wanted.map(wantedOf).filter((one) => !found.has(previousBestId(one)));
   for (const p of await previousBests(ctx, missing)) found.set(previousBestId(p), p.best);
   const latest = joined.reduce((max, { row }) => (row.date > max ? row.date : max), '');
-  return { rows: wanted.map((entry) => statsRow(entry, groups, found.get(previousBestId(wantedOf(entry))) ?? null)), latest };
+  return { rows: wanted.map((entry) => statsRow(entry, found.get(previousBestId(wantedOf(entry))) ?? null)), latest };
 }
 
 export type StatsViewItem = ['club_counts', [string, number][]] | StatsRow;
@@ -244,14 +174,10 @@ export function readStatsViewItems(items: readonly unknown[]): { rows: StatsRow[
     const counts: unknown = first[1];
     if (isListOf(isStatsRow)(rest) && isClubCounts(counts)) return { rows: rest, club_counts: counts };
   }
-  if (items.length === 1 && isRecord(first) && isListOf(isStatsRow)(first.rows) && isClubCounts(first.club_counts)) {
-    return { rows: first.rows, club_counts: first.club_counts };
-  }
   throw new Error('malformed stats view');
 }
 
-function statsRow({ key, row, athlete, group }: StatsEntry, groups: StatsGroups, previousBest: number | null): StatsRow {
-  const g = groups.get(group)!;
+function statsRow({ key, row, athlete, placings, otherDivisions }: StatsEntry, previousBest: number | null): StatsRow {
   return {
     key,
     name: row.name,
@@ -262,16 +188,10 @@ function statsRow({ key, row, athlete, group }: StatsEntry, groups: StatsGroups,
     snatch_best: row.snatchBest ?? 0,
     cj_best: row.cjBest ?? 0,
     total: row.total ?? 0,
-    placings: [rankOf(liftKey(row, 'snatch'), g.snatch), rankOf(liftKey(row, 'cj'), g.cj), rankOf(liftKey(row, 'total'), g.total)],
+    placings,
+    other_divisions: otherDivisions,
     previous_best: previousBest,
   };
-}
-
-type Medal = 'gold' | 'silver' | 'bronze';
-
-export function medalFor(placing: Placing, lift: number): Medal | null {
-  if (!(lift > 0)) return null;
-  return placing === 1 ? 'gold' : placing === 2 ? 'silver' : placing === 3 ? 'bronze' : null;
 }
 
 function makeRatePercent(attempts: number[]): number {
@@ -282,21 +202,14 @@ function makeRatePercent(attempts: number[]): number {
 
 export function clubStats(rows: readonly StatsRow[], club: string, totalAthletes: number) {
   const clubRows = rows.filter((r) => sameClub(r.club, club)).sort((a, b) => compareCollated(a.name, b.name));
-  let gold = 0;
-  let silver = 0;
-  let bronze = 0;
+  const places: Placing[] = [];
   const snatchAttempts: number[] = [];
   const cjAttempts: number[] = [];
   const athleteResults = clubRows.map((r) => {
     const [snatchPlacing, cjPlacing, totalPlacing] = r.placings;
-    const snatchMedal = medalFor(snatchPlacing, r.snatch_best);
-    const cjMedal = medalFor(cjPlacing, r.cj_best);
-    const totalMedal = medalFor(totalPlacing, r.total);
-    for (const medal of [snatchMedal, cjMedal, totalMedal]) {
-      if (medal === 'gold') gold += 1;
-      else if (medal === 'silver') silver += 1;
-      else if (medal === 'bronze') bronze += 1;
-    }
+    const shown: Placings = [r.snatch_best > 0 ? snatchPlacing : null, r.cj_best > 0 ? cjPlacing : null, r.total > 0 ? totalPlacing : null];
+    const [snatchMedal, cjMedal, totalMedal]: [Medal | null, Medal | null, Medal | null] = [medalFor(shown[0]), medalFor(shown[1]), medalFor(shown[2])];
+    places.push(...shown, ...(r.other_divisions ?? []).flat());
     snatchAttempts.push(...r.attempts.slice(0, 3));
     cjAttempts.push(...r.attempts.slice(3));
     return {
@@ -314,6 +227,7 @@ export function clubStats(rows: readonly StatsRow[], club: string, totalAthletes
       perfect_lifts: r.attempts.every((a) => a > 0),
     };
   });
+  const { gold, silver, bronze } = countMedals(places);
   return {
     total_athletes: totalAthletes,
     gold_medals: gold,
@@ -364,12 +278,9 @@ const idOfEntry = (entry: WsoRosterEntry): string => rosterEntryId(normalizeName
 
 const EVERY_ROW_IN_ONE_CLUB = 'wso';
 
-const inStatsEntriesOrder = (a: WsoRosterEntry, b: WsoRosterEntry): number =>
-  compareCollated(a.name, b.name) || compareCollated(a.weightClass, b.weightClass) || compareCollated(a.club, b.club);
-
 function entryEachStatsRowWasJoinedTo(roster: readonly WsoRosterEntry[]): Map<string, WsoRosterEntry> {
   const joined = new Map<string, WsoRosterEntry>();
-  for (const entry of [...roster].sort(inStatsEntriesOrder)) {
+  for (const entry of [...roster].sort(inRosterOrder)) {
     const id = idOfEntry(entry);
     if (!joined.has(id)) joined.set(id, entry);
   }
@@ -396,7 +307,7 @@ function wsoMember(entry: WsoRosterEntry, row: StatsRow | undefined): WsoMember 
 }
 
 export function wsoStats(rows: readonly StatsRow[], roster: readonly WsoRosterEntry[], wso: string) {
-  const members = roster.filter((entry) => registeredWithWso(entry, wso)).sort(inStatsEntriesOrder);
+  const members = roster.filter((entry) => registeredWithWso(entry, wso)).sort(inRosterOrder);
   const joined = entryEachStatsRowWasJoinedTo(roster);
   const memberRows = rows.filter((row) => {
     const entry = joined.get(rosterEntryId(row.key, row.club, row.weight_class));
@@ -419,14 +330,6 @@ export function wsoStats(rows: readonly StatsRow[], roster: readonly WsoRosterEn
     wso_coverage: wsoCoverage(roster),
     members: members.map((entry) => wsoMember(entry, joined.get(idOfEntry(entry)) === entry ? resultOfEntry.get(idOfEntry(entry)) : undefined)),
   };
-}
-
-export async function computeStatsRowsOfWso(ctx: QueryCtx, meet: string, wso: string): Promise<StatsRow[]> {
-  const { joined, groups } = await statsEntries(ctx, meet);
-  const wanted = joined.filter(({ athlete }) => registeredWithWso(athlete, wso));
-  const bests = await previousBests(ctx, wanted.map(wantedOf));
-  const found = new Map(bests.map((best) => [previousBestId(best), best.best]));
-  return wanted.map((entry) => statsRow(entry, groups, found.get(previousBestId(wantedOf(entry))) ?? null));
 }
 
 export function clubAthleteCount(roster: readonly { name: string; club: string; memberId?: string }[], club: string): number {

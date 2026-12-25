@@ -12,9 +12,8 @@ const ADDED_BY_HAND = ['venueMapPdfUrl', 'venueMapAppleUrl', 'timeZoneLocked'];
 
 const SET_BY_THE_MUTATION_OR_LATER: Record<string, readonly string[]> = {
   'upsertLiftingResults.rows': LINKED_LATER,
-  'removeWchResultCopies.files.pairs.expected': LINKED_LATER,
   'settleWchResultFile.rows': LINKED_LATER,
-  'settleWchResultFile.file': ['attempts', 'firstSeenAt', 'checkedAt'],
+  'settleWchResultFile.file': ['attempts', 'final', 'firstSeenAt', 'checkedAt'],
   'syncUsamwEvents.events': ['venueStreet', 'venueZip', ...ADDED_BY_HAND, 'status', 'federation', 'sourceName', 'sourceId', 'updatedAt'],
   'upsertMeets.rows': [...ADDED_BY_HAND, 'sourceName', 'updatedAt'],
   'replaceIntlRankingsGroup.rankings': ['legacyId', 'meet', 'gender', 'ageCategory'],
@@ -54,10 +53,24 @@ const writers = Object.entries(ingest)
   });
 
 describe('row arguments of the ingest mutations', () => {
-  it('finds the mutations that take whole rows', () => {
-    expect(writers.map(({ table }) => table)).toEqual(
-      expect.arrayContaining(['athletes', 'intl_rankings', 'lifting_results', 'meets', 'qualifying_totals', 'records', 'session_schedule', 'sport80_entrants', 'standards', 'wso_records']),
-    );
+  it('finds the arguments that take whole rows', () => {
+    expect(writers.map(({ argument, table }) => `${argument} -> ${table}`).sort()).toEqual([
+      'recordSport80Entrants.rows -> sport80_entrants',
+      'replaceIntlRankingsGroup.rankings -> intl_rankings',
+      'replaceMeetAthletes.rows -> athletes',
+      'replaceMeetSchedule.rows -> session_schedule',
+      'replaceQualifyingTotalSet.rows -> qualifying_totals',
+      'replaceRecordSet.rows -> records',
+      'replaceWsoRecordSet.rows -> wso_records',
+      'settleWchResultFile.file -> wch_result_files',
+      'settleWchResultFile.rows -> lifting_results',
+      'syncUsamwEvents.events -> meets',
+      'upsertEntryAthletes.rows -> sport80_entrants',
+      'upsertLiftingResults.rows -> lifting_results',
+      'upsertMeets.rows -> meets',
+      'upsertRecords.rows -> records',
+      'upsertStandards.rows -> standards',
+    ]);
   });
 
   it.each(writers.map((writer) => [writer.argument, writer.table, writer.leftOut] as const))('%s takes every field of %s but the ones listed here', (argument, _table, leftOut) => {

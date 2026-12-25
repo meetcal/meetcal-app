@@ -8,6 +8,7 @@ import {
 } from '@/lib/athlete-results-load';
 import type { AthleteLookup } from '@/data/types/athletes';
 import type { AthleteMeetResult } from '@/types/athlete-results';
+import { deferred } from '@/test-support/async';
 
 function row(meet: string): AthleteMeetResult {
   return { meet, name: 'Jane Lifter', date: '2026-06-20', total: 200 } as unknown as AthleteMeetResult;
@@ -21,16 +22,6 @@ function api(...rows: AthleteMeetResult[]): AthleteLookup {
 
 function saved(...rows: AthleteMeetResult[]) {
   return { rows, details: null };
-}
-
-function deferred<T>() {
-  let resolve!: (value: T) => void;
-  let reject!: (error: unknown) => void;
-  const promise = new Promise<T>((res, rej) => {
-    resolve = res;
-    reject = rej;
-  });
-  return { promise, resolve, reject };
 }
 
 function makeLoad(overrides: Partial<AthleteResultsLoad> = {}) {

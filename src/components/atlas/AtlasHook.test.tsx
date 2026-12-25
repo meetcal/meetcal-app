@@ -1,22 +1,18 @@
 import React from "react";
-import { act, create, type ReactTestRenderer } from "react-test-renderer";
+import { act, type ReactTestRenderer } from "react-test-renderer";
 import { AtlasHook } from "@/components/atlas/AtlasHook";
 import { posthog } from "@/lib/posthog";
 import { openWebLink } from "@/utils/openWebLink";
+import { renderTree } from "@/test-support/render";
 
 jest.mock("@/lib/posthog", () => ({ posthog: { capture: jest.fn() } }));
 jest.mock("@/utils/openWebLink", () => ({ openWebLink: jest.fn(async () => undefined) }));
-jest.mock("@/contexts/ThemeContext", () => ({ useTheme: () => ({ currentTheme: "light" }) }));
 
 const START_FREE_URL =
   "https://atlas.meetcal.app/start?plan=free&utm_source=meetcal&utm_medium=app_coach_view&utm_campaign=atlas_coach_free&utm_content=meet-alpha";
 
 function render(element: React.ReactElement): ReactTestRenderer {
-  let tree!: ReactTestRenderer;
-  act(() => {
-    tree = create(element);
-  });
-  return tree;
+  return renderTree(element);
 }
 
 function hook(tree: ReactTestRenderer, testID: string) {

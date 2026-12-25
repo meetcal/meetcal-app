@@ -3,6 +3,7 @@ import { generateMeetSubmissionUploadUrl, submitMeet, type MeetSubmissionBody } 
 import { MeetCalApiError, MeetCalApiTimeoutError } from '@/lib/api/meetcal-api';
 import { startInactivityTimer, type InactivityTimer } from '@/lib/api/network-policy';
 import { isRecord } from '@/lib/is-record';
+import { isRealCalendarDay } from '@/utils/timezone';
 
 export const SUBMIT_MEET_ROUTE = '/schedule-toolbar/submit-meet';
 
@@ -90,9 +91,7 @@ export function parseUsDate(text: string): string | null {
   const year = Number(yyyy);
   const month = Number(mm);
   const day = Number(dd);
-  const leap = year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0);
-  const days = [31, leap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][month - 1];
-  if (days === undefined || day < 1 || day > days || year < 1900) return null;
+  if (year < 1900 || !isRealCalendarDay({ year, month, day })) return null;
   return `${yyyy}-${mm}-${dd}`;
 }
 

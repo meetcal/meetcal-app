@@ -1,38 +1,14 @@
-import type { Schedule } from '@/types/schedule';
 import type { AthleteLookup, AthleteMeetResult, LiftResult } from '@/data/types/athletes';
 import { MeetName } from '@/data/types/meet';
 import {
   getMockAthletesWithSession,
-  getMockSchedule,
   isMockedMeet,
 } from '@/config/dev-mock-meet';
-import { fetchApiAthletes, fetchApiAthletesWithSession, fetchApiRosterTagged, fetchApiSchedule } from '@/lib/api/meets-api';
+import { fetchApiAthletes, fetchApiAthletesWithSession, fetchApiRosterTagged } from '@/lib/api/meets-api';
 import type { TaggedAnswer } from '@/lib/api/revalidated-reads';
 import { fetchApiRecentResultsByNames, fetchAthlete, searchApi, type AthleteRequest } from '@/lib/api/results-api';
 
-const scheduleInFlight = new Map<MeetName, Promise<Schedule>>();
 const athletesWithSessionInFlight = new Map<string, Promise<LiftResult[]>>();
-
-export async function fetchSchedule(meet: MeetName): Promise<Schedule> {
-  if (__DEV__ && (await isMockedMeet(meet))) {
-    return getMockSchedule(meet);
-  }
-
-  const inFlight = scheduleInFlight.get(meet);
-  if (inFlight) return inFlight;
-
-  const request = fetchApiSchedule(meet)
-    .catch((error) => {
-      console.error('Error in fetchSchedule:', error);
-      throw error;
-    })
-    .finally(() => {
-      scheduleInFlight.delete(meet);
-    });
-
-  scheduleInFlight.set(meet, request);
-  return request;
-}
 
 export async function fetchAthletesWithSession(
   meet: MeetName,

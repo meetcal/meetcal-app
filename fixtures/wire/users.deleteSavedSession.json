@@ -1,0 +1,24 @@
+{
+  "function": "users:deleteSavedSession",
+  "encoding": "value",
+  "answers": [
+    {
+      "args": {
+        "sessionId": "fixture-session-1-red",
+        "device": "fixture-device",
+        "rev": 3
+      },
+      "body": {
+        "deleted": true
+      }
+    },
+    {
+      "args": {
+        "sessionId": "never-saved"
+      },
+      "body": {
+        "deleted": false
+      }
+    }
+  ]
+}

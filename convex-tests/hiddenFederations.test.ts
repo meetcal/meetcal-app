@@ -1,4 +1,4 @@
-import { computeStatsRows } from '../convex/lib/clubStats';
+import { computeStats } from '../convex/lib/clubStats';
 import { computeMeetResults, meetHasRows, meetPageBudget, nextMeetRow } from '../convex/lib/meetData';
 import { INDEX_RANGES_ONE_QUERY_MAY_READ } from '../convex/lib/readBudget';
 import { MAX_INCLUDED_FEDERATIONS } from '../convex/lib/federations';
@@ -80,15 +80,29 @@ describe('meets hold only the results of federations shown by default', () => {
     const store = world();
     expect((await computeMeetResults(store.ctx as never, MIXED)).map((row) => [row.name, row.federation])).toEqual([['Ann Lee', 'USAW']]);
     expect(await computeMeetResults(store.ctx as never, BRITISH_ONLY)).toEqual([]);
-    expect((await computeStatsRows(store.ctx as never, MIXED)).map((row) => row.name)).toEqual(['Ann Lee']);
+    expect(((await computeStats(store.ctx as never, MIXED)).rows).map((row) => row.name)).toEqual(['Ann Lee']);
     const answer = await handlerOf<{ meets: string[] }, { json: string }>(attendance)(store.ctx, { meets: [MIXED] });
     expect(JSON.parse(answer.json)).toEqual([expect.objectContaining({ meet: MIXED, lifters: 1 })]);
   });
 
   it("reads a lifter's previous best from USAW results only", async () => {
     const store = world();
-    const [row] = await computeStatsRows(store.ctx as never, MIXED);
+    const [row] = (await computeStats(store.ctx as never, MIXED)).rows;
     expect(row).toMatchObject({ total: 210, previous_best: 190 });
+  });
+
+  it.each([false, true])("keeps a lifter's own unlinked results in their previous best (a British lifter of the same name: %s) (#879)", async (british) => {
+    const store = fakeMutationCtx({
+      athletes: [{ memberId: 'M1', name: 'Ann Lee', age: 30, club: 'Club A', gender: 'Women', weightClass: '71', entryTotal: 190, meet: MIXED, adaptive: false }],
+      lifting_results: [
+        result('Ann Lee', MIXED, '2026-04-01', 'USAW', { total: 200, lifterId: '77' }),
+        result('Ann Lee', USA_ONLY, '2026-01-10', 'USAW', { total: 190, lifterId: '77' }),
+        result('Ann Lee', 'Old USA Open', '2025-01-10', 'USAW', { total: 210, soleLifterId: '77' }),
+        ...(british ? [result('Ann Lee', BRITISH_ONLY, '2025-05-02', 'BWL', { total: 250, lifterId: 'bwl-150' })] : []),
+      ],
+    });
+    const [row] = (await computeStats(store.ctx as never, MIXED)).rows;
+    expect(row).toMatchObject({ total: 200, previous_best: 210 });
   });
 });
 

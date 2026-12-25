@@ -1,21 +1,14 @@
 import React from "react";
 import { Text } from "react-native";
-import { act, create, type ReactTestRenderer } from "react-test-renderer";
+import { act, type ReactTestRenderer } from "react-test-renderer";
 import PaywallScreen from "@/app/shared-screens/paywall";
 import { showToast } from "@/lib/toast";
 import { itemAt } from "@/test-support/checked-access";
+import { flushEffects } from "@/test-support/async";
+import { renderTree } from "@/test-support/render";
 
-jest.mock("@/contexts/ThemeContext", () => ({ useTheme: () => ({ currentTheme: "light" }) }));
 jest.mock("@/hooks/useScreenInsets", () => ({
   useScreenHorizontalInsets: () => ({ paddingLeft: 0, paddingRight: 0 }),
-}));
-jest.mock("@/components/ui/IconSymbol", () => ({ IconSymbol: () => null }));
-jest.mock("react-native-reanimated", () => ({
-  __esModule: true,
-  default: { View: jest.requireActual("react-native").View },
-  useSharedValue: (value: number) => ({ value }),
-  useAnimatedStyle: () => ({}),
-  withSpring: () => 1,
 }));
 jest.mock("@/config/development", () => ({
   getSimulatedSubscriptionStatus: () => null,
@@ -30,7 +23,7 @@ jest.mock("@/contexts/SubscriptionContext", () => ({
 
 let mockIsOffline = false;
 jest.mock("@/hooks/useIsOffline", () => ({
-  useIsOffline: () => [mockIsOffline, () => {}],
+  useIsOffline: () => ({ isOffline: mockIsOffline, hasChecked: true }),
 }));
 
 let mockUser: { user: { id: string } | null; isLoaded: boolean } = {
@@ -92,18 +85,9 @@ function customerInfo(subscribed: boolean) {
   };
 }
 
-async function flush(): Promise<void> {
-  await act(async () => {
-    for (let i = 0; i < 10; i += 1) await Promise.resolve();
-  });
-}
-
 async function mount(element: React.ReactElement = <PaywallScreen />): Promise<ReactTestRenderer> {
-  let renderer!: ReactTestRenderer;
-  await act(async () => {
-    renderer = create(element);
-  });
-  await flush();
+  const renderer = renderTree(element);
+  await flushEffects();
   return renderer;
 }
 
@@ -120,7 +104,7 @@ async function pressTryAgain(renderer: ReactTestRenderer): Promise<void> {
   await act(async () => {
     target.props.onPress();
   });
-  await flush();
+  await flushEffects();
 }
 
 function lastPaywall(): PaywallProps {
@@ -190,7 +174,7 @@ describe("PaywallScreen", () => {
     await act(async () => {
       rejectOfferings(new Error("rc down"));
     });
-    await flush();
+    await flushEffects();
     expect(texts(renderer)).toContain("Couldn't Load Plans");
     expect(mockScreenOptions.at(-1)).toMatchObject({ headerShown: true });
 

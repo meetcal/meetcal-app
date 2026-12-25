@@ -225,13 +225,30 @@ fn MeetPicker(
                 }
                 on_dismiss=|()| {}
             />
-        {move || meets.with_value(|meets| meets.iter().find(|row| row.name == meet.get()).cloned()).map(|row| { let dates = meet_dates_line(&row); view! {
+        {move || meets.with_value(|meets| meets.iter().find(|row| row.name == meet.get()).cloned()).map(|row| { let dates = meet_dates_line(&row); let venue = meet_venue_line(&row); view! {
             <article class="meet-summary"><div><span class="data-badge">{row.status}</span><h2>{row.name}</h2>
             <p>{dates}</p>
-            <p>{format!("{}, {} · {}, {} {}", row.venue_name, row.venue_street, row.venue_city, row.venue_state, row.venue_zip)}</p></div>
+            {venue.map(|line| view! { <p>{line}</p> })}</div>
             <div class="meet-links">{row.venue_map_apple_url.map(|url| view! { <a href=url target="_blank" rel="noopener noreferrer">"Open venue map"</a> })}{row.venue_map_pdf_url.map(|url| view! { <a href=url target="_blank" rel="noopener noreferrer">"Venue PDF"</a> })}</div></article>
         }})}
     }
+}
+
+fn join_known(parts: &[&str], separator: &str) -> String {
+    parts
+        .iter()
+        .map(|part| part.trim())
+        .filter(|part| !part.is_empty())
+        .collect::<Vec<_>>()
+        .join(separator)
+}
+
+fn meet_venue_line(row: &Meet) -> Option<String> {
+    let site = join_known(&[&row.venue_name, &row.venue_street], ", ");
+    let state = join_known(&[&row.venue_state, &row.venue_zip], " ");
+    let place = join_known(&[&row.venue_city, &state], ", ");
+    let line = join_known(&[&site, &place], " · ");
+    (!line.is_empty()).then_some(line)
 }
 
 fn meet_dates_line(row: &Meet) -> String {
@@ -361,6 +378,30 @@ mod tests {
             line,
             meet_dates_line(&known).replace(" · America/Los_Angeles", "")
         );
+    }
+
+    #[test]
+    fn a_venue_line_joins_only_the_parts_that_are_known() {
+        let venue = |name: &str, street: &str, city: &str, state: &str, zip: &str| Meet {
+            venue_name: name.to_owned(),
+            venue_street: street.to_owned(),
+            venue_city: city.to_owned(),
+            venue_state: state.to_owned(),
+            venue_zip: zip.to_owned(),
+            ..meet("Open", "2026-06-20")
+        };
+        let line = |row: &Meet| meet_venue_line(row).unwrap_or_default();
+        assert_eq!(
+            line(&venue("Hall", "1 Main St", "Raleigh", "NC", "27601")),
+            "Hall, 1 Main St · Raleigh, NC 27601"
+        );
+        assert_eq!(line(&venue("Hall", "", "", "", "")), "Hall");
+        assert_eq!(
+            line(&venue("Hall", "", "Raleigh", "NC", "")),
+            "Hall · Raleigh, NC"
+        );
+        assert_eq!(line(&venue("", " ", "", "NC", "")), "NC");
+        assert_eq!(meet_venue_line(&venue("", "", "", "", "")), None);
     }
 
     #[test]

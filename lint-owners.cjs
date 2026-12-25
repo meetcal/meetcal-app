@@ -6,6 +6,15 @@ const RENDER_APP_MODAL =
   'Render AppModal from @/components/ui/AppModal: it hands its content the iPhone Duo side band to clear (useScreenHorizontalInsets).';
 
 const TEST_SUPPORT = 'convex-tests/support/';
+const NETINFO_CONFIGURATION_AND_CONNECTION_TYPE = ['src/app/_layout.tsx', 'src/lib/device-facts.ts'];
+
+const MEETS_LIST_RESOURCE = 'src/lib/database/meets-list-resource.ts';
+const READ_THE_MEETS_LIST =
+  'Read availableMeets from useSelectedMeet, or meetsListResource, which keeps the stored list, shares one request and ignores an empty answer.';
+
+const REQUIRED_CONTEXT = 'src/contexts/createRequiredContext.ts';
+const MAKE_A_REQUIRED_CONTEXT =
+  'Call createRequiredContext from @/contexts/createRequiredContext: it has no default value, and its hook throws outside the provider.';
 
 const OWNED_NAMES = [
   {
@@ -24,11 +33,61 @@ const OWNED_NAMES = [
     instead: RENDER_APP_MODAL,
   },
   {
+    kind: 'import',
+    source: '@react-native-community/netinfo',
+    in: 'src/',
+    owners: ['src/lib/networkUtils.ts', ...NETINFO_CONFIGURATION_AND_CONNECTION_TYPE],
+    instead: 'Call isNetworkAvailable, watchNetworkStatus or onReconnect from @/lib/networkUtils, or useIsOffline or useRetryOnReconnect in a component.',
+  },
+  {
+    kind: 'import',
+    names: ['convertZonedLocalToUTC'],
+    in: 'src/',
+    owners: ['src/utils/calendar.ts', 'src/lib/api/api-meet-mappers.ts'],
+    instead: 'Call sessionStartMs from @/utils/timezone for when a session starts; it answers null when that is unknown.',
+  },
+  {
+    kind: 'import',
+    names: ['getCachedMeets'],
+    in: 'src/',
+    owners: [MEETS_LIST_RESOURCE, 'src/lib/database/meets-fetch.ts', 'src/lib/database/downloaded-meet-expiry.ts'],
+    instead: READ_THE_MEETS_LIST,
+  },
+  {
+    kind: 'import',
+    names: ['setCachedMeets', 'fetchApiMeets'],
+    in: 'src/',
+    owners: [MEETS_LIST_RESOURCE],
+    instead: READ_THE_MEETS_LIST,
+  },
+  {
+    kind: 'import',
+    names: ['createContext'],
+    source: 'react',
+    in: 'src/',
+    owners: [REQUIRED_CONTEXT],
+    instead: MAKE_A_REQUIRED_CONTEXT,
+  },
+  {
     kind: 'member',
     names: ['pruneRecords', 'upsertRecords', 'pruneStandards', 'upsertStandards'],
     in: 'convex/',
     owners: ['convex/scrapers/lib/recordSync.ts', 'convex/scrapers/lib/federationStandards.ts'],
     instead: 'Call syncRecordType or storeFederationStandards: they check the prune before they write, and refuse one that would empty a set.',
+  },
+  {
+    kind: 'import',
+    names: ['withRetries', 'retrying'],
+    in: 'convex/scrapers/',
+    owners: ['convex/scrapers/lib/sport80Api.ts', 'convex/scrapers/iwfRecords.ts'],
+    instead: 'fetchText, fetchJson, fetchBytes, fetchPdf, postJson and fetchPageText already retry. Pass retry: THROTTLED_RETRY for a source that limits requests, or retry: "none".',
+  },
+  {
+    kind: 'import',
+    names: ['WCH_FEDERATION'],
+    in: 'convex/ingest/',
+    owners: ['convex/ingest/wchResults.ts', 'convex/ingest/wchEditionRepair.ts'],
+    instead: 'Keep a rule for Canadian results in convex/ingest/wchResults.ts, and pass it to writeResults as storedMatches or merge.',
   },
   {
     kind: 'import',
@@ -125,6 +184,16 @@ const comesFrom = (row, source) => {
   return row.source.endsWith('/*') ? source.startsWith(row.source.slice(0, -1)) : source === row.source;
 };
 
+const moduleNamed = (node) => {
+  if (node?.type === 'Literal' && typeof node.value === 'string') return node.value;
+  return node?.type === 'TemplateLiteral' && node.expressions.length === 0 ? node.quasis[0].value.cooked : undefined;
+};
+
+const isFunction = (node) => node?.type === 'ArrowFunctionExpression' || node?.type === 'FunctionExpression';
+
+const patternNames = (pattern) =>
+  pattern.properties.filter(({ type, computed }) => type === 'Property' && !computed).map(({ key }) => ({ name: nameOf(key), node: key }));
+
 const declaredNodes = (statement) => {
   const declaration = statement.type.startsWith('Export') ? statement.declaration : statement;
   if (declaration?.type === 'FunctionDeclaration' || declaration?.type === 'ClassDeclaration') return [declaration.id];
@@ -170,21 +239,71 @@ const oneOwner = {
       if (row) context.report({ node, messageId: 'oneOwner', data: { name, owners: row.owners.join(' or ') || 'no module', instead: row.instead } });
     };
     const checkImport = (name, node, source) => report(imports.filter((row) => comesFrom(row, source)), name, node);
+    const ownsWholeModule = (source) =>
+      imports.some((row) => comesFrom(row, source) && (row.names === undefined || row.names.includes('*')));
+
+    const checkBinding = (declaration, binding, source) => {
+      if (binding.type === 'ObjectPattern') {
+        for (const { name, node } of patternNames(binding)) checkImport(name, node, source);
+        return;
+      }
+      if (binding.type !== 'Identifier') return;
+      const variable = context.sourceCode.getDeclaredVariables(declaration).find(({ name }) => name === binding.name);
+      for (const { identifier } of variable?.references ?? []) checkModuleValue(identifier, source);
+    };
+    const checkModuleValue = (value, source) => {
+      const { parent } = value;
+      if (parent.type === 'MemberExpression' && parent.object === value) checkImport(memberName(parent), parent.property, source);
+      if (parent.type === 'VariableDeclarator' && parent.init === value) checkBinding(parent, parent.id, source);
+    };
+    const checkLoadedModule = (value, source) => {
+      if (ownsWholeModule(source)) checkImport('*', value, source);
+      else checkModuleValue(value, source);
+    };
+    const checkDynamicImport = (node) => {
+      const source = moduleNamed(node.source);
+      if (source === undefined) return;
+      const { parent } = node;
+      if (parent.type === 'AwaitExpression') {
+        checkLoadedModule(parent, source);
+        return;
+      }
+      if (ownsWholeModule(source)) {
+        checkImport('*', node, source);
+        return;
+      }
+      const isThen = parent.type === 'MemberExpression' && parent.object === node && memberName(parent) === 'then';
+      const callback = isThen && parent.parent.type === 'CallExpression' ? parent.parent.arguments[0] : undefined;
+      if (isFunction(callback) && callback.params[0]) checkBinding(callback, callback.params[0], source);
+    };
+    const checkRequire = (node) => {
+      const source = node.callee.type === 'Identifier' && node.callee.name === 'require' ? moduleNamed(node.arguments[0]) : undefined;
+      if (source !== undefined) checkLoadedModule(node, source);
+    };
     const checkSpecifiers = (node) => {
       if (typeof node.source?.value !== 'string') return;
       for (const specifier of node.specifiers) checkImport(importedName(specifier), specifier, node.source.value);
     };
+    const checkImportDeclaration = (node) => {
+      checkSpecifiers(node);
+      if (ownsWholeModule(node.source.value)) return;
+      for (const specifier of node.specifiers) {
+        if (specifier.type !== 'ImportSpecifier') checkBinding(specifier, specifier.local, node.source.value);
+      }
+    };
 
     return {
       ...(imports.length > 0 && {
-        ImportDeclaration: checkSpecifiers,
+        ImportDeclaration: checkImportDeclaration,
+        ImportExpression: checkDynamicImport,
+        CallExpression: checkRequire,
         ExportNamedDeclaration: checkSpecifiers,
         ExportAllDeclaration: (node) => checkImport('*', node, node.source.value),
       }),
       ...(members.length > 0 && {
         MemberExpression: (node) => report(members, memberName(node), node.property),
-        ObjectPattern: ({ properties }) => {
-          for (const { type, computed, key } of properties) if (type === 'Property' && !computed) report(members, nameOf(key), key);
+        ObjectPattern: (pattern) => {
+          for (const { name, node } of patternNames(pattern)) report(members, name, node);
         },
       }),
       ...(literals.length > 0 && {

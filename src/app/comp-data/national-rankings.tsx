@@ -58,7 +58,7 @@ function NationalRankingsScreenContent() {
   });
 
   const [fetchError, setFetchError] = useState<string | null>(null);
-  const [isOffline, setIsOffline] = useIsOffline();
+  const { isOffline } = useIsOffline();
 
   useEffect(() => {
     const classes = getWeightClasses(genderOr(filters.gender, "Men"), filters.ageGroup);
@@ -88,23 +88,18 @@ function NationalRankingsScreenContent() {
       return;
     }
     let isCancelled = false;
-    isNetworkAvailable()
-      .then((hasNetwork) => {
-        if (isCancelled) return;
-        setIsOffline(!hasNetwork);
-        setFetchError(
-          hasNetwork
-            ? error
-            : "You're offline. Connect to refresh rankings.",
-        );
-      })
-      .catch(() => {
-        if (!isCancelled) setFetchError(error);
-      });
+    void isNetworkAvailable().then((hasNetwork) => {
+      if (isCancelled) return;
+      setFetchError(
+        hasNetwork
+          ? error
+          : "You're offline. Connect to refresh rankings.",
+      );
+    });
     return () => {
       isCancelled = true;
     };
-  }, [error, setIsOffline]);
+  }, [error]);
 
   const buildFilterSections = (
     tempFilters: Record<string, string>,

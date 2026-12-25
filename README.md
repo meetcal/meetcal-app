@@ -69,6 +69,7 @@ Convex deploys with `npx convex deploy`, the website deploys on Vercel when some
 - **File-based routing** — Expo Router with feature-grouped folders, tab navigation, and modal screen stacks
 - **Push notification system** — Scheduled reminders for weigh-ins and competition sessions with user-configurable timing; remote messaging via OneSignal
 - **Home screen widgets** — Native iOS and Android widget support with app group data sharing
+- **Apple Watch** — Saved sessions, the meet's schedule and a next-session complication
 
 ## Key Features
 
@@ -141,7 +142,7 @@ meetcal --help
 ```
 
 Development runs from `cli/` (`mise run check-all`, `cargo run -- <command>`); every Convex query it
-reads is in [`cli/src/utils/backend.rs`](cli/src/utils/backend.rs), and `MEETCAL_CONVEX_URL`
+reads is in [`cli/src/utils/backend/catalog.rs`](cli/src/utils/backend/catalog.rs), and `MEETCAL_CONVEX_URL`
 points it at another deployment. The full command reference is in [cli/README.md](cli/README.md),
 and releasing a new version (tag `cli-vX.Y.Z`, then update the
 [Homebrew tap](https://github.com/meetcal/homebrew-tap)) is in

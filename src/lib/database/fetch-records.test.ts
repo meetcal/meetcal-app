@@ -10,28 +10,14 @@ import {
 import { getOfflineCache, OFFLINE_CACHE_KEYS } from "@/lib/database/offline-cache";
 import type { RecordsData } from "@/types/records";
 import { subscribeTestUser } from "@/test-support/subscriber";
+import { clearStorage, isStored, storeItem, storedItem } from "@/test-support/stored";
 
 beforeEach(subscribeTestUser);
 
 const mockGetJsonArray = jest.fn();
-const mockMemory = new Map<string, string>();
-
 jest.mock("@/lib/networkUtils", () => ({
   isNetworkAvailable: jest.fn(async () => true),
 }));
-jest.mock("@react-native-async-storage/async-storage", () => ({
-  __esModule: true,
-  default: {
-    getItem: jest.fn(async (key: string) => mockMemory.get(key) ?? null),
-    setItem: jest.fn(async (key: string, value: string) => {
-      mockMemory.set(key, value);
-    }),
-    removeItem: jest.fn(async (key: string) => {
-      mockMemory.delete(key);
-    }),
-  },
-}));
-
 beforeAll(() => {
   setApiTransportForTests(jsonTransportStub((path, query) => mockGetJsonArray(path, query)));
 });
@@ -63,7 +49,7 @@ const seniorMen = (snatchRecord: number): RecordsData => ({
 describe("federationRecordsResource and fetchAgeGroups", () => {
   beforeEach(() => {
     jest.clearAllMocks();
-    mockMemory.clear();
+    clearStorage();
     jest.spyOn(console, "error").mockImplementation(() => {});
   });
 
@@ -116,12 +102,12 @@ describe("federationRecordsResource and fetchAgeGroups", () => {
     await fetchRecords("USAW");
 
     await expect(getOfflineCache(OFFLINE_CACHE_KEYS.records, readUnknown)).resolves.toBeNull();
-    expect(mockMemory.has(OFFLINE_CACHE_KEYS.recordsBrowse)).toBe(true);
+    expect(isStored(OFFLINE_CACHE_KEYS.recordsBrowse)).toBe(true);
   });
 
   it("leaves a month-old download and its sync time alone when browsing", async () => {
     const monthAgo = Date.now() - 30 * 24 * 60 * 60 * 1000;
-    mockMemory.set(
+    storeItem(
       OFFLINE_CACHE_KEYS.records,
       JSON.stringify({ data: { USAW: seniorMen(1), IWF: seniorMen(2) }, lastSynced: monthAgo }),
     );
@@ -184,14 +170,14 @@ describe("federationRecordsResource and fetchAgeGroups", () => {
       },
       lastSynced: 1,
     });
-    mockMemory.set(OFFLINE_CACHE_KEYS.records, downloaded);
+    storeItem(OFFLINE_CACHE_KEYS.records, downloaded);
 
     await expect(fetchAgeGroups("USAW")).resolves.toEqual(["Junior", "Senior"]);
     await expect(fetchRecords("USAW")).rejects.toThrow("down");
-    expect(mockMemory.get(OFFLINE_CACHE_KEYS.records)).toBe(downloaded);
-    expect(mockMemory.has(OFFLINE_CACHE_KEYS.recordsBrowse)).toBe(false);
+    expect(storedItem(OFFLINE_CACHE_KEYS.records)).toBe(downloaded);
+    expect(isStored(OFFLINE_CACHE_KEYS.recordsBrowse)).toBe(false);
 
-    mockMemory.clear();
+    clearStorage();
     await expect(fetchAgeGroups("USAW")).rejects.toThrow("down");
   });
 });
@@ -199,7 +185,7 @@ describe("federationRecordsResource and fetchAgeGroups", () => {
 describe("fetchRecordFederations", () => {
   beforeEach(() => {
     mockGetJsonArray.mockReset();
-    mockMemory.clear();
+    clearStorage();
   });
 
   it("lists the federations the records categories name, USAW first, without downloading records", async () => {
@@ -241,11 +227,11 @@ describe("fetchRecordFederations", () => {
     mockGetJsonArray.mockRejectedValue(new Error("down"));
     await expect(fetchRecordFederations()).rejects.toThrow("down");
 
-    mockMemory.set(
+    storeItem(
       OFFLINE_CACHE_KEYS.records,
       JSON.stringify({ data: { IWF: {}, USAW: {} }, lastSynced: 1 }),
     );
-    mockMemory.set(
+    storeItem(
       OFFLINE_CACHE_KEYS.recordsBrowse,
       JSON.stringify({ data: [{ key: "IMWA", data: {}, lastSynced: 2 }], lastSynced: 2 }),
     );

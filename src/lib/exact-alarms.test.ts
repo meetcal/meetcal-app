@@ -8,6 +8,7 @@ import {
   remindersNeedExactAlarms,
 } from "@/lib/exact-alarms";
 import { itemAt } from "@/test-support/checked-access";
+import { flushPromises } from "@/test-support/async";
 
 jest.mock("expo-notifications", () => ({
   __esModule: true,
@@ -21,10 +22,6 @@ const notifications = Notifications as unknown as {
 };
 const realGet = notifications.getExactAlarmPermissionsAsync;
 const realRequest = notifications.requestExactAlarmPermissionsAsync;
-
-async function flush(): Promise<void> {
-  for (let i = 0; i < 10; i += 1) await Promise.resolve();
-}
 
 function onAndroid(level: number): void {
   jest.replaceProperty(Platform, "OS", "android");
@@ -101,7 +98,7 @@ describe("openExactAlarmSettings", () => {
     realRequest?.mockResolvedValueOnce({ granted: true });
     const openSettings = jest.spyOn(Linking, "openSettings").mockResolvedValue(undefined);
     openExactAlarmSettings();
-    await flush();
+    await flushPromises();
     expect(realRequest).toHaveBeenCalledTimes(1);
     expect(openSettings).not.toHaveBeenCalled();
   });
@@ -115,7 +112,7 @@ describe("openExactAlarmSettings", () => {
     realRequest?.mockRejectedValueOnce(new Error("ActivityNotFoundException"));
     const openSettings = jest.spyOn(Linking, "openSettings").mockResolvedValue(undefined);
     openExactAlarmSettings();
-    await flush();
+    await flushPromises();
     expect(openSettings).toHaveBeenCalledTimes(1);
   });
 });

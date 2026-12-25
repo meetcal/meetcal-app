@@ -1,0 +1,32 @@
+{
+  "job": "usamw-national-records",
+  "only": null,
+  "recordedAt": "2026-12-25T06:23:19.397Z",
+  "seed": {},
+  "exchanges": [
+    {
+      "method": "GET",
+      "url": "https://usamasters.net/masters-records-grand-slam",
+      "body": null,
+      "status": 200,
+      "contentType": "text/html",
+      "file": "01.html.gz"
+    },
+    {
+      "method": "GET",
+      "url": "https://storage.googleapis.com/production-ipower-v1-0-4/354/1018354/vixoE8Rk/3b7c73333a3a4a6e87872fcd2d6394ae?fileName=NM20260927-MEN.pdf",
+      "body": null,
+      "status": 200,
+      "contentType": "application/pdf",
+      "file": "02.pdf.gz"
+    },
+    {
+      "method": "GET",
+      "url": "https://storage.googleapis.com/production-ipower-v1-0-4/354/1018354/vixoE8Rk/c11266ddccd74191a5847c315b6751ee?fileName=NM20260927-WOMEN.pdf",
+      "body": null,
+      "status": 200,
+      "contentType": "application/pdf",
+      "file": "03.pdf.gz"
+    }
+  ]
+}

@@ -1,4 +1,5 @@
-import { clubAthleteCount, computeStatsRows, clubStats } from './lib/clubStats';
+import { clubAthleteCount, computeStats, clubStats } from './lib/clubStats';
+import { sameClub } from './lib/clubs';
 import { rosterDocs } from './lib/meetReads';
 import { errorMessage } from './lib/errors';
 import { canonicalJson, isRecord, isStringList, itemAt } from './lib/json';
@@ -90,7 +91,7 @@ export const live = internalQuery({
         return JSON.stringify(await computeAdaptiveRecords(ctx, requireAdaptiveGender(a.gender), ADAPTIVE_RECORDS_SEASON_START));
       case 'clubMeetStats': {
         const roster = await rosterDocs(ctx, a.meet);
-        return JSON.stringify(clubStats(await computeStatsRows(ctx, a.meet, a.club), a.club, clubAthleteCount(roster, a.club)));
+        return JSON.stringify(clubStats((await computeStats(ctx, a.meet, (entry) => sameClub(entry.club, a.club))).rows, a.club, clubAthleteCount(roster, a.club)));
       }
       case 'byNames':
       case 'recent':

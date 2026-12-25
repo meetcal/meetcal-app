@@ -33,7 +33,7 @@ import { recordSport80Entrants, upsertEntryAthletes, upsertMeets } from '../conv
 import { addFromBuilder, BUILDER_TARGETS_MAX } from '../convex/scrapers/entryTargets';
 import { entriesMeet } from '../convex/scrapers/queries';
 import { fetchEntriesMeet, readEntries } from '../convex/scrapers/entries';
-import { fetchWidgetPage } from '../convex/scrapers/meets';
+import { fetchJson } from '../convex/scrapers/lib/http';
 import { defaultBuilderOptions } from '../convex/lib/scheduleBuilderOptions';
 import { fakeMutationCtx, handlerOf } from './support/fakeDb';
 import { failureOf } from './support/errors';
@@ -41,10 +41,10 @@ import { builderMeet } from './support/scheduleBuilder';
 import { fakeServer } from './support/server';
 
 jest.mock('../convex/scrapers/entries', () => ({ ...jest.requireActual('../convex/scrapers/entries'), fetchEntriesMeet: jest.fn(), readEntries: jest.fn() }));
-jest.mock('../convex/scrapers/meets', () => ({ ...jest.requireActual('../convex/scrapers/meets'), fetchWidgetPage: jest.fn() }));
+jest.mock('../convex/scrapers/lib/http', () => ({ ...jest.requireActual('../convex/scrapers/lib/http'), fetchJson: jest.fn() }));
 const fetchEntriesMeetMock = fetchEntriesMeet as jest.MockedFunction<typeof fetchEntriesMeet>;
 const readEntriesMock = readEntries as jest.MockedFunction<typeof readEntries>;
-const fetchWidgetPageMock = fetchWidgetPage as jest.MockedFunction<typeof fetchWidgetPage>;
+const fetchJsonMock = jest.mocked(fetchJson);
 
 const NOW = Date.UTC(2027, 0, 10, 12);
 const MEET = '2027 Turkey Cup';
@@ -357,7 +357,7 @@ describe('load', () => {
   beforeEach(() => {
     fetchEntriesMeetMock.mockReset().mockResolvedValue('Turkey Cup');
     readEntriesMock.mockReset().mockImplementation(async (_ctx, _url, meet) => [{ ...entry, meet }]);
-    fetchWidgetPageMock.mockReset().mockResolvedValue(listing);
+    fetchJsonMock.mockReset().mockResolvedValue(listing);
   });
 
   it('stores a new meet with its event id, follows its entries and stores them, then reuses them within the cooldown', async () => {
@@ -373,12 +373,42 @@ describe('load', () => {
   it('uses a meet already stored under the event id without reading the listing', async () => {
     const store = actionServer({ meets: [{ ...meetRow, name: 'Stored Cup' }] });
     expect(await store.load(URL)).toMatchObject({ meet: 'Stored Cup', refreshed: true });
-    expect(fetchWidgetPageMock).not.toHaveBeenCalled();
+    expect(fetchJsonMock).not.toHaveBeenCalled();
   });
+
+  const OVER = { status: 409, error: 'this meet is over, so its schedule can no longer be built' };
 
   it('refuses a completed meet', async () => {
     const store = actionServer({ meets: [{ ...meetRow, status: 'completed' }] });
-    expect(await failureOf(store.load(URL))).toEqual({ status: 409, error: 'this meet is over, so its schedule can no longer be built' });
+    expect(await failureOf(store.load(URL))).toEqual(OVER);
+    expect(fetchJsonMock).not.toHaveBeenCalled();
+  });
+
+  describe('a title a finished meet with no event id has (#878)', () => {
+    const { sourceId: _sourceId, ...withoutId } = meetRow;
+    const finishedOn = (date: string) => ({ ...withoutId, name: 'Turkey Cup', startDate: date, endDate: date, status: 'completed' });
+
+    it("stores the listed event as a meet of its own when its dates are another edition's, however lately the last one finished", async () => {
+      const store = actionServer({ meets: [finishedOn('2026-08-01')] });
+      expect(await store.load(URL)).toMatchObject({ meet: 'Turkey Cup (USAW)', refreshed: true });
+      expect(store.rows('meets').map((m) => [m.name, m.startDate, m.status, m.sourceId])).toEqual([
+        ['Turkey Cup', '2026-08-01', 'completed', undefined],
+        ['Turkey Cup (USAW)', '2027-03-06', 'upcoming', '15084'],
+      ]);
+    });
+
+    it('refuses an event listed within the days of the same edition, and leaves the finished meet as it was', async () => {
+      const store = actionServer({ meets: [finishedOn('2026-10-01')] });
+      const before = store.rows('meets');
+      expect(await failureOf(store.load(URL))).toEqual(OVER);
+      expect(store.rows('meets')).toEqual(before);
+    });
+
+    it('refuses an event Sport80 no longer lists as upcoming', async () => {
+      fetchJsonMock.mockResolvedValue({ total: 0, data: [] });
+      const store = actionServer({ meets: [finishedOn('2026-08-01')] });
+      expect(await failureOf(store.load(URL))).toEqual(OVER);
+    });
   });
 
   it("says why when Sport80's entries change too much to store on their own", async () => {
@@ -400,7 +430,7 @@ describe('load', () => {
     const listedWith = (actions: unknown[]) => ({ total: 1, data: [{ ...listedRow, is_event: true, actions }] });
 
     beforeEach(() => {
-      fetchWidgetPageMock.mockResolvedValue(listedWith([enterNow, entryList]));
+      fetchJsonMock.mockResolvedValue(listedWith([enterNow, entryList]));
     });
 
     it.each([MEET_PAGE, WIZARD, 'usaweightlifting.sport80.com/public/events/15084'])(
@@ -408,7 +438,7 @@ describe('load', () => {
       async (link) => {
         const store = actionServer();
         expect(await store.load(link)).toMatchObject({ meet: 'Turkey Cup', refreshed: true });
-        expect(fetchWidgetPageMock.mock.calls).toEqual([[UPCOMING]]);
+        expect(fetchJsonMock.mock.calls).toEqual([[UPCOMING]]);
         expect(fetchEntriesMeetMock).toHaveBeenCalledWith(URL);
         expect(store.rows('entry_targets').map((t) => t.url)).toEqual([URL]);
         expect(store.rows('schedule_builder_loads').map((row) => [row.eventId, row.meet])).toEqual([['15084', 'Turkey Cup']]);
@@ -420,7 +450,7 @@ describe('load', () => {
       await store.load(URL);
       expect(await store.load(MEET_PAGE)).toMatchObject({ meet: 'Turkey Cup', refreshed: false });
       expect(await store.load(WIZARD)).toMatchObject({ meet: 'Turkey Cup', refreshed: false });
-      expect(fetchWidgetPageMock).toHaveBeenCalledTimes(1);
+      expect(fetchJsonMock).toHaveBeenCalledTimes(1);
       expect(fetchEntriesMeetMock).toHaveBeenCalledTimes(1);
     });
 
@@ -438,7 +468,7 @@ describe('load', () => {
       ["only another event's entries list", listedWith([{ ...entryList, url: 'https://usaweightlifting.sport80.com/public/events/14189/entries/21081?bl=' }])],
       ['no actions', listing],
     ])('says Sport80 shows no entry list yet when the listed row has %s', async (_, answer) => {
-      fetchWidgetPageMock.mockResolvedValue(answer);
+      fetchJsonMock.mockResolvedValue(answer);
       const store = actionServer();
       expect(await failureOf(store.load(MEET_PAGE))).toEqual({ status: 422, error: "Sport80 doesn't show a public entry list for this meet yet" });
       expect(fetchEntriesMeetMock).not.toHaveBeenCalled();
@@ -447,9 +477,9 @@ describe('load', () => {
     it('answers 502 when the listing fails or answers something else', async () => {
       jest.spyOn(console, 'error').mockImplementation(() => undefined);
       const store = actionServer();
-      fetchWidgetPageMock.mockRejectedValueOnce(new Error('GET widget failed with 500'));
+      fetchJsonMock.mockRejectedValueOnce(new Error('GET widget failed with 500'));
       expect(await failureOf(store.load(MEET_PAGE))).toEqual({ status: 502, error: 'Sport80 did not answer; try again in a minute' });
-      fetchWidgetPageMock.mockResolvedValueOnce({ total: 1, data: 'nope' });
+      fetchJsonMock.mockResolvedValueOnce({ total: 1, data: 'nope' });
       expect(await failureOf(store.load(MEET_PAGE))).toEqual({ status: 502, error: 'Sport80 did not answer; try again in a minute' });
       expect(fetchEntriesMeetMock).not.toHaveBeenCalled();
     });
@@ -480,14 +510,14 @@ describe('load', () => {
 
     it(`answers 504 when a search takes ${SEARCH_BUDGET_MS / 1000} seconds`, async () => {
       withMovingClock();
-      fetchWidgetPageMock.mockReset().mockReturnValueOnce(new Promise(() => {}));
+      fetchJsonMock.mockReset().mockReturnValueOnce(new Promise(() => {}));
       expect(await afterTheBudget(actionServer().search('Turkey Cup'), SEARCH_BUDGET_MS)).toEqual(SLOW);
     });
   });
 
   it('counts a failed load toward the limit, since it still read Sport80', async () => {
     jest.spyOn(console, 'error').mockImplementation(() => undefined);
-    fetchWidgetPageMock.mockResolvedValue({ total: 0, data: [] });
+    fetchJsonMock.mockResolvedValue({ total: 0, data: [] });
     const store = actionServer();
     for (let i = 0; i < SIGNED_OUT_LOADS_PER_HOUR; i++) {
       expect(await failureOf(store.load(`https://usaweightlifting.sport80.com/public/events/9${i}`))).toMatchObject({ status: 422 });
@@ -533,7 +563,7 @@ describe('search', () => {
     ...extra,
   });
   const pages = (total: number, rows: unknown[][]) =>
-    fetchWidgetPageMock.mockReset().mockImplementation(async (url) => ({ total, data: rows[Number(new URL(url).searchParams.get('p'))] ?? [] }));
+    fetchJsonMock.mockReset().mockImplementation(async (url) => ({ total, data: rows[Number(new URL(url).searchParams.get('p'))] ?? [] }));
 
   function searchServer(seed: Record<string, Record<string, unknown>[]> = {}, identity: Record<string, unknown> | null = null) {
     const store = fakeMutationCtx(seed);
@@ -577,7 +607,7 @@ describe('search', () => {
       ],
       truncated: false,
     });
-    expect(fetchWidgetPageMock.mock.calls).toEqual([[`${LISTING}?p=0&i=20&l=&d=10&f=&s=Turkey%20Cup`]]);
+    expect(fetchJsonMock.mock.calls).toEqual([[`${LISTING}?p=0&i=20&l=&d=10&f=&s=Turkey%20Cup`]]);
   });
 
   it(`answers at most ${MAX_SEARCH_RESULTS} events from ${MAX_SEARCH_PAGES} pages, and says when there were more`, async () => {
@@ -586,7 +616,7 @@ describe('search', () => {
     const answer = (await searchServer().search('Open')) as { results: { eventId: string }[]; truncated: boolean };
     expect(answer.results.map((r) => r.eventId)).toEqual(page(1000).map((r) => r.id));
     expect(answer.truncated).toBe(true);
-    expect(fetchWidgetPageMock).toHaveBeenCalledTimes(MAX_SEARCH_PAGES);
+    expect(fetchJsonMock).toHaveBeenCalledTimes(MAX_SEARCH_PAGES);
   });
 
   it('fills from the next page what non-events left out, and is not truncated once every match is read', async () => {
@@ -605,7 +635,7 @@ describe('search', () => {
     pages(0, []);
     const store = searchServer();
     expect(await failureOf(store.search(query))).toMatchObject({ status: 400, error });
-    expect(fetchWidgetPageMock).not.toHaveBeenCalled();
+    expect(fetchJsonMock).not.toHaveBeenCalled();
     expect(store.rows('schedule_builder_searches')).toEqual([]);
   });
 
@@ -625,7 +655,7 @@ describe('search', () => {
       max: SIGNED_OUT_SEARCHES_PER_HOUR,
     });
     expect(store.rows('schedule_builder_searches')).toHaveLength(SIGNED_OUT_SEARCHES_PER_HOUR);
-    expect(fetchWidgetPageMock).toHaveBeenCalledTimes(1);
+    expect(fetchJsonMock).toHaveBeenCalledTimes(1);
   });
 
   it(`gives a signed-in user ${USER_SEARCHES_PER_HOUR} searches an hour of their own, even when the signed-out pool is spent`, async () => {
@@ -644,7 +674,7 @@ describe('search', () => {
 
   it('answers 502 when Sport80 fails or answers something else', async () => {
     jest.spyOn(console, 'error').mockImplementation(() => undefined);
-    fetchWidgetPageMock.mockReset().mockRejectedValueOnce(new Error('GET widget failed with 500')).mockResolvedValueOnce({ total: 1, data: 'nope' });
+    fetchJsonMock.mockReset().mockRejectedValueOnce(new Error('GET widget failed with 500')).mockResolvedValueOnce({ total: 1, data: 'nope' });
     const store = searchServer();
     expect(await failureOf(store.search('Turkey'))).toEqual({ status: 502, error: 'Sport80 did not answer; try again in a minute' });
     expect(await failureOf(store.search('Turkey'))).toEqual({ status: 502, error: 'Sport80 did not answer; try again in a minute' });

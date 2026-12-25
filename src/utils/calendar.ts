@@ -5,14 +5,13 @@ import * as Calendar from "expo-calendar/legacy";
 import { Platform } from "react-native";
 import { MeetName } from "@/data/types/meet";
 import {
-  convertToUTC,
   formatTimeWithZone,
   getMeetConfig,
   getMeetVenueLocation,
 } from "@/data/meets/config";
 import { devLog } from "@/lib/logger";
 import { createSessionDetailsDeepLink } from "@/utils/deepLinks";
-import { resolvedMeetTimeZone } from "@/utils/timezone";
+import { convertZonedLocalToUTC, resolvedMeetTimeZone } from "@/utils/timezone";
 import { makeLookupKey } from "@/utils/session";
 import { hasCalendarTimes } from "@/lib/calendar-export";
 import { buildSessionScheduleLookup } from "@/lib/saved-schedule-lookup";
@@ -153,7 +152,7 @@ async function buildCalendarEventInput(session: CalendarSession) {
   const meetConfig = await getMeetConfig(session.meet);
   const timeZone = resolvedMeetTimeZone(meetConfig);
   if (timeZone === null) throw new Error("unknown_meet_time_zone");
-  const startDate = convertToUTC(session.startTime, session.date, timeZone);
+  const startDate = convertZonedLocalToUTC(session.date, session.startTime, timeZone);
   const endDate = new Date(startDate.getTime() + 2 * 60 * 60 * 1000);
   const deepLinkUrl = createSessionDetailsDeepLink({
     meet: session.meet,
@@ -472,6 +471,14 @@ function trackedMeetEvents(eventIds: Record<string, string>, meet: MeetName): Ma
   return byLookupKey;
 }
 
+function fieldsAnUpdateWouldReset(event: Calendar.Event): Partial<Calendar.Event> {
+  const { title, location, allDay, availability, alarms, timeZone, endTimeZone } = event;
+  if (Platform.OS === "android") {
+    return { timeZone, endTimeZone, ...(alarms.length > 0 && { alarms }) };
+  }
+  return { title, location, allDay, availability, alarms };
+}
+
 async function moveEvent(
   eventId: string,
   meet: MeetName,
@@ -481,9 +488,10 @@ async function moveEvent(
   const event = await Calendar.getEventAsync(eventId);
   if (!event?.id) return false;
   const shift =
-    convertToUTC(after.startTime, after.fullDate, timeZone).getTime() -
-    convertToUTC(before.startTime, before.fullDate, timeZone).getTime();
+    convertZonedLocalToUTC(after.fullDate, after.startTime, timeZone).getTime() -
+    convertZonedLocalToUTC(before.fullDate, before.startTime, timeZone).getTime();
   await Calendar.updateEventAsync(eventId, {
+    ...fieldsAnUpdateWouldReset(event),
     startDate: new Date(new Date(event.startDate).getTime() + shift),
     endDate: new Date(new Date(event.endDate).getTime() + shift),
     notes: withWeighInNote(

@@ -35,13 +35,13 @@ import {
 } from '@/lib/saved-sessions-load';
 import { pruneStartedSessions as pruneStartedSessionsFor } from '@/lib/saved-sessions-prune';
 import {
-  migrateLegacySessions as migrateLegacySessionsFor,
   removeSession as removeSessionFor,
   resetAllSessions as resetAllSessionsFor,
   saveAllFromAthletes as saveAllFromAthletesFor,
   saveSession as saveSessionFor,
   type SaveSessionOptions,
   type SaveSessionsResult,
+  type SessionEditOptions,
   type SavedSessionsActionDeps,
 } from '@/lib/saved-sessions-actions';
 import { useStorageUser } from '@/hooks/saved-sessions/useStorageUser';
@@ -70,7 +70,7 @@ export function useSavedSessions() {
   const canSyncWidget = storedSessions !== null && isMeetSettled;
   const [isLoading, setIsLoading] = useState(true);
   const clerkUserId = user?.id;
-  const { storageUserId, hasResolvedUser } = useStorageUser(clerkUserId, Boolean(isClerkLoaded));
+  const { storageUserId, hasResolvedUser, isSignedOut } = useStorageUser(clerkUserId, Boolean(isClerkLoaded));
   useEffect(() => {
     if (clerkUserId) clearAccountDeleted(clerkUserId);
   }, [clerkUserId]);
@@ -87,6 +87,7 @@ export function useSavedSessions() {
   confirmedIsSubscribedRef.current = confirmedIsSubscribed;
   const mutationQueue = useRef(createSerialQueue()).current;
   const activeUserId = clerkUserId ?? storageUserId;
+  const isUserConfirmed = activeUserId !== null || isSignedOut;
   useEffect(() => setSyncFailed(false), [activeUserId]);
   const activeUserIdRef = useRef(activeUserId);
   activeUserIdRef.current = activeUserId;
@@ -204,7 +205,7 @@ export function useSavedSessions() {
   }), [activeUserId, commitSessions, mutationQueue, readStoredSessions, syncOutbox]);
 
   const removeSession = useCallback(
-    (sessionId: string) => removeSessionFor(actionDeps, sessionId),
+    (sessionId: string, options?: SessionEditOptions) => removeSessionFor(actionDeps, sessionId, options),
     [actionDeps],
   );
 
@@ -344,12 +345,9 @@ export function useSavedSessions() {
     [actionDeps],
   );
 
-  const migrateLegacySessions = useCallback(
-    (currentMeet: MeetName) => migrateLegacySessionsFor(actionDeps, currentMeet),
-    [actionDeps],
-  );
-
   return useMemo(() => ({
+    userId: activeUserId,
+    isUserConfirmed,
     savedSessions,
     isLoading,
     authExpired,
@@ -360,8 +358,9 @@ export function useSavedSessions() {
     removeSession,
     isSessionSaved,
     resetAllSessions,
-    migrateLegacySessions,
   }), [
+    activeUserId,
+    isUserConfirmed,
     savedSessions,
     isLoading,
     authExpired,
@@ -372,6 +371,5 @@ export function useSavedSessions() {
     removeSession,
     isSessionSaved,
     resetAllSessions,
-    migrateLegacySessions,
   ]);
 }

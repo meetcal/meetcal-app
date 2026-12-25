@@ -1,15 +1,21 @@
-import { errorMessage } from './errors';
+import * as Effect from 'effect/Effect';
+
+import { attempting } from './effects';
 
 export const HEARTBEAT_TIMEOUT_MS = 10_000;
 
-export async function pingHeartbeat(url: string | undefined, fetchImpl: typeof fetch = fetch): Promise<boolean> {
-  if (!url) return false;
-  try {
-    const response = await fetchImpl(url, { signal: AbortSignal.timeout(HEARTBEAT_TIMEOUT_MS) });
-    if (response.ok) return true;
-    console.error(`heartbeat ping failed with ${response.status}`);
-  } catch (error) {
-    console.error(`heartbeat ping failed: ${errorMessage(error)}`);
-  }
-  return false;
+const refused = (reason: string) =>
+  Effect.sync(() => {
+    console.error(`heartbeat ping failed${reason}`);
+    return false;
+  });
+
+export function pingHeartbeat(url: string | undefined, fetchImpl: typeof fetch = fetch): Effect.Effect<boolean> {
+  if (!url) return Effect.succeed(false);
+  return attempting(() => fetchImpl(url, { signal: AbortSignal.timeout(HEARTBEAT_TIMEOUT_MS) })).pipe(
+    Effect.matchEffect({
+      onSuccess: (response) => (response.ok ? Effect.succeed(true) : refused(` with ${response.status}`)),
+      onFailure: (error) => refused(`: ${error.message}`),
+    }),
+  );
 }

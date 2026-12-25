@@ -1,6 +1,6 @@
 import type { MeetName } from "@/data/types/meet";
 import type { Schedule } from "@/types/schedule";
-import { fetchSchedule } from "@/lib/database/queries";
+import { fetchApiSchedule } from "@/lib/api/meets-api";
 import {
   primeScheduleCache,
   primeScheduleFetch,
@@ -8,6 +8,7 @@ import {
   SCHEDULE_PRIME_TTL_MS,
   scheduleResource,
 } from "@/lib/database/schedule-resource";
+import { deferred } from "@/test-support/async";
 
 const mockGetMeetSchedule = jest.fn<Promise<Schedule>, [string]>();
 const mockGenerations = new Map<string, number>();
@@ -16,13 +17,11 @@ jest.mock("@/lib/database/meet-data-reads", () => ({
   getMeetSchedule: (meet: string) => mockGetMeetSchedule(meet),
 }));
 jest.mock("@/lib/database/offline-store-index", () => ({
+  ...jest.requireActual("@/lib/database/offline-store-index"),
   getMeetWriteGeneration: (meet: string) => mockGenerations.get(meet) ?? 0,
 }));
-jest.mock("@/lib/database/meet-data-saves", () => ({
-  saveMeetSchedule: jest.fn(async () => undefined),
-}));
-jest.mock("@/lib/database/queries", () => ({
-  fetchSchedule: jest.fn(async () => []),
+jest.mock("@/lib/api/meets-api", () => ({
+  fetchApiSchedule: jest.fn(async () => []),
 }));
 
 const MEET = "Primed Meet" as MeetName;
@@ -43,14 +42,6 @@ function day(label: string): Schedule {
       ],
     },
   ];
-}
-
-function deferred<T>() {
-  let resolve!: (value: T) => void;
-  const promise = new Promise<T>((r) => {
-    resolve = r;
-  });
-  return { promise, resolve };
 }
 
 const bumpWrites = (meet: string) => mockGenerations.set(meet, (mockGenerations.get(meet) ?? 0) + 1);
@@ -160,12 +151,12 @@ describe("launch schedule read", () => {
     mockGetMeetSchedule.mockReset();
     mockGenerations.clear();
     resetSchedulePrimeForTests();
-    jest.mocked(fetchSchedule).mockReset();
+    jest.mocked(fetchApiSchedule).mockReset();
   });
 
   it("starts the network read at launch, and the Schedule tab joins it instead of sending its own", async () => {
     const answer = deferred<Schedule>();
-    jest.mocked(fetchSchedule).mockReturnValue(answer.promise);
+    jest.mocked(fetchApiSchedule).mockReturnValue(answer.promise);
     mockGetMeetSchedule.mockResolvedValue([]);
     const listener = jest.fn();
     const unsubscribe = scheduleResource.subscribe(scheduleResource.getKey(MEET), listener);
@@ -176,18 +167,18 @@ describe("launch schedule read", () => {
     answer.resolve(day("Saturday"));
 
     await expect(tab).resolves.toMatchObject({ data: day("Saturday"), changed: true });
-    expect(fetchSchedule).toHaveBeenCalledTimes(1);
+    expect(fetchApiSchedule).toHaveBeenCalledTimes(1);
     expect(listener).toHaveBeenCalledWith(expect.objectContaining({ data: day("Saturday") }));
     unsubscribe();
   });
 
   it("leaves a failed launch read for the tab to retry", async () => {
-    jest.mocked(fetchSchedule).mockRejectedValueOnce(new Error("Network request failed")).mockResolvedValueOnce(day("Sunday"));
+    jest.mocked(fetchApiSchedule).mockRejectedValueOnce(new Error("Network request failed")).mockResolvedValueOnce(day("Sunday"));
     mockGetMeetSchedule.mockResolvedValue([]);
 
     primeScheduleFetch(MEET);
     await new Promise((resolve) => setTimeout(resolve, 0));
     await expect(scheduleResource.revalidateWithCached(null, MEET)).resolves.toMatchObject({ data: day("Sunday") });
-    expect(fetchSchedule).toHaveBeenCalledTimes(2);
+    expect(fetchApiSchedule).toHaveBeenCalledTimes(2);
   });
 });

@@ -4,8 +4,8 @@ import * as Effect from 'effect/Effect';
 export const RUN_BUDGET_MS = 7 * 60 * 1000;
 export const HARD_STOP_MS = 9 * 60 * 1000;
 
-export const NOT_REACHED = "not reached: the run's time budget was spent on earlier sources (run it alone with `only`)";
-export const OUT_OF_TIME = "stopped: still running when the run's time for it ran out (run it alone with `only`)";
+export const NOT_REACHED = "not reached: the run's time budget was spent on earlier sources (run it alone with `only`, where the job takes it)";
+export const OUT_OF_TIME = "stopped: still running when the run's time for it ran out (run it alone with `only`, where the job takes it)";
 
 export class OutOfTime extends Data.TaggedError('OutOfTime')<{ message: string }> {
   override readonly name = 'Error';

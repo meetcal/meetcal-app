@@ -47,7 +47,7 @@ describe('British qualifying totals run', () => {
   it('stores nothing when a later document cannot be fetched, read or parsed', async () => {
     const runMutation = store();
     (fetchPdf as jest.Mock).mockResolvedValueOnce(new Uint8Array()).mockRejectedValueOnce(new HttpStatusError('https://bwl.test/youth.pdf', 404));
-    await expect(runWith(runMutation)).rejects.toThrow('GET https://bwl.test/youth.pdf failed after 1 attempt(s)');
+    await expect(runWith(runMutation)).rejects.toThrow('GET https://bwl.test/youth.pdf failed with 404');
 
     const broken = new RangeError('Invalid PDF structure');
     (pdfLines as jest.Mock).mockResolvedValueOnce([['first']]).mockRejectedValueOnce(broken);

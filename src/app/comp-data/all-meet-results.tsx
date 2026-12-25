@@ -46,7 +46,7 @@ function AllMeetResultsScreenContent() {
   const [isLoading, setIsLoading] = useState(false);
   const [searchResults, setSearchResults] = useState<string[]>([]);
   const [error, setError] = useState<string | null>(null);
-  const [isOffline, setIsOffline] = useIsOffline();
+  const { isOffline } = useIsOffline();
   const searchRequestVersion = useRef(0);
 
   useEffect(() => {
@@ -65,7 +65,6 @@ function AllMeetResultsScreenContent() {
       if (requestVersion !== searchRequestVersion.current) return;
       setError(null);
       setSearchResults([]);
-      setIsOffline(true);
       setIsLoading(false);
       return;
     }

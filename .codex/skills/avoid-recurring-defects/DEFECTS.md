@@ -106,13 +106,39 @@ Each entry: what it looks like here, what to do instead, and a search that finds
 
 **Search:** `rg "skip_serializing_if" cli/src web/src`.
 
+## A Test That Only Shows A Library Or Its Own Fixture Works
+
+**Looks like:** a test that parses a literal and asserts the same literal in the matching field (seventeen CLI files that checked clap stored an argument, serde tests over JSON typed beside them), or one that asserts a value the test itself built (a list sorted by a closure in the test, a summary made by the test's own helper). It fails only when someone renames a field, and its name suggests a rule is checked that is not.
+
+**Do instead:** test the decision our code makes: what is refused, how rows are ranked, what a malformed answer does. Shapes are held by the recorded answers in `fixtures/wire/`, and arguments by the help examples (`cli/tests/it/help_options.rs`) and the refusals in `cli/tests/it/arguments.rs`.
+
+**Search:** `rg -l "Cli::parse_from" cli/tests` and `rg "serde_json::from_str\(" cli/src --glob '*.rs'`, then read each hit for an assertion our code could not fail.
+
+## A Parser Fix That Patches Old Rows On Every Write
+
+**Looks like:** a writer that recognises rows an earlier version of its parser misread and corrects them as it writes, for ever. Seen four times in the Canadian results import: a snatch rank read as the first clean and jerk, a note such as "guest" left in a name, a Masters age stored as an open weight class, a weight class stored without its division.
+
+**Do instead:** ship the parser fix with a migration, or a re-read of the stored files, that changes the rows once. The writer knows only what the parser reads today.
+
+**Search:** `rg "\b(previous|original|old|was)[A-Z]\w+" convex/ingest convex/lib` for helpers that rebuild a value an old parser wrote.
+
 ## Dead Code Left Behind
 
 **Looks like:** a re-export file with no importers, a field nothing reads (a result `id` that is always 0), public items only tests use, a comment describing code that was replaced.
 
-**Do instead:** delete what the change orphans, in the same pull request.
+A feature moves to another tool and its options stay behind (the simulator lease left in the gate's lock after simgate took over). A client keeps handling an answer the server stopped sending (`Retry-After`, from the retired Rust API).
 
-**Search:** `entire graph neighbors --repo . --head --format agent --symbol <Name> --direction in` for each export you stop using; `rg "allow\(dead_code\)" web/src cli/src`.
+**Do instead:** delete what the change orphans, in the same pull request. When a feature moves, read every caller of the function it used: an option none of them passes goes with the feature.
+
+**Search:** `entire graph neighbors --repo . --head --format agent --symbol <Name> --direction in` for each export you stop using; `rg "allow\(dead_code\)" web/src cli/src`; `rg "runLocked\("` (the callers of the function a moved feature used, for options none of them passes); `rg "Retry-After|retryAfter" src web cli` for what remains of the Rust API.
+
+## A Reader For A Format Nobody Wrote
+
+**Looks like:** a migration from keys or shapes no build ever stored (three saved-session keys were read on every launch of the Saved tab for 21 months), or a reader of a real old format that nothing says when to delete.
+
+**Do instead:** before writing a migration, name the commit that wrote the old format (`git log -S'<key>' -- .`) and the day the first build without its writer shipped (`docs/testing.md`, Old stored formats). No commit, no migration. Then add the format to `OLD_FORMATS` in `src/lib/old-formats.ts` with that day and the day its reader goes, and read it through `readOldFormat`: six months for what the app can download again, a year for what the user made.
+
+**Search:** `rg -i "legacy|migrat|older build" src --glob '!*.test.*'`; every hit that reads storage names its `OLD_FORMATS` entry.
 
 ## A Test That Our Code Cannot Fail
 

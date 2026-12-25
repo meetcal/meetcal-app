@@ -78,4 +78,14 @@ describe('Clerk webhook endpoint (#250)', () => {
     expect(misconfigured.response.status).toBe(500);
     expect(misconfigured.runMutation).not.toHaveBeenCalled();
   });
+
+  it('answers 400 to a signed body that is not JSON, and lets a failed deletion reach Convex so Clerk retries it', async () => {
+    process.env.CLERK_WEBHOOK_SECRET = SECRET;
+    const garbled = await call(await post('not json'));
+    expect(garbled.response.status).toBe(400);
+    expect(await garbled.response.text()).toBe('body is not JSON');
+    const busy = new Error('too many writes');
+    const failing = { runMutation: async () => Promise.reject(busy) };
+    await expect(handlerOf<Request, Response>(clerkWebhook)(failing, await post(body))).rejects.toBe(busy);
+  });
 });

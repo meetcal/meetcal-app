@@ -1,6 +1,6 @@
 import React from "react";
 import { Modal, Pressable, ScrollView, StyleSheet, View } from "react-native";
-import { act, create, type ReactTestRenderer } from "react-test-renderer";
+import { act, type ReactTestRenderer } from "react-test-renderer";
 import { ScheduleSkeleton } from "@/components/schedule/ScheduleSkeleton";
 import { MeetSelectionModal } from "@/components/schedule/MeetSelectionModal";
 import { CalendarDestinationPickerModal } from "@/components/calendar/CalendarDestinationPickerModal";
@@ -8,25 +8,14 @@ import type { SessionSortControlProps } from "@/components/schedule-details/sess
 import EventInfoScreen from "@/components/info/EventInfoScreen";
 import { UpdateNotification } from "@/components/schedule/UpdateNotification";
 import { itemAt } from "@/test-support/checked-access";
+import { renderTree } from "@/test-support/render";
 
 void [Modal, Pressable, ScrollView, View];
 
 jest.mock("react-native-safe-area-context", () => ({
   useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 84, right: 0 }),
 }));
-jest.mock("@/contexts/ThemeContext", () => ({ useTheme: () => ({ currentTheme: "light" }) }));
-jest.mock("@/components/ui/IconSymbol", () => ({ IconSymbol: () => null }));
 jest.mock("@/components/ui/MaterialSurface", () => ({ MaterialSurface: () => null }));
-jest.mock("react-native-reanimated", () => ({
-  __esModule: true,
-  default: { View: jest.requireActual("react-native").View },
-  Easing: { out: () => () => 0, cubic: () => 0 },
-  runOnJS: (fn: (...args: unknown[]) => unknown) => fn,
-  useSharedValue: (value: number) => ({ value }),
-  useAnimatedStyle: () => ({}),
-  withTiming: (value: number) => value,
-  withSpring: (value: number) => value,
-}));
 jest.mock("@/contexts/SelectedMeetContext", () => ({
   useSelectedMeet: () => ({
     isLoading: false,
@@ -67,11 +56,7 @@ function pressTestID(tree: ReactTestRenderer, testID: string): void {
 }
 
 function render(element: React.ReactElement): ReactTestRenderer {
-  let tree!: ReactTestRenderer;
-  act(() => {
-    tree = create(element);
-  });
-  return tree;
+  return renderTree(element);
 }
 
 function paddingOf(tree: ReactTestRenderer) {

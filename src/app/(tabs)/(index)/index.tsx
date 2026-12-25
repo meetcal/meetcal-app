@@ -64,7 +64,7 @@ export default function ScheduleScreen() {
     refreshAvailableMeets,
   } = useSelectedMeet();
   const colors = useAppColors();
-  const [isOffline] = useIsOffline();
+  const { isOffline } = useIsOffline();
   const { onboardingStatus, completeOnboarding } = useOnboardingStatus();
   const [showFilterModal, setShowFilterModal] = useState(false);
   const [isRefreshingMeets, setIsRefreshingMeets] = useState(false);

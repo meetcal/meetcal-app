@@ -1,0 +1,44 @@
+{
+  "function": "reference:clubAthletes",
+  "encoding": "value",
+  "answers": [
+    {
+      "args": {
+        "club": "Wire Fixture Barbell",
+        "cursor": null
+      },
+      "body": {
+        "json": "[{\"name\":\"Drew Fixture\",\"meet\":\"2026 Wire Fixture Classic\",\"club\":\"Wire Fixture Barbell\",\"gender\":\"Female\",\"weight_class\":\"63\",\"entry_total\":170,\"member_id\":\"100004\",\"meet_date\":\"2026-03-07\"},{\"name\":\"Casey Fixture\",\"meet\":\"2026 Wire Fixture Open\",\"club\":\"Wire Fixture Barbell\",\"gender\":\"Male\",\"weight_class\":\"88\",\"entry_total\":260,\"member_id\":\"100003\",\"meet_date\":\"2026-11-14\"},{\"name\":\"Blake Fixture\",\"meet\":\"2026 Wire Fixture Open\",\"club\":\"Wire Fixture Barbell\",\"gender\":\"Female\",\"weight_class\":\"69\",\"entry_total\":200,\"member_id\":\"100002\",\"meet_date\":\"2026-11-14\"},{\"name\":\"Blake Fixture\",\"meet\":\"2026 Wire Fixture Classic\",\"club\":\"Wire Fixture Barbell\",\"gender\":\"Female\",\"weight_class\":\"69\",\"entry_total\":200,\"member_id\":\"100002\",\"meet_date\":\"2026-03-07\"},{\"name\":\"Avery Fixture\",\"meet\":\"2026 Wire Fixture Open\",\"club\":\"Wire Fixture Barbell\",\"gender\":\"Female\",\"weight_class\":\"63\",\"entry_total\":180,\"member_id\":\"100001\",\"meet_date\":\"2026-11-14\"},{\"name\":\"Avery Fixture\",\"meet\":\"2026 Wire Fixture Classic\",\"club\":\"Wire Fixture Barbell\",\"gender\":\"Female\",\"weight_class\":\"63\",\"entry_total\":180,\"member_id\":\"100001\",\"meet_date\":\"2026-03-07\"}]",
+        "cursor": "[\"club\",[\"Wire Fixture Barbell\"],\"Wire Fixture Barbell\",\"[\\\"Wire Fixture Barbell\\\",18]\"]",
+        "isDone": true
+      }
+    },
+    {
+      "args": {
+        "club": "Wire Fixture Games Club"
+      },
+      "body": [
+        {
+          "name": "Casey Fixture",
+          "meet": "2026 Wire Fixture Games",
+          "club": "Wire Fixture Games Club",
+          "gender": "Male",
+          "weight_class": "88",
+          "entry_total": 260,
+          "member_id": "100003",
+          "meet_date": "2026-09-30"
+        },
+        {
+          "name": "Avery Fixture",
+          "meet": "2026 Wire Fixture Games",
+          "club": "Wire Fixture Games Club",
+          "gender": "Female",
+          "weight_class": "63",
+          "entry_total": 180,
+          "member_id": "100001",
+          "meet_date": "2026-09-30"
+        }
+      ]
+    }
+  ]
+}

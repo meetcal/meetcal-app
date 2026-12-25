@@ -1,13 +1,15 @@
 # Testing
 
-MeetCal Web uses complementary Rust and browser test layers. Run every command
-below from `web/`. CI (`.github/workflows/web.yml` at the repository root) runs
-all of them on every change to `web/`. A pull request that changes only what the
-Rust tests read from elsewhere (`convex/`) runs the Rust checks and the audits, and
-skips the site build, the config tests and the browser tests: the site is built from
-`web/` alone and tested in the browser from `web/` and `fixtures/wire/`, which CI
-enforces by checking out no other folder for those two jobs. Pushes to `master` always run everything, and a newer
-push waits for the run in progress instead of cancelling it.
+MeetCal Web uses complementary Rust and browser test layers. Run every command below from
+`web/`. CI (`.github/workflows/web.yml` at the repository root) runs all of them except the
+dependency audits on every change to `web/`; the audits have their own workflow
+(`.github/workflows/dependency-audit.yml`), which runs one when a pull request changes its
+manifest, lockfile or `cargo-audit` version, and all of them every day. A pull request that changes only what the
+Rust tests read from elsewhere (`convex/`) runs the Rust checks and skips
+the site build, the config tests and the browser tests: the site is built from `web/` alone and tested in the
+browser from `web/` and `fixtures/wire/`, which CI enforces by checking out no other folder for those two
+jobs. Pushes to `master` always run everything, and a newer push waits for the run in
+progress instead of cancelling it.
 
 ## Rust checks
 
@@ -152,6 +154,12 @@ WebKit is about three times slower (the `browser-tests` matrix in
 `.github/workflows/web.yml`). Every runner tests the one site the `build` job made. A
 project added to `playwright.config.ts` runs in CI only once the matrix names it;
 `tests/config/browser-matrix.test.mjs` fails until it does.
+
+Every job has a time limit, because `master` runs one Web CI at a time and a stuck job would
+hold up the runs behind it. Ubuntu's mirror sometimes serves a runner at a crawl, so a
+browser's system packages are downloaded first, in up to three tries of four minutes that
+each continue the last one, and installed after that. The limit never covers the
+installation, because stopping `dpkg` halfway breaks every later try.
 
 Each runner uploads its Playwright screenshots, traces, and HTML report as its own
 workflow artifact, `playwright-report-<shard>`.

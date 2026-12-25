@@ -12,29 +12,37 @@ every change to `cli/` or `convex/`.
 
 ## What the suites cover
 
-- **Unit tests**, in a `#[cfg(test)] mod tests` at the bottom of each module: answer parsing
-  (including rows missing optional fields), report arithmetic (club and WSO Wrapped stats, make rates,
-  comparisons and percentage changes), weight-class sorting, meet-name matching, the retry policy,
-  and the Convex transport (`src/utils/backend.rs`: both answer forms, function errors, whole-number
-  floats).
-- **Integration tests** in `tests/`: `tests/arguments.rs` lists the arguments commands refuse on
-  purpose, `tests/help_options.rs` parses every example in every command's help and pins
-  `--version` to the crate, and `tests/api_retry.rs`, which
+- **Unit tests**, in a `#[cfg(test)] mod tests` at the bottom of each module: report arithmetic (make
+  rates, comparisons and percentage changes), what a cell exports and shows, weight classes, meet-name
+  matching, the retry policy, and the Convex transport (`src/utils/backend/`: both answer forms,
+  function errors, whole-number floats). Club and WSO figures are scored in Convex and tested there
+  (`../convex-tests/groupResults.test.ts`).
+- **Recorded answers**: `src/utils/backend/wire_fixtures.rs` parses the answer `../fixtures/wire/` holds
+  for every function in the catalog, and fails for a function without one. Only malformed answers are
+  written by hand.
+- **Integration tests** in `tests/it/`, one crate: `tests/it/help_options.rs` parses every example in every command's
+  help, so no command needs a parse test of its own, and pins `--version` to the crate;
+  `tests/it/arguments.rs` lists the arguments a command must refuse. `tests/it/api_retry.rs`
   runs the real HTTP client against a local server that serves scripted Convex answers, to check
-  retries, the request body, the User-Agent, and error messages. `tests/premium_pass.rs` (the
+  retries, the request body, the User-Agent, and error messages. `tests/it/premium_pass.rs` (the
   access pass on premium reads: fetched once with the saved login, renewed once when refused, the
-  messages without a login or a subscription) and `tests/login.rs` (`login` and `logout` against a
-  scripted device login) and `tests/wrapped.rs` (`results:wrapped` is read with neither a pass
-  nor the login, and its float numbers parse) use the same server, in `tests/support/`. They save logins in temporary
-  directories and pass `Access` explicitly, so no test reads your own login.
+  messages without a login or a subscription) and `tests/it/login.rs` (`login` and `logout` against a
+  scripted device login, with a server that stops listening for a while) and `tests/it/wrapped.rs` (`results:wrapped` is read with neither a pass
+  nor the login, and its float numbers parse) use the same server. What they share is in
+  `tests/it/support/`: the scripted server, answers as Convex sends them, saved logins in temporary
+  folders, and `meetcal(base_url, args)`, which runs the binary with a config and a cache folder of
+  its own, so no test reads your own login or cache. `tests/upgrade.rs` is the only other crate: it
+  copies an executable and runs it, which fails when another test in the process starts a program
+  during the copy. `Cargo.toml` sets `autotests = false` and declares both; `tests/it/targets.rs`
+  fails for a crate it does not declare.
 
 No test calls a real deployment. Put report logic in pure functions that take rows, so a test can
 feed fixture rows instead of a network.
 
 ## Against real data
 
-Unit tests use answer shapes written by hand; only a real deployment shows that a command still
-parses what Convex sends and that a query's reads fit production's size. Every command that is
+The recorded answers hold a small invented data set; only a real deployment shows that a command
+reads production's data and that a query's reads fit its size. Every command that is
 new or touched by a change (including through shared code) must be run locally before a PR, in
 all three formats; `AGENTS.md` has the checklist. Run it:
 

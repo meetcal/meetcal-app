@@ -1,13 +1,15 @@
+import * as Effect from 'effect/Effect';
 import { isListOf, isNumber, isPairOf, isString, parsedAs } from '../lib/json';
 import { chunks } from '../lib/concurrency';
+import { attempting, runHandler, type AttemptFailed } from '../lib/effects';
 import { v } from 'convex/values';
 import { internalAction, internalMutation, internalQuery, type ActionCtx, type MutationCtx } from '../_generated/server';
 import { internal } from '../_generated/api';
 import type { Id } from '../_generated/dataModel';
 import { normalizeName } from '../lib/names';
 import { compareCollated } from '../lib/sort';
-import { RESULT_NAMES_VIEW, SEARCH_SHARD_PREFIX, SEARCH_SHARD_SIZES_VIEW, LEGACY_SEARCH_SHARD_SIZES_VIEWS, searchShardKey } from '../lib/viewKeys';
-import { deleteView, deleteViewsWithPrefix, jsonChunks, readViewJsonAnyAge, readViewTextAnyAge, textChunks, writeView } from '../lib/views';
+import { RESULT_NAMES_VIEW, SEARCH_SHARD_PREFIX, SEARCH_SHARD_SIZES_VIEW, searchShardKey } from '../lib/viewKeys';
+import { deleteViewsWithPrefix, jsonChunks, readViewJsonAnyAge, readViewTextAnyAge, textChunks, writeView } from '../lib/views';
 import { directoryNames, directoryText, nameBigrams, shardDirectory } from '../lib/directory';
 
 const STALE_SHARD_DELETE_BATCH = 200;
@@ -72,7 +74,6 @@ export const storeSearchShardSizes = internalMutation({
   args: { sizes: v.array(v.object({ bigram: v.string(), count: v.number() })) },
   handler: async (ctx, { sizes }) => {
     await writeView(ctx, SEARCH_SHARD_SIZES_VIEW, jsonChunks(sizes.map(({ bigram, count }) => [bigram, count])), []);
-    for (const key of LEGACY_SEARCH_SHARD_SIZES_VIEWS) await deleteView(ctx, key);
   },
 });
 
@@ -132,37 +133,43 @@ async function mergeShardSizes(ctx: MutationCtx, sizes: readonly { bigram: strin
 
 const SHARD_BATCH_CHARS = 1_500_000;
 
-export async function rebuildSearchShards(ctx: ActionCtx, sortedNames: readonly string[]): Promise<void> {
+export const rebuildSearchShards = Effect.fnUntraced(function* (ctx: ActionCtx, sortedNames: readonly string[]): Effect.fn.Return<void, AttemptFailed> {
   const shards = shardDirectory(sortedNames);
+  const store = (batch: { bigram: string; text: string }[]) => attempting(() => ctx.runMutation(internal.views.storeSearchShards, { shards: batch }));
   let batch: { bigram: string; text: string }[] = [];
   let batchChars = 0;
   for (const [bigram, names] of shards) {
     const text = directoryText(names);
     if (batch.length > 0 && batchChars + text.length > SHARD_BATCH_CHARS) {
-      await ctx.runMutation(internal.views.storeSearchShards, { shards: batch });
+      yield* store(batch);
       batch = [];
       batchChars = 0;
     }
     batch.push({ bigram, text });
     batchChars += text.length;
   }
-  if (batch.length > 0) await ctx.runMutation(internal.views.storeSearchShards, { shards: batch });
-  await ctx.runMutation(internal.views.storeSearchShardSizes, {
-    sizes: [...shards].map(([bigram, names]) => ({ bigram, count: names.length })),
-  });
+  if (batch.length > 0) yield* store(batch);
+  yield* attempting(() =>
+    ctx.runMutation(internal.views.storeSearchShardSizes, {
+      sizes: [...shards].map(([bigram, names]) => ({ bigram, count: names.length })),
+    }),
+  );
   const current = new Set([...shards.keys()].map(searchShardKey));
-  const stale = (await ctx.runQuery(internal.views.viewKeysWithPrefix, { prefix: SEARCH_SHARD_PREFIX })).filter((key: string) => !current.has(key));
-  for (const keys of chunks(stale, STALE_SHARD_DELETE_BATCH)) await ctx.runMutation(internal.views.deleteSearchShards, { keys });
-}
+  const stored = yield* attempting((): Promise<string[]> => ctx.runQuery(internal.views.viewKeysWithPrefix, { prefix: SEARCH_SHARD_PREFIX }));
+  const stale = stored.filter((key) => !current.has(key));
+  for (const keys of chunks(stale, STALE_SHARD_DELETE_BATCH)) yield* attempting(() => ctx.runMutation(internal.views.deleteSearchShards, { keys }));
+});
+
+const shardsOfDirectory = Effect.fnUntraced(function* (ctx: ActionCtx) {
+  const text = yield* attempting((): Promise<string | null> => ctx.runQuery(internal.views.textViewAnyAge, { key: RESULT_NAMES_VIEW }));
+  const names = directoryNames(text ?? '');
+  yield* rebuildSearchShards(ctx, names);
+  return names.length;
+});
 
 export const buildSearchShards = internalAction({
   args: {},
-  handler: async (ctx): Promise<number> => {
-    const text: string | null = await ctx.runQuery(internal.views.textViewAnyAge, { key: RESULT_NAMES_VIEW });
-    const names = directoryNames(text ?? '');
-    await rebuildSearchShards(ctx, names);
-    return names.length;
-  },
+  handler: (ctx): Promise<number> => runHandler(shardsOfDirectory(ctx)),
 });
 
 export const pendingShardChanges = internalQuery({
@@ -186,19 +193,20 @@ export const clearPendingShardChanges = internalMutation({
   },
 });
 
-export async function applyPendingShardChanges(ctx: ActionCtx): Promise<void> {
+type PendingShardChange = { id: Id<'search_shard_pending'>; name: string; present: boolean };
+
+export const applyPendingShardChanges = Effect.fnUntraced(function* (ctx: ActionCtx): Effect.fn.Return<void, AttemptFailed> {
   for (;;) {
-    const pending: { id: Id<'search_shard_pending'>; name: string; present: boolean }[] = await ctx.runQuery(internal.views.pendingShardChanges, {});
+    const pending = yield* attempting((): Promise<PendingShardChange[]> => ctx.runQuery(internal.views.pendingShardChanges, {}));
     if (pending.length === 0) return;
     const added = pending.filter((p) => p.present).map((p) => p.name);
     const removed = pending.filter((p) => !p.present).map((p) => p.name);
     const bigrams = new Set<string>();
     for (const { name } of pending) for (const bigram of nameBigrams(name)) bigrams.add(bigram);
-    const list = [...bigrams];
-    for (const batch of chunks(list, SHARD_PATCH_BATCH)) {
-      await ctx.runMutation(internal.views.patchSearchShards, { bigrams: batch, added, removed });
+    for (const batch of chunks([...bigrams], SHARD_PATCH_BATCH)) {
+      yield* attempting(() => ctx.runMutation(internal.views.patchSearchShards, { bigrams: batch, added, removed }));
     }
-    await ctx.runMutation(internal.views.clearPendingShardChanges, { applied: pending.map(({ id, present }) => ({ id, present })) });
+    yield* attempting(() => ctx.runMutation(internal.views.clearPendingShardChanges, { applied: pending.map(({ id, present }) => ({ id, present })) }));
     if (pending.length < 500) return;
   }
-}
+});

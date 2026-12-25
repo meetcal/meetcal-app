@@ -1,0 +1,61 @@
+import AsyncStorage from "@react-native-async-storage/async-storage";
+
+type InMemoryStorage = { __INTERNAL_MOCK_STORAGE__: Record<string, string> };
+
+export function storedItems(): Record<string, string> {
+  return (AsyncStorage as unknown as InMemoryStorage).__INTERNAL_MOCK_STORAGE__;
+}
+
+export function storedItem(key: string): string | undefined {
+  return storedItems()[key];
+}
+
+export function storedJson(key: string): unknown {
+  const raw = storedItem(key);
+  return raw === undefined ? undefined : JSON.parse(raw);
+}
+
+export function storedKeys(): string[] {
+  return Object.keys(storedItems());
+}
+
+export function isStored(key: string): boolean {
+  return storedItem(key) !== undefined;
+}
+
+export function storeItem(key: string, value: string): void {
+  storedItems()[key] = value;
+}
+
+export function seedStorage(entries: Record<string, string>): void {
+  Object.assign(storedItems(), entries);
+}
+
+export function removeStoredItem(key: string): void {
+  delete storedItems()[key];
+}
+
+export function clearStorage(): void {
+  for (const key of storedKeys()) removeStoredItem(key);
+}
+
+export function failNextWriteOf(keyPrefix: string, message = "SQLITE_FULL"): void {
+  const setItem = jest.mocked(AsyncStorage.setItem);
+  const setMany = jest.mocked(AsyncStorage.setMany);
+  const writeOne = setItem.getMockImplementation()!;
+  const writeMany = setMany.getMockImplementation()!;
+  const failFor = (keys: string[]) => {
+    if (!keys.some((key) => key.startsWith(keyPrefix))) return;
+    setItem.mockImplementation(writeOne);
+    setMany.mockImplementation(writeMany);
+    throw new Error(message);
+  };
+  setItem.mockImplementation(async (key, value) => {
+    failFor([key]);
+    return writeOne(key, value);
+  });
+  setMany.mockImplementation(async (entries) => {
+    failFor(Object.keys(entries));
+    return writeMany(entries);
+  });
+}

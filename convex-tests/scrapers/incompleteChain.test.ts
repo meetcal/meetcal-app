@@ -19,7 +19,7 @@ describe('sites with an incomplete certificate chain', () => {
     global.fetch = fetchMock as typeof fetch;
     try {
       expect(missingIntermediate('https://storage.googleapis.com/a.pdf')).toBeUndefined();
-      expect(await fetchPageText('https://example.test/a', 1_000)).toBe('page');
+      expect(await fetchPageText('https://example.test/a')).toBe('page');
       expect(fetchMock).toHaveBeenCalledWith('https://example.test/a', expect.anything());
     } finally {
       global.fetch = realFetch;

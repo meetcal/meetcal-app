@@ -1,14 +1,13 @@
 import { readRecordsData } from './cached-shapes';
 import { createMutableResource } from '@/lib/data/mutable-resource';
 import { RecordsData, WeightClassRecord } from '@/types/records';
-import { isNetworkAvailable } from '@/lib/networkUtils';
 import {
   getOfflineCache,
   OFFLINE_CACHE_KEYS,
-  replaceOfflineCache,
   setOfflineCache,
 } from './offline-cache';
 import { fetchApiAdaptiveRecords, type ApiAdaptiveRecordRow } from '@/lib/api/reference-api';
+import { requireNetwork, resourceEntry } from './tagged-read';
 import { weightClassSort } from './weight-class-sort';
 
 type Gender = 'Men' | 'Women';
@@ -39,16 +38,11 @@ export function adaptiveRecordsFor(data: RecordsData, gender: Gender): WeightCla
 }
 
 async function readAdaptiveRecordsCache() {
-  const cached = await getOfflineCache(OFFLINE_CACHE_KEYS.adaptiveRecords, readRecordsData);
-  if (!cached?.data) return null;
-  return { data: cached.data, lastUpdatedAt: cached.lastSynced };
+  return resourceEntry(await getOfflineCache(OFFLINE_CACHE_KEYS.adaptiveRecords, readRecordsData));
 }
 
 async function fetchAdaptiveRecordsFresh(): Promise<RecordsData> {
-  const hasNetwork = await isNetworkAvailable();
-  if (!hasNetwork) {
-    throw new Error('Offline');
-  }
+  await requireNetwork();
 
   const [menRecords, womenRecords] = await Promise.all([
     fetchAdaptiveRecordsForGender('Men'),
@@ -64,8 +58,7 @@ function isAdaptiveRecordsDataEmpty(data: RecordsData): boolean {
 
 async function persistAdaptiveRecords(data: RecordsData) {
   if (isAdaptiveRecordsDataEmpty(data)) return null;
-  const entry = await setOfflineCache(OFFLINE_CACHE_KEYS.adaptiveRecords, data);
-  return { data: entry.data, lastUpdatedAt: entry.lastSynced };
+  return resourceEntry(await setOfflineCache(OFFLINE_CACHE_KEYS.adaptiveRecords, data));
 }
 
 export async function downloadAdaptiveRecordsForOffline(): Promise<void> {
@@ -73,12 +66,15 @@ export async function downloadAdaptiveRecordsForOffline(): Promise<void> {
   if (isAdaptiveRecordsDataEmpty(data)) {
     throw new Error('Adaptive records download returned no rows');
   }
-  await replaceOfflineCache(OFFLINE_CACHE_KEYS.adaptiveRecords, data);
+  await setOfflineCache(OFFLINE_CACHE_KEYS.adaptiveRecords, data);
 }
 
 export const adaptiveRecordsResource = createMutableResource<RecordsData, []>({
   getKey: () => OFFLINE_CACHE_KEYS.adaptiveRecords,
   loadCached: () => readAdaptiveRecordsCache(),
-  fetchFresh: () => fetchAdaptiveRecordsFresh(),
-  persistFresh: (data) => persistAdaptiveRecords(data),
+  source: {
+    kind: 'plain',
+    fetch: () => fetchAdaptiveRecordsFresh(),
+    persist: (data) => persistAdaptiveRecords(data),
+  },
 });

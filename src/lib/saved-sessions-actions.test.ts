@@ -1,8 +1,22 @@
-import { describeSaveSessionsFailure } from "@/lib/saved-sessions-actions";
+import AsyncStorage from "@react-native-async-storage/async-storage";
+import type { LiftResult } from "@/data/types/athletes";
+import {
+  describeSaveSessionsFailure,
+  removeSession,
+  resetAllSessions,
+  saveAllFromAthletes,
+  saveSession,
+  type SavedSessionsActionDeps,
+} from "@/lib/saved-sessions-actions";
+import { createSerialQueue } from "@/lib/saved-sessions-queue";
+import type { SavedSession } from "@/lib/saved-sessions-store";
+import { hasEditSince, readSessionEditTimes, recordSessionEdits } from "@/lib/session-edit-times";
+import type { Schedule } from "@/types/schedule";
 
 jest.mock("@/lib/posthog", () => ({ posthog: { capture: jest.fn() } }));
-jest.mock("@/lib/database/queries", () => ({ fetchSchedule: jest.fn() }));
-jest.mock("@/lib/database/meet-data-reads", () => ({ getMeetData: jest.fn() }));
+jest.mock("@/lib/database/schedule-resource", () => ({ scheduleResource: {} }));
+
+jest.mock("@/utils/watchBridge", () => ({ hasWatchBridge: () => true }));
 
 describe("describeSaveSessionsFailure", () => {
   it("is null when every session was saved", () => {
@@ -20,5 +34,93 @@ describe("describeSaveSessionsFailure", () => {
     expect(describeSaveSessionsFailure({ total: 0, saved: 0 })).toBe(
       "There are no sessions to save.",
     );
+  });
+});
+
+describe("when a session was last edited", () => {
+  const USER = "user_1";
+  const MEET = "2026 Test Open";
+  const session: SavedSession = {
+    id: "2026-Test-Open-3-Red",
+    meet: MEET,
+    sessionNumber: 3,
+    platform: "Red",
+    weightClass: "89",
+    startTime: "9:00 AM",
+    weighInTime: "7:00 AM",
+    date: "2026-06-20",
+  };
+  const schedule: Schedule = [
+    {
+      date: "June 20, 2026",
+      fullDate: "2026-06-20",
+      sessions: [
+        {
+          id: "3",
+          number: 3,
+          startTime: "9:00 AM",
+          weighInTime: "7:00 AM",
+          platforms: [
+            { platform: "Red", weightClass: "89", platformStartTime: "9:00 AM", platformWeighInTime: "7:00 AM" },
+          ],
+        },
+      ],
+    },
+  ];
+  let stored: SavedSession[] = [];
+  const deps: SavedSessionsActionDeps = {
+    userId: USER,
+    queue: createSerialQueue(),
+    readStoredSessions: async () => stored,
+    commitSessions: async (next) => {
+      stored = next;
+    },
+    syncOutbox: async () => null,
+  };
+
+  beforeEach(async () => {
+    stored = [];
+    await AsyncStorage.clear();
+  });
+
+  const editTimes = async () => (await readSessionEditTimes(USER)).sessions;
+
+  it("is the time of a save or a removal, or the time the watch gave it", async () => {
+    const before = Date.now();
+    await saveSession(deps, session);
+    expect((await editTimes())[session.id]).toBeGreaterThanOrEqual(before);
+
+    await AsyncStorage.clear();
+    await saveSession(deps, session, { editedAtMs: 100 });
+    expect(await editTimes()).toEqual({ [session.id]: 100 });
+    await removeSession(deps, session.id, { editedAtMs: 200 });
+    expect(await editTimes()).toEqual({ [session.id]: 200 });
+    expect(stored).toEqual([]);
+
+    await saveSession(deps, session);
+    await removeSession(deps, session.id);
+    expect((await editTimes())[session.id]).toBeGreaterThanOrEqual(before);
+  });
+
+  it("is recorded for every session saved with a list of athletes, and for a reset", async () => {
+    const before = Date.now();
+    const athlete = { name: "A", session: { number: 3, platform: "Red" } } as unknown as LiftResult;
+    await expect(saveAllFromAthletes(deps, [athlete], MEET, schedule)).resolves.toEqual({ total: 1, saved: 1 });
+    expect(Object.values(await editTimes())).toEqual([expect.any(Number)]);
+
+    await resetAllSessions(deps, MEET);
+    expect(hasEditSince(await readSessionEditTimes(USER), "another", MEET, before)).toBe(true);
+  });
+
+  it("keeps an older watch change from replacing a later edit", async () => {
+    stored = [session];
+    await recordSessionEdits(USER, [session.id], 300);
+    await expect(removeSession(deps, session.id, { editedAtMs: 200 })).resolves.toBe(false);
+    expect(stored).toEqual([session]);
+
+    stored = [];
+    await expect(saveSession(deps, session, { editedAtMs: 200 })).resolves.toBe(false);
+    expect(stored).toEqual([]);
+    expect(await editTimes()).toEqual({ [session.id]: 300 });
   });
 });

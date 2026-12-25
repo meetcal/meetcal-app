@@ -6,7 +6,7 @@ import {
   writeBoundedCacheEntry,
 } from './offline-cache';
 import { fetchApiNationalRankingsTagged, type ApiNationalRankingRow } from '@/lib/api/reference-api';
-import { mapTagged, untagged } from './tagged-read';
+import { mapTagged } from './tagged-read';
 
 export type NationalRanking = {
   id: number;
@@ -29,10 +29,6 @@ async function fetchNationalRankingsTagged(knownTag: string | null, weightClassA
   return mapTagged(await fetchApiNationalRankingsTagged(knownTag, 'USAW', weightClassAge), mapRankings);
 }
 
-function fetchNationalRankingsFresh(weightClassAge: string): Promise<NationalRanking[]> {
-  return untagged(fetchNationalRankingsTagged(null, weightClassAge), '/data/nat-rankings');
-}
-
 function persistNationalRankings(weightClassAge: string, rankings: NationalRanking[], tag: string | null) {
   return writeBoundedCacheEntry(
     OFFLINE_CACHE_KEYS.nationalRankings,
@@ -50,10 +46,8 @@ export const nationalRankingsResource = createMutableResource<
   getKey: (weightClassAge) =>
     `${OFFLINE_CACHE_KEYS.nationalRankings}:${weightClassAge}`,
   loadCached: (weightClassAge) => readNationalRankingsCache(weightClassAge),
-  fetchFresh: (weightClassAge) => fetchNationalRankingsFresh(weightClassAge),
-  persistFresh: (data, weightClassAge) =>
-    persistNationalRankings(weightClassAge, data, null),
-  tagged: {
+  source: {
+    kind: 'tagged',
     fetch: (knownTag, weightClassAge) => fetchNationalRankingsTagged(knownTag, weightClassAge),
     persist: (data, tag, weightClassAge) => persistNationalRankings(weightClassAge, data, tag),
   },

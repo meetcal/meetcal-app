@@ -3,21 +3,21 @@ import { HTTP_VALIDATOR_CACHE_LIMIT, usableEtag, ValidatorCache } from './http-c
 describe('ValidatorCache', () => {
   it('evicts the least recently stored entry past the limit', () => {
     const cache = new ValidatorCache(2);
-    cache.set('a', { etag: '"a"', body: 1 });
-    cache.set('b', { etag: '"b"', body: 2 });
-    cache.set('a', { etag: '"a"', body: 1 });
-    cache.set('c', { etag: '"c"', body: 3 });
+    cache.set('a', { etag: '"a"', decoded: 1 });
+    cache.set('b', { etag: '"b"', decoded: 2 });
+    cache.set('a', { etag: '"a"', decoded: 1 });
+    cache.set('c', { etag: '"c"', decoded: 3 });
 
     expect(cache.size).toBe(2);
     expect(cache.get('b')).toBeUndefined();
-    expect(cache.get('a')).toEqual({ etag: '"a"', body: 1 });
-    expect(cache.get('c')).toEqual({ etag: '"c"', body: 3 });
+    expect(cache.get('a')).toEqual({ etag: '"a"', decoded: 1 });
+    expect(cache.get('c')).toEqual({ etag: '"c"', decoded: 3 });
   });
 
   it('never grows past the default limit', () => {
     const cache = new ValidatorCache();
     for (let i = 0; i < HTTP_VALIDATOR_CACHE_LIMIT * 3; i += 1) {
-      cache.set(`url-${i}`, { etag: `"${i}"`, body: i });
+      cache.set(`url-${i}`, { etag: `"${i}"`, decoded: i });
     }
     expect(cache.size).toBe(HTTP_VALIDATOR_CACHE_LIMIT);
   });

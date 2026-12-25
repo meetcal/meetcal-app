@@ -1,5 +1,3 @@
-use std::collections::HashMap;
-
 use anyhow::{Context, Result, anyhow};
 use serde::Serialize;
 use serde_json::json;
@@ -8,14 +6,13 @@ use crate::types::lifting_results::{
     AthleteAnswer, LifterCard, LifterChoice, LiftingResults, PrMarks,
 };
 use crate::types::wrapped::SearchResponse;
-use crate::utils::backend::{
-    CONCURRENT_READS, HIDDEN_FEDERATIONS, in_order, queries, query, query_each,
-};
+use crate::utils::backend::{CONCURRENT_READS, FunctionError, in_order, queries, query};
+use crate::utils::federations::HIDDEN_FEDERATIONS;
+use crate::utils::folding::fold;
 use crate::utils::format::us_date;
 use crate::utils::names::{MAX_SUGGESTIONS, closest};
-use crate::utils::stats::fold;
 
-pub(crate) const NAMES_PER_READ: usize = 50;
+const UNKNOWN_LIFTER_STATUS: u16 = 404;
 
 #[derive(Clone, Debug, Default, clap::Args)]
 pub struct LifterPick {
@@ -26,12 +23,6 @@ pub struct LifterPick {
     #[arg(help = "The name's results no one lifter holds")]
     #[arg(long)]
     pub other: bool,
-}
-
-impl LifterPick {
-    fn names_one_lifter(&self) -> bool {
-        self.lifter.is_some() || self.other
-    }
 }
 
 #[derive(Serialize)]
@@ -59,17 +50,38 @@ pub(crate) async fn history(name: &str, pick: &LifterPick) -> Result<AthleteHist
         lifter: pick.lifter.as_deref(),
         other: pick.other,
     };
-    let answer: AthleteAnswer = query(queries::ATHLETE, &args).await?;
-    match athlete_history(answer, pick)? {
+    let answer = match query::<AthleteAnswer, _>(queries::ATHLETE, &args).await {
+        Ok(answer) => answer,
+        Err(error) if FunctionError::status_of(&error) == Some(UNKNOWN_LIFTER_STATUS) => {
+            return Err(nobody_picked(name, pick).unwrap_or(error));
+        }
+        Err(error) => return Err(error),
+    };
+    match athlete_history(answer)? {
         Some(history) => Ok(history),
-        None => Err(unknown_athlete(name).await),
+        None => match nobody_picked(name, pick) {
+            Some(error) => Err(error),
+            None => Err(unknown_athlete(name).await),
+        },
     }
 }
 
-pub(crate) fn athlete_history(
-    answer: AthleteAnswer,
-    pick: &LifterPick,
-) -> Result<Option<AthleteHistory>> {
+fn nobody_picked(name: &str, pick: &LifterPick) -> Option<anyhow::Error> {
+    if let Some(id) = &pick.lifter {
+        return Some(anyhow!(
+            "No results found for lifter {id} of athlete \"{name}\". Run again without the id to \
+             see who has that name."
+        ));
+    }
+    pick.other.then(|| {
+        anyhow!(
+            "No results found for athlete \"{name}\" that no one lifter holds. Run again without \
+             --other to see the name's results."
+        )
+    })
+}
+
+pub(crate) fn athlete_history(answer: AthleteAnswer) -> Result<Option<AthleteHistory>> {
     match answer {
         AthleteAnswer::Choose {
             name,
@@ -79,7 +91,7 @@ pub(crate) fn athlete_history(
         AthleteAnswer::Results { lifter, json, prs } => {
             let rows: Vec<LiftingResults> =
                 serde_json::from_str(&json).context("reading an athlete's results")?;
-            if rows.is_empty() && lifter.is_none() && !pick.names_one_lifter() {
+            if rows.is_empty() {
                 return Ok(None);
             }
             Ok(Some(AthleteHistory { lifter, rows, prs }))
@@ -176,50 +188,45 @@ async fn athlete_candidates(name: &str) -> Vec<String> {
     candidates
 }
 
-pub(crate) async fn histories(names: &[String]) -> Result<HashMap<String, Vec<LiftingResults>>> {
-    let batches = names
-        .chunks(NAMES_PER_READ)
-        .map(|batch| json!({ "names": batch }))
-        .collect();
-    let mut by_name: HashMap<String, Vec<LiftingResults>> = HashMap::new();
-    for rows in query_each::<Vec<LiftingResults>>(queries::RESULTS_BY_NAMES, batches).await? {
-        for row in rows {
-            by_name.entry(fold(&row.name)).or_default().push(row);
-        }
-    }
-    Ok(by_name)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::types::lifting_results::{LifterCard, LifterChoice, PrMarks};
+
+    fn choice(id: &str, label: &str, results: f64, latest_date: &str) -> LifterChoice {
+        LifterChoice {
+            lifter: LifterCard {
+                id: id.into(),
+                name: "Taylor Johnson".into(),
+                label: label.into(),
+            },
+            results,
+            latest_date: latest_date.into(),
+        }
+    }
 
     fn choose() -> AthleteAnswer {
-        serde_json::from_value(json!({
-            "kind": "choose",
-            "name": "Taylor Johnson",
-            "lifters": [
-                { "id": "24655", "name": "Taylor Johnson", "label": "Age 18 · Barbell Club", "results": 2, "latest_date": "2025-06-01" },
-                { "id": "20730", "name": "Taylor Johnson", "label": "", "results": 1, "latest_date": "" },
+        AthleteAnswer::Choose {
+            name: "Taylor Johnson".into(),
+            lifters: vec![
+                choice("24655", "Age 18 · Barbell Club", 2.0, "2025-06-01"),
+                choice("20730", "", 1.0, ""),
             ],
-            "other_results": 3,
-        }))
-        .unwrap()
+            other_results: 3.0,
+        }
     }
 
     fn empty() -> AthleteAnswer {
-        serde_json::from_value(json!({
-            "kind": "results",
-            "lifter": null,
-            "json": "[]",
-            "prs": { "set": { "snatch": [], "cj": [], "total": [] }, "current": { "snatch": null, "cj": null, "total": null } },
-        }))
-        .unwrap()
+        AthleteAnswer::Results {
+            lifter: None,
+            json: "[]".into(),
+            prs: PrMarks::default(),
+        }
     }
 
     #[test]
     fn a_shared_name_lists_each_lifter_with_the_flag_that_picks_them() {
-        let error = athlete_history(choose(), &LifterPick::default()).unwrap_err();
+        let error = athlete_history(choose()).unwrap_err();
         assert_eq!(
             error.to_string(),
             "\"Taylor Johnson\" could be more than one lifter. Run again with one of:\n  --lifter 24655  Age 18 · Barbell Club, 2 results, latest Jun 1, 2025\n  --lifter 20730  1 result\n  --other  3 results no one lifter holds"
@@ -228,16 +235,26 @@ mod tests {
 
     #[test]
     fn an_unknown_name_is_left_for_suggestions_unless_a_lifter_was_picked() {
-        assert!(
-            athlete_history(empty(), &LifterPick::default())
-                .unwrap()
-                .is_none()
+        assert!(athlete_history(empty()).unwrap().is_none());
+        assert!(nobody_picked("Ada Lee", &LifterPick::default()).is_none());
+        let lifter = LifterPick {
+            lifter: Some("20730".into()),
+            other: false,
+        };
+        assert_eq!(
+            nobody_picked("Ada Lee", &lifter).unwrap().to_string(),
+            "No results found for lifter 20730 of athlete \"Ada Lee\". Run again without the id \
+             to see who has that name."
         );
         let others = LifterPick {
             lifter: None,
             other: true,
         };
-        assert!(athlete_history(empty(), &others).unwrap().is_some());
+        assert_eq!(
+            nobody_picked("Ada Lee", &others).unwrap().to_string(),
+            "No results found for athlete \"Ada Lee\" that no one lifter holds. Run again without \
+             --other to see the name's results."
+        );
     }
 
     #[test]

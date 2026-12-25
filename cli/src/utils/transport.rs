@@ -5,11 +5,12 @@ use std::time::Duration;
 use anyhow::{Context, Result, anyhow};
 use reqwest::{Client, Request, Response, StatusCode, header::RETRY_AFTER};
 
-use crate::utils::backend::USER_AGENT;
 use crate::utils::connections::{CountConnections, wait_for_connection};
 use crate::utils::retry::{
     Failure, next_failure_retry_delay, next_retry_delay, parse_retry_after_secs,
 };
+
+pub const USER_AGENT: &str = concat!("meetcal-cli/", env!("CARGO_PKG_VERSION"));
 
 pub(crate) const CONNECT_TIMEOUT: Duration = Duration::from_secs(8);
 
@@ -50,6 +51,7 @@ pub(crate) struct Sending {
     pub(crate) retries: bool,
     pub(crate) answer_within: Duration,
     pub(crate) stall_after: Duration,
+    pub(crate) shares_unreachable_mark: bool,
 }
 
 impl Sending {
@@ -57,10 +59,12 @@ impl Sending {
         retries: true,
         answer_within: ANSWER_TIMEOUT,
         stall_after: STALL_TIMEOUT,
+        shares_unreachable_mark: true,
     };
 
     pub(crate) const ONCE: Sending = Sending {
         retries: false,
+        shares_unreachable_mark: false,
         ..Sending::READ
     };
 }
@@ -92,7 +96,7 @@ pub(crate) async fn send(request: Request, function: &str, sending: Sending) -> 
     let origin = request.url().origin().ascii_serialization();
     let mut retries_done = 0;
     loop {
-        if is_unreachable(&origin) {
+        if sending.shares_unreachable_mark && is_unreachable(&origin) {
             return Err(anyhow!("MeetCal was unreachable earlier in this run")
                 .context(Failure::Unreachable.message(function)));
         }
@@ -135,7 +139,7 @@ fn given_up(
     error: Option<reqwest::Error>,
     sending: Sending,
 ) -> anyhow::Error {
-    if failure == Failure::Unreachable {
+    if failure == Failure::Unreachable && sending.shares_unreachable_mark {
         mark_unreachable(origin);
     }
     let cause = match error {
@@ -317,6 +321,7 @@ mod tests {
         retries: true,
         answer_within: Duration::from_millis(300),
         stall_after: Duration::from_millis(300),
+        shares_unreachable_mark: true,
     };
 
     #[tokio::test]
@@ -384,6 +389,28 @@ mod tests {
             "Could not reach MeetCal. Check your internet connection and try again."
         );
         assert!(started.elapsed() < Duration::from_millis(500));
+    }
+
+    #[tokio::test]
+    async fn a_request_sent_once_neither_marks_a_deployment_unreachable_nor_heeds_the_mark() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let base_url = format!("http://{}", listener.local_addr().unwrap());
+        drop(listener);
+        let origin = request(&base_url).url().origin().ascii_serialization();
+
+        send(request(&base_url), "test:once", Sending::ONCE)
+            .await
+            .unwrap_err();
+        assert!(!is_unreachable(&origin));
+
+        mark_unreachable(&origin);
+        let error = send(request(&base_url), "test:once", Sending::ONCE)
+            .await
+            .unwrap_err();
+        assert!(
+            !format!("{error:#}").contains("earlier in this run"),
+            "{error:#}"
+        );
     }
 
     fn read_request(stream: &TcpStream) {

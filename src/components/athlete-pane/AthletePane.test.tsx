@@ -21,7 +21,7 @@ jest.mock("@/contexts/SubscriptionContext", () => ({
 jest.mock("@/hooks/useRequirePremium", () => ({
   useRequirePremium: () => ({ access: mockAccess, requirePremium: mockRequirePremium }),
 }));
-jest.mock("@/hooks/useIsOffline", () => ({ useIsOffline: () => [false, jest.fn()] }));
+jest.mock("@/hooks/useIsOffline", () => ({ useIsOffline: () => ({ isOffline: false, hasChecked: true }) }));
 jest.mock("@/hooks/useRetryOnReconnect", () => ({ useRetryOnReconnect: jest.fn() }));
 jest.mock("@/lib/start-list-api", () => ({ getLastYearBests: (name: string) => mockBests(name) }));
 jest.mock("@/lib/database/queries", () => ({
@@ -34,14 +34,8 @@ jest.mock("@/lib/database/browsed-athlete-results", () => ({
   readBrowsedAthleteResults: jest.fn(async () => null),
   saveBrowsedAthleteResults: (...args: unknown[]) => mockSave(...args),
 }));
-jest.mock("@/components/ui/IconSymbol", () => ({ IconSymbol: () => null }));
 jest.mock("@/components/ui/Button", () => ({ Button: () => null }));
 jest.mock("@/components/athlete-results/RateBar", () => ({ RateBar: () => null }));
-jest.mock("react-native-reanimated", () => ({
-  __esModule: true,
-  default: { View: jest.requireActual("react-native").View },
-  FadeIn: { duration: () => ({}) },
-}));
 jest.mock("@shopify/flash-list", () => {
   const { View } = jest.requireActual("react-native");
   return {

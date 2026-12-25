@@ -108,7 +108,7 @@ describe('parseClockTime', () => {
   it('rejects a clock with any field out of range', () => {
     fc.assert(
       fc.property(outOfRangeClockArb, (text) => {
-        expect(() => parseClockTime(text)).toThrow('Invalid time');
+        expect(parseClockTime(text)).toBeNull();
       }),
     );
   });
@@ -116,13 +116,8 @@ describe('parseClockTime', () => {
   it('either rejects arbitrary input or returns an in-range time', () => {
     fc.assert(
       fc.property(hostileStringArb, (text) => {
-        let parsed: { hour: number; minute: number };
-        try {
-          parsed = parseClockTime(text);
-        } catch (error) {
-          expect((error as Error).message).toMatch(/^Invalid time/);
-          return;
-        }
+        const parsed = parseClockTime(text);
+        if (parsed === null) return;
         expect(Number.isInteger(parsed.hour) && parsed.hour >= 0 && parsed.hour <= 23).toBe(true);
         expect(Number.isInteger(parsed.minute) && parsed.minute >= 0 && parsed.minute <= 59).toBe(true);
       }),

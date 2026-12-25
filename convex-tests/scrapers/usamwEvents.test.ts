@@ -12,6 +12,8 @@ const VALLEY_FORGE = { venueName: 'Valley Forge Resort & Casino', venueCity: 'Va
 const block = (venue: string, location: string) =>
   `<div class="kv-ee-row kv-ee-event"><div class="kv-ee-venue"><p>${venue}<span style="display:none;"></span></p></div><div class="kv-ee-location"><p>${location}</p></div></div>`;
 
+const listedOn = (html: string) => parseUsamwEvents(html).events;
+
 describe('USA Masters events (usamasters.net)', () => {
   it('parses date ranges, across months and with the year from the name', () => {
     expect(parseDates('Sep 17-26, 2026', null)).toEqual({ startDate: '2026-09-17', endDate: '2026-09-26' });
@@ -20,6 +22,8 @@ describe('USA Masters events (usamasters.net)', () => {
     expect(parseDates('August 18-22', 2027)).toEqual({ startDate: '2027-08-18', endDate: '2027-08-22' });
     expect(parseDates('August 18-22', null)).toBeNull();
     expect(parseDates('Qualifying Totals', 2027)).toBeNull();
+    expect(parseDates('Feb 30, 2028', null)).toBeNull();
+    expect(parseDates('Feb 26-30, 2028', null)).toBeNull();
   });
 
   it('reads locations and time zones', () => {
@@ -50,13 +54,44 @@ describe('USA Masters events (usamasters.net)', () => {
       block('2028 IMWA World Masters<br><br>July 31-Aug 08, 2028', 'Corbera de Llobregat<br>Barcelona - SPAIN'),
       block('2027 Masters Open<br>Mar 3, 2027', ''),
     ].join('');
-    expect(parseUsamwEvents(html)).toEqual([
+    expect(listedOn(html)).toEqual([
       { name: '2026 IMWA World Masters', startDate: '2026-09-17', endDate: '2026-09-26', venueName: 'TBD', venueCity: 'Athens', venueState: 'Greece', timeZone: 'Europe/Athens' },
       { name: '2026 Howard Cohen American Masters', startDate: '2026-12-02', endDate: '2026-12-06', venueName: 'Valley Forge Resort & Casino', venueCity: 'Valley Forge', venueState: 'PA', timeZone: 'America/New_York' },
       { name: '2027 Elite Masters', startDate: '2027-08-18', endDate: '2027-08-22', venueName: 'Olympic Legacy Facility', venueCity: 'Savannah', venueState: 'GA', timeZone: 'America/New_York' },
       { name: '2028 IMWA World Masters', startDate: '2028-07-31', endDate: '2028-08-08', venueName: 'TBD', venueCity: 'Corbera de Llobregat', venueState: 'Spain', timeZone: 'Europe/Madrid' },
       { name: '2027 Masters Open', startDate: '2027-03-03', endDate: '2027-03-03', venueName: 'TBD', venueCity: 'TBD', venueState: 'TBD' },
     ]);
+  });
+
+  it.each([
+    ['an impossible date', '2027 A Masters<br>Feb 30, 2027', { name: '2027 A Masters' }],
+    ['an impossible date with the only year', 'A Masters<br>LIVESTREAM<br>Feb 30, 2027', { name: 'A Masters', year: 2027 }],
+    ['a date with no year', 'A Masters<br>April 21-25<br>Hotels', { name: 'A Masters' }],
+    ['dates in words, below a name on two lines', 'River City<br>A Masters<br>April 21st to 25th, 2027<br>Hotels', { name: 'River City A Masters', year: 2027 }],
+    ['the day before the month', 'A Masters<br>21-25 April<br>Hotels', { name: 'A Masters' }],
+    ['dates to be announced', 'A Masters<br>Dates TBD<br>Hotels', { name: 'A Masters' }],
+    ['no date, above a note', 'A Masters<br>Registration opens soon', { name: 'A Masters' }],
+    ['no date, above a note that names years', 'A Masters<br>Qualification period is from May 28, 2026 to Mayo 31, 2027.', { name: 'A Masters' }],
+    ['no date, above a note that starts with one', 'A Masters<br>May 28, 2026 registration opens', { name: 'A Masters' }],
+    ['the day and year of a date in words', 'A Masters<br>21-25 April 2027<br>Hotels', { name: 'A Masters', year: 2027 }],
+    ['no date, above a deadline', 'A Masters<br>Registration deadline June 15, 2026', { name: 'A Masters' }],
+    ['no date, above a note that starts with one and has no known note word', 'A Masters<br>May 28, 2026 early bird ends', { name: 'A Masters' }],
+    ['a date with a footnote mark', 'A Masters<br>October 9-10, 2027*', { name: 'A Masters', year: 2027 }],
+    ['spaces between the days before the month', 'A Masters<br>9 - 10 October 2027', { name: 'A Masters', year: 2027 }],
+    ['a weekday', 'A Masters<br>Saturday, April 21, 2027', { name: 'A Masters', year: 2027 }],
+    ['a label before the date', 'A Masters<br>Dates: April 21-25, 2027', { name: 'A Masters', year: 2027 }],
+    ['an aside after the date', 'A Masters<br>April 21st - 25th, 2027 (tentative)', { name: 'A Masters', year: 2027 }],
+    ['no date, above a deadline in brackets', 'A Masters<br>June 15, 2026 (entry deadline)', { name: 'A Masters' }],
+    ['no date, above a period in brackets', 'A Masters<br>May 28, 2026 - May 31, 2027 (qualification period)', { name: 'A Masters' }],
+    ['no date, above the end of a period', 'A Masters<br>Until May 28, 2026', { name: 'A Masters' }],
+    ['no date, above the end of a period in brackets', 'A Masters<br>(Until May 28, 2026)', { name: 'A Masters' }],
+    ['no date, above a word that starts like a month', 'A Masters<br>Juniors 2026', { name: 'A Masters' }],
+    ['a full weekday and an abbreviated month', 'A Masters<br>Thursday, Sept. 9 to Sat. Sept. 11, 2027', { name: 'A Masters', year: 2027 }],
+    ['a short weekday and one label', 'A Masters<br>Date: Sat, April 24, 2027', { name: 'A Masters', year: 2027 }],
+    ['days split by a slash, not yet settled', 'A Masters<br>April 21/25, 2027; tentative', { name: 'A Masters', year: 2027 }],
+  ])('returns an event with %s as undated, beside the dated ones', (_case, venue, undated) => {
+    const html = [block(venue, 'Reno, NV'), block('2027 B Masters<br>Mar 3, 2027', 'Reno, NV'), block('Training Camp<br>Feb 30, 2027', 'Reno, NV'), block('', '')].join('');
+    expect(parseUsamwEvents(html)).toEqual({ events: [expect.objectContaining({ name: '2027 B Masters' })], undated: [undated] });
   });
 
   it('reads no city or state from a line that is not a place', () => {
@@ -66,7 +101,7 @@ describe('USA Masters events (usamasters.net)', () => {
   });
 
   it('reads the American Masters from the page of December 2, 2026, whose location is a venue followed by policies and links', () => {
-    expect(parseUsamwEvents(AMERICAN_MASTERS_20261202)).toEqual([
+    expect(listedOn(AMERICAN_MASTERS_20261202)).toEqual([
       {
         name: '2026 Howard Cohen American Masters',
         startDate: '2026-12-02',
@@ -81,7 +116,7 @@ describe('USA Masters events (usamasters.net)', () => {
 
   it('reads a venue, street and city in that order, followed by a website link', () => {
     const html = block('2027 National Masters<br><br>April 21-25, 2027<br><br><a>Hotels</a>', 'Agricenter Int. Expo<br>7777 Walnut Grove Rd<br>Memphis, TN 38120<br><br><a>AgriCenter Website</a>');
-    expect(parseUsamwEvents(html)).toEqual([
+    expect(listedOn(html)).toEqual([
       { name: '2027 National Masters', startDate: '2027-04-21', endDate: '2027-04-25', venueName: 'Agricenter Int. Expo', venueCity: 'Memphis', venueState: 'TN', timeZone: 'America/Chicago' },
     ]);
   });
@@ -91,7 +126,7 @@ describe('USA Masters events (usamasters.net)', () => {
       'IMWA World and World Masters Games<br><br>May 17-26, 2027<br><br>Qualifying Totals',
       'Qualifying Period Jan 15-Dec 15, 2026.<br>Qualifying Events for USAMW athletes:2026 USA Masters Nationals (Little Rock), 2026 Pan Am Masters (El Salvador), 2026 Worlds (Athens)<br><br>USAM Singlets Rule: Athletes from the USA are required to wear an appropriate singlet.',
     );
-    expect(parseUsamwEvents(html)).toEqual([
+    expect(listedOn(html)).toEqual([
       { name: 'IMWA World and World Masters Games', startDate: '2027-05-17', endDate: '2027-05-26', venueName: 'TBD', venueCity: 'TBD', venueState: 'TBD' },
     ]);
   });
@@ -171,29 +206,29 @@ describe('USA Masters events (usamasters.net)', () => {
     ['a US territory', 'Moca, Puerto Rico', { venueName: 'TBD', venueCity: 'Moca', venueState: 'Puerto Rico', timeZone: 'America/Puerto_Rico' }],
     ['only links and policies', 'RESULTS<br>LIVESTREAM<br>NO REFUNDS', { venueName: 'TBD', venueCity: 'TBD', venueState: 'TBD' }],
   ])('reads %s', (_case, location, venue) => {
-    expect(parseUsamwEvents(block('2027 Masters Open<br>Mar 3, 2027', location))).toEqual([{ name: '2027 Masters Open', startDate: '2027-03-03', endDate: '2027-03-03', ...venue }]);
+    expect(listedOn(block('2027 Masters Open<br>Mar 3, 2027', location))).toEqual([{ name: '2027 Masters Open', startDate: '2027-03-03', endDate: '2027-03-03', ...venue }]);
   });
 
   it('leaves links above the dates out of the name', () => {
     const html = block('2026 Howard Cohen<br>American Masters<br>LIVESTREAM<br>FINAL Schedule<br>Hotels<br>Dec 2-6, 2026', 'Baton Rouge, LA');
-    expect(parseUsamwEvents(html)).toMatchObject([{ name: '2026 Howard Cohen American Masters', startDate: '2026-12-02', endDate: '2026-12-06' }]);
+    expect(listedOn(html)).toMatchObject([{ name: '2026 Howard Cohen American Masters', startDate: '2026-12-02', endDate: '2026-12-06' }]);
   });
 
   it('takes the time zone of a place beside the name from the country in the address', () => {
     const html = block('World Masters<br>Kansai, Hyogo<br>May 17-26, 2027', 'Himeji Gym<br>Japan');
-    expect(parseUsamwEvents(html)).toEqual([
+    expect(listedOn(html)).toEqual([
       { name: 'World Masters', startDate: '2027-05-17', endDate: '2027-05-26', venueName: 'Himeji Gym', venueCity: 'Kansai', venueState: 'Hyogo', timeZone: 'Asia/Tokyo' },
     ]);
   });
 
   it('keeps a town named like a venue, and a name with commas, out of each other', () => {
-    expect(parseUsamwEvents(block('2027 Masters Open<br>Brooklyn Center, MN<br>Mar 3, 2027', ''))).toMatchObject([{ name: '2027 Masters Open', venueCity: 'TBD', venueState: 'TBD' }]);
-    expect(parseUsamwEvents(block('2027 World Masters<br>Championships, Athens, Greece<br>Mar 3, 2027', ''))).toMatchObject([{ name: '2027 World Masters Championships, Athens, Greece', venueCity: 'TBD' }]);
+    expect(listedOn(block('2027 Masters Open<br>Brooklyn Center, MN<br>Mar 3, 2027', ''))).toMatchObject([{ name: '2027 Masters Open', venueCity: 'TBD', venueState: 'TBD' }]);
+    expect(listedOn(block('2027 World Masters<br>Championships, Athens, Greece<br>Mar 3, 2027', ''))).toMatchObject([{ name: '2027 World Masters Championships, Athens, Greece', venueCity: 'TBD' }]);
   });
 
   it('reads no place or name from a host above the dates', () => {
     const html = block('2027 Masters<br>Hosted by Bay Barbell, CA<br>Mar 3, 2027', 'Savannah, GA<br>Hall');
-    expect(parseUsamwEvents(html)).toEqual([
+    expect(listedOn(html)).toEqual([
       { name: '2027 Masters', startDate: '2027-03-03', endDate: '2027-03-03', venueName: 'Hall', venueCity: 'Savannah', venueState: 'GA', timeZone: 'America/New_York' },
     ]);
   });
@@ -206,11 +241,12 @@ describe('USA Masters events (usamasters.net)', () => {
       const failures = usamwEventFailures({
         ambiguousEvents: [ambiguous('Spring Open', 'Meet A', 'Meet B')],
         renamedEvents: [renamed('2027 Masters Open', '2027 Masters Open (USAMW)'), renamed('2027 Masters Open 2', '2027 Masters Open 2 (USAMW 2)')],
+        undated: [],
       });
       expect(failures.map((f) => f.source)).toEqual(['event Spring Open', 'meet 2027 Masters Open', 'meet 2027 Masters Open 2']);
       expect(itemAt(failures, 0).error).toContain('Meet A / Meet B');
       expect(itemAt(failures, 1).error).toContain('"2027 Masters Open (USAMW)"');
-      expect(usamwEventFailures({ ambiguousEvents: [], renamedEvents: [] })).toEqual([]);
+      expect(usamwEventFailures({ ambiguousEvents: [], renamedEvents: [], undated: [] })).toEqual([]);
     });
   });
 });

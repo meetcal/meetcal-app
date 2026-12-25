@@ -7,19 +7,9 @@ import DownloadRow from "@/components/offline/DownloadRow";
 import { OFFLINE_CACHE_KEYS } from "@/lib/database/offline-cache";
 import { resetOfflineActivityForTests } from "@/lib/database/offline-activity";
 import { itemAt } from "@/test-support/checked-access";
+import { deferred, flushEffects } from "@/test-support/async";
+import { renderTree } from "@/test-support/render";
 
-jest.mock("@/contexts/ThemeContext", () => ({ useTheme: () => ({ currentTheme: "light" }) }));
-jest.mock("react-native-safe-area-context", () => ({
-  useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
-}));
-jest.mock("@/components/ui/IconSymbol", () => ({ IconSymbol: () => null }));
-jest.mock("react-native-reanimated", () => ({
-  __esModule: true,
-  default: { View: jest.requireActual("react-native").View },
-  useSharedValue: (value: number) => ({ value }),
-  useAnimatedStyle: () => ({}),
-  withSpring: () => 1,
-}));
 const mockPaywallProps: unknown[] = [];
 jest.mock("@/app/shared-screens/paywall", () => {
   const { Text } = jest.requireActual<typeof import("react-native")>("react-native");
@@ -127,26 +117,9 @@ jest.mock("@/lib/database/offline-store-index", () => ({
 type AlertButton = { text: string; onPress?: () => unknown };
 let alertSpy: jest.SpyInstance;
 
-function deferred() {
-  let resolve!: () => void;
-  const promise = new Promise<void>((r) => {
-    resolve = r;
-  });
-  return { promise, resolve };
-}
-
-const flush = async () => {
-  await act(async () => {
-    for (let i = 0; i < 5; i += 1) await new Promise((r) => setTimeout(r, 0));
-  });
-};
-
 async function mount() {
-  let tree!: ReactTestRenderer;
-  await act(async () => {
-    tree = create(<OfflineDataScreen />);
-  });
-  await flush();
+  const tree = renderTree(<OfflineDataScreen />);
+  await flushEffects();
   return tree;
 }
 
@@ -177,7 +150,7 @@ async function pressRow(tree: ReactTestRenderer, title: string) {
   await act(async () => {
     await pressable.props.onPress();
   });
-  await flush();
+  await flushEffects();
 }
 
 function headerItem(label: string): HeaderItem {
@@ -232,7 +205,7 @@ describe("OfflineDataScreen", () => {
     expect(rowPressable(tree, "Meet A").props.disabled).toBe(false);
 
     gate.resolve();
-    await flush();
+    await flushEffects();
     expect(row(tree, "Meet C").props.isDownloaded).toBe(true);
     expect(rowPressable(tree, "Meet C").props.disabled).toBe(false);
     act(() => tree.unmount());
@@ -256,7 +229,7 @@ describe("OfflineDataScreen", () => {
     expect(mockPrefetchMeetData).not.toHaveBeenCalled();
 
     gate.resolve();
-    await flush();
+    await flushEffects();
     expect(row(tree, "Meet A").props.isDownloaded).toBe(true);
     expect(rowPressable(tree, "Meet A").props.disabled).toBe(false);
     expect(headerItem("Refresh All Offline Data").disabled).toBe(false);
@@ -307,7 +280,7 @@ describe("OfflineDataScreen", () => {
     await act(async () => {
       gate.resolve();
     });
-    await flush();
+    await flushEffects();
 
     expect(alertSpy.mock.calls.at(-1)?.[0]).toBe("Refresh Complete");
     for (const r of rows(tree)) {
@@ -339,7 +312,7 @@ describe("OfflineDataScreen", () => {
     await act(async () => {
       await lastAlertButtons().find((b) => b.text === "Remove")?.onPress?.();
     });
-    await flush();
+    await flushEffects();
 
     expect(mockClearMeetData.mock.calls).toEqual([["Meet A", undefined]]);
     expect(row(tree, "Meet A").props.isDownloaded).toBe(false);

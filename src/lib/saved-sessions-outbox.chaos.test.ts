@@ -57,6 +57,7 @@ describe('saved-sessions outbox under chaos (model-based)', () => {
 
 describe('outbox defects the model found', () => {
   const ID = 'Spring Open-1-Red';
+  // oxlint-disable-next-line meetcal-tests/shared-waiting -- flushes the outbox under test, it does not wait for effects
   const flush = (h: Harness) => settle(h.outbox.flushOutbox(OWNER, async () => OWNER_TOKEN), 'flush');
 
   async function withDevice(run: (h: Harness) => Promise<void>): Promise<void> {

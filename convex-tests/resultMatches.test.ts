@@ -230,4 +230,16 @@ describe('resultDateMatches (#669)', () => {
     const store = fakeMutationCtx({});
     await expect(handlerOf<{ ids: string[] }, unknown>(rowMatches)(store.ctx, { ids: Array.from({ length: 201 }, (_, i) => `lifting_results:${i}`) })).rejects.toThrow('at most 200');
   });
+
+  it('reads a large cluster 200 results at a time, names at most three candidates, and fails when the outliers cannot be read', async () => {
+    const results = Array.from({ length: 250 }, (_, i) => ({ id: `r${i}` }));
+    const outliers = { events: [{ eventId: '1', meet: 'Big', meetDates: null, clusters: [{ first: '2024-05-11', last: '2024-05-11', results }] }], unread: [] };
+    const copies = ['2', '3', '4', '5'].map((eventId) => ({ id: `m${eventId}`, eventId, meet: `Meet ${eventId}`, date: '2024-05-11', sameResult: true }));
+    const runQuery = jest.fn(async (_ref: unknown, { ids }: { ids: string[] }) => ids.map(() => copies));
+    const answer = await handlerOf<Record<string, never>, { clusters: { rows: number; candidates: { sameResults: number }[] }[] }>(resultDateMatches)({ runAction: async () => outliers, runQuery }, {});
+    expect(runQuery.mock.calls.map(([, args]) => args.ids.length)).toEqual([200, 50]);
+    expect(answer.clusters.map(({ rows, candidates }) => [rows, candidates.map(({ sameResults }) => sameResults)])).toEqual([[250, [250, 250, 250]]]);
+    const lost = new Error('outliers failed');
+    await expect(handlerOf(resultDateMatches)({ runAction: async () => Promise.reject(lost), runQuery }, {})).rejects.toBe(lost);
+  });
 });

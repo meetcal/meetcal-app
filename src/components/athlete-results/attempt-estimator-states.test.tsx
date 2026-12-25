@@ -1,6 +1,6 @@
 import React from "react";
 import { Animated, Pressable, ScrollView, Text } from "react-native";
-import { act, create, type ReactTestRenderer } from "react-test-renderer";
+import { act, type ReactTestRenderer } from "react-test-renderer";
 import AttemptEstimatorScreen from "@/app/shared-screens/attempt-estimator";
 import {
   fetchAthletesWithSession,
@@ -9,10 +9,11 @@ import {
 import { getAllCachedLiftingResultsForAthletes } from "@/lib/database/athlete-history-store";
 import { getSessionAthletesFromMeetCache } from "@/lib/database/session-roster-cache";
 import { isNetworkAvailable } from "@/lib/networkUtils";
+import { flushEffects } from "@/test-support/async";
+import { renderTree } from "@/test-support/render";
 
 void [Animated, Pressable, ScrollView];
 
-jest.mock("@/contexts/ThemeContext", () => ({ useTheme: () => ({ currentTheme: "light" }) }));
 let mockParams = { meet: "test-meet", sessionNumber: "1", platform: "Red" };
 jest.mock("@/components/ui/SubscriptionGate", () => ({
   SubscriptionGate: ({ children }: { children: React.ReactNode }) => children,
@@ -21,10 +22,6 @@ jest.mock("expo-router", () => ({
   Stack: { Screen: () => null },
   useLocalSearchParams: () => mockParams,
 }));
-jest.mock("react-native-safe-area-context", () => ({
-  useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
-}));
-jest.mock("@/components/ui/IconSymbol", () => ({ IconSymbol: () => null }));
 jest.mock("@/lib/database/session-roster-cache", () => ({
   getSessionAthletesFromMeetCache: jest.fn(async () => []),
   saveSessionAthletes: jest.fn(async () => {}),
@@ -50,14 +47,6 @@ const athlete = (name: string, number = 1) => ({
   session: { number, platform: "Red" as const },
 });
 
-const flush = async () => {
-  await act(async () => {
-    for (let i = 0; i < 5; i += 1) {
-      await new Promise<void>((resolve) => setImmediate(resolve));
-    }
-  });
-};
-
 function textOf(tree: ReactTestRenderer): string {
   return tree.root
     .findAllByType(Text)
@@ -69,11 +58,8 @@ function textOf(tree: ReactTestRenderer): string {
 }
 
 async function render(): Promise<ReactTestRenderer> {
-  let tree!: ReactTestRenderer;
-  await act(async () => {
-    tree = create(<AttemptEstimatorScreen />);
-  });
-  await flush();
+  const tree = renderTree(<AttemptEstimatorScreen />);
+  await flushEffects();
   return tree;
 }
 
@@ -122,7 +108,7 @@ describe("attempt estimator states", () => {
     await act(async () => {
       retry.props.onPress();
     });
-    await flush();
+    await flushEffects();
 
     expect(fetchAthletesWithSession).toHaveBeenCalledTimes(2);
     expect(fetchRecentAthleteHistoryForNames).toHaveBeenCalledWith(
@@ -189,13 +175,13 @@ describe("attempt estimator states", () => {
     await act(async () => {
       tree.update(<AttemptEstimatorScreen />);
     });
-    await flush();
+    await flushEffects();
     expect(textOf(tree)).toContain("Session Two Lifter");
 
     await act(async () => {
       resolveSessionOne([athlete("Session One Fresh")]);
     });
-    await flush();
+    await flushEffects();
 
     expect(textOf(tree)).toContain("Session Two Lifter");
     expect(textOf(tree)).not.toContain("Session One");

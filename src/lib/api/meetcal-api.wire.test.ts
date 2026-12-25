@@ -3,11 +3,15 @@ import { clubMeetStatsFromApi } from '@/lib/database/fetch-club-stats';
 import { fetchApiClubMeetStats, fetchApiClubMeets, fetchApiClubNamesTagged } from './clubs-api';
 import { fetchAccessPass, refreshServerEntitlement } from './entitlement-api';
 import { generateMeetSubmissionUploadUrl, submitMeet } from './meet-submissions-api';
+import { fetchApiMeetPackageConditional } from './meet-package-api';
 import { fetchApiAthletes, fetchApiAthletesWithSession, fetchApiMeetByName, fetchApiMeets, fetchApiSchedule } from './meets-api';
 import { fetchApiAdaptiveRecords, fetchApiIntlRankingsTagged, fetchApiNationalRankingsTagged, fetchApiQualifyingTotalCategories, fetchApiQualifyingTotalsTagged, fetchApiRecordCategories, fetchApiRecords, fetchApiStandardsTagged, fetchApiWsoAgeGroups, fetchApiWsoListTagged, fetchApiWsoRecordsTagged } from './reference-api';
 import { fetchApiRecentResultsByNames, fetchApiResultsByNames, fetchApiYearBestsByNames, fetchAthlete, searchApi } from './results-api';
 import { clearHttpValidatorCache } from './revalidated-reads';
+import { deleteSavedSession, deleteSavedSessions, fetchSavedSessions, putSavedSession, type SavedSessionWriteRevision } from './saved-sessions-api';
 import { resetServerClockForTests } from './server-clock';
+import { issueSiriToken } from './siri-tokens-api';
+import { fetchUserPreferences, patchAutoUnsavePreference } from './user-preferences-api';
 import { fetchWrapped } from './wrapped-api';
 import { isClockCall } from '@/test-support/json-transport-stub';
 import { setApiTransportForTests, type ApiCall } from './transport';
@@ -52,10 +56,29 @@ function optionalNumber(args: Row, key: string): number | undefined {
   return value;
 }
 
-function names(args: Row): string[] {
-  const value = args.names;
-  if (!Array.isArray(value) || !value.every((name) => typeof name === 'string')) throw new Error('argument names is not a list of names');
+function textList(args: Row, key: string): string[] {
+  const value = args[key];
+  if (!Array.isArray(value) || !value.every((name) => typeof name === 'string')) throw new Error(`argument ${key} is not a list of names`);
   return value;
+}
+
+const names = (args: Row): string[] => textList(args, 'names');
+
+function revision(args: Row): SavedSessionWriteRevision | undefined {
+  return args.device === undefined ? undefined : { device: text(args, 'device'), rev: optionalNumber(args, 'rev') ?? 0 };
+}
+
+function sessionToSave(args: Row): Parameters<typeof putSavedSession>[2] {
+  return {
+    meet: text(args, 'meet'),
+    session_number: optionalNumber(args, 'session_number') ?? 0,
+    platform: text(args, 'platform'),
+    weight_class: optionalText(args, 'weight_class'),
+    start_time: optionalText(args, 'start_time'),
+    date: optionalText(args, 'date'),
+    notes: optionalText(args, 'notes'),
+    athlete_names: args.athlete_names === undefined ? undefined : textList(args, 'athlete_names'),
+  };
 }
 
 function pick(source: Row, keys: readonly string[]): Row {
@@ -137,6 +160,23 @@ const CHECKS: Record<string, Check> = {
     expect(athletes.map((athlete) => [athlete.name, athlete.wso ?? null, athlete.session?.number ?? null, athlete.session?.date ?? null])).toEqual(
       rows(body).map((sent) => [sent.name, sent.wso, sent.session_number, sent.date]),
     );
+  },
+  'meets:packageForMeet': async (args, body) => {
+    const sent = row(body);
+    const fetched = await fetchApiMeetPackageConditional(text(args, 'meet'), text(args, 'historyCutoffDate'));
+    expect(fetched).toEqual({
+      status: 'fresh',
+      etag: expect.any(String),
+      package: {
+        ...omit(sent, ['schedule', 'year_bests']),
+        schedule: rows(sent.schedule).flatMap((day) =>
+          rows(day.sessions).flatMap((session) =>
+            rows(session.platforms).map((platform) => ({ date: day.date, session_id: session.session_id, ...platform })),
+          ),
+        ),
+        year_bests_by_name: Object.fromEntries(rows(sent.year_bests).map((best) => [best.name, omit(best, ['name'])])),
+      },
+    });
   },
   'results:byNames': async (args, body) => {
     const results = await fetchApiResultsByNames(names(args));
@@ -228,6 +268,16 @@ const CHECKS: Record<string, Check> = {
       combinedMakeRate: sent.combined_make_rate,
     });
   },
+  'users:savedSessions': async (_args, body) => expect(await fetchSavedSessions(TOKEN)).toEqual(row(body).sessions),
+  'users:putSavedSession': async (args, body) =>
+    expect(await putSavedSession(TOKEN, text(args, 'sessionId'), sessionToSave(args), revision(args))).toEqual(body),
+  'users:deleteSavedSession': async (args, body) =>
+    expect(await deleteSavedSession(TOKEN, text(args, 'sessionId'), revision(args))).toEqual(body),
+  'users:deleteSavedSessions': async (args, body) =>
+    expect(await deleteSavedSessions(TOKEN, optionalText(args, 'meet'), revision(args))).toEqual(body),
+  'users:preferences': async (_args, body) => expect(await fetchUserPreferences(TOKEN)).toEqual(body),
+  'users:setAutoUnsave': async (args, body) => expect(await patchAutoUnsavePreference(TOKEN, args.enabled === true)).toEqual(body),
+  'apiTokens:issue': async (_args, body) => expect(await issueSiriToken(TOKEN)).toEqual(body),
   'accessPass:pass': async (_args, body) => expect(await fetchAccessPass(TOKEN)).toEqual(body),
   'entitlements:refresh': async (_args, body) => expect(await refreshServerEntitlement(TOKEN)).toEqual(body),
   'meetSubmissions:generateUploadUrl': async (_args, body) => expect(await generateMeetSubmissionUploadUrl(TOKEN)).toBe(row(body).uploadUrl),

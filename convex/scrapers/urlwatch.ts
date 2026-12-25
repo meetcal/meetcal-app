@@ -8,8 +8,10 @@ import { v } from 'convex/values';
 import { internalAction, type ActionCtx } from '../_generated/server';
 import { internal } from '../_generated/api';
 import { unifiedDiff } from './lib/diff';
-import { escapeHtml, sendEmail } from '../lib/email';
-import { requested } from './lib/http';
+import { sendEmail } from '../lib/email';
+import { escapeHtml } from '../lib/escapeHtml';
+import { requested, type RequestOptions } from './lib/http';
+import { runBudget } from './lib/budget';
 import { fetchPageText } from './lib/incompleteChain';
 import { parsing, runScraper, SourceUnreadable, storing } from './lib/sourceError';
 import { pageChange, pageText, reportDelivery, WATCHED_PAGES } from './parse/watchedPages';
@@ -17,6 +19,7 @@ import { pageChange, pageText, reportDelivery, WATCHED_PAGES } from './parse/wat
 type PageResult = { name: string; url: string; status: 'new' | 'unchanged' | 'changed' | 'error'; error?: string; diff?: string };
 
 const MAX_DIFF = 60_000;
+const RETRY_SHARE = 0.35;
 
 function emailBody(results: PageResult[]): string {
   const sections = results.map((r) => {
@@ -35,8 +38,8 @@ function emailBody(results: PageResult[]): string {
   return `<div style="font-family:-apple-system,Helvetica,Arial,sans-serif">${sections.join('')}</div>`;
 }
 
-const readPage = Effect.fnUntraced(function* (page: (typeof WATCHED_PAGES)[number]) {
-  const html = yield* requested(() => fetchPageText(page.url, 30_000));
+const readPage = Effect.fnUntraced(function* (page: (typeof WATCHED_PAGES)[number], options: RequestOptions) {
+  const html = yield* requested(() => fetchPageText(page.url, options));
   const text = yield* parsing(() => pageText(html, page.selector, page));
   if (!text) return yield* new SourceUnreadable({ message: `"${page.selector}" matched nothing` });
   return text;
@@ -59,9 +62,10 @@ const watchPages = Effect.fnUntraced(function* (ctx: ActionCtx, dryRun: boolean 
   const results: PageResult[] = [];
   const saves: { url: string; text?: string; error?: string }[] = [];
   const report: PageResult[] = [];
+  const budget = runBudget();
   for (const page of WATCHED_PAGES) {
     const previous = yield* storing(() => ctx.runQuery(internal.scrapers.watchedPageState.get, { url: page.url }));
-    const read = yield* Effect.result(readPage(page));
+    const read = yield* Effect.result(readPage(page, budget.spent(RETRY_SHARE) ? { retry: 'none' } : {}));
     if (Result.isFailure(read)) {
       const error = read.failure.message;
       const result: PageResult = { name: page.name, url: page.url, status: 'error', error };

@@ -152,10 +152,10 @@ describe('meet stats by lifter', () => {
   });
 
   it('reads previous results of the whole name only while one lifter holds them', () => {
-    const rows = [{ lifterId: 'L1' }, {}, { lifterId: 'L2' }];
-    expect(sameLifterRows([{ lifterId: 'L1' }, {}], 'L1')).toHaveLength(2);
-    expect(sameLifterRows(rows, 'L1')).toEqual([{ lifterId: 'L1' }]);
-    expect(sameLifterRows(rows, null)).toEqual([{}]);
+    const [linked, marked, unlinked, other] = [{ name: 'A', lifterId: 'L1' }, { name: 'A', soleLifterId: 'L1' }, { name: 'A' }, { name: 'A', lifterId: 'L2' }];
+    expect(sameLifterRows([linked, unlinked], 'L1')).toEqual([linked, unlinked]);
+    expect(sameLifterRows([linked, marked, unlinked, other], 'L1')).toEqual([linked, marked]);
+    expect(sameLifterRows([linked, marked, unlinked, other], null)).toEqual([unlinked]);
   });
 
   it('counts a club’s athletes by membership, so two lifters of one name are two and one lifter in two divisions is one', () => {

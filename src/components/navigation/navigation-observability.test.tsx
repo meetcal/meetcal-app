@@ -9,18 +9,11 @@ import {
 } from "@/components/navigation/ScreenErrorBoundary";
 import { PostHogScreenTracker } from "@/components/navigation/PostHogScreenTracker";
 import { posthog } from "@/lib/posthog";
+import { renderTree } from "@/test-support/render";
 
 jest.mock("@sentry/react-native", () => ({ captureException: jest.fn() }));
 jest.mock("@/lib/posthog", () => ({ posthog: { screen: jest.fn(async () => {}) } }));
 jest.mock("@/lib/haptics", () => ({ lightImpact: jest.fn() }));
-jest.mock("react-native-reanimated", () => ({
-  __esModule: true,
-  default: { View: jest.requireActual("react-native").View },
-  useSharedValue: (value: number) => ({ value }),
-  useAnimatedStyle: () => ({}),
-  withSpring: () => 1,
-}));
-
 const mockRouter = { back: jest.fn(), canGoBack: jest.fn(() => true) };
 let mockPathname = "/(tabs)/(index)";
 jest.mock("expo-router", () => ({
@@ -66,18 +59,14 @@ describe("ScreenErrorBoundary", () => {
   });
 
   function mountScreen(): ReactTestRenderer {
-    let renderer!: ReactTestRenderer;
-    act(() => {
-      renderer = create(
-        <>
-          <Text>Tab bar</Text>
-          <Try catch={ScreenErrorBoundary}>
-            <FlakyScreen />
-          </Try>
-        </>,
-      );
-    });
-    return renderer;
+    return renderTree(
+      <>
+        <Text>Tab bar</Text>
+        <Try catch={ScreenErrorBoundary}>
+          <FlakyScreen />
+        </Try>
+      </>,
+    );
   }
 
   it("keeps a screen's render error inside that screen and reports it", () => {

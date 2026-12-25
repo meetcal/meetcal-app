@@ -6,20 +6,13 @@ import {
   ResourceCacheEntry,
 } from "@/lib/data/mutable-resource";
 import { itemAt } from "@/test-support/checked-access";
+import { flushEffects } from "@/test-support/async";
 
 jest.mock("@/lib/networkUtils", () => ({
-  subscribeToNetworkChanges: jest.fn(() => () => {}),
+  onReconnect: jest.fn(() => () => {}),
 }));
 
 type Row = { id: string };
-
-const flush = async () => {
-  await act(async () => {
-    await Promise.resolve();
-    await Promise.resolve();
-    await Promise.resolve();
-  });
-};
 
 describe("useMutableResource", () => {
   let captured: ReturnType<typeof useMutableResource<Row[], [string]>> | null =
@@ -55,29 +48,92 @@ describe("useMutableResource", () => {
   });
 
   it("compares a refresh with what is on screen and keeps its identity when unchanged", async () => {
-    const loadCached = jest.fn(async () => ({ data: [{ id: "same" }], lastUpdatedAt: 1 }));
+    const persist = jest.fn(async () => null);
     const resource = createMutableResource<Row[], [string]>({
       getKey: (param) => `identity:${param}`,
-      loadCached,
-      fetchFresh: async () => [{ id: "same" }],
-      persistFresh: async (data) => ({ data, lastUpdatedAt: 2 }),
+      loadCached: async () => ({ data: [{ id: "same" }], lastUpdatedAt: 1 }),
+      source: { kind: "plain", fetch: async () => [{ id: "same" }], persist },
     });
     harness(resource, "a");
-    await flush();
-    await flush();
+    await flushEffects();
+    await flushEffects();
     const shown = captured!.data;
-    loadCached.mockClear();
 
     await act(async () => {
       await captured!.refresh();
     });
 
-    expect(loadCached).not.toHaveBeenCalled();
     expect(captured!.data).toBe(shown);
+    expect(persist).not.toHaveBeenCalled();
+  });
+
+  describe("when Clear Cache removed the stored copy under a mounted screen", () => {
+    type StoredRows = ResourceCacheEntry<Row[]> | null;
+    const rows = [{ id: "same" }];
+
+    function resourceOverDisk(kind: "plain" | "tagged") {
+      const disk: { entry: StoredRows } = { entry: { data: rows, lastUpdatedAt: 1, tag: kind === "tagged" ? '"v1"' : null } };
+      const persist = jest.fn(async (data: Row[], tag: string | null) => (disk.entry = { data, lastUpdatedAt: 2, tag }));
+      const resource = createMutableResource<Row[], [string]>({
+        getKey: (param) => `cleared-${kind}:${param}`,
+        loadCached: async () => disk.entry,
+        source:
+          kind === "plain"
+            ? { kind, fetch: async () => [...rows], persist: (data) => persist(data, null) }
+            : {
+                kind,
+                fetch: async (knownTag) =>
+                  knownTag === '"v1"' ? { status: "unchanged" } : { status: "fresh", data: [...rows], tag: '"v1"' },
+                persist: (data, tag) => persist(data, tag),
+              },
+      });
+      return { disk, persist, resource };
+    }
+
+    async function showThenClear(kind: "plain" | "tagged") {
+      const over = resourceOverDisk(kind);
+      harness(over.resource, "a");
+      await flushEffects();
+      await flushEffects();
+      over.disk.entry = null;
+      return { ...over, shown: captured!.data };
+    }
+
+    it.each(["plain", "tagged"] as const)("a refresh that finds nothing new writes a %s resource back once", async (kind) => {
+      const { disk, persist, shown } = await showThenClear(kind);
+
+      await act(async () => {
+        await captured!.refresh();
+      });
+      expect(disk.entry).toEqual({ data: rows, lastUpdatedAt: 2, tag: kind === "tagged" ? '"v1"' : null });
+      expect(captured!.data).toBe(shown);
+
+      await act(async () => {
+        await captured!.refresh();
+      });
+      expect(persist).toHaveBeenCalledTimes(1);
+    });
+
+    it("tries again on the next refresh when that write fails", async () => {
+      jest.spyOn(console, "warn").mockImplementation(() => {});
+      const { disk, persist } = await showThenClear("tagged");
+      persist.mockRejectedValueOnce(new Error("SQLITE_FULL"));
+
+      await act(async () => {
+        await captured!.refresh();
+      });
+      expect(disk.entry).toBeNull();
+      await act(async () => {
+        await captured!.refresh();
+      });
+
+      expect(disk.entry).toMatchObject({ data: rows, tag: '"v1"' });
+      jest.restoreAllMocks();
+    });
   });
 
   it("writes an answer again after its earlier write failed", async () => {
-    const persistFresh = jest
+    const persist = jest
       .fn<Promise<ResourceCacheEntry<Row[]>>, [Row[]]>()
       .mockRejectedValueOnce(new Error("disk full"))
       .mockImplementation(async (data) => ({ data, lastUpdatedAt: 3 }));
@@ -85,29 +141,32 @@ describe("useMutableResource", () => {
     const resource = createMutableResource<Row[], [string]>({
       getKey: (param) => `stored-again:${param}`,
       loadCached: async () => ({ data: [{ id: "old" }], lastUpdatedAt: 1 }),
-      fetchFresh: async () => [{ id: "new" }],
-      persistFresh: (data) => persistFresh(data),
+      source: {
+        kind: "plain",
+        fetch: async () => [{ id: "new" }],
+        persist: (data) => persist(data),
+      },
     });
     harness(resource, "a");
-    await flush();
-    await flush();
+    await flushEffects();
+    await flushEffects();
     expect(captured!.data).toEqual([{ id: "new" }]);
-    expect(persistFresh).toHaveBeenCalledTimes(1);
+    expect(persist).toHaveBeenCalledTimes(1);
 
     await act(async () => {
       await captured!.refresh();
     });
 
-    expect(persistFresh).toHaveBeenCalledTimes(2);
+    expect(persist).toHaveBeenCalledTimes(2);
     jest.restoreAllMocks();
   });
 
   it("writes an answer again after a published revalidate could not store it", async () => {
-    const persistFresh = jest
+    const persist = jest
       .fn<Promise<ResourceCacheEntry<Row[]>>, [Row[]]>()
       .mockRejectedValueOnce(new Error("disk full"))
       .mockImplementation(async (data) => ({ data, lastUpdatedAt: 3 }));
-    const fetchFresh = jest
+    const fetch = jest
       .fn<Promise<Row[]>, [string]>()
       .mockResolvedValueOnce([{ id: "old" }])
       .mockResolvedValue([{ id: "new" }]);
@@ -115,25 +174,28 @@ describe("useMutableResource", () => {
     const resource = createMutableResource<Row[], [string]>({
       getKey: (param) => `published-unstored:${param}`,
       loadCached: async () => ({ data: [{ id: "old" }], lastUpdatedAt: 1 }),
-      fetchFresh: (param) => fetchFresh(param),
-      persistFresh: (data) => persistFresh(data),
+      source: {
+        kind: "plain",
+        fetch: (param) => fetch(param),
+        persist: (data) => persist(data),
+      },
     });
     harness(resource, "a");
-    await flush();
-    await flush();
-    expect(persistFresh).not.toHaveBeenCalled();
+    await flushEffects();
+    await flushEffects();
+    expect(persist).not.toHaveBeenCalled();
 
     await act(async () => {
       await resource.revalidate("a");
     });
     expect(captured!.data).toEqual([{ id: "new" }]);
-    expect(persistFresh).toHaveBeenCalledTimes(1);
+    expect(persist).toHaveBeenCalledTimes(1);
 
     await act(async () => {
       await captured!.refresh();
     });
 
-    expect(persistFresh).toHaveBeenCalledTimes(2);
+    expect(persist).toHaveBeenCalledTimes(2);
     jest.restoreAllMocks();
   });
 
@@ -145,14 +207,17 @@ describe("useMutableResource", () => {
     const resource = createMutableResource<Row[], [string]>({
       getKey: (param) => `offline:${param}`,
       loadCached: async () => cached,
-      fetchFresh: async () => {
-        throw new Error("Offline");
+      source: {
+        kind: "plain",
+        fetch: async () => {
+          throw new Error("Offline");
+        },
+        persist: async (data) => ({ data, lastUpdatedAt: Date.now() }),
       },
-      persistFresh: async (data) => ({ data, lastUpdatedAt: Date.now() }),
     });
 
     harness(resource, "a");
-    await flush();
+    await flushEffects();
 
     expect(captured!.data).toEqual([{ id: "cached" }]);
     expect(captured!.error).toBeNull();
@@ -165,12 +230,15 @@ describe("useMutableResource", () => {
     const resource = createMutableResource<Row[], [string]>({
       getKey: (param) => `shared:${param}`,
       loadCached: async () => null,
-      fetchFresh: async () => fresh,
-      persistFresh: async () => null,
+      source: {
+        kind: "plain",
+        fetch: async () => fresh,
+        persist: async () => null,
+      },
     });
 
     harness(resource, "a");
-    await flush();
+    await flushEffects();
     const first = captured!.data;
     expect(first).toEqual([{ id: "v1" }]);
 
@@ -205,15 +273,18 @@ describe("useMutableResource", () => {
           }),
         )
         .mockResolvedValue(null),
-      fetchFresh: jest
-        .fn()
-        .mockResolvedValueOnce([{ id: "fresh" }])
-        .mockImplementation(() => new Promise(() => {})),
-      persistFresh: async () => null,
+      source: {
+        kind: "plain",
+        fetch: jest
+          .fn()
+          .mockResolvedValueOnce([{ id: "fresh" }])
+          .mockImplementation(() => new Promise(() => {})),
+        persist: async () => null,
+      },
     });
 
     harness(resource, "a");
-    await flush();
+    await flushEffects();
     await act(async () => {
       await resource.revalidate("a");
     });
@@ -222,7 +293,7 @@ describe("useMutableResource", () => {
     await act(async () => {
       releaseCache({ data: [{ id: "stale" }], lastUpdatedAt: 1 });
     });
-    await flush();
+    await flushEffects();
     expect(captured!.data).toEqual([{ id: "fresh" }]);
     expect(captured!.isInitialLoading).toBe(false);
   });
@@ -231,14 +302,17 @@ describe("useMutableResource", () => {
     const resource = createMutableResource<Row[], [string]>({
       getKey: (param) => `nocache:${param}`,
       loadCached: async () => null,
-      fetchFresh: async () => {
-        throw new Error("Offline");
+      source: {
+        kind: "plain",
+        fetch: async () => {
+          throw new Error("Offline");
+        },
+        persist: async (data) => ({ data, lastUpdatedAt: Date.now() }),
       },
-      persistFresh: async (data) => ({ data, lastUpdatedAt: Date.now() }),
     });
 
     harness(resource, "a");
-    await flush();
+    await flushEffects();
 
     expect(captured!.data).toEqual([]);
     expect(captured!.error).toBe("Offline");
@@ -250,42 +324,48 @@ describe("useMutableResource", () => {
     const resource = createMutableResource<Row[], [string]>({
       getKey: (param) => `switch:${param}`,
       loadCached: async () => null,
-      fetchFresh: (param) =>
-        new Promise<Row[]>((resolve) => {
-          resolvers.set(param, resolve);
-        }),
-      persistFresh: async (data) => ({ data, lastUpdatedAt: Date.now() }),
+      source: {
+        kind: "plain",
+        fetch: (param) =>
+          new Promise<Row[]>((resolve) => {
+            resolvers.set(param, resolve);
+          }),
+        persist: async (data) => ({ data, lastUpdatedAt: Date.now() }),
+      },
     });
 
     const { update } = harness(resource, "men");
-    await flush();
+    await flushEffects();
 
     update("women");
-    await flush();
+    await flushEffects();
 
     await act(async () => {
       resolvers.get("women")!([{ id: "women" }]);
       await Promise.resolve();
     });
-    await flush();
+    await flushEffects();
     expect(captured!.data).toEqual([{ id: "women" }]);
 
     await act(async () => {
       resolvers.get("men")!([{ id: "men" }]);
       await Promise.resolve();
     });
-    await flush();
+    await flushEffects();
 
     expect(captured!.data).toEqual([{ id: "women" }]);
   });
 
   it("stays idle until params arrive, then loads", async () => {
-    const fetchFresh = jest.fn(async () => [{ id: "fresh" }]);
+    const fetch = jest.fn(async () => [{ id: "fresh" }]);
     const resource = createMutableResource<Row[], [string]>({
       getKey: (param) => `gated:${param}`,
       loadCached: async () => null,
-      fetchFresh,
-      persistFresh: async (data) => ({ data, lastUpdatedAt: Date.now() }),
+      source: {
+        kind: "plain",
+        fetch,
+        persist: async (data) => ({ data, lastUpdatedAt: Date.now() }),
+      },
     });
 
     function Harness({ param }: { param: string | null }) {
@@ -301,17 +381,17 @@ describe("useMutableResource", () => {
     act(() => {
       tree = create(<Harness param={null} />);
     });
-    await flush();
+    await flushEffects();
 
-    expect(fetchFresh).not.toHaveBeenCalled();
+    expect(fetch).not.toHaveBeenCalled();
     expect(captured!.isInitialLoading).toBe(false);
 
     act(() => {
       tree.update(<Harness param="a" />);
     });
-    await flush();
+    await flushEffects();
 
-    expect(fetchFresh).toHaveBeenCalledWith("a");
+    expect(fetch).toHaveBeenCalledWith("a");
     expect(captured!.data).toEqual([{ id: "fresh" }]);
   });
 
@@ -320,15 +400,18 @@ describe("useMutableResource", () => {
     const resource = createMutableResource<Row[], [string]>({
       getKey: (param) => `recover:${param}`,
       loadCached: async () => ({ data: [{ id: "cached" }], lastUpdatedAt: 1 }),
-      fetchFresh: async () => {
-        if (shouldFail) throw new Error("Offline");
-        return [{ id: "fresh" }];
+      source: {
+        kind: "plain",
+        fetch: async () => {
+          if (shouldFail) throw new Error("Offline");
+          return [{ id: "fresh" }];
+        },
+        persist: async (data) => ({ data, lastUpdatedAt: Date.now() }),
       },
-      persistFresh: async (data) => ({ data, lastUpdatedAt: Date.now() }),
     });
 
     harness(resource, "a");
-    await flush();
+    await flushEffects();
     expect(captured!.refreshError).toBe("Offline");
 
     shouldFail = false;
@@ -336,7 +419,7 @@ describe("useMutableResource", () => {
     await act(async () => {
       refreshed = await captured!.refresh();
     });
-    await flush();
+    await flushEffects();
 
     expect(refreshed).toBe(true);
     expect(captured!.data).toEqual([{ id: "fresh" }]);
@@ -348,14 +431,17 @@ describe("useMutableResource", () => {
     const resource = createMutableResource<Row[], [string]>({
       getKey: (param) => `refresh-outcome:${param}`,
       loadCached: async () => ({ data: [{ id: "cached" }], lastUpdatedAt: 1 }),
-      fetchFresh: async () => {
-        throw new Error("Offline");
+      source: {
+        kind: "plain",
+        fetch: async () => {
+          throw new Error("Offline");
+        },
+        persist: async (data) => ({ data, lastUpdatedAt: Date.now() }),
       },
-      persistFresh: async (data) => ({ data, lastUpdatedAt: Date.now() }),
     });
 
     harness(resource, "a");
-    await flush();
+    await flushEffects();
 
     let refreshed: boolean | undefined;
     await act(async () => {
@@ -370,15 +456,18 @@ describe("useMutableResource", () => {
     const resource = createMutableResource<Row[], [string]>({
       getKey: (param) => `disabled:${param}`,
       loadCached: async () => null,
-      fetchFresh: async (param) => [{ id: param }],
-      persistFresh: async (data) => ({ data, lastUpdatedAt: 1 }),
+      source: {
+        kind: "plain",
+        fetch: async (param) => [{ id: param }],
+        persist: async (data) => ({ data, lastUpdatedAt: 1 }),
+      },
     });
     const { update } = harness(resource, "a");
-    await flush();
+    await flushEffects();
     expect(captured!.data).toEqual([{ id: "a" }]);
 
     update(null);
-    await flush();
+    await flushEffects();
     expect(captured!.data).toEqual([]);
     expect(captured!.source).toBeNull();
     expect(captured!.lastUpdatedAt).toBeNull();
@@ -392,17 +481,20 @@ describe("useMutableResource", () => {
       loadCached: async (param) => param === "a"
         ? { data: [{ id: "a" }], lastUpdatedAt: 1 }
         : null,
-      fetchFresh: async (param) => {
-        if (param === "b") throw new Error("New key unavailable");
-        return [{ id: "a" }];
+      source: {
+        kind: "plain",
+        fetch: async (param) => {
+          if (param === "b") throw new Error("New key unavailable");
+          return [{ id: "a" }];
+        },
+        persist: async (data) => ({ data, lastUpdatedAt: 1 }),
       },
-      persistFresh: async (data) => ({ data, lastUpdatedAt: 1 }),
     });
     const { update } = harness(resource, "a");
-    await flush();
+    await flushEffects();
     expect(captured!.source).not.toBeNull();
     update("b");
-    await flush();
+    await flushEffects();
     expect(captured!.data).toEqual([]);
     expect(captured!.error).toBe("New key unavailable");
     expect(captured!.refreshError).toBeNull();
@@ -444,8 +536,11 @@ describe("useMutableResource", () => {
       return createMutableResource<Row[], [string]>({
         getKey: (param) => `rows:${param}`,
         loadCached: async (param) => ({ data: [{ id: param }], lastUpdatedAt: 1 }),
-        fetchFresh: async (param) => [{ id: param }],
-        persistFresh: async () => undefined,
+        source: {
+          kind: "plain",
+          fetch: async (param) => [{ id: param }],
+          persist: async () => undefined,
+        },
       });
     }
 
@@ -459,7 +554,7 @@ describe("useMutableResource", () => {
       expect(forA.length).toBeGreaterThan(0);
       expect(forA.every((render) => render.isInitialLoading)).toBe(true);
 
-      await flush();
+      await flushEffects();
       expect(renders.at(-1)).toEqual({ param: "A", isInitialLoading: false, ids: ["A"] });
       act(() => tree.unmount());
     });
@@ -467,7 +562,7 @@ describe("useMutableResource", () => {
     it("reports loading on the render that switches from a loaded A to B", async () => {
       const { renders, tree, show } = recordingHarness(rowsResource());
       show("A");
-      await flush();
+      await flushEffects();
       expect(renders.at(-1)).toMatchObject({ param: "A", isInitialLoading: false });
 
       const before = renders.length;
@@ -476,7 +571,7 @@ describe("useMutableResource", () => {
       expect(firstForB.param).toBe("B");
       expect(firstForB.isInitialLoading).toBe(true);
 
-      await flush();
+      await flushEffects();
       expect(renders.at(-1)).toEqual({ param: "B", isInitialLoading: false, ids: ["B"] });
       act(() => tree.unmount());
     });
