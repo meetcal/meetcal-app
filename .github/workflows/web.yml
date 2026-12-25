@@ -23,6 +23,7 @@ jobs:
   doc-references:
     name: Doc references
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     defaults:
       run:
         working-directory: .
@@ -43,6 +44,7 @@ jobs:
   changes:
     name: Site changes
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     outputs:
       site: ${{ steps.detect.outputs.site }}
     steps:
@@ -63,6 +65,7 @@ jobs:
   quality:
     name: Rust quality
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
 
@@ -96,6 +99,7 @@ jobs:
     needs: changes
     if: ${{ !cancelled() && needs.changes.outputs.site != 'false' }}
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
         with:
@@ -130,6 +134,7 @@ jobs:
     name: Site configuration and test types
     needs: build
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
 
@@ -157,6 +162,7 @@ jobs:
     name: Browser tests (${{ matrix.name }})
     needs: build
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
@@ -205,7 +211,10 @@ jobs:
         run: npm ci --ignore-scripts
 
       - name: Install the browser
-        run: npx playwright install --with-deps --only-shell ${{ matrix.browser }} || npx playwright install --with-deps --only-shell ${{ matrix.browser }}
+        run: |
+          up_to_three_times() { "$@" || "$@" || "$@"; }
+          up_to_three_times sudo env "PATH=$PATH" timeout 120 npx playwright install-deps ${{ matrix.browser }}
+          up_to_three_times timeout 60 npx playwright install --only-shell ${{ matrix.browser }}
 
       - name: Run browser tests
         run: npm run test:e2e -- ${{ matrix.select }}
@@ -223,6 +232,7 @@ jobs:
   dependency-audit:
     name: Dependency audit
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
 

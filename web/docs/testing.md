@@ -148,6 +148,11 @@ WebKit is about three times slower (the `browser-tests` matrix in
 project added to `playwright.config.ts` runs in CI only once the matrix names it;
 `tests/config/browser-matrix.test.mjs` fails until it does.
 
+Every job has a time limit, because `master` runs one Web CI at a time and a stuck job would
+hold up the runs behind it. Installing a browser's system packages gets two minutes and the
+browser itself one, and each is tried up to three times: Ubuntu's mirror sometimes serves a
+runner at a crawl, and a retry opens a new connection and keeps what was downloaded.
+
 Each runner uploads its Playwright screenshots, traces, and HTML report as its own
 workflow artifact, `playwright-report-<shard>`.
 Recording a trace slows every test, so only a test's first retry records one: CI retries a
