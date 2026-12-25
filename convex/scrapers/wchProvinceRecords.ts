@@ -1,5 +1,7 @@
 'use node';
 
+import { regionalRecordsAction } from './lib/regionalRecords';
+import type { WsoRecord } from './lib/recordClass';
 import { typedKeys } from '../lib/json';
 import { BC_RECORDS_URL, NOVA_SCOTIA_RECORDS } from '../lib/wch';
 import { RECORD_PROVINCES } from '../lib/wsoSources';
@@ -11,8 +13,6 @@ import { parseMbRecords, parseOnRecords, parseQcRecords } from './parse/province
 import { parseQcMasters, parseSkRecords } from './parse/provinces/sheets';
 import { PROVINCE_PAGES, mbRecordLinks, nsRecordsCsv, onRecordLink, qcRecordLinks, skRecordLinks } from './parse/provinces/sources';
 import { parseBcRecords, parseNsRecords } from './parse/provinces/tables';
-import type { WsoRecord } from './parse/wso/common';
-import { regionalRecordsAction } from './wsoRecords';
 
 async function bytes(url: string, format: 'pdf' | 'xlsx') {
   const response = await downloadWchFile(url);

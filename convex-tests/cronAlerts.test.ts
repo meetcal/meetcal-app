@@ -3,7 +3,7 @@ import { JOBS, run, watchdog, WATCHDOG_JOB, WATCHDOG_SCHEDULE } from '../convex/
 import { afterRun, describeFailure, sourcesFailed, START_MARGIN_MS, STUCK_AFTER_MS, watch } from '../convex/lib/cronAlerts';
 import { lastScheduled, parseSchedule } from '../convex/lib/cronSchedule';
 import { HEARTBEAT_TIMEOUT_MS, pingHeartbeat } from '../convex/lib/heartbeat';
-import { handlerOf } from './fakeDb';
+import { handlerOf } from './support/fakeDb';
 
 const at = (iso: string) => Date.parse(iso);
 

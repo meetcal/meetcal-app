@@ -1,3 +1,4 @@
+import { ON_RESULTS_URL, QC_EVENTS_URL, SK_RESULTS_URL, type WchSource } from '../lib/wch';
 import {
   AB_ROOT_FOLDER_ID,
   BC_RESULTS_URL,
@@ -9,7 +10,6 @@ import {
   MASTERS_RESULTS_URL,
   MB_PAGE_API_URL,
   NS_RESULTS_CSV_URL,
-  ON_RESULTS_URL,
   parseBcIndex,
   parseBcMeetPage,
   parseDriveFolder,
@@ -19,11 +19,8 @@ import {
   parseOnResults,
   parseQcEvents,
   parseSkResults,
-  QC_EVENTS_URL,
-  SK_RESULTS_URL,
   uniqueByUrl,
   type ResultFile,
-  type WchSource,
 } from './parse/wchListings';
 import { ON_CHALLENGES, ON_NATIONAL_PAGES, parseOnArchive, parseOnChallenges, parseWchArchive } from './parse/wchArchives';
 import { regionalArchive } from './parse/wchRegionalArchive';
@@ -32,8 +29,6 @@ import { WCH_RECORDS_PAGE } from './parse/wchRecords';
 export type { ResultFile, WchSource };
 
 export type FetchText = (url: string) => Promise<string>;
-
-export { WCH_SOURCES } from '../lib/wch';
 
 export const MAX_BC_MEET_PAGES = 300;
 export const MAX_DRIVE_FOLDERS = 60;

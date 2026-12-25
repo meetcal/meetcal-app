@@ -1,12 +1,13 @@
 import * as limits from '../convex/lib/boundedRead';
 import { readAll } from '../convex/lib/boundedRead';
 import { DOCUMENTS_ONE_QUERY_MAY_READ } from '../convex/lib/readBudget';
-import { MAX_SAVED_SESSIONS_PER_USER, USER_SAVED_SESSIONS_MAX } from '../convex/users';
+import { USER_SAVED_SESSIONS_MAX } from '../convex/users';
 import { changedFields, completeRecord, groupOf, isListOf, isPairOf, isString, isStringList, itemAt, last, parsedAs, textOrNull, typedKeys } from '../convex/lib/json';
 import { readCompactRow } from '../convex/lib/leaderboard';
 import { queuedNotices } from '../convex/lib/cronAlerts';
 import { readTimelinesView } from '../convex/lib/meetData';
 import { readStatsViewItems } from '../convex/lib/clubStats';
+import { MAX_SAVED_SESSIONS_PER_USER } from '../convex/lib/requestLimits';
 
 const rowsOf = (count: number) => ({ take: async (wanted: number) => Array.from({ length: Math.min(count, wanted) }, (_, index) => index) });
 

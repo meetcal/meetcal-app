@@ -1,5 +1,6 @@
+import { clubAthleteCount, computeStatsRows, computeStatsRowsOfWso, readStatsViewItems, wsoStats, clubStats } from './lib/clubStats';
+import { rosterDocs, meetResultTitles } from './lib/meetReads';
 import { isAnything, isString, isListOf, isPairOf, isStringList, isStringOrNull, parsedAs } from './lib/json';
-import { MEET_ROSTER_MAX, readAll } from './lib/boundedRead';
 import { v } from 'convex/values';
 import { premiumQuery } from './lib/access';
 import type { QueryCtx } from './_generated/server';
@@ -7,17 +8,10 @@ import { revalidated, revalidatedText, type Revalidated } from './lib/etag';
 import type { Doc } from './_generated/dataModel';
 import { clubKey, clubLabels } from './lib/clubs';
 import {
-  clubAthleteCount,
-  clubStats,
-  computeStatsRows,
-  computeStatsRowsOfWso,
   isPlaceholderMeet,
   meetByName,
-  meetResultTitles,
-  readStatsViewItems,
   SHOWN_RESULT_RANGES,
   shownResultOfMeetWithRanges,
-  wsoStats,
 } from './lib/meetData';
 import { paddedDate, type MeetStatus } from './lib/meetStatus';
 import { ADAPTIVE_RECORDS_SEASON_START, clubNamesPage, computeAdaptiveRecords, computeIntlRankings, computeNationalRankingsForYear, computeQualifyingTotals, computeRecords, computeStandards, computeWsoList, computeWsoRows, distinctCollated, filterWsoRows, bestTotalPerAthlete, nationalRankingPage, rankedTotalOf, requireAdaptiveGender, requireKnownRankingClass, wsoAgeGroups as ageGroupsOf, type WsoRecordRow, isWsoRecordRow } from './lib/referenceData';
@@ -542,13 +536,7 @@ export const clubMeetStats = premiumQuery('reference:clubMeetStats', {
     }
     const [rows, roster] = await Promise.all([
       computeStatsRows(ctx, meet, club),
-      readAll(
-        ctx.db
-          .query('athletes')
-          .withIndex('by_meet', (q) => q.eq('meet', meet)),
-        MEET_ROSTER_MAX,
-        'athletes of one meet',
-      ),
+      rosterDocs(ctx, meet),
     ]);
     return clubStats(rows, club, clubAthleteCount(roster, club));
   },
@@ -559,13 +547,7 @@ export const wsoMeetStats = premiumQuery('reference:wsoMeetStats', {
   handler: async (ctx, { wso, meet }) => {
     requireNonEmpty('wso', wso);
     requireNonEmpty('meet', meet);
-    const roster = await readAll(
-      ctx.db
-        .query('athletes')
-        .withIndex('by_meet', (q) => q.eq('meet', meet)),
-      MEET_ROSTER_MAX,
-      'athletes of one meet',
-    );
+    const roster = await rosterDocs(ctx, meet);
     const statsView = await readFreshView(ctx, meetKey(meet, 'stats'));
     const rows = statsView ? readStatsViewItems(await statsView.items(isAnything)).rows : await computeStatsRowsOfWso(ctx, meet, wso);
     return wsoStats(rows, roster, wso);

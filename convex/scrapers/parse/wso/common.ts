@@ -1,7 +1,6 @@
 import { recordHolder, recordLift } from '../holder';
-import type { ReadLift, RecordClass } from '../recordClass';
-
-export type WsoRecord = RecordClass & { wso: string };
+import type { ReadLift } from '../../lib/recordClass';
+import { squash } from '../../../lib/normalize';
 
 export function sheetIdOf(url: string): string {
   return (url.split('/d/')[1] ?? '').split('/')[0] ?? '';
@@ -32,7 +31,7 @@ export function sheetTabList(html: string): SheetTab[] {
 
 export type TabRef = { gid: string } | { name: string };
 
-const tabKey = (name: string) => name.replace(/\s+/g, ' ').trim().toLowerCase();
+const tabKey = (name: string) => squash(name).toLowerCase();
 
 export function resolveTabs(list: readonly SheetTab[], refs: readonly TabRef[]): string[] {
   if (!list.length) throw new Error("the sheet's tab list is empty (its HTML view changed?)");

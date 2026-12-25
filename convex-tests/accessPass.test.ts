@@ -1,22 +1,12 @@
-import { ConvexError } from 'convex/values';
 import { getFunctionName } from 'convex/server';
 import { ACCESS_PASS_ROTATION_MS, partnerPass, pass, rotate, store } from '../convex/accessPass';
 import { setPremiumModeForTests } from '../convex/lib/access';
-import { fakeMutationCtx, handlerOf } from './fakeDb';
+import { fakeMutationCtx, handlerOf } from './support/fakeDb';
+import { statusOf } from './support/errors';
+import { clerk } from './support/identity';
 
 const NOW = Date.UTC(2026, 9, 13, 9);
 const A = 'user_a';
-const clerk = (subject: string) => ({ subject, issuer: 'https://clerk.example.com' });
-
-async function statusOf(promise: Promise<unknown>): Promise<number | 'ok'> {
-  try {
-    await promise;
-    return 'ok';
-  } catch (error) {
-    if (error instanceof ConvexError) return (error.data as { status: number }).status;
-    throw error;
-  }
-}
 
 function passFor(identity: Record<string, unknown> | null, seed: Record<string, Record<string, unknown>[]>) {
   const db = fakeMutationCtx(seed);

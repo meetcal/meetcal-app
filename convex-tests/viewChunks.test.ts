@@ -1,4 +1,4 @@
-import { readStatsViewItems, statsViewItems, type StatsRow } from '../convex/lib/meetData';
+import { readStatsViewItems, statsViewItems, type StatsRow } from '../convex/lib/clubStats';
 import { joinJsonChunks, jsonChunks } from '../convex/lib/views';
 
 function statsRow(i: number): StatsRow {
@@ -17,7 +17,7 @@ function statsRow(i: number): StatsRow {
   };
 }
 
-describe('view chunks', () => {
+describe('the statistics view', () => {
   it('cut a national meet\'s stats view over 1 MiB into chunks the reader puts back together', () => {
     const rows = Array.from({ length: 6000 }, (_, i) => statsRow(i));
     const clubCounts: [string, number][] = Array.from({ length: 300 }, (_, i) => [`Club ${i}`, 20]);

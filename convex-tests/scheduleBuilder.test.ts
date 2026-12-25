@@ -36,7 +36,7 @@ function summary(schedule: BuiltSchedule) {
   }));
 }
 
-function failureOf(work: () => void): string {
+function messageOf(work: () => void): string {
   try {
     work();
     return 'ok';
@@ -437,10 +437,10 @@ describe('options', () => {
     [{ platforms: ['Red', 'red'] }, 'the platform "red" is listed twice'],
     [{ platforms: [' Red'] }, 'the platform name " Red" has spaces around it'],
   ])('refuses %j', (extra, message) => {
-    expect(failureOf(() => checkBuilderOptions(options(extra as Partial<BuilderOptions>)))).toBe(message);
+    expect(messageOf(() => checkBuilderOptions(options(extra as Partial<BuilderOptions>)))).toBe(message);
   });
 
   it('refuses a session time edit that is not a date and time', () => {
-    expect(failureOf(() => checkBuilderEdits([{ kind: 'setSessionTime', session: 1, date: 'soon', startTime: '09:00' }]))).toBe('a session time edit needs a YYYY-MM-DD date and an HH:MM start');
+    expect(messageOf(() => checkBuilderEdits([{ kind: 'setSessionTime', session: 1, date: 'soon', startTime: '09:00' }]))).toBe('a session time edit needs a YYYY-MM-DD date and an HH:MM start');
   });
 });

@@ -1,7 +1,7 @@
 export const CHECK_SUITES = ['app', 'web', 'cli'] as const;
 export type Suite = (typeof CHECK_SUITES)[number];
 
-export const AUDITS = ['js', 'web', 'cli'] as const;
+const AUDITS = ['js', 'web', 'cli'] as const;
 export type Audit = (typeof AUDITS)[number];
 
 export type CheckPlan = { suites: Suite[]; audits: Audit[]; comments: boolean; reason: string };
@@ -129,7 +129,7 @@ const XMLDOM_IN_EXPO_PLIST_CONFIG_PLUGINS = [
   'GHSA-x6wf-f3px-wcqx',
 ];
 const WS_PINNED_EXACTLY_BY_CONVEX_AND_VIEM = ['GHSA-37g9-w4hg-h9qr'];
-export const JS_AUDIT_EXCEPTIONS = [...XMLDOM_IN_EXPO_PLIST_CONFIG_PLUGINS, ...WS_PINNED_EXACTLY_BY_CONVEX_AND_VIEM];
+const JS_AUDIT_EXCEPTIONS = [...XMLDOM_IN_EXPO_PLIST_CONFIG_PLUGINS, ...WS_PINNED_EXACTLY_BY_CONVEX_AND_VIEM];
 
 const AUDIT_STEPS: Readonly<Record<Audit, CheckStep>> = {
   js: {
@@ -140,13 +140,13 @@ const AUDIT_STEPS: Readonly<Record<Audit, CheckStep>> = {
   cli: { name: 'CLI dependency audit', command: [...CARGO, 'audit'], cwd: 'cli' },
 };
 
-export const COMMENTS_STEP: CheckStep = { name: 'Comments', command: ['bun', 'scripts/comments/run-comment-check.ts'] };
+const COMMENTS_STEP: CheckStep = { name: 'Comments', command: ['bun', 'scripts/comments/run-comment-check.ts'] };
 
 const DOC_REFERENCES_STEP: CheckStep = { name: 'Doc references', command: ['bun', 'scripts/check/doc-refs.ts'] };
 const CONVEX_CALLERS_STEP: CheckStep = { name: 'Convex callers', command: ['bun', 'scripts/check/convex-callers.ts'] };
 export const CONVEX_API_TYPES_STEP: CheckStep = { name: 'Convex API types', command: ['bun', 'scripts/convex-api-types.ts'] };
 
-export const APP_LINT_STEP: CheckStep = { name: 'App lint', command: ['bun', 'run', 'lint'] };
+const APP_LINT_STEP: CheckStep = { name: 'App lint', command: ['bun', 'run', 'lint'] };
 
 const appSteps = (): CheckStep[] => [
   APP_LINT_STEP,

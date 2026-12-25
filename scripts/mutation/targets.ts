@@ -53,7 +53,7 @@ export type MutationRun = { name: string; mutate: readonly string[]; tests: read
 
 export const MUTATION_WORK_DIRECTORY = '.mutation';
 export const MUTATION_REPORT_DIRECTORY = 'reports/mutation';
-export const MODULE_RUN_NAME = 'module';
+const MODULE_RUN_NAME = 'module';
 const DEFAULT_CONCURRENCY = 2;
 const MAX_CONCURRENCY = 16;
 const INSTRUMENTED_TEST_TIMEOUT_MS = 60_000;

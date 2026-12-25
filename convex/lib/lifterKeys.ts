@@ -1,4 +1,5 @@
 import { normalizeName } from './names';
+import { groupBy } from './groupBy';
 
 export type LifterKey = string;
 
@@ -25,13 +26,8 @@ export function soleLifter(history: Iterable<CountedRow>): string | null {
 }
 
 export function soleLiftersAmong(rows: Iterable<CountedRow & { name: string }>): Map<string, string> {
-  const byName = new Map<string, CountedRow[]>();
-  for (const row of rows) {
-    const key = normalizeName(row.name);
-    byName.set(key, [...(byName.get(key) ?? []), row]);
-  }
   const sole = new Map<string, string>();
-  for (const [nameKey, named] of byName) {
+  for (const [nameKey, named] of groupBy(rows, (row) => normalizeName(row.name))) {
     const only = soleLifter(named);
     if (only !== null) sole.set(nameKey, only);
   }

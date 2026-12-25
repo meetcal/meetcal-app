@@ -9,7 +9,7 @@ import {
 import { truncatedEntryRow } from '../../convex/ingest';
 import { placeholderMemberId } from '../../convex/lib/memberIds';
 import { entriesMeet, meetsForSync } from '../../convex/scrapers/queries';
-import { fakeMutationCtx, handlerOf as fakeHandlerOf } from '../fakeDb';
+import { fakeMutationCtx, handlerOf } from '../support/fakeDb';
 
 describe('Sport80 entries (replaces csv_scraper.js)', () => {
   it('finds the data endpoint behind an entries page', () => {
@@ -103,7 +103,7 @@ describe("an entries list's meet (#413, #252)", () => {
     updatedAt: 1,
     ...extra,
   });
-  const lookup = fakeHandlerOf<{ sourceId: string; title: string }, unknown>(entriesMeet);
+  const lookup = handlerOf<{ sourceId: string; title: string }, unknown>(entriesMeet);
 
   it('reads the event id from the entries page', () => {
     expect(entriesEventId('https://usaweightlifting.sport80.com/public/events/14836/entries/21710?bl=')).toBe('14836');
@@ -131,7 +131,7 @@ describe("an entries list's meet (#413, #252)", () => {
 });
 
 describe('the meet sync reads stored meets by event id (#413, #252)', () => {
-  const sync = fakeHandlerOf<{ rows: { name: string; sourceId: string | null }[]; today: string }, { stored: unknown[]; unlisted: unknown[] }>(meetsForSync);
+  const sync = handlerOf<{ rows: { name: string; sourceId: string | null }[]; today: string }, { stored: unknown[]; unlisted: unknown[] }>(meetsForSync);
   const meet = (name: string, extra: Record<string, unknown> = {}) => ({
     name,
     venueName: 'Gym',

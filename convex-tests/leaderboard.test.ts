@@ -1,5 +1,4 @@
 import { getFunctionName } from 'convex/server';
-import { ConvexError } from 'convex/values';
 import { passes } from '../convex/accessPass';
 import { setPremiumModeForTests } from '../convex/lib/access';
 import {
@@ -19,10 +18,11 @@ import {
   sinclair,
 } from '../convex/lib/leaderboard';
 import { LEADERBOARD_MAX_PAGES, LEADERBOARD_PAGE_SIZE, leaderboard, leaderboardPage, type LeaderboardAnswer } from '../convex/results';
-import { fakeDb, handlerOf } from './fakeDb';
+import { fakeDb, handlerOf } from './support/fakeDb';
 import { rankInOnePass } from './support/rankInOnePass';
 import { itemAt } from '../convex/lib/json';
 import { readFromProject } from '@/test-support/project-files';
+import { statusOf } from './support/errors';
 
 function row(name: string, date: string, meet: string, age: string, bw: number, snatch: number[], cj: number[]): RankedFields {
   const best = (lifts: number[]) => lifts.reduce((max, lift) => Math.max(max, lift), 0);
@@ -245,15 +245,7 @@ describe('the guards and scores (the CLI’s `stats.rs`)', () => {
 
 describe('the arguments', () => {
   const args = (extra: Partial<LeaderboardArgs> = {}): LeaderboardArgs => ({ from: '2025-01-01', to: '2025-12-31', by: 'total', ...extra });
-  const statusOf = (extra: Partial<LeaderboardArgs>) => {
-    try {
-      checkLeaderboardArgs(args(extra));
-      return 'ok';
-    } catch (error) {
-      if (error instanceof ConvexError) return (error.data as { status: number }).status;
-      throw error;
-    }
-  };
+  const argumentStatus = (extra: Partial<LeaderboardArgs>) => statusOf(() => checkLeaderboardArgs(args(extra)));
 
   it('defaults the limit to 50, normalizes the category and trims the federation', () => {
     expect(checkLeaderboardArgs(args({ category: 'masters45', federation: ' USAW ' }))).toEqual({
@@ -265,27 +257,27 @@ describe('the arguments', () => {
     });
   });
 
-  it('refuses bad dates, a backwards range and one of five years or more', () => {
-    expect(statusOf({ from: '2025-02-30' })).toBe(400);
-    expect(statusOf({ to: 'soon' })).toBe(400);
-    expect(statusOf({ from: '2025-06-01', to: '2025-05-31' })).toBe(400);
-    expect(statusOf({ from: '2021-01-01', to: '2025-12-31' })).toBe('ok');
-    expect(statusOf({ from: '2021-01-01', to: '2026-01-01' })).toBe(400);
-    expect(statusOf({ from: '2020-02-29', to: '2025-02-28' })).toBe('ok');
+  it('refuses bad dates, a backwards range and one of five years or more', async () => {
+    expect(await argumentStatus({ from: '2025-02-30' })).toBe(400);
+    expect(await argumentStatus({ to: 'soon' })).toBe(400);
+    expect(await argumentStatus({ from: '2025-06-01', to: '2025-05-31' })).toBe(400);
+    expect(await argumentStatus({ from: '2021-01-01', to: '2025-12-31' })).toBe('ok');
+    expect(await argumentStatus({ from: '2021-01-01', to: '2026-01-01' })).toBe(400);
+    expect(await argumentStatus({ from: '2020-02-29', to: '2025-02-28' })).toBe('ok');
   });
 
-  it('caps the limit at 500', () => {
-    expect(statusOf({ limit: 500 })).toBe('ok');
-    expect(statusOf({ limit: 1 })).toBe('ok');
-    for (const limit of [0, 501, 2.5, -1]) expect(statusOf({ limit })).toBe(400);
+  it('caps the limit at 500', async () => {
+    expect(await argumentStatus({ limit: 500 })).toBe('ok');
+    expect(await argumentStatus({ limit: 1 })).toBe('ok');
+    for (const limit of [0, 501, 2.5, -1]) expect(await argumentStatus({ limit })).toBe(400);
   });
 
-  it('needs a gender for Sinclair and Q-points, and refuses an unknown category or a blank federation', () => {
-    expect(statusOf({ by: 'sinclair' })).toBe(400);
-    expect(statusOf({ by: 'qpoints' })).toBe(400);
-    expect(statusOf({ by: 'qpoints', gender: 'Men' })).toBe('ok');
-    expect(statusOf({ category: 'Masters 37' })).toBe(400);
-    expect(statusOf({ federation: ' ' })).toBe(400);
+  it('needs a gender for Sinclair and Q-points, and refuses an unknown category or a blank federation', async () => {
+    expect(await argumentStatus({ by: 'sinclair' })).toBe(400);
+    expect(await argumentStatus({ by: 'qpoints' })).toBe(400);
+    expect(await argumentStatus({ by: 'qpoints', gender: 'Men' })).toBe('ok');
+    expect(await argumentStatus({ category: 'Masters 37' })).toBe(400);
+    expect(await argumentStatus({ federation: ' ' })).toBe(400);
   });
 
   it('reads a range in month slices covering every day once', () => {
@@ -341,16 +333,6 @@ describe('results:leaderboard', () => {
 
   const run = (ctx: unknown, args: Record<string, unknown>) =>
     handlerOf<Record<string, unknown>, LeaderboardAnswer>(leaderboard)(ctx, { from: '2026-01-01', to: '2026-12-31', by: 'total', ...args });
-
-  async function statusOf(promise: Promise<unknown>): Promise<number | 'ok'> {
-    try {
-      await promise;
-      return 'ok';
-    } catch (error) {
-      if (error instanceof ConvexError) return (error.data as { status: number }).status;
-      throw error;
-    }
-  }
 
   it('answers the ranked rows with the table’s fields, and the range’s federations', async () => {
     const { ctx } = actionCtx({

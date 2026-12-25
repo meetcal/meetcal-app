@@ -3,7 +3,7 @@ import { describeFailure } from '../../convex/lib/cronAlerts';
 import { fetchPageText } from '../../convex/scrapers/lib/incompleteChain';
 import { parseUsamwEvents } from '../../convex/scrapers/parse/usamwEvents';
 import { run } from '../../convex/scrapers/usamwEvents';
-import { handlerOf } from '../fakeDb';
+import { handlerOf } from '../support/fakeDb';
 
 jest.mock('../../convex/scrapers/lib/incompleteChain', () => ({ fetchPageText: jest.fn(async () => 'events page') }));
 jest.mock('../../convex/scrapers/parse/usamwEvents', () => ({
