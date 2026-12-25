@@ -2,7 +2,8 @@ import * as Effect from 'effect/Effect';
 import * as Fiber from 'effect/Fiber';
 
 import { unblockedHtml } from '../../convex/scrapers/lib/browserless';
-import { requested, requestSignal, retryable } from '../../convex/scrapers/lib/http';
+import { requestSignal } from '../../convex/lib/effects';
+import { requested, retryable } from '../../convex/scrapers/lib/http';
 
 const neverAnswers = (signal: AbortSignal) =>
   new Promise<never>((_, reject) => signal.addEventListener('abort', () => reject(signal.reason instanceof Error ? signal.reason : new Error('cancelled'))));

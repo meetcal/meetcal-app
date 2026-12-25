@@ -13,8 +13,10 @@ import {
   entitlementFromSubscriber,
   MAX_WEBHOOK_USER_IDS,
   refresh,
+  REVENUECAT_TIMEOUT_MS,
   revenuecatWebhook,
   store,
+  sync,
   webhookUserIds,
 } from '../convex/entitlements';
 import { isLive } from '../convex/apiTokens';
@@ -283,6 +285,49 @@ describe('RevenueCat calls', () => {
     await expect(run()).rejects.toThrow('RevenueCat answered 503');
     expect(await run()).toEqual({ active: true });
     expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('webhook: stops at the first user it cannot update, and logs what failed', async () => {
+    const reset = new Error('socket hang up');
+    fetchMock.mockImplementationOnce(async () => Promise.reject(reset));
+    const body = JSON.stringify({ event: { app_user_id: A, aliases: ['user_b'] } });
+    expect((await webhook(actionCtx(fakeMutationCtx()), request('Bearer hook-secret', body))).status).toBe(500);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(console.error).toHaveBeenCalledTimes(1);
+    expect(jest.mocked(console.error).mock.calls[0]?.[1]).toBe(reset);
+  });
+
+  it('gives up on an answer whose body never arrives, and cancels the request', async () => {
+    jest.useFakeTimers();
+    try {
+      let signal: AbortSignal | undefined;
+      fetchMock.mockImplementationOnce(async (_url: string, init: { signal: AbortSignal }) => {
+        signal = init.signal;
+        const aborted = new Promise((_resolve, reject) => init.signal.addEventListener('abort', () => reject(new Error('cancelled'))));
+        return { ok: true, status: 200, json: () => aborted };
+      });
+      const settled = handlerOf(sync)(actionCtx(fakeMutationCtx()), { userId: A }).then(
+        () => 'answered',
+        (error: unknown) => (error as Error).message,
+      );
+      await jest.advanceTimersByTimeAsync(REVENUECAT_TIMEOUT_MS - 1);
+      expect(signal?.aborted).toBe(false);
+      await jest.advanceTimersByTimeAsync(1);
+      expect(await settled).toBe('cancelled');
+      expect(jest.getTimerCount()).toBe(0);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('refuses without a key, and keeps the error a failed store throws', async () => {
+    const lost = new Error('store failed');
+    const failingStore = { runMutation: async () => Promise.reject(lost) };
+    await expect(handlerOf(sync)(failingStore, { userId: A })).rejects.toBe(lost);
+    delete process.env.REVENUECAT_SECRET_API_KEY;
+    const refused: unknown = await handlerOf(sync)(actionCtx(fakeMutationCtx()), { userId: A }).catch((error: unknown) => error);
+    expect(String(refused)).toBe('Error: REVENUECAT_SECRET_API_KEY is not set');
+    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
   it('refresh: stores and answers the state, then answers the stored state while throttled', async () => {

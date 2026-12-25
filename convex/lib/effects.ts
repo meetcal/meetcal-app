@@ -1,5 +1,6 @@
 import * as Data from 'effect/Data';
 import * as Effect from 'effect/Effect';
+import type { Scope } from 'effect/Scope';
 
 import { errorMessage } from './errors';
 
@@ -14,3 +15,18 @@ export const computing = <A>(work: () => A): Effect.Effect<A, AttemptFailed> => 
 export const thrownError = (failure: unknown): unknown => (failure instanceof AttemptFailed ? failure.cause : failure);
 
 export const runHandler = <A, E>(action: Effect.Effect<A, E>): Promise<A> => Effect.runPromise(action.pipe(Effect.mapError(thrownError)));
+
+const timedOut = () => new DOMException('The operation was aborted due to timeout', 'TimeoutError');
+
+export const requestSignal = (timeoutMs: number): Effect.Effect<AbortSignal, never, Scope> =>
+  Effect.acquireRelease(
+    Effect.sync(() => {
+      const controller = new AbortController();
+      return { controller, timer: setTimeout(() => controller.abort(timedOut()), timeoutMs) };
+    }),
+    ({ controller, timer }) =>
+      Effect.sync(() => {
+        clearTimeout(timer);
+        controller.abort();
+      }),
+  ).pipe(Effect.map(({ controller }) => controller.signal));
