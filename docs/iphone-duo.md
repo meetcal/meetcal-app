@@ -76,7 +76,7 @@ for us — nothing to hand-maintain, as long as `AppDelegate.swift` stays unmodi
 - **Apply it once per subtree.** Chrome rendered *inside* a screen (for example
   `PageIndicator`) inherits the screen's padding and must not add it again, or it
   ends up off-centre. Chrome mounted in `src/app/_layout.tsx` above the screens
-  (`Toast`, `OfflineIndicator`) spans the whole window and does need it.
+  (`Toast`, the banner in `OfflineFrame`) spans the whole window and does need it.
 
 - **Anything that measures the window must use the usable width.**
   `usePaginatedSchedule` derives `pageWidth = windowWidth - insets.left - insets.right`

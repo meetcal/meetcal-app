@@ -39,6 +39,11 @@ export function useWrappedSearch() {
     cancelSearch();
   }, [cancelSearch]);
 
+  const closeSuggestions = useCallback(() => {
+    setPossibleNames(null);
+    cancelSearch();
+  }, [cancelSearch]);
+
   const searchAthlete = async () => {
     if (searchInFlightRef.current || isOffline) return;
     if (!searchQuery.trim()) {
@@ -114,6 +119,7 @@ export function useWrappedSearch() {
     loadingSuggestions: status === "loading",
     didYouMean: possibleNames !== null,
     selectSuggestion,
+    closeSuggestions,
     searchAthlete,
     wrapped,
     closeWrapped,

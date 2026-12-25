@@ -8,6 +8,7 @@ import { markMeetAthletesCurrent, saveMeetAthletes } from "@/lib/database/meet-d
 import { getMeetAthletesTag } from "@/lib/database/offline-store-index";
 import { fetchRosterTagged } from "@/lib/database/queries";
 import { scheduleResource } from "@/lib/database/schedule-resource";
+import { usePullToRefresh } from "@/hooks/usePullToRefresh";
 import { useRetryOnReconnect } from "@/hooks/useRetryOnReconnect";
 import {
   freshRosterReplacesShown,
@@ -34,7 +35,6 @@ async function loadMeetSnapshot(meet: MeetName) {
 
 export function useStartListData(selectedMeet: string | null) {
   const [loading, setLoading] = useState(true);
-  const [refreshing, setRefreshing] = useState(false);
   const [athletes, setAthletes] = useState<LiftResult[]>([]);
   const [schedule, setSchedule] = useState<Schedule>([]);
   const [loadFailure, setLoadFailure] = useState<LoadFailure | null>(null);
@@ -172,14 +172,8 @@ export function useStartListData(selectedMeet: string | null) {
     });
   }, [athletes.length, loading, schedule.length, selectedMeet]);
 
-  const refresh = useCallback(async () => {
-    setRefreshing(true);
-    try {
-      await load(true);
-    } finally {
-      setRefreshing(false);
-    }
-  }, [load]);
+  const reload = useCallback(() => load(true), [load]);
+  const { refreshing, onRefresh: refresh } = usePullToRefresh(reload);
 
   return { athletes, schedule, loading, refreshing, refresh, loadFailure };
 }

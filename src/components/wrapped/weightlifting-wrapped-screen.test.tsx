@@ -126,19 +126,24 @@ describe("WeightliftingWrappedScreen name suggestions", () => {
     expect(shownNames()).toEqual([]);
   });
 
+  it("floats the names over the page, and a tap beside them closes the list", async () => {
+    await typeAndPause("john smi");
+    await answer("john smi", ["John Smith"]);
+    const list = () => tree.root.findAll((n) => typeof n.type === "string" && n.props.testID === "wrapped-name-list");
+    expect(StyleSheet.flatten(itemAt(list(), 0).props.style).position).toBe("absolute");
+
+    act(() => {
+      tree.root.findByProps({ testID: "wrapped-page" }).props.onPress();
+    });
+    expect(list()).toHaveLength(0);
+    expect(input().props.value).toBe("john smi");
+  });
+
   it("picking a suggestion fills the box", async () => {
     await typeAndPause("john smi");
     await answer("john smi", ["John Smith", "Johnny Smithers"]);
 
-    const pick = itemAt(tree.root.findAll(
-      (n) =>
-        typeof n.props.onPress === "function" &&
-        n.findAll((c) => c.props.children === "John Smith").length > 0,
-    ), 0);
-    expect(pick).toBeDefined();
-    act(() => {
-      pick.props.onPress();
-    });
+    pickShown("John Smith");
     expect(input().props.value).toBe("John Smith");
     expect(shownNames()).toEqual([]);
   });
@@ -193,12 +198,10 @@ function texts(): string[] {
 }
 
 function pickShown(name: string) {
-  const pick = itemAt(tree.root.findAll(
-    (n) =>
-      typeof n.props.onPress === "function" &&
-      n.findAll((c) => c.props.children === name).length > 0,
-  ), 0);
-  expect(pick).toBeDefined();
+  const pick = itemAt(
+    tree.root.findAll((n) => typeof n.props.onPress === "function" && n.props.accessibilityLabel === name),
+    0,
+  );
   act(() => {
     pick.props.onPress();
   });

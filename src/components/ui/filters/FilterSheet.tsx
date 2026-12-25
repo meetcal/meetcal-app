@@ -8,7 +8,7 @@ import {
   useWindowDimensions,
   View,
 } from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { useWindowInsets } from "@/contexts/WindowInsetsContext";
 import { isSheetDrag, shouldDismissSheet } from "./filterSheetGesture";
 import { BlackAlpha } from "@/constants/Palette";
 import { AppModal } from "@/components/ui/AppModal";
@@ -27,7 +27,7 @@ const FilterSheet: React.FC<FilterSheetProps> = ({
   children,
 }) => {
   const colors = useAppColors();
-  const insets = useSafeAreaInsets();
+  const insets = useWindowInsets();
   const { height: windowHeight } = useWindowDimensions();
   const sheetTopOffset = insets.top + 10;
   const sheetHeight = windowHeight - sheetTopOffset;

@@ -22,6 +22,7 @@ function renderDay(sessions: Session[]): ReactTestRenderer {
       timeZone="CST"
       meet="Meet A"
       refreshing={false}
+      onRefresh={async () => {}}
     />,
   );
 }

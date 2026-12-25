@@ -61,7 +61,6 @@ let mockSchedule: { schedule: unknown[]; isLoading: boolean } = { schedule: [], 
 jest.mock("@/hooks/useScheduleData", () => ({
   useScheduleData: () => ({
     ...mockSchedule,
-    isRefreshing: false,
     loadError: null,
     initialScrollIndex: 0,
     refreshSchedule: jest.fn(async () => {}),

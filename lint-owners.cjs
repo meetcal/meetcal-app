@@ -6,7 +6,7 @@ const RENDER_APP_MODAL =
   'Render ModalCard from @/components/ui/ModalCard, or AppModal for a menu, sheet or full-screen view: it hands its content the iPhone Duo side band to clear (useScreenHorizontalInsets).';
 
 const TEST_SUPPORT = 'convex-tests/support/';
-const NETINFO_CONFIGURATION_AND_CONNECTION_TYPE = ['src/app/_layout.tsx', 'src/lib/device-facts.ts'];
+const NETINFO_CONNECTION_TYPE = 'src/lib/device-facts.ts';
 
 const MEETS_LIST_RESOURCE = 'src/lib/database/meets-list-resource.ts';
 const READ_THE_MEETS_LIST =
@@ -57,7 +57,7 @@ const OWNED_NAMES = [
     owners: [
       'src/components/ui/SearchField.tsx',
       'src/components/submit-meet/SubmitMeetForm.tsx',
-      'src/components/wrapped/WrappedSearchPage.tsx',
+      'src/components/wrapped/WrappedNameField.tsx',
     ],
     instead: 'Render SearchField from @/components/ui/SearchField: its clear button has a role and a label. A new form field adds its file here.',
   },
@@ -65,8 +65,8 @@ const OWNED_NAMES = [
     kind: 'import',
     source: '@react-native-community/netinfo',
     in: 'src/',
-    owners: ['src/lib/networkUtils.ts', ...NETINFO_CONFIGURATION_AND_CONNECTION_TYPE],
-    instead: 'Call isNetworkAvailable, watchNetworkStatus or onReconnect from @/lib/networkUtils, or useIsOffline or useRetryOnReconnect in a component.',
+    owners: ['src/lib/networkUtils.ts', NETINFO_CONNECTION_TYPE],
+    instead: 'Call isNetworkAvailable, watchNetworkStatus or onReconnect from @/lib/networkUtils, or useIsOffline or useRetryOnReconnect in a component. Configuring NetInfo drops every subscription made before it, so networkUtils does it once.',
   },
   {
     kind: 'import',

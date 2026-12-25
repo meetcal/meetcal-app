@@ -1,20 +1,21 @@
 import { LinearGradient } from "expo-linear-gradient";
 import { Stack, useRouter } from "expo-router";
-import React from "react";
+import React, { useCallback, useRef } from "react";
 import {
   ActivityIndicator,
+  Keyboard,
   Pressable,
   ScrollView,
   StyleSheet,
   Text,
-  TextInput,
   View,
 } from "react-native";
 import Animated, { FadeIn, FadeInDown, FadeInUp } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { IconSymbol } from "@/components/ui/IconSymbol";
+import { WrappedNameField } from "@/components/wrapped/WrappedNameField";
 import { wrappedStyles } from "@/components/wrapped/wrapped-styles";
-import { BlackAlpha, Palette, WhiteAlpha, WrappedGradients, WrappedPalette } from "@/constants/Palette";
+import { Palette, WhiteAlpha, WrappedGradients, WrappedPalette } from "@/constants/Palette";
 import type { WrappedSearch } from "@/hooks/useWrappedSearch";
 
 const SELECTABLE_YEAR_COUNT = 10;
@@ -29,18 +30,23 @@ export function WrappedSearchPage({ search }: { search: WrappedSearch }) {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const {
-    searchQuery,
-    onSearchTextChange,
     selectedYear,
     setSelectedYear,
     loading,
     isOffline,
-    suggestions,
-    loadingSuggestions,
-    didYouMean,
-    selectSuggestion,
     searchAthlete,
+    closeSuggestions,
   } = search;
+  const pageRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
+  const pageOffset = useRef(0);
+  const scrollPageBy = useCallback((distance: number) => {
+    pageRef.current?.scrollTo({ y: pageOffset.current + distance });
+  }, []);
+
+  const leaveSearchField = () => {
+    Keyboard.dismiss();
+    closeSuggestions();
+  };
 
   return (
     <View style={wrappedStyles.storyContainer}>
@@ -69,7 +75,13 @@ export function WrappedSearchPage({ search }: { search: WrappedSearch }) {
       </Pressable>
 
       <ScrollView
+        ref={pageRef}
         style={styles.searchScroll}
+        automaticallyAdjustKeyboardInsets
+        onScroll={({ nativeEvent }) => {
+          pageOffset.current = nativeEvent.contentOffset.y;
+        }}
+        scrollEventThrottle={16}
         contentContainerStyle={[
           styles.searchScrollContent,
           {
@@ -81,119 +93,92 @@ export function WrappedSearchPage({ search }: { search: WrappedSearch }) {
         ]}
         keyboardShouldPersistTaps="handled"
       >
-        {isOffline && (
-          <View style={styles.offlineBanner}>
-            <IconSymbol name="wifi.slash" size={16} color={WhiteAlpha[90]} />
-            <Text style={styles.offlineBannerText}>
-              This feature requires a connection. Connect to the internet to use Weightlifting Wrapped.
-            </Text>
-          </View>
-        )}
-        <Animated.View entering={FadeInDown.duration(600).delay(100)}>
-          <Text style={styles.searchPreTitle}>YOUR</Text>
-          <Text style={styles.searchTitle}>
+        <Pressable
+          testID="wrapped-page"
+          accessible={false}
+          onPress={leaveSearchField}
+          style={styles.searchPage}
+        >
+          {isOffline && (
+            <View style={styles.offlineBanner}>
+              <IconSymbol name="wifi.slash" size={16} color={WhiteAlpha[90]} />
+              <Text style={styles.offlineBannerText}>
+                This feature requires a connection. Connect to the internet to use Weightlifting Wrapped.
+              </Text>
+            </View>
+          )}
+          <Animated.View entering={FadeInDown.duration(600).delay(100)}>
+            <Text style={styles.searchPreTitle}>YOUR</Text>
+            <Text style={styles.searchTitle}>
 YEAR IN
 {"\n"}
 LIFTING
 </Text>
-          <View style={styles.searchTitleAccent} />
-        </Animated.View>
+            <View style={styles.searchTitleAccent} />
+          </Animated.View>
 
-        <Animated.View entering={FadeInUp.duration(500).delay(300)} style={styles.searchCard}>
-          <Text style={styles.inputLabel}>ATHLETE NAME</Text>
-          <View style={styles.inputWrapper}>
-            <IconSymbol name="magnifyingglass" size={18} color={WhiteAlpha[50]} />
-            <TextInput
-              style={styles.searchInput}
-              placeholder="Start typing a name..."
-              placeholderTextColor={WhiteAlpha[30]}
-              value={searchQuery}
-              onChangeText={onSearchTextChange}
-              autoCapitalize="words"
-              autoCorrect={false}
-              spellCheck={false}
-              returnKeyType="search"
-              onSubmitEditing={searchAthlete}
-            />
-            {loadingSuggestions && (
-              <ActivityIndicator size="small" color={WhiteAlpha[50]} style={styles.suggestionsSpinner} />
-            )}
-          </View>
-          {suggestions.length > 0 && (
-            <View style={styles.suggestionsContainer}>
-              {didYouMean && <Text style={[styles.inputLabel, styles.didYouMeanLabel]}>DID YOU MEAN…</Text>}
-              {suggestions.map((name) => (
-                <Pressable
-                  key={name}
-                  style={({ pressed }) => [styles.suggestionRow, pressed && styles.suggestionRowPressed]}
-                  onPress={() => selectSuggestion(name)}
-                  accessibilityRole="button"
-                  accessibilityLabel={name}
-                >
-                  <IconSymbol name="magnifyingglass" size={14} color={WhiteAlpha[35]} />
-                  <Text style={styles.suggestionText} numberOfLines={1}>{name}</Text>
-                </Pressable>
-              ))}
-            </View>
-          )}
+          <Animated.View entering={FadeInUp.duration(500).delay(300)} style={styles.searchCard}>
+            <Text style={wrappedStyles.inputLabel}>ATHLETE NAME</Text>
+            <WrappedNameField search={search} scrollPageBy={scrollPageBy} />
 
-          <Text style={styles.inputLabel}>SELECT YEAR</Text>
-          <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            contentContainerStyle={styles.yearRow}
-            style={styles.yearScroll}
-          >
-            {YEARS.map((year) => {
-              const isSelected = selectedYear === year;
-              return (
-                <Pressable
-                  key={year}
-                  onPress={() => setSelectedYear(year)}
-                  disabled={loading}
-                  style={[styles.yearPill, isSelected && styles.yearPillActive]}
-                  accessibilityRole="button"
-                  accessibilityLabel={String(year)}
-                  accessibilityState={{ selected: isSelected, disabled: loading }}
-                >
-                  <Text style={[styles.yearPillText, isSelected && styles.yearPillTextActive]}>
-                    {year}
-                  </Text>
-                </Pressable>
-              );
-            })}
-          </ScrollView>
-
-          <Pressable
-            style={({ pressed }) => [styles.unwrapButton, pressed && { opacity: 0.85 }]}
-            onPress={searchAthlete}
-            disabled={loading || isOffline}
-            accessibilityRole="button"
-            accessibilityLabel="Unwrap my year"
-            accessibilityState={{ busy: loading, disabled: loading || isOffline }}
-          >
-            <LinearGradient
-              colors={WrappedGradients.greenButton}
-              start={{ x: 0, y: 0 }}
-              end={{ x: 1, y: 0 }}
-              style={styles.unwrapButtonGradient}
+            <Text style={wrappedStyles.inputLabel}>SELECT YEAR</Text>
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={styles.yearRow}
+              style={styles.yearScroll}
             >
-              {loading ? (
-                <ActivityIndicator color={Palette.black} size="small" />
-              ) : (
-                <Text style={styles.unwrapButtonText}>UNWRAP MY YEAR</Text>
-              )}
-            </LinearGradient>
-          </Pressable>
-        </Animated.View>
+              {YEARS.map((year) => {
+                const isSelected = selectedYear === year;
+                return (
+                  <Pressable
+                    key={year}
+                    onPress={() => setSelectedYear(year)}
+                    disabled={loading}
+                    style={[styles.yearPill, isSelected && styles.yearPillActive]}
+                    accessibilityRole="button"
+                    accessibilityLabel={String(year)}
+                    accessibilityState={{ selected: isSelected, disabled: loading }}
+                  >
+                    <Text style={[styles.yearPillText, isSelected && styles.yearPillTextActive]}>
+                      {year}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </ScrollView>
 
-        <Animated.View entering={FadeIn.duration(500).delay(600)}>
-          <Text style={styles.searchFooter}>
-            Discover your year in weightlifting.
+            <Pressable
+              style={({ pressed }) => [styles.unwrapButton, pressed && { opacity: 0.85 }]}
+              onPress={searchAthlete}
+              disabled={loading || isOffline}
+              accessibilityRole="button"
+              accessibilityLabel="Unwrap my year"
+              accessibilityState={{ busy: loading, disabled: loading || isOffline }}
+            >
+              <LinearGradient
+                colors={WrappedGradients.greenButton}
+                start={{ x: 0, y: 0 }}
+                end={{ x: 1, y: 0 }}
+                style={styles.unwrapButtonGradient}
+              >
+                {loading ? (
+                  <ActivityIndicator color={Palette.black} size="small" />
+                ) : (
+                  <Text style={styles.unwrapButtonText}>UNWRAP MY YEAR</Text>
+                )}
+              </LinearGradient>
+            </Pressable>
+          </Animated.View>
+
+          <Animated.View entering={FadeIn.duration(500).delay(600)}>
+            <Text style={styles.searchFooter}>
+              Discover your year in weightlifting.
 {"\n"}
 See your stats in a shareable format.
 </Text>
-        </Animated.View>
+          </Animated.View>
+        </Pressable>
       </ScrollView>
     </View>
   );
@@ -217,6 +202,9 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   searchScrollContent: {
+    flexGrow: 1,
+  },
+  searchPage: {
     flexGrow: 1,
     justifyContent: "center",
   },
@@ -242,40 +230,13 @@ const styles = StyleSheet.create({
     marginBottom: 36,
   },
   searchCard: {
+    zIndex: 1,
     backgroundColor: WhiteAlpha[7],
     borderRadius: 20,
     padding: 24,
     marginBottom: 32,
     borderWidth: 1,
     borderColor: WhiteAlpha[8],
-  },
-  inputLabel: {
-    fontSize: 11,
-    fontWeight: "700",
-    color: WhiteAlpha[50],
-    letterSpacing: 2,
-    marginBottom: 10,
-  },
-  inputWrapper: {
-    flexDirection: "row",
-    alignItems: "center",
-    backgroundColor: WhiteAlpha[8],
-    borderRadius: 12,
-    paddingHorizontal: 14,
-    marginBottom: 24,
-    borderWidth: 1,
-    borderColor: WhiteAlpha[10],
-  },
-  searchInput: {
-    flex: 1,
-    paddingVertical: 14,
-    paddingHorizontal: 10,
-    fontSize: 16,
-    color: Palette.white,
-    fontWeight: "500",
-  },
-  suggestionsSpinner: {
-    marginRight: 4,
   },
   yearScroll: {
     marginBottom: 16,
@@ -345,36 +306,5 @@ const styles = StyleSheet.create({
     fontSize: 14,
     color: WhiteAlpha[95],
     lineHeight: 20,
-  },
-  suggestionsContainer: {
-    backgroundColor: BlackAlpha[45],
-    borderRadius: 12,
-    marginBottom: 20,
-    borderWidth: 1,
-    borderColor: WhiteAlpha[8],
-    overflow: "hidden",
-  },
-  suggestionRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    paddingVertical: 13,
-    paddingHorizontal: 14,
-    gap: 10,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: WhiteAlpha[6],
-  },
-  suggestionRowPressed: {
-    backgroundColor: WhiteAlpha[8],
-  },
-  didYouMeanLabel: {
-    paddingHorizontal: 14,
-    paddingTop: 12,
-    marginBottom: 4,
-  },
-  suggestionText: {
-    fontSize: 15,
-    fontWeight: "500",
-    color: WhiteAlpha[85],
-    flex: 1,
   },
 });

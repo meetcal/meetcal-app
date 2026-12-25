@@ -30,6 +30,7 @@ import { useSavedSessions } from "@/contexts/SavedSessionsContext";
 import { useSelectedMeet } from "@/contexts/SelectedMeetContext";
 import { useAppColors } from "@/hooks/useAppColors";
 import { useIsOffline } from "@/hooks/useIsOffline";
+import { usePullToRefresh } from "@/hooks/usePullToRefresh";
 import { useOnboardingStatus } from "@/hooks/useOnboardingStatus";
 import { usePaginatedSchedule } from "@/hooks/usePaginatedSchedule";
 import { useScheduleData } from "@/hooks/useScheduleData";
@@ -73,12 +74,13 @@ export default function ScheduleScreen() {
   const {
     schedule,
     isLoading,
-    isRefreshing,
     loadError,
     initialScrollIndex,
     source: scheduleSource,
     refreshSchedule,
   } = useScheduleData(selectedMeet, resolvedMeetTimeZone(meetDetails) ?? undefined);
+
+  const { refreshing, onRefresh } = usePullToRefresh(refreshSchedule);
 
   const onScheduleLayout = useStartupScreenReport(
     {
@@ -165,8 +167,7 @@ export default function ScheduleScreen() {
   const handleSelectMeet = useCallback(
     async (meetName: string) => {
       setShowFilterModal(false);
-      if (meetName === selectedMeet) return;
-      setIsChangingMeet(true);
+      setIsChangingMeet(meetName !== selectedMeet);
       try {
         await setSelectedMeet(meetName);
       } catch (error) {
@@ -186,12 +187,12 @@ export default function ScheduleScreen() {
           day={item}
           timeZone={meetTimeZoneLabel(meetZone, item.fullDate)}
           meet={selectedMeet || ""}
-          onRefreshComplete={refreshSchedule}
-          refreshing={isRefreshing}
+          onRefresh={onRefresh}
+          refreshing={refreshing}
         />
       </View>
     ),
-    [pageWidth, meetZone, refreshSchedule, isRefreshing, selectedMeet],
+    [pageWidth, meetZone, onRefresh, refreshing, selectedMeet],
   );
 
   const onboarding = (
@@ -332,8 +333,8 @@ export default function ScheduleScreen() {
           contentContainerStyle={styles.emptyStateContainer}
           refreshControl={
             <RefreshControl
-              refreshing={isRefreshing}
-              onRefresh={refreshSchedule}
+              refreshing={refreshing}
+              onRefresh={onRefresh}
               tintColor={colors.text}
             />
           }

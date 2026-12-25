@@ -2,6 +2,7 @@ import React from "react";
 import { Modal, StyleSheet, Text, View } from "react-native";
 import { act, create } from "react-test-renderer";
 import FilterSheet from "@/components/ui/filters/FilterSheet.ios";
+import { WindowInsetsProvider } from "@/contexts/WindowInsetsContext";
 
 jest.mock("react-native-safe-area-context", () => ({
   SafeAreaProvider: ({ children }: { children: React.ReactNode }) => children,
@@ -55,13 +56,15 @@ const AndroidFilterSheet = jest.requireActual<{ default: typeof FilterSheet }>(
 ).default;
 
 describe("FilterSheet (Android)", () => {
-  it("offsets the sheet from the side band rather than running under it", () => {
+  it("keeps the sheet below the window's top inset and off the side band", () => {
     let tree!: ReturnType<typeof create>;
     act(() => {
       tree = create(
-        <AndroidFilterSheet visible onClose={jest.fn()} header={<Text>Club</Text>}>
-          <Text>Body</Text>
-        </AndroidFilterSheet>,
+        <WindowInsetsProvider value={{ top: 24, bottom: 0, left: 84, right: 0 }}>
+          <AndroidFilterSheet visible onClose={jest.fn()} header={<Text>Club</Text>}>
+            <Text>Body</Text>
+          </AndroidFilterSheet>
+        </WindowInsetsProvider>,
       );
     });
 
@@ -69,6 +72,6 @@ describe("FilterSheet (Android)", () => {
       (node) => StyleSheet.flatten(node.props.style)?.borderTopLeftRadius === 16,
     )[0];
     const style = StyleSheet.flatten(sheet?.props.style);
-    expect({ left: style.left, right: style.right }).toEqual({ left: 84, right: 0 });
+    expect({ left: style.left, right: style.right, top: style.top }).toEqual({ left: 84, right: 0, top: 34 });
   });
 });
