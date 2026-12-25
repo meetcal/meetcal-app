@@ -6,6 +6,7 @@ const mockFetchApiYearBestsByNames = jest.fn();
 const mockLatestRows = jest.fn();
 
 jest.mock("@/lib/api/results-api", () => ({
+  SMALL_ROWS_NAMES_CHUNK_SIZE: jest.requireActual("@/lib/api/results-api").SMALL_ROWS_NAMES_CHUNK_SIZE,
   fetchApiYearBestsByNames: (names: string[], cutoffDate?: string, options?: { latestWhenEmpty?: boolean }) =>
     jest
       .requireActual("@/test-support/latest-bests")
