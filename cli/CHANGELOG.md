@@ -1,5 +1,19 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- `login` keeps waiting for approval when the connection drops for a moment. One refused connection
+  used to end it; now it takes five failed checks in a row.
+- `search`, `progress`, `qualify` and `h2h` fail and name the lifter when a `--lifter` id has no
+  results, and `--other` fails when the name has no such results, instead of printing a report about
+  nobody.
+- `attendance` shows a meet's own dates, in the table and in `--format json` and `csv`, instead of
+  the dates on its results, which can all be the last day. Meets of one year are listed by those dates.
+- `nat-rankings` and `nat-ranking-year` fail and name the division, federation and year when nobody is
+  ranked, instead of printing an empty table.
+
 ## 4.1.0
 
 ### Added
