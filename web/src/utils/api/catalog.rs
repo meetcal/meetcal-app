@@ -33,6 +33,7 @@ pub(crate) const SUBSCRIPTION_FUNCTIONS: &[&str] = &[
     "meets:packageForMeet",
 ];
 
+#[cfg(test)]
 pub(crate) const SUBSCRIPTION_ACTIONS: &[&str] = &[
     "results:leaderboard",
     "results:groupYears",
@@ -51,8 +52,8 @@ pub(crate) enum Body {
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Query {
     pub function: &'static str,
-    pub body: Body,
-    pub revalidates: bool,
+    pub(super) body: Body,
+    pub(super) revalidates: bool,
 }
 
 impl Query {
@@ -60,7 +61,7 @@ impl Query {
         SUBSCRIPTION_FUNCTIONS.contains(&self.function)
     }
 
-    pub(super) const fn value(function: &'static str) -> Self {
+    const fn value(function: &'static str) -> Self {
         Self {
             function,
             body: Body::Value,
@@ -68,7 +69,7 @@ impl Query {
         }
     }
 
-    pub(super) const fn tagged(function: &'static str) -> Self {
+    const fn tagged(function: &'static str) -> Self {
         Self {
             function,
             body: Body::JsonText,
@@ -77,50 +78,62 @@ impl Query {
     }
 }
 
-pub(crate) mod queries {
-    use super::Query;
+macro_rules! queries {
+    ($($kind:ident $name:ident = $function:literal,)+) => {
+        pub(crate) mod queries {
+            use super::Query;
 
-    pub(crate) const UPCOMING_MEETS: Query = Query::tagged("meets:list");
-    pub(crate) const COMPLETED_MEETS: Query = Query::tagged("meets:completed");
-    pub(crate) const MEET_SCHEDULE: Query = Query::tagged("meets:schedule");
-    pub(crate) const MEET_ATHLETES: Query = Query::tagged("meets:athletes");
-    pub(crate) const MEET_RESULTS: Query = Query::tagged("results:byMeet");
-    pub(crate) const SEARCH: Query = Query::value("results:search");
-    pub(crate) const ATHLETE: Query = Query::value("results:athlete");
-    pub(crate) const RECORDS: Query = Query::tagged("reference:records");
-    pub(crate) const RECORD_CATEGORIES: Query = Query::tagged("reference:recordCategories");
-    pub(crate) const QUALIFYING_TOTAL_CATEGORIES: Query =
-        Query::tagged("reference:qualifyingTotalCategories");
-    pub(crate) const STANDARDS: Query = Query::tagged("reference:standards");
-    pub(crate) const QUALIFYING_TOTALS: Query = Query::tagged("reference:qualifyingTotals");
-    pub(crate) const INTL_RANKINGS: Query = Query::tagged("reference:intlRankings");
-    pub(crate) const NATIONAL_RANKINGS: Query = Query::tagged("reference:nationalRankings");
-    pub(crate) const NATIONAL_RANKINGS_BY_YEAR: Query =
-        Query::tagged("reference:nationalRankingsByYear");
-    pub(crate) const WSO_LIST: Query = Query::tagged("reference:wsoList");
-    pub(crate) const REGISTRATION_WSOS: Query = Query::value("reference:registrationWsos");
-    pub(crate) const WSO_RECORDS: Query = Query::tagged("reference:wsoRecords");
-    pub(crate) const ADAPTIVE_RECORDS: Query = Query::tagged("reference:adaptiveRecords");
-    pub(crate) const CLUBS: Query = Query::tagged("reference:clubs");
-    pub(crate) const CLUB_MEETS: Query = Query::value("reference:clubMeets");
-    pub(crate) const CLUB_MEET_STATS: Query = Query::value("reference:clubMeetStats");
-    pub(crate) const WSO_MEET_STATS: Query = Query::value("reference:wsoMeetStats");
-    pub(crate) const WRAPPED: Query = Query::value("results:wrapped");
+            $(pub(crate) const $name: Query = Query::$kind($function);)+
+
+            #[cfg(test)]
+            pub(crate) const ALL: &[Query] = &[$($name),+];
+        }
+    };
+}
+
+queries! {
+    tagged UPCOMING_MEETS = "meets:list",
+    tagged COMPLETED_MEETS = "meets:completed",
+    tagged MEET_SCHEDULE = "meets:schedule",
+    tagged MEET_ATHLETES = "meets:athletes",
+    tagged MEET_RESULTS = "results:byMeet",
+    value SEARCH = "results:search",
+    value ATHLETE = "results:athlete",
+    tagged RECORDS = "reference:records",
+    tagged RECORD_CATEGORIES = "reference:recordCategories",
+    tagged QUALIFYING_TOTAL_CATEGORIES = "reference:qualifyingTotalCategories",
+    tagged STANDARDS = "reference:standards",
+    tagged QUALIFYING_TOTALS = "reference:qualifyingTotals",
+    tagged INTL_RANKINGS = "reference:intlRankings",
+    tagged NATIONAL_RANKINGS = "reference:nationalRankings",
+    tagged NATIONAL_RANKINGS_BY_YEAR = "reference:nationalRankingsByYear",
+    tagged WSO_LIST = "reference:wsoList",
+    value REGISTRATION_WSOS = "reference:registrationWsos",
+    tagged WSO_RECORDS = "reference:wsoRecords",
+    tagged ADAPTIVE_RECORDS = "reference:adaptiveRecords",
+    tagged CLUBS = "reference:clubs",
+    value CLUB_MEETS = "reference:clubMeets",
+    value CLUB_MEET_STATS = "reference:clubMeetStats",
+    value WSO_MEET_STATS = "reference:wsoMeetStats",
+    value WRAPPED = "results:wrapped",
 }
 
 #[derive(Clone, Copy, Debug)]
-pub(crate) struct Action {
+pub(crate) struct PremiumAction {
     pub function: &'static str,
     pub timeout: Duration,
 }
 
 pub(crate) mod actions {
-    use super::{Action, Duration};
+    use super::{Duration, PremiumAction};
 
-    pub(crate) const WSO_ELITE: Action = Action {
+    pub(crate) const WSO_ELITE: PremiumAction = PremiumAction {
         function: "results:wsoElite",
         timeout: Duration::from_secs(120),
     };
+
+    #[cfg(test)]
+    pub(crate) const ALL: &[PremiumAction] = &[WSO_ELITE];
 }
 
 pub(super) fn carries_pass(query: Query, args: &Value) -> bool {

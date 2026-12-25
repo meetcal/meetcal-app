@@ -40,7 +40,7 @@ describe("National Rankings divisions", () => {
 
   it("offer the classes USAW adopted on Aug 1, 2026 first", () => {
     expect(getWeightClassGroups("Men", "Senior")[0]).toEqual({
-      label: "Current classes",
+      label: "Current Classes",
       divisions: ["60", "65", "70", "75", "85", "95", "110", "110+"].map((w) => `Open Men's ${w}kg`),
     });
     expect(getWeightClasses("Women", "Masters 40").slice(0, 8)).toEqual(
@@ -58,11 +58,11 @@ describe("National Rankings divisions", () => {
   it("list the retired 2025 classes after the current ones, once each", () => {
     expect(getWeightClassGroups("Men", "Junior")).toEqual([
       {
-        label: "Current classes",
+        label: "Current Classes",
         divisions: ["60", "65", "70", "75", "85", "95", "110", "110+"].map((w) => `Junior Men's ${w}kg`),
       },
       {
-        label: "2025 classes (before Aug 1, 2026)",
+        label: "2025 Classes (Before Aug 1, 2026)",
         divisions: ["71", "79", "88", "94"].map((w) => `Junior Men's ${w}kg`),
       },
     ]);
@@ -76,11 +76,11 @@ describe("National Rankings divisions", () => {
 
   it("head each option with its era for the picker", () => {
     const options = getWeightClassOptions("Women", "Senior");
-    expect(options[0]).toEqual({ value: "Open Women's 49kg", label: "Open Women's 49kg", group: "Current classes" });
+    expect(options[0]).toEqual({ value: "Open Women's 49kg", label: "Open Women's 49kg", group: "Current Classes" });
     expect(options.at(-1)).toEqual({
       value: "Open Women's 63kg",
       label: "Open Women's 63kg",
-      group: "2025 classes (before Aug 1, 2026)",
+      group: "2025 Classes (Before Aug 1, 2026)",
     });
   });
 

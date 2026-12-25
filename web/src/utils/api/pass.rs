@@ -1,9 +1,10 @@
 use super::*;
+use crate::auth::KeptForUser;
 use crate::utils::http::Failure;
 use anyhow::{Result, anyhow};
 use futures::future::{FutureExt, LocalBoxFuture, Shared};
 use serde::Deserialize;
-use serde_json::{Map, Value, json};
+use serde_json::{Map, Value};
 use std::{cell::RefCell, time::Duration};
 
 pub(super) const ACCESS_PASS: &str = "accessPass:pass";
@@ -69,10 +70,11 @@ pub(super) async fn read_with_pass(
 }
 
 fn access_pass_required() -> QueryResponse {
-    QueryResponse::Error {
-        error_message: "Server Error".to_owned(),
-        error_data: Some(json!({"status": 401, "error": "access pass required"})),
-    }
+    QueryResponse::Error(FunctionError {
+        status: Some(401),
+        code: None,
+        message: "access pass required".to_owned(),
+    })
 }
 
 pub(super) fn with_pass(args: &Value, pass: &str) -> Value {
@@ -146,11 +148,14 @@ pub(super) async fn refresh_entitlement(token: &str) -> Result<bool> {
     read_entitlement(response)
 }
 
+#[derive(Deserialize)]
+pub(super) struct Entitlement {
+    active: bool,
+}
+
 pub(super) fn read_entitlement(response: QueryResponse) -> Result<bool> {
-    answer_json(response)?
-        .get("active")
-        .and_then(Value::as_bool)
-        .ok_or_else(|| anyhow!("answer has no active flag"))
+    let entitlement: Entitlement = answered(REFRESH_ENTITLEMENT, response)??;
+    Ok(entitlement.active)
 }
 
 pub(super) fn unavailable(error: &anyhow::Error) -> PassRefusal {
@@ -167,6 +172,10 @@ pub(super) fn refusal_of(answer: Result<PassAnswer>) -> Result<AccessPass, PassR
     }
 }
 
+#[expect(
+    clippy::disallowed_methods,
+    reason = "the pass fetch tells a signed-out user from a token that could not be fetched"
+)]
 async fn pass_request_token() -> Result<String, PassRefusal> {
     crate::auth::requested_session_token()
         .await
@@ -305,7 +314,7 @@ async fn recalled_pass() -> Option<String> {
         state.stored_pass_read = true;
         first.then_some(state.generation)
     })?;
-    let user = crate::auth::signed_in_user()?;
+    let user = crate::auth::clerk_signed_in_user()?;
     let stored = read_store(stored_pass(&user, js_sys::Date::now())).await?;
     let pass = js_text(&stored, "pass")?;
     let until = js_sys::Reflect::get(&stored, &wasm_bindgen::JsValue::from_str("until"))
@@ -349,6 +358,10 @@ pub(super) async fn renewed_pass(refused: Option<&str>) -> Result<String, PassRe
     }
 }
 
+#[expect(
+    clippy::disallowed_methods,
+    reason = "a pass being fetched is shared by every read that waits for it, so no page owns it"
+)]
 pub(super) fn start_pass_fetch() -> (PassFetch, f64) {
     let started_at = js_sys::Date::now();
     let generation = ACCESS_PASS_STATE.with_borrow(|state| state.generation);
@@ -368,7 +381,7 @@ pub(super) fn start_pass_fetch() -> (PassFetch, f64) {
                         until,
                     });
                     state.failed_at = None;
-                    if let Some(user) = crate::auth::signed_in_user() {
+                    if let Some(user) = crate::auth::clerk_signed_in_user() {
                         let _ = store_pass(&user, &pass.pass, until);
                     }
                 }
@@ -404,11 +417,18 @@ pub(crate) async fn check_access() -> Result<(), PassRefusal> {
     fetch.await.map(|_| ())
 }
 
-pub(crate) fn forget_access_pass() {
+fn forget_access_pass() {
     ACCESS_PASS_STATE.with_borrow_mut(|state| {
         *state = PassState {
             generation: state.generation + 1,
             ..PassState::default()
         };
     });
+}
+
+pub fn forget_kept_for_user(kept: KeptForUser) {
+    match kept {
+        KeptForUser::AccessPass => forget_access_pass(),
+        KeptForUser::PremiumAnswers => forget_premium_answers_kept(),
+    }
 }

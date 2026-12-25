@@ -1,122 +1,59 @@
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import { expect, test } from "@playwright/test";
+import { mockAuth } from "./support/api";
 import { openApp } from "./support/app";
+import { enforceProductionCsp } from "./support/csp";
 
-const vercelConfig = JSON.parse(
-  readFileSync(join(process.cwd(), "vercel.json"), "utf8"),
-);
-const contentSecurityPolicy = vercelConfig.headers
-  .flatMap(({ headers }: { headers: Array<{ key: string; value: string }> }) => headers)
-  .find(({ key }: { key: string }) => key === "Content-Security-Policy").value;
+type AddedScript = { src: string; integrity: string | null; crossorigin: string | null };
+
+declare global {
+  interface Window {
+    __addedScripts: AddedScript[];
+  }
+}
 
 test("production CSP allows the Wasm app and authentication bootstrap", async ({ page }) => {
-  await page.addInitScript(() => {
-    const violations: string[] = [];
-    Object.assign(window, { __meetcalCspViolations: violations });
-    document.addEventListener("securitypolicyviolation", (event) => {
-      violations.push(`${event.violatedDirective}: ${event.blockedURI}`);
-    });
-  });
-
-  await page.addInitScript(() => {
-    Object.assign(window, {
-      __internal_ClerkUICtor: function ClerkUI() {},
-      Clerk: {
-        isSignedIn: false,
-        user: null,
-        load: async () => {},
-        addListener: () => {},
-        mountUserButton: () => {},
-        unmountUserButton: () => {},
-        mountSignIn: () => {},
-        unmountSignIn: () => {},
-        openSignIn: () => {},
-      },
-    });
-  });
-
-  await page.route("**/*", async (route) => {
-    const response = await route.fetch();
-    const headers = { ...response.headers() };
-    if (route.request().resourceType() === "document") {
-      headers["content-security-policy"] = contentSecurityPolicy.replace(
-        "; upgrade-insecure-requests",
-        "",
-      );
-    }
-    await route.fulfill({ response, headers });
-  });
+  const { violations } = await enforceProductionCsp(page);
+  await mockAuth(page, { signedIn: false });
 
   await openApp(page, "/");
   await expect(page.getByRole("heading", { level: 1 })).toHaveText(
     "Your Competition Schedule, Simplified",
   );
-  await expect(page.getByRole("button", { name: "Sign in" })).toBeEnabled();
-  const violations = await page.evaluate(
-    () => (window as typeof window & { __meetcalCspViolations: string[] }).__meetcalCspViolations,
-  );
-  expect(violations).toEqual([]);
-  await page.unrouteAll({ behavior: "ignoreErrors" });
+  await expect(page.getByRole("button", { name: "Sign In" })).toBeEnabled();
+  expect(await violations()).toEqual([]);
 });
 
 test("an auth SDK file that fails its integrity check never runs", async ({ page }) => {
   await page.addInitScript(() => {
-    const violations: string[] = [];
-    const scripts: Array<{ src: string; integrity: string | null; crossorigin: string | null }> = [];
-    Object.assign(window, { __meetcalCspViolations: violations, __meetcalScripts: scripts });
-    document.addEventListener("securitypolicyviolation", (event) => {
-      violations.push(`${event.violatedDirective}: ${event.blockedURI}`);
-    });
+    window.__addedScripts = [];
     new MutationObserver((mutations) => {
       for (const node of mutations.flatMap((mutation) => [...mutation.addedNodes])) {
         if (node instanceof HTMLScriptElement && node.src) {
-          scripts.push({ src: node.src, integrity: node.getAttribute("integrity"), crossorigin: node.getAttribute("crossorigin") });
+          window.__addedScripts.push({ src: node.src, integrity: node.getAttribute("integrity"), crossorigin: node.getAttribute("crossorigin") });
         }
       }
     }).observe(document, { childList: true, subtree: true });
   });
-  await page.route("**/*", async (route) => {
-    const url = route.request().url();
-    if (/cdn\.jsdelivr\.net\/npm\/@clerk\//.test(url)) {
-      await route.fulfill({
-        contentType: "application/javascript",
-        headers: { "access-control-allow-origin": "*" },
-        body: "window.__tampered = true; window.__internal_ClerkUICtor = function () {};",
-      });
-      return;
-    }
-    const response = await route.fetch();
-    const headers = { ...response.headers() };
-    if (route.request().resourceType() === "document") {
-      headers["content-security-policy"] = contentSecurityPolicy.replace(
-        "; upgrade-insecure-requests",
-        "",
-      );
-    }
-    await route.fulfill({ response, headers });
-  });
+  const { violations } = await enforceProductionCsp(page);
+  await page.route(/cdn\.jsdelivr\.net\/npm\/@clerk\//, (route) =>
+    route.fulfill({
+      contentType: "application/javascript",
+      headers: { "access-control-allow-origin": "*" },
+      body: "window.__tampered = true; window.__internal_ClerkUICtor = function () {};",
+    }),
+  );
+  const addedScripts = () => page.evaluate(() => window.__addedScripts);
 
   await page.goto("/");
   await expect(page.locator("header.site-header")).toBeVisible();
   await expect(page.locator("#app-loading")).toHaveCount(0);
-  const beforeSignIn = await page.evaluate(
-    () => (window as typeof window & { __meetcalScripts: Array<Record<string, string | null>> }).__meetcalScripts,
-  );
-  expect(beforeSignIn.filter(({ src }) => src?.includes("@clerk/")), "a public page loads Clerk only when asked").toEqual([]);
-  await page.getByRole("button", { name: "Sign in" }).click();
-  await expect(page.getByRole("button", { name: "Sign in" })).toBeDisabled();
-  const scripts = await page.evaluate(
-    () => (window as typeof window & { __meetcalScripts: Array<Record<string, string | null>> }).__meetcalScripts,
-  );
-  const clerkUi = scripts.find(({ src }) => src?.includes("cdn.jsdelivr.net/npm/@clerk/ui@"));
+  expect((await addedScripts()).filter(({ src }) => src.includes("@clerk/")), "a public page loads Clerk only when asked").toEqual([]);
+  await page.getByRole("button", { name: "Sign In" }).click();
+  await expect(page.getByRole("button", { name: "Sign In" })).toBeDisabled();
+  const clerkUi = (await addedScripts()).find(({ src }) => src.includes("cdn.jsdelivr.net/npm/@clerk/ui@"));
   expect(clerkUi?.integrity).toMatch(/^sha384-/);
   expect(clerkUi?.crossorigin).toBe("anonymous");
   await expect(page.locator('script[src*="cdn.jsdelivr.net/npm/@clerk/ui@"]')).toHaveCount(0);
   expect(await page.evaluate(() => "__tampered" in window)).toBe(false);
-  const violations = await page.evaluate(
-    () => (window as typeof window & { __meetcalCspViolations: string[] }).__meetcalCspViolations,
-  );
-  expect(violations).toEqual([]);
-  await page.unrouteAll({ behavior: "ignoreErrors" });
+  expect(await violations()).toEqual([]);
 });

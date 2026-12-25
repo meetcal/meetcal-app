@@ -3,9 +3,9 @@ name: Web CI
 on:
   push:
     branches: [main, master]
-    paths: ["web/**", "convex/**", "fixtures/wire/**", "fixtures/atlas-links.json", "src/lib/meet-submission.ts", "cli/README.md", "cli/src/fuzz_config.rs", "jest/fast-check-config.js", ".github/workflows/web.yml"]
+    paths: ["web/**", "convex/**", "fixtures/wire/**", "fixtures/atlas-links.json", "fixtures/title-case.json", "src/lib/meet-submission.ts", "cli/README.md", "cli/src/fuzz_config.rs", "cli/src/title_case.rs", "jest/fast-check-config.js", ".github/workflows/web.yml"]
   pull_request:
-    paths: ["web/**", "convex/**", "fixtures/wire/**", "fixtures/atlas-links.json", "src/lib/meet-submission.ts", "cli/README.md", "cli/src/fuzz_config.rs", "jest/fast-check-config.js", ".github/workflows/web.yml"]
+    paths: ["web/**", "convex/**", "fixtures/wire/**", "fixtures/atlas-links.json", "fixtures/title-case.json", "src/lib/meet-submission.ts", "cli/README.md", "cli/src/fuzz_config.rs", "cli/src/title_case.rs", "jest/fast-check-config.js", ".github/workflows/web.yml"]
   workflow_dispatch:
 
 permissions:
@@ -57,7 +57,7 @@ jobs:
         working-directory: .
         run: |
           site=true
-          if [ "$GITHUB_EVENT_NAME" = pull_request ] && git diff --quiet HEAD^1 HEAD -- web .github/workflows/web.yml; then
+          if [ "$GITHUB_EVENT_NAME" = pull_request ] && git diff --quiet HEAD^1 HEAD -- web fixtures/wire .github/workflows/web.yml; then
             site=false
           fi
           echo "site=$site" | tee -a "$GITHUB_OUTPUT"
@@ -194,7 +194,9 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          sparse-checkout: web
+          sparse-checkout: |
+            web
+            fixtures/wire
 
       - uses: actions/setup-node@v7
         with:

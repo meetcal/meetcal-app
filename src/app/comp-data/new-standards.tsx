@@ -134,7 +134,7 @@ function NewStandardsScreenContent() {
         data={standardsData}
         keyExtractor={(record) => record.weightClass}
         loading={isInitialLoading}
-        subject="standards table"
+        subject="Standards Table"
         error={fetchError}
         onRetry={retry}
         emptyMessage="No standards found for the selected filters."

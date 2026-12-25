@@ -6,6 +6,8 @@ import { useAppColors } from "@/hooks/useAppColors";
 import {
   checkMeetSubmissionForm,
   formatDateEntry,
+  formatMegabytes,
+  MAX_MEET_SUBMISSION_FILE_BYTES,
   MAX_MEET_SUBMISSION_FILES,
   MEET_SUBMISSION_PICKER_TYPES,
   meetSubmissionErrorMessage,
@@ -158,7 +160,7 @@ export function SubmitMeetForm({ onDone, bottomInset }: { onDone: () => void; bo
         Don&apos;t see your meet? Send us its schedule or start list and we&apos;ll add it.
       </ThemedText>
 
-      <ThemedText style={[styles.label, { color: colors.text }]}>Meet name</ThemedText>
+      <ThemedText style={[styles.label, { color: colors.text }]}>Meet Name</ThemedText>
       <TextInput
         testID="submit-meet-name"
         style={inputStyle}
@@ -173,7 +175,7 @@ export function SubmitMeetForm({ onDone, bottomInset }: { onDone: () => void; bo
 
       <View style={styles.dateRow}>
         <View style={styles.dateField}>
-          <ThemedText style={[styles.label, { color: colors.text }]}>Start date</ThemedText>
+          <ThemedText style={[styles.label, { color: colors.text }]}>Start Date</ThemedText>
           <TextInput
             testID="submit-meet-start-date"
             style={inputStyle}
@@ -187,7 +189,7 @@ export function SubmitMeetForm({ onDone, bottomInset }: { onDone: () => void; bo
           />
         </View>
         <View style={styles.dateField}>
-          <ThemedText style={[styles.label, { color: colors.text }]}>End date (optional)</ThemedText>
+          <ThemedText style={[styles.label, { color: colors.text }]}>End Date (Optional)</ThemedText>
           <TextInput
             testID="submit-meet-end-date"
             style={inputStyle}
@@ -204,7 +206,7 @@ export function SubmitMeetForm({ onDone, bottomInset }: { onDone: () => void; bo
 
       <ThemedText style={[styles.label, { color: colors.text }]}>Files</ThemedText>
       <ThemedText style={[styles.hint, { color: colors.secondaryText }]}>
-        {`PDFs, photos, spreadsheets or Word documents. Up to ${MAX_MEET_SUBMISSION_FILES} files, 20 MB each.`}
+        {`PDFs, photos, spreadsheets or Word documents. Up to ${MAX_MEET_SUBMISSION_FILES} files, ${formatMegabytes(MAX_MEET_SUBMISSION_FILE_BYTES)} each.`}
       </ThemedText>
       {files.length > 0 && (
         <View style={[styles.fileList, { backgroundColor: colors.card, borderColor: colors.border }]}>

@@ -16,7 +16,6 @@ import {
   NationalRanking,
   nationalRankingsResource,
 } from "@/lib/database/fetch-national-rankings";
-import { competitionRanks } from "@/lib/competition-rank";
 import { FilterState } from "@/types/nat-rankings";
 import { Gender } from "@/types/records";
 import { getWeightClasses, getWeightClassOptions } from "@/utils/nat-rankings";
@@ -82,10 +81,6 @@ function NationalRankingsScreenContent() {
     params: resourceParams,
     initialData: EMPTY_RANKINGS,
   });
-  const ranks = useMemo(
-    () => competitionRanks(rankings.map((athlete) => athlete.total)),
-    [rankings],
-  );
 
   const buildFilterSections = (
     tempFilters: Record<string, string>,
@@ -144,7 +139,7 @@ function NationalRankingsScreenContent() {
         virtualized
         keyExtractor={(athlete, index) => `${athlete.id}-${index}`}
         loading={loading}
-        subject="rankings table"
+        subject="Rankings Table"
         error={error}
         onRetry={retry}
         emptyMessage={
@@ -168,7 +163,7 @@ function NationalRankingsScreenContent() {
               },
             ]}
           >
-            <ThemedText style={styles.rankText}>{ranks[index]}</ThemedText>
+            <ThemedText style={styles.rankText}>{athlete.rank}</ThemedText>
             <ThemedText style={styles.nameText}>
               {athlete.name}
             </ThemedText>

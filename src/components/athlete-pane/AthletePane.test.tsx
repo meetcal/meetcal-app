@@ -266,7 +266,7 @@ describe("AthletePane", () => {
     await settle(() => {
       tree = create(element());
     });
-    expect(text()).toContain("Can't confirm your subscription");
+    expect(text()).toContain("Can't Confirm Your Subscription");
     expect(text()).not.toContain("Unlock with Premium");
     expect(mockFetch).not.toHaveBeenCalled();
   });

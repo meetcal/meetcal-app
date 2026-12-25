@@ -1,3 +1,9 @@
+pub(crate) const QUALIFYING_TOTALS_COLUMNS: usize = 5;
+pub(crate) const STANDARDS_COLUMNS: usize = 5;
+pub(crate) const RANKINGS_COLUMNS: usize = 8;
+pub(crate) const RECORDS_COLUMNS: usize = 7;
+pub(crate) const ADAPTIVE_RECORDS_COLUMNS: usize = 4;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct DataPageLink {
     pub path: &'static str,
@@ -56,7 +62,7 @@ pub const QUALIFYING_TOTALS: DataPageLink = DataPageLink {
     seo_title: "Weightlifting Qualifying Totals",
     access: Access::Subscription,
     first_view: FirstView::Table {
-        columns: super::qual_totals::HEADERS.len(),
+        columns: QUALIFYING_TOTALS_COLUMNS,
     },
 };
 
@@ -69,7 +75,7 @@ pub const STANDARDS: DataPageLink = DataPageLink {
     seo_title: "Weightlifting Standards",
     access: Access::Subscription,
     first_view: FirstView::Table {
-        columns: super::standards::HEADERS.len(),
+        columns: STANDARDS_COLUMNS,
     },
 };
 
@@ -153,7 +159,7 @@ pub const RANKINGS: DataPageLink = DataPageLink {
     seo_title: "International Weightlifting Rankings",
     access: Access::Subscription,
     first_view: FirstView::Table {
-        columns: super::rankings::HEADERS.len(),
+        columns: RANKINGS_COLUMNS,
     },
 };
 
@@ -177,7 +183,7 @@ pub const RECORDS: DataPageLink = DataPageLink {
     seo_title: "Weightlifting Records",
     access: Access::Subscription,
     first_view: FirstView::Table {
-        columns: super::records::HEADERS.len(),
+        columns: RECORDS_COLUMNS,
     },
 };
 
@@ -201,7 +207,7 @@ pub const ADAPTIVE_RECORDS: DataPageLink = DataPageLink {
     seo_title: "Adaptive Weightlifting Records",
     access: Access::Subscription,
     first_view: FirstView::Table {
-        columns: super::adaptive_records::HEADERS.len(),
+        columns: ADAPTIVE_RECORDS_COLUMNS,
     },
 };
 
@@ -251,7 +257,7 @@ mod tests {
 
     #[test]
     fn every_catalog_page_has_a_route_gated_by_its_access() {
-        let routes = include_str!("../../app.rs");
+        let routes = include_str!("../app.rs");
         for page in DATA_PAGES {
             let route = format!("path!(\"{}\")", page.path);
             let gated = format!("{route} view=|| view! {{ <SubscriptionGate page=catalog::");
@@ -272,7 +278,7 @@ mod tests {
 
     #[test]
     fn every_catalog_page_has_a_page_shell_indexed_by_its_access() {
-        let routes = include_str!("../../../shells/routes.txt");
+        let routes = include_str!("../../shells/routes.txt");
         for page in DATA_PAGES.iter().chain([&DATA_HOME]) {
             let stem = page.path.trim_start_matches('/');
             let escaped_title = page.seo_title.replace('&', "&amp;");
@@ -291,7 +297,7 @@ mod tests {
 
     #[test]
     fn free_pages_are_in_the_sitemap_and_the_rest_are_not() {
-        let sitemap = include_str!("../../../public/sitemap.xml");
+        let sitemap = include_str!("../../public/sitemap.xml");
         for page in DATA_PAGES {
             let entry = format!("<loc>https://www.meetcal.app{}</loc>", page.path);
             assert_eq!(

@@ -1,4 +1,4 @@
-use crate::pages::comp_data::catalog::{Access, DATA_HOME, DATA_PAGES};
+use crate::routes::catalog::{Access, DATA_HOME, DATA_PAGES};
 use leptos::prelude::*;
 use leptos_router::hooks::use_location;
 

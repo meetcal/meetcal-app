@@ -1,8 +1,9 @@
 use crate::auth::{AuthContext, AuthState};
 use crate::components::signed_in::SignedInOnly;
-use crate::utils::api::{self, DeviceLoginOutcome, PendingDeviceLogin};
+use crate::shared::loading::{Load, LoadState};
+use crate::shared::send::{Leaving, Send, SendState};
+use crate::utils::api::{self, Connector, DeviceLoginOutcome, PendingDeviceLogin};
 use leptos::prelude::*;
-use leptos::task::spawn_local;
 use leptos_router::components::A;
 use leptos_router::hooks::{use_navigate, use_query_map};
 
@@ -85,6 +86,8 @@ fn display_device_name(name: &str) -> String {
     shortened
 }
 
+const MANAGE_CONNECTIONS: &str = "manage";
+
 #[component]
 pub fn LinkPage() -> impl IntoView {
     let auth = expect_context::<AuthContext>();
@@ -100,7 +103,11 @@ pub fn LinkPage() -> impl IntoView {
                 view! {
                     <section class="access-card">
                         <SignedInOnly eyebrow="MeetCal MCP" sign_in_prompt=|| view! { "Sign in to manage access to MeetCal reports." }>
-                            <ConnectorAccess request=request.get_value() />
+                            {if request.with_value(|request| request == MANAGE_CONNECTIONS) {
+                                view! { <RevokeConnections /> }.into_any()
+                            } else {
+                                view! { <ConnectorAccess request=request.get_value() /> }.into_any()
+                            }}
                         </SignedInOnly>
                     </section>
                 }.into_any()
@@ -134,61 +141,46 @@ fn revoked_message(ended: u64) -> String {
     }
 }
 
-#[derive(Clone, Debug, PartialEq)]
-enum Revoke {
-    Idle,
-    Confirming,
-    Working,
-    Done(u64),
-    Failed(String),
-}
-
 #[component]
 fn RevokeCliLogins() -> impl IntoView {
-    let state = RwSignal::new(Revoke::Idle);
-    let revoke = move || {
-        state.set(Revoke::Working);
-        spawn_local(async move {
-            let next = match api::revoke_all_cli_logins().await {
-                Ok(ended) => Revoke::Done(ended),
-                Err(error) => Revoke::Failed(error.to_string()),
-            };
-            state.try_set(next);
-        });
-    };
+    let confirming = RwSignal::new(false);
+    let revoke = Send::new(
+        |()| async { api::revoke_all_cli_logins().await },
+        Leaving::Finish,
+    );
 
     view! {
         <section class="link-revoke" aria-label="CLI logins">
-            {move || match state.get() {
-                Revoke::Idle => view! {
-                    <button class="link-revoke-button" type="button" on:click=move |_| state.set(Revoke::Confirming)>
-                        "Sign out all CLI logins"
+            {move || revoke.with(|state| match state {
+                SendState::Done(ended) => view! {
+                    <p role="status">{revoked_message(*ended)}</p>
+                }.into_any(),
+                SendState::Failed { message, .. } => view! {
+                    <div role="alert">
+                        <p class="access-inline-error">{message.to_owned()}</p>
+                        <button class="link-revoke-button" type="button" on:click=move |_| revoke.retry()>"Try Again"</button>
+                    </div>
+                }.into_any(),
+                SendState::Idle if !confirming.get() => view! {
+                    <button class="link-revoke-button" type="button" on:click=move |_| confirming.set(true)>
+                        "Sign Out All CLI Logins"
                     </button>
                 }.into_any(),
-                Revoke::Confirming | Revoke::Working => {
-                    let working = state.get_untracked() == Revoke::Working;
+                asking @ (SendState::Idle | SendState::Sending(())) => {
+                    let working = asking == SendState::Sending(&());
                     view! {
                         <p>"Sign out every computer signed in with " <code>"meetcal login"</code> "?"</p>
                         <div class="link-revoke-actions">
-                            <button class="link-revoke-button link-revoke-confirm" type="button" disabled=working on:click=move |_| revoke()>
-                                {if working { "Signing out…" } else { "Sign out all" }}
+                            <button class="link-revoke-button link-revoke-confirm" type="button" disabled=working on:click=move |_| revoke.ask(())>
+                                {if working { "Signing out…" } else { "Sign Out All" }}
                             </button>
-                            <button class="link-revoke-button" type="button" disabled=working on:click=move |_| state.set(Revoke::Idle)>
+                            <button class="link-revoke-button" type="button" disabled=working on:click=move |_| confirming.set(false)>
                                 "Cancel"
                             </button>
                         </div>
                     }.into_any()
                 }
-                Revoke::Done(ended) => view! {
-                    <p role="status">{revoked_message(ended)}</p>
-                }.into_any(),
-                Revoke::Failed(message) => view! {
-                    <div role="alert">
-                        <p class="access-inline-error">{message}</p>
-                        <button class="link-revoke-button" type="button" on:click=move |_| revoke()>"Try again"</button>
-                    </div>
-                }.into_any(),
-            }}
+            })}
         </section>
     }
 }
@@ -202,7 +194,7 @@ fn CodeEntry(initial: String) -> impl IntoView {
     view! {
         <div class="access-heading">
             <p class="data-eyebrow">"MeetCal CLI"</p>
-            <h1>"Enter your code"</h1>
+            <h1>"Enter Your Code"</h1>
             <p>"Type the code " <code>"meetcal login"</code> " shows in your terminal."</p>
         </div>
         <form
@@ -262,325 +254,333 @@ fn CodeEntry(initial: String) -> impl IntoView {
     }
 }
 
-#[derive(Clone, Debug, PartialEq)]
-enum Step {
-    Looking,
-    Pending,
-    Approving,
-    Denying,
-    Approved,
-    Denied,
-    Gone { after_deny: bool },
-    Failed { message: String, retry: Action },
-}
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Action {
-    Describe,
-    Approve,
+enum Decision {
+    Allow,
     Deny,
 }
 
-fn step_after(action: Action, result: Result<DeviceLoginOutcome, String>) -> Step {
-    match (action, result) {
-        (_, Err(message)) => Step::Failed {
-            message,
-            retry: action,
-        },
-        (Action::Approve, Ok(DeviceLoginOutcome::Done)) => Step::Approved,
-        (Action::Deny, Ok(DeviceLoginOutcome::Done)) => Step::Denied,
-        (Action::Describe, Ok(DeviceLoginOutcome::Done)) => Step::Pending,
-        (_, Ok(DeviceLoginOutcome::Gone)) => Step::Gone {
-            after_deny: action == Action::Deny,
-        },
+#[derive(Clone, Copy)]
+struct ConsentCopy {
+    eyebrow: &'static str,
+    looking: &'static str,
+    question: &'static str,
+    intro: Option<&'static str>,
+    allow: &'static str,
+    allowing: &'static str,
+}
+
+fn consent_failed(message: &str, retry: impl Fn() + std::marker::Send + 'static) -> AnyView {
+    view! {
+        <div class="access-status access-error" role="alert">
+            <h1>"Something Went Wrong"</h1>
+            <p>{message.to_owned()}</p>
+            <button class="access-button" type="button" on:click=move |_| retry()>
+                "Try Again"
+            </button>
+        </div>
+    }
+    .into_any()
+}
+
+fn consent_ended(heading: &'static str, detail: AnyView) -> AnyView {
+    view! {
+        <div class="access-status link-result" role="status" aria-live="polite">
+            <h1>{heading}</h1>
+            {detail}
+        </div>
+    }
+    .into_any()
+}
+
+#[component]
+fn Consent<R, D>(
+    copy: ConsentCopy,
+    #[prop(optional)] looking_for: Option<String>,
+    request: Load<String, Option<R>>,
+    decision: Send<Decision, D>,
+    details: Callback<(R,), AnyView>,
+    expired: fn() -> AnyView,
+    finished: fn(&D) -> AnyView,
+) -> impl IntoView
+where
+    R: Clone + std::marker::Send + Sync + 'static,
+    D: 'static,
+{
+    let ask = move |deciding: Option<Decision>| {
+        request.with(|state| match state {
+            LoadState::Idle | LoadState::Loading => view! {
+                <div class="access-status" role="status" aria-live="polite">
+                    <span class="access-spinner" aria-hidden="true"></span>
+                    <h1>{copy.looking}</h1>
+                    {looking_for.clone().map(|sought| view! { <p><code>{sought}</code></p> })}
+                </div>
+            }
+            .into_any(),
+            LoadState::Failed(message) => consent_failed(message, move || request.retry()),
+            LoadState::Ready(None) => expired(),
+            LoadState::Ready(Some(asked)) => {
+                let busy = deciding.is_some();
+                let label = |choice, label, sending| {
+                    if deciding == Some(choice) {
+                        sending
+                    } else {
+                        label
+                    }
+                };
+                view! {
+                    <div class="access-heading">
+                        <p class="data-eyebrow">{copy.eyebrow}</p>
+                        <h1>{copy.question}</h1>
+                        {copy.intro.map(|intro| view! { <p>{intro}</p> })}
+                    </div>
+                    {details.run((asked.clone(),))}
+                    <div class="link-actions" aria-busy=busy.then_some("true")>
+                        <button class="access-button" type="button" disabled=busy on:click=move |_| decision.ask(Decision::Allow)>
+                            {label(Decision::Allow, copy.allow, copy.allowing)}
+                        </button>
+                        <button class="access-button access-button-secondary" type="button" disabled=busy on:click=move |_| decision.ask(Decision::Deny)>
+                            {label(Decision::Deny, "Deny", "Denying…")}
+                        </button>
+                    </div>
+                }
+                .into_any()
+            }
+        })
+    };
+    move || {
+        decision.with(|state| match state {
+            SendState::Idle => ask(None),
+            SendState::Sending(deciding) => ask(Some(*deciding)),
+            SendState::Failed { message, .. } => consent_failed(message, move || decision.retry()),
+            SendState::Done(decided) => finished(decided),
+        })
     }
 }
 
 #[component]
 fn ApproveCode(code: String) -> impl IntoView {
-    let step = RwSignal::new(Step::Looking);
-    let login = RwSignal::new(None::<PendingDeviceLogin>);
     let code = StoredValue::new(code);
-
-    let run = move |action: Action| {
-        step.set(match action {
-            Action::Describe => Step::Looking,
-            Action::Approve => Step::Approving,
-            Action::Deny => Step::Denying,
-        });
-        let code = code.get_value();
-        spawn_local(async move {
-            let result = match action {
-                Action::Describe => api::describe_device_login(&code).await.map(|found| {
-                    let outcome = if found.is_some() {
-                        DeviceLoginOutcome::Done
-                    } else {
-                        DeviceLoginOutcome::Gone
-                    };
-                    login.try_set(found);
-                    outcome
-                }),
-                Action::Approve => api::approve_device_login(&code).await,
-                Action::Deny => api::deny_device_login(&code).await,
-            };
-            step.try_set(step_after(
-                action,
-                result.map_err(|error| error.to_string()),
-            ));
-        });
-    };
-    run(Action::Describe);
-
-    view! {
-        {move || match step.get() {
-            Step::Looking => view! {
-                <div class="access-status" role="status" aria-live="polite">
-                    <span class="access-spinner" aria-hidden="true"></span>
-                    <h1>"Looking up your code"</h1>
-                    <p><code>{code.get_value()}</code></p>
-                </div>
-            }.into_any(),
-            current @ (Step::Pending | Step::Approving | Step::Denying) => {
-                let busy = current != Step::Pending;
-                let approving = current == Step::Approving;
-                let denying = current == Step::Denying;
-                let (device, ago) = login.with_untracked(|login| {
-                    login.as_ref().map_or_else(
-                        || ("Unnamed device".to_owned(), "just now".to_owned()),
-                        |login| (
-                            display_device_name(&login.device_name),
-                            requested_ago(login.created_at, js_sys::Date::now()),
-                        ),
-                    )
-                });
-                view! {
-                    <div class="access-heading">
-                        <p class="data-eyebrow">"MeetCal CLI"</p>
-                        <h1>"Sign in the MeetCal CLI?"</h1>
-                        <p>"A device is asking to sign in to your MeetCal account."</p>
-                    </div>
-                    <dl class="link-details">
-                        <div>
-                            <dt>"Device"</dt>
-                            <dd>
-                                "“"<span class="link-device">{device}</span>"”"
-                                <small class="link-device-note">"The name the device gave itself"</small>
-                            </dd>
-                        </div>
-                        <div><dt>"Code"</dt><dd><code>{code.get_value()}</code></dd></div>
-                        <div><dt>"Requested"</dt><dd>{ago}</dd></div>
-                    </dl>
-                    <div class="link-warning" role="note">
-                        <strong>"Only approve if you just ran " <code>"meetcal login"</code> " yourself"</strong>
-                        " and this code matches your terminal. The device chose its own name. If someone sent you this link, tap Deny."
-                    </div>
-                    <div class="link-actions" aria-busy=move || busy.then_some("true")>
-                        <button class="access-button" type="button" disabled=busy on:click=move |_| run(Action::Approve)>
-                            {if approving { "Approving…" } else { "Approve" }}
-                        </button>
-                        <button class="access-button access-button-secondary" type="button" disabled=busy on:click=move |_| run(Action::Deny)>
-                            {if denying { "Denying…" } else { "Deny" }}
-                        </button>
-                    </div>
-                }.into_any()
+    let request = Load::new(
+        move || Some(code.get_value()),
+        |code: String| async move { api::describe_device_login(&code).await },
+    );
+    let decision = Send::new(
+        move |decision: Decision| {
+            let code = code.get_value();
+            async move {
+                let outcome = match decision {
+                    Decision::Allow => api::approve_device_login(&code).await,
+                    Decision::Deny => api::deny_device_login(&code).await,
+                };
+                Ok((decision, outcome?))
             }
-            Step::Approved => view! {
-                <div class="access-status link-result" role="status" aria-live="polite">
-                    <span class="link-result-icon" aria-hidden="true">"✓"</span>
-                    <h1>"CLI signed in"</h1>
-                    <p>"Done — you can return to your terminal."</p>
-                </div>
-            }.into_any(),
-            Step::Denied => view! {
-                <div class="access-status link-result" role="status" aria-live="polite">
-                    <h1>"Request denied"</h1>
-                    <p>"That device was not signed in. You can close this page."</p>
-                </div>
-            }.into_any(),
-            Step::Gone { after_deny: false } => view! {
-                <div class="access-status link-result" role="status" aria-live="polite">
-                    <h1>"Code expired"</h1>
-                    <p>"This code has expired or was already used. Run " <code>"meetcal login"</code> " again."</p>
-                    <A href="/link" attr:class="access-button access-button-secondary">"Enter another code"</A>
-                </div>
-            }.into_any(),
-            Step::Gone { after_deny: true } => view! {
-                <div class="access-status link-result" role="status" aria-live="polite">
-                    <h1>"Code expired"</h1>
-                    <p>"This code has expired or was already used, so it could not be denied."</p>
-                    <p>"If a computer you don’t recognise is signed in, sign out all CLI logins below."</p>
-                </div>
-            }.into_any(),
-            Step::Failed { message, retry } => view! {
-                <div class="access-status access-error" role="alert">
-                    <h1>"Something went wrong"</h1>
-                    <p>{message}</p>
-                    <button class="access-button" type="button" on:click=move |_| run(retry)>
-                        "Try again"
-                    </button>
-                </div>
-            }.into_any(),
-        }}
-    }
-}
-
-const CONNECTOR_EXPIRED: &str = "This request has expired. Reconnect from your app.";
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum ConnectorAction {
-    Describe,
-    Allow,
-    Deny,
-    Revoke,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum ConnectorOutcome {
-    Found,
-    Expired,
-    Returning,
-    NotReturned,
-    Revoked,
-}
-
-#[derive(Clone, Debug, PartialEq)]
-enum Connection {
-    Checking,
-    Asking,
-    Deciding,
-    Finished(&'static str),
-    Failed {
-        message: String,
-        retry: ConnectorAction,
-    },
-}
-
-fn connection_after(
-    action: ConnectorAction,
-    result: Result<ConnectorOutcome, String>,
-) -> Connection {
-    match result {
-        Err(message) => Connection::Failed {
-            message,
-            retry: action,
         },
-        Ok(ConnectorOutcome::Found) => Connection::Asking,
-        Ok(ConnectorOutcome::Expired) => Connection::Finished(CONNECTOR_EXPIRED),
-        Ok(ConnectorOutcome::Returning) => Connection::Finished("Returning to your app…"),
-        Ok(ConnectorOutcome::NotReturned) => {
-            Connection::Finished("Reconnect from your app to try again.")
-        }
-        Ok(ConnectorOutcome::Revoked) => {
-            Connection::Finished("All MCP connections have been revoked.")
-        }
+        Leaving::Finish,
+    );
+    view! {
+        <Consent
+            copy=ConsentCopy {
+                eyebrow: "MeetCal CLI",
+                looking: "Looking Up Your Code",
+                question: "Sign In the MeetCal CLI?",
+                intro: Some("A device is asking to sign in to your MeetCal account."),
+                allow: "Approve",
+                allowing: "Approving…",
+            }
+            looking_for=code.get_value()
+            request
+            decision
+            details=Callback::new(move |(login,)| login_details(&login, code.get_value()))
+            expired=login_expired
+            finished=login_finished
+        />
     }
+}
+
+fn login_details(login: &PendingDeviceLogin, code: String) -> AnyView {
+    view! {
+        <dl class="link-details">
+            <div>
+                <dt>"Device"</dt>
+                <dd>
+                    "“"<span class="link-device">{display_device_name(&login.device_name)}</span>"”"
+                    <small class="link-device-note">"The name the device gave itself"</small>
+                </dd>
+            </div>
+            <div><dt>"Code"</dt><dd><code>{code}</code></dd></div>
+            <div><dt>"Requested"</dt><dd>{requested_ago(login.created_at, js_sys::Date::now())}</dd></div>
+        </dl>
+        <div class="link-warning" role="note">
+            <strong>"Only approve if you just ran " <code>"meetcal login"</code> " yourself"</strong>
+            " and this code matches your terminal. The device chose its own name. If someone sent you this link, tap Deny."
+        </div>
+    }
+    .into_any()
+}
+
+fn login_expired() -> AnyView {
+    consent_ended(
+        "Code Expired",
+        view! {
+            <p>"This code has expired or was already used. Run " <code>"meetcal login"</code> " again."</p>
+            <A href="/link" attr:class="access-button access-button-secondary">"Enter Another Code"</A>
+        }
+        .into_any(),
+    )
+}
+
+fn login_finished((decision, outcome): &(Decision, DeviceLoginOutcome)) -> AnyView {
+    match (decision, outcome) {
+        (Decision::Allow, DeviceLoginOutcome::Done) => view! {
+            <div class="access-status link-result" role="status" aria-live="polite">
+                <span class="link-result-icon" aria-hidden="true">"✓"</span>
+                <h1>"CLI Signed In"</h1>
+                <p>"Done — you can return to your terminal."</p>
+            </div>
+        }
+        .into_any(),
+        (Decision::Deny, DeviceLoginOutcome::Done) => consent_ended(
+            "Request Denied",
+            view! { <p>"That device was not signed in. You can close this page."</p> }.into_any(),
+        ),
+        (Decision::Allow, DeviceLoginOutcome::Gone) => login_expired(),
+        (Decision::Deny, DeviceLoginOutcome::Gone) => consent_ended(
+            "Code Expired",
+            view! {
+                <p>"This code has expired or was already used, so it could not be denied."</p>
+                <p>"If a computer you don’t recognise is signed in, sign out all CLI logins below."</p>
+            }
+            .into_any(),
+        ),
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Returned {
+    ToApp,
+    Unopened,
+    Expired,
 }
 
 #[component]
 fn ConnectorAccess(request: String) -> impl IntoView {
-    let manage = request == "manage";
-    let request = StoredValue::new(request);
-    let client = RwSignal::new(None::<api::Connector>);
-    let step = RwSignal::new(if manage {
-        Connection::Asking
-    } else {
-        Connection::Checking
-    });
-
-    let run = move |action: ConnectorAction| {
-        step.set(if action == ConnectorAction::Describe {
-            Connection::Checking
-        } else {
-            Connection::Deciding
-        });
-        let id = request.get_value();
-        spawn_local(async move {
-            let result = match action {
-                ConnectorAction::Describe => api::connector(&id).await.map(|found| {
-                    let outcome = if found.is_some() {
-                        ConnectorOutcome::Found
-                    } else {
-                        ConnectorOutcome::Expired
-                    };
-                    client.try_set(found);
-                    outcome
-                }),
-                ConnectorAction::Revoke => api::revoke_connectors()
-                    .await
-                    .map(|_| ConnectorOutcome::Revoked),
-                ConnectorAction::Allow | ConnectorAction::Deny => {
-                    api::decide_connector(&id, action == ConnectorAction::Allow)
-                        .await
-                        .map(|redirect| {
-                            let still_deciding =
-                                step.try_get_untracked() == Some(Connection::Deciding);
-                            match redirect {
-                                Some(url)
-                                    if still_deciding
-                                        && window().location().replace(&url).is_ok() =>
-                                {
-                                    ConnectorOutcome::Returning
-                                }
-                                _ => ConnectorOutcome::NotReturned,
-                            }
-                        })
-                }
-            };
-            step.try_set(connection_after(
-                action,
-                result.map_err(|error| error.to_string()),
-            ));
-        });
-    };
-    if !manage {
-        run(ConnectorAction::Describe);
-    }
-
+    let id = StoredValue::new(request);
+    let request = Load::new(
+        move || Some(id.get_value()),
+        |id: String| async move { api::connector(&id).await },
+    );
+    let decision = Send::new(
+        move |decision: Decision| {
+            let asked = id.get_value();
+            async move {
+                let redirect = api::decide_connector(&asked, decision == Decision::Allow).await?;
+                let page_is_open = id.try_get_value().is_some();
+                Ok(match redirect {
+                    Some(url) if page_is_open && window().location().replace(&url).is_ok() => {
+                        Returned::ToApp
+                    }
+                    Some(_) => Returned::Unopened,
+                    None => Returned::Expired,
+                })
+            }
+        },
+        Leaving::Finish,
+    );
     view! {
-        {move || match step.get() {
-            Connection::Checking => view! { <p role="status">"Checking connection…"</p> }.into_any(),
-            Connection::Finished(text) => view! { <p role="status">{text}</p> }.into_any(),
-            Connection::Failed { message, retry } => view! {
-                <div role="alert">
-                    <p>{message}</p>
-                    <button class="access-button" type="button" on:click=move |_| run(retry)>"Try Again"</button>
-                </div>
-            }.into_any(),
-            current @ (Connection::Asking | Connection::Deciding) => {
-                let busy = current == Connection::Deciding;
-                if manage {
-                    view! {
+        <Consent
+            copy=ConsentCopy {
+                eyebrow: "MeetCal MCP",
+                looking: "Checking the Connection",
+                question: "Connect to MeetCal?",
+                intro: None,
+                allow: "Allow Access",
+                allowing: "Allowing…",
+            }
+            request
+            decision
+            details=Callback::new(|(app,)| connector_details(app))
+            expired=connector_expired
+            finished=connector_finished
+        />
+    }
+}
+
+fn connector_details(app: Connector) -> AnyView {
+    view! {
+        <dl class="connector-details">
+            <dt>"App Name Provided by Client"</dt><dd><bdi>{app.name}</bdi></dd>
+            <dt>"Return Address"</dt><dd><bdi>{app.redirect}</bdi></dd>
+        </dl>
+        <div class="connector-permission">
+            "Allow this app to read MeetCal reports, including data available through your subscription, for "{app.days}" days. Only approve a connection you started."
+        </div>
+    }
+    .into_any()
+}
+
+fn connector_expired() -> AnyView {
+    consent_ended(
+        "Request Expired",
+        view! { <p>"This request has expired. Reconnect from your app."</p> }.into_any(),
+    )
+}
+
+fn connector_finished(returned: &Returned) -> AnyView {
+    match returned {
+        Returned::ToApp => consent_ended("Returning to your app…", ().into_any()),
+        Returned::Unopened => consent_ended(
+            "Return to Your App",
+            view! { <p>"Your choice was saved, but this page could not open your app."</p> }
+                .into_any(),
+        ),
+        Returned::Expired => connector_expired(),
+    }
+}
+
+#[component]
+fn RevokeConnections() -> impl IntoView {
+    let revoke = Send::new(
+        |()| async { api::revoke_connectors().await },
+        Leaving::Finish,
+    );
+    move || {
+        revoke.with(|state| match state {
+            SendState::Done(_) => {
+                consent_ended("All MCP Connections Have Been Revoked", ().into_any())
+            }
+            SendState::Failed { message, .. } => consent_failed(message, move || revoke.retry()),
+            asking @ (SendState::Idle | SendState::Sending(())) => {
+                let working = asking == SendState::Sending(&());
+                view! {
+                    <div class="access-heading">
+                        <p class="data-eyebrow">"MeetCal MCP"</p>
                         <h1>"Revoke MCP Access?"</h1>
                         <p>"All connected apps will need your permission again."</p>
-                        <button class="access-button" type="button" disabled=busy on:click=move |_| run(ConnectorAction::Revoke)>"Revoke All Connections"</button>
-                    }.into_any()
-                } else {
-                    let app = client.get_untracked();
-                    view! {
-                        <div class="access-heading"><h1>"Connect to MeetCal?"</h1></div>
-                        {app.map(|app| view! {
-                            <dl class="connector-details">
-                                <dt>"App Name Provided by Client"</dt><dd><bdi>{app.name}</bdi></dd>
-                                <dt>"Return Address"</dt><dd><bdi>{app.redirect}</bdi></dd>
-                            </dl>
-                            <div class="connector-permission">
-                                "Allow this app to read MeetCal reports, including data available through your subscription, for "{app.days}" days. Only approve a connection you started."
-                            </div>
-                        })}
-                        <div class="link-actions">
-                            <button class="access-button" type="button" disabled=busy on:click=move |_| run(ConnectorAction::Allow)>"Allow Access"</button>
-                            <button class="access-button access-button-secondary" type="button" disabled=busy on:click=move |_| run(ConnectorAction::Deny)>"Deny"</button>
-                        </div>
-                    }.into_any()
+                    </div>
+                    <button class="access-button" type="button" disabled=working on:click=move |_| revoke.ask(())>
+                        {if working { "Revoking…" } else { "Revoke All Connections" }}
+                    </button>
                 }
+                .into_any()
             }
-        }}
+        })
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::utils::sources::server_constant;
+
+    #[test]
+    fn a_user_code_is_as_long_as_the_servers() {
+        let server = include_str!("../../../convex/deviceLogin.ts");
+        assert_eq!(
+            server_constant(server, "USER_CODE_LENGTH"),
+            USER_CODE_LENGTH as f64
+        );
+    }
 
     const MINUTE: f64 = 60_000.0;
 
@@ -675,73 +675,5 @@ mod tests {
         assert!(shown.ends_with('…'));
         let exact = "y".repeat(MAX_DEVICE_NAME_CHARS);
         assert_eq!(display_device_name(&exact), exact);
-    }
-
-    #[test]
-    fn each_answer_moves_the_page_on() {
-        use DeviceLoginOutcome::{Done, Gone};
-        assert_eq!(step_after(Action::Describe, Ok(Done)), Step::Pending);
-        assert_eq!(
-            step_after(Action::Describe, Ok(Gone)),
-            Step::Gone { after_deny: false }
-        );
-        assert_eq!(step_after(Action::Approve, Ok(Done)), Step::Approved);
-        assert_eq!(
-            step_after(Action::Approve, Ok(Gone)),
-            Step::Gone { after_deny: false }
-        );
-        assert_eq!(step_after(Action::Deny, Ok(Done)), Step::Denied);
-        assert_eq!(
-            step_after(Action::Deny, Ok(Gone)),
-            Step::Gone { after_deny: true }
-        );
-        for action in [Action::Describe, Action::Approve, Action::Deny] {
-            assert_eq!(
-                step_after(action, Err("offline".to_owned())),
-                Step::Failed {
-                    message: "offline".to_owned(),
-                    retry: action
-                }
-            );
-        }
-    }
-
-    #[test]
-    fn each_connector_answer_moves_the_page_on() {
-        use ConnectorOutcome::{Expired, Found, NotReturned, Returning, Revoked};
-        assert_eq!(
-            connection_after(ConnectorAction::Describe, Ok(Found)),
-            Connection::Asking
-        );
-        assert_eq!(
-            connection_after(ConnectorAction::Describe, Ok(Expired)),
-            Connection::Finished(CONNECTOR_EXPIRED)
-        );
-        assert_eq!(
-            connection_after(ConnectorAction::Allow, Ok(Returning)),
-            Connection::Finished("Returning to your app…")
-        );
-        assert_eq!(
-            connection_after(ConnectorAction::Deny, Ok(NotReturned)),
-            Connection::Finished("Reconnect from your app to try again.")
-        );
-        assert_eq!(
-            connection_after(ConnectorAction::Revoke, Ok(Revoked)),
-            Connection::Finished("All MCP connections have been revoked.")
-        );
-        for action in [
-            ConnectorAction::Describe,
-            ConnectorAction::Allow,
-            ConnectorAction::Deny,
-            ConnectorAction::Revoke,
-        ] {
-            assert_eq!(
-                connection_after(action, Err("offline".to_owned())),
-                Connection::Failed {
-                    message: "offline".to_owned(),
-                    retry: action
-                }
-            );
-        }
     }
 }

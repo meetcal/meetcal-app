@@ -13,8 +13,8 @@ describe("noMeetState", () => {
   it("tells offline apart from no meets, and offers a retry for both", () => {
     const offline = noMeetState({ isOffline: true, hasMeets: false });
     const empty = noMeetState({ isOffline: false, hasMeets: false });
-    expect(offline).toMatchObject({ title: "You're offline", action: "refresh" });
-    expect(empty).toMatchObject({ title: "No meets available", action: "refresh" });
+    expect(offline).toMatchObject({ title: "You're Offline", action: "refresh" });
+    expect(empty).toMatchObject({ title: "No Meets Available", action: "refresh" });
     expect(offline.message).not.toBe(empty.message);
   });
 });

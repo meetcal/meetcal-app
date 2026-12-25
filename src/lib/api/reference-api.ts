@@ -1,4 +1,4 @@
-import { nullableNumber, nullableString, validateRows, validateStringList } from '@/lib/api/api-validators';
+import { assertHasFields, nullableNumber, nullableString, validateRows, validateStringList } from '@/lib/api/api-validators';
 import { copiedList, freshValue, getRevalidated, revalidateTagged, type TaggedAnswer } from '@/lib/api/revalidated-reads';
 
 export type ApiRecordRow = {
@@ -41,6 +41,7 @@ export type ApiIntlRankingRow = {
 export type ApiNationalRankingRow = {
   name: string | null;
   total: number | null;
+  rank: number | null;
 };
 
 export type ApiWsoRecordRow = {
@@ -110,9 +111,11 @@ function validateApiIntlRankings(json: unknown): readonly Readonly<ApiIntlRankin
 function validateApiNationalRankings(
   json: unknown,
 ): readonly Readonly<ApiNationalRankingRow>[] {
-  return validateRows(json, '/data/nat-rankings', (row) => ({
+  const label = '/data/nat-rankings';
+  return validateRows(json, label, (row) => ({
     name: nullableString(row.name),
     total: nullableNumber(row.total),
+    rank: nullableNumber(assertHasFields(row, label, ['rank']).rank),
   }));
 }
 
@@ -250,22 +253,18 @@ export function fetchApiWsoRecordsTagged(
 function fetchApiAdaptiveRecordsTagged(
   knownTag: string | null,
   gender: string,
-  excludeFederation: string,
 ): Promise<TaggedAnswer<Rows<ApiAdaptiveRecordRow>>> {
   return revalidateTagged(
     '/data/adaptive',
     'reference:adaptiveRecords',
-    { excludeFederation, gender },
+    { gender },
     validateApiAdaptiveRecords,
     { knownTag },
   );
 }
 
-export async function fetchApiAdaptiveRecords(
-  gender: string,
-  excludeFederation: string,
-): Promise<Rows<ApiAdaptiveRecordRow>> {
-  return freshValue(await fetchApiAdaptiveRecordsTagged(null, gender, excludeFederation), '/data/adaptive');
+export async function fetchApiAdaptiveRecords(gender: string): Promise<Rows<ApiAdaptiveRecordRow>> {
+  return freshValue(await fetchApiAdaptiveRecordsTagged(null, gender), '/data/adaptive');
 }
 
 export async function fetchApiWsoListTagged(knownTag: string | null): Promise<TaggedAnswer<string[]>> {

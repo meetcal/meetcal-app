@@ -1,8 +1,8 @@
 use leptos::prelude::*;
 use leptos_router::components::A;
 
-use crate::app::link_rel;
 use crate::components::store_links::{APP_STORE_URL, PLAY_STORE_URL};
+use crate::routes::link_rel;
 
 #[component]
 pub fn Footer() -> impl IntoView {
@@ -10,7 +10,7 @@ pub fn Footer() -> impl IntoView {
 
     view! {
         <footer class="site-footer">
-            <h2>"Ready to transform your competition experience?"</h2>
+            <h2>"Ready to Transform Your Competition Experience?"</h2>
             <div class="footer-ctas">
                 <a class="footer-cta" href=APP_STORE_URL>"Download for iOS"</a>
                 <a class="footer-cta footer-cta-secondary" href=PLAY_STORE_URL>

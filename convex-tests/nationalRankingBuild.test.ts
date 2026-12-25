@@ -1,4 +1,4 @@
-import { bestTotalPerAthlete, nationalRankingPage } from '../convex/lib/referenceData';
+import { bestTotalPerAthlete, nationalRankingPage, rankedByTotal } from '../convex/lib/referenceData';
 import { buildNat, computeNat } from '../convex/views';
 import { handlerOf } from './support/fakeDb';
 
@@ -33,9 +33,13 @@ describe('paged national ranking computation', () => {
       ...(await nationalRankingPage(ctx, 'USAW', 'Open', cursor)), sources: [{ table: 'lifting_results', version: cursor === null ? 4 : 5 }],
     }));
     const result = await runHandler(computeNat, { runQuery });
-    const expected = bestTotalPerAthlete(rows.flatMap((r) => r.total === undefined || r.total === 0 ? [] : [{ name: r.name, total: r.total }]));
+    const expected = rankedByTotal(bestTotalPerAthlete(rows.flatMap((r) => r.total === undefined || r.total === 0 ? [] : [{ name: r.name, total: r.total }])));
     expect(result).toEqual({ chunks: [JSON.stringify(expected)], sources: [{ table: 'lifting_results', version: 4 }] });
-    expect(expected.filter((r) => r.total === 400).map((r) => r.name)).toEqual(['Ada', 'Bo']);
+    expect(expected.slice(0, 2)).toEqual([
+      { name: 'Ada', total: 400, rank: 1 },
+      { name: 'Bo', total: 400, rank: 1 },
+    ]);
+    expect(expected[2]?.rank).toBe(3);
     expect(runQuery).toHaveBeenCalledTimes(2);
   });
 
@@ -52,7 +56,7 @@ describe('paged national ranking computation', () => {
     }));
     const result = await runHandler(computeNat, { runQuery });
     const ranked = JSON.parse(result.chunks.join('')) as Row[];
-    expect(ranked.filter((r) => r.name.toLowerCase().includes('lopez'))).toEqual([{ name: 'maria  lopez', total: 185 }]);
+    expect(ranked.filter((r) => r.name.toLowerCase().includes('lopez'))).toEqual([{ name: 'maria  lopez', total: 185, rank: 1 }]);
     expect(ranked).toHaveLength(1000);
   });
 
@@ -88,7 +92,7 @@ describe('paged national ranking computation', () => {
     const runMutation = jest.fn().mockResolvedValue(1);
     await runHandler(buildNat, { runQuery, runMutation });
     expect(runMutation).toHaveBeenCalledTimes(1);
-    expect(runMutation.mock.calls[0][1]).toEqual({ federation: 'USAW', ageCategory: 'Open', chunks: ['[{"name":"Ada","total":300}]'], count: 1, sources: [{ table: 'lifting_results', version: 4 }] });
+    expect(runMutation.mock.calls[0][1]).toEqual({ federation: 'USAW', ageCategory: 'Open', chunks: ['[{"name":"Ada","total":300,"rank":1}]'], count: 1, sources: [{ table: 'lifting_results', version: 4 }] });
   });
 
   it('does not publish partial rankings when a later page fails', async () => {
@@ -118,6 +122,6 @@ describe('paged national ranking computation', () => {
     const args = runMutation.mock.calls[0][1];
     expect(args.count).toBe(8200);
     expect(args.chunks.length).toBeLessThan(8192);
-    expect(JSON.parse(args.chunks[0])).toEqual(bestTotalPerAthlete(rows));
+    expect(JSON.parse(args.chunks[0])).toEqual(rankedByTotal(bestTotalPerAthlete(rows)));
   });
 });

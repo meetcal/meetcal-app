@@ -1,26 +1,28 @@
-use super::{
-    address::{HistoryEntry, query_param, use_page_address},
+use crate::routes::{catalog, lifter_url, other_results_url, results_url};
+use crate::shared::{
+    address::{chosen, draft_of, query_param, use_page_address},
     athlete_autocomplete::AthleteAutocomplete,
-    catalog,
-    filters::{SortDirection, sort_numeric, sort_orders, sort_text},
-    format::{display_body_weight, format_us_date, yes_no},
+    filters::sort_orders,
+    format::{format_us_date, reference_value, yes_no},
     loading::{Load, LoadState, load_error},
     models::{
-        AthleteAnswer, AthleteQuery, AthleteSearchQuery, AthleteSearchResponse, LifterChoice,
-        LiftingResult, MAX_ATHLETE_CHOICES, attempt, distinct_athletes, normalize,
+        AthleteAnswer, AthleteChoice, AthleteQuery, AthleteSearchQuery, AthleteSearchResponse,
+        LifterChoice, LiftingResult, attempt,
     },
-    reference_table::position_in,
-    ui::{DataPage, DataStatus, RowsTable, SortSelect, TableSkeleton},
+    reference_table::order_shown,
+    ui::{DataPage, DataStatus, RowsTable, SortSelect, StatusTone, TableSkeleton},
 };
 use crate::utils::api::{queries, query_with};
-use crate::utils::url::address;
+use anyhow::Result;
 use js_sys::Date;
 use leptos::prelude::*;
 use leptos_router::components::A;
 
+const SEARCH_YEARS: u32 = 20;
+
 fn search_date_range() -> (String, String) {
     let start = Date::new_0();
-    start.set_full_year(start.get_full_year() - 20);
+    start.set_full_year(start.get_full_year() - SEARCH_YEARS);
 
     let end = Date::new_0();
 
@@ -36,31 +38,12 @@ fn format_date(date: &Date) -> String {
     )
 }
 
-sort_orders!(ResultSort {
-    DateDesc => ("date_desc", "Date: newest first"),
-    DateAsc => ("date_asc", "Date: oldest first"),
-    TotalDesc => ("total_desc", "Total: high to low"),
-    TotalAsc => ("total_asc", "Total: low to high"),
+sort_orders!(ResultSort for LiftingResult {
+    DateDesc => ("date_desc", "Date (Newest First)", Descending by date),
+    DateAsc => ("date_asc", "Date (Oldest First)", Ascending by date),
+    TotalDesc => ("total_desc", "Total (High to Low)", Descending by total),
+    TotalAsc => ("total_asc", "Total (Low to High)", Ascending by total),
 });
-
-pub(crate) fn results_url(athlete: &str) -> String {
-    address("/results", &[("athlete", athlete)])
-}
-
-pub(crate) fn lifter_url(athlete: &str, lifter: &str) -> String {
-    address("/results", &[("athlete", athlete), ("lifter", lifter)])
-}
-
-pub(crate) fn member_url(athlete: &str, membership: &str) -> String {
-    address(
-        "/results",
-        &[("athlete", athlete), ("membership", membership)],
-    )
-}
-
-fn other_results_url(athlete: &str) -> String {
-    address("/results", &[("athlete", athlete), ("other", "1")])
-}
 
 fn results_count(count: f64) -> String {
     if count == 1.0 {
@@ -121,64 +104,33 @@ fn empty_message(query: &str, cut: bool) -> String {
 
 fn results_answer(query: &str, response: AthleteSearchResponse) -> ResultsAnswer {
     let AthleteSearchResponse {
-        matched_name,
         suggestions,
         results,
         truncated,
+        choice,
     } = response;
-    if results.is_empty() {
-        return ResultsAnswer::Empty {
-            query: query.to_owned(),
-            suggestions,
-            cut: truncated,
-        };
-    }
-    if let Some(matched) = matched_name {
-        return ResultsAnswer::Athlete {
-            name: matched,
+    match choice {
+        Some(AthleteChoice::Athlete { name }) => ResultsAnswer::Athlete {
+            name,
             label: String::new(),
             rows: results,
             truncated,
             suggestions,
-        };
-    }
-
-    let mut athletes = distinct_athletes(&results);
-    if athletes.len() == 1
-        && !truncated
-        && let Some((key, name)) = athletes.pop_first()
-    {
-        let rows = results
-            .into_iter()
-            .filter(|row| normalize(&row.name) == key)
-            .collect();
-        return ResultsAnswer::Athlete {
-            name,
-            label: String::new(),
-            rows,
-            truncated,
-            suggestions,
-        };
-    }
-    if athletes.is_empty() {
-        return ResultsAnswer::Empty {
+        },
+        Some(AthleteChoice::Ambiguous { names, truncated }) => ResultsAnswer::Choose {
+            query: query.to_owned(),
+            names,
+            more_than_shown: truncated,
+        },
+        Some(AthleteChoice::None) | None => ResultsAnswer::Empty {
             query: query.to_owned(),
             suggestions,
             cut: truncated,
-        };
-    }
-    let more_than_shown = truncated || athletes.len() > MAX_ATHLETE_CHOICES;
-    ResultsAnswer::Choose {
-        query: query.to_owned(),
-        names: athletes.into_values().take(MAX_ATHLETE_CHOICES).collect(),
-        more_than_shown,
+        },
     }
 }
 
-fn athlete_answer(
-    query: &AthleteQuery,
-    answer: AthleteAnswer,
-) -> Result<Option<ResultsAnswer>, String> {
+fn athlete_answer(query: &AthleteQuery, answer: AthleteAnswer) -> Result<Option<ResultsAnswer>> {
     match answer {
         AthleteAnswer::Choose {
             name,
@@ -191,8 +143,7 @@ fn athlete_answer(
             other_results,
         })),
         AthleteAnswer::Results { lifter, json } => {
-            let rows: Vec<LiftingResult> =
-                serde_json::from_str(&json).map_err(|error| error.to_string())?;
+            let rows: Vec<LiftingResult> = serde_json::from_str(&json)?;
             if rows.is_empty() && lifter.is_none() && !query.names_one_lifter() {
                 return Ok(None);
             }
@@ -215,21 +166,17 @@ fn athlete_answer(
     }
 }
 
-async fn search_answer(name: String) -> Result<ResultsAnswer, String> {
+async fn search_answer(name: String) -> Result<ResultsAnswer> {
     let (start_date, end_date) = search_date_range();
     let search = AthleteSearchQuery::between(name, start_date, end_date);
     query_with::<AthleteSearchResponse, _>(queries::SEARCH, &search)
         .await
         .map(|response| results_answer(&search.query, response))
-        .map_err(|error| error.to_string())
-}
-
-fn optional_param(value: String) -> Option<String> {
-    (!value.is_empty()).then_some(value)
 }
 
 #[component]
 pub fn Results() -> impl IntoView {
+    let page = use_page_address(catalog::RESULTS);
     let athlete = query_param("athlete");
     let lifter = query_param("lifter");
     let membership = query_param("membership");
@@ -238,72 +185,61 @@ pub fn Results() -> impl IntoView {
         let athlete = athlete.get();
         (!athlete.is_empty()).then(|| AthleteQuery {
             name: athlete,
-            lifter: optional_param(lifter.get()),
-            membership: optional_param(membership.get()),
+            lifter: chosen(lifter.get()),
+            membership: chosen(membership.get()),
             other: other.get() == "1",
         })
     });
-    let narrowed = Memo::new(move |_| {
-        request.with(|query| query.as_ref().is_some_and(AthleteQuery::names_one_lifter))
-    });
-    let (name, set_name) = signal(athlete.get_untracked());
-    Effect::new(move |previous: Option<()>| {
-        let athlete = athlete.get();
-        if previous.is_some() {
-            set_name.set(athlete);
-        }
-    });
+    let typed = draft_of(move || athlete.get());
     let (sort, set_sort) = signal(ResultSort::DateDesc);
 
     let results = Load::new(
         move || request.get(),
-        |request| async move {
-            let Some(query) = request else {
-                return Ok(None);
-            };
-            let answer = query_with::<AthleteAnswer, _>(queries::ATHLETE, &query)
-                .await
-                .map_err(|error| error.to_string())?;
+        |query| async move {
+            let answer = query_with::<AthleteAnswer, _>(queries::ATHLETE, &query).await?;
             match athlete_answer(&query, answer)? {
-                Some(shown) => Ok(Some(shown)),
-                None => search_answer(query.name).await.map(Some),
+                Some(shown) => Ok(shown),
+                None => search_answer(query.name).await,
             }
         },
     );
 
+    let search = Callback::new(move |name: String| {
+        let asked = AthleteQuery {
+            name: name.clone(),
+            ..AthleteQuery::default()
+        };
+        page.ask(results, &asked, &[("athlete", &name)]);
+    });
+
     view! {
         <DataPage page=catalog::RESULTS>
-            <ResultsSearchForm name set_name current=athlete narrowed search_again=Callback::new(move |()| results.retry()) />
+            <ResultsSearchForm typed search />
 
-            {move || if request.with(Option::is_none) {
-                view! { <DataStatus message="Enter an athlete name to search." /> }.into_any()
-            } else { results.with(|state| match state {
+            {move || results.with(|state| match state {
+                LoadState::Idle => view! { <DataStatus message="Enter an athlete name to search." /> }.into_any(),
                 LoadState::Loading => view! { <TableSkeleton columns=14 /> }.into_any(),
                 LoadState::Failed(error) => load_error("results", error, move || results.retry()),
-                LoadState::Ready(None) => view! {
-                    <DataStatus message="Enter an athlete name to search." />
-                }
-                .into_any(),
-                LoadState::Ready(Some(ResultsAnswer::Empty { query, suggestions, cut })) => view! {
-                    <p class="data-status" role="status">{empty_message(query, *cut)}</p>
+                LoadState::Ready(ResultsAnswer::Empty { query, suggestions, cut }) => view! {
+                    <DataStatus message=empty_message(query, *cut) tone=StatusTone::Announced />
                     <Suggestions names=suggestions.clone() />
                 }
                 .into_any(),
-                LoadState::Ready(Some(ResultsAnswer::Choose { query, names, more_than_shown })) => {
+                LoadState::Ready(ResultsAnswer::Choose { query, names, more_than_shown }) => {
                     let message = if *more_than_shown {
                         format!("No athlete is named {query} exactly, and many names contain it. Pick one, or type more of the name.")
                     } else {
                         format!("No athlete is named {query} exactly. Pick one of the athletes whose name contains it.")
                     };
                     view! {
-                        <p class="data-status" role="status">{message}</p>
+                        <DataStatus message tone=StatusTone::Announced />
                         <div class="wrapped-choices" role="group" aria-label="Matching athletes">
                             {names.clone().into_iter().map(|name| view! { <A href=results_url(&name)>{name}</A> }).collect_view()}
                         </div>
                     }
                     .into_any()
                 }
-                LoadState::Ready(Some(ResultsAnswer::Lifters { name, searched, lifters, other_results })) => {
+                LoadState::Ready(ResultsAnswer::Lifters { name, searched, lifters, other_results }) => {
                     let message = format!("Pick which {name} you mean.");
                     let other_url = other_results_url(searched);
                     let other = (*other_results > 0.0).then(|| {
@@ -315,7 +251,7 @@ pub fn Results() -> impl IntoView {
                         .map(|choice| (lifter_url(searched, &choice.lifter.id), lifter_choice_text(choice)))
                         .collect::<Vec<_>>();
                     view! {
-                        <p class="data-status" role="status">{message}</p>
+                        <DataStatus message tone=StatusTone::Announced />
                         <div class="wrapped-choices" role="group" aria-label="Lifters with this name">
                             {choices.into_iter().map(|(href, text)| view! { <A href=href>{text}</A> }).collect_view()}
                             {other}
@@ -323,38 +259,26 @@ pub fn Results() -> impl IntoView {
                     }
                     .into_any()
                 }
-                LoadState::Ready(Some(ResultsAnswer::Athlete { name, label, rows, truncated, suggestions })) => view! {
+                LoadState::Ready(ResultsAnswer::Athlete { name, label, rows, truncated, suggestions }) => view! {
                     <ResultsTable name=name.clone() label=label.clone() rows=rows.clone() truncated=*truncated suggestions=suggestions.clone() sort set_sort />
                 }
                 .into_any(),
-            }) }}
+            })}
         </DataPage>
     }
 }
 
 #[component]
-fn ResultsSearchForm(
-    name: ReadSignal<String>,
-    set_name: WriteSignal<String>,
-    current: Memo<String>,
-    narrowed: Memo<bool>,
-    search_again: Callback<()>,
-) -> impl IntoView {
-    let page = use_page_address("/results");
+fn ResultsSearchForm(typed: RwSignal<String>, search: Callback<String>) -> impl IntoView {
     view! {
         <form class="result-search" on:submit=move |event| {
             event.prevent_default();
-            let athlete = name.get();
-            if athlete.trim().is_empty() {
-                return;
-            }
-            if athlete.trim() == current.get_untracked() && !narrowed.get_untracked() {
-                search_again.run(());
-            } else {
-                page.show(&[("athlete", &athlete)], HistoryEntry::Push);
+            let name = typed.with_untracked(|typed| typed.trim().to_owned());
+            if !name.is_empty() {
+                search.run(name);
             }
         }>
-            <AthleteAutocomplete value=name set_value=set_name input_id="results-athlete" />
+            <AthleteAutocomplete value=typed on_change=move |name| typed.set(name) input_id="results-athlete" />
             <button class="data-search-button" type="submit">"Search"</button>
         </form>
     }
@@ -373,7 +297,7 @@ fn Suggestions(names: Vec<String>) -> impl IntoView {
                 }
             })
             .collect_view();
-        view! { <p class="data-status">"Try: " {links}</p> }
+        view! { <DataStatus>"Try: " {links}</DataStatus> }
     })
 }
 
@@ -385,7 +309,7 @@ const RESULT_HEADERS: &[&str] = &[
     "S1",
     "S2",
     "S3",
-    "Best snatch",
+    "Best Snatch",
     "C&J 1",
     "C&J 2",
     "C&J 3",
@@ -395,7 +319,7 @@ const RESULT_HEADERS: &[&str] = &[
 ];
 
 fn result_row(row: &LiftingResult) -> AnyView {
-    view! { <tr><td>{format_us_date(&row.date)}</td><td>{row.meet.clone()}</td><td>{row.age.clone()}</td><td>{display_body_weight(row.body_weight)}</td><td>{attempt(row.snatch1)}</td><td>{attempt(row.snatch2)}</td><td>{attempt(row.snatch3)}</td><td>{row.snatch_best}</td><td>{attempt(row.cj1)}</td><td>{attempt(row.cj2)}</td><td>{attempt(row.cj3)}</td><td>{row.cj_best}</td><td>{row.total}</td><td>{yes_no(row.adaptive)}</td></tr> }.into_any()
+    view! { <tr><td>{format_us_date(&row.date)}</td><td>{row.meet.clone()}</td><td>{row.age.clone()}</td><td>{reference_value(row.body_weight)}</td><td>{attempt(row.snatch1)}</td><td>{attempt(row.snatch2)}</td><td>{attempt(row.snatch3)}</td><td>{row.snatch_best}</td><td>{attempt(row.cj1)}</td><td>{attempt(row.cj2)}</td><td>{attempt(row.cj3)}</td><td>{row.cj_best}</td><td>{row.total}</td><td>{yes_no(row.adaptive)}</td></tr> }.into_any()
 }
 
 #[component]
@@ -410,38 +334,17 @@ fn ResultsTable(
 ) -> impl IntoView {
     let truncated = truncated.then(|| {
         view! {
-            <p class="data-status">
-                "More results match than one search shows; these are the most recent. Type more of the name to narrow it."
-            </p>
+            <DataStatus message="More results match than one search shows; these are the most recent. Type more of the name to narrow it." />
         }
     });
     let results = StoredValue::new(rows);
     let order = Memo::new(move |_| {
         let order = sort.get();
-        results.with_value(|results| {
-            let mut rows = results.iter().collect::<Vec<_>>();
-            match order {
-                ResultSort::DateAsc => {
-                    sort_text(&mut rows, |row| &row.date, SortDirection::Ascending)
-                }
-                ResultSort::TotalDesc => {
-                    sort_numeric(&mut rows, |row| row.total, SortDirection::Descending)
-                }
-                ResultSort::TotalAsc => {
-                    sort_numeric(&mut rows, |row| row.total, SortDirection::Ascending)
-                }
-                ResultSort::DateDesc => {
-                    sort_text(&mut rows, |row| &row.date, SortDirection::Descending)
-                }
-            }
-            rows.into_iter()
-                .map(|row| position_in(results, row))
-                .collect::<Vec<_>>()
-        })
+        results.with_value(|results| order_shown(results, &[], &[], order))
     });
 
     view! {
-        <p class="data-status">"Results for " <strong>{name}</strong> {(!label.is_empty()).then(|| format!(" · {label}"))}</p>
+        <DataStatus>"Results for " <strong>{name}</strong> {(!label.is_empty()).then(|| format!(" · {label}"))}</DataStatus>
         <Suggestions names=suggestions />
         {truncated}
         <div class="data-filters">
@@ -454,40 +357,13 @@ fn ResultsTable(
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn an_athletes_results_link_is_built_like_every_other_page_address() {
-        assert_eq!(
-            results_url("  O'Neil & José "),
-            address("/results", &[("athlete", "O'Neil & José")])
-        );
-        assert_eq!(
-            results_url("O'Neil & José"),
-            "/results?athlete=O%27Neil%20%26%20Jos%C3%A9"
-        );
-    }
+    use crate::utils::api::{wire, wire_fixture};
 
     fn lookup(name: &str) -> AthleteQuery {
         AthleteQuery {
             name: name.to_owned(),
             ..AthleteQuery::default()
         }
-    }
-
-    #[test]
-    fn a_lifters_links_name_the_lifter_or_the_membership_beside_the_name() {
-        assert_eq!(
-            lifter_url("Taylor Johnson", "20730"),
-            "/results?athlete=Taylor%20Johnson&lifter=20730"
-        );
-        assert_eq!(
-            member_url("Taylor Johnson", "555"),
-            "/results?athlete=Taylor%20Johnson&membership=555"
-        );
-        assert_eq!(
-            other_results_url("Taylor Johnson"),
-            "/results?athlete=Taylor%20Johnson&other=1"
-        );
     }
 
     #[test]
@@ -551,137 +427,57 @@ mod tests {
         ));
     }
 
-    #[test]
-    fn a_search_answer_that_does_not_say_whether_it_was_cut_is_unreadable() {
-        let answer_without_truncated =
-            r#"{"matched_name":null,"suggestions":["Ann Smith"],"results":[]}"#;
-        assert!(serde_json::from_str::<AthleteSearchResponse>(answer_without_truncated).is_err());
+    fn search_answer(choice: Option<AthleteChoice>, truncated: bool) -> AthleteSearchResponse {
+        AthleteSearchResponse {
+            suggestions: vec!["Ann Lee".to_owned()],
+            results: Vec::new(),
+            truncated,
+            choice,
+        }
     }
 
     #[test]
-    fn search_response_reads_truncated() {
-        let response: AthleteSearchResponse = serde_json::from_str(
-            r#"{"matched_name":null,"suggestions":["Ann Smith"],"results":[],"truncated":true}"#,
-        )
-        .unwrap();
-
-        assert!(response.truncated);
-    }
-
-    fn row(name: &str, date: &str) -> String {
-        format!(
-            r#"{{"name":"{name}","meet":"Meet {date}","date":"{date}","age":"Senior","body_weight":70.5,"snatch1":95.0,"snatch2":100.0,"snatch3":-103.0,"snatch_best":100.0,"cj1":120.0,"cj2":125.0,"cj3":0.0,"cj_best":125.0,"total":225.0,"adaptive":false}}"#
-        )
-    }
-
-    fn answer(
-        matched_name: Option<&str>,
-        rows: &[String],
-        truncated: bool,
-    ) -> AthleteSearchResponse {
-        let matched_name = matched_name.map_or("null".to_owned(), |name| format!(r#""{name}""#));
-        serde_json::from_str(&format!(
-            r#"{{"matched_name":{matched_name},"suggestions":["Ann Lee"],"results":[{}],"truncated":{truncated}}}"#,
-            rows.join(",")
-        ))
-        .unwrap()
-    }
-
-    #[test]
-    fn an_exact_match_is_headed_with_the_matched_name_whatever_its_rows_spell() {
-        let response = answer(
-            Some("Amelia Phillips"),
-            &[
-                row("AMELIA PHILLIPS", "2025-03-01"),
-                row("Amelia Phillips", "2026-03-01"),
-            ],
-            false,
-        );
+    fn a_search_shows_the_athlete_the_server_chose_with_every_row() {
+        let answers: Vec<AthleteSearchResponse> =
+            wire::read(queries::SEARCH, wire_fixture!("results.search"));
         let ResultsAnswer::Athlete { name, rows, .. } =
-            results_answer("amelia  PHILLIPS", response)
+            results_answer("avery fixture", answers[0].clone())
         else {
             panic!("expected one athlete");
         };
-        assert_eq!(name, "Amelia Phillips");
-        assert_eq!(rows.len(), 2);
+        assert_eq!((name.as_str(), rows.len()), ("Avery Fixture", 1));
     }
 
     #[test]
-    fn one_athlete_in_a_fallback_is_headed_with_the_newest_spelling() {
-        let response = answer(
-            None,
-            &[
-                row("AMELIA PHILLIPS", "2025-03-01"),
-                row(" Amelia Phillips ", "2026-03-01"),
-            ],
-            false,
-        );
-        let ResultsAnswer::Athlete { name, rows, .. } = results_answer("phillips", response) else {
-            panic!("expected one athlete");
-        };
-        assert_eq!(name, "Amelia Phillips");
-        assert_eq!(rows.len(), 2);
+    fn several_athletes_are_offered_as_the_server_lists_them() {
+        let sent = ["Zoe", "Yan", "Xi", "Wes", "Val", "Uma", "Tom", "Sam", "Rae"]
+            .map(str::to_owned)
+            .to_vec();
+        for cut in [false, true] {
+            let choice = AthleteChoice::Ambiguous {
+                names: sent.clone(),
+                truncated: cut,
+            };
+            let ResultsAnswer::Choose {
+                names,
+                more_than_shown,
+                ..
+            } = results_answer("a", search_answer(Some(choice), !cut))
+            else {
+                panic!("several athletes must not be shown as one history");
+            };
+            assert_eq!(names, sent);
+            assert_eq!(more_than_shown, cut);
+        }
     }
 
     #[test]
-    fn several_athletes_in_a_fallback_are_offered_by_their_newest_spelling_not_merged() {
-        let response = answer(
-            None,
-            &[
-                row("john  smith", "2026-02-01"),
-                row("Ann Smith", "2026-03-01"),
-                row("John Smith", "2026-05-01"),
-            ],
-            false,
-        );
-        let ResultsAnswer::Choose {
-            names,
-            more_than_shown,
-            ..
-        } = results_answer("Smith", response)
-        else {
-            panic!("two athletes must not be shown as one history");
-        };
-        assert_eq!(names, ["Ann Smith", "John Smith"]);
-        assert!(!more_than_shown);
-    }
-
-    #[test]
-    fn a_fallback_with_one_athlete_in_two_unicode_forms_is_their_history() {
-        let response = answer(
-            None,
-            &[
-                row("Jos\u{e9} Cruz", "2026-02-01"),
-                row("Jose\u{301} Cruz", "2026-03-01"),
-            ],
-            false,
-        );
-        let ResultsAnswer::Athlete { name, rows, .. } = results_answer("Cruz", response) else {
-            panic!("one athlete in two spellings is one athlete");
-        };
-        assert_eq!(name, "Jose\u{301} Cruz");
-        assert_eq!(rows.len(), 2);
-    }
-
-    #[test]
-    fn a_cut_fallback_is_a_pick_list_that_says_so() {
-        let response = answer(None, &[row("Ann Lee", "2026-02-01")], true);
-        let ResultsAnswer::Choose {
-            more_than_shown, ..
-        } = results_answer("an", response)
-        else {
-            panic!("a cut fallback may hide other athletes");
-        };
-        assert!(more_than_shown);
-    }
-
-    #[test]
-    fn no_rows_is_an_empty_answer_with_suggestions() {
+    fn no_athlete_is_an_empty_answer_with_suggestions() {
         let ResultsAnswer::Empty {
             query,
             suggestions,
             cut,
-        } = results_answer("zzqx", answer(None, &[], false))
+        } = results_answer("zzqx", search_answer(Some(AthleteChoice::None), false))
         else {
             panic!("expected an empty answer");
         };
@@ -693,7 +489,8 @@ mod tests {
 
     #[test]
     fn a_cut_empty_answer_asks_to_narrow_the_search() {
-        let ResultsAnswer::Empty { query, cut, .. } = results_answer("an", answer(None, &[], true))
+        let ResultsAnswer::Empty { query, cut, .. } =
+            results_answer("an", search_answer(Some(AthleteChoice::None), true))
         else {
             panic!("expected an empty answer");
         };
@@ -701,10 +498,5 @@ mod tests {
         let message = empty_message(&query, cut);
         assert!(message.contains("Type more of the name"), "{message}");
         assert!(!message.starts_with("No results found"), "{message}");
-    }
-
-    #[test]
-    fn every_sort_order_in_the_menu_is_one_the_table_sorts_by() {
-        crate::pages::comp_data::filters::assert_each_sort_order_parses_to_itself::<ResultSort>();
     }
 }

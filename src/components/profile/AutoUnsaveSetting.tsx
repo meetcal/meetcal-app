@@ -127,7 +127,7 @@ export function AutoUnsaveSetting({
 
   return (
     <ProfileSwitchSetting
-      label="Auto-remove Saved Sessions"
+      label="Auto-Remove Saved Sessions"
       description={
         loadFailed
           ? "Couldn't load this setting. Check your connection and reopen this screen."
