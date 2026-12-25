@@ -141,9 +141,17 @@ async function persistClubs(clubs: string[], tag: string | null) {
   return resourceEntry(await setOfflineCache(OFFLINE_CACHE_KEYS.clubs, clubs, tag));
 }
 
+async function dropAthleteListOfEarlierVersion(club: string): Promise<void> {
+  try {
+    await removeBoundedCacheEntry(OFFLINE_CACHE_KEYS.clubAthletes, club);
+  } catch (error) {
+    console.warn("Stored a club's meets but could not remove its older athlete list:", error);
+  }
+}
+
 async function persistClubMeets(club: string, meets: ClubMeet[]) {
   const stored = await writeBoundedCacheEntry(OFFLINE_CACHE_KEYS.clubMeets, club, meets, MAX_CACHED_CLUB_MEET_LISTS);
-  await removeBoundedCacheEntry(OFFLINE_CACHE_KEYS.clubAthletes, club);
+  await dropAthleteListOfEarlierVersion(club);
   return stored;
 }
 

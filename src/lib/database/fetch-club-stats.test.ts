@@ -6,6 +6,7 @@ import {
   MAX_CACHED_CLUB_MEET_STATS,
 } from "@/lib/database/fetch-club-stats";
 import { OFFLINE_CACHE_KEYS } from "@/lib/database/offline-cache";
+import { failNextWriteOf, storeItem } from "@/test-support/stored";
 const mockFetchApiClubMeets = jest.fn();
 const mockFetchApiClubMeetStats = jest.fn();
 
@@ -175,6 +176,29 @@ describe("a club's meets (#209)", () => {
       data: [{ meet: "Fresh Meet", date: "2026-10-03" }],
     });
     await expect(AsyncStorage.getItem(OFFLINE_CACHE_KEYS.clubAthletes)).resolves.toBeNull();
+  });
+
+  it("count as stored when only the older athlete list could not be removed", async () => {
+    const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
+    storeItem(
+      OFFLINE_CACHE_KEYS.clubAthletes,
+      JSON.stringify({
+        data: ["Club", "Other Club"].map((key) => ({ key, lastSynced: 7, data: [{ club: key, meet: "Old Meet" }] })),
+        lastSynced: 7,
+      }),
+    );
+    mockFetchApiClubMeets.mockResolvedValue([{ meet: "Fresh Meet", date: "2026-10-03" }]);
+    failNextWriteOf(OFFLINE_CACHE_KEYS.clubAthletes);
+
+    const result = await clubMeetsResource.revalidate("Club");
+
+    expect(result.stored).not.toBe(false);
+    expect(result.lastUpdatedAt).not.toBeNull();
+    expect(warn).toHaveBeenCalled();
+    await expect(clubMeetsResource.loadCached("Club")).resolves.toMatchObject({
+      data: [{ meet: "Fresh Meet", date: "2026-10-03" }],
+    });
+    warn.mockRestore();
   });
 
   it("are not fetched offline", async () => {
