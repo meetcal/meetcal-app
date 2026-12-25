@@ -1,0 +1,56 @@
+import { describeTwins, findTwins, isTwinSource, newTwins, staleTwins } from './find-twins';
+
+const squash = { path: 'convex/a.ts', text: "export const squash = (value: string) => value.replace(/\\s+/g, ' ').trim();" };
+
+const namesOf = (...sources: { path: string; text: string }[]) => findTwins(sources).map((group) => group.map(({ name }) => name));
+
+describe('findTwins', () => {
+  it('finds the same function under another name, with other parameter names, quotes and body style', () => {
+    const clean = { path: 'convex/b.ts', text: 'function clean(text: string): string { return text.replace(/\\s+/g, " ").trim(); }' };
+    expect(namesOf(squash, clean)).toEqual([['squash', 'clean']]);
+  });
+
+  it('keeps functions apart when a property or a constant differs', () => {
+    const upper = { path: 'convex/b.ts', text: "const squash = (value: string) => value.replace(/\\s+/g, '-').trim();" };
+    const start = { path: 'convex/c.ts', text: "const squash = (value: string) => value.replace(/\\s+/g, ' ').trimStart();" };
+    expect(namesOf(squash, upper, start)).toEqual([]);
+  });
+
+  it('does not ask the app and Convex to share a function they cannot import from each other', () => {
+    expect(namesOf(squash, { ...squash, path: 'src/lib/a.ts' })).toEqual([]);
+  });
+
+  it('ignores bodies too small to be worth sharing', () => {
+    const text = 'const twice = (value: number) => value * 2;';
+    expect(namesOf({ path: 'src/a.ts', text }, { path: 'src/b.ts', text })).toEqual([]);
+  });
+});
+
+describe('newTwins', () => {
+  const groups = findTwins([squash, { ...squash, path: 'convex/b.ts' }]);
+
+  it('passes a group that is known and reports it once another file joins it', () => {
+    const known = [['convex/a.ts#squash', 'convex/b.ts#squash']];
+    expect(newTwins(groups, known)).toEqual([]);
+    expect(newTwins(findTwins([squash, { ...squash, path: 'convex/b.ts' }, { ...squash, path: 'convex/c.ts' }]), known)).toHaveLength(1);
+  });
+
+  it('names every copy with its file and line', () => {
+    expect(groups.map(describeTwins)[0]).toContain('squash (convex/a.ts:1), squash (convex/b.ts:1)');
+  });
+});
+
+describe('isTwinSource', () => {
+  it('reads product code and tooling, not tests, declarations or generated files', () => {
+    expect(['src/lib/a.ts', 'scripts/a.ts'].every(isTwinSource)).toBe(true);
+    expect(['src/lib/a.test.ts', 'convex/_generated/api.ts', 'src/a.d.ts', 'web/a.ts'].some(isTwinSource)).toBe(false);
+  });
+});
+
+describe('staleTwins', () => {
+  it('names a known group whose copies are no longer all there', () => {
+    const groups = findTwins([squash, { ...squash, path: 'convex/b.ts' }]);
+    expect(staleTwins(groups, [['convex/b.ts#squash', 'convex/a.ts#squash']])).toEqual([]);
+    expect(staleTwins(groups, [['convex/a.ts#squash', 'convex/gone.ts#squash']])).toEqual(['convex/a.ts#squash, convex/gone.ts#squash']);
+  });
+});

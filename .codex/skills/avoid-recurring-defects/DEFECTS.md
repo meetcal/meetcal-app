@@ -74,6 +74,54 @@ Each entry: what it looks like here, what to do instead, and a search that finds
 
 **Search:** `rg "\.catch\(\(\) => (\{\}|undefined|null)\)|catch \{\s*\}" src convex --glob '!*test*'`; `rg "unwrap_or_default\(\)|\.ok\(\)\?" web/src cli/src`.
 
+## A Failed Or Partial Read Treated As Empty
+
+**Looks like:** a storage read that throws, a page that did not load or a count that was missing becomes `[]`, `{}`, `0` or `null`, and the next write saves over what was really there: saved ids replaced by one new id, a cleanup that deletes every row a half-loaded source did not list, a subscription with no expiry date read as one that never ends.
+
+**Do instead:** keep three states apart: nothing stored, could not read, read in part. Write or delete only after a complete read; otherwise keep the old copy and stop or retry. A field missing from outside data fails closed.
+
+**Search:** follow each `catch` and `??` in your change to the next write that uses the value: `rg -A2 "catch (\(\w+\) )?\{" src convex --glob '!*test*' | rg "return (\[\]|\{\}|null|new Map)"`.
+
+## A Write Before The Stored Copy Has Loaded
+
+**Looks like:** state starts empty, storage or the server fills it later, and a tap in between saves the empty state plus one item.
+
+**Do instead:** wait for the load inside the write, or merge the change into what is stored now. Test it with a load that has not finished when the user taps.
+
+**Search:** each `useState([])` or empty module variable that is both loaded in an effect and written to storage.
+
+## An Older Answer That Lands Last
+
+**Looks like:** two runs of the same async work overlap (a prop changed, the user signed out, a screen refocused, a callback fired twice) and the one that started first finishes last, so the old answer replaces the new one. Seen in account state, search results and exports. A check before the `await` does not help; the state changes during it.
+
+**Do instead:** after every `await`, check that this run is still the newest before writing state or storage: a `cancelled` flag set by the effect's cleanup, or a counter captured at the start. When every write must land in order, use `createWriteChain` (`src/lib/data/write-chain.ts`), and read the input inside the chained task, not when it is queued. Test it by finishing the first call after the second.
+
+**Search:** `rg -n "await " src/hooks src/contexts src/app src/lib` in the files you touch; for each, name what can change during the wait.
+
+## A Name Used As An Identity
+
+**Looks like:** lifters matched by name (two people share one), meets matched by name (a yearly meet keeps its name, and one meet is listed under two names or ids), or rows treated as duplicates because their numbers are equal. The result is a merged person, a dropped year, or a cleanup that deletes a namesake.
+
+**Do instead:** use the id the code already has: `rg "export const \w*(Key|Identity|Id)\b" convex/lib` lists the shared keys for lifters, meets and counted rows. Where only a name exists, add what separates two of them (date, membership number, birth year) and leave uncertain pairs apart. Test two different things with one name, and one thing listed twice.
+
+**Search:** `rg "new (Set|Map).*\.(name|meet)\b|groupBy.*name" src convex web/src cli/src`.
+
+## A Limit Applied Before The Filter
+
+**Looks like:** `.take(20)` and then dropping hidden federations, other divisions or duplicates, so the answer has fewer than 20 rows, or none, while more exist. Or a cap filled by one large group before the others are read.
+
+**Do instead:** filter while reading and stop at the limit, with a separate bound on rows read, and say when the bound cut the answer. Test with the newest rows all filtered out.
+
+**Search:** `rg -A4 "\.take\(|\.slice\(0," convex --glob '!*test*' | rg "filter"`.
+
+## One Case Fixed, Its Siblings Left
+
+**Looks like:** the reported screen, branch, caller or surface is fixed, and the ones beside it with the same line keep the bug; a rule changes on the server while a client still enforces or prints the old one; a new thing is added to the list in front of you and not to the others its kind belongs to.
+
+**Do instead:** treat a report or a review finding as one example. Search for the line that was wrong and for the value that changed, in every spelling (the number, the number with its unit, the arithmetic that makes it), and fix every hit that has the same problem. List the ones you left and why.
+
+**Search:** `rg` the exact expression you just replaced, across `src convex web/src cli/src plugins docs`.
+
 ## State That Does Not Recover After A Failure
 
 **Looks like:** a guard set before the work and never cleared when the work fails: a "requested" ref that blocks a retry after a failed fetch, a throttle kept after the call it throttles failed, a login marked collected before its token exists.

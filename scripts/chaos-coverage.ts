@@ -93,7 +93,7 @@ export const chaosCoverageProblems = (
   for (const name of mutations) {
     const exempt = Object.hasOwn(exemptions, name);
     if (!reached.has(name) && !exempt) {
-      problems.push(`${name} is a mutation no chaos suite reaches: drive it from a ${CHAOS_DIR}/*.chaos.integration.test.ts suite, or list it in ${CHAOS_COVERAGE_EXEMPTIONS_PATH} with a reason`);
+      problems.push(`${name} is a mutation no chaos suite reaches: drive it from a ${CHAOS_DIR}/*.chaos.integration.test.ts suite (add its writes to the suite's commands, as the ones there do). ${CHAOS_COVERAGE_EXEMPTIONS_PATH} only holds mutations older than this check; do not add to it`);
     }
     if (reached.has(name) && exempt) problems.push(`${name} is reached by a chaos suite now: remove it from ${CHAOS_COVERAGE_EXEMPTIONS_PATH}`);
   }
