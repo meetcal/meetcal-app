@@ -370,8 +370,10 @@ describe('results:wsoElite', () => {
   it('scores a member by their name’s results while no lifter holds any of them, and not once a namesake lifter does or two members share the name', async () => {
     const womenOf = async (more: Record<string, Record<string, unknown>[]>) =>
       (await run(actionCtx(more), {})).lists.overall.women.map((row) => row.name);
-    const adaIsL1 = { lifter_memberships: [{ membership: '1', athleteId: 'L1' }] };
+    const adaIsL1 = { lifter_memberships: [{ membership: '1', athleteId: 'L1' }], lifter_names: [{ nameKey: 'ada', athleteId: 'L1' }] };
     expect(await womenOf(adaIsL1)).toEqual(['Ada', 'Bea']);
+    const adasResultIsL2s = { lifting_results: [{ ...stored('Ada', '2025-06-01', "Open Women's 63kg", 62, 90, 110), lifterId: 'L2' }] };
+    expect(await womenOf({ ...adaIsL1, lifter_names: [{ nameKey: 'robin goad', athleteId: 'L1' }], ...adasResultIsL2s })).toEqual(['Ada', 'Bea']);
     expect(
       await womenOf({ ...adaIsL1, lifting_results: [{ ...stored('Ada', '2023-06-01', "Open Women's 63kg", 62, 70, 90), lifterId: 'L2' }] }),
     ).toEqual(['Bea']);
@@ -381,6 +383,7 @@ describe('results:wsoElite', () => {
           { membership: '1', athleteId: 'L1' },
           { membership: '5', athleteId: 'L5' },
         ],
+        lifter_names: ['L1', 'L5'].map((athleteId) => ({ nameKey: 'ada', athleteId })),
         athletes: [registration('5', 'Ada', 'Carolina', 'Nationals 2025', 25)],
       }),
     ).toEqual(['Bea']);

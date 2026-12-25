@@ -28,7 +28,7 @@ import {
   hasResults,
   lifterById,
   lifterCard,
-  lifterOfMembership,
+  lifterOfEntry,
   newestFirst,
   registrationsOfMember,
   rowsByLifter,
@@ -204,7 +204,7 @@ export const eliteMembers = internalQuery({
           })),
         );
         const member = latestRegistration(registrations);
-        return [memberId, member === null ? null : { member, lifter: await lifterOfMembership(ctx, memberId) }];
+        return [memberId, member === null ? null : { member, lifter: await lifterOfEntry(ctx, { memberId, name: member.name }) }];
       }),
     );
     return JSON.stringify(members);
@@ -523,7 +523,7 @@ export const athlete = premiumQuery('results:athlete', {
       if (!args.lifter.startsWith(WCH_ID_PREFIX)) return await sport80Answer(args.lifter);
       if (!shown(WCH_FEDERATION)) throw apiError(404, 'Canadian lifter not found');
     } else if (args.other !== true && args.membership !== undefined) {
-      const member = await lifterOfMembership(ctx, args.membership);
+      const member = await lifterOfEntry(ctx, { memberId: args.membership, name: args.name });
       if (member !== null && shown(federationOfSiteId(member))) {
         const own = await sport80Answer(member);
         if (hasResults(own)) return own;
