@@ -10,6 +10,7 @@ import { temporaryDirectory } from '../effects/temporary-directory';
 const REPOSITORY_ROOT = resolve(__dirname, '..', '..');
 const OXLINT_BIN = join(REPOSITORY_ROOT, 'node_modules/.bin/oxlint');
 const ROOT_CONFIG = join(REPOSITORY_ROOT, 'oxlint.config.ts');
+const REPOSITORY_CONFIG = `export { default } from ${JSON.stringify(ROOT_CONFIG)};\n`;
 const NODE_OPTIONS_WITHOUT_TYPELESS_PACKAGE_WARNING = '--disable-warning=MODULE_TYPELESS_PACKAGE_JSON';
 const MAX_OUTPUT_BYTES = 64 * 1024 * 1024;
 
@@ -64,18 +65,18 @@ const runOxlint = (directory: string, files: readonly string[]): Effect.Effect<s
     );
   });
 
-const writeProbes = (directory: string, probes: readonly LintProbe[]) =>
+const writeProbes = (directory: string, probes: readonly LintProbe[], config: string) =>
   attempt(() => {
-    writeFileSync(join(directory, 'oxlint.config.ts'), `export { default } from ${JSON.stringify(ROOT_CONFIG)};\n`);
+    writeFileSync(join(directory, 'oxlint.config.ts'), config);
     for (const { file, source } of probes) {
       mkdirSync(dirname(join(directory, file)), { recursive: true });
       writeFileSync(join(directory, file), source);
     }
   });
 
-export const lintProbes = Effect.fnUntraced(function* (probes: readonly LintProbe[]) {
+export const lintProbes = Effect.fnUntraced(function* (probes: readonly LintProbe[], config: string = REPOSITORY_CONFIG) {
   const directory = yield* temporaryDirectory('meetcal-oxlint-probe-');
-  yield* writeProbes(directory, probes);
+  yield* writeProbes(directory, probes, config);
   const report = yield* runOxlint(directory, probes.map(({ file }) => file));
   return (yield* diagnosticsOf(report)).map(findingOf);
 }, Effect.scoped);

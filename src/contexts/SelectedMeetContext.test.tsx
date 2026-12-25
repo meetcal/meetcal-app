@@ -4,10 +4,10 @@ import { act, create } from "react-test-renderer";
 
 import type { Meet, MeetName } from "@/data/types/meet";
 import {
-  RECONNECT_REFETCH_JITTER_MAX_MS,
   SelectedMeetProvider,
   useSelectedMeet,
 } from "@/contexts/SelectedMeetContext";
+import { RECONNECT_REFETCH_JITTER_MAX_MS } from "@/lib/data/mutable-resource";
 import { refreshedMeetDetails } from "@/lib/launch-meet";
 import { scheduleScreenOutcome } from "@/lib/startup-timing";
 

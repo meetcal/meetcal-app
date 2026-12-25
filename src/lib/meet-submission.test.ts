@@ -1,6 +1,3 @@
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
-
 import * as server from '../../convex/lib/meetSubmissions';
 import { apiError } from '../../convex/lib/validation';
 import { MeetCalApiError, MeetCalApiTimeoutError } from '@/lib/api/meetcal-api';
@@ -24,6 +21,7 @@ import {
   uploadMeetSubmissionFile,
   type PickedFile,
 } from '@/lib/meet-submission';
+import { readFromProject } from '@/test-support/project-files';
 
 const mockUploadAsync = jest.fn();
 const mockCancel = jest.fn();
@@ -56,7 +54,7 @@ describe('meet submission limits', () => {
   });
 
   it("cancel an upload after the website's silence", () => {
-    const website = readFileSync(join(__dirname, '../../web/src/utils/api/meet_submissions.rs'), 'utf8');
+    const website = readFromProject('web', 'src/utils/api/meet_submissions.rs');
     expect(website).toContain(
       `UPLOAD_SILENCE_LIMIT: Duration = Duration::from_secs(${MEET_SUBMISSION_UPLOAD_SILENCE_LIMIT_MS / 1000});`,
     );

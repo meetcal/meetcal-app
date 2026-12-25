@@ -8,14 +8,14 @@ import { fetchApiAthletes, fetchApiAthletesWithSession, fetchApiMeets, fetchApiS
 import { fetchApiMeetPackageConditional } from '@/lib/api/meet-package-api';
 import { fetchApiRecentResultsByNames, fetchApiResultsByNames, fetchApiYearBestsByNames, searchApi } from '@/lib/api/results-api';
 import { fetchSavedSessions } from '@/lib/api/saved-sessions-api';
-import { fetchApiClubMeetStats, fetchApiClubNames } from '@/lib/api/clubs-api';
+import { fetchApiClubMeetStats, fetchApiClubNamesTagged } from '@/lib/api/clubs-api';
 import { fetchApiRecords, fetchApiWsoAgeGroups } from '@/lib/api/reference-api';
 import { fetchUserPreferences } from '@/lib/api/user-preferences-api';
 import { formatApiTime, mapApiMeet, mapApiSchedule, mapPackageSchedule, normalizePlatform, type ApiMeet, type ApiScheduleRow } from '@/lib/api/api-meet-mappers';
 import { mapApiAthlete, mapApiAthletes, mapApiLiftingResult, mapApiYearBests, type ApiAthleteWithSession, type ApiLiftingResult, type ApiYearBests } from '@/lib/api/api-athlete-mappers';
 import { MeetCalApiTimeoutError } from '@/lib/api/meetcal-api';
 import { resetServerClockForTests } from '@/lib/api/server-clock';
-import { callQuery, isClockCall, jsonTransportStub, type JsonResponder } from './json-transport-stub';
+import { callQuery, isClockCall, jsonTransportStub, type JsonResponder } from '@/test-support/json-transport-stub';
 import { setApiTransportForTests } from './transport';
 import { isLiftResult } from '@/lib/athletes';
 import {
@@ -28,6 +28,7 @@ import {
 import { calendarDateParts, MS_PER_HOUR, readWallClock, wallClockExists } from '@/test-support/time-arbitraries';
 import { itemAt } from '@/test-support/checked-access';
 import { subscribeTestUser } from '@/test-support/subscriber';
+import { freshAnswer } from '@/test-support/fresh-answer';
 
 beforeEach(subscribeTestUser);
 
@@ -592,7 +593,7 @@ describe('meetcal API boundary under corrupted payloads (properties)', () => {
     await fc.assert(
       fc.asyncProperty(
         corrupt(fc.array(nonBlankArb, { minLength: 1, maxLength: 4 })),
-        fc.constantFrom(() => fetchApiClubNames(), () => fetchApiWsoAgeGroups('Carolina')),
+        fc.constantFrom(() => freshAnswer(fetchApiClubNamesTagged(null)), () => fetchApiWsoAgeGroups('Carolina')),
         answerFormArb,
         async (payload, fetchList, form) => {
           clearHttpValidatorCache();

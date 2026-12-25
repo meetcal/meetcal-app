@@ -18,26 +18,12 @@ function chunkValues<T>(values: T[], size: number): T[][] {
   return chunks;
 }
 
-export type ResultsByNamesOptions = {
-  latestOnly?: boolean;
-};
-
-export async function fetchApiResultsByNames(
-  names: string[],
-  options: ResultsByNamesOptions = {},
-): Promise<AthleteMeetResult[]> {
+export async function fetchApiResultsByNames(names: string[]): Promise<AthleteMeetResult[]> {
   if (names.length === 0) return [];
   const rows: AthleteMeetResult[] = [];
-  const chunkSize = options.latestOnly ? SMALL_ROWS_NAMES_CHUNK_SIZE : NAMES_QUERY_CHUNK_SIZE;
-  for (const chunk of chunkValues(names, chunkSize)) {
+  for (const chunk of chunkValues(names, NAMES_QUERY_CHUNK_SIZE)) {
     const part = assertArray(
-      decodeJsonText(
-        await readQuery('/lifting-results/by-names', 'results:byNames', {
-          names: chunk,
-          latestOnly: options.latestOnly ? true : undefined,
-        }),
-        '/lifting-results/by-names',
-      ),
+      decodeJsonText(await readQuery('/lifting-results/by-names', 'results:byNames', { names: chunk }), '/lifting-results/by-names'),
       '/lifting-results/by-names',
     );
     rows.push(...part.map(mapApiLiftingResult));

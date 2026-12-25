@@ -3,7 +3,6 @@
  */
 import {
   getTimeZoneAbbreviation,
-  formatGmtOffset,
   getAnywhereOnEarthDate,
   formatDayTitle,
   formatIsoDateTitle,
@@ -72,15 +71,6 @@ describe("getTimeZoneAbbreviation", () => {
     expect(getTimeZoneAbbreviation("America/Puerto_Rico", july)).toBe("AST");
     expect(getTimeZoneAbbreviation("Pacific/Honolulu", july)).toBe("HST");
     expect(getTimeZoneAbbreviation("UTC", july)).toBe("UTC");
-  });
-
-  it("builds the offset label itself rather than trusting the engine's spelling", () => {
-    expect(formatGmtOffset(0)).toBe("GMT");
-    expect(formatGmtOffset(540)).toBe("GMT+9");
-    expect(formatGmtOffset(330)).toBe("GMT+5:30");
-    expect(formatGmtOffset(-210)).toBe("GMT-3:30");
-    expect(formatGmtOffset(-660)).toBe("GMT-11");
-    expect(formatGmtOffset(840)).toBe("GMT+14");
   });
 
   it("still resolves a valid zone after an invalid one", () => {

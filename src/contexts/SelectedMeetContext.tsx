@@ -22,7 +22,6 @@ import {
 } from '@/lib/launch-meet';
 import { subscribeToNetworkChanges } from '@/lib/networkUtils';
 import {
-  RECONNECT_REFETCH_JITTER_MAX_MS,
   reconnectRefetchDelayMs,
 } from '@/lib/data/mutable-resource';
 import { reindexAppEntities } from '@/utils/appIntents';
@@ -42,7 +41,6 @@ type SelectedMeetContextType = {
 
 const SELECTED_MEET_KEY = '@selected_meet';
 const MEET_LIST_REFRESH_INTERVAL_MS = 5 * 60 * 1000;
-export { RECONNECT_REFETCH_JITTER_MAX_MS };
 const SELECTED_MEET_DETAILS_KEY = '@selected_meet_details';
 
 function launchNow(): Date {

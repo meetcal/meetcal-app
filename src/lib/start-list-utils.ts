@@ -89,8 +89,6 @@ export function compareCalendarDates(a: string, b: string): number {
   return a.localeCompare(b);
 }
 
-export { requestCalendarPermissions } from '@/utils/calendar';
-
 export const STARRED_CLUBS_FILTER = 'Favorites';
 
 export function startListAthleteKey(athlete: Pick<LiftResult, 'memberId' | 'name'>): string {
