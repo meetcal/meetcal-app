@@ -15,7 +15,7 @@ describe('planChecks', () => {
     expect(planChecks([]).suites).toEqual(['app', 'web', 'cli']);
   });
 
-  it('runs only the comment and doc reference checks for documentation, CI workflows, skills or device flows', () => {
+  it('runs only the comment, doc reference and Convex caller checks for documentation, CI workflows, skills or device flows', () => {
     const plan = planChecks([
       'README.md',
       'docs/testing.md',
@@ -27,12 +27,15 @@ describe('planChecks', () => {
       '.gitignore',
     ]);
     expect(plan.suites).toEqual([]);
-    expect(checkSteps(plan).map((step) => step.name)).toEqual(['Comments', 'Doc references']);
+    expect(checkSteps(plan).map((step) => step.name)).toEqual(['Comments', 'Doc references', 'Convex callers']);
   });
 
-  it('checks only the doc references for documentation alone, so a doc cannot name code that is gone', () => {
+  it('checks what the docs name for documentation alone: a doc cannot name code that is gone, nor drop the only mention of a function', () => {
     const plan = planChecks(['README.md', 'docs/testing.md']);
-    expect(checkSteps(plan)).toEqual([{ name: 'Doc references', command: ['bun', 'scripts/check/doc-refs.ts'] }]);
+    expect(checkSteps(plan)).toEqual([
+      { name: 'Doc references', command: ['bun', 'scripts/check/doc-refs.ts'] },
+      { name: 'Convex callers', command: ['bun', 'scripts/check/convex-callers.ts'] },
+    ]);
   });
 
   it('checks the doc references for every change, since renaming code can leave a doc naming it', () => {
@@ -64,6 +67,7 @@ describe('planChecks', () => {
       'lint-casts.cjs',
       'comment-policy.cjs',
       'knip.json',
+      'knip.production.ts',
       'scripts/usamw-results.ts',
       '.codex/skills/review-code-performance-tests/scripts/report-coverage-gaps.ts',
       '.codex/skills/merge-and-deploy/scripts/function-spec-diff.ts',
@@ -90,6 +94,8 @@ describe('planChecks', () => {
     expect(suites(['src/lib/meet-submission.ts'])).toEqual(['app', 'web']);
     expect(suites(['web/src/utils/api/catalog.rs'])).toEqual(['app', 'web']);
     expect(suites(['cli/src/utils/access.rs'])).toEqual(['app', 'cli']);
+    expect(suites(['cli/src/commands/qualify.rs'])).toEqual(['app', 'cli']);
+    expect(suites(['web/vercel.json'])).toEqual(['app', 'web']);
     expect(suites(['cli/README.md'])).toEqual(['web', 'cli']);
     expect(suites(['cli/AGENTS.md'])).toEqual([]);
   });
@@ -127,6 +133,7 @@ describe('checkSteps', () => {
     expect(names({ suites: ['app'], audits: [], comments: true, reason: '' })).toEqual([
       'Comments',
       'Doc references',
+      'Convex callers',
       'App lint',
       'App typecheck',
       'Convex API types',
@@ -157,6 +164,7 @@ describe('checkSteps', () => {
     const steps = checkSteps({ suites: ['web', 'cli'], audits: [], comments: false, reason: '' });
     expect(steps.map((step) => [step.name, step.cwd])).toEqual([
       ['Doc references', undefined],
+      ['Convex callers', undefined],
       ['Website format', 'web'],
       ['Website clippy', 'web'],
       ['Website tests', 'web'],
@@ -166,13 +174,14 @@ describe('checkSteps', () => {
       ['CLI tests', 'cli'],
       ['Duplicate code', undefined],
     ]);
-    expect(itemAt(steps, 2).command).toEqual(['mise', 'exec', '--', 'cargo', 'clippy', '--all-targets', '--locked', '--', '-D', 'warnings']);
-    expect(itemAt(steps, 4).command).toEqual(['bun', 'scripts/check-cli-changelog.ts', 'branch']);
+    expect(itemAt(steps, 3).command).toEqual(['mise', 'exec', '--', 'cargo', 'clippy', '--all-targets', '--locked', '--', '-D', 'warnings']);
+    expect(itemAt(steps, 5).command).toEqual(['bun', 'scripts/check-cli-changelog.ts', 'branch']);
   });
 
-  it('reports duplicated code across all four surfaces whenever any suite runs, failing above the ceiling', () => {
-    const step = checkSteps({ suites: ['cli'], audits: [], comments: false, reason: '' }).at(-1);
-    expect(step?.name).toBe('Duplicate code');
-    expect(step?.command).toEqual(expect.arrayContaining(['--threshold', '1', 'src', 'convex', 'web/src', 'cli/src']));
+  it('checks duplicated code whenever any suite runs, whichever surface changed', () => {
+    for (const suite of CHECK_SUITES) {
+      const step = checkSteps({ suites: [suite], audits: [], comments: false, reason: '' }).at(-1);
+      expect(step).toEqual({ name: 'Duplicate code', command: ['bun', 'scripts/check/duplicates.ts'] });
+    }
   });
 });

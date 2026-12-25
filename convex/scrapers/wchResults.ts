@@ -252,33 +252,3 @@ export const backfill = internalAction({
     console.log(`wch-results backfill done after ${link} link(s): ${total} files stored, ${problems} problem(s), ${notReached} file(s) of ${source} still not reached`);
   },
 });
-
-const RESET_LINK_MS = 4 * 60 * 1000;
-
-export const reset = internalAction({
-  args: { files: v.optional(v.number()), results: v.optional(v.number()) },
-  handler: async (ctx, args): Promise<void> => {
-    const startedAt = Date.now();
-    let files = args.files ?? 0;
-    let results = args.results ?? 0;
-    for (let urls = await ctx.runQuery(internal.ingest.wchResultFileUrls, {}); urls.length > 0; urls = await ctx.runQuery(internal.ingest.wchResultFileUrls, {})) {
-      for (const url of urls) {
-        results += (await ctx.runMutation(internal.ingest.forgetWchResultFile, { url })).deleted;
-        files += 1;
-      }
-      if (Date.now() - startedAt > RESET_LINK_MS) {
-        await ctx.scheduler.runAfter(0, internal.scrapers.wchResults.reset, { files, results });
-        return;
-      }
-    }
-    for (let deleted = -1; deleted !== 0; ) {
-      deleted = (await ctx.runMutation(internal.ingest.deleteUnlistedWchResults, {})).deleted;
-      results += deleted;
-      if (deleted !== 0 && Date.now() - startedAt > RESET_LINK_MS) {
-        await ctx.scheduler.runAfter(0, internal.scrapers.wchResults.reset, { files, results });
-        return;
-      }
-    }
-    console.log(`wch-results reset: ${files} file(s) forgotten, ${results} result(s) deleted`);
-  },
-});

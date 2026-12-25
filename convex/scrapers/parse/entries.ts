@@ -65,8 +65,6 @@ export function meetFromTitle(title: string): string {
   return trimmed.endsWith(' - Members') ? trimmed.slice(0, -' - Members'.length) : trimmed;
 }
 
-export { placeholderMemberId } from '../../lib/memberIds';
-
 export type EntryRow = {
   id?: unknown;
   member_id?: string | null;
