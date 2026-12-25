@@ -245,7 +245,7 @@ function acrossNameColumns(cell: TableCell, { names, firstNameX }: Header): Tabl
   const width = (cell.end - cell.x) / cell.text.length;
   const starts = [...cell.text.matchAll(/\s(?=\S)/g)].map(({ index }) => index + 1);
   const [first, ...others] = starts;
-  if (first === undefined) return [cell];
+  if (first === undefined || cell.text.includes(',')) return [cell];
   const distance = (start: number) => Math.abs(cell.x + start * width - firstNameX);
   const split = others.reduce((best, start) => (distance(start) < distance(best) ? start : best), first);
   return [
@@ -280,7 +280,7 @@ function nameOf(line: TableLine, header: Header, tolerance: number): string | nu
     .filter(Boolean);
   if (names.length === 4 && /^[À-ÿ]$/u.test(names[1] ?? '') && /^\p{Ll}/u.test(names[2] ?? '')) names.splice(0, 3, names.slice(0, 3).join(''));
   if (!names.length) return null;
-  if (header.names === 'full') {
+  if (header.names === 'full' || (names.length === 1 && names[0]?.includes(','))) {
     return wchFullName(names.join(' '));
   }
   if (names.length < 2) return null;

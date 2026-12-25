@@ -302,6 +302,7 @@ async function reconcileResultKeys(ctx: MutationCtx, file: SettledFile, rows: In
   const matches = new Map<Incoming, StoredRow>();
   const repeated = new Set<StoredRow>();
   const claimed = new Set<StoredRow>();
+  const finalKeys = new Set(siblings.filter((sibling) => sibling.final).flatMap((sibling) => sibling.results.map((key) => resultKey({ ...key, meet }))));
   for (const row of rows) {
     const key = wchPerformanceKey(row);
     occurrences.set(key, (occurrences.get(key) ?? 0) + 1);
@@ -327,12 +328,13 @@ async function reconcileResultKeys(ctx: MutationCtx, file: SettledFile, rows: In
       updated.push(row);
       continue;
     }
-    if (narrowerCategory(old.age, row.age)) {
+    const incomingIsNarrower = narrowerCategory(row.age, old.age);
+    if (narrowerCategory(old.age, row.age) || (incomingIsNarrower && finalKeys.has(resultKey(old)))) {
       updated.push({ ...row, age: old.age });
       keys.add(resultKey(old));
       continue;
     }
-    if (narrowerCategory(row.age, old.age)) {
+    if (incomingIsNarrower) {
       const ref = { name: row.name, age: row.age };
       changed.set(resultKey(old), ref);
       await ctx.db.patch(old._id, { ...ref, nameKey: normalizeName(row.name) });
@@ -419,7 +421,13 @@ export const settleWchResultFile = internalMutation({
       if (!rows || !preserve) throw new Error('verified Canadian scans require a guarded results batch');
       checkScan(file, previous, stored?.eventId);
     }
+    const holdsResults = !!previous?.results.length;
+    if (allowShrink && file.status === 'empty' && holdsResults) throw new Error('a read that finds no results cannot delete the stored ones');
     if (file.status === 'failed' || file.status === 'unreadable') {
+      if (preserve && holdsResults && file.status === 'failed') {
+        await ctx.db.patch(previous._id, { checkedAt: now, error: file.error });
+        return { deleted: 0, status: previous.status };
+      }
       const attempts = (previous?.attempts ?? 0) + 1;
       const status = file.status === 'unreadable' || attempts >= MAX_FILE_ATTEMPTS ? 'unreadable' : 'failed';
       const failed = { status, attempts, error: file.error, checkedAt: now } as const;
@@ -428,7 +436,7 @@ export const settleWchResultFile = internalMutation({
       return { deleted: 0, status };
     }
     const replay = (!!rows || file.status === 'empty') && replaysResults(previous, file.contentHash);
-    const keep = previous?.results.length && (preserve || (!allowShrink && (replay || file.status === 'mirror')));
+    const keep = holdsResults && (preserve || (!allowShrink && (replay || file.status === 'mirror')));
     if (keep && file.status !== 'stored') {
       await ctx.db.patch(previous._id, { checkedAt: now, error: 'kept previous results after an empty or duplicate read' });
       return { deleted: 0, status: previous.status };

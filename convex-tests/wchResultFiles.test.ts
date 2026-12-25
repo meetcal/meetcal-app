@@ -692,6 +692,19 @@ describe('a Canadian file read again', () => {
     await expect(settle({ db }, { file, rows: [input] })).rejects.toThrow('final');
   });
 
+  it.each([true, false])('moves a lifter to the narrower category of a second file unless the first is final (final %s)', async (final) => {
+    const { db, rows } = fakeDb({});
+    const junior = { ...ann, age: "Junior Women's 48kg" };
+    const youth = { ...ann, age: "Under 13 Women's 48kg" };
+    const fileOf = (url: string, { name, age }: typeof ann) => storedFile(url, [], { results: [{ name, age }] });
+    await settle({ db }, { file: fileOf(URL_A, junior), rows: [junior] });
+    if (final) await handlerOf(finishWchFiles)({ db }, { files: [{ url: URL_A, results: 1 }] });
+    await settle({ db }, { file: fileOf(URL_B, youth), rows: [youth] });
+    const age = final ? junior.age : youth.age;
+    expect(rows('lifting_results').map((row) => row.age)).toEqual([age]);
+    expect(rows('wch_result_files').map((entry) => entry.results)).toEqual([[{ name: ann.name, age }], [{ name: ann.name, age }]]);
+  });
+
   it('cannot move another federation or turn a partial backup into an empty file', async () => {
     const { db, rows } = fakeDb({ lifting_results: [ann] });
     await settle({ db }, { file });
@@ -836,6 +849,22 @@ describe('settleWchResultFile', () => {
     expect(rows('lifting_results')).toHaveLength(1);
     expect(rows('wch_result_files')[0]).toMatchObject({ results: [{ name: 'Ann Lee' }], error: 'HTTP 503', attempts: MAX_FILE_ATTEMPTS });
     expect(await lookup({ db }, { urls: [URL_A, URL_B] })).toEqual([expect.objectContaining({ url: URL_A, status: 'unreadable', attempts: MAX_FILE_ATTEMPTS })]);
+  });
+
+  it('keeps what a file stored when a re-read finds nothing, even with allowShrink', async () => {
+    const { db, rows } = fakeDb({ lifting_results: ['Ann Lee'].map(resultRow) });
+    await settle({ db }, { file: storedFile(URL_A, ['Ann Lee']) });
+    const empty = { ...storedFile(URL_A, []), status: 'empty', eventId: null, meet: null };
+    await expect(settle({ db }, { file: empty, allowShrink: true })).rejects.toThrow('finds no results');
+    expect(rows('lifting_results')).toHaveLength(1);
+  });
+
+  it('leaves a stored file stored when a backfill cannot read it', async () => {
+    const { db, rows } = fakeDb({ lifting_results: ['Ann Lee'].map(resultRow) });
+    await settle({ db }, { file: storedFile(URL_A, ['Ann Lee']) });
+    const unread = { ...storedFile(URL_A, []), status: 'failed', eventId: null, meet: null, contentHash: null, error: 'several meets' };
+    expect(await settle({ db }, { file: unread, preserve: true })).toEqual({ deleted: 0, status: 'stored' });
+    expect(rows('wch_result_files')[0]).toMatchObject({ status: 'stored', attempts: 0, error: 'several meets', results: [{ name: 'Ann Lee' }] });
   });
 
   it('never deletes a result of another federation under the same event', async () => {
