@@ -198,7 +198,7 @@ describe('meet writes', () => {
   beforeEach(() => jest.spyOn(Date, 'now').mockReturnValue(NOW));
 
   it('keeps a completed meet completed when its dates move into the future', async () => {
-    const { ctx, rows } = fakeMutationCtx({ meets: [{ ...meetRow('Fall Open', { startDate: '2026-01-07', endDate: '2026-01-08', status: 'completed' }), updatedAt: 1 }] });
+    const { ctx, rows } = fakeMutationCtx({ meets: [{ ...meetRow('Fall Open', { startDate: '2026-06-07', endDate: '2026-06-08', status: 'completed' }), updatedAt: 1 }] });
     expect(await upsert(ctx, { rows: [meetRow('Fall Open')] })).toEqual([{ wasInsert: false, wasChanged: true }]);
     expect(rows('meets')).toEqual([expect.objectContaining({ status: 'completed', startDate: '2026-11-07', updatedAt: NOW })]);
     expect(await upsert(ctx, { rows: [meetRow('Fall Open')] })).toEqual([{ wasInsert: false, wasChanged: false }]);
@@ -317,6 +317,57 @@ describe('meet writes', () => {
       ]);
     });
 
+    describe("next year's edition of a finished meet with the same title (#878)", () => {
+      const TITLE = 'River City Nationals Qualifier';
+      const finished = (extra: Row = {}): Row => ({ ...meetRow(TITLE, { startDate: '2025-11-08', endDate: '2025-11-09', status: 'completed', ...extra }), updatedAt: 1 });
+      const stored = (rows: (table: string) => Row[]) => rows('meets').map((m) => [m.name, m.startDate, m.status, m.sourceId, m.sourceName]);
+
+      it('is stored as a meet of its own, once, and leaves the finished one as it was', async () => {
+        const { ctx, rows } = fakeMutationCtx({ meets: [finished()] });
+        const next = { rows: [meetRow(TITLE, { sourceId: '16001' })] };
+        expect(await upsert(ctx, next)).toEqual([{ wasInsert: true, wasChanged: true, storedAs: `${TITLE} (USAW)` }]);
+        expect(await upsert(ctx, next)).toEqual([{ wasInsert: false, wasChanged: false, storedAs: `${TITLE} (USAW)` }]);
+        expect(stored(rows)).toEqual([
+          [TITLE, '2025-11-08', 'completed', undefined, undefined],
+          [`${TITLE} (USAW)`, '2026-11-07', 'upcoming', '16001', TITLE],
+        ]);
+      });
+
+      it('is found again without an event id, and the edition after it gets the next free name', async () => {
+        const { ctx, rows } = fakeMutationCtx({ meets: [finished()] });
+        await upsert(ctx, { rows: [meetRow(TITLE)] });
+        expect(await upsert(ctx, { rows: [meetRow(TITLE)] })).toEqual([{ wasInsert: false, wasChanged: false, storedAs: `${TITLE} (USAW)` }]);
+        jest.spyOn(Date, 'now').mockReturnValue(Date.UTC(2027, 9, 12, 16));
+        await upsert(ctx, { rows: [meetRow(TITLE)] });
+        const third = { rows: [meetRow(TITLE, { startDate: '2027-11-06', endDate: '2027-11-07' })] };
+        expect(await upsert(ctx, third)).toEqual([{ wasInsert: true, wasChanged: true, storedAs: `${TITLE} (USAW 2)` }]);
+        expect(await upsert(ctx, third)).toEqual([{ wasInsert: false, wasChanged: false, storedAs: `${TITLE} (USAW 2)` }]);
+        expect(rows('meets')).toHaveLength(3);
+      });
+
+      it.each([
+        ['one still upcoming, however far it was postponed', { status: 'upcoming' }],
+        ['one completed within the days of one edition', { startDate: '2026-05-12', endDate: '2026-05-12' }],
+        ['one whose stored date is not a date', { startDate: 'TBD', endDate: 'TBD' }],
+      ])('is not %s', async (_what, extra) => {
+        const { ctx, rows } = fakeMutationCtx({ meets: [finished(extra)] });
+        expect(await upsert(ctx, { rows: [meetRow(TITLE, { sourceId: '16001' })] })).toEqual([{ wasInsert: false, wasChanged: true }]);
+        expect(rows('meets')).toHaveLength(1);
+      });
+
+      it('is not a finished meet whose title names its year', async () => {
+        const { ctx, rows } = fakeMutationCtx({ meets: [{ ...finished(), name: `2026 ${TITLE}` }] });
+        await upsert(ctx, { rows: [meetRow(`2026 ${TITLE}`)] });
+        expect(rows('meets')).toHaveLength(1);
+      });
+
+      it('leaves the finished meet when its own event is listed with a far date under its id', async () => {
+        const { ctx, rows } = fakeMutationCtx({ meets: [finished({ sourceId: '16001' })] });
+        await upsert(ctx, { rows: [meetRow(TITLE, { sourceId: '16001' })] });
+        expect(rows('meets')).toHaveLength(1);
+      });
+    });
+
     it('stores a new meet with its event id', async () => {
       const { ctx, rows } = fakeMutationCtx();
       await upsert(ctx, { rows: [meetRow('Open', { sourceId: '1' })] });
@@ -380,6 +431,59 @@ describe('meet writes', () => {
         ['Spring Classic', 'USAW', undefined],
         ['Spring Classic (USAMW)', 'USAMW', 'Spring Classic'],
       ]);
+    });
+
+    describe("next year's edition of a finished event with the same title (#878)", () => {
+      const TITLE = 'River City Masters';
+      const in2028 = event(TITLE, { startDate: '2028-04-08', endDate: '2028-04-10' });
+      const finished = (extra: Row = {}): Row => ({
+        ...meetRow(TITLE, { federation: 'USAMW', startDate: '2027-04-10', endDate: '2027-04-12', venueCity: 'Reno', venueState: 'NV', status: 'completed', ...extra }),
+        updatedAt: 1,
+      });
+      beforeEach(() => jest.spyOn(Date, 'now').mockReturnValue(Date.UTC(2027, 11, 1, 16)));
+
+      it('is stored as a meet of its own, reported once, and found by the next sync', async () => {
+        const { ctx, rows } = fakeMutationCtx({ meets: [finished()] });
+        expect(await sync(ctx, { events: [in2028] })).toMatchObject({
+          inserted: [`${TITLE} (USAMW)`],
+          renamedEvents: [{ event: TITLE, storedAs: `${TITLE} (USAMW)` }],
+          updated: [],
+        });
+        expect(await sync(ctx, { events: [in2028] })).toMatchObject({ inserted: [], updated: [], renamedEvents: [], unchanged: [`${TITLE} (USAMW)`] });
+        expect(rows('meets').map((m) => [m.name, m.startDate, m.status, m.sourceName])).toEqual([
+          [TITLE, '2027-04-10', 'completed', undefined],
+          [`${TITLE} (USAMW)`, '2028-04-08', 'upcoming', TITLE],
+        ]);
+      });
+
+      it('is told apart while the page still lists the finished one, spelled in another case too', async () => {
+        const { ctx, rows } = fakeMutationCtx({ meets: [finished({ name: TITLE.toUpperCase() })] });
+        const events = [in2028, event(TITLE, { startDate: '2027-04-10', endDate: '2027-04-12' })];
+        await sync(ctx, { events });
+        expect((await sync(ctx, { events })).inserted).toEqual([]);
+        expect(rows('meets').map((m) => [m.name, m.startDate, m.status])).toEqual([
+          [TITLE.toUpperCase(), '2027-04-10', 'completed'],
+          [TITLE, '2028-04-08', 'upcoming'],
+        ]);
+      });
+
+      it('gets a free name of its own when two later editions are listed at once', async () => {
+        const { ctx, rows } = fakeMutationCtx({ meets: [finished()] });
+        const events = [in2028, event(TITLE, { startDate: '2029-04-07', endDate: '2029-04-09' })];
+        await sync(ctx, { events });
+        expect((await sync(ctx, { events })).inserted).toEqual([]);
+        expect(rows('meets').map((m) => [m.name, m.startDate])).toEqual([
+          [TITLE, '2027-04-10'],
+          [`${TITLE} (USAMW)`, '2028-04-08'],
+          [`${TITLE} (USAMW 2)`, '2029-04-07'],
+        ]);
+      });
+
+      it('is not an event postponed before it finished', async () => {
+        const { ctx, rows } = fakeMutationCtx({ meets: [finished({ status: 'upcoming' })] });
+        expect((await sync(ctx, { events: [in2028] })).inserted).toEqual([]);
+        expect(rows('meets')).toEqual([expect.objectContaining({ name: TITLE, startDate: '2028-04-08', status: 'upcoming' })]);
+      });
     });
 
     it('takes an event with no time zone (a meet in Canada or Mexico)', () => {

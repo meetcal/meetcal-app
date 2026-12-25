@@ -1,4 +1,4 @@
-import { MONTH_NUMBERS as MONTHS, pad2 as pad } from '../../lib/dates';
+import { MONTH_NUMBERS as MONTHS, pad2 as pad, YEAR_NAMED } from '../../lib/dates';
 import { parseHtml } from '../lib/html';
 import { countryTimeZone, usTerritoryTimeZone } from '../lib/countries';
 import { stateCode, usTimeZone } from '../lib/states';
@@ -46,7 +46,6 @@ const VENUE_PLACES: ReadonlyMap<string, string> = new Map([['valley forge resort
 
 const PAGE_LINK = /\b(?:live ?stream|loader|schedules?|start ?lists?|sign[ -]?up|web ?site|event (?:page|site)|hotel (?:link|block|map|reservations?)|cancellations?|policy|policies|gallery|directions|parking|deadlift event|team scores|weigh[ -]?in(?: times)?|(?:non-?)?refund(?:s|able)?|(?:non-?)?transfer(?:s|able)?|hosted by)\b|\bresults?(?:$|\s*\(|\s+(?:here|pdf|page|link|day|men|women)\b)|^(?:host )?hotels?$|^photos?$/i;
 const NOTE = /[$:@!?*]|\bwww\.|\w\.(?:com|net|org)\b|\b(?:add[ -]on|entry|entries|registration|register|fees?|qualif\w*|deadlines?|info|information|rules?|singlets?|medals?|tickets?|technical officials?|supertotal|click|book (?:a |your )?(?:hotel|room)s?|fly|flights?|shuttles?|travel (?:info\w*|advice|guide|to|from)|bring|pickup|open to|near|coming soon|this is|selection process|to be (?:announced|determined))\b|\bairport\s*,|^(?:wo)?men\s*,|^(?:(?:location|venue) )?(?:tba|tbd)$/i;
-const YEAR = /\b(?:19|20)\d{2}\b/;
 const STREET = /^\d+\s.*\b(?:st|street|rd|road|ave|avenue|blvd|boulevard|dr|drive|ln|lane|way|pkwy|parkway|hwy|highway|ct|court|cir|circle|pl|place|sq|square|pike)\b/i;
 const VENUE_WORD = /\b(?:hall(?! in )|gym|gymnasium|arena|cent(?:er|re)|palace|resort|casino|hotel|expo|stadium|facility|plaza|club|school|university|college|fitness)\b/i;
 const ZIP = /\s+\d{5}(?:-\d{4})?$/;
@@ -177,7 +176,7 @@ function locateInAddress(address: string[]): LocatedPlace | null {
   );
 }
 
-const hasYear = (line: string) => YEAR.test(line) && !STREET.test(line) && !ZIP.test(line);
+const hasYear = (line: string) => YEAR_NAMED.test(line) && !STREET.test(line) && !ZIP.test(line);
 const isNote = (line: string) => line.length > MAX_ADDRESS_LINE_LENGTH || PAGE_LINK.test(line) || NOTE.test(line) || hasYear(line);
 
 function firstRunWithoutNotes(lines: string[]): string[] {

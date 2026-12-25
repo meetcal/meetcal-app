@@ -12,6 +12,15 @@ export function daysBetween(a: string, b: string): number {
   return Math.abs(utcMidnight(a) - utcMidnight(b)) / DAY_MS;
 }
 
+export const SAME_EDITION_DAYS = 180;
+
+export function sameEditionDates(a: string, b: string): boolean {
+  if (a === b) return true;
+  return daysBetween(a, b) <= SAME_EDITION_DAYS;
+}
+
+export const YEAR_NAMED = /\b(?:19|20)\d{2}\b/;
+
 export function isoDateOf(instant: number): string {
   return new Date(instant).toISOString().slice(0, 10);
 }

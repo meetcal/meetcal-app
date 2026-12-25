@@ -121,6 +121,15 @@ describe("an entries list's meet (#413, #252)", () => {
     expect(await lookup(ctx, { sourceId: '14836', title: NJ_NEW })).toBeNull();
   });
 
+  it('is never a meet of that title that finished an edition ago (#878)', async () => {
+    jest.spyOn(Date, 'now').mockReturnValue(Date.UTC(2027, 4, 1));
+    const finished = (name: string, startDate: string) => meet(name, { status: 'completed', startDate, endDate: startDate });
+    const { ctx } = fakeMutationCtx({ meets: [finished('River City Open', '2026-06-01'), finished('Lake City Open', '2027-04-24')] });
+    expect(await lookup(ctx, { sourceId: '16001', title: 'River City Open' })).toBeNull();
+    expect(await lookup(ctx, { sourceId: '16002', title: 'Lake City Open' })).toMatchObject({ name: 'Lake City Open', status: 'completed' });
+    jest.restoreAllMocks();
+  });
+
   it('says how to tie a retitled list to its stored meet, or drop the target', () => {
     const url = 'https://usaweightlifting.sport80.com/public/events/14836/entries/21710';
     const message = unstoredEntriesMessage(NJ_NEW, '14836', url);

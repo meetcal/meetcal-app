@@ -1,7 +1,7 @@
 import { completeRecord, isRecord, itemAt } from './json';
 import { MAX_LEADERBOARD_YEARS, parseDivision, plausible, qpoints, type RankedFields, sinclair } from './leaderboard';
 import type { Gender } from './gender';
-import { plusYears } from './dates';
+import { plusYears, YEAR_NAMED } from './dates';
 import { genderOfWord } from './gender';
 import { countedLifterOf, entriesOfLifter } from './lifterKeys';
 import { normalizeName } from './names';
@@ -104,7 +104,7 @@ const newer = (next: EliteRegistration, current: EliteRegistration | null) =>
   current === null || next.meetDate > current.meetDate || (next.meetDate === current.meetDate && next.created > current.created);
 
 const meetYear = (registration: EliteRegistration) =>
-  registration.meetDate !== '' ? Number(registration.meetDate.slice(0, 4)) : Number(/\b(?:19|20)\d{2}\b/.exec(registration.meet)?.[0] ?? NaN);
+  registration.meetDate !== '' ? Number(registration.meetDate.slice(0, 4)) : Number(YEAR_NAMED.exec(registration.meet)?.[0] ?? NaN);
 
 export function latestRegistration(registrations: readonly EliteRegistration[]): EliteMember | null {
   let latest: EliteRegistration | null = null;

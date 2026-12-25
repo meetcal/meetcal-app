@@ -1,7 +1,8 @@
 import { groupOf } from './json';
 import type { Doc } from '../_generated/dataModel';
-import { isoDateOf } from './dates';
+import { isoDateOf, sameEditionDates, YEAR_NAMED } from './dates';
 import { meetLocalDate, zoneFormatter, type ZoneFormatters } from './meetData';
+import { canonicalMeetDate } from './validation';
 
 export type MeetStatus = Doc<'meets'>['status'];
 
@@ -13,6 +14,15 @@ export function meetStatusOn(meet: Pick<Doc<'meets'>, 'startDate' | 'endDate'>, 
 
 export function nextMeetStatus(stored: MeetStatus | undefined, dated: MeetStatus): MeetStatus {
   return stored === 'completed' ? 'completed' : dated;
+}
+
+export type ListedEvent = { name: string; startDate: string; sourceId?: string };
+
+export function isAnotherEvent(namesake: Pick<Doc<'meets'>, 'status' | 'startDate' | 'sourceId'>, event: ListedEvent): boolean {
+  if (namesake.sourceId !== undefined && event.sourceId !== undefined) return namesake.sourceId !== event.sourceId;
+  if (namesake.status !== 'completed' || YEAR_NAMED.test(event.name)) return false;
+  const [held, listed] = [canonicalMeetDate(namesake.startDate), canonicalMeetDate(event.startDate)];
+  return held !== null && listed !== null && !sameEditionDates(held, listed);
 }
 
 export function paddedDate(date: string): string {

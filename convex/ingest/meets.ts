@@ -5,7 +5,7 @@ import { internalMutation, type MutationCtx } from '../_generated/server';
 import type { Doc } from '../_generated/dataModel';
 import { normalizeFederation } from '../lib/normalize';
 import { disambiguatedMeetName, MAX_DISAMBIGUATED_NAMES, oldestMeet, type ZoneFormatters } from '../lib/meetData';
-import { meetStatusAt, nextMeetStatus, type MeetStatus } from '../lib/meetStatus';
+import { isAnotherEvent, meetStatusAt, nextMeetStatus, type ListedEvent, type MeetStatus } from '../lib/meetStatus';
 import { normalizeName } from '../lib/names';
 import { isMeetTimeZone } from '../lib/validation';
 import { type WriteHint, recordWrite } from './hints';
@@ -143,7 +143,7 @@ const meetFederation = (meet: Pick<Doc<'meets'>, 'federation'>) => normalizeFede
 
 async function meetOfFederation(
   ctx: MutationCtx,
-  name: string,
+  event: ListedEvent,
   federation: string,
 ): Promise<{ match: Doc<'meets'> | null; taken: boolean; freeName: string | null }> {
   const named = (candidate: string) =>
@@ -154,14 +154,16 @@ async function meetOfFederation(
       MEETS_MAX,
       'meets',
     );
+  const { name } = event;
+  const isOwn = (meet: Doc<'meets'>) => meetFederation(meet) === federation && !isAnotherEvent(meet, event);
   const plain = await named(name);
-  const own = plain.filter((meet) => meetFederation(meet) === federation && (meet.sourceName ?? meet.name) === name);
+  const own = plain.filter((meet) => isOwn(meet) && (meet.sourceName ?? meet.name) === name);
   const taken = own.length === 0 && plain.length > 0;
   let freeName: string | null = null;
   for (let attempt = 1; attempt <= MAX_DISAMBIGUATED_NAMES && freeName === null; attempt++) {
     const candidate = disambiguatedMeetName(name, federation, attempt);
     const rows = await named(candidate);
-    own.push(...rows.filter((meet) => meetFederation(meet) === federation && meet.sourceName === name));
+    own.push(...rows.filter((meet) => isOwn(meet) && meet.sourceName === name));
     if (rows.length === 0) freeName = candidate;
   }
   return { match: oldestMeet(own), taken, freeName };
@@ -194,10 +196,9 @@ export const upsertMeets = internalMutation({
     for (const row of rows) {
       const federation = normalizeFederation(row.federation ?? 'USAW');
       const bySource = row.sourceId ? await meetOfSource(ctx, row.sourceId, federation) : null;
-      const lookup = await meetOfFederation(ctx, row.name, federation);
-      const otherEvent = lookup.match?.sourceId !== undefined && row.sourceId !== undefined && lookup.match.sourceId !== row.sourceId;
-      const existing = bySource ?? (otherEvent ? null : lookup.match);
-      const name = existing?.name ?? newMeetName(row.name, federation, otherEvent ? { ...lookup, taken: true } : lookup);
+      const lookup = await meetOfFederation(ctx, row, federation);
+      const existing = bySource ?? lookup.match;
+      const name = existing?.name ?? newMeetName(row.name, federation, lookup);
       const scraped = scrapedMeetValues(row, existing);
       const timeZone = scraped.timeZone ?? existing?.timeZone;
       const values = { ...scraped, name, status: nextMeetStatus(existing?.status, meetStatusAt({ ...row, timeZone }, now, formatters)) };
@@ -324,11 +325,9 @@ export const syncUsamwEvents = internalMutation({
     ).filter((meet) => meetFederation(meet) === 'USAMW');
     const byName = new Map<number, Doc<'meets'>>();
     const claimed = new Set<string>();
-    const lookups = new Map<number, Awaited<ReturnType<typeof meetOfFederation>>>();
     for (const [i, event] of events.entries()) {
-      const exact = await meetOfFederation(ctx, event.name, 'USAMW');
-      lookups.set(i, exact);
-      const named = [exact.match, ...usamw.filter((meet) => normalizeName(meet.name) === normalizeName(event.name))].find(
+      const exact = await meetOfFederation(ctx, event, 'USAMW');
+      const named = [exact.match, ...usamw.filter((meet) => normalizeName(meet.name) === normalizeName(event.name) && !isAnotherEvent(meet, event))].find(
         (meet): meet is Doc<'meets'> => meet !== null && !claimed.has(meet._id),
       );
       if (named) {
@@ -349,7 +348,7 @@ export const syncUsamwEvents = internalMutation({
         if (match) claimed.add(match._id);
       }
       if (!match) {
-        const name = newMeetName(event.name, 'USAMW', lookups.get(i)!);
+        const name = newMeetName(event.name, 'USAMW', await meetOfFederation(ctx, event, 'USAMW'));
         await ctx.db.insert('meets', {
           ...event,
           timeZone: event.timeZone?.trim() ? event.timeZone : UNKNOWN_TIME_ZONE,

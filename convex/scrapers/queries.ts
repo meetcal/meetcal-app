@@ -4,6 +4,8 @@ import { v } from 'convex/values';
 import { internalQuery, type QueryCtx } from '../_generated/server';
 import type { Doc } from '../_generated/dataModel';
 import { meetByName, meetResultTitles, oldestMeet } from '../lib/meetData';
+import { isAnotherEvent } from '../lib/meetStatus';
+import { isoDateOf } from '../lib/dates';
 import { normalizeFederation } from '../lib/normalize';
 import { canonicalMeetDate, isMeetTimeZone } from '../lib/validation';
 import { oneClockCountryZone, usTerritoryTimeZone } from './lib/countries';
@@ -52,7 +54,7 @@ export const entriesMeet = internalQuery({
   handler: async (ctx, { sourceId, title }) => {
     const byName = async () => {
       const meet = await meetByName(ctx, title);
-      return meet && (meet.sourceId === undefined || meet.sourceId === sourceId) ? meet : null;
+      return meet && !isAnotherEvent(meet, { name: title, sourceId, startDate: isoDateOf(Date.now()) }) ? meet : null;
     };
     const meet = (await sport80Meet(ctx, sourceId)) ?? (await byName());
     return meet ? { name: meet.name, status: meet.status, endDate: meet.endDate } : null;
