@@ -158,7 +158,7 @@ function seed() {
         venueMapPdfUrl: 'https://example.com/fixture-map.pdf',
         venueMapAppleUrl: 'https://maps.apple.com/?q=Fixture+Hall',
       }),
-      meet(ONGOING, 'ongoing', '2026-09-30', '2026-10-02'),
+      meet(ONGOING, 'ongoing', '2026-09-30', '2026-10-02', { venueStreet: 'TBD', venueCity: 'Unknown', venueState: 'Unknown', venueZip: 'TBD' }),
       meet(COMPLETED, 'completed', '2026-03-07', '2026-03-08', { federation: 'USAW' }),
     ],
     session_schedule: [

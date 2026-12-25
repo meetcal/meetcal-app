@@ -15,7 +15,8 @@ import { soleLifter } from './lib/lifterKeys';
 import { checkEliteArgs, type EliteAnswer, type EliteMember, type EliteRegistration, type EliteStandard, isLinkedMemberOrNull, isMemberOf, latestRegistration, type LinkedMember, type MemberResult, ownerOfResult, rankAll, standardTables } from './lib/elite';
 import { byNameThenNewest, computeMeetResults } from './lib/meetData';
 import { editionSummaries, newestEditionFirst, type EditionSummary } from './lib/meetSummary';
-import { editionMedals, needsRoster, type EditionMedals, type RosterEntry } from './lib/placings';
+import { editionMedals, needsRoster, type EditionMedals } from './lib/placings';
+import type { RosterEntry } from './lib/medals';
 import { takeWithinBudget, tooLargeToRead, type DocumentBudget } from './lib/readBudget';
 import {
   athleteResults,

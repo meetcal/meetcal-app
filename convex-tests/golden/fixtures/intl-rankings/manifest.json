@@ -1,0 +1,96 @@
+{
+  "job": "intl-rankings",
+  "only": null,
+  "recordedAt": "2026-12-25T06:23:26.067Z",
+  "seed": {},
+  "exchanges": [
+    {
+      "method": "GET",
+      "url": "https://www.usaweightlifting.org/resources/athlete-information-and-programs/international-squad-standings",
+      "body": null,
+      "status": 200,
+      "contentType": "text/html; charset=utf-8",
+      "file": "01.html.gz"
+    },
+    {
+      "method": "GET",
+      "url": "https://assets.contentstack.io/v3/assets/blteb7d012fc7ebef7f/bltd7189fe95ce5b927/6b0723a380e541809f47a947/2026_Olympic_Qualifier_Rankings_Men_112326.pdf",
+      "body": null,
+      "status": 200,
+      "contentType": "application/pdf",
+      "file": "02.pdf.gz"
+    },
+    {
+      "method": "GET",
+      "url": "https://assets.contentstack.io/v3/assets/blteb7d012fc7ebef7f/bltba9d560cdcf70290/6b0723a3dae41d76e4c76f96/2026_Olympic_Qualifier_Rankings_Women_112326.pdf",
+      "body": null,
+      "status": 200,
+      "contentType": "application/pdf",
+      "file": "03.pdf.gz"
+    },
+    {
+      "method": "GET",
+      "url": "https://assets.contentstack.io/v3/assets/blteb7d012fc7ebef7f/blt62b65d9869390d4b/6b0dfcb9907b6a83d81362a1/2027_Pan_Am_Rankings_Men_111626.pdf",
+      "body": null,
+      "status": 200,
+      "contentType": "application/pdf",
+      "file": "04.pdf.gz"
+    },
+    {
+      "method": "GET",
+      "url": "https://assets.contentstack.io/v3/assets/blteb7d012fc7ebef7f/bltf3153ee3b6f35ee6/6b0dfcb94bd60f8666d0ea85/2027_Pan_Am_Rankings_Women_111626.pdf",
+      "body": null,
+      "status": 200,
+      "contentType": "application/pdf",
+      "file": "05.pdf.gz"
+    },
+    {
+      "method": "GET",
+      "url": "https://assets.contentstack.io/v3/assets/blteb7d012fc7ebef7f/blt172c0cdd667c2614/6b1ae92a7e35bb0bef834360/2027_JPAC_Rankings_Men_121026.pdf",
+      "body": null,
+      "status": 200,
+      "contentType": "application/pdf",
+      "file": "06.pdf.gz"
+    },
+    {
+      "method": "GET",
+      "url": "https://assets.contentstack.io/v3/assets/blteb7d012fc7ebef7f/blt1736380072a49f07/6b1ae92a8ecf9181d6db07a5/2027_JPAC_Rankings_Women_121026.pdf",
+      "body": null,
+      "status": 200,
+      "contentType": "application/pdf",
+      "file": "07.pdf.gz"
+    },
+    {
+      "method": "GET",
+      "url": "https://assets.contentstack.io/v3/assets/blteb7d012fc7ebef7f/bltdd114932f3f66c4d/6b1ae9e53cb5968deb814063/2027_Junior_World_Rankings_Men_121026.pdf",
+      "body": null,
+      "status": 200,
+      "contentType": "application/pdf",
+      "file": "08.pdf.gz"
+    },
+    {
+      "method": "GET",
+      "url": "https://assets.contentstack.io/v3/assets/blteb7d012fc7ebef7f/bltc6ccf0f8788edf57/6b1ae9e53e8650135c8c08e1/2027_Junior_World_Rankings_Women_121026.pdf",
+      "body": null,
+      "status": 200,
+      "contentType": "application/pdf",
+      "file": "09.pdf.gz"
+    },
+    {
+      "method": "GET",
+      "url": "https://assets.contentstack.io/v3/assets/blteb7d012fc7ebef7f/blt3633cf9c69f995af/6b1aea269aa3c13bd3c5f5fb/2027_Youth_World_Rankings_Men_121026.pdf",
+      "body": null,
+      "status": 200,
+      "contentType": "application/pdf",
+      "file": "10.pdf.gz"
+    },
+    {
+      "method": "GET",
+      "url": "https://assets.contentstack.io/v3/assets/blteb7d012fc7ebef7f/bltb3d3c76da5b4aaac/6b1aea26f6fa066e8fc37dcc/2027_Youth_World_Rankings_Women_121026.pdf",
+      "body": null,
+      "status": 200,
+      "contentType": "application/pdf",
+      "file": "11.pdf.gz"
+    }
+  ]
+}

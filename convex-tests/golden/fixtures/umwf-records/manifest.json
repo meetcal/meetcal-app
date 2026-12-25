@@ -1,0 +1,184 @@
+{
+  "job": "umwf-records",
+  "only": null,
+  "recordedAt": "2026-12-25T06:23:21.668Z",
+  "seed": {},
+  "exchanges": [
+    {
+      "method": "GET",
+      "url": "https://docs.google.com/spreadsheets/d/e/2PACX-1vSwEmZokL7Cv1aL8fHYLymDHR6NeEDpWqpViZnaQC8MuoIKVhugHf4uusZIAzY6jwYG5x1knY4ALqwG/pub?gid=1439699993&single=true&output=csv",
+      "body": null,
+      "status": 200,
+      "contentType": "text/csv; charset=utf-8",
+      "file": "01.csv.gz"
+    },
+    {
+      "method": "GET",
+      "url": "https://docs.google.com/spreadsheets/d/e/2PACX-1vSwEmZokL7Cv1aL8fHYLymDHR6NeEDpWqpViZnaQC8MuoIKVhugHf4uusZIAzY6jwYG5x1knY4ALqwG/pub?gid=13462089&single=true&output=csv",
+      "body": null,
+      "status": 200,
+      "contentType": "text/csv; charset=utf-8",
+      "file": "02.csv.gz"
+    },
+    {
+      "method": "GET",
+      "url": "https://docs.google.com/spreadsheets/d/e/2PACX-1vSwEmZokL7Cv1aL8fHYLymDHR6NeEDpWqpViZnaQC8MuoIKVhugHf4uusZIAzY6jwYG5x1knY4ALqwG/pub?gid=262732551&single=true&output=csv",
+      "body": null,
+      "status": 200,
+      "contentType": "text/csv; charset=utf-8",
+      "file": "03.csv.gz"
+    },
+    {
+      "method": "GET",
+      "url": "https://docs.google.com/spreadsheets/d/e/2PACX-1vSwEmZokL7Cv1aL8fHYLymDHR6NeEDpWqpViZnaQC8MuoIKVhugHf4uusZIAzY6jwYG5x1knY4ALqwG/pub?gid=2010721745&single=true&output=csv",
+      "body": null,
+      "status": 200,
+      "contentType": "text/csv; charset=utf-8",
+      "file": "04.csv.gz"
+    },
+    {
+      "method": "GET",
+      "url": "https://docs.google.com/spreadsheets/d/e/2PACX-1vSwEmZokL7Cv1aL8fHYLymDHR6NeEDpWqpViZnaQC8MuoIKVhugHf4uusZIAzY6jwYG5x1knY4ALqwG/pub?gid=1445013360&single=true&output=csv",
+      "body": null,
+      "status": 200,
+      "contentType": "text/csv; charset=utf-8",
+      "file": "05.csv.gz"
+    },
+    {
+      "method": "GET",
+      "url": "https://docs.google.com/spreadsheets/d/e/2PACX-1vSwEmZokL7Cv1aL8fHYLymDHR6NeEDpWqpViZnaQC8MuoIKVhugHf4uusZIAzY6jwYG5x1knY4ALqwG/pub?gid=847049674&single=true&output=csv",
+      "body": null,
+      "status": 200,
+      "contentType": "text/csv; charset=utf-8",
+      "file": "06.csv.gz"
+    },
+    {
+      "method": "GET",
+      "url": "https://docs.google.com/spreadsheets/d/e/2PACX-1vSwEmZokL7Cv1aL8fHYLymDHR6NeEDpWqpViZnaQC8MuoIKVhugHf4uusZIAzY6jwYG5x1knY4ALqwG/pub?gid=1331993330&single=true&output=csv",
+      "body": null,
+      "status": 200,
+      "contentType": "text/csv; charset=utf-8",
+      "file": "07.csv.gz"
+    },
+    {
+      "method": "GET",
+      "url": "https://docs.google.com/spreadsheets/d/e/2PACX-1vSwEmZokL7Cv1aL8fHYLymDHR6NeEDpWqpViZnaQC8MuoIKVhugHf4uusZIAzY6jwYG5x1knY4ALqwG/pub?gid=1717622796&single=true&output=csv",
+      "body": null,
+      "status": 200,
+      "contentType": "text/csv; charset=utf-8",
+      "file": "08.csv.gz"
+    },
+    {
+      "method": "GET",
+      "url": "https://docs.google.com/spreadsheets/d/e/2PACX-1vSwEmZokL7Cv1aL8fHYLymDHR6NeEDpWqpViZnaQC8MuoIKVhugHf4uusZIAzY6jwYG5x1knY4ALqwG/pub?gid=266239647&single=true&output=csv",
+      "body": null,
+      "status": 200,
+      "contentType": "text/csv; charset=utf-8",
+      "file": "09.csv.gz"
+    },
+    {
+      "method": "GET",
+      "url": "https://docs.google.com/spreadsheets/d/e/2PACX-1vSwEmZokL7Cv1aL8fHYLymDHR6NeEDpWqpViZnaQC8MuoIKVhugHf4uusZIAzY6jwYG5x1knY4ALqwG/pub?gid=1382156124&single=true&output=csv",
+      "body": null,
+      "status": 200,
+      "contentType": "text/csv; charset=utf-8",
+      "file": "10.csv.gz"
+    },
+    {
+      "method": "GET",
+      "url": "https://docs.google.com/spreadsheets/d/e/2PACX-1vSwEmZokL7Cv1aL8fHYLymDHR6NeEDpWqpViZnaQC8MuoIKVhugHf4uusZIAzY6jwYG5x1knY4ALqwG/pub?gid=191193548&single=true&output=csv",
+      "body": null,
+      "status": 200,
+      "contentType": "text/csv; charset=utf-8",
+      "file": "11.csv.gz"
+    },
+    {
+      "method": "GET",
+      "url": "https://docs.google.com/spreadsheets/d/e/2PACX-1vSSSAfhhZJEJzA9w9Fk6pbsBI2YOtBgcVpbO6mSj6SnY0RGumjsSzCRSrnHMS-yOhli4DSK5CHBPXol/pub?gid=1439699993&single=true&output=csv",
+      "body": null,
+      "status": 200,
+      "contentType": "text/csv; charset=utf-8",
+      "file": "12.csv.gz"
+    },
+    {
+      "method": "GET",
+      "url": "https://docs.google.com/spreadsheets/d/e/2PACX-1vSSSAfhhZJEJzA9w9Fk6pbsBI2YOtBgcVpbO6mSj6SnY0RGumjsSzCRSrnHMS-yOhli4DSK5CHBPXol/pub?gid=1137230161&single=true&output=csv",
+      "body": null,
+      "status": 200,
+      "contentType": "text/csv; charset=utf-8",
+      "file": "13.csv.gz"
+    },
+    {
+      "method": "GET",
+      "url": "https://docs.google.com/spreadsheets/d/e/2PACX-1vSSSAfhhZJEJzA9w9Fk6pbsBI2YOtBgcVpbO6mSj6SnY0RGumjsSzCRSrnHMS-yOhli4DSK5CHBPXol/pub?gid=84830211&single=true&output=csv",
+      "body": null,
+      "status": 200,
+      "contentType": "text/csv; charset=utf-8",
+      "file": "14.csv.gz"
+    },
+    {
+      "method": "GET",
+      "url": "https://docs.google.com/spreadsheets/d/e/2PACX-1vSSSAfhhZJEJzA9w9Fk6pbsBI2YOtBgcVpbO6mSj6SnY0RGumjsSzCRSrnHMS-yOhli4DSK5CHBPXol/pub?gid=675957304&single=true&output=csv",
+      "body": null,
+      "status": 200,
+      "contentType": "text/csv; charset=utf-8",
+      "file": "15.csv.gz"
+    },
+    {
+      "method": "GET",
+      "url": "https://docs.google.com/spreadsheets/d/e/2PACX-1vSSSAfhhZJEJzA9w9Fk6pbsBI2YOtBgcVpbO6mSj6SnY0RGumjsSzCRSrnHMS-yOhli4DSK5CHBPXol/pub?gid=1735680617&single=true&output=csv",
+      "body": null,
+      "status": 200,
+      "contentType": "text/csv; charset=utf-8",
+      "file": "16.csv.gz"
+    },
+    {
+      "method": "GET",
+      "url": "https://docs.google.com/spreadsheets/d/e/2PACX-1vSSSAfhhZJEJzA9w9Fk6pbsBI2YOtBgcVpbO6mSj6SnY0RGumjsSzCRSrnHMS-yOhli4DSK5CHBPXol/pub?gid=50753700&single=true&output=csv",
+      "body": null,
+      "status": 200,
+      "contentType": "text/csv; charset=utf-8",
+      "file": "17.csv.gz"
+    },
+    {
+      "method": "GET",
+      "url": "https://docs.google.com/spreadsheets/d/e/2PACX-1vSSSAfhhZJEJzA9w9Fk6pbsBI2YOtBgcVpbO6mSj6SnY0RGumjsSzCRSrnHMS-yOhli4DSK5CHBPXol/pub?gid=75329579&single=true&output=csv",
+      "body": null,
+      "status": 200,
+      "contentType": "text/csv; charset=utf-8",
+      "file": "18.csv.gz"
+    },
+    {
+      "method": "GET",
+      "url": "https://docs.google.com/spreadsheets/d/e/2PACX-1vSSSAfhhZJEJzA9w9Fk6pbsBI2YOtBgcVpbO6mSj6SnY0RGumjsSzCRSrnHMS-yOhli4DSK5CHBPXol/pub?gid=2072176452&single=true&output=csv",
+      "body": null,
+      "status": 200,
+      "contentType": "text/csv; charset=utf-8",
+      "file": "19.csv.gz"
+    },
+    {
+      "method": "GET",
+      "url": "https://docs.google.com/spreadsheets/d/e/2PACX-1vSSSAfhhZJEJzA9w9Fk6pbsBI2YOtBgcVpbO6mSj6SnY0RGumjsSzCRSrnHMS-yOhli4DSK5CHBPXol/pub?gid=570426830&single=true&output=csv",
+      "body": null,
+      "status": 200,
+      "contentType": "text/csv; charset=utf-8",
+      "file": "20.csv.gz"
+    },
+    {
+      "method": "GET",
+      "url": "https://docs.google.com/spreadsheets/d/e/2PACX-1vSSSAfhhZJEJzA9w9Fk6pbsBI2YOtBgcVpbO6mSj6SnY0RGumjsSzCRSrnHMS-yOhli4DSK5CHBPXol/pub?gid=809481028&single=true&output=csv",
+      "body": null,
+      "status": 200,
+      "contentType": "text/csv; charset=utf-8",
+      "file": "21.csv.gz"
+    },
+    {
+      "method": "GET",
+      "url": "https://docs.google.com/spreadsheets/d/e/2PACX-1vSSSAfhhZJEJzA9w9Fk6pbsBI2YOtBgcVpbO6mSj6SnY0RGumjsSzCRSrnHMS-yOhli4DSK5CHBPXol/pub?gid=1803872396&single=true&output=csv",
+      "body": null,
+      "status": 200,
+      "contentType": "text/csv; charset=utf-8",
+      "file": "22.csv.gz"
+    }
+  ]
+}

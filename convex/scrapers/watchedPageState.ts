@@ -23,6 +23,7 @@ export const save = internalMutation({
       return;
     }
     const changed = text !== undefined && text !== existing.text;
-    await ctx.db.patch(existing._id, { ...(text !== undefined ? { text } : {}), error, checkedAt: now, ...(changed ? { changedAt: now } : {}) });
+    const replaced = changed && existing.text !== '' ? { previousText: existing.text } : {};
+    await ctx.db.patch(existing._id, { ...(text !== undefined ? { text } : {}), ...replaced, error, checkedAt: now, ...(changed ? { changedAt: now } : {}) });
   },
 });
