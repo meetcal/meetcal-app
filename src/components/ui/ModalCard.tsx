@@ -1,6 +1,5 @@
 import { AppModal } from "@/components/ui/AppModal";
 import { MaterialSurface } from "@/components/ui/MaterialSurface";
-import { ToastHost } from "@/components/ui/Toast";
 import { MODAL_CARD_MAX_WIDTH, Radius, Spacing } from "@/constants/Layout";
 import { useAppColors } from "@/hooks/useAppColors";
 import React from "react";
@@ -48,58 +47,55 @@ export function ModalCard({
       statusBarTranslucent
     >
       {(screenInsets) => (
-        <>
+        <View
+          testID={testID && `${testID}-overlay`}
+          style={[
+            styles.overlay,
+            placement === "center" ? styles.centered : styles.atBottom,
+            {
+              backgroundColor: colors.modalBackground,
+              paddingLeft: sidePadding + screenInsets.paddingLeft,
+              paddingRight: sidePadding + screenInsets.paddingRight,
+            },
+          ]}
+        >
+          <Pressable
+            testID={testID && `${testID}-backdrop`}
+            style={StyleSheet.absoluteFill}
+            onPress={closeOnBackdrop ? onClose : undefined}
+            accessible={false}
+            accessibilityElementsHidden
+            importantForAccessibility="no-hide-descendants"
+          />
           <View
-            testID={testID && `${testID}-overlay`}
+            testID={testID}
             style={[
-              styles.overlay,
-              placement === "center" ? styles.centered : styles.atBottom,
-              {
-                backgroundColor: colors.modalBackground,
-                paddingLeft: sidePadding + screenInsets.paddingLeft,
-                paddingRight: sidePadding + screenInsets.paddingRight,
-              },
+              styles.card,
+              placement === "center"
+                ? styles.centeredCard
+                : [styles.bottomCard, { paddingBottom: Math.max(insets.bottom, Spacing.xl) }],
+              !isTranslucent && { backgroundColor: colors.card },
             ]}
           >
-            <Pressable
-              testID={testID && `${testID}-backdrop`}
-              style={StyleSheet.absoluteFill}
-              onPress={closeOnBackdrop ? onClose : undefined}
-              accessible={false}
-              accessibilityElementsHidden
-              importantForAccessibility="no-hide-descendants"
-            />
-            <View
-              testID={testID}
-              style={[
-                styles.card,
-                placement === "center"
-                  ? styles.centeredCard
-                  : [styles.bottomCard, { paddingBottom: Math.max(insets.bottom, Spacing.xl) }],
-                !isTranslucent && { backgroundColor: colors.card },
-              ]}
+            {isTranslucent && (
+              <MaterialSurface
+                pointerEvents="none"
+                style={StyleSheet.absoluteFill}
+                fallbackColor={colors.card}
+              />
+            )}
+            {header}
+            <ScrollView
+              key={bodyKey}
+              style={styles.body}
+              alwaysBounceVertical={refreshControl !== undefined}
+              refreshControl={refreshControl}
             >
-              {isTranslucent && (
-                <MaterialSurface
-                  pointerEvents="none"
-                  style={StyleSheet.absoluteFill}
-                  fallbackColor={colors.card}
-                />
-              )}
-              {header}
-              <ScrollView
-                key={bodyKey}
-                style={styles.body}
-                alwaysBounceVertical={refreshControl !== undefined}
-                refreshControl={refreshControl}
-              >
-                {children}
-              </ScrollView>
-              {footer}
-            </View>
+              {children}
+            </ScrollView>
+            {footer}
           </View>
-          <ToastHost />
-        </>
+        </View>
       )}
     </AppModal>
   );

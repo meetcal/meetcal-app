@@ -51,6 +51,13 @@ const OWNED_NAMES = [
   },
   {
     kind: 'import',
+    names: ['ToastHost'],
+    in: 'src/',
+    owners: ['src/components/ui/AppModal.tsx'],
+    instead: 'Render the content in AppModal or ModalCard, which already holds a ToastHost: a second one shows a toast again as the dialog opens and closes.',
+  },
+  {
+    kind: 'import',
     names: ['TextInput'],
     source: 'react-native',
     in: 'src/',
