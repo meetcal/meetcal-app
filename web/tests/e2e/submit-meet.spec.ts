@@ -237,6 +237,28 @@ test("a refused submission shows why and keeps the form filled", async ({ page }
   expect(calls.submits).toHaveLength(1);
 });
 
+test("correcting a refused submission sends the files already uploaded", async ({ page }) => {
+  await mockAuth(page);
+  const { calls } = await mockSubmissions(page);
+  const submits: Record<string, unknown>[] = [];
+  await routeMutation(page, "meetSubmissions:submit", (route, args) => {
+    submits.push(args);
+    return route.fulfill(submits.length === 1 ? errorAnswer("Server Error", { status: 400, error: "end date is before the start date" }) : valueAnswer({ submitted: true }));
+  });
+
+  await page.goto("/submit-meet");
+  await fillMeet(page);
+  await files(page).setInputFiles([pdf, sheet]);
+  await page.getByRole("button", { name: "Submit meet" }).click();
+  await expect(page.getByRole("alert")).toHaveText("End date is before the start date");
+  await page.getByLabel(/End date/).fill("2026-11-16");
+  await page.getByRole("button", { name: "Submit meet" }).click();
+
+  await expect(page.getByRole("heading", { level: 1, name: "Thanks! We’ll add it soon." })).toBeVisible();
+  expect(calls.uploads.map(({ token }) => token)).toEqual(["t1", "t2"]);
+  expect(submits[1]).toMatchObject({ endDate: "2026-11-16", files: submits[0]?.files });
+});
+
 async function submitAndLoseTheAnswer(page: Page) {
   await page.goto("/submit-meet");
   await fillMeet(page);

@@ -216,6 +216,8 @@ const DEFAULT_DEPS: MeetSubmissionDeps = {
   submit: submitMeet,
 };
 
+const REFUSAL_STATUSES = [400, 413, 429];
+
 export interface MeetSubmissionTries {
   unsentUploads: Map<string, string>;
   lastSent: { form: CheckedMeetSubmissionForm; files: MeetSubmissionBody['files'] } | null;
@@ -266,8 +268,6 @@ export async function sendMeetSubmission(
 ): Promise<void> {
   const unchangedSince = tries.lastSent !== null && isSameMeetSubmission(tries.lastSent.form, form) ? tries.lastSent : null;
   const files = unchangedSince?.files ?? (await uploadMeetSubmissionFiles(token, form.files, tries.unsentUploads, onProgress, deps));
-  tries.lastSent = { form, files };
-  tries.unsentUploads.clear();
   try {
     await deps.submit(token, {
       meetName: form.meetName,
@@ -277,11 +277,16 @@ export async function sendMeetSubmission(
       files,
     });
   } catch (error) {
-    const alreadySent =
-      unchangedSince !== null && error instanceof MeetCalApiError && error.status === 400 && isAlreadySubmittedRefusal(error.body);
-    if (!alreadySent) throw error;
+    const refused = error instanceof MeetCalApiError && REFUSAL_STATUSES.includes(error.status);
+    const filesAlreadySubmitted = refused && isAlreadySubmittedRefusal(error.body);
+    if (!refused || filesAlreadySubmitted) {
+      tries.lastSent = { form, files };
+      tries.unsentUploads.clear();
+    }
+    if (!filesAlreadySubmitted || unchangedSince === null) throw error;
   }
   tries.lastSent = null;
+  tries.unsentUploads.clear();
 }
 
 export function meetSubmissionErrorMessage(error: unknown): string {

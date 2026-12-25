@@ -524,17 +524,20 @@ async fn send_submission(
         contact_email: crate::auth::primary_email(),
         files: files.clone(),
     };
-    tries.try_update_value(|tries| {
-        tries.remember(SentTry {
-            checked,
-            picked: ids,
-            files,
+    let outcome = api::submit_meet(&submission).await;
+    if !matches!(outcome, Ok(MeetSubmissionOutcome::Refused { .. })) {
+        tries.try_update_value(|tries| {
+            tries.remember(SentTry {
+                checked,
+                picked: ids,
+                files,
+            });
         });
-    });
-    let outcome = api::submit_meet(&submission)
-        .await
-        .map_err(|error| error.to_string())?;
-    sent_or_why_not(outcome, is_unchanged_retry)
+    }
+    sent_or_why_not(
+        outcome.map_err(|error| error.to_string())?,
+        is_unchanged_retry,
+    )
 }
 
 async fn upload_files(
@@ -577,7 +580,8 @@ fn sent_or_why_not(outcome: MeetSubmissionOutcome, is_unchanged_retry: bool) -> 
     match outcome {
         MeetSubmissionOutcome::Submitted => Ok(()),
         MeetSubmissionOutcome::FilesAlreadySubmitted { .. } if is_unchanged_retry => Ok(()),
-        MeetSubmissionOutcome::FilesAlreadySubmitted { server_said } => Err(server_said),
+        MeetSubmissionOutcome::FilesAlreadySubmitted { server_said }
+        | MeetSubmissionOutcome::Refused { server_said } => Err(server_said),
     }
 }
 

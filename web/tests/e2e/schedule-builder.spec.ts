@@ -812,6 +812,60 @@ test("signing in on an open meet opens its saved draft when nothing was built he
   await expect.poll(() => calls.saves.map((call) => call.args.edits)).toEqual([[moved("1|laney johnson")]]);
 });
 
+const DRAFT_WAITS = "Your saved draft can’t be opened or replaced until you build the options you changed, or change them back.";
+
+test("signing in with options typed but not built leaves them, says the draft waits, and asks once they are built", async ({ page }) => {
+  const calls = await mockBuilder(page);
+  calls.draft = savedDraft([moved("1|laney johnson")], Date.now() - 60_000);
+  await openApp(page, "/schedule-builder?meet=Turkey%20Cup");
+  const minutes = page.getByLabel("Session Length (Minutes)");
+  await minutes.fill("90");
+  await signIn(page);
+  await expect(page.getByText(DRAFT_WAITS)).toBeVisible();
+  await expect(minutes).toHaveValue("90");
+  await expect(page.getByTestId("schedule-board")).toHaveCount(0);
+  const results = await new AxeBuilder({ page }).include(".builder-page").analyze();
+  expect(results.violations.map((violation) => violation.id)).toEqual([]);
+  await page.getByRole("button", { name: "Build Schedule" }).click();
+  await expect(page.getByRole("alertdialog", { name: "Which schedule do you want to keep?" })).toBeVisible();
+  await expect(page.getByText(DRAFT_WAITS)).toHaveCount(0);
+});
+
+test("a waiting draft opens once the typed options are changed back", async ({ page }) => {
+  const calls = await mockBuilder(page, { signedIn: true });
+  await loadAndBuild(page);
+  await page.getByRole("button", { name: "Save Draft" }).click();
+  await expect(page.getByRole("button", { name: "Saved" })).toBeDisabled();
+  calls.draft = savedDraft([moved("1|laney johnson")], Date.now() + 60_000);
+  const draft = await holdDraft(page);
+  await page.reload();
+  await expect(page.getByRole("alert")).toContainText("Could not load your saved draft");
+  const minutes = page.getByLabel("Session Length (Minutes)");
+  await minutes.fill("90");
+  draft.unreachable = false;
+  await page.getByRole("button", { name: "Try again" }).click();
+  await expect(page.getByText(DRAFT_WAITS)).toBeVisible();
+  await expect(page.getByRole("button", { name: "Save Draft" })).toBeDisabled();
+  await expect(sessionCard(page, 1)).toContainText("Laney Johnson");
+  await minutes.fill("120");
+  await expect(sessionCard(page, 2)).toContainText("Laney Johnson");
+  await expect(page.getByText(DRAFT_WAITS)).toHaveCount(0);
+  await expect(page.getByRole("alertdialog")).toHaveCount(0);
+});
+
+test("signing in opens a draft made on a schedule published since this page loaded", async ({ page }) => {
+  const calls = await mockBuilder(page, { published: true });
+  await openApp(page, "/schedule-builder?meet=Turkey%20Cup");
+  await moveToSession2(page, "Ava Smith");
+  calls.liveVersion = "pub_2";
+  calls.draft = savedDraft([moved("1|laney johnson")], Date.now(), defaultOptions, { base: "published", baseVersion: "pub_2" });
+  await signIn(page);
+  await expect(sessionCard(page, 2)).toContainText("Laney Johnson");
+  await expect(sessionCard(page, 1)).toContainText("Ava Smith");
+  await page.getByRole("button", { name: "Save Draft" }).click();
+  await expect.poll(() => calls.saves.map((call) => call.args)).toMatchObject([{ base: "published", baseVersion: "pub_2" }]);
+});
+
 test("signing in on an open meet with work of its own asks which schedule to keep before the draft can be replaced", async ({ page }) => {
   const calls = await mockBuilder(page);
   calls.draft = savedDraft([moved("1|laney johnson")], Date.now() - 60_000);
@@ -911,7 +965,7 @@ test("a reconnect that reads the draft keeps options typed but not built, and as
   await minutes.fill("90");
   draft.unreachable = false;
   await page.evaluate(() => window.dispatchEvent(new Event("online")));
-  await expect(page.getByRole("alert")).toHaveCount(0);
+  await expect(page.getByRole("alert")).toHaveText(DRAFT_WAITS);
   await expect(minutes).toHaveValue("90");
   await expect(page.getByTestId("schedule-board")).toHaveCount(0);
   await page.getByRole("button", { name: "Build Schedule" }).click();

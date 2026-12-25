@@ -27,9 +27,9 @@ use leptos::task::spawn_local;
 use leptos_router::components::A;
 use leptos_router::hooks::{use_navigate, use_query_map};
 use models::{
-    Baseline, BuiltSchedule, Defaults, LocalWork, MAX_BUILDER_EDITS, Newer, SavedDraft, Start,
-    Work, checked_options, form_of, is_sport80_link, keep_which_message, match_details, newer_of,
-    rebuild_warning, starting_point, unbuilt_message,
+    Baseline, BuiltSchedule, DRAFT_WAITS_NOTICE, Defaults, LocalWork, MAX_BUILDER_EDITS, Newer,
+    SavedDraft, Start, Work, checked_options, form_of, is_sport80_link, keep_which_message,
+    match_details, newer_of, rebuild_warning, starting_point, unbuilt_message,
 };
 use publish::PublishPanel;
 
@@ -315,6 +315,36 @@ struct Opened {
 
 type DraftLoad = Load<DraftKey, Option<SavedDraft>>;
 
+async fn read_draft(
+    meet: String,
+    opened: RwSignal<Option<Opened>>,
+) -> anyhow::Result<Option<SavedDraft>> {
+    let saved = api::builder_draft::<Option<SavedDraft>>(&meet).await?;
+    let made_on_an_unknown_version = |defaults: &Defaults| {
+        saved
+            .as_ref()
+            .is_some_and(|saved| !defaults.fits(&saved.basis))
+    };
+    let known = opened
+        .try_get_untracked()
+        .flatten()
+        .map(|opened| opened.defaults)
+        .filter(made_on_an_unknown_version);
+    if let Some(known) = known {
+        let current = api::builder_defaults::<Defaults>(&meet).await?;
+        if !made_on_an_unknown_version(&current) {
+            opened.try_update_untracked(|opened| {
+                if let Some(opened) = opened
+                    && opened.defaults.version == known.version
+                {
+                    opened.defaults = current;
+                }
+            });
+        }
+    }
+    Ok(saved)
+}
+
 #[component]
 fn Workspace(meet: String, open_menu: RwSignal<Option<MenuId>>) -> impl IntoView {
     let auth = expect_context::<AuthContext>();
@@ -327,6 +357,7 @@ fn Workspace(meet: String, open_menu: RwSignal<Option<MenuId>>) -> impl IntoView
                 .map_err(|error| error.to_string())
         },
     );
+    let opened = RwSignal::new(None::<Opened>);
     let draft = Load::new(
         move || match auth.state.get() {
             AuthState::Loading => DraftKey::Waiting,
@@ -335,17 +366,14 @@ fn Workspace(meet: String, open_menu: RwSignal<Option<MenuId>>) -> impl IntoView
         },
         move |key: DraftKey| async move {
             match key {
-                DraftKey::SignedIn(_) => {
-                    api::builder_draft::<Option<SavedDraft>>(&meet.get_value())
-                        .await
-                        .map_err(|error| error.to_string())
-                }
+                DraftKey::SignedIn(_) => read_draft(meet.get_value(), opened)
+                    .await
+                    .map_err(|error| error.to_string()),
                 DraftKey::Waiting | DraftKey::SignedOut => Ok(None),
             }
         },
     );
     let waiting_for_auth = Memo::new(move |_| auth.state.get() == AuthState::Loading);
-    let opened = RwSignal::new(None::<Opened>);
     Effect::new(move |_| {
         if opened.with_untracked(Option::is_some) || waiting_for_auth.get() {
             return;
@@ -535,37 +563,25 @@ fn Editor(
     let deciding = RwSignal::new(false);
     let draft_settled = RwSignal::new(false);
     let typed_options_wait_to_be_built = move || {
-        let shown = applied
-            .get_untracked()
-            .unwrap_or_else(|| meet_options.get_value());
-        form.with_untracked(|form| checked_options(form) != Ok(shown))
+        let shown = applied.get().unwrap_or_else(|| meet_options.get_value());
+        form.with(|form| checked_options(form) != Ok(shown))
     };
-    Effect::new(move |unreadable_before: Option<bool>| {
-        let unreadable_before = unreadable_before.unwrap_or_default();
+    Effect::new(move |_| {
         let answer = draft.with(|state| match state {
-            LoadState::Ready(saved) => Ok(saved.clone()),
-            LoadState::Loading => Err(unreadable_before),
-            LoadState::Failed(_) => Err(true),
+            LoadState::Ready(saved) => Some(saved.clone()),
+            LoadState::Loading | LoadState::Failed(_) => None,
         });
-        let saved = match answer {
-            Ok(Some(saved)) => saved,
-            Ok(None) => {
-                draft_settled.set(true);
-                deciding.set(false);
-                return false;
-            }
-            Err(unreadable) => {
-                draft_settled.set(false);
-                deciding.set(false);
-                return unreadable;
-            }
+        let Some(Some(saved)) = answer else {
+            draft_settled.set(answer.is_some());
+            deciding.set(false);
+            return;
         };
         if publishing.get() || draft_settled.get_untracked() {
-            return unreadable_before;
+            return;
         }
         if baseline.with_untracked(|known| known.draft_updated_at == Some(saved.updated_at)) {
             draft_settled.set(true);
-            return false;
+            return;
         }
         let newer = on_screen().map_or(Newer::Draft, |work| {
             opened.with_untracked(|opened| {
@@ -574,8 +590,8 @@ fn Editor(
                 })
             })
         });
-        if newer == Newer::Draft && unreadable_before && typed_options_wait_to_be_built() {
-            return true;
+        if newer == Newer::Draft && typed_options_wait_to_be_built() {
+            return;
         }
         draft_settled.set(true);
         match newer {
@@ -585,7 +601,11 @@ fn Editor(
             }
             Newer::Unclear => deciding.set(true),
         }
-        false
+    });
+    let draft_waits = Memo::new(move |_| {
+        !draft_settled.get()
+            && draft.with(|state| matches!(state, LoadState::Ready(Some(_))))
+            && typed_options_wait_to_be_built()
     });
     let on_live = Callback::new(move |live: Work| {
         opened.update_untracked(|opened| {
@@ -666,6 +686,12 @@ fn Editor(
             </A>
         </div>
         {alert_line(notice, "access-inline-error no-print")}
+        {move || {
+            alert_line(
+                draft_waits.get().then(|| DRAFT_WAITS_NOTICE.to_owned()),
+                "access-inline-error no-print",
+            )
+        }}
         {move || {
             draft
                 .with(|state| match state {

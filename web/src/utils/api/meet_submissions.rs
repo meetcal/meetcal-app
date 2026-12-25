@@ -67,6 +67,7 @@ pub(crate) async fn upload_meet_submission_file(
 pub(crate) enum MeetSubmissionOutcome {
     Submitted,
     FilesAlreadySubmitted { server_said: String },
+    Refused { server_said: String },
 }
 
 pub(super) const FILE_ALREADY_SUBMITTED_CODE: &str = "already_submitted";
@@ -78,18 +79,23 @@ pub(crate) async fn submit_meet(submission: &MeetSubmission) -> Result<MeetSubmi
     read_submitted(response)
 }
 
+fn is_refusal(status: u16) -> bool {
+    matches!(status, 400 | 413 | 429)
+}
+
 pub(super) fn meet_submission_value(response: QueryResponse) -> Result<Value> {
     let status = function_error_status(&response);
     if status == Some(401) {
         return Err(anyhow!(SESSION_MESSAGE));
     }
     if let (
-        Some(status @ (400 | 413 | 429)),
+        Some(status),
         QueryResponse::Error {
             error_data: Some(data),
             ..
         },
     ) = (status, &response)
+        && is_refusal(status)
         && let Some(error) = data.get("error").and_then(Value::as_str)
     {
         let sentence = capitalize_first(error);
@@ -147,7 +153,15 @@ pub(super) fn read_submitted(response: QueryResponse) -> Result<MeetSubmissionOu
     if let Some(server_said) = files_already_submitted(&response) {
         return Ok(MeetSubmissionOutcome::FilesAlreadySubmitted { server_said });
     }
-    let value = meet_submission_value(response)?;
+    let refused = function_error_status(&response).is_some_and(is_refusal);
+    let value = match meet_submission_value(response) {
+        Err(error) if refused => {
+            return Ok(MeetSubmissionOutcome::Refused {
+                server_said: error.to_string(),
+            });
+        }
+        answer => answer?,
+    };
     if value.get("submitted").and_then(Value::as_bool) == Some(true) {
         Ok(MeetSubmissionOutcome::Submitted)
     } else {

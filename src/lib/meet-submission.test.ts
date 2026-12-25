@@ -333,6 +333,27 @@ describe('sendMeetSubmission', () => {
     expect(stored).toHaveLength(1);
   });
 
+  it.each([400, 429])('reuses the finished uploads when a try the server refused with %d is corrected', async (status) => {
+    const { events, deps } = fakeDeps();
+    const tries = noMeetSubmissionTries();
+    deps.submit.mockRejectedValueOnce(new MeetCalApiError('failed', status, JSON.stringify({ status, error: 'refused' })));
+    await expect(sendMeetSubmission('token', twoFiles, null, tries, undefined, deps)).rejects.toThrow('failed');
+    events.length = 0;
+    await sendMeetSubmission('token', { ...form([...twoFiles.files, pdf('c.pdf')]), startDate: '2027-04-10' }, null, tries, undefined, deps);
+    expect(events).toEqual(['url', 'upload c.pdf', 'submit']);
+    expect(tries).toEqual(noMeetSubmissionTries());
+  });
+
+  it('still knows the meet whose answer was lost after a corrected retry is refused', async () => {
+    const { stored, deps } = serverThatLosesItsFirstAnswer();
+    const tries = noMeetSubmissionTries();
+    await expect(sendMeetSubmission('token', twoFiles, null, tries, undefined, deps)).rejects.toThrow('Network request failed');
+    deps.submit.mockRejectedValueOnce(new MeetCalApiError('failed', 400, JSON.stringify({ status: 400, error: 'refused' })));
+    await expect(sendMeetSubmission('token', { ...twoFiles, startDate: '2027-04-10' }, null, tries, undefined, deps)).rejects.toThrow('failed');
+    await sendMeetSubmission('token', twoFiles, null, tries, undefined, deps);
+    expect(stored).toHaveLength(1);
+  });
+
   it('shows why a first try was refused, and does not count it as sent', async () => {
     const { deps } = fakeDeps();
     const refused = new MeetCalApiError('failed', 400, JSON.stringify({ status: 400, error: 'file already submitted: a.pdf' }));

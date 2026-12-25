@@ -319,13 +319,15 @@ Convex's answer.
   (`LocalWork` in `models.rs`); no decision reads the computer's clock. A copy kept by an older site
   records neither, and counts as unsaved.
 - Opening a meet starts from the saved draft (`scheduleBuilder:draft`), the browser's copy, or the
-  defaults, unbuilt. `newer_of` chooses: the copy when only it was made on the meet's current
-  schedule, the draft when the copy has no unsaved edits, the copy when they were made on that same
-  draft, and otherwise neither, so the page asks which to keep, with the editor `inert` until the
-  user answers. The same choice is made when the draft arrives after the meet is open, because the
-  user signed in there. Save Draft waits for the draft to be read, and a draft that could not be read
-  shows an error with Try again. When a retry, the button's or the automatic one on reconnect, then
-  reads a draft that would open over options typed but not built, the draft waits until they are.
+  defaults, unbuilt. `newer_of` chooses: whichever of the two was made on the meet's current
+  schedule when only one was, the draft when the copy has no unsaved edits, the copy when they were
+  made on that same draft, and otherwise neither, so the page asks which to keep, with the editor
+  `inert` until the user answers. The same choice is made when the draft arrives after the meet is
+  open, because the user signed in there or a failed read was retried; when that draft was made on a
+  version the page does not know, the page reads `scheduleBuilder:defaults` again first. A draft that
+  would open over options typed but not built waits, with a line saying so, until they are built or
+  changed back. Save Draft waits for the draft to be read and that choice made, and a draft that
+  could not be read shows an error with Try again.
 - Export opens a list of CSV, Excel and PDF. CSV and Excel save `scheduleBuilder:exportFile`'s
   answer as a file (an Excel workbook arrives as base64). PDF prints the page: the print styles in
   `styles.css` hide the header, footer, options and every control (`.no-print`) and keep each

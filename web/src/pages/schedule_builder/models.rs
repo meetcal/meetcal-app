@@ -64,7 +64,7 @@ pub(crate) struct Defaults {
 }
 
 impl Defaults {
-    fn fits(&self, basis: &Basis) -> bool {
+    pub(crate) fn fits(&self, basis: &Basis) -> bool {
         match &self.published {
             Some(published) => basis.base_version == published.version,
             None => basis.base == ScheduleBase::Entries,
@@ -349,8 +349,12 @@ pub(crate) fn newer_of(defaults: &Defaults, draft: &SavedDraft, local: &LocalWor
         return Newer::Draft;
     }
     let local_fits = defaults.fits(&local.basis);
-    if local_fits && !defaults.fits(&draft.basis) {
-        return Newer::Browser;
+    if local_fits != defaults.fits(&draft.basis) {
+        return if local_fits {
+            Newer::Browser
+        } else {
+            Newer::Draft
+        };
     }
     if !local.unsaved {
         return Newer::Draft;
@@ -377,6 +381,8 @@ pub(crate) struct Start {
 
 pub(crate) const STALE_WORK_NOTICE: &str = "Your saved schedule was made before this meet’s schedule last changed, so the builder opens on the schedule as it is now.";
 pub(crate) const UNPUBLISHED_WORK_NOTICE: &str = "Your saved schedule was made on a published schedule that’s no longer on MeetCal, so the builder starts from the meet’s entries.";
+
+pub(crate) const DRAFT_WAITS_NOTICE: &str = "Your saved draft can’t be opened or replaced until you build the options you changed, or change them back.";
 
 pub(crate) fn published_basis(published: &PublishedSchedule) -> Basis {
     Basis {
@@ -1114,6 +1120,25 @@ mod tests {
         assert_eq!(
             newer_of(&defaults, &draft_of(gone, 100.0), &copy),
             Newer::Browser
+        );
+    }
+
+    #[test]
+    fn a_draft_on_the_meets_schedule_beats_edits_made_on_an_older_one() {
+        let defaults = meet_defaults(Some(PublishedSchedule {
+            version: Some("p2".to_owned()),
+            options: options(),
+        }));
+        let on = |version: &str, session_minutes: u32| Work {
+            basis: published_on(version),
+            ..lasting(session_minutes)
+        };
+        let draft = draft_of(on("p2", 90), 100.0);
+        let kept_over_the_draft = LocalWork::new(on("p1", 100), &draft.baseline(), 1.0);
+        assert!(kept_over_the_draft.unsaved);
+        assert_eq!(
+            newer_of(&defaults, &draft, &kept_over_the_draft),
+            Newer::Draft
         );
     }
 
