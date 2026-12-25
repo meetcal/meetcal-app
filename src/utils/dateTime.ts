@@ -1,6 +1,6 @@
 import { DaySchedule, Schedule } from "@/types/schedule";
 
-export { formatGmtOffset, getTimeZoneAbbreviation } from "@/utils/timezone";
+export { getTimeZoneAbbreviation } from "@/utils/timezone";
 
 export function formatIsoDateTitle(sourceDate: string): string | null {
   if (!sourceDate) return null;

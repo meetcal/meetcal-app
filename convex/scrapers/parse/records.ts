@@ -166,7 +166,3 @@ export function parseRecordsReport(pages: string[][]): ParsedRecords {
   }
   return { records: [...byKey.values()], unknownAgeGroups: [...unknown].sort() };
 }
-
-export function parseRecords(pages: string[][]): UsawRecord[] {
-  return parseRecordsReport(pages).records;
-}
