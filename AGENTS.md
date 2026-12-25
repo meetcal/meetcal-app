@@ -20,7 +20,7 @@ Expo / React Native app for USA Weightlifting meet schedules, start lists, resul
 3. **Sync first.** Before inspecting or editing files, bring the worktree up to date with `master`: `git fetch origin && git rebase origin/master` (never over uncommitted work). Then read the source, tests and docs of the code you will change, and its history, as [Entire](#entire) describes.
 4. **Map the sources.** List every rule, limit, label, sentence, data shape and error the change adds or changes. For each one, search for a *twin*, the same rule already written for another surface or feature under another name ([One Source Across Surfaces](#one-source-across-surfaces)). Then write one row per item: its single source, and how the app, the website, the CLI, the Siri intents and Convex each read it. The map goes into the grilling plan (step 1), and `finish-work` carries it into the review brief and the pull request summary. The `avoid-recurring-defects` skill lists the defects found more than once across the four surfaces, each with the search that finds it; read the entries for the code you are about to write.
 5. **Implement with small checks.** Use the smallest relevant checks while implementing. Run every change that affects app behavior on a device as soon as it runs, with the `device-testing` skill; fix what the user flags, then continue.
-6. **Finish with the `finish-work` skill.** Once the code runs, load `finish-work`: it runs the change live, has a subagent review it with `review-diff`, verifies it with `mise run check`, opens the pull request against `master`, rebases, and merges it and deploys Convex when every merge gate passes. A documentation-only change goes through it too, on its short path.
+6. **Finish with the `finish-work` skill.** Once the code runs, load `finish-work`: it runs the change live, has a subagent review it with `review-diff`, verifies it, opens the pull request against `master`, rebases, and merges it and deploys Convex when every merge gate passes. A documentation-only change goes through it too, on its short path.
 
 `CLAUDE.md` imports this file for Claude Code. Keep shared repository rules here. Every repository skill lives in `.codex/skills/`, with a symlink in `.claude/skills/` (whitelisted in `.gitignore`) so Claude Code loads the same copy; edit the `.codex` copy only. `review-code-performance-tests` is the full repository audit; `review-diff` reviews one pull request.
 
@@ -46,15 +46,9 @@ A twin is the rule you are about to write, already written for another surface o
 - **Code graph.** For definitions, callers and blast radius in TypeScript, Rust and Swift, use `entire graph def --repo . --head <Name>`, `entire graph neighbors --repo . --head --format agent --symbol <Name> --direction in`, and `entire graph impact --repo . --head --symbol <Name>` before changing a shared helper, validator or Convex function. Add `--max-context-bytes 4096` to bound the output. An empty result is not proof of no callers; literal strings, config keys and file names are faster with `rg`.
 - Run `entire agent-help` for the installed CLI's exact flags. `entire review` runs locally and is fine to use.
 
-The website (meetcal.app, Rust + Leptos compiled to WebAssembly) is in `web/` and reads the same Convex queries over Convex's HTTP API (`web/src/utils/api/`). It has its own toolchain and gates (Cargo and Trunk, and npm for its Playwright tests, the one exception to the Bun rule): see `web/AGENTS.md`, which applies with this file for work in `web/`. The app's lint, typecheck, Jest, Metro and EAS all skip `web/`.
-
-The CLI (`meetcal`, distributed through Homebrew) is in `cli/` and reads the same Convex queries over Convex's HTTP API (`cli/src/utils/backend.rs`). It builds with Cargo (`mise run check-all` from `cli/`) and releases from `cli-vX.Y.Z` tags; `cli/AGENTS.md` applies with this file for work in `cli/`, and `cli/docs/releasing.md` has the release and Homebrew steps. Metro, EAS and the app's CI skip `cli/`.
-
-`meetcal-backend` (the retired Rust API + Postgres) is being sunset.
-
 ## Layout
 
-The app's code is in `src/`, Expo's project layout; the repository root holds the other projects (`convex/`, `web/`, `cli/`) and the app's build tooling. `@/` imports resolve to `src/` (`@/lib/api/meetcal-api`), except `@/assets/`, which is the root `assets/` folder (`tsconfig.json` and `babel.config.js` declare both). A path named in a comment inside `src/` is relative to `src/`; elsewhere, paths are relative to the repository root.
+The app's code is in `src/`, Expo's project layout; the repository root holds the other projects (`convex/`, `web/`, `cli/`) and the app's build tooling. `@/` imports resolve to `src/` (`@/lib/api/meetcal-api`), except `@/assets/`, which is the root `assets/` folder (`tsconfig.json` and `babel.config.js` declare both). Paths in the docs are relative to the repository root.
 
 | Path | Role |
 |---|---|
@@ -79,6 +73,10 @@ The app's code is in `src/`, Expo's project layout; the repository root holds th
 | `cli/` | The `meetcal` CLI: Rust, released to Homebrew. Changing a Convex query's answer changes the CLI too: check `cli/src/commands/` |
 | `.maestro/` | Device smoke flows |
 | `.codex/skills/` | Agent skills (`finish-work`, `review-diff`, `device-testing`, `merge-and-deploy`, `review-code-performance-tests`, `avoid-recurring-defects`, `grilling`), symlinked into `.claude/skills/` |
+
+The website (meetcal.app, Rust + Leptos compiled to WebAssembly) is in `web/` and reads the same Convex queries over Convex's HTTP API (`web/src/utils/api/`). It has its own toolchain and gates (Cargo and Trunk, and npm for its Playwright tests, the one exception to the Bun rule): see `web/AGENTS.md`, which applies with this file for work in `web/`. The app's lint, typecheck, Jest, Metro and EAS all skip `web/`.
+
+The CLI (`meetcal`, distributed through Homebrew) is in `cli/` and reads the same Convex queries over Convex's HTTP API (`cli/src/utils/backend.rs`). It builds with Cargo (`mise run check-all` from `cli/`) and releases from `cli-vX.Y.Z` tags; `cli/AGENTS.md` applies with this file for work in `cli/`, and `cli/docs/releasing.md` has the release and Homebrew steps. Metro, EAS and the app's CI skip `cli/`.
 
 ## Commands
 
@@ -116,7 +114,7 @@ Type checking uses [tsrs](https://github.com/oxc-project/tsrs), the Rust port of
 
 ## Verify
 
-Run `mise run check` before opening or updating a PR. It runs only the suites the branch changes need (`scripts/check/plan.ts`): for the app and `convex/`, lint, typecheck, Jest coverage and the coverage-gap inventory; for `web/` and `cli/`, their Cargo format, clippy and tests; and, whenever any suite runs, a duplicate-code report across `src/`, `convex/`, `web/src/` and `cli/src/` (jscpd, tests excluded) that fails when duplicated lines pass 1% of the source. It holds a lock shared by every worktree, so a second gate (or a full Jest run through `mise run app:test`) waits instead of running alongside it; concurrent gates have run this machine out of memory. Run full Jest suites through `mise run check` or `mise run app:test`, not a bare `bunx jest` with no path. Use the individual commands below, scoped to the files you touched, while iterating.
+The GitHub checks on the pull request are the gate. While working, run the individual commands below, scoped to the files you touched, and leave whole suites to GitHub: do not run `mise run check` or a full Jest suite here to gate a pull request. `mise run check` is the same gate on your machine, for reproducing a failure. It runs only the suites the branch changes need (`scripts/check/plan.ts`): for the app and `convex/`, lint, typecheck, Jest coverage and the coverage-gap inventory; for `web/` and `cli/`, their Cargo format, clippy and tests; and, whenever any suite runs, a duplicate-code report across `src/`, `convex/`, `web/src/` and `cli/src/` (jscpd, tests excluded) that fails when duplicated lines pass 1% of the source. It holds a lock shared by every worktree, so a second gate (or a full Jest run through `mise run app:test`) waits instead of running alongside it; concurrent gates have run this machine out of memory. Run full Jest suites through `mise run check` or `mise run app:test`, not a bare `bunx jest` with no path.
 
 | Gate | Command | Pass when |
 |---|---|---|
@@ -125,7 +123,7 @@ Run `mise run check` before opening or updating a PR. It runs only the suites th
 | Lint | `bun run lint` | Exit 0 |
 | Unused exports | `bun run test:exports` | Exit 0 |
 | Typecheck | `bun run typecheck` | Exit 0 |
-| Unit tests | `bunx jest --ci --watchman=false` | Exit 0 |
+| Unit tests | `bunx jest --ci --watchman=false <test file>` | Exit 0 |
 | Convex simulation | `bun run test:simulation` | Exit 0 |
 | Coverage inventory | `bun run test:coverage` then the gaps script | Report printed; no new untested auth/API/timezone holes in files you touched |
 
@@ -135,7 +133,7 @@ Maestro is optional in CI. Run it when a change touches navigation, auth gates, 
 
 ## Device testing
 
-A change that affects app behavior is done when it has run on a device and, for a UI change, its screenshots are in your chat reply. The `device-testing` skill is the procedure: picking the machine (the MacBook first), getting the code there, the iPhone Duo folded and unfolded plus a regular iPhone and an Android phone, showing the screens, and stopping your Metro the moment you are done.
+A change that affects app behavior is done when it has run on a device and, for a UI change, its screenshots are in your chat reply. The `device-testing` skill is the procedure: picking the machine (the MacBook first), getting the code there, one iOS simulator (the iPhone Duo too for layout), showing the screens, and stopping your Metro the moment you are done.
 
 ### Simulator lock
 
@@ -186,27 +184,12 @@ Code that does asynchronous work, can fail or parses outside data is moving to [
 
 ## Reliability Guideposts
 
-### NASA Power of Ten (adapted)
-
-1. **Simple control flow.** No clever hidden state machines in screens. Effects have cancellation flags.
-2. **Bounded loops.** Batch/chunk network and decode work. Never `collect()` a whole federation in one parse.
-3. **No dynamic allocation surprises on the hot path.** Cap cached arrays; FlashList for long lists.
-4. **Declare sizes.** Timeouts (`DEFAULT_TIMEOUT_MS`), chunk sizes, cache TTLs are named constants.
-5. **Check returns.** `fetch` + `JSON.parse` + shape checks. Empty body and non-JSON are errors.
-6. **Data hiding at boundaries.** Map API snake_case into app types in one place.
-7. **Check return values of calls.** Timeouts, 404 vs network error, and Clerk `getToken()` failure are distinct.
-8. **Limit preprocessor / magic.** One API base URL, one mapper family.
-9. **Limit pointers / aliases.** Don't keep a second copy of meet time policy in a screen.
-10. **Compile with warnings; test the edges.** Oxlint + `tsrs --noEmit` + Jest, including malformed payloads.
-
-### TigerStyle (adapted)
-
-- **Problems, not solutions.** Measure a waterfall or a dropped session before "refactoring" a screen.
-- **Assertions.** Invalid timezone, empty token, non-array `sessions` — fail loudly in the client mapper.
-- **Explicit vs implicit.** Meet-local time is always IANA + wall clock, never `Date` parsed from `YYYY-MM-DD` as local.
-- **Zero, one, many, max.** Empty name lists short-circuit. Huge name lists chunk. Widget rows cap.
-- **Design for failure.** Offline cache and stale auth are fallbacks with expiry, not silent success.
-- **Show your work.** Slow API logs in `__DEV__` (`[perf] slow api request`). Keep them off production noise.
+- Batch or chunk network and decode work, and never `collect()` a whole federation in one parse. Empty name lists short-circuit, huge ones chunk, widget rows and cached arrays cap, and long lists use FlashList.
+- Timeouts (`DEFAULT_TIMEOUT_MS`), chunk sizes and cache TTLs are named constants.
+- An empty body and non-JSON are errors. A timeout, a 404, a network error and a failed Clerk `getToken()` are four different failures.
+- An invalid timezone, an empty token or a non-array `sessions` fails loudly in the client mapper.
+- The offline cache and stale auth are fallbacks with an expiry, not silent success.
+- Measure a waterfall or a dropped session (`[perf] slow api request` in `__DEV__`) before refactoring a screen.
 
 ## Recurring lessons
 
@@ -214,7 +197,7 @@ Code that does asynchronous work, can fail or parses outside data is moving to [
 - Device `getTimezoneOffset()` is not the meet offset. Use `getOffsetMinutesAtInstant` / `convertZonedLocalToUTC`.
 - Clerk may still be loading while the user is offline. `useAuthGuard` may trust the 7-day SecureStore cache only for *reads*; it must not skip sign-in for writes when the cache is stale and the network is up.
 - Prefetch of athlete history is sequential on purpose (watchdog / memory). Do not fan out pako inflate with `Promise.all`.
-- `useSavedSessions` is a god-hook. New session policy goes into testable functions (`src/lib/next-session.ts`, `src/utils/time.ts`), not another closure inside the hook.
+- New session policy goes into testable functions (`src/lib/next-session.ts`, `src/utils/time.ts`), not a closure inside `useSavedSessions`.
 - `as any` on `router.push` hides Expo Router param bugs. Prefer typed `Href`.
 - Maestro sets `EXPO_PUBLIC_MAESTRO_E2E=1` and bypasses auth. Never ship that bypass outside `__DEV__`.
 - iPhone Duo / iOS 27: the app is resizable and the inner display ignores `orientation: 'portrait'`. Branch on `useWindowDimensions()` width, never on orientation.

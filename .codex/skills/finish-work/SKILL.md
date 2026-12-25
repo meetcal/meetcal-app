@@ -5,11 +5,11 @@ description: Finish a MeetCal change once its code runs: run it live, review it,
 
 # Finish Work
 
-The steps after the code runs, in order. Each points to the skill that does it. A **documentation-only change** (Markdown files, including `AGENTS.md` and `SKILL.md`, and symlinks to them, with no code, config, lockfile or test changes) skips all of them but five: run `mise run check`, which for Markdown alone runs only the doc reference check ([docs/testing.md](../../../docs/testing.md#doc-references)), rebase, open the pull request with "Documentation-only: doc references checked" as its test plan, wait for its GitHub checks, and merge it.
+The steps after the code runs, in order. Each points to the skill that does it. A **documentation-only change** (Markdown files, including `AGENTS.md` and `SKILL.md`, and symlinks to them, with no code, config, lockfile or test changes) skips all of them but five: run the doc reference check, `bun scripts/check/doc-refs.ts` ([docs/testing.md](../../../docs/testing.md#doc-references)), rebase, open the pull request with "Documentation-only: doc references checked" as its test plan, wait for its GitHub checks, and merge it.
 
 ## 1. Run It Live
 
-Run every change that affects app behavior on a device as soon as it runs, before the full gate, with the `device-testing` skill, so the user can judge it without waiting on `mise run check`. Website changes run in a browser against the dev deployment (`mise run run` in `web/`; `web/AGENTS.md`), and CLI changes run the built CLI against dev (`cli/AGENTS.md`). [Gate 7](#merge-gates) lists the devices each surface needs. Fix what the user flags, then continue. Tooling-only changes skip this step; say so in the test plan.
+Run every change that affects app behavior on a device as soon as it runs, with the `device-testing` skill, so the user can judge it before the GitHub checks run. Website changes run in a browser against the dev deployment (`mise run run` in `web/`; `web/AGENTS.md`), and CLI changes run the built CLI against dev (`cli/AGENTS.md`). [Gate 7](#merge-gates) lists the devices each surface needs. Fix what the user flags, then continue. Tooling-only changes skip this step; say so in the test plan.
 
 ## 2. Review
 
@@ -17,7 +17,7 @@ Start a subagent that runs the `review-diff` skill. Give it only the branch, the
 
 ## 3. Verify
 
-Run the [Verify](../../../AGENTS.md#verify) checks for each area the diff touches, ending with `mise run check`. Never push a pull request without it.
+Run the [Verify](../../../AGENTS.md#verify) checks that cover the files you touched. The GitHub checks on the pull request run the full suites; do not run `mise run check` to gate it.
 
 ## 4. Open The Pull Request
 
@@ -31,7 +31,7 @@ Open it with `gh pr create --base master` once the review is fixed and verificat
 
 ## 5. Rebase
 
-`master` moves while you work, so rebase onto it before you hand the work back, every time, including after follow-up changes: `git fetch origin && git rebase origin/master`, then `git push --force-with-lease`. Resolve conflicts by keeping master's change and reapplying yours on top. If the rebase conflicted, or master changed a file your diff also changes, re-run the checks for that area. Repeat the device check too when master changed the code your change renders or depends on, not just the same file. A conflict-free rebase that touches none of your files needs no new checks.
+`master` moves while you work, so bring it in before you hand the work back, every time, including after follow-up changes. Before the first push, `git fetch origin && git rebase origin/master`. After it, `git merge origin/master` and push normally: GitHub's repository rules refuse a force-push to a pull request branch, and the squash merge keeps the merge commit out of `master`. Resolve conflicts by keeping master's change and reapplying yours on top. If it conflicted, or master changed a file your diff also changes, re-run the checks for that area. Repeat the device check too when master changed the code your change renders or depends on, not just the same file. A conflict-free update that touches none of your files needs no new checks.
 
 ## 6. Write The Risk List
 
@@ -50,16 +50,15 @@ Stop every dev server you started (Metro/Expo, `trunk serve`, `convex dev`) once
 The agent that wrote a pull request may merge it, and deploy Convex when its diff changes what Convex runs, once every gate below passes on the branch as it will land: after the last rebase (step 5), with the PR's `## Merge Gates` section recording each result and its evidence. Each gate passes or fails; none is waived, and a change after a gate passed (a review fix, a rebase that conflicted, new UI) reopens every gate it touches. The approval covers only your own pull requests, never another agent's, and a hold the user put on a pull request or a "don't merge" in the task still stands.
 
 1. **UI approved.** For visible changes to the app or website, show screenshots of every changed screen on each affected platform in this thread. Ask directly for approval (in Claude Code, with the question tool) and wait for the user to approve in their own words. Further visible changes to those screens need new screenshots and approval. CLI output never requires screenshots or UI approval. Verify it against dev under gate 7.
-2. **Checks pass.** `mise run check` passes on the final commit, and every GitHub check on the pull request is green (`gh pr checks <number>`). A failure that also fails on a clean `origin/master` is fixed in its own pull request, which lands first.
+2. **Checks pass.** Every GitHub check on the pull request's final commit is green (`gh pr checks <number>`). A failure that also fails on a clean `origin/master` is fixed in its own pull request, which lands first.
 3. **Reviewed.** A fresh subagent ran the `review-diff` skill on the final diff, and every finding it confirmed is fixed.
 4. **Does what the task asked.** You have compared the diff with the task line by line: everything the task asked for is done and has a test, a device run or a check that shows it, and nothing it did not ask for is in the diff.
 5. **One source across surfaces.** The source map has a row for every rule, limit, label, sentence, data shape and error; each has one source every surface reads (AGENTS.md, [One Source Across Surfaces](../../../AGENTS.md#one-source-across-surfaces)), and the tests that keep copies equal (such as the premium-function lists) pass. A twin may stay only where the feature itself differs between surfaces, with that reason in the summary.
 6. **Current users keep working.** Nothing breaks for anyone on a shipped app (the oldest App Store and Play builds still in use, and each OTA runtime they run), the website, a released CLI version on Homebrew, or the Siri intents: no Convex function or field they call is removed, renamed or tightened, and no new data shape renders wrong or blank on an old build. Where a break is unavoidable, the change carries a fallback that keeps the current version working (a compatibility shim, a field old builds already read), notes it under `## Summary`, and links a GitHub issue (`gh issue create`) that describes the fallback, who still depends on it, how to measure adoption, and the path to the new way alone, so the shim does not stay forever. "Users must update" is not a fallback. A migration, backfill or derived-data rebuild that writes prod documents still needs the user's go-ahead.
 7. **Run live on every surface it touches.** Every changed path ran live against the dev deployment, on each surface the diff touches:
-   - **iOS:** iPhone Duo folded, iPhone Duo unfolded, and one regular iPhone. Widgets and Siri intents on the simulator when the diff touches `targets/`, `widget/` or `plugins/ios-app-intents/`.
-   - **Android:** a phone.
+   - **App:** one iOS simulator. Add the iPhone Duo, folded and unfolded, only when the diff changes layout or width. Android-only code runs on an Android phone instead. Widgets and Siri intents on the simulator when the diff touches `targets/`, `widget/` or `plugins/ios-app-intents/`.
    - **Web:** the website in a browser.
    - **CLI:** the built CLI against dev.
 
    A surface the diff does not reach (an Android-only fix on iOS, a website-only change on the app) is not required. A surface that could not be run fails the gate; it is not a note in the test plan. Tooling-only changes pass.
-8. **Confident above 85%.** With gates 1–7 passed, score from 0 to 100% how confident you are that this is the best work possible and has no bugs or issues, and name what keeps it from 100%. Score the risk list (step 6) honestly: every item on it lowers the score. Above 85% passes. At 85% or below, fix what lowers it and run the gates it reopens again.
+8. **Confident at 95% or above.** With gates 1–7 passed, score from 0 to 100% how confident you are that this is the best work possible and has no bugs or issues, and name what keeps it from 100%. Score the risk list (step 6) honestly: every item on it lowers the score. 95% passes. Below it, fix what lowers it and run the gates it reopens again. Raise the number only on new evidence.
