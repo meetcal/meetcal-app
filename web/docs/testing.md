@@ -133,8 +133,8 @@ metadata, mobile navigation, text zoom, landscape layouts, viewport overflow,
 touch-target sizing, semantic HTML, and serious or critical WCAG issues.
 
 In CI (`.github/workflows/web.yml`) the browser tests wait only for the production
-build, not for the Rust checks, and run as four jobs: Chromium in one, WebKit, about
-three times slower, in three shards. A failed job uploads its screenshots, traces,
+build, not for the Rust checks, and run as six jobs: two Chromium shards and four of
+WebKit, which is about three times slower. A failed job uploads its screenshots, traces,
 and HTML report as a workflow artifact named after its engine and shard.
 
 Run one project while iterating (`npm run test:e2e:desktop`,
