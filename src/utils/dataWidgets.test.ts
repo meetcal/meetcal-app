@@ -22,6 +22,7 @@ import {
   WidgetSettings,
 } from "@/utils/dataWidgets";
 import type { IntlRanking } from "@/lib/database/fetchIntlRankings";
+import { computeDefaultRankingFilters } from "@/lib/rankings-filters";
 import type { QualifyingTotalsData } from "@/lib/database/fetch-qualifying-totals";
 import { itemAt } from "@/test-support/checked-access";
 
@@ -295,7 +296,28 @@ describe("widget filter policy", () => {
       expect(
         normalizeWidgetSettings(settings, totalsData, rankings).intlRankings
           .meet,
-      ).toBe("Pan Ams");
+      ).toBe("Worlds");
+    });
+
+    it("starts on the meet the rankings screen opens on, not the alphabetically first", () => {
+      expect(
+        normalizeWidgetSettings(defaultWidgetSettings, totalsData, rankings)
+          .intlRankings.meet,
+      ).toBe(computeDefaultRankingFilters(rankings).meet);
+      expect(buildWidgetFilterOptions(totalsData, rankings).rankingMeets[0]).toBe(
+        "Pan Ams",
+      );
+    });
+
+    it("keeps a meet the user chose that is not the default", () => {
+      const chosen = applyWidgetFilters(defaultWidgetSettings, "intlRankings", {
+        meet: "Pan Ams",
+        ageCategory: "Senior",
+        gender: "Women",
+      });
+      expect(
+        normalizeWidgetSettings(chosen, totalsData, rankings).intlRankings,
+      ).toEqual({ meet: "Pan Ams", ageCategory: "Senior", gender: "Women" });
     });
 
     it("heals a retired event to the newest season's Nationals and lists newest first", () => {

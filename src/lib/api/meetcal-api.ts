@@ -10,6 +10,7 @@ import {
   withReadRetries,
   type ReadFailureFacts,
 } from '@/lib/api/network-policy';
+import { e2eAnswer } from '@/lib/api/e2e-rows';
 import { callApi, retriesReads, TransportRequestError, type ApiCall } from '@/lib/api/transport';
 import { isNetworkAvailable } from '@/lib/networkUtils';
 import { sampleServerClockWhenStale } from '@/lib/api/server-clock';
@@ -80,6 +81,8 @@ const passAfterWaiting = (call: ApiCall) =>
 
 const requested = Effect.fnUntraced(function* (call: ApiCall, timeoutMs: number) {
   if (call.kind !== 'query' || call.token || !isPremiumCall(call.fn, call.args)) return yield* sentWithPolicy(call, timeoutMs);
+  const sample = e2eAnswer(call.fn);
+  if (sample) return sample;
   const sentWith = (pass: string) => sentWithPolicy({ ...call, args: { ...call.args, pass } }, timeoutMs);
   if (awaitsAccessPassSource()) yield* failWhenOffline;
   const held = yield* Effect.result(accessPass());
