@@ -13,6 +13,8 @@ import { offlineStore } from './offline-store-index';
 
 class MeetRowsUnreadable extends Data.TaggedError('MeetRowsUnreadable')<Caught> {}
 
+const readingRows = <A>(read: () => A) => Effect.try({ try: read, catch: (cause) => new MeetRowsUnreadable(caught(cause)) });
+
 export type AthleteHistoryEntry = {
   name: string;
   results: AthleteMeetResult[];
@@ -88,12 +90,12 @@ const resultsFromSavedMeets = Effect.fnUntraced(function* (athleteNames: readonl
 
   const store = yield* offlineStore;
   for (const meetId of Object.keys(store.meets)) {
-    addMatchingRows(matchesByName, yield* storedLiftingResults(liftingResultsStorageKey(meetId)));
+    const meetResults = yield* storedLiftingResults(liftingResultsStorageKey(meetId));
+    yield* readingRows(() => addMatchingRows(matchesByName, meetResults));
   }
-  return yield* Effect.try({
-    try: () => athleteNames.map((name) => [name, newestFirst(matchesByName.get(normalizeAthleteName(name))?.rows ?? [])] as const),
-    catch: (cause) => new MeetRowsUnreadable(caught(cause)),
-  });
+  return yield* readingRows(() =>
+    athleteNames.map((name) => [name, newestFirst(matchesByName.get(normalizeAthleteName(name))?.rows ?? [])] as const),
+  );
 });
 
 const logUnreadableResults = logged('Error getting cached lifting results for athlete:');

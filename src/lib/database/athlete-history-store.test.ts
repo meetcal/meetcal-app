@@ -207,10 +207,16 @@ describe("getAllCachedLiftingResultsForAthletes", () => {
       expect(logged).toHaveBeenCalledWith("Error getting cached lifting results for athlete:", disk);
     });
 
-    it("answers with nothing, not an error, when saved meet rows cannot be put in order", async () => {
-      await saveMeetLiftingResults("Meet A", [row({ event_id: "a", date: 1 }), row({ event_id: "b", date: 2 })]);
+    it.each([
+      ["put in order", [row({ event_id: "a", date: 1 }), row({ event_id: "b", date: 2 })]],
+      ["told apart", [row({ event_id: { toString: 1, valueOf: 1 } })]],
+    ])("answers with nothing, not an error, when saved meet rows cannot be %s", async (_, damaged) => {
+      await saveMeetLiftingResults("Meet A", damaged);
+      await saveAthleteHistory("Bea Two", [row({ name: "Bea Two" })]);
 
-      await expect(getAllCachedLiftingResultsForAthletes(["Jane Doe"])).resolves.toEqual({ "Jane Doe": [] });
+      const byName = await getAllCachedLiftingResultsForAthletes(["Jane Doe", "Bea Two"]);
+
+      expect(byName).toEqual({ "Jane Doe": [], "Bea Two": [expect.objectContaining({ name: "Bea Two" })] });
       expect(logged).toHaveBeenCalledWith("Error getting cached lifting results for athlete:", expect.any(TypeError));
     });
 
