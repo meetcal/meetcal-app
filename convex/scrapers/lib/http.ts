@@ -1,3 +1,10 @@
+import * as Data from 'effect/Data';
+import * as Effect from 'effect/Effect';
+import * as Schedule from 'effect/Schedule';
+import type { Scope } from 'effect/Scope';
+
+import { errorMessage } from '../../lib/errors';
+
 export const USER_AGENT = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36';
 const DEFAULT_TIMEOUT_MS = 30_000;
 
@@ -64,7 +71,34 @@ export function absoluteUrl(href: string, base: string): string {
 
 const TRANSIENT_CODES = new Set(['ECONNRESET', 'ETIMEDOUT', 'EAI_AGAIN', 'UND_ERR_CONNECT_TIMEOUT', 'UND_ERR_SOCKET']);
 
-export function retryable(error: unknown): boolean {
+export class RequestFailed extends Data.TaggedError('RequestFailed')<{ message: string; cause: unknown }> {}
+
+export type RequestError = HttpStatusError | RequestFailed;
+
+export const requestError = (error: unknown): RequestError =>
+  error instanceof HttpStatusError ? error : new RequestFailed({ message: errorMessage(error), cause: error });
+
+export const originalError = (error: unknown): unknown => (error instanceof RequestFailed ? error.cause : error);
+
+export const requested = <A>(send: () => Promise<A>): Effect.Effect<A, RequestError> => Effect.tryPromise({ try: send, catch: requestError });
+
+const timedOut = () => new DOMException('The operation was aborted due to timeout', 'TimeoutError');
+
+export const requestSignal = (timeoutMs: number): Effect.Effect<AbortSignal, never, Scope> =>
+  Effect.acquireRelease(
+    Effect.sync(() => {
+      const controller = new AbortController();
+      return { controller, timer: setTimeout(() => controller.abort(timedOut()), timeoutMs) };
+    }),
+    ({ controller, timer }) =>
+      Effect.sync(() => {
+        clearTimeout(timer);
+        controller.abort();
+      }),
+  ).pipe(Effect.map(({ controller }) => controller.signal));
+
+export function retryable(failure: unknown): boolean {
+  const error = originalError(failure);
   if (!(error instanceof Error)) return false;
   if (error.name === 'TimeoutError') return true;
   const cause = 'cause' in error ? error.cause : undefined;
@@ -85,18 +119,23 @@ export type RetryPolicy = {
   retryIf?: (error: unknown) => boolean;
 };
 
-export async function withRetries<T>(
-  run: () => Promise<T>,
+export const retrying = <A, E, F = E>(
+  work: Effect.Effect<A, E>,
   { attempts, delayMs, retryIf = () => true }: RetryPolicy,
-  giveUp: (error: unknown, attempts: number) => unknown = (error) => error,
-): Promise<T> {
-  for (let attempt = 1; ; attempt++) {
-    try {
-      return await run();
-    } catch (error) {
-      if (attempt >= attempts || !retryIf(error)) throw giveUp(error, attempt);
-      await new Promise((resolve) => setTimeout(resolve, delayMs(attempt)));
-    }
-  }
-}
+  giveUp: (error: E, attempts: number) => E | F = (error) => error,
+): Effect.Effect<A, E | F> =>
+  Effect.suspend(() => {
+    let made = 0;
+    const attempt = Effect.suspend(() => {
+      made += 1;
+      return work;
+    });
+    const schedule = Schedule.recurs(attempts - 1).pipe(Schedule.addDelay(() => Effect.sync(() => delayMs(made))));
+    return attempt.pipe(
+      Effect.retry({ while: retryIf, schedule }),
+      Effect.mapError((error) => giveUp(error, made)),
+    );
+  });
 
+export const withRetries = <T>(run: () => Promise<T>, policy: RetryPolicy, giveUp?: (error: unknown, attempts: number) => unknown): Promise<T> =>
+  Effect.runPromise(retrying(Effect.tryPromise({ try: run, catch: (error) => error }), policy, giveUp));
