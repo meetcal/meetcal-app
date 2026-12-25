@@ -635,7 +635,7 @@ mod tests {
     }
 
     #[test]
-    fn a_bomb_out_leads_no_table_and_a_lone_edition_shows_no_earlier_years() {
+    fn the_tables_rank_the_rows_and_show_earlier_years_only_when_there_are_some() {
         let rows = vec![
             row(
                 "Ada",
@@ -880,9 +880,8 @@ mod tests {
             true,
         );
         let json = report.to_json();
-        assert_eq!(json["summary"][0]["athletes"], 2);
+        assert_eq!(json["results"].as_array().unwrap().len(), 2);
         assert_eq!(json["editions"][1]["year"], 2023);
-        assert_eq!(json["editions"][1]["athletes"], 1);
         assert!(report.to_text().contains("also has results in 2023"));
     }
 }

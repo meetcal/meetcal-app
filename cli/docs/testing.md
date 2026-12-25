@@ -17,9 +17,9 @@ every change to `cli/` or `convex/`.
   comparisons and percentage changes), weight-class sorting, meet-name matching, the retry policy,
   and the Convex transport (`src/utils/backend.rs`: both answer forms, function errors, whole-number
   floats).
-- **Integration tests** in `tests/`: `tests/arguments.rs` lists the arguments commands refuse on
-  purpose, `tests/help_options.rs` parses every example in every command's help and pins
-  `--version` to the crate, and `tests/api_retry.rs`, which
+- **Integration tests** in `tests/`: `tests/help_options.rs` parses every example in every command's
+  help, so no command needs a parse test of its own, and pins `--version` to the crate;
+  `tests/arguments.rs` lists the arguments a command must refuse. `tests/api_retry.rs`
   runs the real HTTP client against a local server that serves scripted Convex answers, to check
   retries, the request body, the User-Agent, and error messages. `tests/premium_pass.rs` (the
   access pass on premium reads: fetched once with the saved login, renewed once when refused, the

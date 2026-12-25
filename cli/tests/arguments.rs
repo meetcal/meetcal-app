@@ -1,67 +1,70 @@
-#![cfg(test)]
-
 use clap::Parser;
+use clap::error::ErrorKind;
 use meetcal::parser::Cli;
 
-const REFUSED: [(&str, &[&str]); 17] = [
+const REFUSED: &[(&[&str], ErrorKind)] = &[
+    (&["club-compare"], ErrorKind::MissingRequiredArgument),
+    (&["club-wrapped"], ErrorKind::MissingRequiredArgument),
+    (&["compare"], ErrorKind::MissingRequiredArgument),
+    (&["wso-compare"], ErrorKind::MissingRequiredArgument),
     (
-        "a club comparison covers fixed calendar years",
-        &["club-compare", "Club", "--year", "2025"],
-    ),
-    (
-        "a WSO comparison covers fixed calendar years",
-        &["wso-compare", "Carolina", "--year", "2025"],
-    ),
-    (
-        "no results are older than 1900",
-        &["wso-wrapped", "Carolina", "--year", "1899"],
-    ),
-    ("a club comparison needs a club", &["club-compare"]),
-    ("a WSO comparison needs a WSO", &["wso-compare"]),
-    ("an athlete comparison needs an athlete", &["compare"]),
-    ("Club Wrapped needs a club", &["club-wrapped"]),
-    (
-        "club results need a meet",
         &["club-results", "--club", "Columbus Weightlifting"],
+        ErrorKind::MissingRequiredArgument,
     ),
     (
-        "club results take flags",
-        &["club-results", "Columbus Weightlifting", "Ohio WSO"],
+        &["club-compare", "Club", "--year", "2025"],
+        ErrorKind::UnknownArgument,
     ),
     (
-        "adaptive records take the gender by position",
+        &["wso-compare", "Carolina", "--year", "2025"],
+        ErrorKind::UnknownArgument,
+    ),
+    (&["compare", "Name", "2"], ErrorKind::UnknownArgument),
+    (
+        &["wso-wrapped", "Carolina", "--year", "1899"],
+        ErrorKind::ValueValidation,
+    ),
+    (
         &["adaptive-records", "--gender", "Men"],
+        ErrorKind::UnknownArgument,
     ),
     (
-        "international rankings take flags",
+        &["club-results", "Columbus Weightlifting", "2026 Ohio WSO"],
+        ErrorKind::UnknownArgument,
+    ),
+    (
         &["intl-rankings", "Senior", "Men", "Worlds"],
+        ErrorKind::UnknownArgument,
     ),
     (
-        "national rankings take the federation as a flag",
         &["nat-rankings", "Junior Women's 77kg", "USAW"],
+        ErrorKind::UnknownArgument,
     ),
     (
-        "qualifying totals take flags",
         &["qualifying-totals", "Senior", "Men", "Nationals"],
+        ErrorKind::UnknownArgument,
     ),
-    ("records take flags", &["records", "Senior", "Men", "USAW"]),
-    ("standards take flags", &["standards", "Senior", "Men"]),
     (
-        "WSO records take flags",
+        &["records", "Senior", "Men", "USAW"],
+        ErrorKind::UnknownArgument,
+    ),
+    (&["standards", "Senior", "Men"], ErrorKind::UnknownArgument),
+    (
         &["wso-records", "Senior", "Men", "Carolina"],
+        ErrorKind::UnknownArgument,
     ),
     (
-        "a meet's session and platform are flags",
         &["meet", "2026 VIRUS Weightlifting Series 1", "1", "red"],
+        ErrorKind::UnknownArgument,
     ),
 ];
 
 #[test]
-fn arguments_a_command_does_not_take_are_refused() {
-    for (rule, arguments) in REFUSED {
-        assert!(
-            Cli::try_parse_from(["meetcal"].iter().chain(arguments)).is_err(),
-            "{rule}: {arguments:?} was accepted"
-        );
+fn commands_refuse_missing_names_removed_options_and_positional_filters() {
+    for (arguments, expected) in REFUSED {
+        let refusal = Cli::try_parse_from(["meetcal"].iter().chain(*arguments))
+            .err()
+            .unwrap_or_else(|| panic!("{arguments:?} was accepted"));
+        assert_eq!(refusal.kind(), *expected, "{arguments:?}: {refusal}");
     }
 }
