@@ -132,16 +132,20 @@ it. `tests/e2e/performance.spec.ts` loads each main route, `/schedule-builder`
 included, on a throttled Slow 4G phone and holds it to its entry under
 `slow4gPhone.routes`.
 
-The suite exercises every route in Chromium and WebKit, including Pixel, iPhone,
-and small-phone viewports. It also checks deep links, subscription handoffs,
-route metadata, mobile navigation, text zoom, landscape layouts, viewport
-overflow, touch-target sizing, semantic HTML, and serious or critical WCAG
-issues.
+Every spec but the Slow 4G one runs twice: in `desktop-chromium` and in
+`mobile-webkit`, so each test meets both engines and both screen shapes. The specs
+that depend on the screen (`layout`, `marquee` and `visual`, listed as
+`SCREEN_SPECS` in `playwright.config.ts`) also run in `desktop-webkit`,
+`mobile-chromium` and `small-mobile-chromium`. A new spec that measures layout
+joins that list. The suite also checks deep links, subscription handoffs, route
+metadata, mobile navigation, text zoom, landscape layouts, viewport overflow,
+touch-target sizing, semantic HTML, and serious or critical WCAG issues.
 
-CI splits the suite across six runners by project, with each WebKit project in two
-shards (the `browser-tests` matrix in `.github/workflows/web.yml`). Every runner tests the
-one site the `build` job made. A project added to `playwright.config.ts` runs in CI only
-once the matrix names it; `tests/config/browser-matrix.test.mjs` fails until it does.
+CI splits the suite across six runners, two for Chromium and four WebKit shards, since
+WebKit is about three times slower (the `browser-tests` matrix in
+`.github/workflows/web.yml`). Every runner tests the one site the `build` job made. A
+project added to `playwright.config.ts` runs in CI only once the matrix names it;
+`tests/config/browser-matrix.test.mjs` fails until it does.
 
 Each runner uploads its Playwright screenshots, traces, and HTML report as its own
 workflow artifact, `playwright-report-<shard>`.
