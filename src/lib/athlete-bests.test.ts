@@ -4,7 +4,7 @@ import {
 } from "@/lib/athlete-bests";
 import { getAllCachedLiftingResultsForAthletes } from "@/lib/database/athlete-history-store";
 import { getStoredAthleteBestsForNames, saveAthleteBestsBatch, type StoredAthleteBests } from "@/lib/database/athlete-bests-store";
-import { fetchApiResultsByNames, fetchApiYearBestsByNames } from "@/lib/api/results-api";
+import { fetchApiYearBestsByNames } from "@/lib/api/results-api";
 import { isNetworkAvailable } from "@/lib/networkUtils";
 
 jest.mock("@/lib/networkUtils", () => ({
@@ -21,17 +21,14 @@ jest.mock("@/lib/database/athlete-bests-store", () => ({
 }));
 
 const mockWindowBests = jest.fn();
-jest.mock("@/lib/api/results-api", () => {
-  const fetchApiResultsByNames = jest.fn();
-  return {
-    fetchApiResultsByNames,
-    fetchApiYearBestsByNames: jest.fn((names: string[], cutoffDate?: string, options?: { latestWhenEmpty?: boolean }) =>
-      jest
-        .requireActual("@/test-support/latest-bests")
-        .answerBestsOrLatest(names, cutoffDate, options, mockWindowBests, fetchApiResultsByNames),
-    ),
-  };
-});
+const mockLatestRows = jest.fn();
+jest.mock("@/lib/api/results-api", () => ({
+  fetchApiYearBestsByNames: jest.fn((names: string[], cutoffDate?: string, options?: { latestWhenEmpty?: boolean }) =>
+    jest
+      .requireActual("@/test-support/latest-bests")
+      .answerBestsOrLatest(names, cutoffDate, options, mockWindowBests, mockLatestRows),
+  ),
+}));
 
 const mockIsNetworkAvailable = isNetworkAvailable as jest.MockedFunction<
   typeof isNetworkAvailable
@@ -49,9 +46,6 @@ const mockSaveAthleteBestsBatch = saveAthleteBestsBatch as jest.MockedFunction<
 >;
 const mockFetchYearBests = mockWindowBests as unknown as jest.MockedFunction<
   typeof fetchApiYearBestsByNames
->;
-const mockFetchResultsByNames = fetchApiResultsByNames as jest.MockedFunction<
-  typeof fetchApiResultsByNames
 >;
 const windowed = (bestSnatch: number, bestCJ: number, bestTotal: number) => ({
   bestSnatch,
@@ -71,7 +65,7 @@ describe("getAthleteBestsBatch", () => {
     mockGetStoredAthleteBestsForNames.mockResolvedValue({});
     mockSaveAthleteBestsBatch.mockResolvedValue(undefined);
     mockGetAllCachedLiftingResultsForAthletes.mockResolvedValue({});
-    mockFetchResultsByNames.mockResolvedValue([]);
+    mockLatestRows.mockResolvedValue([]);
   });
 
   it("uses fresh persisted bests before checking network", async () => {
@@ -216,7 +210,7 @@ describe("getAthleteBestsBatch", () => {
       "Athlete A": windowed(90, 110, 200),
       "Athlete B": windowed(0, 0, 0),
     });
-    mockFetchResultsByNames.mockResolvedValue([
+    mockLatestRows.mockResolvedValue([
       { name: "Athlete B", meet: "Last", date: "2022-01-01", snatch_best: 95, cj_best: 115, total: 210 } as any,
     ]);
     mockGetAllCachedLiftingResultsForAthletes.mockResolvedValue({
@@ -225,7 +219,7 @@ describe("getAthleteBestsBatch", () => {
 
     const result = await getAthleteBestsBatch(["Athlete A", "Athlete B"], "Test Meet" as any);
 
-    expect(mockFetchResultsByNames).toHaveBeenCalledWith(["Athlete B"], { latestOnly: true });
+    expect(mockLatestRows).toHaveBeenCalledWith(["Athlete B"]);
     expect(mockGetAllCachedLiftingResultsForAthletes).not.toHaveBeenCalled();
     expect(result).toEqual({
       "Athlete A": { snatch_best: 90, cj_best: 110, total: 200 },
@@ -237,7 +231,7 @@ describe("getAthleteBestsBatch", () => {
   it("shows the downloaded meets, and stores nothing, when the most-recent-meet lookup fails", async () => {
     mockIsNetworkAvailable.mockResolvedValue(true);
     mockFetchYearBests.mockResolvedValue({ "Athlete B": windowed(0, 0, 0) });
-    mockFetchResultsByNames.mockRejectedValue(new Error("timed out"));
+    mockLatestRows.mockRejectedValue(new Error("timed out"));
     mockGetAllCachedLiftingResultsForAthletes.mockResolvedValue({
       "Athlete B": [{ snatch_best: 95, cj_best: 115, total: 210 } as any],
     });

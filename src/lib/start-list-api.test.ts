@@ -3,14 +3,13 @@ import type { YearBests } from "@/lib/start-list-api";
 import { itemAt } from "@/test-support/checked-access";
 
 const mockFetchApiYearBestsByNames = jest.fn();
-const mockFetchApiResultsByNames = jest.fn();
+const mockLatestRows = jest.fn();
 
 jest.mock("@/lib/api/results-api", () => ({
   fetchApiYearBestsByNames: (names: string[], cutoffDate?: string, options?: { latestWhenEmpty?: boolean }) =>
     jest
       .requireActual("@/test-support/latest-bests")
-      .answerBestsOrLatest(names, cutoffDate, options, mockFetchApiYearBestsByNames, mockFetchApiResultsByNames),
-  fetchApiResultsByNames: (...args: any[]) => mockFetchApiResultsByNames(...args),
+      .answerBestsOrLatest(names, cutoffDate, options, mockFetchApiYearBestsByNames, mockLatestRows),
 }));
 
 const mockGetAllCachedLiftingResultsForAthlete = jest.fn();
@@ -73,7 +72,7 @@ beforeEach(() => {
   mockGetStoredAthleteBestsForNames.mockResolvedValue({});
   mockGetAllCachedLiftingResultsForAthlete.mockResolvedValue([]);
   mockSaveAthleteBestsBatch.mockResolvedValue(undefined);
-  mockFetchApiResultsByNames.mockResolvedValue([]);
+  mockLatestRows.mockResolvedValue([]);
   startListApi = require("@/lib/start-list-api");
 });
 
@@ -84,7 +83,7 @@ describe("getLastYearBests", () => {
     const result = await startListApi.getLastYearBests("Recent Athlete");
 
     expect(result).toEqual({ bestSnatch: 100, bestCJ: 120, bestTotal: 220 });
-    expect(mockFetchApiResultsByNames).not.toHaveBeenCalled();
+    expect(mockLatestRows).not.toHaveBeenCalled();
     expect(mockSaveAthleteBestsBatch).toHaveBeenCalledWith({
       "Recent Athlete": { snatch_best: 100, cj_best: 120, total: 220 },
     });
@@ -92,7 +91,7 @@ describe("getLastYearBests", () => {
 
   it("falls back to the MOST RECENT meet only (not career bests) for a stale athlete", async () => {
     answerWindow({ bestSnatch: 0, bestCJ: 0, bestTotal: 0 });
-    mockFetchApiResultsByNames.mockResolvedValue([
+    mockLatestRows.mockResolvedValue([
       liftRow({
         name: "Stale Athlete",
         meet: "Old Big Meet",
@@ -114,10 +113,8 @@ describe("getLastYearBests", () => {
     const result = await startListApi.getLastYearBests("Stale Athlete");
 
     expect(result).toEqual({ bestSnatch: 100, bestCJ: 120, bestTotal: 220 });
-    expect(mockFetchApiResultsByNames).toHaveBeenCalledTimes(1);
-    expect(mockFetchApiResultsByNames).toHaveBeenCalledWith(["Stale Athlete"], {
-      latestOnly: true,
-    });
+    expect(mockLatestRows).toHaveBeenCalledTimes(1);
+    expect(mockLatestRows).toHaveBeenCalledWith(["Stale Athlete"]);
     expect(mockSaveAthleteBestsBatch).toHaveBeenCalledWith({
       "Stale Athlete": { snatch_best: 100, cj_best: 120, total: 220 },
     });
@@ -125,7 +122,7 @@ describe("getLastYearBests", () => {
 
   it("returns zeros for a never-competed athlete and stores the API's \"no results\"", async () => {
     answerWindow({ bestSnatch: 0, bestCJ: 0, bestTotal: 0 });
-    mockFetchApiResultsByNames.mockResolvedValue([]);
+    mockLatestRows.mockResolvedValue([]);
 
     const result = await startListApi.getLastYearBests("Never Competed");
 
@@ -171,7 +168,7 @@ describe("getLastYearBests", () => {
 
   it("returns zeros and does not crash when the full-history fetch throws", async () => {
     answerWindow({ bestSnatch: 0, bestCJ: 0, bestTotal: 0 });
-    mockFetchApiResultsByNames.mockRejectedValue(new Error("network down"));
+    mockLatestRows.mockRejectedValue(new Error("network down"));
 
     const result = await startListApi.getLastYearBests("Erroring Athlete");
 
@@ -230,7 +227,7 @@ describe("getLastYearBestsBatch", () => {
       Stale: { bestSnatch: 0, bestCJ: 0, bestTotal: 0 },
       Never: { bestSnatch: 0, bestCJ: 0, bestTotal: 0 },
     });
-    mockFetchApiResultsByNames.mockResolvedValue([
+    mockLatestRows.mockResolvedValue([
       liftRow({
         name: "Stale",
         meet: "Old Meet",
@@ -259,10 +256,8 @@ describe("getLastYearBestsBatch", () => {
     expect(result.Stale).toEqual({ bestSnatch: 90, bestCJ: 110, bestTotal: 200 });
     expect(result.Never).toEqual({ bestSnatch: 0, bestCJ: 0, bestTotal: 0 });
 
-    expect(mockFetchApiResultsByNames).toHaveBeenCalledTimes(1);
-    expect(mockFetchApiResultsByNames).toHaveBeenCalledWith(["Stale", "Never"], {
-      latestOnly: true,
-    });
+    expect(mockLatestRows).toHaveBeenCalledTimes(1);
+    expect(mockLatestRows).toHaveBeenCalledWith(["Stale", "Never"]);
 
     expect(mockSaveAthleteBestsBatch).toHaveBeenCalledTimes(1);
     const persisted = mockSaveAthleteBestsBatch.mock.calls[0][0];
@@ -277,7 +272,7 @@ describe("getLastYearBestsBatch", () => {
     mockFetchApiYearBestsByNames.mockResolvedValue({
       Never: { bestSnatch: 0, bestCJ: 0, bestTotal: 0 },
     });
-    mockFetchApiResultsByNames.mockRejectedValue(new Error("timed out"));
+    mockLatestRows.mockRejectedValue(new Error("timed out"));
 
     await expect(startListApi.getLastYearBestsBatch(["Never"])).rejects.toThrow("timed out");
     expect(mockSaveAthleteBestsBatch).not.toHaveBeenCalled();
@@ -350,11 +345,11 @@ describe("getLastYearBestsBatch", () => {
       liftRow({ name: "Stale", meet: "Old Meet", date: "2018-01-01", snatch_best: 300, cj_best: 360, total: 660 }),
     ];
 
-    mockFetchApiResultsByNames.mockResolvedValue(fullHistory);
+    mockLatestRows.mockResolvedValue(fullHistory);
     const fromFull = await startListApi.getLastYearBestsBatch(["Stale"]);
 
     jest.resetModules();
-    mockFetchApiResultsByNames.mockResolvedValue(latestRows);
+    mockLatestRows.mockResolvedValue(latestRows);
     const fresh: typeof import("@/lib/start-list-api") = require("@/lib/start-list-api");
     const fromLatest = await fresh.getLastYearBestsBatch(["Stale"]);
 
@@ -366,7 +361,7 @@ describe("getLastYearBestsBatch", () => {
     mockFetchApiYearBestsByNames.mockResolvedValue({
       "Jane  Doe": { bestSnatch: 0, bestCJ: 0, bestTotal: 0 },
     });
-    mockFetchApiResultsByNames.mockResolvedValue([
+    mockLatestRows.mockResolvedValue([
       liftRow({ name: "jane doe", meet: "Recent Meet", date: "2022-03-01", snatch_best: 70, cj_best: 90, total: 160 }),
     ]);
 
@@ -381,7 +376,7 @@ describe("getLastYearBestsBatch", () => {
     mockFetchApiYearBestsByNames.mockResolvedValue({
       [nfd]: { bestSnatch: 0, bestCJ: 0, bestTotal: 0 },
     });
-    mockFetchApiResultsByNames.mockResolvedValue([
+    mockLatestRows.mockResolvedValue([
       liftRow({ name: nfc, meet: "Recent Meet", date: "2022-03-01", snatch_best: 70, cj_best: 90, total: 160 }),
     ]);
 
@@ -394,7 +389,7 @@ describe("getLastYearBestsBatch", () => {
     mockFetchApiYearBestsByNames.mockResolvedValue({
       Bombed: { bestSnatch: 0, bestCJ: 0, bestTotal: 0 },
     });
-    mockFetchApiResultsByNames.mockResolvedValue([
+    mockLatestRows.mockResolvedValue([
       liftRow({
         name: "Bombed",
         meet: "Last Meet",
@@ -446,7 +441,7 @@ describe("preloadYearBests", () => {
       bestTotal: 220,
     });
     expect(mockFetchApiYearBestsByNames).toHaveBeenCalledTimes(1);
-    expect(mockFetchApiResultsByNames).not.toHaveBeenCalled();
+    expect(mockLatestRows).not.toHaveBeenCalled();
   });
 
   it("lets a row expanded mid-warm-up wait for the batch instead of sending its own request", async () => {
