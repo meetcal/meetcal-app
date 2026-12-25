@@ -101,6 +101,8 @@ Package manager is **bun**, pinned in `mise.toml`. Do not use npm.
 | Deep property search | `mise run fuzz` (random seed, 5,000 cases; `FC_SEED` replays one) |
 | Mutation testing | `mise run mutation` (floors in `scripts/mutation/floors.json`; name an area to run one) |
 | iOS bundle budget | `mise run app:bundle` (exports iOS and checks `scripts/bundle/budget.ts`: the Hermes bundle's size and the packages it must not carry; the App Bundle workflow (`.github/workflows/app-bundle.yml`) runs it when an input of the bundle changes, `mise run check` does not, since an export takes minutes) |
+| Scraper check | `bun run verify-scrapers` (`--federation WCH`, `--job usamw-events`, `--prod`): what each scraper would change in Convex, read-only; `bun run verify-scrapers:view` opens the side-by-side page ([docs/backend.md](docs/backend.md#checking-a-source-before-a-sync-writes)) |
+| Golden scraper snapshots | `bun run test:scrapers` |
 | Maestro | `bun run maestro:test` (needs a booted simulator; starts its own E2E Metro; see `docs/maestro.md`) |
 | iOS / Android | `bun run ios` / `bun run android` |
 | iOS for iPhone Duo | `bun run ios --device <duo-udid>` (needs the iOS 27.1 SDK or later; the MacBook's default Xcode 27.2 has it; see `docs/iphone-duo.md`) |
@@ -126,6 +128,7 @@ The GitHub checks on the pull request are the gate. While working, run the indiv
 | Typecheck | `bun run typecheck` | Exit 0 |
 | Unit tests | `bunx jest --ci --watchman=false <test file>` | Exit 0 |
 | Convex simulation | `bun run test:simulation` | Exit 0 |
+| Golden scraper snapshots | `bun run test:scrapers` | Exit 0 |
 | Coverage inventory | `bun run test:coverage` then the gaps script | Report printed; no new untested auth/API/timezone holes in files you touched |
 
 Jest includes `convex-tests/`, but its coverage report does not measure `convex/` production functions or native widget binaries. Follow `docs/backend.md` for Convex write verification and `docs/testing.md` for test placement and device-timezone behavior. A green local gate does not prove iOS/Android rendering, push delivery, RevenueCat purchases, or production data migrations.

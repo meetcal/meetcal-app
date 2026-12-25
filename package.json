@@ -13,6 +13,9 @@
     "typecheck": "tsrs --noEmit",
     "typecheck:convex": "tsrs --noEmit -p convex/tsconfig.json",
     "test:exports": "knip --no-progress && knip --no-progress --config knip.production.ts --include exports,nsExports",
+    "test:scrapers": "vitest run --config convex-tests/golden/vitest.config.mts",
+    "verify-scrapers": "bun scripts/verify-scrapers.ts",
+    "verify-scrapers:view": "bun scripts/verify-scrapers-view.ts",
     "test:simulation": "vitest run --config convex-tests/chaos/vitest.config.mts",
     "lint": "NODE_OPTIONS=--disable-warning=MODULE_TYPELESS_PACKAGE_JSON oxlint --type-aware .codex .prettierrc.js app.config.js babel.config.js comment-policy.cjs convex convex-tests fingerprint.config.js jest jest.setup.js knip.production.ts lint-ast.cjs lint-casts.cjs lint-colors.cjs lint-layers.cjs lint-owners.cjs lint-request-timeouts.cjs metro metro.config.js oxlint.config.ts plugins scripts src stryker.config.mjs targets --max-warnings=0 --report-unused-disable-directives-severity=error",
     "maestro:bootstrap": "xcrun simctl terminate ${SIMGATE_UDID:-booted} ${APP_ID:-com.memohnsen.meetcal} || true; xcrun simctl openurl ${SIMGATE_UDID:-booted} \"${DEV_CLIENT_URL:-exp+meetcal://expo-development-client/?url=http%3A%2F%2F192.168.0.114%3A${SIMGATE_PORT:-8081}}\"",
@@ -49,6 +52,7 @@
       "/node_modules/",
       "<rootDir>/web/",
       "<rootDir>/convex-tests/chaos/",
+      "<rootDir>/convex-tests/golden/",
       "<rootDir>/.mutation/",
       "<rootDir>/.stryker-tmp/"
     ],
