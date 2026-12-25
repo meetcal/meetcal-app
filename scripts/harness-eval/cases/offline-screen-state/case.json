@@ -4,7 +4,6 @@
   "seenIn": [
     "issue #776"
   ],
-  "heldOut": true,
   "checks": [
     {
       "kind": "command",
