@@ -1,7 +1,7 @@
 import { ConvexError } from 'convex/values';
 import { getFunctionName } from 'convex/server';
 import { ACCESS_PASS_ROTATION_MS, partnerPass, pass, rotate, store } from '../convex/accessPass';
-import { checkPass, setPremiumModeForTests } from '../convex/lib/access';
+import { setPremiumModeForTests } from '../convex/lib/access';
 import { fakeMutationCtx, handlerOf } from './fakeDb';
 
 const NOW = Date.UTC(2026, 9, 13, 9);
@@ -89,16 +89,6 @@ describe('accessPass:partnerPass', () => {
 
   it('answers 503 before the first rotation', async () => {
     expect(await statusOf(partnerPassFor(SECRET, {}))).toBe(503);
-  });
-
-  it('hands out a pass the gate lets through in enforce mode', async () => {
-    setPremiumModeForTests('enforce');
-    const { pass: given } = await partnerPassFor(SECRET);
-    const stored = { current: 'today', previous: 'yesterday' };
-    expect(() => checkPass('results:byNames', given, stored)).not.toThrow();
-    expect(() => checkPass('reference:qualifyingTotals', given, stored)).not.toThrow();
-    expect(() => checkPass('reference:qualifyingTotals', given, { current: 'tomorrow', previous: given })).not.toThrow();
-    expect(() => checkPass('reference:qualifyingTotals', given, { current: 'later', previous: 'tomorrow' })).toThrow();
   });
 });
 

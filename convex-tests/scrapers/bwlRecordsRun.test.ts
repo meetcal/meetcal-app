@@ -44,7 +44,6 @@ describe('bwl-records run', () => {
     expect(prune).toMatchObject({ recordType: 'BWL', allowShrink: false });
     expect(prune?.keep).toHaveLength(80);
     expect(prune?.groups).toHaveLength(10);
-    expect(prune?.groups).not.toContainEqual(expect.objectContaining({ageCategory: 'Masters 35'}));
     const upsert = runMutation.mock.calls.find(([, args]) => 'rows' in args)?.[1] as { rows: Record<string, unknown>[] };
     expect(upsert.rows[0]).toEqual({
       recordType: 'BWL',

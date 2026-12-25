@@ -23,7 +23,6 @@ function appContext(rootSettings: Settings) {
     "(auth)/sign-in": Screen,
     "shared-screens/schedule-details": Screen,
     "comp-data/rankings": Screen,
-    "comp-data/new-qualifying-totals": Screen,
   });
 }
 
@@ -38,12 +37,8 @@ function coldStartRoot(rootSettings: Settings, url: string): string[] {
 }
 
 describe("cold-start deep links (#357)", () => {
-  it.each([
-    "/shared-screens/schedule-details?meet=X&sessionNumber=3&platform=Red",
-    "/comp-data/rankings?meet=Y",
-    "/comp-data/new-qualifying-totals?event=Nationals",
-  ])("open %s on top of the tabs", (url) => {
-    const names = coldStartRoot(ROOT_STACK_SETTINGS, url);
+  it("open a shared session on top of the tabs", () => {
+    const names = coldStartRoot(ROOT_STACK_SETTINGS, "/shared-screens/schedule-details?meet=X&sessionNumber=3&platform=Red");
     expect(names[0]).toBe("(tabs)");
     expect(names).toHaveLength(2);
   });

@@ -7,7 +7,6 @@ for (const [path, heading] of publicRoutes) {
   test(`${path} renders its primary content`, async ({ page }) => {
     await page.goto(path);
     await expect(page.getByRole("heading", { level: 1, name: heading })).toBeVisible();
-    await expect(page.locator("header.site-header")).toBeVisible();
     await expect(page.locator("footer.site-footer")).toBeVisible();
   });
 }

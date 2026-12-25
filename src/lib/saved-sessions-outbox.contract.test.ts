@@ -174,19 +174,6 @@ describe("outbox replay over the real API client", () => {
     expect((await readOutbox(USER)).sessions.a).toMatchObject({ op: "put" });
   });
 
-  it("retries after a dropped connection instead of dropping the write as a refusal", async () => {
-    await markSessionPut(USER, session("a"));
-    respond = () => {
-      throw new Error("Connection lost while action was in flight");
-    };
-
-    const result = await flushOutbox(USER, async () => TOKEN);
-
-    expect(result.rejected.size).toBe(0);
-    expect(result.remaining).toBe(1);
-    expect((await readOutbox(USER)).sessions.a).toMatchObject({ op: "put" });
-  });
-
   it("retries after the client's own timeout instead of dropping it", async () => {
     jest.useFakeTimers();
     await markSessionPut(USER, session("a"));

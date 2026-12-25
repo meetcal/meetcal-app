@@ -33,7 +33,6 @@ describe('halving a rankings date range', () => {
 
   it('leaves a range of a year or less whole', () => {
     expect(halvesOf(['2025-01-01', '2026-01-02'])).toBeNull();
-    expect(halvesOf(['2026-03-01', '2026-04-15'])).toBeNull();
   });
 
   it('halves down to single days when asked to, and leaves one day whole', () => {

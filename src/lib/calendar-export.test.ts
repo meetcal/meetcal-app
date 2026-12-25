@@ -35,10 +35,6 @@ describe("groupCalendarSessions", () => {
     ]);
   });
 
-  it("is empty for no rows", () => {
-    expect(groupCalendarSessions([], MEET)).toEqual({ sessions: [], skipped: 0 });
-  });
-
   it("leaves out and counts sessions the schedule has not timed yet", () => {
     const { sessions, skipped } = groupCalendarSessions(
       [

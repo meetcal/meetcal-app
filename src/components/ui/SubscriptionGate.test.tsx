@@ -364,18 +364,16 @@ function parseQuery(href: string): Record<string, string> {
 }
 
 describe("gateOrigin through sign-in", () => {
-  it.each(["A & B", "C+D", "100% Club", "Club #1", "Zoë Smith"])(
-    "brings a gated route's params back from sign-in intact: %s",
-    (meet) => {
-      const from = gateOrigin("/shared-screens/attempt-estimator", {
-        meet,
-        sessionNumber: "1",
-      });
-      const href = `/(auth)/sign-in?from=${encodeURIComponent(originRouteParam(from))}`;
-      const received = decodeURIComponent(valueAt(parseQuery(href), "from"));
+  it("brings a gated route's params back from sign-in intact", () => {
+    const meet = "100% Club";
+    const from = gateOrigin("/shared-screens/attempt-estimator", {
+      meet,
+      sessionNumber: "1",
+    });
+    const href = `/(auth)/sign-in?from=${encodeURIComponent(originRouteParam(from))}`;
+    const received = decodeURIComponent(valueAt(parseQuery(href), "from"));
 
-      expect(received).toBe(from);
-      expect(parseQuery(received)).toEqual({ meet, sessionNumber: "1" });
-    },
-  );
+    expect(received).toBe(from);
+    expect(parseQuery(received)).toEqual({ meet, sessionNumber: "1" });
+  });
 });

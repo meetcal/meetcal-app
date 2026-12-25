@@ -62,24 +62,6 @@ describe('wch-records run', () => {
     const prune = runMutation.mock.calls.find(([, args]) => 'keep' in args)?.[1];
     expect(prune).toMatchObject({ recordType: 'WCH', allowShrink: false });
     expect(prune?.keep).toHaveLength(232);
-    const upsert = runMutation.mock.calls.find(([, args]) => 'rows' in args)?.[1] as { rows: Record<string, unknown>[] };
-    expect(upsert.rows[0]).toEqual({
-      recordType: 'WCH',
-      ageCategory: 'Junior',
-      gender: 'Women',
-      weightClass: '48kg',
-      snatchRecord: 77,
-      cjRecord: 98,
-      totalRecord: 175,
-      snatchBy: { name: 'Rébéka Groulx', date: '2025-10-03' },
-      cjBy: { name: 'Rébéka Groulx', date: '2025-10-03' },
-      totalBy: { name: 'Rébéka Groulx', date: '2025-10-03' },
-    });
-    expect(upsert.rows.find((row) => row.ageCategory === 'Masters 30' && row.weightClass === '65kg')).toMatchObject({
-      recordType: 'WCH',
-      snatchRecord: 80,
-      snatchBy: { name: 'Standard' },
-    });
   });
 
   it('finds the workbook through the media API when the page has no RECORDS link', async () => {

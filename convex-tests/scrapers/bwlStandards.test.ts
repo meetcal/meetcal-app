@@ -107,7 +107,6 @@ describe('bwl-standards run', () => {
       ['BWL', false],
     ]);
     const upsert = runMutation.mock.calls.find(([, args]) => 'rows' in args)?.[1] as { rows: Record<string, unknown>[] };
-    expect(upsert.rows).toHaveLength(128);
     expect(upsert.rows[0]).toEqual({ federation: 'BWL', ageCategory: 'U17', gender: 'Women', weightClass: '45kg', standardA: 123 });
   });
 

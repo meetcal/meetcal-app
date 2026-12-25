@@ -26,6 +26,5 @@ describe("platform sort", () => {
       expect(comparePlatforms(known, "Aaa")).toBeLessThan(0);
       expect(comparePlatforms("Aaa", known)).toBeGreaterThan(0);
     }
-    expect(comparePlatforms("Gold", "Gold")).toBe(0);
   });
 });

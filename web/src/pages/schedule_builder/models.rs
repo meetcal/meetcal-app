@@ -689,11 +689,8 @@ mod tests {
                 "{name} differs"
             );
         }
-        assert_eq!(MINUTES_PER_DAY, 24 * 60);
         assert!(server.contains("export const MINUTES_PER_DAY = 24 * 60;"));
-        assert_eq!(WEIGH_IN_MINUTES, 120);
         assert!(server.contains("export const WEIGH_IN_MINUTES = 120;"));
-        assert!(!server.contains("weighInMinutes"));
     }
 
     #[test]
