@@ -118,6 +118,7 @@ const EFFECT_MODULES_LOAD_BY_PATH = {
 const COLLECT_IS_UNBOUNDED = 'Bound the read: use take(n) or paginate, and say when the answer was cut.';
 
 const TESTS = ['**/*.test.{ts,tsx,js,jsx}'];
+const APP_TESTS = ['src/**/*.test.{ts,tsx}'];
 const TEST_SUPPORT = ['src/test-support/**'];
 const MODULES_THAT_LOAD_AFTER_JEST_RESETS_OR_MOCKS = [...TESTS, ...TEST_SUPPORT];
 const APP_SOURCE = ['src/**/*.{ts,tsx}'];
@@ -194,6 +195,7 @@ export default defineConfig({
     { files: MODULES_THAT_LOAD_AFTER_JEST_RESETS_OR_MOCKS, rules: { 'typescript/no-require-imports': 'off' } },
     ...PRODUCTION_SOURCE_OVERRIDES,
     { files: TESTS, rules: { [testRules.NO_ASYNC_STORAGE_MOCK_RULE]: 'error' } },
+    { files: APP_TESTS, rules: { [testRules.SHARED_WAITING_RULE]: 'error' } },
     commentPolicy.noCommentsOverride(),
   ],
 });

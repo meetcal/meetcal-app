@@ -33,6 +33,7 @@ import type { LiftResult } from "@/data/types/athletes";
 import type { Schedule } from "@/types/schedule";
 import { itemAt } from "@/test-support/checked-access";
 import { dropAndRestoreConnection, setConnected } from "@/test-support/network";
+import { flushEffects } from "@/test-support/async";
 
 let mockClerkUser: { id: string } | null = null;
 let mockClerkLoaded = false;
@@ -228,14 +229,6 @@ const ATHLETES: LiftResult[] = [1, 2, 3].map((number) => ({
 
 type Hook = ReturnType<typeof useSavedSessions>;
 
-async function flush(): Promise<void> {
-  await act(async () => {
-    for (let i = 0; i < 3; i += 1) {
-      await new Promise((resolve) => setTimeout(resolve, 0));
-    }
-  });
-}
-
 const mountedRenderers: ReturnType<typeof create>[] = [];
 afterEach(async () => {
   const renderers = mountedRenderers.splice(0);
@@ -268,9 +261,9 @@ async function mountHook(): Promise<{
     await act(async () => {
       renderer.update(<Harness />);
     });
-    await flush();
+    await flushEffects();
   };
-  await flush();
+  await flushEffects();
   return ref;
 }
 
@@ -382,7 +375,7 @@ describe("saveAllFromAthletes", () => {
     await act(async () => {
       await hook.current.saveAllFromAthletes(ATHLETES, "Test Meet" as never, SCHEDULE);
     });
-    await flush();
+    await flushEffects();
 
     expect(scheduleNotification).toHaveBeenCalledTimes(3);
     expect(hook.current.savedSessions).toHaveLength(3);
@@ -414,7 +407,7 @@ describe("saveAllFromAthletes", () => {
       await act(async () => {
         batch = hook.current.saveAllFromAthletes(ATHLETES, "Test Meet" as never);
       });
-      await flush();
+      await flushEffects();
       expect(mockFetchSchedule).toHaveBeenCalledTimes(1);
       return {
         hook,
@@ -473,7 +466,6 @@ describe("saveAllFromAthletes", () => {
     });
   });
 });
-
 
 describe("saved-session cache validation", () => {
   const validSession = {
@@ -812,7 +804,7 @@ describe("server reconcile with the pending-writes outbox", () => {
     await act(async () => {
       resolveFetch([apiRow("Test-Meet-1-Red")]);
     });
-    await flush();
+    await flushEffects();
 
     expect(hook.current.savedSessions).toEqual([]);
   });
@@ -829,13 +821,13 @@ describe("server reconcile with the pending-writes outbox", () => {
     await act(async () => {
       setConnected(true);
     });
-    await flush();
+    await flushEffects();
     expect(mockPutSavedSession).not.toHaveBeenCalled();
 
     await act(async () => {
       dropAndRestoreConnection();
     });
-    await flush();
+    await flushEffects();
 
     expect(mockPutSavedSession).toHaveBeenCalledWith(TOKEN, "Test-Meet-1-Red", expect.anything(), WRITE_REVISION);
     expect(countPendingWrites(await readOutbox("user_1"))).toBe(0);
@@ -949,7 +941,7 @@ describe("server reconcile with the pending-writes outbox", () => {
     mockConfirmedIsSubscribed = true;
     await hook.rerender();
     await act(async () => release());
-    await flush();
+    await flushEffects();
 
     expect(mockFetchSavedSessions).toHaveBeenCalledTimes(2);
   });
@@ -1239,7 +1231,7 @@ describe("signed-out Clerk and the cached user", () => {
     await act(async () => {
       dropAndRestoreConnection();
     });
-    await flush();
+    await flushEffects();
 
     expect(hook.current.savedSessions).toEqual([]);
   });
@@ -1254,7 +1246,7 @@ describe("signed-out Clerk and the cached user", () => {
     await act(async () => {
       await clearLocalUserData("user_1");
     });
-    await flush();
+    await flushEffects();
 
     expect(hook.current.savedSessions).toEqual([]);
     expect(clearSavedWidget).toHaveBeenCalled();
@@ -1308,7 +1300,7 @@ describe("session reminders follow the saved list", () => {
     await act(async () => {
       await setRemindersEnabled(true);
     });
-    await flush();
+    await flushEffects();
 
     expect(mockScheduleNotification).toHaveBeenCalledTimes(1);
   });
@@ -1359,6 +1351,21 @@ describe("session reminders follow the saved list", () => {
     } finally {
       getCachedAuthState.mockResolvedValue({ isSignedIn: true, userId: "user_1" });
     }
+  });
+
+  it("cancels the reminders of a reset", async () => {
+    mockFetchSavedSessions.mockResolvedValue([apiRow("Test-Meet-1-Red")]);
+    const hook = await mountHook();
+    mockListScheduled.mockResolvedValue([
+      { identifier: "Test-Meet-1-Red", data: { kind: "session-reminder", triggerAtMs: 1 } },
+    ]);
+
+    await act(async () => {
+      await hook.current.resetAllSessions();
+    });
+    await flushEffects();
+
+    expect(cancelNotification).toHaveBeenCalledWith("Test-Meet-1-Red");
   });
 });
 
@@ -1488,7 +1495,7 @@ describe("saved widget sync", () => {
     await act(async () => {
       resolveMeetA({ time: { timeZoneIdentifier: "America/New_York" } });
     });
-    await flush();
+    await flushEffects();
 
     expect(mockSyncSavedWidget.mock.calls.some(([meet]) => meet === "Meet A")).toBe(false);
     expect(mockSyncSavedWidget).toHaveBeenLastCalledWith("Meet B", expect.any(Array), "America/Denver");
@@ -1518,7 +1525,7 @@ describe("saved widget sync", () => {
     mockFetchMeetByName.mockRejectedValue(new Error("offline"));
     mockSelectedMeet = "Meet F";
     await hook.rerender();
-    await flush();
+    await flushEffects();
 
     expect(mockSyncSavedWidget).toHaveBeenLastCalledWith("Meet F", expect.any(Array), "America/Denver");
     warnSpy.mockRestore();
@@ -1740,7 +1747,7 @@ describe("other devices' changes reach the list on resume (#399)", () => {
       now += ms;
       for (const listener of appStateListeners) listener("active");
     });
-    await flush();
+    await flushEffects();
   }
 
   beforeEach(async () => {
@@ -1811,7 +1818,7 @@ describe("other devices' changes reach the list on resume (#399)", () => {
     await act(async () => {
       dropAndRestoreConnection();
     });
-    await flush();
+    await flushEffects();
     expect(mockFetchSavedSessions).toHaveBeenCalledTimes(3);
     expect(hook.current.syncFailed).toBe(false);
     expect(hook.current.savedSessions.map((s) => s.id)).toEqual(["Test-Meet-14-Red"]);
@@ -1832,10 +1839,10 @@ describe("other devices' changes reach the list on resume (#399)", () => {
     await act(async () => {
       dropAndRestoreConnection();
     });
-    await flush();
+    await flushEffects();
     expect(mockFetchSavedSessions).toHaveBeenCalledTimes(2);
     await act(async () => fail());
-    await flush();
+    await flushEffects();
 
     expect(mockFetchSavedSessions).toHaveBeenCalledTimes(3);
     expect(hook.current.savedSessions.map((s) => s.id)).toEqual(["Test-Meet-14-Red"]);
@@ -1860,9 +1867,9 @@ describe("other devices' changes reach the list on resume (#399)", () => {
     await act(async () => {
       dropAndRestoreConnection();
     });
-    await flush();
+    await flushEffects();
     await act(async () => fail());
-    await flush();
+    await flushEffects();
 
     expect(countPendingWrites(await readOutbox("user_1"))).toBe(0);
   });
@@ -1875,7 +1882,7 @@ describe("other devices' changes reach the list on resume (#399)", () => {
     await act(async () => {
       dropAndRestoreConnection();
     });
-    await flush();
+    await flushEffects();
     expect(hook.current.savedSessions.map((s) => s.id)).toEqual(["Test-Meet-14-Red"]);
   });
 });

@@ -4,6 +4,7 @@ import { awaitServerClock, getServerClockSample, getTrustedNow, MAX_PLAUSIBLE_CL
 import { MeetCalApiError, readQuery } from '@/lib/api/meetcal-api';
 import { answer, apiFailure, installTransport } from '@/test-support/recording-transport';
 import { setApiTransportForTests } from './transport';
+import { deferred, flushPromises } from '@/test-support/async';
 
 const readPublicNames = () => readQuery('/names', 'meets:names');
 
@@ -11,20 +12,6 @@ const HOUR_MS = 60 * 60 * 1000;
 
 function never(): Promise<never> {
   return new Promise<never>(() => {});
-}
-
-function deferred<T>() {
-  let resolve!: (value: T) => void;
-  let reject!: (error: unknown) => void;
-  const promise = new Promise<T>((res, rej) => {
-    resolve = res;
-    reject = rej;
-  });
-  return { promise, resolve, reject };
-}
-
-async function flushMicrotasks(): Promise<void> {
-  for (let i = 0; i < 20; i += 1) await Promise.resolve();
 }
 
 beforeEach(() => {
@@ -99,7 +86,7 @@ describe('server clock', () => {
     expect(getServerClockSample()?.skewMs).toBe(5000);
 
     refresh.resolve(Date.now() + 7000);
-    await flushMicrotasks();
+    await flushPromises();
     expect(getServerClockSample()).toEqual({
       skewMs: 7000,
       sampledAt: T0 + SERVER_CLOCK_RESAMPLE_MS + 1,
@@ -120,12 +107,12 @@ describe('server clock', () => {
 
     for (let i = 0; i < 3; i += 1) {
       await expect(readPublicNames()).resolves.toEqual(['Club A']);
-      await flushMicrotasks();
+      await flushPromises();
       expect(getServerClockSample()).toBeNull();
       expect(getTrustedNow()).toBeNull();
     }
     await readPublicNames();
-    await flushMicrotasks();
+    await flushPromises();
 
     expect(clockCalls()).toHaveLength(4);
     expect(getServerClockSample()?.skewMs).toBe(30_000);
@@ -141,8 +128,52 @@ describe('server clock', () => {
     );
 
     await expect(fetchApiMeets()).rejects.toBeInstanceOf(MeetCalApiError);
-    await flushMicrotasks();
+    await flushPromises();
     expect(getServerClockSample()?.skewMs).toBe(60_000);
+  });
+
+  it('does not hold the first request for a clock call that never answers', async () => {
+    jest.useFakeTimers({ now: T0 });
+    installTransport(answer(['Club A']), () => never());
+    let settled = false;
+    const pending = readPublicNames().finally(() => {
+      settled = true;
+    });
+
+    await flushPromises();
+    expect(settled).toBe(true);
+    await expect(pending).resolves.toEqual(['Club A']);
+    expect(getServerClockSample()).toBeNull();
+    expect(jest.getTimerCount()).toBe(1);
+  });
+
+  it('leaves the first sample behind once its answer lands, after the request has returned', async () => {
+    jest.useFakeTimers({ now: T0 });
+    const clock = deferred<number>();
+    installTransport(answer(['Club A']), () => clock.promise);
+
+    await expect(readPublicNames()).resolves.toEqual(['Club A']);
+    expect(getTrustedNow()).toBeNull();
+
+    clock.resolve(T0 + 30_000);
+    await flushPromises();
+    expect(getServerClockSample()?.skewMs).toBe(30_000);
+  });
+
+  it('does not hold later requests for a clock call that is still stuck', async () => {
+    jest.useFakeTimers({ now: T0 });
+    const { clockCalls } = installTransport(answer(['Club A']), () => never());
+
+    await readPublicNames();
+
+    let settled = false;
+    const second = readPublicNames().finally(() => {
+      settled = true;
+    });
+    await flushPromises();
+    expect(settled).toBe(true);
+    await expect(second).resolves.toEqual(['Club A']);
+    expect(clockCalls()).toHaveLength(1);
   });
 
   it('does not hold either of two startup requests for the clock call the first one started', async () => {
@@ -160,7 +191,7 @@ describe('server clock', () => {
     expect(clockCalls()).toHaveLength(1);
     expect(dataCalls()).toHaveLength(2);
 
-    await flushMicrotasks();
+    await flushPromises();
     expect(firstSettled).toBe(true);
     expect(secondSettled).toBe(true);
     await expect(first).resolves.toEqual(['Club A']);
@@ -180,10 +211,10 @@ describe('server clock', () => {
     expect(clockCalls()).toHaveLength(1);
 
     jest.advanceTimersByTime(1);
-    await flushMicrotasks();
+    await flushPromises();
     clockAnswer = () => Date.now() + 42_000;
     await expect(readPublicNames()).resolves.toEqual(['Club A']);
-    await flushMicrotasks();
+    await flushPromises();
     expect(clockCalls()).toHaveLength(2);
     expect(getServerClockSample()).toEqual({ skewMs: 42_000, sampledAt: T0 + SAMPLE_TIMEOUT_MS });
   });
@@ -197,7 +228,7 @@ describe('server clock', () => {
     await expect(readPublicNames()).resolves.toEqual(['Club A']);
     jest.advanceTimersByTime(MAX_ROUND_TRIP_MS + 1);
     clock.resolve(Date.now() + 60_000);
-    await flushMicrotasks();
+    await flushPromises();
     expect(getServerClockSample()).toBeNull();
 
     const sentAt = Date.now();
@@ -205,7 +236,7 @@ describe('server clock', () => {
     await readPublicNames();
     jest.advanceTimersByTime(MAX_ROUND_TRIP_MS);
     clock.resolve(Date.now() + 60_000);
-    await flushMicrotasks();
+    await flushPromises();
     expect(clockCalls()).toHaveLength(2);
     expect(getServerClockSample()).toEqual({
       skewMs: 60_000 + MAX_ROUND_TRIP_MS / 2,
@@ -218,7 +249,7 @@ describe('server clock', () => {
       jest.useFakeTimers({ now: T0 });
       const { clockCalls } = installTransport(answer([]), () => T0 + 5000);
       await readPublicNames();
-      await flushMicrotasks();
+      await flushPromises();
       expect(clockCalls()).toHaveLength(1);
 
       await expect(awaitServerClock()).resolves.toEqual({ skewMs: 5000, sampledAt: T0 });
@@ -235,11 +266,11 @@ describe('server clock', () => {
       void awaitServerClock().then((value) => {
         sample = value;
       });
-      await flushMicrotasks();
+      await flushPromises();
       expect(sample).toBe('pending');
 
       clock.resolve(T0 + 7000);
-      await flushMicrotasks();
+      await flushPromises();
       expect(sample).toEqual({ skewMs: 7000, sampledAt: T0 });
       expect(clockCalls()).toHaveLength(1);
     });
@@ -261,9 +292,9 @@ describe('server clock', () => {
         settled = true;
       });
 
-      await flushMicrotasks();
+      await flushPromises();
       jest.advanceTimersByTime(SERVER_CLOCK_DECISION_GRACE_MS - 1);
-      await flushMicrotasks();
+      await flushPromises();
       expect(settled).toBe(false);
 
       jest.advanceTimersByTime(1);

@@ -15,6 +15,7 @@ import { FRESH_SNAPSHOT_TTL_MS, isSnapshotFresh } from "@/lib/athletes";
 import { rawStoredSchedule } from "@/test-support/stored-schedule";
 import { useScheduleData } from "./useScheduleData";
 import { useStartListData } from "./useStartListData";
+import { flushEffects } from "@/test-support/async";
 
 jest.mock("@/components/ui/Toast", () => ({ showToast: jest.fn() }));
 jest.mock("@/lib/database/meet-data-reads", () => ({
@@ -75,20 +76,12 @@ function Harness({ meet }: { meet: string | null }) {
   return null;
 }
 
-const flush = async () => {
-  await act(async () => {
-    for (let i = 0; i < 5; i += 1) {
-      await new Promise<void>((resolve) => setImmediate(resolve));
-    }
-  });
-};
-
 let tree: ReactTestRenderer | undefined;
 async function mount(meet: string | null = "Meet A") {
   act(() => {
     tree = create(<Harness meet={meet} />);
   });
-  await flush();
+  await flushEffects();
 }
 
 beforeEach(async () => {
@@ -229,7 +222,7 @@ describe("useStartListData", () => {
         </>,
       );
     });
-    await flush();
+    await flushEffects();
     expect(scheduleTab).toEqual(CACHED.schedule);
 
     jest.mocked(fetchApiSchedule).mockResolvedValue(FRESH.schedule);
@@ -263,11 +256,11 @@ describe("useStartListData", () => {
     jest.mocked(getMeetSchedule).mockResolvedValue([day("2026-07-01")]);
     await mount("Meet A");
     act(() => tree?.update(<Harness meet="Meet B" />));
-    await flush();
+    await flushEffects();
     await act(async () => {
       resolveA({ athletes: [lifter("A")], athletesSyncedAt: Date.now() });
     });
-    await flush();
+    await flushEffects();
     expect(hook.athletes).toEqual([lifter("B")]);
   });
 

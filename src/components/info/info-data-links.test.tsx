@@ -28,9 +28,7 @@ jest.mock("@/components/schedule/VersionAnnouncement", () => ({
   VersionAnnouncement: () => null,
   resetVersionAnnouncement: jest.fn(),
 }));
-jest.mock("@/contexts/ThemeContext", () => ({ useTheme: () => ({ currentTheme: "light" }) }));
 jest.mock("@/components/ui/Toast", () => ({ showToast: jest.fn() }));
-jest.mock("@/components/ui/IconSymbol", () => ({ IconSymbol: () => null }));
 jest.mock("@/config/dev-mock-meet", () => ({
   enableMockMeetData: jest.fn(),
   disableMockMeetData: jest.fn(),
@@ -42,9 +40,6 @@ jest.mock("@/contexts/SelectedMeetContext", () => ({
 jest.mock("@/lib/posthog", () => ({ posthog: { capture: jest.fn() } }));
 jest.mock("@/hooks/useScreenInsets", () => ({
   useScreenHorizontalInsets: () => ({ paddingLeft: 0, paddingRight: 0 }),
-}));
-jest.mock("react-native-safe-area-context", () => ({
-  useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
 }));
 jest.mock("@sentry/react-native", () => ({ captureException: jest.fn() }));
 

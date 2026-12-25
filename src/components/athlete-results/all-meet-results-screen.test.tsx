@@ -7,20 +7,11 @@ import { searchAthletesByName } from "@/lib/database/queries";
 jest.mock("@/components/ui/SubscriptionGate", () => ({
   SubscriptionGate: ({ children }: { children: React.ReactNode }) => children,
 }));
-jest.mock("@/contexts/ThemeContext", () => ({ useTheme: () => ({ currentTheme: "light" }) }));
 jest.mock("expo-router", () => ({
   Stack: { Screen: () => null },
   useRouter: () => ({ push: jest.fn() }),
 }));
-jest.mock("react-native-safe-area-context", () => ({
-  useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
-}));
-jest.mock("@/components/ui/IconSymbol", () => ({ IconSymbol: () => null }));
 jest.mock("@/lib/posthog", () => ({ posthog: { capture: jest.fn() } }));
-jest.mock("@/lib/networkUtils", () => ({
-  isNetworkAvailable: jest.fn(async () => true),
-  onReconnect: jest.fn(() => () => {}),
-}));
 jest.mock("@/lib/database/queries", () => ({ searchAthletesByName: jest.fn() }));
 
 const SEARCH_DEBOUNCE_MS = 500;

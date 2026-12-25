@@ -52,7 +52,7 @@ export function installMeetServer(overrides: Partial<MeetServer> = {}) {
     switch (call.fn) {
       case 'meets:schedule':
         return answer(SCHEDULE_ROWS)(call);
-      case 'meets:athletes':
+      case 'meets:athletesSessions':
         return answer(await server.roster(meet))(call);
       case 'meets:packageForMeet':
         return server.packageForMeet(meet);

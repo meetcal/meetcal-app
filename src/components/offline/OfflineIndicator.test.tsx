@@ -4,10 +4,6 @@ import { act, create } from "react-test-renderer";
 import { networkListenerCount, setConnected } from "@/test-support/network";
 import { OfflineIndicator } from "./OfflineIndicator";
 
-jest.mock("@/components/ui/IconSymbol", () => ({ IconSymbol: () => null }));
-jest.mock("react-native-safe-area-context", () => ({
-  useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
-}));
 jest.mock("@/contexts/SubscriptionContext", () => ({
   useSubscription: () => ({ isUsingStaleCache: true, lastSyncTimestamp: 1 }),
 }));

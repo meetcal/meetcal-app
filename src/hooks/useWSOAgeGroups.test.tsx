@@ -1,8 +1,9 @@
-import React from "react";
-import { act, create, type ReactTestRenderer } from "react-test-renderer";
+import { act } from "react-test-renderer";
 
 import { fetchWSOAgeGroups } from "@/lib/database/fetch-wso-records";
 import { useWSOAgeGroups } from "./useWSOAgeGroups";
+import { flushEffects } from "@/test-support/async";
+import { renderHook } from "@/test-support/render";
 
 jest.mock("@/lib/database/fetch-wso-records", () => ({
   fetchWSOAgeGroups: jest.fn(),
@@ -10,40 +11,18 @@ jest.mock("@/lib/database/fetch-wso-records", () => ({
 
 const mockFetch = jest.mocked(fetchWSOAgeGroups);
 
-let hook!: ReturnType<typeof useWSOAgeGroups>;
-function Harness({ wso }: { wso: string }) {
-  const value = useWSOAgeGroups(wso);
-  React.useEffect(() => {
-    hook = value;
-  });
-  return null;
-}
-
-const flush = () =>
-  act(async () => {
-    await new Promise<void>((resolve) => setImmediate(resolve));
-  });
-
 describe("useWSOAgeGroups", () => {
-  let tree!: ReactTestRenderer;
-
   beforeEach(() => {
     mockFetch.mockReset();
   });
 
-  afterEach(() => {
-    act(() => tree.unmount());
-  });
-
   it("loads the current WSO's full, sorted age-group list", async () => {
     mockFetch.mockResolvedValue(["Senior", "Masters 35", "Junior", "Youth"]);
-    act(() => {
-      tree = create(<Harness wso="Carolina" />);
-    });
-    await flush();
+    const hook = renderHook(() => useWSOAgeGroups("Carolina"));
+    await flushEffects();
 
     expect(mockFetch).toHaveBeenCalledWith("Carolina");
-    expect(hook.ageGroupsByWSO.Carolina).toEqual([
+    expect(hook.current.ageGroupsByWSO.Carolina).toEqual([
       "Youth",
       "Junior",
       "Senior",
@@ -53,19 +32,37 @@ describe("useWSOAgeGroups", () => {
 
   it("fetches a WSO once, however often it is requested", async () => {
     mockFetch.mockResolvedValue(["Senior"]);
+    const hook = renderHook(() => useWSOAgeGroups("Carolina"));
     act(() => {
-      tree = create(<Harness wso="Carolina" />);
+      hook.current.requestAgeGroups("Carolina");
+      hook.current.requestAgeGroups("Florida");
+      hook.current.requestAgeGroups("Florida");
     });
-    act(() => {
-      hook.requestAgeGroups("Carolina");
-      hook.requestAgeGroups("Florida");
-      hook.requestAgeGroups("Florida");
-    });
-    await flush();
-    act(() => tree.update(<Harness wso="Florida" />));
-    await flush();
+    await flushEffects();
+    hook.rerender(() => useWSOAgeGroups("Florida"));
+    await flushEffects();
 
     expect(mockFetch).toHaveBeenCalledTimes(2);
-    expect(Object.keys(hook.ageGroupsByWSO).sort()).toEqual(["Carolina", "Florida"]);
+    expect(Object.keys(hook.current.ageGroupsByWSO).sort()).toEqual(["Carolina", "Florida"]);
+  });
+
+  it("does not request anything for no WSO", async () => {
+    const hook = renderHook(() => useWSOAgeGroups(""));
+    await flushEffects();
+    expect(mockFetch).not.toHaveBeenCalled();
+    expect(hook.current.ageGroupsByWSO).toEqual({});
+  });
+
+  it("leaves a failed WSO unloaded and retries it on the next request", async () => {
+    const errorLog = jest.spyOn(console, "error").mockImplementation(() => {});
+    mockFetch.mockRejectedValueOnce(new Error("Offline")).mockResolvedValueOnce(["Senior", "Junior"]);
+    const hook = renderHook(() => useWSOAgeGroups("Carolina"));
+    await flushEffects();
+    expect(hook.current.ageGroupsByWSO.Carolina).toBeUndefined();
+
+    act(() => hook.current.requestAgeGroups("Carolina"));
+    await flushEffects();
+    expect(hook.current.ageGroupsByWSO.Carolina).toEqual(["Junior", "Senior"]);
+    errorLog.mockRestore();
   });
 });

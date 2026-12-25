@@ -150,6 +150,13 @@ const CORPUS: CorpusEntry[] = [
       'import AsyncStorage from "@react-native-async-storage/async-storage";\njest.spyOn(AsyncStorage, "getItem").mockRejectedValueOnce(new Error("disk"));\n',
   },
   {
+    rule: 'meetcal-tests/shared-waiting',
+    file: 'src/hooks/corpus/waiting.test.tsx',
+    violation: 'const flush = async () => {\n  await Promise.resolve();\n};\nfunction deferred() {}\nexport { deferred, flush };\n',
+    clean:
+      "import { deferred, flushEffects } from '@/test-support/async';\ndeclare const flushOutbox: () => Promise<void>;\nconst flushing = flushOutbox();\nexport { deferred, flushEffects, flushing };\n",
+  },
+  {
     rule: 'meetcal-layers/lib-below-ui',
     file: 'src/utils/corpus/layer.ts',
     violation: "export { thing } from '@/components/ui/Button';\n",

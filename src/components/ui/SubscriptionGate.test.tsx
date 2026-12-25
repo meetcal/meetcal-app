@@ -1,6 +1,6 @@
 import React, { useEffect } from "react";
 import { ActivityIndicator, Text } from "react-native";
-import { act, create, type ReactTestRenderer } from "react-test-renderer";
+import { act, type ReactTestRenderer } from "react-test-renderer";
 import * as SecureStore from "expo-secure-store";
 import Purchases, { type CustomerInfo } from "react-native-purchases";
 import { SubscriptionProvider } from "@/contexts/SubscriptionContext";
@@ -11,6 +11,8 @@ import {
 } from "@/components/ui/SubscriptionGate";
 import { originRouteParam } from "@/utils/returnToOrigin";
 import { valueAt } from "@/test-support/checked-access";
+import { flushEffects } from "@/test-support/async";
+import { renderTree } from "@/test-support/render";
 
 const mockSecureStore = new Map<string, string>();
 jest.mock("expo-secure-store", () => ({
@@ -51,17 +53,8 @@ jest.mock("@/config/development", () => ({
 
 jest.mock("@/lib/networkUtils", () => ({
   isNetworkAvailable: jest.fn(async () => true),
-  onReconnect: () => () => {},
+  watchNetworkStatus: () => () => {},
 }));
-jest.mock("@/components/ui/IconSymbol", () => ({ IconSymbol: () => null }));
-jest.mock("react-native-reanimated", () => ({
-  __esModule: true,
-  default: { View: jest.requireActual("react-native").View },
-  useSharedValue: (value: number) => ({ value }),
-  useAnimatedStyle: () => ({}),
-  withSpring: () => 1,
-}));
-
 let mockScreenOptions: Record<string, unknown> | null = null;
 jest.mock("expo-router", () => ({
   usePathname: () => "/(tabs)/records",
@@ -73,7 +66,6 @@ jest.mock("expo-router", () => ({
     },
   },
 }));
-jest.mock("@/contexts/ThemeContext", () => ({ useTheme: () => ({ currentTheme: "light" }) }));
 
 jest.mock("@/app/shared-screens/paywall", () => {
   const { Text: MockText } = jest.requireActual<typeof import("react-native")>("react-native");
@@ -99,12 +91,6 @@ function customerInfo(productIdentifier: string | null): CustomerInfo {
   } as never;
 }
 
-async function flush(): Promise<void> {
-  await act(async () => {
-    for (let i = 0; i < 10; i += 1) await Promise.resolve();
-  });
-}
-
 let mounts = 0;
 let unmounts = 0;
 function GatedScreen() {
@@ -118,17 +104,14 @@ function GatedScreen() {
 }
 
 async function mountGate(): Promise<ReactTestRenderer> {
-  let renderer!: ReactTestRenderer;
-  await act(async () => {
-    renderer = create(
-      <SubscriptionProvider>
-        <SubscriptionGate>
-          <GatedScreen />
-        </SubscriptionGate>
-      </SubscriptionProvider>,
-    );
-  });
-  await flush();
+  const renderer = renderTree(
+    <SubscriptionProvider>
+      <SubscriptionGate>
+        <GatedScreen />
+      </SubscriptionGate>
+    </SubscriptionProvider>,
+  );
+  await flushEffects();
   return renderer;
 }
 
@@ -146,7 +129,7 @@ async function press(renderer: ReactTestRenderer, label: string): Promise<void> 
   await act(async () => {
     target.props.onPress();
   });
-  await flush();
+  await flushEffects();
 }
 
 describe("SubscriptionGate", () => {
@@ -194,7 +177,7 @@ describe("SubscriptionGate", () => {
     await act(async () => {
       finishRead();
     });
-    await flush();
+    await flushEffects();
 
     expect(renderer.root.findAllByType(ActivityIndicator)).toHaveLength(0);
     expect(texts(renderer)).toEqual(["Gated"]);
@@ -216,14 +199,14 @@ describe("SubscriptionGate", () => {
     await act(async () => {
       await jest.advanceTimersByTimeAsync(REFRESH_DELAY_MS);
     });
-    await flush();
+    await flushEffects();
     expect(mockGetCustomerInfo).toHaveBeenCalledTimes(1);
     expect(texts(renderer)).toEqual(["Gated"]);
 
     await act(async () => {
       resolveInfo(customerInfo("meetcal_quarterly"));
     });
-    await flush();
+    await flushEffects();
 
     expect(texts(renderer)).toEqual(["Gated"]);
     expect(mounts).toBe(1);
@@ -244,14 +227,14 @@ describe("SubscriptionGate", () => {
     await act(async () => {
       update = listener(customerInfo("meetcal_lifetime"));
     });
-    await flush();
+    await flushEffects();
     expect(texts(renderer)).toEqual(["Gated"]);
 
     await act(async () => {
       finishWrite();
       await update;
     });
-    await flush();
+    await flushEffects();
 
     expect(texts(renderer)).toEqual(["Gated"]);
     expect(mounts).toBe(1);
@@ -279,7 +262,7 @@ describe("SubscriptionGate", () => {
       await act(async () => {
         resolveInfo(customerInfo("meetcal_quarterly"));
       });
-      await flush();
+      await flushEffects();
 
       expect(texts(renderer)).toEqual(["Gated"]);
     });
@@ -319,7 +302,7 @@ describe("SubscriptionGate", () => {
     await act(async () => {
       await listener(customerInfo(null));
     });
-    await flush();
+    await flushEffects();
 
     expect(texts(renderer)).toEqual(["Paywall"]);
   });

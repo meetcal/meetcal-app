@@ -6,6 +6,8 @@ import SavedScreen from "@/app/(tabs)/(saved)/index";
 import type { SavedSession } from "@/lib/saved-sessions-store";
 import { itemAt } from "@/test-support/checked-access";
 import { showToast } from "@/components/ui/Toast";
+import { flushEffects } from "@/test-support/async";
+import { renderTree } from "@/test-support/render";
 
 const mockResetAllSessions = jest.fn(async () => true);
 let mockSavedSessions: SavedSession[] = [];
@@ -58,18 +60,13 @@ jest.mock("expo-router", () => {
     useRouter: () => ({ push: jest.fn() }),
   };
 });
-jest.mock("react-native-safe-area-context", () => ({
-  useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
-}));
 jest.mock("@/hooks/useScreenInsets", () => ({ useScreenHorizontalInsets: () => ({}) }));
 jest.mock("@/components/saved/NextSessionCard", () => ({ NextSessionCard: () => null }));
 jest.mock("@/components/calendar/CalendarDestinationPickerModal", () => ({
   CalendarDestinationPickerModal: () => null,
 }));
-jest.mock("@/contexts/ThemeContext", () => ({ useTheme: () => ({ currentTheme: "light" }) }));
 jest.mock("@/lib/posthog", () => ({ posthog: { capture: jest.fn() } }));
 jest.mock("@/components/ui/EmptyState", () => ({ EmptyState: () => null }));
-jest.mock("@/components/ui/IconSymbol", () => ({ IconSymbol: () => null }));
 jest.mock("@/components/ui/Toast", () => ({ showToast: jest.fn() }));
 
 const SESSION: SavedSession = {
@@ -97,10 +94,8 @@ function resetHandler(): () => void {
 }
 
 async function render() {
-  let tree!: ReturnType<typeof create>;
-  await act(async () => {
-    tree = create(<SavedScreen />);
-  });
+  const tree = renderTree(<SavedScreen />);
+  await flushEffects();
   return tree;
 }
 

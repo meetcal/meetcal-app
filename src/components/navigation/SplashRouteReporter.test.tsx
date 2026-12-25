@@ -8,14 +8,6 @@ import OpenSavedScreen from "@/app/open/saved";
 import { createSplashGate, isScheduleRoute, SPLASH_HOLD_MAX_MS } from "@/lib/startup-splash";
 import { createStartupTiming } from "@/lib/startup-timing";
 
-jest.mock("react-native-reanimated", () => ({
-  __esModule: true,
-  default: { View: jest.requireActual("react-native").View },
-  useSharedValue: (value: number) => ({ value }),
-  useAnimatedStyle: () => ({}),
-  withSpring: () => 1,
-}));
-
 const Screen = () => null;
 
 function launch(location: string) {

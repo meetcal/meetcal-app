@@ -5,8 +5,6 @@ import type { AthleteLookup, AthleteMeetResult } from "@/data/types/athletes";
 import { getAllCachedLiftingResultsForAthlete } from "@/lib/database/athlete-history-store";
 import { readBrowsedAthleteResults } from "@/lib/database/browsed-athlete-results";
 
-jest.mock("@/contexts/ThemeContext", () => ({ useTheme: () => ({ currentTheme: "light" }) }));
-
 let mockName = "First Athlete";
 jest.mock("@/components/ui/SubscriptionGate", () => ({
   SubscriptionGate: ({ children }: { children: React.ReactNode }) => children,
@@ -19,10 +17,6 @@ jest.mock("expo-router", () => ({
   useRouter: () => ({ push: mockPush }),
 }));
 jest.mock("@/components/athlete-results/RateBar", () => ({ RateBar: () => null }));
-jest.mock("react-native-reanimated", () => ({
-  __esModule: true, default: { View: require("react-native").View },
-  FadeIn: { duration: () => ({}) },
-}));
 jest.mock("@shopify/flash-list", () => {
   const { View } = require("react-native");
   return {
@@ -40,9 +34,6 @@ jest.mock("@shopify/flash-list", () => {
     ),
   };
 });
-jest.mock("react-native-safe-area-context", () => ({
-  useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
-}));
 jest.mock("@/lib/database/athlete-history-store", () => ({
   getAllCachedLiftingResultsForAthlete: jest.fn(async () => []),
 }));

@@ -4,6 +4,7 @@ import {
   fetchRecentAthleteHistoryForNames,
   searchAthletesByName,
 } from "@/lib/database/queries";
+import { deferred } from "@/test-support/async";
 
 const mockFetchApiAthletesWithSession = jest.fn();
 const mockFetchApiAthletes = jest.fn();
@@ -31,16 +32,6 @@ jest.mock("@/config/dev-mock-meet", () => ({
 
 const tick = async () => {
   for (let i = 0; i < 4; i += 1) await Promise.resolve();
-};
-
-const deferred = <T,>() => {
-  let resolve!: (value: T) => void;
-  let reject!: (error: unknown) => void;
-  const promise = new Promise<T>((res, rej) => {
-    resolve = res;
-    reject = rej;
-  });
-  return { promise, resolve, reject };
 };
 
 describe("fetchAthletesWithSession", () => {

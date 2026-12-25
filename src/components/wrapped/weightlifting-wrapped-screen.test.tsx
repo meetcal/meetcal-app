@@ -28,27 +28,6 @@ function setWidth(width: number) {
   useWindowDimensions.mockReturnValue({ width, height: 900, scale: 3, fontScale: 1 });
 }
 
-jest.mock("react-native-reanimated", () => {
-  const { View } = jest.requireActual<typeof import("react-native")>("react-native");
-  const chain: Record<string, unknown> = {};
-  for (const key of ["duration", "delay", "springify", "easing"]) chain[key] = () => chain;
-  const identity = (value: unknown) => value;
-  return {
-    __esModule: true,
-    default: { View },
-    FadeIn: chain,
-    FadeInDown: chain,
-    FadeInUp: chain,
-    Easing: { cubic: identity, out: identity },
-    useSharedValue: (value: unknown) => ({ value }),
-    useAnimatedStyle: () => ({}),
-    withDelay: (_ms: number, value: unknown) => value,
-    withRepeat: identity,
-    withSequence: identity,
-    withSpring: identity,
-    withTiming: identity,
-  };
-});
 jest.mock("react-native-view-shot", () => {
   const { View } = jest.requireActual<typeof import("react-native")>("react-native");
   return { __esModule: true, default: View };
@@ -58,10 +37,6 @@ jest.mock("expo-router", () => ({
   Stack: { Screen: () => null },
   useRouter: () => ({ back: jest.fn(), push: jest.fn() }),
 }));
-jest.mock("react-native-safe-area-context", () => ({
-  useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
-}));
-jest.mock("@/components/ui/IconSymbol", () => ({ IconSymbol: () => null }));
 jest.mock("@/components/ui/Toast", () => ({ showToast: jest.fn() }));
 jest.mock("@/lib/share-image", () => ({
   captureViewAsPng: jest.fn(),

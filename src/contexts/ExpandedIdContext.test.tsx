@@ -2,6 +2,7 @@ import React from "react";
 import { act, create } from "react-test-renderer";
 
 import { ExpandedIdProvider, useExpandedRow } from "@/contexts/ExpandedIdContext";
+import { renderTree } from "@/test-support/render";
 
 const ROWS = 20;
 const renders = new Map<string, number>();
@@ -15,17 +16,13 @@ const Row = React.memo(function Row({ id }: { id: string }) {
 });
 
 function mountRows() {
-  let tree!: ReturnType<typeof create>;
-  act(() => {
-    tree = create(
-      <ExpandedIdProvider>
-        {Array.from({ length: ROWS }, (_, i) => (
-          <Row key={i} id={`row-${i}`} />
-        ))}
-      </ExpandedIdProvider>,
-    );
-  });
-  return tree;
+  return renderTree(
+    <ExpandedIdProvider>
+      {Array.from({ length: ROWS }, (_, i) => (
+        <Row key={i} id={`row-${i}`} />
+      ))}
+    </ExpandedIdProvider>,
+  );
 }
 
 const totalRenders = () => [...renders.values()].reduce((sum, n) => sum + n, 0);

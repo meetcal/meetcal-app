@@ -4,6 +4,7 @@ import { act, create } from 'react-test-renderer';
 
 import { useExactAlarmStatus } from './useExactAlarmStatus';
 import { type ExactAlarmStatus, readExactAlarmStatus } from '@/lib/exact-alarms';
+import { deferred } from '@/test-support/async';
 
 jest.mock('@/lib/exact-alarms', () => ({
   readExactAlarmStatus: jest.fn(),
@@ -19,14 +20,6 @@ function Harness() {
 
 let listener: ((state: AppStateStatus) => void) | undefined;
 const remove = jest.fn();
-
-function deferred() {
-  let resolve!: (status: ExactAlarmStatus) => void;
-  const promise = new Promise<ExactAlarmStatus>((r) => {
-    resolve = r;
-  });
-  return { promise, resolve };
-}
 
 beforeEach(() => {
   jest.clearAllMocks();
@@ -57,8 +50,8 @@ it('reads at mount and again on each return to the foreground', async () => {
 });
 
 it('keeps the latest read when an older one lands after it', async () => {
-  const first = deferred();
-  const second = deferred();
+  const first = deferred<ExactAlarmStatus>();
+  const second = deferred<ExactAlarmStatus>();
   mockRead.mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise);
   await act(async () => {
     create(<Harness />);
@@ -71,8 +64,9 @@ it('keeps the latest read when an older one lands after it', async () => {
   expect(seen.at(-1)).toBe('granted');
 });
 
-it('stops listening at unmount', async () => {
-  mockRead.mockResolvedValueOnce('denied');
+it('stops listening, and drops a read in flight, at unmount', async () => {
+  const pending = deferred<ExactAlarmStatus>();
+  mockRead.mockReturnValueOnce(pending.promise);
   let tree!: ReturnType<typeof create>;
   await act(async () => {
     tree = create(<Harness />);

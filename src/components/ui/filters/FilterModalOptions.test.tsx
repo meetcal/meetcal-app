@@ -1,23 +1,20 @@
 import React from "react";
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
-import { act, create, type ReactTestRenderer } from "react-test-renderer";
+import type { ReactTestRenderer } from "react-test-renderer";
 import FilterModalOptions from "@/components/ui/filters/FilterModalOptions";
+import { renderTree } from "@/test-support/render";
 
 void [Pressable, ScrollView, StyleSheet, Text, View];
 
 function render(options: React.ComponentProps<typeof FilterModalOptions>["options"]) {
-  let tree!: ReactTestRenderer;
-  act(() => {
-    tree = create(
-      <FilterModalOptions
-        options={options}
-        selectedValue=""
-        onSelect={jest.fn()}
-        maxHeight={300}
-      />,
-    );
-  });
-  return tree;
+  return renderTree(
+    <FilterModalOptions
+      options={options}
+      selectedValue=""
+      onSelect={jest.fn()}
+      maxHeight={300}
+    />,
+  );
 }
 
 function texts(tree: ReactTestRenderer): string[] {

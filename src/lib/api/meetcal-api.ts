@@ -84,7 +84,7 @@ function accessPassRequired(call: ApiCall): MeetCalApiError {
   return new MeetCalApiError(`${call.kind} ${call.path} failed with 401`, 401, body);
 }
 
-export function readFailureFacts(error: unknown): ReadFailureFacts {
+function readFailureFacts(error: unknown): ReadFailureFacts {
   if (error instanceof MeetCalApiTimeoutError) return { status: null, timedOut: true };
   if (error instanceof MeetCalApiError) return { status: error.status, timedOut: false };
   return { status: null, timedOut: false };

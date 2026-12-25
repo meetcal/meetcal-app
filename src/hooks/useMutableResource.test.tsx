@@ -6,20 +6,13 @@ import {
   ResourceCacheEntry,
 } from "@/lib/data/mutable-resource";
 import { itemAt } from "@/test-support/checked-access";
+import { flushEffects } from "@/test-support/async";
 
 jest.mock("@/lib/networkUtils", () => ({
   onReconnect: jest.fn(() => () => {}),
 }));
 
 type Row = { id: string };
-
-const flush = async () => {
-  await act(async () => {
-    await Promise.resolve();
-    await Promise.resolve();
-    await Promise.resolve();
-  });
-};
 
 describe("useMutableResource", () => {
   let captured: ReturnType<typeof useMutableResource<Row[], [string]>> | null =
@@ -66,8 +59,8 @@ describe("useMutableResource", () => {
       },
     });
     harness(resource, "a");
-    await flush();
-    await flush();
+    await flushEffects();
+    await flushEffects();
     const shown = captured!.data;
     loadCached.mockClear();
 
@@ -95,8 +88,8 @@ describe("useMutableResource", () => {
       },
     });
     harness(resource, "a");
-    await flush();
-    await flush();
+    await flushEffects();
+    await flushEffects();
     expect(captured!.data).toEqual([{ id: "new" }]);
     expect(persist).toHaveBeenCalledTimes(1);
 
@@ -128,8 +121,8 @@ describe("useMutableResource", () => {
       },
     });
     harness(resource, "a");
-    await flush();
-    await flush();
+    await flushEffects();
+    await flushEffects();
     expect(persist).not.toHaveBeenCalled();
 
     await act(async () => {
@@ -164,7 +157,7 @@ describe("useMutableResource", () => {
     });
 
     harness(resource, "a");
-    await flush();
+    await flushEffects();
 
     expect(captured!.data).toEqual([{ id: "cached" }]);
     expect(captured!.error).toBeNull();
@@ -185,7 +178,7 @@ describe("useMutableResource", () => {
     });
 
     harness(resource, "a");
-    await flush();
+    await flushEffects();
     const first = captured!.data;
     expect(first).toEqual([{ id: "v1" }]);
 
@@ -231,7 +224,7 @@ describe("useMutableResource", () => {
     });
 
     harness(resource, "a");
-    await flush();
+    await flushEffects();
     await act(async () => {
       await resource.revalidate("a");
     });
@@ -240,7 +233,7 @@ describe("useMutableResource", () => {
     await act(async () => {
       releaseCache({ data: [{ id: "stale" }], lastUpdatedAt: 1 });
     });
-    await flush();
+    await flushEffects();
     expect(captured!.data).toEqual([{ id: "fresh" }]);
     expect(captured!.isInitialLoading).toBe(false);
   });
@@ -259,7 +252,7 @@ describe("useMutableResource", () => {
     });
 
     harness(resource, "a");
-    await flush();
+    await flushEffects();
 
     expect(captured!.data).toEqual([]);
     expect(captured!.error).toBe("Offline");
@@ -282,23 +275,23 @@ describe("useMutableResource", () => {
     });
 
     const { update } = harness(resource, "men");
-    await flush();
+    await flushEffects();
 
     update("women");
-    await flush();
+    await flushEffects();
 
     await act(async () => {
       resolvers.get("women")!([{ id: "women" }]);
       await Promise.resolve();
     });
-    await flush();
+    await flushEffects();
     expect(captured!.data).toEqual([{ id: "women" }]);
 
     await act(async () => {
       resolvers.get("men")!([{ id: "men" }]);
       await Promise.resolve();
     });
-    await flush();
+    await flushEffects();
 
     expect(captured!.data).toEqual([{ id: "women" }]);
   });
@@ -328,7 +321,7 @@ describe("useMutableResource", () => {
     act(() => {
       tree = create(<Harness param={null} />);
     });
-    await flush();
+    await flushEffects();
 
     expect(fetch).not.toHaveBeenCalled();
     expect(captured!.isInitialLoading).toBe(false);
@@ -336,7 +329,7 @@ describe("useMutableResource", () => {
     act(() => {
       tree.update(<Harness param="a" />);
     });
-    await flush();
+    await flushEffects();
 
     expect(fetch).toHaveBeenCalledWith("a");
     expect(captured!.data).toEqual([{ id: "fresh" }]);
@@ -358,7 +351,7 @@ describe("useMutableResource", () => {
     });
 
     harness(resource, "a");
-    await flush();
+    await flushEffects();
     expect(captured!.refreshError).toBe("Offline");
 
     shouldFail = false;
@@ -366,7 +359,7 @@ describe("useMutableResource", () => {
     await act(async () => {
       refreshed = await captured!.refresh();
     });
-    await flush();
+    await flushEffects();
 
     expect(refreshed).toBe(true);
     expect(captured!.data).toEqual([{ id: "fresh" }]);
@@ -388,7 +381,7 @@ describe("useMutableResource", () => {
     });
 
     harness(resource, "a");
-    await flush();
+    await flushEffects();
 
     let refreshed: boolean | undefined;
     await act(async () => {
@@ -410,11 +403,11 @@ describe("useMutableResource", () => {
       },
     });
     const { update } = harness(resource, "a");
-    await flush();
+    await flushEffects();
     expect(captured!.data).toEqual([{ id: "a" }]);
 
     update(null);
-    await flush();
+    await flushEffects();
     expect(captured!.data).toEqual([]);
     expect(captured!.source).toBeNull();
     expect(captured!.lastUpdatedAt).toBeNull();
@@ -438,10 +431,10 @@ describe("useMutableResource", () => {
       },
     });
     const { update } = harness(resource, "a");
-    await flush();
+    await flushEffects();
     expect(captured!.source).not.toBeNull();
     update("b");
-    await flush();
+    await flushEffects();
     expect(captured!.data).toEqual([]);
     expect(captured!.error).toBe("New key unavailable");
     expect(captured!.refreshError).toBeNull();
@@ -501,7 +494,7 @@ describe("useMutableResource", () => {
       expect(forA.length).toBeGreaterThan(0);
       expect(forA.every((render) => render.isInitialLoading)).toBe(true);
 
-      await flush();
+      await flushEffects();
       expect(renders.at(-1)).toEqual({ param: "A", isInitialLoading: false, ids: ["A"] });
       act(() => tree.unmount());
     });
@@ -509,7 +502,7 @@ describe("useMutableResource", () => {
     it("reports loading on the render that switches from a loaded A to B", async () => {
       const { renders, tree, show } = recordingHarness(rowsResource());
       show("A");
-      await flush();
+      await flushEffects();
       expect(renders.at(-1)).toMatchObject({ param: "A", isInitialLoading: false });
 
       const before = renders.length;
@@ -518,8 +511,18 @@ describe("useMutableResource", () => {
       expect(firstForB.param).toBe("B");
       expect(firstForB.isInitialLoading).toBe(true);
 
-      await flush();
+      await flushEffects();
       expect(renders.at(-1)).toEqual({ param: "B", isInitialLoading: false, ids: ["B"] });
+      act(() => tree.unmount());
+    });
+
+    it("does not report loading when params go back to null", async () => {
+      const { renders, tree, show } = recordingHarness(rowsResource());
+      show("A");
+      await flushEffects();
+      show(null);
+      await flushEffects();
+      expect(renders.at(-1)).toEqual({ param: null, isInitialLoading: false, ids: [] });
       act(() => tree.unmount());
     });
   });

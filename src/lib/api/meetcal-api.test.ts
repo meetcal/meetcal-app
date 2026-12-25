@@ -20,21 +20,12 @@ import { REQUEST_INACTIVITY_TIMEOUT_MS } from '@/lib/api/network-policy';
 import { SUBSCRIBER_PASS, subscribeTestUser } from '@/test-support/subscriber';
 import { freshAnswer } from '@/test-support/fresh-answer';
 import { athleteRow, meetRow, resultRow } from '@/test-support/wire-rows';
+import { deferred } from '@/test-support/async';
 
 beforeEach(subscribeTestUser);
 
 function never(): Promise<never> {
   return new Promise<never>(() => {});
-}
-
-function deferred<T>() {
-  let resolve!: (value: T) => void;
-  let reject!: (error: unknown) => void;
-  const promise = new Promise<T>((res, rej) => {
-    resolve = res;
-    reject = rej;
-  });
-  return { promise, resolve, reject };
 }
 
 beforeEach(() => {
@@ -978,7 +969,6 @@ describe('premium reads and the access pass', () => {
     if (call.args.pass === undefined) throw apiFailure(401, { error: 'access pass required' });
     return { etag: '"r1"', json: '[]' };
   };
-
 
   it('carry the pass on premium queries only, as their `pass` argument', async () => {
     const { dataCalls } = installTransport(() => ({ etag: '"r1"', json: '[]' }));

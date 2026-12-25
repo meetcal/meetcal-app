@@ -1,6 +1,9 @@
 const NO_ASYNC_STORAGE_MOCK_RULE = 'meetcal-tests/no-async-storage-mock';
+const SHARED_WAITING_RULE = 'meetcal-tests/shared-waiting';
 
 const ASYNC_STORAGE = '@react-native-async-storage/async-storage';
+
+const SHARED_HELPER_NAMES = new Set(['deferred', 'flush', 'flushEffects', 'flushMicrotasks']);
 
 const isJestMockCall = (node) =>
   node.callee.type === 'MemberExpression' &&
@@ -8,6 +11,8 @@ const isJestMockCall = (node) =>
   node.callee.object.name === 'jest' &&
   node.callee.property.type === 'Identifier' &&
   node.callee.property.name === 'mock';
+
+const isFunction = (node) => node?.type === 'ArrowFunctionExpression' || node?.type === 'FunctionExpression';
 
 const noAsyncStorageMock = {
   meta: {
@@ -30,8 +35,36 @@ const noAsyncStorageMock = {
   },
 };
 
+const sharedWaiting = {
+  meta: {
+    type: 'problem',
+    docs: { description: 'Wait for effects and settle promises with src/test-support/async.ts' },
+    schema: [],
+    messages: {
+      sharedHelper:
+        'Import {{replacement}} from src/test-support/async.ts instead of writing {{name}} again: a local copy waits a number of turns that breaks with the next await the code gains.',
+    },
+  },
+  create(context) {
+    const reportHelper = (id) => {
+      if (id?.type !== 'Identifier' || !SHARED_HELPER_NAMES.has(id.name)) return;
+      const replacement = id.name === 'deferred' ? 'deferred' : 'flushEffects or flushPromises';
+      context.report({ node: id, messageId: 'sharedHelper', data: { name: id.name, replacement } });
+    };
+    return {
+      FunctionDeclaration(node) {
+        reportHelper(node.id);
+      },
+      VariableDeclarator(node) {
+        if (isFunction(node.init)) reportHelper(node.id);
+      },
+    };
+  },
+};
+
 module.exports = {
   meta: { name: 'meetcal-tests' },
-  rules: { 'no-async-storage-mock': noAsyncStorageMock },
+  rules: { 'no-async-storage-mock': noAsyncStorageMock, 'shared-waiting': sharedWaiting },
   NO_ASYNC_STORAGE_MOCK_RULE,
+  SHARED_WAITING_RULE,
 };

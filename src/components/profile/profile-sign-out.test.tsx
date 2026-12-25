@@ -1,8 +1,10 @@
 import React from "react";
 import { Alert, Linking, Text } from "react-native";
-import { act, create, type ReactTestRenderer } from "react-test-renderer";
+import { act, type ReactTestRenderer } from "react-test-renderer";
 import ProfileScreen from "@/app/schedule-toolbar/profile";
 import { NO_MAIL_APP_ALERT } from "@/lib/profile-actions";
+import { flushEffects } from "@/test-support/async";
+import { renderTree } from "@/test-support/render";
 
 const mockCalls: string[] = [];
 const mockSignOut = jest.fn();
@@ -29,9 +31,6 @@ jest.mock("expo-application", () => ({
   nativeBuildVersion: "42",
 }));
 jest.mock("expo-updates", () => ({ updateId: null }));
-jest.mock("react-native-safe-area-context", () => ({
-  useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
-}));
 jest.mock("@/hooks/useScreenInsets", () => ({ useScreenHorizontalInsets: () => ({}) }));
 jest.mock("@/lib/authCache", () => ({
   clearAuthCache: () => mockClearAuthCache(),
@@ -56,20 +55,10 @@ jest.mock("@/components/profile/AndroidCalendarSetting", () => ({
   AndroidCalendarSetting: () => null,
 }));
 jest.mock("@/components/profile/ClerkAccountModal", () => ({ ClerkAccountModal: () => null }));
-jest.mock("@/contexts/ThemeContext", () => ({ useTheme: () => ({ currentTheme: "light" }) }));
-jest.mock("@/components/ui/IconSymbol", () => ({ IconSymbol: () => null }));
-
-async function flush(): Promise<void> {
-  await act(async () => {
-    await Promise.resolve();
-  });
-}
 
 async function mount(): Promise<ReactTestRenderer> {
-  let renderer!: ReactTestRenderer;
-  await act(async () => {
-    renderer = create(<ProfileScreen />);
-  });
+  const renderer = renderTree(<ProfileScreen />);
+  await flushEffects();
   return renderer;
 }
 
@@ -120,7 +109,7 @@ describe("Profile Sign Out", () => {
     await act(async () => {
       finishSignOut();
     });
-    await flush();
+    await flushEffects();
 
     expect(mockCalls).toEqual(["signOut", "clearAuthCache", "dismissTo /(tabs)/(index)"]);
     expect(mockRouter.replace).not.toHaveBeenCalled();
@@ -159,7 +148,7 @@ describe("Profile Submit Feedback", () => {
     await act(async () => {
       pressableFor(renderer, "Submit Feedback").props.onPress();
     });
-    await flush();
+    await flushEffects();
 
     const url = String(openURL.mock.calls[0]?.[0]);
     expect(url).toMatch(/^mailto:/);

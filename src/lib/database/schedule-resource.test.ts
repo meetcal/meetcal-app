@@ -8,6 +8,7 @@ import {
   SCHEDULE_PRIME_TTL_MS,
   scheduleResource,
 } from "@/lib/database/schedule-resource";
+import { deferred } from "@/test-support/async";
 
 const mockGetMeetSchedule = jest.fn<Promise<Schedule>, [string]>();
 const mockGenerations = new Map<string, number>();
@@ -41,14 +42,6 @@ function day(label: string): Schedule {
       ],
     },
   ];
-}
-
-function deferred<T>() {
-  let resolve!: (value: T) => void;
-  const promise = new Promise<T>((r) => {
-    resolve = r;
-  });
-  return { promise, resolve };
 }
 
 const bumpWrites = (meet: string) => mockGenerations.set(meet, (mockGenerations.get(meet) ?? 0) + 1);

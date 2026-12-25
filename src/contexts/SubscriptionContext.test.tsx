@@ -7,6 +7,7 @@ import {
   SubscriptionProvider,
   useSubscription,
 } from "@/contexts/SubscriptionContext";
+import { deferred, flushEffects } from "@/test-support/async";
 
 const mockSecureStore = new Map<string, string>();
 jest.mock("expo-secure-store", () => ({
@@ -64,12 +65,6 @@ function customerInfo(productIdentifier: string | null) {
   } as never;
 }
 
-async function flush(): Promise<void> {
-  await act(async () => {
-    for (let i = 0; i < 10; i += 1) await Promise.resolve();
-  });
-}
-
 let mountedProvider: ReactTestRenderer | null = null;
 
 async function mountProvider(): Promise<{ current: Value }> {
@@ -85,7 +80,7 @@ async function mountProvider(): Promise<{ current: Value }> {
       </SubscriptionProvider>,
     );
   });
-  await flush();
+  await flushEffects();
   return ref;
 }
 
@@ -93,7 +88,7 @@ async function runInitialRefresh(): Promise<void> {
   await act(async () => {
     await jest.advanceTimersByTimeAsync(REFRESH_DELAY_MS);
   });
-  await flush();
+  await flushEffects();
 }
 
 describe("SubscriptionProvider", () => {
@@ -282,7 +277,7 @@ describe("SubscriptionProvider", () => {
     await act(async () => {
       setConnected(true);
     });
-    await flush();
+    await flushEffects();
 
     expect(mockGetCustomerInfo).toHaveBeenCalledTimes(1);
     expect(value.current.isSubscribed).toBe(true);
@@ -300,7 +295,7 @@ describe("SubscriptionProvider", () => {
     await act(async () => {
       await jest.advanceTimersByTimeAsync(REFRESH_DELAY_MS * 3);
     });
-    await flush();
+    await flushEffects();
 
     expect(mockGetCustomerInfo).toHaveBeenCalledTimes(1);
     expect(networkListenerCount()).toBe(listenersBefore + 1);
@@ -316,12 +311,12 @@ describe("SubscriptionProvider", () => {
     await act(async () => {
       setConnected(true);
     });
-    await flush();
+    await flushEffects();
     mockGetCustomerInfo.mockClear();
     await act(async () => {
       value.current.recheckSubscription();
     });
-    await flush();
+    await flushEffects();
 
     expect(mockGetCustomerInfo).toHaveBeenCalledTimes(1);
     expect(value.current.isSubscribed).toBe(false);
@@ -348,7 +343,7 @@ describe("SubscriptionProvider", () => {
     await act(async () => {
       setConnected(true);
     });
-    await flush();
+    await flushEffects();
 
     expect(mockGetCustomerInfo).toHaveBeenCalledTimes(1);
     expect(value.current.isUsingStaleCache).toBe(false);
@@ -357,7 +352,7 @@ describe("SubscriptionProvider", () => {
     await act(async () => {
       setConnected(true);
     });
-    await flush();
+    await flushEffects();
     expect(mockGetCustomerInfo).toHaveBeenCalledTimes(1);
   });
 
@@ -375,7 +370,7 @@ describe("SubscriptionProvider", () => {
       await act(async () => {
         await listener()(customerInfo("meetcal_quarterly"));
       });
-      await flush();
+      await flushEffects();
 
       expect(value.current.isSubscribed).toBe(true);
       expect(value.current.subscriptionType).toBe("quarterly");
@@ -398,7 +393,7 @@ describe("SubscriptionProvider", () => {
       await act(async () => {
         await listener()(customerInfo(null));
       });
-      await flush();
+      await flushEffects();
 
       expect(value.current.isSubscribed).toBe(false);
       expect(value.current.subscriptionType).toBe("free");
@@ -431,7 +426,7 @@ describe("SubscriptionProvider", () => {
       await act(async () => {
         await listener()(customerInfo("meetcal_quarterly"));
       });
-      await flush();
+      await flushEffects();
 
       expect(value.current.confirmedEntitlement).toEqual({ appUserId: "free_user", isSubscribed: false });
       getAppUserID.mockResolvedValue("rc_user");
@@ -444,14 +439,6 @@ describe("SubscriptionProvider", () => {
       const add = Purchases.addCustomerInfoUpdateListener as jest.Mock;
       return add.mock.calls[add.mock.calls.length - 1][0];
     }
-    function deferred<T>() {
-      let resolve!: (value: T) => void;
-      const promise = new Promise<T>((done) => {
-        resolve = done;
-      });
-      return { promise, resolve };
-    }
-
     let appUserId = "$RCAnonymousID:install";
     beforeEach(() => {
       appUserId = "$RCAnonymousID:install";
@@ -471,13 +458,13 @@ describe("SubscriptionProvider", () => {
       await act(async () => {
         await listener()(customerInfo("meetcal_lifetime"));
       });
-      await flush();
+      await flushEffects();
       expect(value.current.subscriptionType).toBe("lifetime");
 
       await act(async () => {
         anonymousCheck.resolve(customerInfo(null));
       });
-      await flush();
+      await flushEffects();
 
       expect(value.current.isSubscribed).toBe(true);
       expect(value.current.subscriptionType).toBe("lifetime");
@@ -500,7 +487,7 @@ describe("SubscriptionProvider", () => {
       await act(async () => {
         anonymousCheck.resolve(customerInfo(null));
       });
-      await flush();
+      await flushEffects();
 
       expect(mockGetCustomerInfo).toHaveBeenCalledTimes(2);
       expect(value.current.isSubscribed).toBe(true);
@@ -521,13 +508,13 @@ describe("SubscriptionProvider", () => {
       await act(async () => {
         value.current.recheckSubscription();
       });
-      await flush();
+      await flushEffects();
       expect(value.current.subscriptionType).toBe("quarterly");
 
       await act(async () => {
         olderCheck.resolve(customerInfo(null));
       });
-      await flush();
+      await flushEffects();
 
       expect(value.current.isSubscribed).toBe(true);
       expect(value.current.subscriptionType).toBe("quarterly");
@@ -544,11 +531,11 @@ describe("SubscriptionProvider", () => {
       await act(async () => {
         await listener()(customerInfo(null));
       });
-      await flush();
+      await flushEffects();
       await act(async () => {
         check.resolve(customerInfo("meetcal_quarterly"));
       });
-      await flush();
+      await flushEffects();
 
       expect(value.current.isLoading).toBe(false);
       expect(value.current.subscriptionType).toBe("free");
@@ -571,7 +558,7 @@ describe("SubscriptionProvider", () => {
         </SubscriptionProvider>,
       );
     });
-    await flush();
+    await flushEffects();
     for (const label of ["second", "third", "fourth"]) {
       await act(async () => {
         tree.update(
@@ -581,13 +568,13 @@ describe("SubscriptionProvider", () => {
         );
       });
     }
-    await flush();
+    await flushEffects();
 
     await runInitialRefresh();
     await act(async () => {
       await jest.advanceTimersByTimeAsync(REFRESH_DELAY_MS * 3);
     });
-    await flush();
+    await flushEffects();
 
     expect(mockGetCustomerInfo).toHaveBeenCalledTimes(1);
     expect(addListener).toHaveBeenCalledTimes(1);
@@ -614,7 +601,7 @@ describe("SubscriptionProvider", () => {
         </SubscriptionProvider>,
       );
     });
-    await flush();
+    await flushEffects();
     const settled = seen[seen.length - 1];
 
     await act(async () => {
@@ -652,7 +639,7 @@ describe("SubscriptionProvider", () => {
         </SubscriptionProvider>,
       );
     });
-    await flush();
+    await flushEffects();
     await act(async () => {
       renderer.unmount();
     });

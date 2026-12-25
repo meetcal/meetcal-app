@@ -11,6 +11,7 @@ import {
   scheduleResource,
 } from "@/lib/database/schedule-resource";
 import { rawStoredSchedule } from "@/test-support/stored-schedule";
+import { deferred, flushEffects } from "@/test-support/async";
 
 const mockGetMeetSchedule = jest.fn<Promise<Schedule>, [string]>();
 const mockFetchSchedule = jest.fn<Promise<Schedule>, [string]>();
@@ -42,12 +43,6 @@ const DAY: Schedule[number] = {
   ],
 } as unknown as Schedule[number];
 
-const flush = async () => {
-  await act(async () => {
-    for (let i = 0; i < 40; i += 1) await Promise.resolve();
-  });
-};
-
 let captured: ReturnType<typeof useScheduleData> | null = null;
 
 function Harness({ meet }: { meet: string }) {
@@ -56,14 +51,6 @@ function Harness({ meet }: { meet: string }) {
     captured = value;
   });
   return null;
-}
-
-function deferred<T>() {
-  let resolve!: (value: T) => void;
-  const promise = new Promise<T>((r) => {
-    resolve = r;
-  });
-  return { promise, resolve };
 }
 
 describe("useScheduleData", () => {
@@ -83,7 +70,7 @@ describe("useScheduleData", () => {
     act(() => {
       tree = create(<Harness meet="Primed Meet" />);
     });
-    await flush();
+    await flushEffects();
 
     expect(captured?.schedule).toEqual([DAY]);
     expect(captured?.source).toBe("cache");
@@ -92,6 +79,32 @@ describe("useScheduleData", () => {
     await act(async () => {
       fresh.resolve([DAY]);
     });
+    act(() => {
+      tree.unmount();
+    });
+  });
+
+  it("keeps a network answer published before the primed read lands", async () => {
+    const primed = deferred<Schedule>();
+    mockGetMeetSchedule.mockReturnValueOnce(primed.promise);
+    const NEW_DAY = { ...DAY, date: "June 21, 2099", fullDate: "2099-06-21" } as Schedule[number];
+    mockFetchSchedule.mockResolvedValue([NEW_DAY]);
+    mockGetMeetSchedule.mockResolvedValue([]);
+    primeScheduleCache("Racing Meet");
+
+    let tree!: ReturnType<typeof create>;
+    act(() => {
+      tree = create(<Harness meet="Racing Meet" />);
+    });
+    await act(async () => {
+      await scheduleResource.revalidateWithCached(null, "Racing Meet" as never);
+    });
+    primed.resolve([DAY]);
+    await flushEffects();
+
+    expect(captured?.schedule).toEqual([NEW_DAY]);
+    expect(captured?.source).toBe("network");
+
     act(() => {
       tree.unmount();
     });
@@ -132,7 +145,7 @@ describe("useScheduleData", () => {
     act(() => {
       tree.update(<Screen meet="Launch Meet" />);
     });
-    await flush();
+    await flushEffects();
 
     expect(seen).not.toContain("empty-schedule");
     expect(seen.at(-1)).toBe("schedule");
@@ -156,7 +169,7 @@ describe("useScheduleData", () => {
     act(() => {
       tree = create(<Harness meet="Cached Meet" />);
     });
-    await flush();
+    await flushEffects();
 
     expect(mockFetchSchedule).toHaveBeenCalledWith("Cached Meet");
 
@@ -173,7 +186,7 @@ describe("useScheduleData", () => {
     act(() => {
       tree = create(<Harness meet="Empty Response Meet" />);
     });
-    await flush();
+    await flushEffects();
 
     expect(captured!.schedule).toEqual([DAY]);
     expect(rawStoredSchedule("Empty Response Meet")).toBeNull();
@@ -191,7 +204,7 @@ describe("useScheduleData", () => {
     act(() => {
       tree = create(<Harness meet="Fresh Schedule Meet" />);
     });
-    await flush();
+    await flushEffects();
 
     expect(rawStoredSchedule("Fresh Schedule Meet")).toEqual([DAY]);
     expect(captured!.schedule).toEqual([DAY]);
@@ -210,7 +223,7 @@ describe("useScheduleData", () => {
     act(() => {
       tree = create(<Harness meet="Failed Meet" />);
     });
-    await flush();
+    await flushEffects();
 
     expect(captured!.schedule).toEqual([]);
     expect(captured!.loadError).toBe("Network request failed");
@@ -231,7 +244,7 @@ describe("useScheduleData", () => {
     act(() => {
       tree = create(<Harness meet="Unpublished Meet" />);
     });
-    await flush();
+    await flushEffects();
     expect(captured!.schedule).toEqual([]);
     expect(captured!.loadError).toBeNull();
 
@@ -257,7 +270,7 @@ describe("useScheduleData", () => {
     act(() => {
       tree = create(<Harness meet="Cached Failed Meet" />);
     });
-    await flush();
+    await flushEffects();
 
     expect(captured!.schedule).toEqual([DAY]);
     expect(captured!.loadError).toBeNull();
