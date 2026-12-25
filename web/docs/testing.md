@@ -12,6 +12,11 @@ cargo clippy --all-targets --locked -- -D warnings
 cargo test --locked
 ```
 
+Development builds keep file and line numbers in backtraces but leave out
+variable names, so tests compile faster (`[profile.dev]` in `Cargo.toml`). To
+inspect variables in a debugger, set `CARGO_PROFILE_DEV_DEBUG=full` for that
+command.
+
 The Rust suite covers competition-data filtering helpers, query arguments (the
 camelCase JSON each Convex query takes), nullable values, and answer-shape
 contracts. Put unit tests in a `#[cfg(test)] mod tests` at the bottom of the
