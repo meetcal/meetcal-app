@@ -7,6 +7,7 @@ import android.appwidget.AppWidgetProvider
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.graphics.Color
 import android.os.Bundle
 import android.util.Log
 import android.view.View
@@ -183,7 +184,7 @@ class SavedWidgetProvider : AppWidgetProvider() {
     private fun rowViews(context: Context, session: WidgetSession, requestCode: Int): RemoteViews =
       RemoteViews(context.packageName, R.layout.widget_row_saved).apply {
         setTextViewText(R.id.platform, session.platform)
-        setInt(R.id.platform, "setBackgroundResource", platformBackgroundRes(session.platform))
+        session.platformColor?.let { setInt(R.id.platform_chip, "setColorFilter", it) }
         setTextViewText(R.id.title, "Session ${session.sessionNumber} • ${session.startTime}")
         setTextViewText(R.id.subtitle, session.detailLine())
         deepLinkPendingIntent(context, session.url, requestCode)?.let {
@@ -198,6 +199,7 @@ class SavedWidgetProvider : AppWidgetProvider() {
         for (i in 0 until array.length()) {
           val obj = array.optJSONObject(i) ?: JSONObject()
           val platform = obj.optString("platform", "")
+          val platformColor = parseColor(obj.optString("platformColor", ""))
           val sessionNumber = obj.optInt("session_number", 0)
           val startTime = obj.optString("start_time", "")
           val startAtRaw = obj.optDouble("start_at_ms", Double.NaN)
@@ -209,6 +211,7 @@ class SavedWidgetProvider : AppWidgetProvider() {
           sessions.add(
             WidgetSession(
               platform = platform,
+              platformColor = platformColor,
               sessionNumber = sessionNumber,
               startTime = startTime,
               startAtMs = startAtMs,
@@ -225,21 +228,18 @@ class SavedWidgetProvider : AppWidgetProvider() {
       }
     }
 
-    private fun platformBackgroundRes(platform: String): Int {
-      return when (platform) {
-        "Red" -> R.drawable.widget_chip_red
-        "White" -> R.drawable.widget_chip_gray
-        "Stars" -> R.drawable.widget_chip_indigo
-        "Stripes" -> R.drawable.widget_chip_green
-        "Rogue" -> R.drawable.widget_chip_black
-        else -> R.drawable.widget_chip_blue
+    private fun parseColor(hex: String): Int? =
+      try {
+        Color.parseColor(hex)
+      } catch (_: Exception) {
+        null
       }
-    }
   }
 }
 
 private data class WidgetSession(
   val platform: String,
+  val platformColor: Int?,
   val sessionNumber: Int,
   val startTime: String,
   val startAtMs: Long?,

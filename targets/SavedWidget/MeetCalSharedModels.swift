@@ -89,6 +89,7 @@ struct MeetCalSharedSavedSessionRow: Codable, Equatable {
     let id: String?
     let meet: String?
     let platform: String
+    let platformColor: String?
     let session_number: Int
     let start_time: String
     let start_at_ms: Double?
@@ -104,6 +105,7 @@ struct MeetCalSharedSavedSession: Codable {
     let id: String?
     let meet: String?
     let platform: String
+    let platformColor: String?
     let sessionNumber: Int
     let startTime: String
     let startAt: Date?
@@ -117,6 +119,7 @@ struct MeetCalSharedSavedSession: Codable {
         id: String? = nil,
         meet: String? = nil,
         platform: String,
+        platformColor: String? = nil,
         sessionNumber: Int,
         startTime: String,
         startAt: Date? = nil,
@@ -129,6 +132,7 @@ struct MeetCalSharedSavedSession: Codable {
         self.id = id
         self.meet = meet
         self.platform = platform
+        self.platformColor = platformColor
         self.sessionNumber = sessionNumber
         self.startTime = startTime
         self.startAt = startAt
@@ -144,6 +148,7 @@ struct MeetCalSharedSavedSession: Codable {
             id: row.id,
             meet: row.meet,
             platform: row.platform,
+            platformColor: row.platformColor,
             sessionNumber: row.session_number,
             startTime: row.start_time,
             startAt: row.start_at_ms.map { Date(timeIntervalSince1970: $0 / 1000) },

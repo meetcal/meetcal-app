@@ -86,14 +86,14 @@ struct DataWidgetProvider: TimelineProvider {
 }
 
 struct Platform: View {
-    let text: String
+    let session: WidgetSession
 
     var body: some View {
-        Text(text)
+        Text(session.platform)
             .frame(width: 45, height: 20)
             .font(.caption)
             .padding(.horizontal, 10)
-            .background(MeetCalPlatforms.color(text))
+            .background(MeetCalPlatforms.color(session.platform, appColor: session.platformColor))
             .foregroundStyle(.white)
             .cornerRadius(10)
     }
@@ -104,7 +104,7 @@ struct SessionView: View {
 
     var body: some View {
         HStack {
-            Platform(text: session.platform)
+            Platform(session: session)
             VStack(alignment: .leading, spacing: 2) {
                 Text("Session \(session.sessionNumber) • \(session.formattedStartTime)")
                     .font(.caption)
