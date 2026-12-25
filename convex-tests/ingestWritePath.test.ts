@@ -628,6 +628,7 @@ describe('meet writes', () => {
           ['nothing is misprinted', [ours], []],
           ['the misprinted event has a meet of its own', [ours, stored('C Masters', '2027-06-05')], [{ name: 'C Masters', year: 2027 }]],
           ['the meet of the misprinted event is already over', [ours, stored('C Masters', '2027-01-02', { status: 'completed' })], [{ name: 'C Masters' }]],
+          ['the misprinted event names its year in its title, and its meet is months away', [ours, stored('2027 C Masters', '2027-11-20')], [{ name: '2027 C Masters' }]],
           ['the misprinted event is in another year', [ours], [{ name: 'C Masters', year: 2028 }]],
           ['the misprinted event names another year in its title', [ours], [{ name: '2028 C Masters' }]],
           [
@@ -688,6 +689,8 @@ describe('meet writes', () => {
         it.each([
           ['neither has its city', [on('Howard Cohen Masters', '2027-04-10'), onItsDays]],
           ['both have its city', [inReno('Howard Cohen Masters'), inReno('B Masters')]],
+          ['the other one in its city has its exact days', [{ ...inReno('Howard Cohen Masters'), endDate: '2027-04-11' }, inReno('B Masters')]],
+          ['the other one is in a city of that name in another state', [{ ...inReno('Howard Cohen Masters'), endDate: '2027-04-11' }, { ...inReno('B Masters'), venueState: 'TX' }]],
         ])('leaves the meet alone and names both events when %s', async (_when, events) => {
           const { ctx, rows } = fakeMutationCtx({ meets: [ours] });
           const both = [

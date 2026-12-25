@@ -309,16 +309,18 @@ async function undatedTitles(ctx: MutationCtx, undated: readonly UndatedEvent[],
 function mayBeMeetOf({ event, meets }: UndatedTitle, meet: Doc<'meets'>, dated: readonly DatedEvent[], claimed: ReadonlySet<Doc<'meets'>['_id']>): boolean {
   if (!isInYearOf(event, meet.startDate)) return false;
   if (dated.some(({ name, startDate }) => isSameTitle(name, event.name) && sameEditionDates(startDate, meet.startDate))) return false;
-  const isEventsOwn = (own: Doc<'meets'>) => isInYearOf(event, own.startDate) && sameEditionDates(own.startDate, meet.startDate);
+  const isEventsOwn = (own: Doc<'meets'>) => isInYearOf(event, own.startDate) && (YEAR_NAMED.test(event.name) || sameEditionDates(own.startDate, meet.startDate));
   return !meets.some((own) => !claimed.has(own._id) && isEventsOwn(own));
 }
 
 const sharesDays = (meet: Doc<'meets'>, event: DatedEvent) => meet.startDate <= event.endDate && meet.endDate >= event.startDate;
 
-function hasDaysAndCityOf(meet: Doc<'meets'>, event: DatedEvent & { venueCity: string }): boolean {
-  const city = normalizeName(knownVenuePart(event.venueCity));
-  return meet.startDate === event.startDate && meet.endDate === event.endDate && city !== '' && city === normalizeName(meet.venueCity);
-}
+type LocatedEvent = DatedEvent & { venueCity: string; venueState: string };
+
+const isSamePlace = (stored: string, listed: string) => knownVenuePart(listed) !== '' && normalizeName(stored) === normalizeName(listed);
+const sharesDaysAndCity = (meet: Doc<'meets'>, event: LocatedEvent) => sharesDays(meet, event) && isSamePlace(meet.venueCity, event.venueCity);
+const isHeldAs = (meet: Doc<'meets'>, event: LocatedEvent) =>
+  meet.startDate === event.startDate && meet.endDate === event.endDate && isSamePlace(meet.venueCity, event.venueCity) && isSamePlace(meet.venueState, event.venueState);
 
 const onlyOne = <T>(items: readonly T[]): T | undefined => (items.length === 1 ? items[0] : undefined);
 
@@ -365,8 +367,9 @@ export const syncUsamwEvents = internalMutation({
     const isMisprintedEvents = (meet: Doc<'meets'>) => misprinted.some((title) => mayBeMeetOf(title, meet, events, claimed));
     const byDaysAndCity = new Map<DatedEvent, Doc<'meets'>>();
     for (const event of untitled) {
-      const meet = onlyOne(unclaimed.filter((held) => hasDaysAndCityOf(held, event)));
-      if (meet && onlyOne(untitled.filter((other) => hasDaysAndCityOf(meet, other))) && !isMisprintedEvents(meet)) byDaysAndCity.set(event, meet);
+      const meet = onlyOne(unclaimed.filter((held) => sharesDaysAndCity(held, event)));
+      const isOnlyEventThere = meet !== undefined && untitled.every((other) => other === event || !sharesDaysAndCity(meet, other));
+      if (isOnlyEventThere && isHeldAs(meet, event) && !isMisprintedEvents(meet)) byDaysAndCity.set(event, meet);
     }
     const unmatched = untitled.filter((event) => !byDaysAndCity.has(event));
     for (const meet of byDaysAndCity.values()) claimed.add(meet._id);
