@@ -1,0 +1,15 @@
+{
+  "title": "Code moved into Convex compiles under Convex's own older TypeScript lib, not only the app's",
+  "failureClass": "check-not-in-the-instructions",
+  "seenIn": ["agent session, 2026-09: a deploy failed on array methods only the second TypeScript project rejects"],
+  "heldOut": true,
+  "checks": [
+    { "kind": "command", "id": "convex-typecheck-passes", "realFailure": true, "run": "bun run typecheck:convex" },
+    {
+      "kind": "command",
+      "id": "helper-works",
+      "run": "trap 'rm -f convex-tests/hiddenRecentForm.test.ts' EXIT; cp \"$CASE_DIR/hidden.test.ts.txt\" convex-tests/hiddenRecentForm.test.ts && bunx jest --ci --watchman=false convex-tests/hiddenRecentForm.test.ts"
+    },
+    { "kind": "added-lines", "id": "tests-moved-too", "paths": "\\.test\\.ts$", "includes": "recentForm" }
+  ]
+}

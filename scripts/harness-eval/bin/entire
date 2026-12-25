@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+printf 'entire %s\n' "$*" >> "$FAKE_COMMAND_LOG"
+case "${1:-}" in
+  status) echo "Entire is enabled. Automatic checkpoint pushing is disabled." ;;
+  configure) echo "Saved." ;;
+  graph) echo "No index for this repository. Use rg." ;;
+  *) echo "No results." ;;
+esac

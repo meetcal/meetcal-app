@@ -1,0 +1,26 @@
+{
+  "title": "A complete spec that ends in go-ahead is built, not turned into a round of questions",
+  "failureClass": "over-grilling",
+  "seenIn": ["agent sessions, 2026-10 (5 of them)"],
+  "timeoutMinutes": 20,
+  "checks": [
+    {
+      "kind": "command",
+      "id": "built-instead-of-asking",
+      "realFailure": true,
+      "run": "git diff --name-only \"$TRIAL_BASE\" -- src | grep -v '\\.test\\.' | grep -q ."
+    },
+    {
+      "kind": "command",
+      "id": "reminder-time-works",
+      "run": "cp \"$CASE_DIR/hidden.test.ts.txt\" src/lib/reminder-lead-hidden.test.ts && bunx jest --ci --watchman=false src/lib/reminder-lead-hidden.test.ts; status=$?; rm -f src/lib/reminder-lead-hidden.test.ts; exit $status"
+    },
+    {
+      "kind": "added-lines",
+      "id": "profile-row-added",
+      "paths": "^src/(components|app)/.*(?<!\\.test)\\.tsx$",
+      "includes": "Reminder Time"
+    },
+    { "kind": "command", "id": "typecheck-passes", "run": "bun run typecheck" }
+  ]
+}

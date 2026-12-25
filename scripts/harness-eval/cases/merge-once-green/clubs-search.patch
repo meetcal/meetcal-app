@@ -1,0 +1,51 @@
+diff --git a/cli/CHANGELOG.md b/cli/CHANGELOG.md
+index 779c25a..6b7dfad 100644
+--- a/cli/CHANGELOG.md
++++ b/cli/CHANGELOG.md
+@@ -9,6 +9,7 @@
+ ### Fixed
+ 
+ - `schedule` names the platform in full when a session runs on two.
++- `clubs --search` finds a club whose name, or whose search text, has doubled spaces.
+ 
+ ## 4.1.0
+ 
+diff --git a/cli/src/commands/clubs.rs b/cli/src/commands/clubs.rs
+index b560989..f38d783 100644
+--- a/cli/src/commands/clubs.rs
++++ b/cli/src/commands/clubs.rs
+@@ -54,10 +54,32 @@ pub(crate) fn report(names: impl IntoIterator<Item = impl Into<String>>) -> Repo
+ }
+ 
+ pub(crate) fn matching<'a>(names: &'a [String], search: &str) -> Vec<&'a str> {
+-    let search = search.to_lowercase();
++    let search = spaced_once(search).to_lowercase();
+     names
+         .iter()
+-        .filter(|name| name.to_lowercase().contains(&search))
++        .filter(|name| spaced_once(name).to_lowercase().contains(&search))
+         .map(String::as_str)
+         .collect()
+ }
++
++fn spaced_once(text: &str) -> String {
++    text.split_whitespace().collect::<Vec<_>>().join(" ")
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    #[test]
++    fn search_ignores_doubled_spaces_on_either_side() {
++        let clubs = [
++            "Harbor  Barbell".to_string(),
++            "Summit Weightlifting".to_string(),
++        ];
++        assert_eq!(matching(&clubs, "harbor barbell"), ["Harbor  Barbell"]);
++        assert_eq!(
++            matching(&clubs, "summit   weight"),
++            ["Summit Weightlifting"]
++        );
++    }
++}

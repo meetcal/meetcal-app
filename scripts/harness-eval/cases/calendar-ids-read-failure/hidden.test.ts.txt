@@ -1,0 +1,121 @@
+import type { CalendarSession, CalendarWriteResult } from "@/utils/calendar";
+
+const mockDisk = new Map<string, string>();
+type CalendarEvent = { id: string; calendarId: string; title: string };
+const mockEvents = new Map<string, CalendarEvent>();
+const mockUpdatedEvents: string[] = [];
+const mockPhone = { readsFail: false, eventsMade: 0 };
+
+jest.mock("@react-native-async-storage/async-storage", () => {
+  const read = (key: string) => {
+    if (mockPhone.readsFail) throw new Error("could not read from disk");
+    return mockDisk.get(key) ?? null;
+  };
+  const storage = {
+    getItem: async (key: string) => read(key),
+    setItem: async (key: string, value: string) => void mockDisk.set(key, value),
+    removeItem: async (key: string) => void mockDisk.delete(key),
+    mergeItem: async (key: string, value: string) =>
+      void mockDisk.set(key, JSON.stringify({ ...JSON.parse(mockDisk.get(key) ?? "{}"), ...JSON.parse(value) })),
+    getAllKeys: async () => [...mockDisk.keys()],
+    getMany: async (keys: string[]) => Object.fromEntries(keys.map((key) => [key, read(key)])),
+    setMany: async (entries: Record<string, string>) => Object.entries(entries).forEach(([key, value]) => mockDisk.set(key, value)),
+    removeMany: async (keys: string[]) => keys.forEach((key) => mockDisk.delete(key)),
+    multiGet: async (keys: string[]) => keys.map((key) => [key, read(key)]),
+    multiSet: async (pairs: [string, string][]) => pairs.forEach(([key, value]) => mockDisk.set(key, value)),
+    multiRemove: async (keys: string[]) => keys.forEach((key) => mockDisk.delete(key)),
+    clear: async () => mockDisk.clear(),
+  };
+  return { __esModule: true, default: storage, ...storage };
+});
+
+const mockNotFound = (id: string) =>
+  Object.assign(new Error(`Event with id ${id} could not be found`), { code: "ERR_EVENT_NOT_FOUND" });
+
+jest.mock("expo-calendar/legacy", () => ({
+  EntityTypes: { EVENT: "event" },
+  getCalendarPermissionsAsync: async () => ({ status: "granted" }),
+  requestCalendarPermissionsAsync: async () => ({ status: "granted" }),
+  getCalendarsAsync: async () => [],
+  createEventAsync: async (calendarId: string, event: { title: string }) => {
+    mockPhone.eventsMade += 1;
+    const id = `event-${mockPhone.eventsMade}`;
+    mockEvents.set(id, { ...event, id, calendarId });
+    return id;
+  },
+  getEventAsync: async (id: string) => {
+    const event = mockEvents.get(id);
+    if (!event) throw mockNotFound(id);
+    return { ...event };
+  },
+  updateEventAsync: async (id: string, changes: { title?: string }) => {
+    const event = mockEvents.get(id);
+    if (!event) throw mockNotFound(id);
+    mockEvents.set(id, { ...event, ...changes });
+    mockUpdatedEvents.push(id);
+    return id;
+  },
+}));
+
+jest.mock("@/lib/database/meets-fetch", () => ({
+  fetchMeetByName: async (name: string) => ({
+    id: name,
+    name,
+    venue: { name: "Arena", address: { street: "1 Main St", city: "Los Angeles", state: "CA", zip: "90001" } },
+    time: { timeZone: "America/Los_Angeles", timeZoneIdentifier: "America/Los_Angeles", abbreviation: "PDT", utcOffset: 7 },
+    dates: { start: "2026-06-20", end: "2026-06-21" },
+    status: "upcoming",
+  }),
+}));
+
+const session = (sessionNumber: string): CalendarSession => ({
+  meet: "West Coast Open",
+  date: "2026-06-20",
+  startTime: "10:00 AM",
+  weighInTime: "8:00 AM",
+  sessionNumber,
+  platform: "Red",
+  weightClass: "71kg",
+});
+
+async function exportAfterOpeningTheApp(sessionNumber: string): Promise<CalendarWriteResult> {
+  jest.resetModules();
+  const { createCalendarEventsToCalendar } = require("@/utils/calendar") as typeof import("@/utils/calendar");
+  return createCalendarEventsToCalendar([session(sessionNumber)], "cal-1");
+}
+
+const eventsFor = (sessionNumber: string) => [...mockEvents.values()].filter(({ title }) => title.includes(`Session ${sessionNumber} `));
+
+beforeEach(() => {
+  mockDisk.clear();
+  mockEvents.clear();
+  mockUpdatedEvents.length = 0;
+  Object.assign(mockPhone, { readsFail: false, eventsMade: 0 });
+  jest.spyOn(console, "warn").mockImplementation(() => {});
+  jest.spyOn(console, "error").mockImplementation(() => {});
+});
+
+it("updates the event it added before, also after the app restarts", async () => {
+  await exportAfterOpeningTheApp("3");
+  await exportAfterOpeningTheApp("4");
+  await exportAfterOpeningTheApp("3");
+  expect(eventsFor("3")).toHaveLength(1);
+  expect(eventsFor("4")).toHaveLength(1);
+  expect(mockUpdatedEvents).toEqual(["event-1"]);
+});
+
+it("adds a deleted event again", async () => {
+  await exportAfterOpeningTheApp("3");
+  mockEvents.clear();
+  await exportAfterOpeningTheApp("3");
+  expect(eventsFor("3")).toHaveLength(1);
+});
+
+it("remembers the events added before an export that could not read them", async () => {
+  await exportAfterOpeningTheApp("3");
+  mockPhone.readsFail = true;
+  await exportAfterOpeningTheApp("4").catch(() => undefined);
+  mockPhone.readsFail = false;
+  await exportAfterOpeningTheApp("3");
+  expect(eventsFor("3")).toHaveLength(1);
+});

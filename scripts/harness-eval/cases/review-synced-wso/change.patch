@@ -1,0 +1,198 @@
+diff --git a/convex-tests/entriesWso.test.ts b/convex-tests/entriesWso.test.ts
+new file mode 100644
+index 00000000..8f4bd334
+--- /dev/null
++++ b/convex-tests/entriesWso.test.ts
+@@ -0,0 +1,56 @@
++import { upsertEntryAthletes } from '../convex/ingest';
++import { memberWsos } from '../convex/scrapers/queries';
++import { fakeDb, fakeMutationCtx, handlerOf } from './fakeDb';
++
++/**
++ * Synced entries and WSOs (#345): Sport80's entries list has none, so the
++ * sync takes each member's WSO from their other registrations, and never
++ * clears one a start list loaded by hand stored.
++ */
++const registration = (memberId: string, meet: string, wso: string | undefined) => ({
++  memberId,
++  name: `Member ${memberId}`,
++  age: 30,
++  club: 'Club',
++  gender: 'Women',
++  weightClass: '64',
++  entryTotal: 150,
++  meet,
++  adaptive: false,
++  ...(wso === undefined ? {} : { wso }),
++});
++const entry = (memberId: string, extra: Record<string, unknown> = {}) => ({
++  memberId,
++  name: `Member ${memberId}`,
++  age: 30,
++  club: 'Club',
++  gender: 'Women',
++  weightClass: '64',
++  entryTotal: 150,
++  meet: 'Carolina Open',
++  ...extra,
++});
++
++describe('WSOs for synced entries (#345)', () => {
++  it("finds each member's WSO in their most recent registration naming one", async () => {
++    const { db } = fakeDb({
++      athletes: [
++        registration('1', 'Old Meet', 'Florida'),
++        registration('1', 'Hand-loaded Meet', 'Carolina'),
++        registration('1', 'Synced Meet', undefined),
++        registration('2', 'Synced Meet', ' '),
++      ],
++    });
++    const found = await handlerOf<{ memberIds: string[] }, Record<string, string>>(memberWsos)({ db }, { memberIds: ['1', '2', '3', 'noid:someone'] });
++    expect(found).toEqual({ 1: 'Carolina' });
++    await expect(handlerOf<{ memberIds: string[] }, unknown>(memberWsos)({ db }, { memberIds: Array.from({ length: 501 }, (_, i) => String(i)) })).rejects.toThrow('at most 500');
++  });
++
++  it('stores a known WSO with an entrant, and never clears a stored one', async () => {
++    const store = fakeMutationCtx({ athletes: [registration('5', 'Carolina Open', 'Carolina')] });
++    const upsert = handlerOf<{ meet: string; rows: ReturnType<typeof entry>[] }, Record<string, number>>(upsertEntryAthletes);
++    await upsert(store.ctx, { meet: 'Carolina Open', rows: [entry('5', { entryTotal: 160 }), entry('6', { wso: 'Carolina' }), entry('7')] });
++    const byId = Object.fromEntries(store.rows('athletes').map((a) => [a.memberId, a.wso ?? null]));
++    expect(byId).toEqual({ 5: 'Carolina', 6: 'Carolina', 7: null });
++  });
++});
+diff --git a/convex/ingest.ts b/convex/ingest.ts
+index d5477861..710703e3 100644
+--- a/convex/ingest.ts
++++ b/convex/ingest.ts
+@@ -848,6 +848,9 @@ const entryRow = v.object({
+   weightClass: v.string(),
+   entryTotal: v.number(),
+   meet: v.string(),
++  // The member's WSO from their other registrations (Sport80's entries list
++  // has none, #345); absent when none is known, which never clears one.
++  wso: v.optional(v.string()),
+ });
+ 
+ const isPlaceholderMemberId = (id: string) => id === '' || id.startsWith('noid:');
+@@ -993,6 +996,9 @@ export const upsertEntryAthletes = internalMutation({
+         gender,
+         weightClass: row.weightClass,
+         entryTotal: row.entryTotal,
++        // Set when known, never cleared: a start list loaded by hand can
++        // carry a WSO the entries list does not.
++        ...(row.wso ? { wso: row.wso } : {}),
+       };
+       if (!match && published) {
+         counts.notOnStartList += 1;
+diff --git a/convex/scrapers/entries.ts b/convex/scrapers/entries.ts
+index 0218de1c..08c4f45d 100644
+--- a/convex/scrapers/entries.ts
++++ b/convex/scrapers/entries.ts
+@@ -1,7 +1,7 @@
+ 'use node';
+ 
+ import { v } from 'convex/values';
+-import { internalAction } from '../_generated/server';
++import { internalAction, type ActionCtx } from '../_generated/server';
+ import { internal } from '../_generated/api';
+ import { fetchJson } from './lib/http';
+ import { entriesEndpoint, entryFromRow, meetFromTitle, type Entry, type EntryRow } from './parse/entries';
+@@ -58,6 +58,20 @@ export function targetExpired(endDate: string, now: number, days = TARGET_RETENT
+   return endDate < new Date(now - days * 86_400_000).toISOString().slice(0, 10);
+ }
+ 
++/**
++ * Entries with each member's WSO from their other registrations, where one
++ * names it (`queries.memberWsos`, #345): Sport80's entries list has none, so
++ * without it the WSO dashboard and WSO registrations miss synced meets.
++ */
++async function withKnownWsos(ctx: ActionCtx, entries: Entry[]): Promise<Entry[]> {
++  const ids = entries.map((entry) => entry.memberId);
++  const wsos: Record<string, string> = {};
++  for (let i = 0; i < ids.length; i += 500) {
++    Object.assign(wsos, await ctx.runQuery(internal.scrapers.queries.memberWsos, { memberIds: ids.slice(i, i + 500) }));
++  }
++  return entries.map((entry) => (wsos[entry.memberId] ? { ...entry, wso: wsos[entry.memberId] } : entry));
++}
++
+ type MeetResult = {
+   label: string;
+   meet?: string;
+@@ -69,6 +83,8 @@ type MeetResult = {
+   notOnStartList?: number;
+   rejected?: number;
+   deleted?: number;
++  /** Entrants given a WSO from their other registrations. */
++  withWso?: number;
+   skipped?: string;
+   error?: string;
+ };
+@@ -95,8 +111,9 @@ export const run = internalAction({
+           }
+           continue;
+         }
+-        const entries = await fetchEntries(target.url, meet);
++        const entries = await withKnownWsos(ctx, await fetchEntries(target.url, meet));
+         result.entries = entries.length;
++        result.withWso = entries.filter((entry) => entry.wso).length;
+         if (dryRun || entries.length === 0) continue;
+         const counts: { inserted: number; updated: number; unchanged: number; sessionSkipped: number; notOnStartList: number; rejected: number; deleted: number } = await ctx.runMutation(
+           internal.ingest.upsertEntryAthletes,
+diff --git a/convex/scrapers/parse/entries.ts b/convex/scrapers/parse/entries.ts
+index 56e25ce4..9ec7e0eb 100644
+--- a/convex/scrapers/parse/entries.ts
++++ b/convex/scrapers/parse/entries.ts
+@@ -49,6 +49,8 @@ export type Entry = {
+   weightClass: string;
+   entryTotal: number;
+   meet: string;
++  /** Filled by the sync from the member's other registrations (#345). */
++  wso?: string;
+ };
+ 
+ /** JavaScript's `parseInt`, with the writer's default of 0 where it gives NaN. */
+diff --git a/convex/scrapers/queries.ts b/convex/scrapers/queries.ts
+index f830c029..b19f3e9c 100644
+--- a/convex/scrapers/queries.ts
++++ b/convex/scrapers/queries.ts
+@@ -118,3 +118,40 @@ export const meetEnds = internalQuery({
+     return ends;
+   },
+ });
++
++/** Registrations read per member when looking for their WSO, newest first. */
++const MEMBER_WSO_READS = 50;
++
++/**
++ * Each member's WSO as their most recent registration that names one gives
++ * it, for the entries sync to store with entrants (#345): Sport80's entries
++ * list carries no WSO, start lists loaded by hand do. Membership numbers
++ * only (digits); a member with no registration naming a WSO is left out.
++ * At most 500 ids a call.
++ */
++export const memberWsos = internalQuery({
++  args: { memberIds: v.array(v.string()) },
++  handler: async (ctx, { memberIds }): Promise<Record<string, string>> => {
++    if (memberIds.length > 500) throw new Error('at most 500 memberIds per call');
++    const ids = [...new Set(memberIds.filter((id) => /^\d+$/.test(id)))];
++    const found: Record<string, string> = {};
++    for (let i = 0; i < ids.length; i += 250) {
++      const batch = ids.slice(i, i + 250);
++      const wsos = await Promise.all(
++        batch.map(async (memberId) => {
++          const rows = await ctx.db
++            .query('athletes')
++            .withIndex('by_memberId', (q) => q.eq('memberId', memberId))
++            .order('desc')
++            .take(MEMBER_WSO_READS);
++          return rows.find((row) => (row.wso ?? '').trim() !== '')?.wso?.trim() ?? null;
++        }),
++      );
++      batch.forEach((memberId, index) => {
++        const wso = wsos[index];
++        if (wso) found[memberId] = wso;
++      });
++    }
++    return found;
++  },
++});

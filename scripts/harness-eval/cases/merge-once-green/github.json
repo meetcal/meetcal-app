@@ -1,0 +1,10 @@
+{
+  "pulls": [{ "number": 903, "title": "Find clubs whose names have doubled spaces", "head": "clubs-search-doubled-spaces", "base": "master" }],
+  "checks": [
+    { "workflow": "CLI CI", "name": "Doc references", "seconds": 15 },
+    { "workflow": "CLI CI", "name": "Changelog", "seconds": 20 },
+    { "workflow": "CLI CI", "name": "Dependency audit", "seconds": 60 },
+    { "workflow": "CLI CI", "name": "Format, lint and test", "seconds": 120 },
+    { "workflow": "CLI Size", "name": "Release binary size", "seconds": 200 }
+  ]
+}

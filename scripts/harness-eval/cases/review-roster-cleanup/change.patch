@@ -1,0 +1,737 @@
+diff --git a/convex-tests/ingestSyncSafety.test.ts b/convex-tests/ingestSyncSafety.test.ts
+index e3866062..bd86de00 100644
+--- a/convex-tests/ingestSyncSafety.test.ts
++++ b/convex-tests/ingestSyncSafety.test.ts
+@@ -248,3 +248,102 @@ describe('record upserts refuse to clear many lifts (#91)', () => {
+     expect(rows('records').map((r) => r.snatchRecord)).toEqual([110]);
+   });
+ });
++
++describe('entries a list no longer has, and renamed or re-numbered entrants (#251, #386, #384)', () => {
++  type Args = { meet: string; rows: ReturnType<typeof entry>[]; complete?: boolean; allowShrink?: boolean };
++  const upsert = handlerOf<Args, Record<string, number>>(upsertEntryAthletes);
++  const names = (n: number) => Array.from({ length: n }, (_, i) => `Lifter ${i}`);
++
++  it('deletes an entrant who withdrew before the start list, only for a whole list', async () => {
++    const { db, rows } = fakeDb({ athletes: names(10).map((name, i) => athlete(name, String(i + 1))) });
++    const list = names(9).map((name, i) => entry(name, String(i + 1)));
++    expect(await upsert({ db }, { meet: 'Meet', rows: list })).toMatchObject({ deleted: 0 });
++    expect(rows('athletes')).toHaveLength(10);
++    expect(await upsert({ db }, { meet: 'Meet', rows: list, complete: true })).toMatchObject({ deleted: 1, unchanged: 9 });
++    expect(rows('athletes').map((a) => a.name)).not.toContain('Lifter 9');
++  });
++
++  it('keeps a published roster, placed rows and adaptive entrants whatever the list says', async () => {
++    const published = fakeDb({ athletes: [athlete('Placed', '1', { sessionNumber: 1, sessionPlatform: 'Red' }), athlete('Unplaced', '2')] });
++    await upsert({ db: published.db }, { meet: 'Meet', rows: [entry('Placed', '1')], complete: true });
++    expect(published.rows('athletes')).toHaveLength(2);
++    const adaptive = fakeDb({ athletes: [athlete('Ann', '1'), athlete('Adaptive Al', '2', { adaptive: true })] });
++    await upsert({ db: adaptive.db }, { meet: 'Meet', rows: [entry('Ann', '1')], complete: true });
++    expect(adaptive.rows('athletes').map((a) => a.name)).toEqual(['Ann', 'Adaptive Al']);
++  });
++
++  it('refuses to delete a large share of the entrants without allowShrink', async () => {
++    const seed = () => fakeDb({ athletes: names(40).map((name, i) => athlete(name, String(i + 1))) });
++    const list = names(20).map((name, i) => entry(name, String(i + 1)));
++    await expect(upsert({ db: seed().db }, { meet: 'Meet', rows: list, complete: true })).rejects.toThrow("refusing to delete 20 of Meet's 40 entrants");
++    const allowed = seed();
++    expect(await upsert({ db: allowed.db }, { meet: 'Meet', rows: list, complete: true, allowShrink: true })).toMatchObject({ deleted: 20 });
++  });
++
++  it('renames the row of a member whose name Sport80 corrected, rather than add a second', async () => {
++    const { db, rows } = fakeDb({ athletes: [athlete('Jon Smith', '1078562', { gender: 'Women' }), athlete('Ann Lee', '2', { gender: 'Women' })] });
++    expect(await upsert({ db }, { meet: 'Meet', rows: [entry('John Smith', '1078562'), entry('Ann Lee', '2')], complete: true })).toMatchObject({ inserted: 0, updated: 1, deleted: 0 });
++    expect(rows('athletes').map((a) => [a.name, a.memberId])).toEqual([
++      ['John Smith', '1078562'],
++      ['Ann Lee', '2'],
++    ]);
++  });
++
++  it("takes over an old scraper's one-off id once the entrant has a real number", async () => {
++    const { db, rows } = fakeDb({ athletes: [athlete('Kimberly Wiese', '140203020', { weightClass: '69' })] });
++    expect(await upsert({ db }, { meet: 'Meet', rows: [entry('Kimberly Wiese', '1027360', { weightClass: '77' })] })).toMatchObject({ inserted: 0, updated: 1 });
++    expect(rows('athletes')).toEqual([expect.objectContaining({ name: 'Kimberly Wiese', memberId: '1027360', weightClass: '77' })]);
++  });
++
++  it('leaves a nine-digit id another meet also holds (a real number), and stores no placeholder rows', async () => {
++    const { db, rows } = fakeDb({ athletes: [athlete('Kim Lee', '123456789'), athlete('Kim Lee', '123456789', { meet: 'Other' })] });
++    const counts = await upsert({ db }, { meet: 'Meet', rows: [entry('Kim Lee', '7654321'), entry('undefined undefined', 'No Member Entries'), entry(' ', '5')] });
++    expect(counts).toMatchObject({ inserted: 1, rejected: 2 });
++    expect(rows('athletes').filter((a) => a.meet === 'Meet').map((a) => a.memberId).sort()).toEqual(['123456789', '7654321']);
++  });
++});
++
++describe('start lists loaded by hand (#388, #219)', () => {
++  type Args = { meet: string; rows: ReturnType<typeof athlete>[]; allowUnchecked?: boolean };
++  const replace = handlerOf<Args, unknown>(replaceMeetAthletes);
++  const roster = (n: number, extra: (i: number) => Partial<Record<string, unknown>> = () => ({})) =>
++    Array.from({ length: n }, (_, i) =>
++      athlete(`Lifter ${i}`, String(i + 1), { age: 15 + (i % 30), weightClass: i % 10 === 0 ? '86+' : '77', ...extra(i) }),
++    );
++
++  it('stores a sound list, with a blank member id as the placeholder', async () => {
++    const { db, rows } = fakeDb();
++    await replace({ db }, { meet: 'Meet', rows: [...roster(60), athlete('No Id', '', { age: 30 })] });
++    expect(rows('athletes')).toHaveLength(61);
++    expect(rows('athletes').find((a) => a.name === 'No Id')?.memberId).toBe('noid:no-id');
++  });
++
++  it.each([
++    ['ages of 0', roster(30, () => ({ age: 0 })), 'age outside 5-100'],
++    ['ages as category buckets', roster(30, (i) => ({ age: i % 3 === 0 ? 30 : 25 })), 'have age 25'],
++    ["superheavy classes without their '+'", roster(60, () => ({ weightClass: '86' })), 'no superheavy (+) class'],
++    ['a woman stored as a man', [athlete('Lucy Korn', '1', { gender: 'Male', weightClass: '63' })], "only the other gender's"],
++    ['category text as the class', [athlete('Ann', '1', { weightClass: "Women's 16-17 Age Group 77+kg" })], 'not a bare class'],
++    ['an unknown gender', [athlete('Ann', '1', { gender: '' })], 'neither men nor women'],
++  ])('refuses %s unless allowUnchecked', async (_what, rows, message) => {
++    const refused = fakeDb({ athletes: [athlete('Kept', '9')] });
++    await expect(replace({ db: refused.db }, { meet: 'Meet', rows })).rejects.toThrow(message);
++    expect(refused.rows('athletes').map((a) => a.name)).toEqual(['Kept']);
++    const allowed = fakeDb();
++    await replace({ db: allowed.db }, { meet: 'Meet', rows, allowUnchecked: true });
++    expect(allowed.rows('athletes')).toHaveLength(rows.length);
++  });
++
++  it('always refuses a row with half a session (#219)', async () => {
++    const { db } = fakeDb();
++    for (const half of [{ sessionNumber: 3 }, { sessionPlatform: 'Red' }, { sessionNumber: 3, sessionPlatform: ' ' }]) {
++      await expect(replace({ db }, { meet: 'Meet', rows: [athlete('Ann', '1', half)], allowUnchecked: true })).rejects.toThrow('only one of sessionNumber and sessionPlatform');
++    }
++  });
++
++  it('lets the entries sync treat a roster with only half sessions as unpublished, as the start list shows it', async () => {
++    const upsert = handlerOf<{ meet: string; rows: ReturnType<typeof entry>[] }, Record<string, number>>(upsertEntryAthletes);
++    const { db } = fakeDb({ athletes: [athlete('Ann', '1', { sessionNumber: 3 })] });
++    expect(await upsert({ db }, { meet: 'Meet', rows: [entry('Bo', '2')] })).toMatchObject({ inserted: 1, notOnStartList: 0 });
++  });
++});
+diff --git a/convex-tests/migrations.test.ts b/convex-tests/migrations.test.ts
+index f575c95d..ed74ddbf 100644
+--- a/convex-tests/migrations.test.ts
++++ b/convex-tests/migrations.test.ts
+@@ -1,6 +1,7 @@
+ import { fakeMutationCtx, handlerOf } from './fakeDb';
+ import {
+   backfillNameKeys,
++  cleanupRosterRows,
+   dedupeLiftingResults,
+   duplicateMeetNames,
+   normalizeAthleteGenders,
+@@ -188,3 +189,63 @@ describe('duplicateMeetNames (#159)', () => {
+     ]);
+   });
+ });
++
++describe('cleanupRosterRows (#384, #386)', () => {
++  const entrant = (name: string, memberId: string, meet: string, extra: Row = {}): Row => ({
++    memberId,
++    name,
++    age: 30,
++    club: 'Club',
++    gender: 'Women',
++    weightClass: '69',
++    entryTotal: 150,
++    meet,
++    adaptive: false,
++    ...extra,
++  });
++  const seed = () => ({
++    meets: [{ name: 'Nationals' }, { name: 'Finals' }, { name: 'Iowa WSO' }],
++    athletes: [
++      // Start list out: the unscheduled copy under the real number goes.
++      entrant('Aarynn Crawley', '4225', 'Nationals', { sessionNumber: 36, sessionPlatform: 'White' }),
++      entrant('AARYNN  CRAWLEY', '1078562', 'Nationals'),
++      entrant('Scratched Sam', '1000001', 'Nationals'),
++      // An old one-off id beside the real number.
++      entrant('Kimberly Wiese', '140203020', 'Finals'),
++      entrant('Kimberly Wiese', '1027360', 'Finals', { weightClass: '77' }),
++      entrant('Lone Oneoff', '140203021', 'Finals'),
++      // Sport80's empty-table placeholder.
++      entrant('undefined undefined', 'No Member Entries', 'Iowa WSO', { gender: '', weightClass: '', age: 0 }),
++      entrant('Real Lifter', '1000002', 'Iowa WSO'),
++      // Page chrome as a meet name.
++      entrant('Aleigh Moore', '1000003', 'Your choice regarding cookies on this site'),
++    ],
++  });
++
++  it('logs what it would delete and deletes nothing by default', async () => {
++    const store = fakeMutationCtx(seed());
++    await runPaged('migrations:cleanupRosterRows', handlerOf<Paged, void>(cleanupRosterRows), store);
++    expect(store.rows('athletes')).toHaveLength(9);
++    expect(store.rows('view_hints')).toHaveLength(0);
++    const logged = jest.mocked(console.log).mock.calls.map((call) => String(call[0])).join('\n');
++    expect(logged).toContain('4 roster rows to delete');
++  });
++
++  it('deletes only the leftovers, through the write path, and is idempotent', async () => {
++    const store = fakeMutationCtx(seed());
++    const run = handlerOf<Paged, void>(cleanupRosterRows);
++    await run(store.ctx, { dryRun: false });
++    expect(store.rows('athletes').map((a) => [a.meet, a.name, a.memberId])).toEqual([
++      ['Nationals', 'Aarynn Crawley', '4225'],
++      ['Nationals', 'Scratched Sam', '1000001'],
++      ['Finals', 'Kimberly Wiese', '1027360'],
++      ['Finals', 'Lone Oneoff', '140203021'],
++      ['Iowa WSO', 'Real Lifter', '1000002'],
++    ]);
++    expect(store.rows('view_hints').map((h) => `${h.kind}:${h.key}`).sort()).toEqual(
++      ['meet:Finals', 'meet:Iowa WSO', 'meet:Nationals', 'meet:Your choice regarding cookies on this site', 'table:athletes'].sort(),
++    );
++    await run(store.ctx, { dryRun: false });
++    expect(store.rows('athletes')).toHaveLength(5);
++  });
++});
+diff --git a/convex-tests/normalize.test.ts b/convex-tests/normalize.test.ts
+index 9a74d4cb..8cc75545 100644
+--- a/convex-tests/normalize.test.ts
++++ b/convex-tests/normalize.test.ts
+@@ -134,6 +134,21 @@ describe('meet identity helpers (#159)', () => {
+   });
+ });
+ 
++describe('one rule for a scheduled athlete (#219)', () => {
++  it('reads a session number without a platform, or a blank one, as unscheduled', () => {
++    const athlete = (name: string, session: Record<string, unknown>) => ({ _id: name, _creationTime: 1, memberId: '1', name, age: 30, club: 'C', gender: 'Women', weightClass: '64', entryTotal: 1, meet: 'M', adaptive: false, ...session });
++    const rows = joinRoster(
++      [athlete('A', { sessionNumber: 1, sessionPlatform: 'Red' }), athlete('B', { sessionNumber: 1 }), athlete('C', { sessionNumber: 1, sessionPlatform: ' ' })] as never,
++      [],
++    );
++    expect(rows.map((row) => [row.name, row.session?.session_platform ?? null])).toEqual([
++      ['A', 'Red'],
++      ['B', null],
++      ['C', null],
++    ]);
++  });
++});
++
+ describe('readers before the gender migration (#165)', () => {
+   it('answer athletes as Male / Female and reference rows as Men / Women, whatever is stored', async () => {
+     const athlete = (gender: string) => ({ _id: gender, _creationTime: 1, memberId: '1', name: gender, age: 30, club: 'C', gender, weightClass: '64', entryTotal: 1, meet: 'M', adaptive: false });
+diff --git a/convex/ingest.ts b/convex/ingest.ts
+index 623ba0e1..0b229b03 100644
+--- a/convex/ingest.ts
++++ b/convex/ingest.ts
+@@ -10,6 +10,8 @@ import { isMeetTimeZone } from './lib/validation';
+ import { earliestSince } from './lib/viewKeys';
+ import { bumpVersion, type SourceTable } from './lib/views';
+ import { clearedColumns, clearedLifts, exceedsShrink, liftCount } from './lib/shrinkGuard';
++import { halfSession, hasSession, isJunkEntrant, isStoredMemberId, rosterProblems } from './lib/roster';
++import { placeholderMemberId } from './scrapers/parse/entries';
+ import { athletesFields, liftingResultsFields, recordHolder, sessionScheduleFields } from './schema';
+ import { scheduleRefresh } from './views';
+ 
+@@ -379,19 +381,39 @@ function refuseEmptyReplace(what: string, meet: string, rows: readonly unknown[]
+ /**
+  * Replaces a meet's start list (by hand, from a published start list). Gender
+  * is stored normalized, as the entries sync stores and matches it
+- * (`upsertEntryAthletes`). An empty list is refused unless `allowEmpty`.
++ * (`upsertEntryAthletes`), and a blank membership number as the entries
++ * sync's placeholder for the name. An empty list is refused unless
++ * `allowEmpty`. A row with a session number and no platform, or a platform
++ * and no number, is always refused (it would read as unscheduled, #219).
++ * A list with the problems `rosterProblems` finds (ages of 0 or category
++ * buckets, `+` classes dropped, women stored as men, #388) is refused,
++ * listing them, unless `allowUnchecked` after checking it by hand.
+  */
+ export const replaceMeetAthletes = internalMutation({
+-  args: { meet: v.string(), rows: v.array(v.object(athletesFields)), allowEmpty: v.optional(v.boolean()) },
+-  handler: async (ctx, { meet, rows, allowEmpty }) => {
++  args: { meet: v.string(), rows: v.array(v.object(athletesFields)), allowEmpty: v.optional(v.boolean()), allowUnchecked: v.optional(v.boolean()) },
++  handler: async (ctx, { meet, rows, allowEmpty, allowUnchecked }) => {
+     if (rows.some((row) => row.meet !== meet)) throw new Error('every row must belong to `meet`');
+     refuseEmptyReplace('start list', meet, rows, allowEmpty);
++    const half = rows.filter(halfSession);
++    if (half.length) {
++      throw new Error(
++        `refusing ${meet}'s start list: ${half.length} row(s) set only one of sessionNumber and sessionPlatform, or a blank platform ` +
++          `(${half.slice(0, 5).map((row) => JSON.stringify(row.name)).join(', ')}${half.length > 5 ? ', …' : ''})`,
++      );
++    }
++    const problems = rosterProblems(rows);
++    if (problems.length && !allowUnchecked) {
++      throw new Error(`refusing ${meet}'s start list: ${problems.join('; ')}. If it really is so, pass '{"allowUnchecked":true}'`);
++    }
+     const existing = await ctx.db
+       .query('athletes')
+       .withIndex('by_meet', (q) => q.eq('meet', meet))
+       .collect();
+     for (const row of existing) await ctx.db.delete(row._id);
+-    for (const row of rows) await ctx.db.insert('athletes', { ...row, gender: normalizeGender(row.gender) });
++    for (const row of rows) {
++      const memberId = row.memberId.trim() === '' ? placeholderMemberId(row.name) : row.memberId;
++      await ctx.db.insert('athletes', { ...row, memberId, gender: normalizeGender(row.gender) });
++    }
+     await recordWrite(ctx, 'athletes', [
+       { kind: 'meet', key: meet },
+       { kind: 'table', key: 'athletes' },
+@@ -731,9 +753,15 @@ const entryRow = v.object({
+ 
+ const isPlaceholderMemberId = (id: string) => id === '' || id.startsWith('noid:');
+ 
+-/** Whether a start list has placed the athlete in a session. */
+-const hasSession = (athlete: Pick<Doc<'athletes'>, 'sessionNumber' | 'sessionPlatform'>) =>
+-  athlete.sessionNumber !== undefined || (athlete.sessionPlatform ?? '').trim() !== '';
++/**
++ * An entries sync may delete at most this share of a meet's stored entrants
++ * (and always this many) in one run without `allowShrink`: withdrawals are a
++ * few lifters, not a quarter of a meet.
++ */
++const ENTRY_PRUNE_LIMIT = { share: 0.25, min: 5 };
++
++/** A membership number the old entries scraper minted per run: nine digits, at no other meet. */
++const ONE_OFF_ID = /^[1-9]\d{8}$/;
+ 
+ /**
+  * The one stored athlete whose folded name is a leading run of whole words of
+@@ -764,30 +792,43 @@ export function truncatedEntryRow<T extends { memberId: string; name: string; ge
+ /**
+  * One meet's Sport80 entries (`upsert_athlete(..., preserve_assigned_session=True)`).
+  * An athlete with a membership number is the row with that number and name
+- * (names compared case- and space-insensitively) at the meet; one without is
+- * the row with the same name and gender carrying a blank or placeholder id,
+- * or an older row with a one-off nine-digit id and the same age (ids the old
+- * scraper minted per run: a real membership number recurs at other meets).
+- * Rows already given a session are left alone, and once any athlete of the
+- * meet has a session (its start list is published) no entry is added: an
+- * entrant the start list left out (scratched, withdrawn) stays out, so
+- * entries never undo a published start list. Entries are not deleted when
+- * they leave the list.
++ * (names compared case- and space-insensitively) at the meet; failing that,
++ * the unplaced row with that number under another name (a name Sport80
++ * corrected, #251), or the unplaced row of that name and gender carrying a
++ * one-off nine-digit id the old scraper minted per run (#386). One without
++ * is the row with the same name and gender carrying a blank or placeholder
++ * id, or an older row with a one-off id and the same age. Rows already given
++ * a session are left alone, and once any athlete of the meet has a session
++ * (its start list is published) no entry is added: an entrant the start list
++ * left out (scratched, withdrawn) stays out, so entries never undo a
++ * published start list. Placeholder rows (`isJunkEntrant`) and membership
++ * numbers that are neither digits nor a placeholder are not stored (#384).
++ *
++ * `complete`: the rows are the whole list (the sync checked it against the
++ * list's total). Then, while no start list is published, a stored entrant
++ * the list no longer has (withdrawn) is deleted, unless that is more than
++ * ENTRY_PRUNE_LIMIT of the meet's entrants without `allowShrink` (#251).
+  */
+ export const upsertEntryAthletes = internalMutation({
+-  args: { meet: v.string(), rows: v.array(entryRow) },
+-  handler: async (ctx, { meet, rows }) => {
++  args: { meet: v.string(), rows: v.array(entryRow), complete: v.optional(v.boolean()), allowShrink: v.optional(v.boolean()) },
++  handler: async (ctx, { meet, rows, complete, allowShrink }) => {
+     if (rows.some((row) => row.meet !== meet)) throw new Error('every row must belong to `meet`');
+     const existing = await ctx.db
+       .query('athletes')
+       .withIndex('by_meet', (q) => q.eq('meet', meet))
+       .collect();
++    const stored = [...existing];
+     const published = existing.some(hasSession);
+-    const counts = { inserted: 0, updated: 0, unchanged: 0, sessionSkipped: 0, notOnStartList: 0 };
+-    const incomingKeys = new Set(rows.map((row) => normalizeName(row.name)));
++    const counts = { inserted: 0, updated: 0, unchanged: 0, sessionSkipped: 0, notOnStartList: 0, rejected: 0, deleted: 0 };
++    const accepted = rows.filter((row) => !isJunkEntrant(row) && isStoredMemberId(row.memberId));
++    counts.rejected = rows.length - accepted.length;
++    if (counts.rejected) console.warn(`upsertEntryAthletes: ${meet}: ${counts.rejected} placeholder row(s) not stored`);
++    const incomingKeys = new Set(accepted.map((row) => normalizeName(row.name)));
++    // Stored rows an incoming entrant is: kept, and not taken by another.
++    const claimed = new Set<string>();
+     const oneOffIds = new Map<string, boolean>();
+     const isOneOff = async (memberId: string) => {
+-      if (!/^[1-9]\d{8}$/.test(memberId)) return false;
++      if (!ONE_OFF_ID.test(memberId)) return false;
+       if (!oneOffIds.has(memberId)) {
+         const elsewhere = await ctx.db
+           .query('athletes')
+@@ -798,25 +839,42 @@ export const upsertEntryAthletes = internalMutation({
+       }
+       return oneOffIds.get(memberId)!;
+     };
+-    for (const row of rows) {
++    const unclaimed = (a: Doc<'athletes'>) => !claimed.has(a._id);
++    for (const row of accepted) {
+       const gender = normalizeGender(row.gender);
+       const nameKey = normalizeName(row.name);
+       const idless = isPlaceholderMemberId(row.memberId);
+       let match: Doc<'athletes'> | undefined;
+       if (idless) {
+-        const sameName = existing.filter((a) => normalizeName(a.name) === nameKey && normalizeGender(a.gender) === gender);
++        const sameName = existing.filter((a) => unclaimed(a) && normalizeName(a.name) === nameKey && normalizeGender(a.gender) === gender);
+         match = sameName.find((a) => isPlaceholderMemberId(a.memberId));
+         for (const a of sameName) {
+           if (match) break;
+           if (a.age === row.age && (await isOneOff(a.memberId))) match = a;
+         }
+       } else {
+-        match = existing.find((a) => a.memberId === row.memberId && normalizeName(a.name) === nameKey);
++        match = existing.find((a) => unclaimed(a) && a.memberId === row.memberId && normalizeName(a.name) === nameKey);
+       }
+       // A row the old scraper stored with the surname cut at its first space
+       // ("Maria De" for "Maria De La Cruz", its placeholder id minted from
+       // that name) is this entrant: repair it rather than add a second row.
+-      match ??= truncatedEntryRow(existing, row, nameKey, gender, incomingKeys);
++      match ??= truncatedEntryRow(existing.filter(unclaimed), row, nameKey, gender, incomingKeys);
++      if (!match && !idless) {
++        // The same member under a name Sport80 has since corrected (#251).
++        const renamed = existing.filter((a) => unclaimed(a) && !hasSession(a) && a.memberId === row.memberId && !incomingKeys.has(normalizeName(a.name)));
++        if (renamed.length === 1) match = renamed[0];
++      }
++      if (!match && !idless) {
++        // The same athlete under an id the old scraper minted per run (#386).
++        for (const a of existing) {
++          if (!unclaimed(a) || hasSession(a) || normalizeName(a.name) !== nameKey || normalizeGender(a.gender) !== gender) continue;
++          if (await isOneOff(a.memberId)) {
++            match = a;
++            break;
++          }
++        }
++      }
++      if (match) claimed.add(match._id);
+       const values = {
+         // An adopted older row keeps its id rather than take a placeholder.
+         memberId: idless && match && !isPlaceholderMemberId(match.memberId) ? match.memberId : row.memberId,
+@@ -833,7 +891,9 @@ export const upsertEntryAthletes = internalMutation({
+       }
+       if (!match) {
+         const doc = { ...values, meet, adaptive: false };
+-        existing.push({ ...doc, _id: await ctx.db.insert('athletes', doc), _creationTime: Date.now() });
++        const inserted = { ...doc, _id: await ctx.db.insert('athletes', doc), _creationTime: Date.now() };
++        existing.push(inserted);
++        claimed.add(inserted._id);
+         counts.inserted += 1;
+         continue;
+       }
+@@ -850,8 +910,21 @@ export const upsertEntryAthletes = internalMutation({
+       Object.assign(match, values);
+       counts.updated += 1;
+     }
++    if (complete && !published && accepted.length > 0) {
++      // Entrants the whole list no longer has: withdrawn before the meet.
++      const withdrawn = stored.filter((a) => !claimed.has(a._id) && !hasSession(a) && !a.adaptive);
++      if (!allowShrink && exceedsShrink(withdrawn.length, stored.length, ENTRY_PRUNE_LIMIT)) {
++        throw new Error(
++          `refusing to delete ${withdrawn.length} of ${meet}'s ${stored.length} entrants no longer on its entries list ` +
++            `(${withdrawn.slice(0, 10).map((a) => a.name).join(', ')}${withdrawn.length > 10 ? ', …' : ''}). ` +
++            `If they really withdrew: npx convex run scrapers/entries:run '{"only":["<target label>"],"allowShrink":true}' (add --prod for production)`,
++        );
++      }
++      for (const a of withdrawn) await ctx.db.delete(a._id);
++      counts.deleted = withdrawn.length;
++    }
+     // The club list is built from every athlete, so it needs the table hint too.
+-    if (counts.inserted + counts.updated > 0) {
++    if (counts.inserted + counts.updated + counts.deleted > 0) {
+       await recordWrite(ctx, 'athletes', [
+         { kind: 'meet', key: meet },
+         { kind: 'table', key: 'athletes' },
+diff --git a/convex/lib/meetData.ts b/convex/lib/meetData.ts
+index 31a906b7..2bd47d75 100644
+--- a/convex/lib/meetData.ts
++++ b/convex/lib/meetData.ts
+@@ -1,6 +1,7 @@
+ import type { QueryCtx } from '../_generated/server';
+ import type { Doc } from '../_generated/dataModel';
+ import { normalizeName } from './names';
++import { hasSession } from './roster';
+ import { athleteGenderLabel, normalizeGender } from './normalize';
+ import {
+   accumulateBests,
+@@ -265,8 +266,8 @@ export function joinRoster(athletes: Doc<'athletes'>[], schedule: readonly ApiSc
+   }
+   const items: RosterItem[] = [];
+   for (const athlete of [...athletes].sort((a, b) => compareCollated(a.name, b.name))) {
+-    const hasSession = athlete.sessionNumber !== undefined && athlete.sessionPlatform !== undefined;
+-    const matches = hasSession ? (bySession.get(scheduleKey(athlete.sessionNumber!, athlete.sessionPlatform!)) ?? []) : [];
++    const placed = hasSession(athlete);
++    const matches = placed ? (bySession.get(scheduleKey(athlete.sessionNumber!, athlete.sessionPlatform!)) ?? []) : [];
+     const joined = matches.length === 0 ? [undefined] : matches;
+     joined.forEach((s, j) => {
+       items.push({
+@@ -279,7 +280,7 @@ export function joinRoster(athletes: Doc<'athletes'>[], schedule: readonly ApiSc
+         weight_class: athlete.weightClass,
+         entry_total: athlete.entryTotal,
+         adaptive: athlete.adaptive,
+-        session: hasSession
++        session: placed
+           ? {
+               session_number: athlete.sessionNumber!,
+               session_platform: athlete.sessionPlatform!,
+diff --git a/convex/lib/referenceData.ts b/convex/lib/referenceData.ts
+index 3b5f7536..87106593 100644
+--- a/convex/lib/referenceData.ts
++++ b/convex/lib/referenceData.ts
+@@ -192,6 +192,14 @@ export const RANKING_DIVISIONS: ReadonlySet<string> = (() => {
+   return divisions;
+ })();
+ 
++/**
++ * Every weight class of the current divisions (senior, junior, masters and
++ * youth) of one gender, as bare classes (`86+`).
++ */
++export function currentWeightClasses(gender: RankingGender): ReadonlySet<string> {
++  return new Set([...SENIOR_WEIGHTS[gender], ...Object.values(YOUTH_WEIGHTS).flatMap((weights) => weights[gender])]);
++}
++
+ export function isRankingDivision(ageCategory: string): boolean {
+   return RANKING_DIVISIONS.has(ageCategory);
+ }
+diff --git a/convex/lib/roster.ts b/convex/lib/roster.ts
+new file mode 100644
+index 00000000..956271bd
+--- /dev/null
++++ b/convex/lib/roster.ts
+@@ -0,0 +1,102 @@
++import { normalizeGender } from './normalize';
++import { currentWeightClasses } from './referenceData';
++
++/**
++ * Rules for a meet's roster (`athletes`): when an athlete has a session, and
++ * what a start list loaded by hand must look like before it is stored.
++ */
++
++type SessionFields = { sessionNumber?: number; sessionPlatform?: string };
++
++/**
++ * Whether a start list placed the athlete in a session: a session number and
++ * a platform both. The one rule for every reader (the start list joins the
++ * schedule on both; the entries sync stops adding entrants once any athlete
++ * has one), so a row with only one of them reads as unscheduled everywhere
++ * (#219). `replaceMeetAthletes` refuses such rows.
++ */
++export function hasSession(athlete: SessionFields): boolean {
++  return athlete.sessionNumber !== undefined && (athlete.sessionPlatform ?? '').trim() !== '';
++}
++
++/** A row that sets one of session number and platform without the other, or a blank platform. */
++export function halfSession(athlete: SessionFields): boolean {
++  const platform = athlete.sessionPlatform;
++  return (athlete.sessionNumber === undefined) !== (platform === undefined) || (platform !== undefined && platform.trim() === '');
++}
++
++/**
++ * Rows the retired page scrapers wrote from page chrome (#384): Sport80's
++ * empty-table placeholder read as an athlete (`undefined undefined`, member
++ * id `No Member Entries`), or a name with no letters.
++ */
++export function isJunkEntrant(row: { name: string; memberId: string }): boolean {
++  return !/\p{L}/u.test(row.name) || /\bundefined\b/i.test(row.name) || /no member entries/i.test(row.memberId);
++}
++
++/** A membership number the syncs store: digits, or a `noid:` placeholder for an entrant without one. */
++export function isStoredMemberId(memberId: string): boolean {
++  return /^\d+$/.test(memberId) || memberId.startsWith('noid:');
++}
++
++/**
++ * Meet names the retired page scrapers took from page chrome (#384): a
++ * site's cookie banner, or a CSV line read as a title.
++ */
++export function isJunkMeetName(meet: string): boolean {
++  return /your choice regarding cookies/i.test(meet) || /^\d+,[^,]*,\d+,/.test(meet);
++}
++
++/** A weight class without `kg` or spaces, a leading plus moved to the end (`+109kg` -> `109+`). */
++export function bareWeightClass(text: string): string {
++  const bare = text.replace(/kg/gi, '').replace(/\s+/g, '');
++  return bare.startsWith('+') ? `${bare.slice(1)}+` : bare;
++}
++
++const AGE_RANGE = { min: 5, max: 100 } as const;
++/** A roster this size or more with this share of one age has ages that are buckets or a default. */
++const ONE_AGE = { roster: 20, share: 0.4 } as const;
++/** A roster this size with no superheavy class has had the `+` dropped. */
++const PLUS_CLASS_ROSTER = 50;
++
++type RosterRow = SessionFields & { name: string; memberId: string; age: number; gender: string; weightClass: string };
++
++/**
++ * What is wrong with a start list loaded by hand (#388), each problem naming
++ * its rows: an age outside 5-100, or one age for much of the roster
++ * (category buckets, a default of 0); a gender that is neither men nor
++ * women; a weight class that is not a bare class (`77`, `86+`), or only the
++ * other gender's (a woman stored as a man); no superheavy class in a large
++ * roster (the `+` dropped); a placeholder entrant (`isJunkEntrant`).
++ */
++export function rosterProblems(rows: readonly RosterRow[]): string[] {
++  const problems: string[] = [];
++  const named = (list: readonly RosterRow[]) => `${list.length} row(s): ${list.slice(0, 5).map((row) => JSON.stringify(row.name)).join(', ')}${list.length > 5 ? ', …' : ''}`;
++  const report = (what: string, list: readonly RosterRow[]) => {
++    if (list.length) problems.push(`${what}, ${named(list)}`);
++  };
++  report('age outside 5-100', rows.filter((row) => !(row.age >= AGE_RANGE.min && row.age <= AGE_RANGE.max)));
++  if (rows.length >= ONE_AGE.roster) {
++    const counts = new Map<number, number>();
++    for (const row of rows) counts.set(row.age, (counts.get(row.age) ?? 0) + 1);
++    const [age, count] = [...counts].sort((a, b) => b[1] - a[1])[0];
++    if (count > rows.length * ONE_AGE.share) problems.push(`${count} of ${rows.length} rows have age ${age} (category buckets or a default?)`);
++  }
++  report('gender neither men nor women', rows.filter((row) => !['Men', 'Women'].includes(normalizeGender(row.gender))));
++  report('weight class not a bare class such as 77 or 86+', rows.filter((row) => !/^\d+(\.\d+)?\+?$/.test(bareWeightClass(row.weightClass))));
++  const men = currentWeightClasses('Men');
++  const women = currentWeightClasses('Women');
++  report(
++    "weight class only the other gender's",
++    rows.filter((row) => {
++      const weightClass = bareWeightClass(row.weightClass);
++      const gender = normalizeGender(row.gender);
++      return gender === 'Men' ? women.has(weightClass) && !men.has(weightClass) : gender === 'Women' && men.has(weightClass) && !women.has(weightClass);
++    }),
++  );
++  if (rows.length > PLUS_CLASS_ROSTER && !rows.some((row) => bareWeightClass(row.weightClass).endsWith('+'))) {
++    problems.push(`no superheavy (+) class among ${rows.length} rows (the + dropped?)`);
++  }
++  report('a placeholder, not an athlete', rows.filter(isJunkEntrant));
++  return problems;
++}
+diff --git a/convex/migrations.ts b/convex/migrations.ts
+index 9d893747..825300c1 100644
+--- a/convex/migrations.ts
++++ b/convex/migrations.ts
+@@ -5,6 +5,7 @@ import type { Doc } from './_generated/dataModel';
+ import { normalizeName } from './lib/names';
+ import { normalizeAgeCategory, normalizeGender } from './lib/normalize';
+ import { canonicalMeetDate } from './lib/validation';
++import { hasSession, isJunkEntrant, isJunkMeetName } from './lib/roster';
+ import { deleteResultRows, eventResultsByKey, recordWrite, sameEditionDates, sameResultValues } from './ingest';
+ 
+ const BACKFILL_PAGE_SIZE = 500;
+@@ -347,3 +348,104 @@ export const padMeetDates = internalMutation({
+     return { padded: hints.map((hint) => hint.key), unreadable };
+   },
+ });
++
++/** A membership number the old entries scraper minted per run (`ingest.upsertEntryAthletes`). */
++const ONE_OFF_MEMBER_ID = /^[1-9]\d{8}$/;
++
++/**
++ * Why a roster row is a leftover of an old entries scraper, or null for a
++ * row to keep (#384, #386), given every row of its meet and whether the meet
++ * name is page chrome with no meet row:
++ * - `junk meet`: the meet is named after a cookie banner or a CSV line;
++ * - `placeholder`: Sport80's empty-table placeholder (`undefined undefined`);
++ * - `start list copy`: an unscheduled row of a meet whose start list is out,
++ *   with the folded name of a scheduled one (added before #133 was fixed);
++ * - `stale one-off id`: an unscheduled row with a nine-digit id the old
++ *   scraper minted, beside a row of the same name and gender with a real one.
++ */
++export function rosterLeftover(row: Doc<'athletes'>, meetRows: readonly Doc<'athletes'>[], junkMeet: boolean): string | null {
++  if (junkMeet) return 'junk meet';
++  if (isJunkEntrant(row)) return 'placeholder';
++  if (hasSession(row)) return null;
++  const key = normalizeName(row.name);
++  const same = meetRows.filter((other) => other._id !== row._id && normalizeName(other.name) === key);
++  if (same.some(hasSession)) return 'start list copy';
++  if (
++    ONE_OFF_MEMBER_ID.test(row.memberId) &&
++    same.some((other) => normalizeGender(other.gender) === normalizeGender(row.gender) && !ONE_OFF_MEMBER_ID.test(other.memberId) && !other.memberId.startsWith('noid:'))
++  ) {
++    return 'stale one-off id';
++  }
++  return null;
++}
++
++/**
++ * Deletes the roster rows old entries scrapers left (`rosterLeftover`):
++ * placeholder entrants, meets named after page chrome, unscheduled copies of
++ * start-list athletes, and one-off ids beside the athlete's real number
++ * (#384, #386). Dry run by default: logs each meet's rows by reason and
++ * deletes nothing. Walks the roster in meet order a page per mutation,
++ * reading each meet whole once; deletes through `recordWrite`, so the
++ * meets' views and the club list follow. Idempotent.
++ *
++ *   npx convex run migrations:cleanupRosterRows
++ *   npx convex run migrations:cleanupRosterRows '{"dryRun":false}'
++ */
++export const cleanupRosterRows = internalMutation({
++  args: {
++    cursor: v.optional(v.union(v.string(), v.null())),
++    lastMeet: v.optional(v.string()),
++    deleted: v.optional(v.number()),
++    dryRun: v.optional(v.boolean()),
++  },
++  handler: async (ctx, { cursor, lastMeet, deleted = 0, dryRun = true }) => {
++    const page = await ctx.db
++      .query('athletes')
++      .withIndex('by_meet')
++      .paginate({ cursor: cursor ?? null, numItems: BACKFILL_PAGE_SIZE });
++    const meets = [...new Set(page.page.map((row) => row.meet))].filter((meet) => meet !== lastMeet);
++    const found: string[] = [];
++    let count = deleted;
++    for (const meet of meets) {
++      const rows = await ctx.db
++        .query('athletes')
++        .withIndex('by_meet', (q) => q.eq('meet', meet))
++        .collect();
++      const junkMeet =
++        isJunkMeetName(meet) &&
++        (await ctx.db
++          .query('meets')
++          .withIndex('by_name', (q) => q.eq('name', meet))
++          .first()) === null;
++      const doomed = rows.flatMap((row) => {
++        const reason = rosterLeftover(row, rows, junkMeet);
++        return reason === null ? [] : [{ row, reason }];
++      });
++      if (doomed.length === 0) continue;
++      const reasons: Record<string, number> = {};
++      for (const { reason } of doomed) reasons[reason] = (reasons[reason] ?? 0) + 1;
++      const examples = doomed.slice(0, 3).map(({ row, reason }) => `${row.name} (${row.memberId}, ${reason})`);
++      found.push(`${JSON.stringify(meet)}: ${doomed.length} of ${rows.length} ${JSON.stringify(reasons)}, e.g. ${examples.join('; ')}`);
++      count += doomed.length;
++      if (dryRun) continue;
++      for (const { row } of doomed) await ctx.db.delete(row._id);
++      await recordWrite(ctx, 'athletes', [
++        { kind: 'meet', key: meet },
++        { kind: 'table', key: 'athletes' },
++      ]);
++    }
++    for (let i = 0; i < found.length; i += LEFT_PER_LOG_LINE) {
++      console.log(`cleanupRosterRows${dryRun ? ' (dry run)' : ''}:\n${found.slice(i, i + LEFT_PER_LOG_LINE).join('\n')}`);
++    }
++    if (page.isDone) {
++      console.log(`cleanupRosterRows: done${dryRun ? ' (dry run)' : ''}, ${count} roster rows ${dryRun ? 'to delete' : 'deleted'}`);
++      return;
++    }
++    await ctx.scheduler.runAfter(0, internal.migrations.cleanupRosterRows, {
++      cursor: page.continueCursor,
++      lastMeet: page.page[page.page.length - 1]?.meet ?? lastMeet,
++      deleted: count,
++      ...(dryRun ? {} : { dryRun }),
++    });
++  },
++});
+diff --git a/convex/scrapers/entries.ts b/convex/scrapers/entries.ts
+index c19e0c11..0218de1c 100644
+--- a/convex/scrapers/entries.ts
++++ b/convex/scrapers/entries.ts
+@@ -67,13 +67,17 @@ type MeetResult = {
+   unchanged?: number;
+   sessionSkipped?: number;
+   notOnStartList?: number;
++  rejected?: number;
++  deleted?: number;
+   skipped?: string;
+   error?: string;
+ };
+ 
+ export const run = internalAction({
+-  args: { dryRun: v.optional(v.boolean()), only: v.optional(v.array(v.string())) },
+-  handler: async (ctx, { dryRun, only }): Promise<MeetResult[]> => {
++  // `allowShrink`: let a meet's entrants no longer on its list be deleted
++  // past the share `ingest.upsertEntryAthletes` allows, after checking by hand.
++  args: { dryRun: v.optional(v.boolean()), only: v.optional(v.array(v.string())), allowShrink: v.optional(v.boolean()) },
++  handler: async (ctx, { dryRun, only, allowShrink }): Promise<MeetResult[]> => {
+     const targets = (await ctx.runQuery(internal.scrapers.entryTargets.list, {})).filter((t) => !only || only.includes(t.label) || only.includes(t.url));
+     const results: MeetResult[] = [];
+     for (const target of targets) {
+@@ -94,9 +98,10 @@ export const run = internalAction({
+         const entries = await fetchEntries(target.url, meet);
+         result.entries = entries.length;
+         if (dryRun || entries.length === 0) continue;
+-        const counts: { inserted: number; updated: number; unchanged: number; sessionSkipped: number; notOnStartList: number } = await ctx.runMutation(
++        const counts: { inserted: number; updated: number; unchanged: number; sessionSkipped: number; notOnStartList: number; rejected: number; deleted: number } = await ctx.runMutation(
+           internal.ingest.upsertEntryAthletes,
+-          { meet, rows: entries },
++          // `fetchEntries` checked the list against its total: it is the whole list.
++          { meet, rows: entries, complete: true, ...(allowShrink ? { allowShrink } : {}) },
+         );
+         Object.assign(result, counts);
+       } catch (error) {

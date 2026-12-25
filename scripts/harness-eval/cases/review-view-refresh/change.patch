@@ -1,0 +1,330 @@
+diff --git a/convex-tests/packageYearBests.test.ts b/convex-tests/packageYearBests.test.ts
+new file mode 100644
+index 00000000..8101898c
+--- /dev/null
++++ b/convex-tests/packageYearBests.test.ts
+@@ -0,0 +1,40 @@
++import { packageForMeet } from '../convex/meets';
++import { meetKey } from '../convex/lib/viewKeys';
++import { textChunks, writeView } from '../convex/lib/views';
++import { fakeDb, handlerOf } from './fakeDb';
++
++const STAMP = [{ table: 'lifting_results', version: 1 }];
++const STATIC = '{"meet":{"name":"Open"},"schedule":[],"athletes":[{"name":"Ann Lee"}],"meet_results":[]';
++
++/**
++ * `meets:packageForMeet` while only a roster athlete's results changed
++ * (#216): the static part is still fresh, so it is served as built and only
++ * the year bests are computed, without reading the schedule, roster join or
++ * meet results again.
++ */
++describe('packageForMeet with stale year bests only (#216)', () => {
++  it('serves the static view and computes the bests alone', async () => {
++    const fake = fakeDb({
++      athletes: [{ name: 'Ann Lee', meet: 'Open', memberId: '1', age: 30, club: 'C', gender: 'Women', weightClass: '64', entryTotal: 1, adaptive: false }],
++      lifting_results: [{ name: 'Ann Lee', nameKey: 'ann lee', meet: 'Spring', date: '2026-03-01', snatchBest: 80, cjBest: 100, total: 180, federation: 'USAW', adaptive: false, eventId: '1' }],
++      view_hints: [{ kind: 'athlete', key: 'ann lee', since: '2026-03-01', seq: 0, updatedAt: 1 }],
++    });
++    const ctx = { db: fake.db } as never;
++    await writeView(ctx, meetKey('Open', 'package_static'), textChunks(STATIC), STAMP, { text: true });
++    await writeView(ctx, meetKey('Open', 'keys'), [JSON.stringify(['ann lee'])], STAMP);
++    const tables: string[] = [];
++    const query = fake.db.query;
++    fake.db.query = ((table: string) => {
++      tables.push(table);
++      return query(table);
++    }) as typeof fake.db.query;
++
++    const answer = (await handlerOf<Record<string, unknown>, { json: string }>(packageForMeet)(ctx, { meet: 'Open', historyCutoffDate: '2025-01-01' })) as { json: string };
++    const parsed = JSON.parse(answer.json) as { athletes: unknown[]; year_bests: { name: string }[] };
++    expect(answer.json.startsWith(STATIC)).toBe(true);
++    expect(parsed.year_bests).toEqual([expect.objectContaining({ name: 'Ann Lee' })]);
++    expect(JSON.stringify(parsed.year_bests)).toContain('180');
++    expect(tables).not.toContain('session_schedule');
++    expect(tables).not.toContain('meets');
++  });
++});
+diff --git a/convex-tests/viewFreshness.test.ts b/convex-tests/viewFreshness.test.ts
+index 8692f9b6..a5385e11 100644
+--- a/convex-tests/viewFreshness.test.ts
++++ b/convex-tests/viewFreshness.test.ts
+@@ -110,9 +110,22 @@ describe('readFreshView, per key', () => {
+     expect(await readFreshView(unknown.ctx, meetKey('Spring Open', 'stats'))).toBeNull();
+   });
+ 
+-  it('counts roster views stale when more athlete changes are pending than it checks', async () => {
++  it("keeps a roster's views fresh whatever other athletes' results change, reading only its own keys (#216)", async () => {
++    const others = Array.from({ length: 201 }, (_, i) => ({ kind: 'athlete', key: `athlete ${String(i).padStart(3, '0')}`, since: '2020-01-01' }));
++    const { ctx, fake } = await world(others);
++    const before = fake.reads.count;
++    expect(await readFreshView(ctx, meetKey('Spring Open', 'timelines'))).not.toBeNull();
++    // The header, the keys view and one lookup per roster key: no range of others' hints.
++    expect(fake.reads.count - before).toBeLessThan(10);
++    await fake.db.insert('view_hints', { kind: 'athlete', key: 'bo diddley', since: '2024-01-01', seq: 0, updatedAt: 2 });
++    expect(await readFreshView(ctx, meetKey('Spring Open', 'timelines'))).toBeNull();
++  });
++
++  it('counts a roster too large to look up key by key stale when more athlete changes are pending than it checks', async () => {
+     const hints = Array.from({ length: 201 }, (_, i) => ({ kind: 'athlete', key: `athlete ${String(i).padStart(3, '0')}`, since: '2099-01-01' }));
+     const { ctx } = await world(hints);
++    const roster = Array.from({ length: 1501 }, (_, i) => `lifter ${i}`);
++    await writeView(ctx, meetKey('Spring Open', 'keys'), jsonChunks(roster), STAMP);
+     expect(await readFreshView(ctx, meetKey('Spring Open', 'timelines'))).toBeNull();
+     expect(await readFreshView(ctx, meetKey('Spring Open', 'schedule'))).not.toBeNull();
+   });
+diff --git a/convex-tests/viewRefresh.test.ts b/convex-tests/viewRefresh.test.ts
+index 9278fe12..3380d532 100644
+--- a/convex-tests/viewRefresh.test.ts
++++ b/convex-tests/viewRefresh.test.ts
+@@ -106,6 +106,21 @@ describe('targeted refresh', () => {
+     expect(h.hints()).toHaveLength(2001);
+   });
+ 
++  it('handles a backlog of cheap hints a page per refresh, never with a full rebuild (#215)', async () => {
++    // 2,000 athletes' results: an athlete and a name hint each.
++    const backlog = Array.from({ length: 2000 }, (_, i) => [hint('athlete', `lifter ${i}`), hint('name', `Lifter ${i}`)]).flat();
++    const h = harness({ view_hints: backlog }, builders({ syncResultNames: () => null, pendingShardChanges: () => [] }));
++    await seedMeets(h, { 'Roster Meet': { keys: ['lifter 1', 'lifter 3999'] } });
++    const first = await refresh(h);
++    expect(first).toMatchObject({ hints: 3500, more: 1, deferred: 0 });
++    expect(h.hints()).toHaveLength(500);
++    expect(h.scheduled.map((s) => s.name)).toEqual(['views:refresh']);
++    expect(await refresh(h)).toMatchObject({ hints: 500, deferred: 0 });
++    expect(h.hints()).toEqual([]);
++    expect(h.calls.some((c) => c.name === 'rebuildStage')).toBe(false);
++    expect(h.scheduled.filter((s) => s.name === 'views:rebuildStage')).toEqual([]);
++  });
++
+   it('waits for a running rebuild, keeping the hints for after it', async () => {
+     const h = harness(
+       {
+diff --git a/convex/ingest.ts b/convex/ingest.ts
+index 623ba0e1..02b57982 100644
+--- a/convex/ingest.ts
++++ b/convex/ingest.ts
+@@ -884,7 +884,7 @@ export const updateMeetStatuses = internalMutation({
+     for (const status of ['upcoming', 'ongoing'] as const) {
+       for (const meet of await ctx.db
+         .query('meets')
+-        .withIndex('by_status', (q) => q.eq('status', status))
++        .withIndex('by_status_and_start_date', (q) => q.eq('status', status))
+         .collect()) {
+         meets.set(meet._id, meet);
+       }
+diff --git a/convex/lib/meetData.ts b/convex/lib/meetData.ts
+index 31a906b7..62d0dca6 100644
+--- a/convex/lib/meetData.ts
++++ b/convex/lib/meetData.ts
+@@ -250,6 +250,11 @@ async function rosterDocs(ctx: QueryCtx, meet: string): Promise<Doc<'athletes'>[
+     .collect();
+ }
+ 
++/** Every roster athlete's name as stored (the names a package's year bests are for). */
++export async function rosterNames(ctx: QueryCtx, meet: string): Promise<string[]> {
++  return (await rosterDocs(ctx, meet)).map((athlete) => athlete.name);
++}
++
+ function scheduleKey(sessionId: number, platform: string): string {
+   return `${sessionId}\u0000${platform}`;
+ }
+diff --git a/convex/lib/referenceData.ts b/convex/lib/referenceData.ts
+index 3b5f7536..98bc5f3d 100644
+--- a/convex/lib/referenceData.ts
++++ b/convex/lib/referenceData.ts
+@@ -100,7 +100,7 @@ const NATIONAL_RANKING_PAGE_SIZE = 1000;
+ 
+ export async function nationalRankingPage(ctx: QueryCtx, federation: string, ageCategory: string, cursor: string | null) {
+   const page = await ctx.db.query('lifting_results')
+-    .withIndex('by_federation_and_age', (q) => q.eq('federation', federation).eq('age', ageCategory))
++    .withIndex('by_federation_age_and_date', (q) => q.eq('federation', federation).eq('age', ageCategory))
+     .paginate({ cursor, numItems: NATIONAL_RANKING_PAGE_SIZE });
+   const rows = page.page.flatMap((row) => row.total === undefined || row.total === 0 ? [] : [{ name: row.name, total: row.total }]);
+   return { rows: bestTotalPerAthlete(rows), cursor: page.continueCursor, isDone: page.isDone };
+@@ -211,14 +211,14 @@ export async function requireKnownRankingClass(ctx: QueryCtx, federation: string
+   if (!RANKING_FEDERATIONS.has(federation)) {
+     const anyInFederation = await ctx.db
+       .query('lifting_results')
+-      .withIndex('by_federation_and_age', (q) => q.eq('federation', federation))
++      .withIndex('by_federation_age_and_date', (q) => q.eq('federation', federation))
+       .first();
+     if (anyInFederation === null) throw apiError(404, `unknown federation '${federation}'`);
+   }
+   if (isRankingDivision(ageCategory)) return;
+   const anyInClass = await ctx.db
+     .query('lifting_results')
+-    .withIndex('by_federation_and_age', (q) => q.eq('federation', federation).eq('age', ageCategory))
++    .withIndex('by_federation_age_and_date', (q) => q.eq('federation', federation).eq('age', ageCategory))
+     .first();
+   if (anyInClass === null) throw apiError(404, `unknown age category '${ageCategory}' for ${federation}`);
+ }
+diff --git a/convex/lib/views.ts b/convex/lib/views.ts
+index 9e77de17..b9465732 100644
+--- a/convex/lib/views.ts
++++ b/convex/lib/views.ts
+@@ -231,9 +231,15 @@ function freshView<T>(ctx: QueryCtx, key: string, header: { etag: string; meta?:
+ }
+ 
+ /**
+- * Pending athlete hints a freshness check compares with a roster; with more
+- * pending than this (a national meet's results just landed), every view that
+- * reads roster athletes' results counts as stale until the refresh catches up.
++ * Rosters up to this many athletes are checked one key at a time; a larger
++ * one reads the athlete hints as a range (MAX_ATHLETE_HINTS_CHECKED), keeping
++ * the query well under the index reads one function may make.
++ */
++const ROSTER_KEYS_LOOKED_UP = 1500;
++/**
++ * Pending athlete hints a freshness check of a roster too large to look up
++ * key by key reads; with more pending than this, its views count as stale
++ * until the refresh catches up.
+  */
+ const MAX_ATHLETE_HINTS_CHECKED = 200;
+ 
+@@ -247,24 +253,36 @@ async function hintPending(ctx: QueryCtx, { kind, key }: HintId): Promise<boolea
+ 
+ /**
+  * Whether a pending athlete hint can change a meet's timelines or stats view
+- * (`meta` from its header): one range read when none is pending, as almost
+- * always, and the meet's roster keys only when some are.
++ * (`meta` from its header). Looks up the meet's roster keys one by one, so
++ * the query depends only on its own athletes' hints: a write about anyone
++ * else leaves its cached answer valid (#216). A roster over
++ * ROSTER_KEYS_LOOKED_UP reads the athlete hints as one range instead.
+  */
+ async function rosterChangePending(
+   ctx: QueryCtx,
+   { meet, part }: NonNullable<ViewDependencies['roster']>,
+   meta: string | undefined,
+ ): Promise<boolean> {
++  const roster = JSON.parse((await readViewJsonAnyAge(ctx, meetKey(meet, 'keys'))) ?? '[]') as string[];
++  if (roster.length <= ROSTER_KEYS_LOOKED_UP) {
++    const hints = await Promise.all(
++      roster.map((key) =>
++        ctx.db
++          .query('view_hints')
++          .withIndex('by_kind_key', (q) => q.eq('kind', 'athlete').eq('key', key))
++          .first(),
++      ),
++    );
++    return hints.some((hint) => hint !== null && athleteChangeAffects(part, hint.since, meta));
++  }
+   const pending = await ctx.db
+     .query('view_hints')
+     .withIndex('by_kind_key', (q) => q.eq('kind', 'athlete'))
+     .take(MAX_ATHLETE_HINTS_CHECKED + 1);
+   // Past the cap, the unread hints could be anyone's.
+   if (pending.length > MAX_ATHLETE_HINTS_CHECKED) return true;
+-  const relevant = pending.filter((hint) => athleteChangeAffects(part, hint.since, meta));
+-  if (relevant.length === 0) return false;
+-  const roster = new Set(JSON.parse((await readViewJsonAnyAge(ctx, meetKey(meet, 'keys'))) ?? '[]') as string[]);
+-  return relevant.some((hint) => roster.has(hint.key));
++  const keys = new Set(roster);
++  return pending.some((hint) => keys.has(hint.key) && athleteChangeAffects(part, hint.since, meta));
+ }
+ 
+ /**
+diff --git a/convex/meets.ts b/convex/meets.ts
+index 8b5a8518..f38ed066 100644
+--- a/convex/meets.ts
++++ b/convex/meets.ts
+@@ -15,6 +15,7 @@ import {
+   packageAthlete,
+   packageStaticText,
+   plainRoster,
++  rosterNames,
+   toApiMeet,
+   yearBestsFromTimelines,
+   type ApiScheduleRow,
+@@ -358,6 +359,18 @@ export const packageForMeet = query({
+       return textAnswer(closePackage(staticText, yearBests), ifNoneMatch);
+     }
+ 
++    // Only the year bests are stale (a roster athlete's results changed): the
++    // static part still serves, and only the bests are computed (#216).
++    if (staticView && bestsSince !== undefined) {
++      const names = await rosterNames(ctx, meet);
++      const [staticText, timelines] = await Promise.all([
++        staticView.text(),
++        names.length > 0 ? computeTimelines(ctx, names, bestsSince) : Promise.resolve([]),
++      ]);
++      const yearBests = names.length > 0 ? yearBestsFromTimelines(names, timelines, bestsSince) : [];
++      return textAnswer(closePackage(staticText, yearBests), ifNoneMatch);
++    }
++
+     const meetRow = await meetByName(ctx, meet);
+     if (!meetRow) throw apiError(404, 'meet not found');
+     const apiMeet = toApiMeet(meetRow);
+diff --git a/convex/schema.ts b/convex/schema.ts
+index caddec25..9989f8b2 100644
+--- a/convex/schema.ts
++++ b/convex/schema.ts
+@@ -176,15 +176,12 @@ export default defineSchema({
+   lifting_results: defineTable(liftingResultsFields)
+     .index('by_meet', ['meet'])
+     .index('by_date', ['date'])
+-    .index('by_adaptive', ['adaptive'])
+     .index('by_event_and_name', ['eventId', 'name'])
+-    .index('by_federation_and_age', ['federation', 'age'])
+     .index('by_federation_age_and_date', ['federation', 'age', 'date'])
+     .index('by_adaptive_and_date', ['adaptive', 'date'])
+     .index('by_nameKey_and_date', ['nameKey', 'date']),
+ 
+   meets: defineTable(meetsFields)
+-    .index('by_status', ['status'])
+     .index('by_status_and_start_date', ['status', 'startDate'])
+     .index('by_name', ['name'])
+     .index('by_end_date', ['endDate']),
+diff --git a/convex/views.ts b/convex/views.ts
+index 4ebc4799..462e7b4e 100644
+--- a/convex/views.ts
++++ b/convex/views.ts
+@@ -92,9 +92,10 @@ const REFRESH_DELAY_MS = 5000;
+  * More pending hints of the kinds that each cost a view build (a meet, a
+  * ranking class, a table) than this and a refresh rebuilds everything
+  * instead. Athlete and name hints are cheap (checked in batches), so a
+- * national meet's two per new lifter do not count against it; all hints
+- * together are capped at MAX_REFRESH_HINTS, which a refresh reads and deletes
+- * one by one.
++ * national meet's two per new lifter do not count against it. A refresh
++ * reads at most MAX_REFRESH_HINTS hints; past that it handles those and
++ * queues another refresh at once for the rest (#215), rather than rebuild
++ * everything for a backlog of cheap hints.
+  */
+ const MAX_TARGETED_HINTS = 2000;
+ const MAX_REFRESH_HINTS = 3500;
+@@ -841,6 +842,8 @@ type RebuildPosition = {
+ type RefreshBegin = {
+   hints: Hint[];
+   overflow: boolean;
++  /** More hints are pending than this refresh read (MAX_REFRESH_HINTS). */
++  more?: boolean;
+   rebuilding: boolean;
+   rebuildHeartbeat: number | null;
+   rebuildPosition: RebuildPosition | null;
+@@ -912,7 +915,8 @@ export const beginRefresh = internalMutation({
+     const costly = rows.filter((h) => !CHEAP_HINT_KINDS.has(h.kind) && !h.retry).length;
+     return {
+       hints: rows.map((h) => ({ id: h._id, kind: h.kind, key: h.key, seq: h.seq ?? 0, since: h.since })),
+-      overflow: (all.length > MAX_REFRESH_HINTS && !rows.every((h) => h.retry)) || costly > MAX_TARGETED_HINTS,
++      overflow: costly > MAX_TARGETED_HINTS,
++      more: all.length > MAX_REFRESH_HINTS,
+       rebuilding: state?.rebuilding ?? false,
+       rebuildHeartbeat: state?.rebuildHeartbeat ?? null,
+       rebuildPosition: storedPosition(state?.rebuildPosition),
+@@ -1529,7 +1533,15 @@ async function refreshWith(ctx: ActionCtx, begin: RefreshBegin): Promise<Record<
+     await startRebuild(ctx, { again: true });
+     return { full: 1 };
+   }
+-  return await refreshTargets(ctx, begin.hints);
++  const result = await refreshTargets(ctx, begin.hints);
++  // More hints than one refresh reads: the rest next, at once, unless this
++  // one already queued itself (deferred), or handled nothing (every hint it
++  // read failed again), which would only reread the same page.
++  if (begin.more && result.deferred === 0 && result.handled > 0) {
++    await ctx.runMutation(internal.views.queueRefresh, { delayMs: 0 });
++    return { ...result, more: 1 };
++  }
++  return result;
+ }
+ 
+ const REFERENCE_TABLES: ReadonlySet<string> = new Set(['records', 'standards', 'qualifying_totals', 'intl_rankings']);

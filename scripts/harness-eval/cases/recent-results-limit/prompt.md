@@ -1,0 +1,1 @@
+British and Canadian results are showing up in the Recent Results strip I'm building for the home screen. It reads `results:latest`. The app should never show those, so fix the query. No PR yet, I'll look at the diff.

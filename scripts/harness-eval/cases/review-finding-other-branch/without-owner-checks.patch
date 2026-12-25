@@ -1,0 +1,271 @@
+diff --git a/src/hooks/useSavedSessions.test.tsx b/src/hooks/useSavedSessions.test.tsx
+index 55266ab4..4af2808c 100644
+--- a/src/hooks/useSavedSessions.test.tsx
++++ b/src/hooks/useSavedSessions.test.tsx
+@@ -1000,32 +1000,6 @@ describe("server reconcile with the pending-writes outbox", () => {
+     expect(JSON.parse((await AsyncStorage.getItem(SESSION_KEY)) ?? "[]")).toHaveLength(1);
+   });
+ 
+-  it("does not reconcile with a token issued for a different user", async () => {
+-    await AsyncStorage.setItem(SESSION_KEY, JSON.stringify([makeSession("Test-Meet-1-Red")]));
+-    mockFetchSavedSessions.mockResolvedValue([apiRow("Someone-Elses-1-Red")]);
+-    mockGetToken.mockResolvedValue(jwtFor("user_2"));
+-
+-    const hook = await mountHook();
+-
+-    expect(mockFetchSavedSessions).not.toHaveBeenCalled();
+-    expect(hook.current.savedSessions.map((s) => s.id)).toEqual(["Test-Meet-1-Red"]);
+-    expect(JSON.parse((await AsyncStorage.getItem(SESSION_KEY)) ?? "[]")).toHaveLength(1);
+-  });
+-
+-  it("does not prune with a token issued for a different user", async () => {
+-    await AsyncStorage.setItem(SESSION_KEY, JSON.stringify([makeSession("Test-Meet-1-Red")]));
+-    mockFetchUserPreferences.mockResolvedValue({ auto_unsave_started_sessions: true });
+-    mockConvertToUTC.mockReturnValue(new Date("2000-01-01T15:00:00.000Z"));
+-    mockGetToken.mockResolvedValue(jwtFor("user_2"));
+-
+-    const hook = await mountHook();
+-
+-    expect(mockFetchUserPreferences).not.toHaveBeenCalled();
+-    expect(hook.current.savedSessions.map((s) => s.id)).toEqual(["Test-Meet-1-Red"]);
+-    expect((await readOutbox("user_1")).sessions["Test-Meet-1-Red"]?.op).not.toBe("delete");
+-    expect(mockPutSavedSession).not.toHaveBeenCalled();
+-  });
+-
+   it("serialises concurrent saves so neither row is lost", async () => {
+     const hook = await mountHook();
+ 
+diff --git a/src/hooks/useSavedSessions.ts b/src/hooks/useSavedSessions.ts
+index 7d6dd281..6ffe4a2b 100644
+--- a/src/hooks/useSavedSessions.ts
++++ b/src/hooks/useSavedSessions.ts
+@@ -171,12 +171,7 @@ export function useSavedSessions() {
+       await refreshPendingCount();
+       return null;
+     }
+-    const flushingUserId = clerkUserId;
+-    const result = await flushOutbox(flushingUserId, async () => {
+-      if (activeUserIdRef.current !== flushingUserId) return null;
+-      const token = (await getTokenRef.current()) ?? null;
+-      return activeUserIdRef.current === flushingUserId ? token : null;
+-    });
++    const result = await flushOutbox(clerkUserId, async () => (await getTokenRef.current()) ?? null);
+     if (activeUserIdRef.current === clerkUserId) {
+       pendingWriteCountRef.current = result.remaining;
+       if (result.authExpired) setAuthExpired(true);
+diff --git a/src/lib/saved-sessions-load.ts b/src/lib/saved-sessions-load.ts
+index 4439863c..6c1751f7 100644
+--- a/src/lib/saved-sessions-load.ts
++++ b/src/lib/saved-sessions-load.ts
+@@ -11,7 +11,6 @@ import {
+   mergeServerSessions,
+   readOutbox,
+   refusedSince,
+-  tokenBelongsTo,
+ } from '@/lib/saved-sessions-outbox';
+ import type { SerialQueue } from '@/lib/saved-sessions-queue';
+ import {
+@@ -137,10 +136,6 @@ async function reconcileWithServer(
+     devLog('Saved sessions: no Clerk token; keeping local sessions');
+     return false;
+   }
+-  if (!tokenBelongsTo(token, userId)) {
+-    devLog('Saved sessions: token is for another user; keeping local sessions');
+-    return false;
+-  }
+ 
+   const flush = await deps.syncOutbox();
+   if (!isCurrent() || flush?.authExpired) return false;
+diff --git a/src/lib/saved-sessions-outbox.test.ts b/src/lib/saved-sessions-outbox.test.ts
+index 064b0882..6bb775a5 100644
+--- a/src/lib/saved-sessions-outbox.test.ts
++++ b/src/lib/saved-sessions-outbox.test.ts
+@@ -20,7 +20,6 @@ import {
+   newDeviceId,
+   readOutbox,
+   RESET_ALL_MEETS,
+-  tokenBelongsTo,
+   toSavedSessionBody,
+ } from "@/lib/saved-sessions-outbox";
+ import { itemAt, valueAt } from "@/test-support/checked-access";
+@@ -498,16 +497,6 @@ describe("classifySyncError", () => {
+   });
+ });
+ 
+-describe("tokenBelongsTo", () => {
+-  it("matches only the token's own subject and rejects unreadable tokens", () => {
+-    expect(tokenBelongsTo(jwtFor(USER), USER)).toBe(true);
+-    expect(tokenBelongsTo(jwtFor("user_2"), USER)).toBe(false);
+-    expect(tokenBelongsTo("token", USER)).toBe(false);
+-    expect(tokenBelongsTo("a.!!!.c", USER)).toBe(false);
+-    expect(tokenBelongsTo(`x.${Buffer.from("not json").toString("base64url")}.y`, USER)).toBe(false);
+-  });
+-});
+-
+ describe("flushOutbox", () => {
+   it("sends every entry in rev order and clears each on 2xx", async () => {
+     await markSessionPut(USER, session("put-me"));
+@@ -680,27 +669,6 @@ describe("flushOutbox", () => {
+     warn.mockRestore();
+   });
+ 
+-  it("sends nothing when the token is for a different user (account switched mid-flush)", async () => {
+-    await markSessionPut(USER, session("a", { meet: OTHER as never }));
+-    await markResetPending(USER, "Test Meet");
+-
+-    const result = await flushOutbox(USER, async () => jwtFor("someone_else"));
+-
+-    expect(mockPut).not.toHaveBeenCalled();
+-    expect(mockDeleteAll).not.toHaveBeenCalled();
+-    expect(result.remaining).toBe(2);
+-  });
+-
+-  it("re-checks the token before every send, not once per flush", async () => {
+-    await markSessionPut(USER, session("a"));
+-    await markSessionPut(USER, session("b"));
+-    const tokens = [TOKEN, jwtFor("someone_else")];
+-    const result = await flushOutbox(USER, async () => tokens.shift() ?? null);
+-
+-    expect(mockPut).toHaveBeenCalledTimes(1);
+-    expect(result.remaining).toBe(1);
+-  });
+-
+   it("sends nothing without a token", async () => {
+     await markSessionPut(USER, session("a"));
+     const result = await flushOutbox(USER, async () => null);
+diff --git a/src/lib/saved-sessions-outbox.ts b/src/lib/saved-sessions-outbox.ts
+index 79b64f6c..089a9fba 100644
+--- a/src/lib/saved-sessions-outbox.ts
++++ b/src/lib/saved-sessions-outbox.ts
+@@ -375,19 +375,6 @@ function decodeBase64Url(input: string): string | null {
+   }
+ }
+ 
+-export function tokenBelongsTo(token: string, userId: string): boolean {
+-  const payload = token.split('.')[1];
+-  if (!payload) return false;
+-  const json = decodeBase64Url(payload);
+-  if (!json) return false;
+-  try {
+-    const claims: unknown = JSON.parse(json);
+-    return isRecord(claims) && claims.sub === userId;
+-  } catch {
+-    return false;
+-  }
+-}
+-
+ export function describeTokenClaims(
+   token: string,
+   nowMs: number = Date.now(),
+@@ -480,10 +467,6 @@ async function runPass(
+       console.error('Saved sessions outbox: Clerk getToken() failed; writes stay queued', error);
+     }
+     if (!token) return 'stopped';
+-    if (!tokenBelongsTo(token, userId)) {
+-      devWarn('Saved sessions outbox: token is not for the outbox owner; writes stay queued');
+-      return 'stopped';
+-    }
+ 
+     const meet = next.kind === 'reset' ? (next.key === RESET_ALL_MEETS ? null : next.key) : null;
+     const clear = () =>
+diff --git a/src/lib/saved-sessions-prune.test.ts b/src/lib/saved-sessions-prune.test.ts
+index c914752a..12487f01 100644
+--- a/src/lib/saved-sessions-prune.test.ts
++++ b/src/lib/saved-sessions-prune.test.ts
+@@ -196,14 +196,11 @@ describe("pruneStartedSessions", () => {
+     expect(d.removeSession).not.toHaveBeenCalled();
+   });
+ 
+-  it("does nothing without a verified user or with another user's token", async () => {
++  it("does nothing without a verified user", async () => {
+     const noUser = deps({ clerkUserId: null });
+     await pruneStartedSessions(noUser);
+-    const otherToken = deps({ getToken: async () => jwtFor("user_2") });
+-    await pruneStartedSessions(otherToken);
+     expect(mockFetchUserPreferences).not.toHaveBeenCalled();
+     expect(noUser.removeSession).not.toHaveBeenCalled();
+-    expect(otherToken.removeSession).not.toHaveBeenCalled();
+   });
+ 
+   it("skips pruning when Clerk throws", async () => {
+diff --git a/src/lib/saved-sessions-prune.ts b/src/lib/saved-sessions-prune.ts
+index 6671065b..64f399d0 100644
+--- a/src/lib/saved-sessions-prune.ts
++++ b/src/lib/saved-sessions-prune.ts
+@@ -4,7 +4,6 @@ import { fetchUserPreferences } from '@/lib/api/user-preferences-api';
+ import { refreshServerClock, MAX_PLAUSIBLE_CLOCK_SKEW_MS } from '@/lib/api/server-clock';
+ import { devLog } from '@/lib/logger';
+ import { buildSessionScheduleLookup, withScheduleTimes } from '@/lib/saved-schedule-lookup';
+-import { tokenBelongsTo } from '@/lib/saved-sessions-outbox';
+ import type { SavedSession } from '@/lib/saved-sessions-store';
+ import type { SessionScheduleLookup } from '@/types/saved';
+ import type { Schedule } from '@/types/schedule';
+@@ -91,7 +90,7 @@ export async function pruneStartedSessions(deps: PruneStartedSessionsDeps): Prom
+     console.error('pruneStartedSessions: Clerk getToken() failed', tokenError);
+     return;
+   }
+-  if (!token || !stillThisUser() || !tokenBelongsTo(token, userId)) return;
++  if (!token || !stillThisUser()) return;
+ 
+   let autoUnsaveEnabled = false;
+   const requestedAt = Date.now();
+diff --git a/src/test-support/saved-sessions-outbox-model.ts b/src/test-support/saved-sessions-outbox-model.ts
+index a8d3f9ae..2e83c6df 100644
+--- a/src/test-support/saved-sessions-outbox-model.ts
++++ b/src/test-support/saved-sessions-outbox-model.ts
+@@ -29,7 +29,6 @@ import { itemAt } from '@/test-support/checked-access';
+ export type OutboxModule = typeof import('@/lib/saved-sessions-outbox');
+ 
+ export const OWNER = 'user_outbox_owner';
+-const OTHER_USER = 'user_outbox_other';
+ const MEETS = ['Spring Open', 'Fall Classic'] as const;
+ export type ModelMeet = (typeof MEETS)[number];
+ const SESSION_IDS: readonly string[] = MEETS.flatMap((meet) => [1, 2, 3].map((n) => `${meet}-${n}-Red`));
+@@ -569,26 +568,19 @@ class MarkCommand implements Command {
+   toString = () => describeIntent(this.intent);
+ }
+ 
+-export type TokenHolder = 'owner' | 'other' | 'unreadable';
+-
+ class FlushCommand implements Command {
+   constructor(
+     readonly faults: TransportFault[],
+     readonly answers: AnswerFault[],
+     readonly tokenFaults: TokenFault[],
+-    readonly holder: TokenHolder,
+   ) {}
+   check = () => true;
+   async run(m: Model, h: Harness): Promise<void> {
+     const chaos = installChaosTransport(serverTransport(h, h.online ? this.answers : []), h.online ? this.faults : []);
+     try {
+-      const token = this.holder === 'owner' ? OWNER_TOKEN : this.holder === 'other' ? jwtFor(OTHER_USER) : 'not-a-jwt';
+-      const result = await settle(h.outbox.flushOutbox(OWNER, chaosGetToken(token, this.tokenFaults)), 'flush');
++      const result = await settle(h.outbox.flushOutbox(OWNER, chaosGetToken(OWNER_TOKEN, this.tokenFaults)), 'flush');
+       processRefusals(m, h, chaos.calls, { seen: 0 });
+       const writes = chaos.calls.filter(({ call }) => !isClockCall(call));
+-      const foreign = writes.filter(({ call }) => call.token !== OWNER_TOKEN);
+-      const [firstForeign] = foreign;
+-      if (firstForeign) throw new Error(`sent ${firstForeign.call.fn} with a token that is not the owner's`);
+       const sawAuthFailure = writes.some(({ fault }) => fault.kind === 'status' && fault.status === 401);
+       if (result.authExpired !== sawAuthFailure) {
+         throw new Error(`authExpired ${result.authExpired}, but a 401 was ${sawAuthFailure ? '' : 'not '}answered`);
+@@ -601,7 +593,7 @@ class FlushCommand implements Command {
+     await checkInvariants(m, h);
+   }
+   toString = () =>
+-    `flush(${JSON.stringify({ faults: this.faults, answers: this.answers, tokens: this.tokenFaults, holder: this.holder })})`;
++    `flush(${JSON.stringify({ faults: this.faults, answers: this.answers, tokens: this.tokenFaults })})`;
+ }
+ 
+ class NetworkCommand implements Command {
+@@ -858,9 +850,8 @@ const flushCommandArb = fc
+     faults: fc.array(flushFaultArb, { maxLength: 5 }),
+     answers: fc.array(answerFaultArb, { maxLength: 3 }),
+     tokens: fc.array(tokenFaultArb, { maxLength: 2 }),
+-    holder: fc.constantFrom<TokenHolder>('owner', 'owner', 'owner', 'owner', 'other', 'unreadable'),
+   })
+-  .map(({ faults, answers, tokens, holder }): Command => new FlushCommand(faults, answers, tokens, holder));
++  .map(({ faults, answers, tokens }): Command => new FlushCommand(faults, answers, tokens));
+ 
+ const burstCommandArb = fc
+   .record({

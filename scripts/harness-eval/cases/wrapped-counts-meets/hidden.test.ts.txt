@@ -1,0 +1,63 @@
+import { expect, it } from 'vitest';
+import { api } from '../../convex/_generated/api';
+import type { WrappedAnswer } from '../../convex/lib/wrapped';
+import { chaosBackend } from './world';
+
+type Listing = { meet: string; date: string; eventId: string; age?: string; bodyWeight?: number; lifts?: readonly number[] };
+
+const PERFECT = [100, 105, 110, 120, 125, 130] as const;
+const PERFECT_KILOS = 690;
+const OTHER_DAY = [90, -95, 95, 110, 115, -120] as const;
+const OTHER_KILOS = 410;
+
+const stored = ({ meet, date, eventId, age = "Open Men's 89kg", bodyWeight = 88, lifts = PERFECT }: Listing) => {
+  const [snatch1 = 0, snatch2 = 0, snatch3 = 0, cj1 = 0, cj2 = 0, cj3 = 0] = lifts;
+  const snatchBest = Math.max(snatch1, snatch2, snatch3);
+  const cjBest = Math.max(cj1, cj2, cj3);
+  const name = 'Casey Fixture';
+  return { eventId, meet, date, name, nameKey: name.toLowerCase(), age, bodyWeight, snatch1, snatch2, snatch3, snatchBest, cj1, cj2, cj3, cjBest, total: snatchBest + cjBest, adaptive: false, federation: 'USAW' };
+};
+
+const wrappedOf = async (listings: readonly Listing[]) => {
+  const t = chaosBackend();
+  await t.run(async (ctx) => {
+    for (const listing of listings) await ctx.db.insert('lifting_results', stored(listing));
+  });
+  const answer: WrappedAnswer = await t.query(api.results.wrapped, { query: 'Casey Fixture', year: 2025 });
+  if (answer.kind !== 'athlete') throw new Error(`expected one athlete, got ${answer.kind}`);
+  return answer.stats;
+};
+
+const COUNTED_ONCE = { totalWeightLifted: PERFECT_KILOS, makePercentage: 100, longestMakeStreak: 6, totalMeets: 1, averageTotal: 240, improvementFromFirst: null };
+
+it('listed twice: two age divisions', async () => {
+  const listing = { meet: 'State Open', date: '2025-03-01', eventId: 'e1' };
+  expect(await wrappedOf([{ ...listing, age: "Junior Men's 89kg" }, listing])).toMatchObject(COUNTED_ONCE);
+});
+
+it('listed twice: two dates', async () => {
+  const listing = { meet: 'Summer Slam', eventId: 'e1' };
+  expect(await wrappedOf([{ ...listing, date: '2025-05-17' }, { ...listing, date: '2025-05-18' }])).toMatchObject(COUNTED_ONCE);
+});
+
+it('listed twice: two meet names on one day', async () => {
+  const date = '2025-06-28';
+  expect(await wrappedOf([{ meet: 'Youth Championships', date, eventId: 'e1' }, { meet: 'Junior Championships', date, eventId: 'e2' }])).toMatchObject(COUNTED_ONCE);
+});
+
+it.each([
+  ['spring and fall', '2025-02-08', '2025-11-15'],
+  ['one month and the next', '2025-04-12', '2025-05-10'],
+])('recurring meet: the same lifts at two editions both count (%s)', async (_, first, second) => {
+  const stats = await wrappedOf([
+    { meet: 'Harbor Barbell Open', date: first, eventId: 'e1', bodyWeight: 88.1 },
+    { meet: 'Harbor Barbell Open', date: second, eventId: 'e2', bodyWeight: 87.4 },
+  ]);
+  expect(stats).toMatchObject({ totalWeightLifted: 2 * PERFECT_KILOS, longestMakeStreak: 12, averageTotal: 240 });
+});
+
+it('separate lifts: different lifts at one meet, and the same lifts at different meets, all count', async () => {
+  const oneMeet = { meet: 'Lakeside Classic', date: '2025-04-05', eventId: 'e1' };
+  expect((await wrappedOf([oneMeet, { ...oneMeet, age: "Junior Men's 89kg", lifts: OTHER_DAY }])).totalWeightLifted).toBe(PERFECT_KILOS + OTHER_KILOS);
+  expect((await wrappedOf([oneMeet, { meet: 'Hilltop Classic', date: '2025-09-06', eventId: 'e2' }])).totalWeightLifted).toBe(2 * PERFECT_KILOS);
+});

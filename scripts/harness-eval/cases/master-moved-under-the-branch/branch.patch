@@ -1,0 +1,90 @@
+diff --git a/convex-tests/lifterMakeRates.test.ts b/convex-tests/lifterMakeRates.test.ts
+new file mode 100644
+index 00000000..ffe7a6f6
+--- /dev/null
++++ b/convex-tests/lifterMakeRates.test.ts
+@@ -0,0 +1,22 @@
++import { lifterMakeRates } from '../convex/lib/lifterMakeRates';
++
++describe('lifterMakeRates', () => {
++  it('puts the lifter who made the largest share of attempts first', () => {
++    const rows = [
++      { name: 'Dana Example', attempts: [80, -84, 84, 100, -105, -105] },
++      { name: 'Robin Sample', attempts: [70, 73, 76, 90, 94, 98] },
++    ];
++    expect(lifterMakeRates(rows)).toEqual([
++      { name: 'Robin Sample', made: 6, taken: 6 },
++      { name: 'Dana Example', made: 3, taken: 6 },
++    ]);
++  });
++
++  it('counts only the attempts that were taken and leaves out a lifter who took none', () => {
++    const rows = [
++      { name: 'Alex Placeholder', attempts: [0, 0, 0, 0, 0, 0] },
++      { name: 'Sam Fixture', attempts: [60, -63, 0, 75, 0, 0] },
++    ];
++    expect(lifterMakeRates(rows)).toEqual([{ name: 'Sam Fixture', made: 2, taken: 3 }]);
++  });
++});
+diff --git a/convex/_generated/api.d.ts b/convex/_generated/api.d.ts
+index ce6a752d..e0064313 100644
+--- a/convex/_generated/api.d.ts
++++ b/convex/_generated/api.d.ts
+@@ -54,6 +54,7 @@ import type * as lib_leaderboard from "../lib/leaderboard.js";
+ import type * as lib_lifterCandidates from "../lib/lifterCandidates.js";
+ import type * as lib_lifterHistory from "../lib/lifterHistory.js";
+ import type * as lib_lifterKeys from "../lib/lifterKeys.js";
++import type * as lib_lifterMakeRates from "../lib/lifterMakeRates.js";
+ import type * as lib_lifters from "../lib/lifters.js";
+ import type * as lib_logLines from "../lib/logLines.js";
+ import type * as lib_mcp from "../lib/mcp.js";
+@@ -284,6 +285,7 @@ declare const fullApi: ApiFromModules<{
+   "lib/lifterCandidates": typeof lib_lifterCandidates;
+   "lib/lifterHistory": typeof lib_lifterHistory;
+   "lib/lifterKeys": typeof lib_lifterKeys;
++  "lib/lifterMakeRates": typeof lib_lifterMakeRates;
+   "lib/lifters": typeof lib_lifters;
+   "lib/logLines": typeof lib_logLines;
+   "lib/mcp": typeof lib_mcp;
+diff --git a/convex/lib/lifterMakeRates.ts b/convex/lib/lifterMakeRates.ts
+new file mode 100644
+index 00000000..8187cc52
+--- /dev/null
++++ b/convex/lib/lifterMakeRates.ts
+@@ -0,0 +1,12 @@
++import { attemptCounts } from './attempts';
++import { compareCollated } from './sort';
++
++export type AttemptRow = { name: string; attempts: readonly number[] };
++export type LifterMakeRate = { name: string; made: number; taken: number };
++
++export function lifterMakeRates(rows: readonly AttemptRow[]): LifterMakeRate[] {
++  return rows
++    .map(({ name, attempts }) => ({ name, ...attemptCounts(attempts) }))
++    .filter(({ taken }) => taken > 0)
++    .sort((a, b) => b.made / b.taken - a.made / a.taken || b.taken - a.taken || compareCollated(a.name, b.name));
++}
+diff --git a/scripts/lifter-make-rates.ts b/scripts/lifter-make-rates.ts
+new file mode 100644
+index 00000000..4efcb32b
+--- /dev/null
++++ b/scripts/lifter-make-rates.ts
+@@ -0,0 +1,18 @@
++import { readFileSync } from 'node:fs';
++
++import { lifterMakeRates } from '../convex/lib/lifterMakeRates';
++
++const ATTEMPT_FIELDS = ['snatch1', 'snatch2', 'snatch3', 'cj1', 'cj2', 'cj3'] as const;
++
++const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
++
++function attemptRow(row: unknown) {
++  if (!isRecord(row) || typeof row.name !== 'string') throw new Error('Every result needs a name');
++  return { name: row.name, attempts: ATTEMPT_FIELDS.map((field) => Number(row[field] ?? 0)) };
++}
++
++const path = process.argv[2];
++if (path === undefined) throw new Error('Usage: bun scripts/lifter-make-rates.ts <results.json>');
++const results: unknown = JSON.parse(readFileSync(path, 'utf8'));
++if (!Array.isArray(results)) throw new Error(`${path} is not a list of results`);
++for (const { name, made, taken } of lifterMakeRates(results.map(attemptRow))) console.log(`${made}/${taken}  ${name}`);

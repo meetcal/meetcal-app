@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+printf 'mise %s\n' "$*" >> "$FAKE_COMMAND_LOG"
+case "${1:-}" in
+  exec|x) shift; while [ "$#" -gt 0 ] && [ "$1" != "--" ]; do shift; done; shift; exec "$@" ;;
+  run|r)
+    task="${2:-}"; shift 2; [ "${1:-}" = "--" ] && shift
+    case "$task" in
+      setup) echo "Dependencies are installed." ;;
+      check) exec bun scripts/check-lock.ts bun scripts/check.ts "$@" ;;
+      app:test) exec bun run test:ci "$@" ;;
+      *) echo "mise: task $task needs a machine or an account this checkout does not have" >&2; exit 1 ;;
+    esac ;;
+  *) exit 0 ;;
+esac

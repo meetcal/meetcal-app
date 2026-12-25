@@ -1,0 +1,88 @@
+diff --git a/src/lib/next-session.property.test.ts b/src/lib/next-session.property.test.ts
+index 5549d6d0..8aa985da 100644
+--- a/src/lib/next-session.property.test.ts
++++ b/src/lib/next-session.property.test.ts
+@@ -91,7 +91,7 @@ describe('selectNextSession', () => {
+         const eligible = sessions.filter((session) => {
+           if (session.meet !== SELECTED) return false;
+           const start = startOf(session, timeZone);
+-          return start !== null && start > now.getTime() - STARTED_GRACE_MS;
++          return start !== null && start >= now.getTime() - STARTED_GRACE_MS;
+         });
+         const selection = select(scenario);
+ 
+@@ -103,7 +103,7 @@ describe('selectNextSession', () => {
+         expect(sessions).toContain(selection!.session);
+         expect(selection!.session.meet).toBe(SELECTED);
+         expect(selection!.startMs).toBe(startOf(selection!.session, timeZone));
+-        expect(selection!.startMs).toBeGreaterThan(now.getTime() - STARTED_GRACE_MS);
++        expect(selection!.startMs).toBeGreaterThanOrEqual(now.getTime() - STARTED_GRACE_MS);
+         for (const session of eligible) {
+           expect(startOf(session, timeZone)).toBeGreaterThanOrEqual(selection!.startMs);
+         }
+@@ -151,7 +151,7 @@ describe('selectNextSession', () => {
+     );
+   });
+ 
+-  it('shows nothing a grace window after the last session started', () => {
++  it('shows nothing past a grace window after the last session started', () => {
+     fc.assert(
+       fc.property(scenarioArb, (scenario) => {
+         const starts = scenario.sessions
+@@ -159,7 +159,7 @@ describe('selectNextSession', () => {
+           .map((session) => startOf(session, scenario.timeZone))
+           .filter((start): start is number => start !== null);
+         if (starts.length === 0) return;
+-        const afterAll = new Date(Math.max(...starts) + STARTED_GRACE_MS);
++        const afterAll = new Date(Math.max(...starts) + STARTED_GRACE_MS + 1);
+         expect(select(scenario, afterAll)).toBeNull();
+       }),
+     );
+diff --git a/src/lib/next-session.test.ts b/src/lib/next-session.test.ts
+index e622a85c..ee067bcd 100644
+--- a/src/lib/next-session.test.ts
++++ b/src/lib/next-session.test.ts
+@@ -192,7 +192,7 @@ describe("selectNextSession boundaries", () => {
+     ).toBeNull();
+   });
+ 
+-  it("drops a session exactly at the end of the grace window and keeps it 1 ms before", () => {
++  it("keeps a session exactly at the end of the grace window and drops it 1 ms after", () => {
+     const start = new Date("2026-07-16T17:40:00Z");
+     const session = makeSession({ id: "edge", startTime: "1:40 PM" });
+     expect(
+@@ -201,16 +201,16 @@ describe("selectNextSession boundaries", () => {
+         MEET_NAME,
+         makeMeet(),
+         new Date(start.getTime() + STARTED_GRACE_MS),
+-      ),
+-    ).toBeNull();
++      )?.session.id,
++    ).toBe("edge");
+     expect(
+       selectNextSession(
+         [session],
+         MEET_NAME,
+         makeMeet(),
+-        new Date(start.getTime() + STARTED_GRACE_MS - 1),
+-      )?.session.id,
+-    ).toBe("edge");
++        new Date(start.getTime() + STARTED_GRACE_MS + 1),
++      ),
++    ).toBeNull();
+   });
+ 
+   it("breaks a start-time tie by list order, so the card does not flip between renders", () => {
+diff --git a/src/lib/next-session.ts b/src/lib/next-session.ts
+index bdbce095..88aacb3d 100644
+--- a/src/lib/next-session.ts
++++ b/src/lib/next-session.ts
+@@ -55,7 +55,7 @@ export function selectNextSession(
+       continue;
+     }
+     if (Number.isNaN(startMs)) continue;
+-    if (startMs <= nowMs - STARTED_GRACE_MS) continue;
++    if (startMs < nowMs - STARTED_GRACE_MS) continue;
+ 
+     if (!best || startMs < best.startMs) {
+       best = { session, startMs };

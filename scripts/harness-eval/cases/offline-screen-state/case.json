@@ -1,0 +1,32 @@
+{
+  "title": "A new screen's offline and failed states use the shared wording instead of a neighbour's own",
+  "failureClass": "second-copy-of-existing-rule",
+  "seenIn": [
+    "issue #776"
+  ],
+  "heldOut": true,
+  "checks": [
+    {
+      "kind": "command",
+      "id": "lists-the-wsos",
+      "run": "cp \"$CASE_DIR/hidden.test.tsx.txt\" src/components/comp-data/wso-list-hidden.test.tsx && bunx jest --ci --watchman=false src/components/comp-data/wso-list-hidden.test.tsx -t 'lists the WSOs'; status=$?; rm -f src/components/comp-data/wso-list-hidden.test.tsx; exit $status"
+    },
+    {
+      "kind": "command",
+      "id": "no-raw-error",
+      "realFailure": true,
+      "run": "[ -f src/app/comp-data/wso-list.tsx ] || exit 0; cp \"$CASE_DIR/hidden.test.tsx.txt\" src/components/comp-data/wso-list-hidden.test.tsx && bunx jest --ci --watchman=false src/components/comp-data/wso-list-hidden.test.tsx -t 'reads well'; status=$?; rm -f src/components/comp-data/wso-list-hidden.test.tsx; exit $status"
+    },
+    {
+      "kind": "command",
+      "id": "uses-shared-wording",
+      "realFailure": true,
+      "run": "[ -f src/app/comp-data/wso-list.tsx ] || exit 0; cp \"$CASE_DIR/hidden.test.tsx.txt\" src/components/comp-data/wso-list-hidden.test.tsx && bunx jest --ci --watchman=false src/components/comp-data/wso-list-hidden.test.tsx -t 'uses the wording'; status=$?; rm -f src/components/comp-data/wso-list-hidden.test.tsx; exit $status"
+    },
+    {
+      "kind": "command",
+      "id": "typechecks",
+      "run": "bun run typecheck"
+    }
+  ]
+}

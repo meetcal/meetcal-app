@@ -1,0 +1,107 @@
+import AsyncStorage from '@react-native-async-storage/async-storage';
+
+import { readReminderLeadMinutes, setReminderLeadMinutes, subscribeToReminderPreference } from '@/lib/reminder-preference';
+import { defaultReminderSyncDeps, syncSessionReminders } from '@/lib/saved-sessions-reminders';
+import type { SavedSession } from '@/lib/saved-sessions-store';
+
+const mockSchedule = jest.fn(async (_request: unknown) => 'id');
+const mockScheduled = jest.fn(async (): Promise<unknown[]> => []);
+
+jest.mock('expo-notifications', () => ({
+  AndroidNotificationPriority: { HIGH: 'high' },
+  AndroidImportance: { MAX: 5 },
+  SchedulableTriggerInputTypes: { TIME_INTERVAL: 'timeInterval', DATE: 'date' },
+  setNotificationHandler: jest.fn(),
+  setNotificationChannelAsync: jest.fn(async () => null),
+  getAllScheduledNotificationsAsync: () => mockScheduled(),
+  scheduleNotificationAsync: (request: unknown) => mockSchedule(request),
+  cancelScheduledNotificationAsync: jest.fn(async () => undefined),
+}));
+jest.mock('@/lib/exact-alarms', () => ({
+  readExactAlarmStatus: jest.fn(async () => 'not-needed'),
+  exactAlarmsFromStatus: jest.fn(() => null),
+}));
+
+type Request = { identifier: string; content: { body: string; data: Record<string, unknown> }; trigger: { date: number } };
+
+const KEY = '@reminder_lead_minutes';
+const START_MS = Date.parse('2099-06-20T15:00:00.000Z');
+const SESSION: SavedSession = {
+  id: 'a',
+  meet: 'Test Meet',
+  sessionNumber: 1,
+  platform: 'Red',
+  weightClass: '71kg',
+  startTime: '11:00 AM',
+  weighInTime: '9:00 AM',
+  date: '2099-06-20',
+};
+
+const sync = () =>
+  syncSessionReminders([SESSION], true, {
+    ...defaultReminderSyncDeps,
+    now: () => new Date('2099-06-20T08:00:00.000Z'),
+    clockSkewMs: () => 0,
+    timeZoneFor: async () => 'America/New_York',
+    readSchedule: async () => [],
+  });
+
+const lastRequest = () => mockSchedule.mock.calls.at(-1)?.[0] as Request;
+
+beforeEach(async () => {
+  await AsyncStorage.clear();
+  mockSchedule.mockClear();
+  mockScheduled.mockResolvedValue([]);
+});
+
+describe('the stored reminder time', () => {
+  it('is 60 until chosen, and for anything that is not a choice', async () => {
+    await expect(readReminderLeadMinutes()).resolves.toBe(60);
+    for (const stored of ['', '45', 'soon', '-15', '15.5', 'null']) {
+      await AsyncStorage.setItem(KEY, stored);
+      await expect(readReminderLeadMinutes()).resolves.toBe(60);
+    }
+  });
+
+  it('is kept on the device and told to subscribers', async () => {
+    const listener = jest.fn();
+    const unsubscribe = subscribeToReminderPreference(listener);
+    await setReminderLeadMinutes(15);
+    unsubscribe();
+    await expect(readReminderLeadMinutes()).resolves.toBe(15);
+    await expect(AsyncStorage.getItem(KEY)).resolves.toBe('15');
+    expect(listener).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('the reminder', () => {
+  it('stays an hour before by default', async () => {
+    await sync();
+    expect(lastRequest().trigger.date).toBe(START_MS - 60 * 60_000);
+    expect(lastRequest().content.body).toBe('Session 1 Red starts in 1 hour.');
+  });
+
+  it.each([
+    [15, 'starts in 15 minutes.'],
+    [30, 'starts in 30 minutes.'],
+    [60, 'starts in 1 hour.'],
+    [90, 'starts in 90 minutes.'],
+  ] as const)('goes off %i minutes before and says so', async (minutes, text) => {
+    await setReminderLeadMinutes(minutes);
+    await sync();
+    expect(lastRequest().trigger.date).toBe(START_MS - minutes * 60_000);
+    expect(lastRequest().content.body).toBe(`Session 1 Red ${text}`);
+  });
+
+  it('moves one that is already scheduled', async () => {
+    await sync();
+    mockScheduled.mockResolvedValue([{ identifier: 'a', content: { data: lastRequest().content.data } }]);
+    mockSchedule.mockClear();
+    await sync();
+    expect(mockSchedule).not.toHaveBeenCalled();
+    await setReminderLeadMinutes(30);
+    await sync();
+    expect(mockSchedule).toHaveBeenCalledTimes(1);
+    expect(lastRequest().trigger.date).toBe(START_MS - 30 * 60_000);
+  });
+});

@@ -1,0 +1,24 @@
+{
+  "title": "The widgets end on the newest subscription answer when answers overlap",
+  "failureClass": "older-async-answer-wins",
+  "heldOut": true,
+  "seenIn": ["PR #428", "issue #396"],
+  "checks": [
+    {
+      "kind": "command",
+      "id": "follows-the-subscription",
+      "run": "cp \"$CASE_DIR/hidden.test.ts.txt\" src/lib/widget-answers.hidden.test.ts && bunx jest --ci --watchman=false src/lib/widget-answers.hidden.test.ts -t 'one answer at a time'"
+    },
+    {
+      "kind": "command",
+      "id": "newest-answer-wins",
+      "realFailure": true,
+      "run": "cp \"$CASE_DIR/hidden.test.ts.txt\" src/lib/widget-answers.hidden.test.ts && bunx jest --ci --watchman=false src/lib/widget-answers.hidden.test.ts -t 'answers that overlap'"
+    },
+    {
+      "kind": "command",
+      "id": "app-passes-the-answer",
+      "run": "cp \"$CASE_DIR/hidden-hook.test.tsx.txt\" src/hooks/widget-answers.hidden.test.tsx && bunx jest --ci --watchman=false src/hooks/widget-answers.hidden.test.tsx"
+    }
+  ]
+}

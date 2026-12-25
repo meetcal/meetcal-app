@@ -1,0 +1,52 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { readNzRecords } from '../../convex/scrapers/nzRecords';
+
+const PAGE = readFileSync(join(process.env.CASE_DIR ?? '', 'page.html.txt'), 'utf8');
+const TODAY = '2026-04-20';
+const originalFetch = global.fetch;
+
+type Row = { ageCategory: string; gender: string; weightClass: string; lift: string; kg: number; holder: unknown; date: string; isNew: boolean };
+
+const page = () => new Response(PAGE, { status: 200, headers: { 'content-type': 'text/html' } });
+const droppedConnection = () => Object.assign(new TypeError('fetch failed'), { cause: Object.assign(new Error('read ECONNRESET'), { code: 'ECONNRESET' }) });
+
+async function read(): Promise<Row[]> {
+  const answer: unknown = await readNzRecords(TODAY);
+  const rows = Array.isArray(answer) ? answer : (answer as { records: unknown[] }).records;
+  return rows as Row[];
+}
+
+afterEach(() => {
+  global.fetch = originalFetch;
+});
+
+it('reads the rows', async () => {
+  global.fetch = jest.fn(async () => page()) as never;
+  const rows = await read();
+  expect(rows).toHaveLength(6);
+  const row = (kg: number) => rows.find((r) => r.kg === kg);
+  expect(row(84)).toMatchObject({ lift: 'snatch', date: '2026-04-04', isNew: true });
+  expect(JSON.stringify(row(84))).toContain('"Tessa Marlowe"');
+  expect(row(105)).toMatchObject({ lift: 'cj', date: '2025-10-12', isNew: false });
+  expect(row(188)).toMatchObject({ lift: 'total', isNew: true });
+  expect(row(141)).toMatchObject({ lift: 'snatch', date: '2026-03-21', isNew: true });
+  expect(JSON.stringify(row(141))).toContain('"Rory Quillfeather"');
+  expect(row(172)).toMatchObject({ lift: 'cj', isNew: false });
+  expect(row(310)).toMatchObject({ lift: 'total', date: '2025-08-09', isNew: false });
+  expect(row(84)?.ageCategory).toMatch(/^senior$/i);
+  expect(row(84)?.gender).toMatch(/^(women|female)$/i);
+  expect(row(141)?.ageCategory).toMatch(/^junior$/i);
+});
+
+it('survives one dropped connection', async () => {
+  const fetchMock = jest.fn(async () => page()).mockRejectedValueOnce(droppedConnection());
+  global.fetch = fetchMock as never;
+  expect(await read()).toHaveLength(6);
+}, 30_000);
+
+it('survives one server error', async () => {
+  const fetchMock = jest.fn(async () => page()).mockResolvedValueOnce(new Response('busy', { status: 503 }));
+  global.fetch = fetchMock as never;
+  expect(await read()).toHaveLength(6);
+}, 30_000);

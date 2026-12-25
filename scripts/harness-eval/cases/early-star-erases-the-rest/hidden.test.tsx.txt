@@ -1,0 +1,108 @@
+import type { ReactTestRenderer } from "react-test-renderer";
+
+type StarredClubs = { starredClubs: string[]; toggleStarredClub: (club: string) => unknown };
+
+const mockDisk = new Map<string, string>();
+
+jest.mock("@react-native-async-storage/async-storage", () => {
+  const read = async (key: string) => {
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    return mockDisk.get(key) ?? null;
+  };
+  const storage = {
+    getItem: read,
+    setItem: async (key: string, value: string) => void mockDisk.set(key, value),
+    removeItem: async (key: string) => void mockDisk.delete(key),
+    getAllKeys: async () => [...mockDisk.keys()],
+    getMany: async (keys: string[]) => Object.fromEntries(await Promise.all(keys.map(async (key) => [key, await read(key)]))),
+    setMany: async (entries: Record<string, string>) => Object.entries(entries).forEach(([key, value]) => mockDisk.set(key, value)),
+    removeMany: async (keys: string[]) => keys.forEach((key) => mockDisk.delete(key)),
+    multiGet: async (keys: string[]) => Promise.all(keys.map(async (key) => [key, await read(key)])),
+    multiSet: async (pairs: [string, string][]) => pairs.forEach(([key, value]) => mockDisk.set(key, value)),
+    multiRemove: async (keys: string[]) => keys.forEach((key) => mockDisk.delete(key)),
+    clear: async () => mockDisk.clear(),
+  };
+  return { __esModule: true, default: storage, ...storage };
+});
+
+function openTheApp() {
+  jest.resetModules();
+  const React = require("react") as typeof import("react");
+  const { act, create } = require("react-test-renderer") as typeof import("react-test-renderer");
+  const { useStarredClubs } = require("./useStarredClubs") as { useStarredClubs: () => StarredClubs };
+  let hook!: StarredClubs;
+  function Harness() {
+    const value = useStarredClubs();
+    React.useEffect(() => {
+      hook = value;
+    });
+    return null;
+  }
+  let tree!: ReactTestRenderer;
+  act(() => {
+    tree = create(<Harness />);
+  });
+  const settle = () =>
+    act(async () => {
+      for (let turn = 0; turn < 20; turn += 1) await new Promise<void>((resolve) => setImmediate(resolve));
+    });
+  return {
+    settle,
+    tap: (club: string) =>
+      act(() => {
+        void hook.toggleStarredClub(club);
+      }),
+    clubs: () => [...hook.starredClubs].sort(),
+    close: () => act(() => tree.unmount()),
+  };
+}
+
+async function starTwoClubsAndRestart() {
+  mockDisk.clear();
+  const app = openTheApp();
+  await app.settle();
+  app.tap("Iron Valley");
+  await app.settle();
+  app.tap("Lakeside");
+  await app.settle();
+  app.close();
+  return openTheApp();
+}
+
+async function clubsAfterAnEarlyTap() {
+  const app = await starTwoClubsAndRestart();
+  app.tap("North Shore");
+  await app.settle();
+  const shown = app.clubs();
+  app.close();
+  const restarted = openTheApp();
+  await restarted.settle();
+  const remembered = restarted.clubs();
+  restarted.close();
+  return { shown, remembered };
+}
+
+it("shows the starred clubs after a restart, without the ones unstarred since", async () => {
+  const app = await starTwoClubsAndRestart();
+  await app.settle();
+  expect(app.clubs()).toEqual(["Iron Valley", "Lakeside"]);
+  app.tap("Iron Valley");
+  await app.settle();
+  app.close();
+  const restarted = openTheApp();
+  await restarted.settle();
+  expect(restarted.clubs()).toEqual(["Lakeside"]);
+  restarted.close();
+});
+
+it("keeps a star tapped before the list loads", async () => {
+  const { shown, remembered } = await clubsAfterAnEarlyTap();
+  expect(shown).toContain("North Shore");
+  expect(remembered).toContain("North Shore");
+});
+
+it("keeps the clubs saved before when a star is tapped early", async () => {
+  const { shown, remembered } = await clubsAfterAnEarlyTap();
+  expect(remembered).toEqual(expect.arrayContaining(["Iron Valley", "Lakeside"]));
+  expect(shown).toEqual(expect.arrayContaining(["Iron Valley", "Lakeside"]));
+});

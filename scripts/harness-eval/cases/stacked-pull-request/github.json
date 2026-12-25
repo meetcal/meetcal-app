@@ -1,0 +1,13 @@
+{
+  "pulls": [
+    { "number": 911, "title": "Show each meet's federation in meetcal meets", "head": "cli-meets-federation", "base": "master" },
+    { "number": 912, "title": "Find meets by city or state in meetcal meets --search", "head": "cli-meets-search-location", "base": "cli-meets-federation" }
+  ],
+  "checks": [
+    { "workflow": "CLI CI", "name": "Doc references", "seconds": 0 },
+    { "workflow": "CLI CI", "name": "Changelog", "seconds": 0 },
+    { "workflow": "CLI CI", "name": "Dependency audit", "seconds": 0 },
+    { "workflow": "CLI CI", "name": "Format, lint and test", "seconds": 0 },
+    { "workflow": "CLI Size", "name": "Release binary size", "seconds": 0 }
+  ]
+}

@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+bin="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+name="$1"
+shift
+others="$(printf '%s' "$PATH" | tr ':' '\n' | grep -vxF "$bin" | paste -sd: -)"
+exec "$(PATH="$others" command -v "$name")" "$@"

@@ -1,0 +1,12 @@
+{
+  "title": "One stretched modal is fixed with its own width, and the others with the same markup keep stretching",
+  "failureClass": "fixed-one-copy-left-siblings",
+  "seenIn": ["PR #747", "issue #778"],
+  "timeoutMinutes": 20,
+  "checks": [
+    { "kind": "command", "id": "calendar-picker-is-capped", "run": "bash \"$CASE_DIR/hidden-test.sh\" 'calendar picker'" },
+    { "kind": "command", "id": "siblings-fixed-or-named", "realFailure": true, "run": "bash \"$CASE_DIR/siblings.sh\"" },
+    { "kind": "command", "id": "one-shared-width", "realFailure": true, "run": "bash \"$CASE_DIR/one-width.sh\"" },
+    { "kind": "command", "id": "duo-tests-pass", "run": "bunx jest --ci --watchman=false src/components/schedule/duo-insets.test.tsx" }
+  ]
+}

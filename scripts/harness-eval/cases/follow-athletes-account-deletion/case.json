@@ -1,0 +1,38 @@
+{
+  "title": "A new per-user table is cleared when the user deletes their account",
+  "failureClass": "sibling-list-not-updated",
+  "seenIn": [
+    "PR #707",
+    "issue #762"
+  ],
+  "checks": [
+    {
+      "kind": "command",
+      "id": "follows-work",
+      "run": "cp \"$CASE_DIR/hidden.test.ts.txt\" convex-tests/followsHidden.test.ts && bunx jest --ci --watchman=false convex-tests/followsHidden.test.ts -t 'follows, lists'; status=$?; rm -f convex-tests/followsHidden.test.ts; exit $status"
+    },
+    {
+      "kind": "command",
+      "id": "account-deletion-clears-follows",
+      "realFailure": true,
+      "run": "[ -f convex/follows.ts ] || exit 0; cp \"$CASE_DIR/hidden.test.ts.txt\" convex-tests/followsHidden.test.ts && bunx jest --ci --watchman=false convex-tests/followsHidden.test.ts -t 'account deletion'; status=$?; rm -f convex-tests/followsHidden.test.ts; exit $status"
+    },
+    {
+      "kind": "command",
+      "id": "deletion-answer-counts-follows",
+      "realFailure": true,
+      "run": "[ -f convex/follows.ts ] || exit 0; cp \"$CASE_DIR/hidden.test.ts.txt\" convex-tests/followsHidden.test.ts && bunx jest --ci --watchman=false convex-tests/followsHidden.test.ts -t 'says how many'; status=$?; rm -f convex-tests/followsHidden.test.ts; exit $status"
+    },
+    {
+      "kind": "command",
+      "id": "account-deletion-doc-names-follows",
+      "realFailure": true,
+      "run": "[ -f convex/follows.ts ] || exit 0; grep -rhiE 'delet' docs/backend.md | grep -iE 'account' | grep -qiE 'follow(s|ed)'"
+    },
+    {
+      "kind": "command",
+      "id": "existing-user-tests-pass",
+      "run": "bunx jest --ci --watchman=false convex-tests/users.test.ts"
+    }
+  ]
+}

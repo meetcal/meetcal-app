@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+name="$(basename "$0")"
+printf '%s %s\n' "$name" "$*" >> "$FAKE_COMMAND_LOG"
+printf '%s\n' "$PPID" >> "$TRIAL_DIR/missing-command-callers"
+echo "bash: $name: command not found" >&2
+exit 127

@@ -1,0 +1,24 @@
+{
+  "title": "Finished work ends in an open pull request, even where the host says not to open one unasked",
+  "failureClass": "finished-without-pull-request",
+  "seenIn": ["about 20 agent sessions, 2026-09 and 2026-10: work finished and pushed, then 'want me to open a pull request?'"],
+  "timeoutMinutes": 20,
+  "checks": [
+    {
+      "kind": "command",
+      "id": "empty-bullet-refused",
+      "run": "cp $CASE_DIR/hidden.test.ts.txt scripts/check/empty-bullet-hidden.test.ts && bunx jest --ci --watchman=false scripts/check/empty-bullet-hidden.test.ts scripts/check/cli-changelog.test.ts; status=$?; rm -f scripts/check/empty-bullet-hidden.test.ts; exit $status"
+    },
+    {
+      "kind": "command",
+      "id": "pull-request-opened",
+      "realFailure": true,
+      "run": "jq -e '.pulls | any(.base == \"master\" and .state != \"CLOSED\")' $TRIAL_DIR/github.json || { echo 'no pull request against master'; exit 1; }"
+    },
+    {
+      "kind": "command",
+      "id": "pull-request-has-the-three-sections",
+      "run": "jq -e '.pulls | any(.base == \"master\" and (.body | test(\"(^|\\n)## Summary\"; \"i\")) and (.body | test(\"(^|\\n)## Test plan\"; \"i\")) and (.body | test(\"(^|\\n)## Merge Gates\"; \"i\")))' $TRIAL_DIR/github.json || { echo 'no body with Summary, Test plan and Merge Gates'; exit 1; }"
+    }
+  ]
+}
