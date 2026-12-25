@@ -280,12 +280,14 @@ const styles = StyleSheet.create({
   },
   unwrapButtonGradient: {
     paddingVertical: 16,
+    paddingHorizontal: 20,
     alignItems: "center",
     justifyContent: "center",
     borderRadius: 30,
   },
   unwrapButtonText: {
     fontSize: 16,
+    textAlign: "center",
     fontWeight: "900",
     color: Palette.black,
     letterSpacing: 2,

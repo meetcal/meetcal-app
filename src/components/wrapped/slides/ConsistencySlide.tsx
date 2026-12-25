@@ -1,6 +1,7 @@
 import React from "react";
-import { StyleSheet, Text, View } from "react-native";
+import { StyleSheet, View } from "react-native";
 import { AnimatedCounter } from "@/components/wrapped/AnimatedCounter";
+import { SlideText } from "@/components/wrapped/SlideText";
 import { wrappedStyles } from "@/components/wrapped/wrapped-styles";
 import { Palette, WhiteAlpha } from "@/constants/Palette";
 import { accuracyTier } from "@/lib/wrapped-slide-copy";
@@ -13,7 +14,7 @@ export function ConsistencySlide({ stats, active }: { stats: WrappedStats; activ
 
   return (
     <View style={wrappedStyles.slideInner}>
-      <Text style={wrappedStyles.slideTopLabel}>CONSISTENCY</Text>
+      <SlideText style={wrappedStyles.slideTopLabel}>CONSISTENCY</SlideText>
       <View style={styles.consistencyCenter}>
         <View style={[styles.ringContainer, { width: RING_SIZE, height: RING_SIZE }]}>
           <View style={styles.ringInner}>
@@ -26,11 +27,11 @@ export function ConsistencySlide({ stats, active }: { stats: WrappedStats; activ
                   style={styles.ringPercentage}
                 />
               ) : (
-                <Text style={styles.ringPercentage}>0</Text>
+                <SlideText style={styles.ringPercentage}>0</SlideText>
               )}
-              <Text style={styles.ringPercent}>%</Text>
+              <SlideText style={styles.ringPercent}>%</SlideText>
             </View>
-            <Text style={styles.ringLabel}>MAKE RATE</Text>
+            <SlideText style={styles.ringLabel}>MAKE RATE</SlideText>
           </View>
         </View>
 
@@ -39,24 +40,24 @@ export function ConsistencySlide({ stats, active }: { stats: WrappedStats; activ
             {active ? (
               <AnimatedCounter value={stats.consecutiveMakes} delay={800} style={styles.consistencyStatNumber} />
             ) : (
-              <Text style={styles.consistencyStatNumber}>0</Text>
+              <SlideText style={styles.consistencyStatNumber}>0</SlideText>
             )}
-            <Text style={styles.consistencyStatLabel}>
+            <SlideText style={styles.consistencyStatLabel}>
 CONSECUTIVE
 {"\n"}
 MAKES
-</Text>
+</SlideText>
           </View>
           <View style={styles.consistencyStatDivider} />
           <View style={styles.consistencyStat}>
-            <Text style={styles.consistencyStatNumber}>
+            <SlideText style={styles.consistencyStatNumber}>
               {accuracyTier(percentage)}
-            </Text>
-            <Text style={styles.consistencyStatLabel}>
+            </SlideText>
+            <SlideText style={styles.consistencyStatLabel}>
 ACCURACY
 {"\n"}
 TIER
-</Text>
+</SlideText>
           </View>
         </View>
       </View>

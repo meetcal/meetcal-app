@@ -1,5 +1,6 @@
 import React from "react";
-import { StyleSheet, Text, View } from "react-native";
+import { StyleSheet, View } from "react-native";
+import { SlideText } from "@/components/wrapped/SlideText";
 import { wrappedStyles } from "@/components/wrapped/wrapped-styles";
 import { Palette, WhiteAlpha } from "@/constants/Palette";
 import type { WrappedStats } from "@/types/wrapped";
@@ -15,39 +16,39 @@ export function ShareSlide({
 }) {
   return (
     <View style={wrappedStyles.slideInner}>
-      <Text style={wrappedStyles.slideTopLabel}>THAT&apos;S A WRAP</Text>
+      <SlideText style={wrappedStyles.slideTopLabel}>THAT&apos;S A WRAP</SlideText>
       <View style={styles.shareCenter}>
-        <Text style={styles.shareYear}>{year}</Text>
-        <Text style={styles.shareName}>{name.toUpperCase()}</Text>
+        <SlideText style={styles.shareYear}>{year}</SlideText>
+        <SlideText style={styles.shareName}>{name.toUpperCase()}</SlideText>
 
         <View style={styles.shareSummaryGrid}>
           <View style={styles.shareSummaryItem}>
-            <Text style={styles.shareSummaryValue}>
+            <SlideText style={styles.shareSummaryValue}>
 {stats.bestSnatch}
 kg
-</Text>
-            <Text style={styles.shareSummaryLabel}>SNATCH</Text>
+</SlideText>
+            <SlideText style={styles.shareSummaryLabel}>SNATCH</SlideText>
           </View>
           <View style={styles.shareSummaryItem}>
-            <Text style={styles.shareSummaryValue}>
+            <SlideText style={styles.shareSummaryValue}>
 {stats.bestCleanJerk}
 kg
-</Text>
-            <Text style={styles.shareSummaryLabel}>C&J</Text>
+</SlideText>
+            <SlideText style={styles.shareSummaryLabel}>C&J</SlideText>
           </View>
           <View style={styles.shareSummaryItem}>
-            <Text style={styles.shareSummaryValue}>
+            <SlideText style={styles.shareSummaryValue}>
 {stats.bestTotal}
 kg
-</Text>
-            <Text style={styles.shareSummaryLabel}>TOTAL</Text>
+</SlideText>
+            <SlideText style={styles.shareSummaryLabel}>TOTAL</SlideText>
           </View>
           <View style={styles.shareSummaryItem}>
-            <Text style={styles.shareSummaryValue}>
+            <SlideText style={styles.shareSummaryValue}>
 {stats.makePercentage.toFixed(0)}
 %
-</Text>
-            <Text style={styles.shareSummaryLabel}>MAKES</Text>
+</SlideText>
+            <SlideText style={styles.shareSummaryLabel}>MAKES</SlideText>
           </View>
         </View>
       </View>

@@ -8,7 +8,6 @@ import {
   Pressable,
   Share,
   StyleSheet,
-  Text,
   useWindowDimensions,
   View,
 } from "react-native";
@@ -18,6 +17,7 @@ import { IconSymbol } from "@/components/ui/IconSymbol";
 import { showToast } from "@/lib/toast";
 import { PulsingDot, SLIDE_DOT_SIZE } from "@/components/wrapped/PulsingDot";
 import { SLIDE_COUNT, WrappedSlide } from "@/components/wrapped/WrappedSlide";
+import { SlideText } from "@/components/wrapped/SlideText";
 import { wrappedStyles } from "@/components/wrapped/wrapped-styles";
 import { BlackAlpha, Palette, WhiteAlpha, WrappedGradients } from "@/constants/Palette";
 import type { WrappedYear } from "@/hooks/useWrappedSearch";
@@ -193,7 +193,7 @@ export function WrappedStory({ wrapped, onClose }: { wrapped: WrappedYear; onClo
               style={styles.shareActionGradient}
             >
               <IconSymbol name="square.and.arrow.up" size={20} color={Palette.black} />
-              <Text style={styles.shareActionText}>SHARE YOUR WRAPPED</Text>
+              <SlideText style={styles.shareActionText}>SHARE YOUR WRAPPED</SlideText>
             </LinearGradient>
           </Pressable>
           <Pressable
@@ -201,7 +201,7 @@ export function WrappedStory({ wrapped, onClose }: { wrapped: WrappedYear; onClo
             onPress={onClose}
             accessibilityRole="button"
           >
-            <Text style={styles.searchAgainText}>Search Another Athlete</Text>
+            <SlideText style={styles.searchAgainText}>Search Another Athlete</SlideText>
           </Pressable>
         </View>
       )}

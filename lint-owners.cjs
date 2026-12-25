@@ -58,6 +58,14 @@ const OWNED_NAMES = [
   },
   {
     kind: 'import',
+    names: ['Text'],
+    source: 'react-native',
+    in: 'src/components/wrapped/slides/',
+    owners: [],
+    instead: 'Render SlideText from @/components/wrapped/SlideText: a slide has a fixed size and never scrolls, so its text stops growing before it is cut off.',
+  },
+  {
+    kind: 'import',
     names: ['TextInput'],
     source: 'react-native',
     in: 'src/',
