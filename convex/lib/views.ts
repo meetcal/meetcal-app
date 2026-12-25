@@ -274,7 +274,7 @@ export async function deleteHeaderAndChunks(ctx: MutationCtx, header: { _id: Id<
   await ctx.db.delete(header._id);
 }
 
-export async function deleteViewsWithPrefix(ctx: MutationCtx, prefix: string): Promise<number> {
+export async function deleteViewsWithPrefix(ctx: MutationCtx, prefix: string, kept: ReadonlySet<string> = new Set()): Promise<number> {
   const headers = await readAll(
     ctx.db
       .query('views')
@@ -282,8 +282,9 @@ export async function deleteViewsWithPrefix(ctx: MutationCtx, prefix: string): P
     VIEW_HEADERS_MAX,
     'views',
   );
-  for (const header of headers) await deleteHeaderAndChunks(ctx, header);
-  return headers.length;
+  const unwanted = headers.filter((header) => !kept.has(header.key));
+  for (const header of unwanted) await deleteHeaderAndChunks(ctx, header);
+  return unwanted.length;
 }
 
 export async function deleteView(ctx: MutationCtx, key: string): Promise<boolean> {
