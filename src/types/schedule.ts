@@ -1,3 +1,4 @@
+import type { MeetsListState } from "@/lib/meets-list-state";
 import type { Platform as PlatformName } from '@/data/types/athletes';
 
 export type PlatformSlot = {
@@ -48,6 +49,7 @@ export interface MeetSelectionModalProps {
   onSelectMeet: (meetName: string) => Promise<void>;
   onRefresh: () => Promise<void>;
   isRefreshing: boolean;
+  meetsState: MeetsListState;
 }
 
 export interface OnboardingViewProps {

@@ -777,6 +777,7 @@ describe("SelectedMeetProvider persisted selection", () => {
     const tree = await mount();
     expect(captured!.selectedMeet).toBeNull();
     expect(captured!.isLoading).toBe(false);
+    expect(captured!.meetsState).toBe("failed");
 
     mockFetchApiMeets.mockResolvedValue([makeMeet("Window Meet")]);
     act(() => {
@@ -786,6 +787,101 @@ describe("SelectedMeetProvider persisted selection", () => {
     await flushEffects();
     await flushEffects();
     expect(captured!.selectedMeet).toBe("Window Meet");
+    expect(captured!.meetsState).toBe("ready");
+    act(() => tree.unmount());
+  });
+
+  describe("with no meets to show", () => {
+    const refresh = async () => {
+      let failure: unknown = null;
+      await act(async () => {
+        failure = await captured!.refreshAvailableMeets().catch((error: unknown) => error);
+      });
+      return failure;
+    };
+
+    beforeEach(() => {
+      mockGetCachedMeets.mockResolvedValue([]);
+    });
+
+    it("says the list is loading until the first answer", async () => {
+      const answer = deferred<Meet[]>();
+      mockFetchApiMeets.mockImplementation(() => answer.promise);
+      const tree = await mount();
+      expect(captured!.meetsState).toBe("loading");
+
+      await act(async () => answer.resolve([]));
+      await flushEffects();
+      expect(captured!.meetsState).toBe("ready");
+      act(() => tree.unmount());
+    });
+
+    it("stops reporting a failure once a retry answers with no meets", async () => {
+      mockFetchApiMeets.mockRejectedValueOnce(new Error("Network request failed"));
+      const tree = await mount();
+      expect(captured!.meetsState).toBe("failed");
+
+      mockFetchApiMeets.mockResolvedValue([]);
+      expect(await refresh()).toBeUndefined();
+      expect(captured!.meetsState).toBe("ready");
+      act(() => tree.unmount());
+    });
+
+    it("keeps reporting a failure while a retry runs and after it fails", async () => {
+      mockFetchApiMeets.mockRejectedValueOnce(new Error("Network request failed"));
+      const tree = await mount();
+
+      const answer = deferred<Meet[]>();
+      mockFetchApiMeets.mockImplementation(() => answer.promise);
+      let failure: unknown = null;
+      let retry!: Promise<void>;
+      await act(async () => {
+        retry = captured!.refreshAvailableMeets().catch((error: unknown) => {
+          failure = error;
+        });
+      });
+      expect(captured!.meetsState).toBe("failed");
+
+      await act(async () => {
+        answer.reject(new Error("Network request failed"));
+        await retry;
+      });
+      expect(failure).toBeInstanceOf(Error);
+      expect(captured!.meetsState).toBe("failed");
+      act(() => tree.unmount());
+    });
+
+    it("reports a failed refresh after an answer with no meets, and runs the expiry sweep", async () => {
+      mockFetchApiMeets.mockResolvedValue([]);
+      const tree = await mount();
+      expect(captured!.meetsState).toBe("ready");
+      mockClearExpiredDownloadedMeets.mockClear();
+
+      mockFetchApiMeets.mockRejectedValue(new Error("Network request failed"));
+      expect(await refresh()).toBeInstanceOf(Error);
+      expect(captured!.meetsState).toBe("failed");
+      expect(mockClearExpiredDownloadedMeets).toHaveBeenCalled();
+      act(() => tree.unmount());
+    });
+
+    it("opens a meet when a retry finds one", async () => {
+      mockFetchApiMeets.mockRejectedValueOnce(new Error("Network request failed"));
+      const tree = await mount();
+
+      mockFetchApiMeets.mockResolvedValue([makeMeet("Window Meet")]);
+      expect(await refresh()).toBeUndefined();
+      await flushEffects();
+      expect(captured!.meetsState).toBe("ready");
+      expect(captured!.selectedMeet).toBe("Window Meet");
+      act(() => tree.unmount());
+    });
+  });
+
+  it("does not report a failed load while it shows a stored list", async () => {
+    mockFetchApiMeets.mockRejectedValue(new Error("Network request failed"));
+    const tree = await mount();
+    expect(captured!.availableMeets).toHaveLength(1);
+    expect(captured!.meetsState).toBe("ready");
     act(() => tree.unmount());
   });
 
