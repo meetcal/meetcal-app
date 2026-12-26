@@ -76,6 +76,11 @@ describe("a revalidation whose storage fails", () => {
 });
 
 describe("publishing a result", () => {
+  it("rejects a published answer with the error storage threw when the stored copy cannot be read", async () => {
+    const resource = resourceOf({ loadCached: () => Promise.reject(disk) });
+    await expect(resource.publishFresh({ rows: [2] })).rejects.toBe(disk);
+  });
+
   it("tells no subscriber about data that is not publishable", async () => {
     const listener = jest.fn();
     const resource = resourceOf({ isPublishable: ({ rows }) => rows.length > 1 });
