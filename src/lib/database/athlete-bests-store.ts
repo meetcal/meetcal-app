@@ -79,7 +79,7 @@ export function athleteBestsSaved(bestsByName: Record<string, AthleteBests>, fet
   return storeTexts(entries).pipe(Effect.tapError(logged('Error saving athlete bests:')));
 }
 
-export const storedAthleteBests = Effect.fnUntraced(function* (athleteNames: readonly string[], now: number = Date.now()) {
+export const storedBests = Effect.fnUntraced(function* (athleteNames: readonly string[], now: number) {
   const keysByName = uniqueAthleteNames(athleteNames)
     .map((name) => ({ name, normalized: normalizeAthleteName(name) }))
     .filter(({ normalized }) => normalized.length > 0)
@@ -105,4 +105,9 @@ export const storedAthleteBests = Effect.fnUntraced(function* (athleteNames: rea
     };
   }
   return byName;
-}, Effect.catch(loggedAs<Record<string, StoredAthleteBests>>({}, 'Error getting cached athlete bests:')));
+});
+
+export const storedAthleteBests = (athleteNames: readonly string[], now: number = Date.now()) =>
+  storedBests(athleteNames, now).pipe(
+    Effect.catch(loggedAs<Record<string, StoredAthleteBests>>({}, 'Error getting cached athlete bests:')),
+  );

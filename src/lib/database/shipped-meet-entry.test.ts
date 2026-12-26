@@ -54,6 +54,7 @@ describe("a meet stored by a build that kept its keys in the index", () => {
     await expect(getMeetData(MEET)).resolves.toEqual({
       schedule: SCHEDULE,
       athletes: [expect.objectContaining(LIFTER)],
+      hasPackage: false,
       lastSyncTime: 2_000,
       athletesSyncedAt: 1_000,
     });

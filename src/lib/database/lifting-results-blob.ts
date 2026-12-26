@@ -159,8 +159,15 @@ const payloadRead = Effect.fnUntraced(function* (
   const chunkKeys = getManifestChunkKeys(liftingResultsKey, parsed);
   const chunkEntries = prefetched && parsed.chunks === 1 ? prefetched : yield* storedTexts(chunkKeys);
   const chunkValues = chunkKeys.map((key) => chunkEntries.get(key) ?? '');
-  if (chunkValues.some((value) => value.length === 0)) return [];
-  return yield* decoding(() => decodeLiftingResults(chunkValues.join('')));
+  return yield* decoding(() => {
+    if (chunkValues.some((value) => value.length === 0)) throw new Error('Stored lifting results have lost a chunk');
+    return decodeLiftingResults(chunkValues.join(''));
+  });
+});
+
+export const readableLiftingResults = Effect.fnUntraced(function* (liftingResultsKey: string) {
+  const payload = yield* storedText(liftingResultsKey);
+  return payload ? yield* payloadRead(liftingResultsKey, payload) : [];
 });
 
 export const storedLiftingResults = Effect.fnUntraced(function* (liftingResultsKey: string, wanted?: ReadonlySet<string>, batch?: HistoryBatch) {
@@ -239,6 +246,51 @@ function listLiftingResultsChunks(
 function isStoredChunk(value: string | null | undefined): boolean {
   return typeof value === 'string' && /^[A-Za-z0-9+/]+=*$/.test(value);
 }
+
+const DECODES_PER_PAUSE = 25;
+
+const decodedThisRun = new Map<string, string>();
+
+const storedSizes = (manifest: string, chunks: readonly (string | null | undefined)[]) =>
+  [manifest, ...chunks.map((chunk) => chunk?.length)].join('|');
+
+export const storedResultKeys = Effect.fnUntraced(function* (keys: string[]) {
+  const found = new Set<string>();
+  const manifests = new Map<string, { raw: string; parts: string[] }>();
+  for (const [key, raw] of yield* storedTexts(keys)) {
+    if (!raw) continue;
+    const manifest = parseLiftingResultsManifest(raw);
+    if (manifest && manifest.chunks > 0) manifests.set(key, { raw, parts: getManifestChunkKeys(key, manifest) });
+    else if (raw.startsWith('[')) {
+      const valid = yield* decoding(() => {
+        const rows: unknown = JSON.parse(raw);
+        return Array.isArray(rows) && rows.every(isCachedLiftResult);
+      }).pipe(Effect.catch(() => Effect.succeed(false)));
+      if (valid) found.add(key);
+    }
+  }
+  const chunks = yield* storedTexts(Array.from(manifests.values()).flatMap(({ parts }) => parts));
+  let decodes = 0;
+  for (const [key, { raw, parts }] of manifests) {
+    const values = parts.map((part) => chunks.get(part));
+    if (!values.every(isStoredChunk)) continue;
+    const sizes = storedSizes(raw, values);
+    if (decodedThisRun.get(key) === sizes) {
+      found.add(key);
+      continue;
+    }
+    decodes += 1;
+    if (decodes % DECODES_PER_PAUSE === 0) yield* Effect.sleep(0);
+    const valid = yield* decoding(() => decodeLiftingResults(values.join(''))).pipe(
+      Effect.as(true),
+      Effect.catch(() => Effect.succeed(false)),
+    );
+    if (!valid) continue;
+    decodedThisRun.set(key, sizes);
+    found.add(key);
+  }
+  return found;
+});
 
 function nextChunkGeneration(taken: ReadonlySet<number>): number {
   let highest = -1;
@@ -359,9 +411,10 @@ export const liftingResultsStored = Effect.fnUntraced(function* (writes: readonl
 const checkedAsStored = Effect.fnUntraced(function* (planned: readonly PlannedLiftingResultsWrite[]) {
   const stored = yield* storedTexts(planned.flatMap((plan) => [...plan.chunkKeys, plan.key]));
   for (const plan of planned) {
-    const missingChunk = plan.chunkKeys.findIndex((chunkKey) => !stored.get(chunkKey));
+    const missingChunk = plan.chunkKeys.findIndex((chunkKey, index) => stored.get(chunkKey) !== plan.chunks[index]);
     if (missingChunk !== -1) return yield* new ResultsNotStored({ message: `Chunk ${missingChunk} failed to persist for ${plan.key}` });
     if (stored.get(plan.key) !== plan.manifestPayload) return yield* new ResultsNotStored({ message: `Manifest failed to persist for ${plan.key}` });
+    decodedThisRun.set(plan.key, storedSizes(plan.manifestPayload, plan.chunks));
   }
 });
 

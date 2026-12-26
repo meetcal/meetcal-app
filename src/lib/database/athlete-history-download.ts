@@ -4,6 +4,7 @@ import * as Result from 'effect/Result';
 import { MeetName } from '@/data/types/meet';
 import type { AthleteMeetResult } from '@/data/types/athletes';
 import { normalizeAthleteName } from '@/lib/athletes';
+import { createWriteChain, inTurn } from '@/lib/data/write-chain';
 import { athleteHistoriesSaved, namesWithoutHistory, type AthleteHistoryEntry } from '@/lib/database/athlete-history-store';
 import { CONVEX_TRANSIENT_MESSAGE } from '@/lib/api/transport';
 import { NAMES_QUERY_CHUNK_SIZE, resultsByNames } from '@/lib/api/results-api';
@@ -42,12 +43,28 @@ function historiesOf(batch: readonly string[], rows: readonly AthleteMeetResult[
   return batch.map((name) => ({ name, results: resultsByName.get(normalizeAthleteName(name)) ?? [] }));
 }
 
+const historyWrites = createWriteChain();
+const activeBatches = new Set<Set<string>>();
+
+const currentHistoriesSaved = Effect.fnUntraced(function* (current: Set<string>, entries: AthleteHistoryEntry[]) {
+  const wanted = entries.filter(({ name }) => current.has(normalizeAthleteName(name)));
+  if (!wanted.length) return;
+  yield* athleteHistoriesSaved(wanted);
+  for (const earlier of activeBatches) {
+    if (earlier === current) break;
+    for (const name of current) earlier.delete(name);
+  }
+});
+
 type BatchPass = { outcome: DownloadOutcome; askAgain: boolean };
 
 const BATCH_FAILED: BatchPass = { outcome: 'failed', askAgain: false };
 
 const batchDownloaded = Effect.fnUntraced(function* (meet: MeetName, batch: readonly string[], stillWanted: StillWanted) {
   yield* stillWanted;
+  const current = new Set(batch.map(normalizeAthleteName));
+  activeBatches.add(current);
+  yield* Effect.addFinalizer(() => Effect.sync(() => activeBatches.delete(current)));
   const rows = yield* Effect.result(resultsByNames(batch));
   if (Result.isFailure(rows)) {
     const error = thrownError(rows.failure);
@@ -55,12 +72,12 @@ const batchDownloaded = Effect.fnUntraced(function* (meet: MeetName, batch: read
     return { outcome: failedOutcome(error), askAgain: gotNoAnswer(rows.failure) };
   }
   yield* stillWanted;
-  const saved = yield* Effect.result(athleteHistoriesSaved(historiesOf(batch, rows.success)));
+  const saved = yield* Effect.result(inTurn(historyWrites, currentHistoriesSaved(current, historiesOf(batch, rows.success))));
   if (Result.isSuccess(saved)) return { outcome: 'saved', askAgain: false } satisfies BatchPass;
   yield* batchFailureLogged(meet, batch, thrownError(saved.failure));
   return BATCH_FAILED;
 }, (work, meet, batch) =>
-  work.pipe(Effect.catchDefect((bug) => batchFailureLogged(meet, batch, bug).pipe(Effect.as(BATCH_FAILED)))));
+  work.pipe(Effect.scoped, Effect.catchDefect((bug) => batchFailureLogged(meet, batch, bug).pipe(Effect.as(BATCH_FAILED)))));
 
 const namesNotDownloaded = Effect.fnUntraced(function* (meet: MeetName, athleteNames: readonly string[], stillWanted: StillWanted) {
   const failed: string[] = [];
@@ -80,7 +97,7 @@ const namesNotDownloaded = Effect.fnUntraced(function* (meet: MeetName, athleteN
     const second = yield* batchDownloaded(meet, batch, stillWanted);
     if (second.outcome === 'saved') continue;
     failed.push(...batch);
-    outcome = second.outcome;
+    if (outcome !== 'failed') outcome = second.outcome;
   }
   return { failed, outcome };
 });

@@ -15,7 +15,7 @@ void [Animated, Pressable, ScrollView];
 let mockParams = { meet: "test-meet", sessionNumber: "1", platform: "Red" };
 const mockAttempted = <A,>(work: () => Promise<A>) => jest.requireActual<typeof import("@/lib/effects")>("@/lib/effects").attempting(work);
 const mockStoredRoster = jest.fn<Promise<LiftResult[]>, [string, number, string]>(async () => []);
-const mockRosterSaved = jest.fn<Promise<void>, [string, number, string, LiftResult[]]>(async () => {});
+const mockRosterSaved = jest.fn<Promise<void>, [string, number, string, LiftResult[], number]>(async () => {});
 const mockStoredResults = jest.fn<Promise<Record<string, AthleteMeetResult[]>>, [string[]]>(async () => ({}));
 const mockSessionRoster = jest.fn<Promise<LiftResult[]>, [string, number, string]>();
 const mockRecentResults = jest.fn<Promise<AthleteMeetResult[]>, [string[], string]>(async () => []);
@@ -26,7 +26,7 @@ jest.mock("expo-router", () => ({
 }));
 jest.mock("@/lib/database/session-roster-cache", () => ({
   storedSessionRoster: (...args: [string, number, string]) => mockAttempted(() => mockStoredRoster(...args)),
-  sessionRosterSaved: (...args: [string, number, string, LiftResult[]]) => mockAttempted(() => mockRosterSaved(...args)),
+  sessionRosterSaved: (...args: [string, number, string, LiftResult[], number]) => mockAttempted(() => mockRosterSaved(...args)),
 }));
 jest.mock("@/lib/database/athlete-history-store", () => ({
   cachedResults: (names: string[]) => mockAttempted(() => mockStoredResults(names)),
@@ -236,7 +236,7 @@ describe("attempt estimator history fetch", () => {
     const tree = await render();
 
     expect(mockSessionRoster.mock.calls).toEqual([["test-meet", 1, "Red"]]);
-    expect(mockRosterSaved.mock.calls).toEqual([["test-meet", 1, "Red", inSession]]);
+    expect(mockRosterSaved.mock.calls).toEqual([["test-meet", 1, "Red", inSession, expect.any(Number)]]);
     expect(mockRecentResults.mock.calls).toEqual([
       [["Session Lifter A", "Session Lifter B"], getHistoryCutoffDate(ATTEMPT_HISTORY_YEARS)],
     ]);

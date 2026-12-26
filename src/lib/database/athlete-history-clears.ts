@@ -8,7 +8,7 @@ import { historyStateForgotten } from './history-download-state';
 import { yearBestsForgotten } from './package-bests-snapshot';
 import { runHistoryClear } from './offline-clears';
 import { normalizeAthleteName } from '@/lib/athletes';
-import { ATHLETE_BESTS_KEY_PREFIX, ATHLETE_HISTORY_KEY_PREFIX, ATHLETES_KEY_PREFIX, LIFTING_RESULTS_CHUNK_MARKER } from './offline-storage-keys';
+import { ATHLETE_BESTS_KEY_PREFIX, ATHLETE_HISTORY_KEY_PREFIX, ATHLETES_KEY_PREFIX, PACKAGE_KEY_PREFIX, LIFTING_RESULTS_CHUNK_MARKER } from './offline-storage-keys';
 import { removeAllStored } from './storage-batches';
 import { offlineStore, type OfflineStore } from './offline-store-index';
 import { readableAthletes } from './meet-data-reads';
@@ -47,6 +47,7 @@ const athletesRemoved = Effect.fnUntraced(function* (storageKeys: readonly strin
 const meetsWithRosters = (store: OfflineStore, storageKeys: readonly string[]) =>
   new Set([
     ...Object.keys(store.meets),
+    ...storageKeys.filter((key) => key.startsWith(PACKAGE_KEY_PREFIX)).map((key) => key.slice(PACKAGE_KEY_PREFIX.length)),
     ...storageKeys.filter((key) => key.startsWith(ATHLETES_KEY_PREFIX)).map((key) => key.slice(ATHLETES_KEY_PREFIX.length)),
   ]);
 

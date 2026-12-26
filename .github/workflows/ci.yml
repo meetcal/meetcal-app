@@ -88,8 +88,8 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: ~/.cache/jest
-          key: jest-${{ runner.os }}-${{ matrix.shard }}-${{ hashFiles('bun.lock', 'package.json', 'babel.config.js', 'jest/**', 'patches/**') }}-${{ github.sha }}
-          restore-keys: jest-${{ runner.os }}-${{ matrix.shard }}-${{ hashFiles('bun.lock', 'package.json', 'babel.config.js', 'jest/**', 'patches/**') }}-
+          key: jest-${{ runner.os }}-${{ matrix.shard }}-${{ hashFiles('bun.lock', 'package.json', 'babel.config.js', 'metro/**', 'jest/**', 'patches/**') }}-${{ github.sha }}
+          restore-keys: jest-${{ runner.os }}-${{ matrix.shard }}-${{ hashFiles('bun.lock', 'package.json', 'babel.config.js', 'metro/**', 'jest/**', 'patches/**') }}-
 
       - name: Unit tests and coverage
         run: bun run test:coverage --coverageReporters=json --shard=${{ matrix.shard }}/${{ strategy.job-total }} --cacheDirectory="$HOME/.cache/jest"

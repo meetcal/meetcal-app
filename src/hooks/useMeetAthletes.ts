@@ -6,6 +6,8 @@ import { LiftResult } from "@/data/types/athletes";
 import { useMutableResource } from "@/hooks/useMutableResource";
 import { filterSessionAthletes, freshRosterReplacesShown } from "@/lib/athletes";
 import { createMutableResource, defaultIsEqual } from "@/lib/data/mutable-resource";
+import { captureClearEpoch } from "@/lib/database/offline-clears";
+import { unlessClearedSince } from "@/lib/database/prefetch-requests";
 import { sessionRosterSaved, storedSessionRoster } from "@/lib/database/session-roster-cache";
 import { latestSessionRoster } from "@/lib/database/queries";
 
@@ -25,20 +27,24 @@ const sessionAthletesResource = createMutableResource<
   publicRead: true,
   getKey: (meet, sessionNumber, platform) =>
     `athletes:${meet}:session:${sessionNumber}:${platform}`,
+  requestScope: captureClearEpoch,
   loadCached: (meet, sessionNumber, platform) =>
     storedSessionRoster(meet, sessionNumber, platform).pipe(
       Effect.map((athletes) => (athletes.length > 0 ? { data: athletes, lastUpdatedAt: Date.now() } : null)),
     ),
   source: {
     kind: "plain",
-    fetch: (meet, sessionNumber, platform) =>
-      latestSessionRoster(meet, sessionNumber, platform).pipe(
+    fetch: (meet, sessionNumber, platform) => {
+      const requestedAt = captureClearEpoch();
+      return latestSessionRoster(meet, sessionNumber, platform).pipe(
+        Effect.tap(() => unlessClearedSince(meet, requestedAt)),
         Effect.map((athletes) => filterSessionAthletes(athletes, sessionNumber, platform)),
-      ),
+      );
+    },
     persist: (data, meet, sessionNumber, platform) =>
       data.length === 0
         ? Effect.succeed(null)
-        : sessionRosterSaved(meet, sessionNumber, platform, data).pipe(Effect.map(() => ({ data, lastUpdatedAt: Date.now() }))),
+        : sessionRosterSaved(meet, sessionNumber, platform, data, captureClearEpoch()).pipe(Effect.map(() => ({ data, lastUpdatedAt: Date.now() }))),
   },
   keepCached: (cached, fresh) =>
     !freshRosterReplacesShown(fresh.length, cached.length),

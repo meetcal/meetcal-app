@@ -8,6 +8,7 @@ import { useMutableResource } from '@/hooks/useMutableResource';
 import { SyncManager } from '@/lib/database/sync-manager';
 import { expiredDownloadsCleared } from '@/lib/database/downloaded-meet-expiry';
 import { explicitlyDownloaded } from '@/lib/database/meet-downloads-registry';
+import { captureClearEpoch, isClearRunning, wasClearedSince } from '@/lib/database/offline-clears';
 import { prefetchCriticalMeetData, prefetchMeetData, warmMeetData } from '@/lib/database/meet-manager';
 import { meetsListResource } from '@/lib/database/meets-list-resource';
 import { meetByName } from '@/lib/api/meets-api';
@@ -152,10 +153,14 @@ export function SelectedMeetProvider({ children }: { children: React.ReactNode }
 
   const forceSync = useCallback(async () => {
     if (!selectedMeet) return;
+    const epoch = captureClearEpoch();
+    const isCleared = () => isClearRunning(selectedMeet) || wasClearedSince(selectedMeet, epoch);
     await promised(
       explicitlyDownloaded(selectedMeet).pipe(
         Effect.flatMap((downloaded) =>
-          attempting(() => (downloaded ? prefetchMeetData(selectedMeet) : prefetchCriticalMeetData(selectedMeet))),
+          attempting(async () => {
+            if (!isCleared()) await (downloaded ? prefetchMeetData(selectedMeet) : prefetchCriticalMeetData(selectedMeet));
+          }),
         ),
         bugsAsFailures,
         Effect.tapError(logged('Error forcing sync:')),

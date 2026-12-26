@@ -49,6 +49,12 @@ export const OLD_FORMATS = {
     writerRemovedBy: '49753494',
     readUntil: '2027-06-25',
   },
+  downloadsInSeparateCopies: {
+    stored: "A downloaded meet's schedule and roster as separate copies, with no package sync time",
+    shippedWithoutWriterOn: '2026-12-26',
+    writerRemovedBy: 'pull request 990',
+    readUntil: '2027-06-26',
+  },
 } as const satisfies Record<string, OldFormat>;
 
 export function readOldFormat<T>(_name: keyof typeof OLD_FORMATS, read: () => T): T {
