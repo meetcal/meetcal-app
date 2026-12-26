@@ -27,21 +27,20 @@ function groupAthletesBySession(athletes: LiftResult[]) {
   return groups;
 }
 
-export async function saveSessionAthletes(
-  meetId: MeetName | string,
-  sessionNumber: number,
-  platform: string,
-  athletes: LiftResult[],
-): Promise<void> {
-  if (athletes.length === 0) return;
-  await promised(
-    inMeetTurn(
-      String(meetId),
-      storage(() =>
-        AsyncStorage.setItem(getSessionAthletesKey(meetId, sessionNumber, platform), JSON.stringify(athletes)),
-      ).pipe(Effect.tapError(logged('Error saving session athletes:'))),
-    ),
-  );
+export const sessionRosterSaved = (meetId: MeetName, sessionNumber: number, platform: string, athletes: LiftResult[]) =>
+  athletes.length === 0
+    ? Effect.void
+    : inMeetTurn(
+        meetId,
+        storage(() =>
+          AsyncStorage.setItem(getSessionAthletesKey(meetId, sessionNumber, platform), JSON.stringify(athletes)),
+        ).pipe(
+          Effect.tapError(logged('Error saving session athletes:')),
+        ),
+      );
+
+export function saveSessionAthletes(meetId: MeetName, sessionNumber: number, platform: string, athletes: LiftResult[]): Promise<void> {
+  return promised(sessionRosterSaved(meetId, sessionNumber, platform, athletes));
 }
 
 const sessionEntries = (meetId: string, athletes: LiftResult[]) =>
@@ -67,7 +66,7 @@ const cachedSessionRoster = Effect.fnUntraced(function* (meetId: MeetName, sessi
   return yield* decoding(() => filterSessionAthletes((payload && completeRoster(payload)) || [], sessionNumber, platform));
 });
 
-const sessionAthletes = Effect.fnUntraced(function* (meetId: MeetName, sessionNumber: number, platform: string) {
+export const storedSessionRoster = Effect.fnUntraced(function* (meetId: MeetName, sessionNumber: number, platform: string) {
   const cached = yield* cachedSessionRoster(meetId, sessionNumber, platform).pipe(
     Effect.catch(loggedAs<LiftResult[]>([], 'Error getting session athletes from cache:')),
   );
@@ -79,5 +78,5 @@ const sessionAthletes = Effect.fnUntraced(function* (meetId: MeetName, sessionNu
 });
 
 export function getSessionAthletesFromMeetCache(meetId: MeetName, sessionNumber: number, platform: string): Promise<LiftResult[]> {
-  return promised(sessionAthletes(meetId, sessionNumber, platform));
+  return promised(storedSessionRoster(meetId, sessionNumber, platform));
 }
