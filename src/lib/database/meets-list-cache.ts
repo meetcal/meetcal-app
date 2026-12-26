@@ -28,7 +28,7 @@ function parseCachedMeets(cached: string): Meet[] {
   return Array.isArray(parsed) ? parsed.filter(isCachedMeet) : [];
 }
 
-export const cachedMeets = storedText(MEETS_LIST_CACHE_KEY).pipe(
+const cachedMeets = storedText(MEETS_LIST_CACHE_KEY).pipe(
   Effect.flatMap((cached) => decoding(() => (cached ? parseCachedMeets(cached) : []))),
   Effect.catch((failure) => loggedAs<Meet[]>([], 'Error reading cached meets list:')(failure)),
 );
