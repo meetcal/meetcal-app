@@ -5,7 +5,6 @@ import { fetchAccessPass, refreshServerEntitlement } from './entitlement-api';
 import { generateMeetSubmissionUploadUrl, submitMeet } from './meet-submissions-api';
 import { fetchApiMeetByName, fetchApiMeets, fetchApiSchedule } from './meets-api';
 import { fetchApiAdaptiveRecords, fetchApiIntlRankingsTagged, fetchApiNationalRankingsTagged, fetchApiQualifyingTotalCategories, fetchApiQualifyingTotalsTagged, fetchApiRecordCategories, fetchApiRecords, fetchApiStandardsTagged, fetchApiWsoAgeGroups, fetchApiWsoListTagged, fetchApiWsoRecordsTagged } from './reference-api';
-import { fetchApiYearBestsByNames } from './results-api';
 import { clearHttpValidatorCache } from './revalidated-reads';
 import { deleteSavedSession, deleteSavedSessions, fetchSavedSessions, putSavedSession, type SavedSessionWriteRevision } from './saved-sessions-api';
 import { resetServerClockForTests } from './server-clock';
@@ -15,7 +14,7 @@ import { isClockCall } from '@/test-support/json-transport-stub';
 import { setApiTransportForTests, type ApiCall } from './transport';
 import { subscribeTestUser } from '@/test-support/subscriber';
 import { freshAnswer } from '@/test-support/fresh-answer';
-import { fetchApiAthletes, fetchApiAthletesWithSession, fetchApiMeetPackageConditional, fetchApiRecentResultsByNames, fetchApiResultsByNames, fetchApiRosterTagged, fetchAthlete, fetchWrapped, searchApi } from '@/test-support/promised';
+import { fetchApiAthletes, fetchApiAthletesWithSession, fetchApiMeetPackageConditional, fetchApiRecentResultsByNames, fetchApiResultsByNames, fetchApiRosterTagged, fetchApiYearBestsByNames, fetchAthlete, fetchWrapped, searchApi } from '@/test-support/promised';
 
 beforeEach(subscribeTestUser);
 

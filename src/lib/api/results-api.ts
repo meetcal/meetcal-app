@@ -4,7 +4,7 @@ import { normalizeAthleteName } from '@/lib/athletes';
 import type { AthleteMeetResult } from '@/data/types/athletes';
 import { ATTEMPT_HISTORY_YEARS, getHistoryCutoffDate, YEAR_BESTS_YEARS } from '@/utils/dateTime';
 import { assertArray, assertHasFields, assertStringArray } from '@/lib/api/api-validators';
-import { decodeJsonText, reading, readQuery, requested } from '@/lib/api/meetcal-api';
+import { decodeJsonText, reading, requested } from '@/lib/api/meetcal-api';
 import { readApiLiftingResult, readAthleteLookup, mapApiYearBests, parseNamedBests } from '@/lib/api/api-athlete-mappers';
 
 export const NAMES_QUERY_CHUNK_SIZE = 40;
@@ -41,33 +41,35 @@ export const recentResults = (names: readonly string[], cutoffDate: string = get
 
 export type YearBestsOptions = { latestWhenEmpty?: boolean };
 
-export async function fetchApiYearBestsByNames(
-  names: string[],
+const BESTS_PATH = '/lifting-results/bests';
+
+type YearBests = ReturnType<typeof mapApiYearBests>;
+
+export const yearBestsByNames = Effect.fnUntraced(function* (
+  names: readonly string[],
   cutoffDate: string = getHistoryCutoffDate(YEAR_BESTS_YEARS),
   { latestWhenEmpty = false }: YearBestsOptions = {},
-): Promise<Record<string, ReturnType<typeof mapApiYearBests>>> {
-  if (names.length === 0) return {};
-  const byFoldedName = new Map<string, ReturnType<typeof mapApiYearBests>>();
+) {
+  const byFoldedName = new Map<string, YearBests>();
   for (const chunk of chunkValues(names, SMALL_ROWS_NAMES_CHUNK_SIZE)) {
-    const rows = assertArray(
-      await readQuery('/lifting-results/bests', 'results:bests', {
-        names: chunk,
-        cutoffDate,
-        latestWhenEmpty: latestWhenEmpty || undefined,
-      }),
-      '/lifting-results/bests',
+    const answer = yield* requested({
+      path: BESTS_PATH,
+      fn: 'results:bests',
+      kind: 'query',
+      args: { names: chunk, cutoffDate, latestWhenEmpty: latestWhenEmpty || undefined },
+    });
+    const answered = yield* reading(() =>
+      parseNamedBests(assertArray(answer, BESTS_PATH), BESTS_PATH).map(({ name, bests }) => [normalizeAthleteName(name), mapApiYearBests(bests)] as const),
     );
-    for (const { name, bests } of parseNamedBests(rows, '/lifting-results/bests')) {
-      byFoldedName.set(normalizeAthleteName(name), mapApiYearBests(bests));
-    }
+    for (const [foldedName, bests] of answered) byFoldedName.set(foldedName, bests);
   }
-  const byName: Record<string, ReturnType<typeof mapApiYearBests>> = {};
+  const byName: Record<string, YearBests> = {};
   for (const name of names) {
     const bests = byFoldedName.get(normalizeAthleteName(name));
     if (bests) byName[name] = bests;
   }
   return byName;
-}
+});
 
 const SEARCH_PATH = '/search';
 

@@ -20,9 +20,10 @@ jest.mock("@/hooks/useRequirePremium", () => ({
 }));
 jest.mock("@/components/schedule-details/sessionSort/SessionSortControl", () => () => null);
 jest.mock("@/components/ui/Button", () => ({ Button: () => null }));
+const mockAttempted = <A,>(work: () => Promise<A>) => jest.requireActual<typeof import("@/lib/effects")>("@/lib/effects").attempting(work);
 jest.mock("@/lib/athlete-bests", () => ({
-  loadBests: jest.fn(async () => ({})),
-  readStoredBests: jest.fn(async () => ({})),
+  bestsLoaded: () => mockAttempted(async () => ({})),
+  storedBestsFor: () => mockAttempted(async () => ({})),
 }));
 
 function state(overrides: Partial<UseMeetAthletesReturn> = {}): UseMeetAthletesReturn {
