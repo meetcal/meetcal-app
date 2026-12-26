@@ -2,7 +2,7 @@ import * as Effect from 'effect/Effect';
 
 import { inTurn } from '@/lib/data/write-chain';
 import { allStorageKeys, decoding, logged, loggedAs, removeStored, tallied, totalTally, type ClearTally } from '@/lib/device-storage';
-import { promised } from '@/lib/effects';
+import { bugsAsFailures, promised } from '@/lib/effects';
 import { MeetName } from '@/data/types/meet';
 import { meetYearBestsForgotten } from './package-bests-snapshot';
 import { packageEtagCleared } from './package-etags';
@@ -99,7 +99,7 @@ const implicitMeetsCleared = Effect.fnUntraced(function* (exceptMeet: MeetName |
   const explicitlyDownloaded = yield* readableDownloadedMeetIds;
   for (const meetId of meetIds) {
     if (meetId === exceptMeet || explicitlyDownloaded.has(meetId) || skip(meetId)) continue;
-    yield* meetDataCleared(meetId, { storageKeys }).pipe(Effect.catch(logged('Error clearing implicit meet:')));
+    yield* meetDataCleared(meetId, { storageKeys }).pipe(bugsAsFailures, Effect.catch(logged('Error clearing implicit meet:')));
   }
 });
 

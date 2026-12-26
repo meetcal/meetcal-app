@@ -1,4 +1,6 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
+import * as Effect from "effect/Effect";
+import { removeAllStored } from "@/lib/database/storage-batches";
 import { clearExpiredDownloadedMeets, hasMeetEnded } from "@/lib/database/downloaded-meet-expiry";
 import { getExplicitlyDownloadedMeetIds } from "@/lib/database/meet-downloads-registry";
 import { initStore } from "@/lib/database/offline-store-index";
@@ -12,6 +14,11 @@ jest.mock("@/lib/api/server-clock", () => ({
   awaitServerClock: () => mockAwaitServerClock(),
   getTrustedNow: () => mockTrustedNow(),
 }));
+
+jest.mock("@/lib/database/storage-batches", () => {
+  const actual = jest.requireActual("@/lib/database/storage-batches");
+  return { ...actual, removeAllStored: jest.fn(actual.removeAllStored) };
+});
 
 describe("downloaded meet expiry on the server's clock", () => {
   const DAY_MS = 24 * 60 * 60 * 1000;
@@ -125,6 +132,22 @@ describe("downloaded meet expiry on the server's clock", () => {
 
     await expect(getMeetData("Good" as never)).resolves.toMatchObject({ athletes: [] });
     jest.restoreAllMocks();
+  });
+
+  it("keeps sweeping when clearing one meet hits a bug", async () => {
+    const logged = jest.spyOn(console, "error").mockImplementation(() => {});
+    for (const meet of ["First", "Second"]) {
+      await saveMeetAthletes(meet, [athlete(meet)] as never);
+      await markMeetExplicitlyDownloaded(meet as never, true, { endDate: "2020-01-01" });
+    }
+    const bug = new TypeError("not a function");
+    jest.mocked(removeAllStored).mockReturnValueOnce(Effect.die(bug));
+
+    await clearExpiredDownloadedMeets();
+
+    await expect(isMeetExplicitlyDownloadedFor("Second")).resolves.toBe(false);
+    expect(logged).toHaveBeenCalledWith("Error clearing expired downloaded meet:", bug);
+    logged.mockRestore();
   });
 
   const listMeets = (meets: { name: string; end: string }[]) =>

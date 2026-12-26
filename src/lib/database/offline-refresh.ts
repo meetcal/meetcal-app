@@ -1,7 +1,7 @@
 import * as Effect from 'effect/Effect';
 import * as Result from 'effect/Result';
 
-import { attempting, promised, thrownError } from '@/lib/effects';
+import { attempting, bugsAsFailures, promised, thrownError } from '@/lib/effects';
 import { isNetworkAvailable } from '@/lib/networkUtils';
 import { meetDownloaded } from '@/lib/database/offline-datasets';
 
@@ -43,7 +43,7 @@ export const offlineDownloadsRefreshed = Effect.fnUntraced(function* (
   const refreshed: string[] = [];
   const failed: string[] = [];
   for (const [index, step] of steps.entries()) {
-    const outcome = yield* Effect.result(step.refreshed);
+    const outcome = yield* Effect.result(bugsAsFailures(step.refreshed));
     if (Result.isSuccess(outcome)) {
       refreshed.push(step.title);
       continue;

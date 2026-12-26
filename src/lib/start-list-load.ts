@@ -13,7 +13,7 @@ import { meetAthletesTag } from "@/lib/database/offline-store-index";
 import { latestRoster, type RosterAnswer } from "@/lib/database/queries";
 import { scheduleResource } from "@/lib/database/schedule-resource";
 import { logged, loggedAs } from "@/lib/device-storage";
-import { attempting, bugsAsFailures } from "@/lib/effects";
+import { attempting, bugsAsFailures, bugsReported } from "@/lib/effects";
 import { emptyLoadFailure, type LoadFailure } from "@/lib/load-failure";
 import { isNetworkAvailable } from "@/lib/networkUtils";
 import { showToast } from "@/lib/toast";
@@ -41,7 +41,10 @@ const emptyView = (loading: boolean): StartListView => ({ athletes: [], schedule
 const storedCopy = Effect.fnUntraced(function* (meet: MeetName) {
   const [stored, schedule] = yield* Effect.all(
     [
-      storedMeetData(meet).pipe(Effect.catch(() => Effect.succeed(null))),
+      storedMeetData(meet).pipe(
+        bugsReported("Reading the stored roster hit a bug"),
+        Effect.catch(() => Effect.succeed(null)),
+      ),
       attempting(() => scheduleResource.loadCached(meet)).pipe(
         Effect.catch(loggedAs(null, "Could not read the stored schedule", "warn")),
       ),
@@ -74,7 +77,7 @@ const rosterKept = Effect.fnUntraced(function* (meet: MeetName, answer: RosterAn
 });
 
 const rosterAsked = (meet: MeetName, tag: string | null) =>
-  latestRoster(meet, tag).pipe(Effect.tapDefect(logged("Asking for the roster hit a bug")), bugsAsFailures);
+  latestRoster(meet, tag).pipe(bugsReported("Asking for the roster hit a bug"));
 
 const refreshFailed = Effect.sync(() => showToast({ type: "error", message: REFRESH_FAILED_MESSAGE }));
 

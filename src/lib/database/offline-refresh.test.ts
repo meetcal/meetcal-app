@@ -14,14 +14,18 @@ jest.mock("@/lib/database/meet-manager", () => ({
   prefetchMeetData: (meet: string, options?: unknown) => mockPrefetchMeetData(meet, options),
 }));
 
+let mockRecordingBug: Error | null = null;
 const mockMark = jest.fn(async (..._args: unknown[]) => {});
 jest.mock("@/lib/database/meet-downloads-registry", () => ({
-  downloadRecorded: (...args: unknown[]) =>
-    jest.requireActual<typeof import("@/lib/effects")>("@/lib/effects").attempting(() => mockMark(...args)),
+  downloadRecorded: (...args: unknown[]) => {
+    if (mockRecordingBug) return jest.requireActual<typeof import("effect/Effect")>("effect/Effect").die(mockRecordingBug);
+    return jest.requireActual<typeof import("@/lib/effects")>("@/lib/effects").attempting(() => mockMark(...args));
+  },
 }));
 
 beforeEach(() => {
   jest.clearAllMocks();
+  mockRecordingBug = null;
   mockIsNetworkAvailable.mockReset();
   mockIsNetworkAvailable.mockResolvedValue(true);
   jest.spyOn(console, "error").mockImplementation(() => {});
@@ -74,6 +78,16 @@ describe("refreshOfflineDownloads", () => {
     expect(message).toBe("Offline refresh item failed; previous copy kept:");
     expect(details.item).toBe("A");
     expect(details.error).toBe(error);
+  });
+
+  it("goes on to the next download when one hits a bug", async () => {
+    mockPrefetchMeetData.mockImplementation(async () => {});
+    mockRecordingBug = new TypeError("not a function");
+
+    const result = await refreshOfflineDownloads([], [{ name: "Meet A" }, { name: "Meet B" }]);
+
+    expect(result).toEqual({ status: "done", refreshed: [], failed: ["Meet A", "Meet B"], connectionLost: false });
+    expect(console.error).toHaveBeenCalledWith(expect.any(String), { item: "Meet A", error: mockRecordingBug });
   });
 
   it("does nothing offline", async () => {

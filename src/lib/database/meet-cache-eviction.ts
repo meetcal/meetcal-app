@@ -7,6 +7,7 @@ import { readableDownloadedMeetIds } from '@/lib/database/meet-downloads-registr
 import { MEETS_LIST_CACHE_KEY } from './meets-list-cache';
 import { createWriteChain, inTurn } from '@/lib/data/write-chain';
 import { decoding, logged, loggedAs, removeStored, storedText, storeJson, tallied } from '@/lib/device-storage';
+import { bugsAsFailures } from '@/lib/effects';
 import { packageEtagCleared } from './package-etags';
 import { fullPrefetchRequests, isMeetBeingOpened } from './prefetch-requests';
 
@@ -94,6 +95,7 @@ const oldMeetDataEvicted = Effect.fnUntraced(function* (info: CacheInfo, explici
     implicitKept += 1;
     if (implicitKept <= MAX_CACHED_MEETS) continue;
     const isEvicted = yield* evictedUnlessUsed(meet, snapshot).pipe(
+      bugsAsFailures,
       Effect.catch(loggedAs(false, `Could not evict ${meet}; it is tried again after the next download:`, 'warn')),
     );
     if (isEvicted) evicted.push({ meet, lastAccessed: snapshot.lastAccessed });

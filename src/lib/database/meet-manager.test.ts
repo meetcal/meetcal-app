@@ -244,9 +244,12 @@ describe("prefetchCriticalMeetData", () => {
   });
 
   it("keeps the schedule it saved when saving the roster hits a bug", async () => {
-    mockBugIn = { roster: new TypeError("not a function") };
+    const reported = jest.spyOn(console, "error").mockImplementation(() => {});
+    const bug = new TypeError("not a function");
+    mockBugIn = { roster: bug };
     await expect(prefetchCriticalMeetData("Buggy Meet" as any)).resolves.toBeUndefined();
     expect(mockScheduleResource.revalidate).toHaveBeenCalledWith("Buggy Meet");
+    expect(reported).toHaveBeenCalledWith("Saving the start list of Buggy Meet hit a bug", bug);
   });
 
   it("defers full meet package prefetch for explicitly downloaded meets", async () => {
@@ -655,7 +658,7 @@ describe("package revalidation with ETag", () => {
     mockFetchApiMeetPackageConditional.mockResolvedValueOnce({ status: "not_modified" });
     mockFindAthleteNamesWithoutHistory.mockResolvedValueOnce(["Athlete A"]);
     const reported = jest.spyOn(console, "error").mockImplementation(() => {});
-    const bug = new TypeError("not a function");
+    const bug = new TypeError("not a function", { cause: "inner" });
     mockBugIn = { historySave: bug };
 
     await expect(prefetchMeetData("Buggy Etag Meet" as any)).rejects.toThrow(/athlete_history/);

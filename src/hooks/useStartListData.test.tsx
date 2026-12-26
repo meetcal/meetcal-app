@@ -383,6 +383,22 @@ describe("useStartListData", () => {
     expect(meetAthletesSaved).toHaveBeenCalledTimes(1);
   });
 
+  it("asks the server, on opening and on a pull, when reading the stored roster hits a bug", async () => {
+    const reported = jest.spyOn(console, "error").mockImplementation(() => {});
+    const bug = new TypeError("not a function");
+    jest.mocked(storedMeetData).mockReturnValue(Effect.die(bug));
+    await mount();
+    expect(hook.loading).toBe(false);
+    expect(hook.athletes).toEqual(FRESH.athletes);
+    expect(reported).toHaveBeenCalledWith("Reading the stored roster hit a bug", bug);
+
+    jest.mocked(fetchAthletesWithSession).mockResolvedValue([lifter("Later")]);
+    await act(async () => {
+      await hook.refresh();
+    });
+    expect(hook.athletes).toEqual([lifter("Later")]);
+  });
+
   it("says the load failed, and offers the retry, when asking for the roster hits a bug", async () => {
     store([], [], 0);
     const reported = jest.spyOn(console, "error").mockImplementation(() => {});
