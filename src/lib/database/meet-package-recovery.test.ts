@@ -18,6 +18,7 @@ import { athleteRow, resultRow } from '@/test-support/wire-rows';
 import { refreshCalendarEvents } from '@/utils/calendar';
 import { clearAllAthleteHistory } from './athlete-history-clears';
 import { clearMeetData } from './meet-data-clears';
+import { meetAthletesSaved } from './meet-data-saves';
 import { isMeetExplicitlyDownloaded } from './meet-downloads-registry';
 import { prefetchCriticalMeetData, prefetchMeetData } from './meet-manager';
 import { getDownloadSyncTime } from './meet-package-health';
@@ -905,4 +906,24 @@ it('syncs again on the next reconnect when a clear overtook the sync of a browse
   } finally {
     manager.stopSync();
   }
+});
+
+it('does not store a schedule whose refresh was still reading storage when its meet was removed', async () => {
+  const browsed = 'Browsed Open';
+  installMeetServer({ schedule: () => publicSchedule(143) });
+  await scheduleResource.revalidate(browsed);
+  installMeetServer({ schedule: () => publicSchedule(146) });
+  const refreshing = scheduleResource.revalidate(browsed);
+  await clearMeetData(browsed);
+  expect((await refreshing).data[0]?.sessions[0]?.startTime).toBe('11:00 AM');
+  expect(storedItem(scheduleStorageKey(browsed))).toBeUndefined();
+});
+
+it('does not store a roster handed over just before its meet was removed', async () => {
+  const browsed = 'Browsed Open';
+  const { athletes } = await getMeetData(meet);
+  const saving = meetAthletesSaved(browsed, athletes);
+  await clearMeetData(browsed);
+  expect(await Effect.runPromise(saving)).toBe(false);
+  expect(storedItem(athletesStorageKey(browsed))).toBeUndefined();
 });

@@ -61,7 +61,7 @@ const shownWithoutStoring = new WeakSet<Schedule>();
 
 export async function fetchSchedule(meet: MeetName): Promise<Schedule> {
   if (__DEV__ && (await isMockedMeet(meet))) return getMockSchedule(meet);
-  let isOvertakenByClear = false;
+  let isOvertakenByClear = isClearRunning(meet);
   for (;;) {
     await waitForClears(meet);
     const epoch = captureClearEpoch();
