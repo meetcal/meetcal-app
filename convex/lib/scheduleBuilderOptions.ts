@@ -70,6 +70,7 @@ export type BuilderOptions = Infer<typeof builderOptionsValidator>;
 export type BuilderEdit = Infer<typeof builderEditValidator>;
 export type BuilderOrder = BuilderOptions['order'];
 export type ScheduleBase = Infer<typeof scheduleBaseValidator>;
+export type BuilderWork = { options: BuilderOptions; edits: BuilderEdit[]; base?: ScheduleBase; baseVersion?: string | null };
 
 export function minutesOfClock(clock: string): number | null {
   const match = /^(\d{1,2}):(\d{2})$/.exec(clock.trim());

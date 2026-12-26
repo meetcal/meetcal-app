@@ -4,7 +4,8 @@
   "answers": [
     {
       "args": {
-        "meet": "2026 Wire Fixture Builder Open"
+        "meet": "2026 Wire Fixture Builder Open",
+        "expectedDraft": 1790855940000
       },
       "body": {
         "deleted": true

@@ -8,6 +8,8 @@ pub(crate) struct PublishedSchedule {
     #[serde(deserialize_with = "sent_or_null")]
     pub version: Option<String>,
     pub options: BuilderOptions,
+    #[serde(deserialize_with = "sent_or_null")]
+    pub source: Option<Work>,
 }
 
 #[derive(Clone, Debug, PartialEq, Deserialize)]
@@ -114,6 +116,8 @@ impl BuiltSession {
 
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 pub(crate) struct BuiltSchedule {
+    #[serde(rename = "previewHash")]
+    pub preview_hash: String,
     pub athletes: u32,
     pub sessions: Vec<BuiltSession>,
     pub warnings: Vec<BuilderWarning>,
@@ -126,6 +130,14 @@ pub(crate) struct BuiltSchedule {
 pub(crate) struct DraftSummary {
     pub meet: String,
     pub updated_at: f64,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
+pub(crate) struct DraftSnapshot {
+    #[serde(deserialize_with = "sent_or_null")]
+    pub saved: Option<SavedDraft>,
+    #[serde(deserialize_with = "sent_or_null")]
+    pub revision: Option<f64>,
 }
 
 #[derive(Clone, Debug, PartialEq, Deserialize)]
@@ -196,7 +208,9 @@ mod tests {
 
     #[test]
     fn a_meets_defaults_read_the_servers_answers() {
-        let answers = wire::fixture("scheduleBuilder:defaults").read_values::<Defaults>();
+        let answers = wire::fixture("scheduleBuilder:defaults")
+            .sometimes_omitting(&["fromPlatform", "fromSession", "occurrence"])
+            .read_values::<Defaults>();
         let shapes = answers
             .iter()
             .map(|defaults| {
@@ -211,6 +225,12 @@ mod tests {
             })
             .collect::<Vec<_>>();
         assert_eq!(shapes, [(true, Some("3"), Some(2)), (false, None, None)]);
+        let source = answers
+            .first()
+            .and_then(|defaults| defaults.published.as_ref()?.source.as_ref())
+            .unwrap();
+        assert_eq!(source.edits.len(), 7);
+        assert_eq!(source.basis.base_version.as_deref(), Some("2"));
     }
 
     #[test]
@@ -262,10 +282,10 @@ mod tests {
     fn drafts_read_the_servers_answers() {
         let answers = wire::fixture("scheduleBuilder:draft")
             .sometimes_omitting(&["fromSession", "fromPlatform", "occurrence"])
-            .read_values::<Option<SavedDraft>>();
+            .read_values::<DraftSnapshot>();
         let bases = answers
             .iter()
-            .map(|draft| draft.as_ref().map(|draft| draft.work.basis.base))
+            .map(|draft| draft.saved.as_ref().map(|draft| draft.work.basis.base))
             .collect::<Vec<_>>();
         assert_eq!(
             bases,

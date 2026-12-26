@@ -69,7 +69,7 @@ export async function websiteSeed(user: string, now: number): Promise<Record<str
     ],
     sport80_entrants: [...listed, newcomer],
     sport80_entrant_checks: [{ meet: PUBLISHED, checkedAt: now - 60_000, count: 4 }],
-    schedule_revisions: [{ meet: PUBLISHED, revision: 3 }],
+    schedule_revisions: [{ meet: PUBLISHED, revision: 3, options: published, edits: EDITS, base: 'published', baseVersion: '2' }],
     schedule_drafts: [
       { userId: user, meet: PUBLISHED, options: published, edits: EDITS, base: 'published', baseVersion: '3', updatedAt: now - 60_000 },
       { userId: user, meet: UNSCHEDULED, options: defaultBuilderOptions(unscheduledMeet), edits: [], updatedAt: now - 120_000 },

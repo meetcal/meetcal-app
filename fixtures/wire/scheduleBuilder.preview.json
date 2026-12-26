@@ -208,6 +208,7 @@
             ]
           }
         ],
+        "previewHash": "6d09e19c8b4d20ed8f356f6632fa00bdc27b6f14aea012d44926862f63a1239b",
         "changes": {
           "checkedAt": 1790855940000,
           "added": [
@@ -354,7 +355,8 @@
               }
             ]
           }
-        ]
+        ],
+        "previewHash": "9808d1676093ceef8b75d4d5d5e4d473b77a22a958d72c5b31ec8b77f177d0da"
       }
     }
   ]

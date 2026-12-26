@@ -1,5 +1,5 @@
-import { changes, defaults, exportFile, NOT_PUBLISHED, preview, saveDraft } from '../convex/scheduleBuilder';
-import { approve, BASE_GONE, decideByToken, emailContent, publish, reviewByToken, STALE_APPROVAL, STALE_BASE, stillListedProblem } from '../convex/schedulePublications';
+import { changes, defaults, exportFile, NOT_PUBLISHED, preview, saveDraft, STALE_BASE } from '../convex/scheduleBuilder';
+import { approve, BASE_GONE, decideByToken, emailContent, publish, reviewByToken, STALE_APPROVAL, stillListedProblem } from '../convex/schedulePublications';
 import { forgetSport80Entrants, recordSport80Entrants, replaceMeetAthletes, replaceMeetSchedule } from '../convex/ingest';
 import { platformLabel, renderPublicationEmail, renderReviewPage, type PublicationEmailContent, type ReviewPageContent } from '../convex/lib/schedulePublishing';
 import { sha256Hex } from '../convex/lib/tokens';
@@ -11,7 +11,7 @@ import { clockLabel, defaultBuilderOptions, HALF_SOURCE, type BuilderEdit, type 
 import { sessionRows, startListRows } from '../convex/lib/scheduleExport';
 import { joinRoster } from '../convex/lib/meetData';
 import { failureOf } from './support/errors';
-import { builderMeet } from './support/scheduleBuilder';
+import { builderMeet, previewed } from './support/scheduleBuilder';
 import { fakeServer } from './support/server';
 
 const NOW = Date.UTC(2027, 0, 10, 12);
@@ -245,7 +245,7 @@ const foldIn = [
 
 async function publishAs(store: ReturnType<typeof server>, who: string, base: 'published' | 'entries', baseVersion: string | null, edits: Args[] = []) {
   const { options } = await opened(store);
-  return store.as(who)(publish, { meet: MEET, options, edits, base, baseVersion }) as Promise<{ status: string; version: string | null }>;
+  return store.as(who)(publish, await previewed(store, who, { meet: MEET, options, edits, base, baseVersion })) as Promise<{ status: string; version: string | null }>;
 }
 
 const pendingId = (store: ReturnType<typeof server>) => String(store.docs('schedule_publications').find((p) => p.status === 'pending')?._id);
@@ -522,8 +522,8 @@ describe("the schedule's version", () => {
   it('refuses a publish and an approval once a roster without sessions was loaded by hand', async () => {
     const store = server(organizer);
     const options = defaultBuilderOptions(meetRow);
-    expect(await store.as('user_a')(publish, { meet: MEET, options, edits: [], base: 'entries', baseVersion: null })).toMatchObject({ status: 'live', version: '1' });
-    expect(await store.as('user_b')(publish, { meet: MEET, options, edits: [], base: 'entries', baseVersion: '1' })).toMatchObject({ status: 'pending' });
+    expect(await store.as('user_a')(publish, await previewed(store, 'user_a', { meet: MEET, options, edits: [], base: 'entries', baseVersion: null }))).toMatchObject({ status: 'live', version: '1' });
+    expect(await store.as('user_b')(publish, await previewed(store, 'user_b', { meet: MEET, options, edits: [], base: 'entries', baseVersion: '1' }))).toMatchObject({ status: 'pending' });
     const waiting = pendingId(store);
     await store.as(null)(replaceMeetAthletes, { meet: MEET, rows: roster().map(({ sessionNumber: _n, sessionPlatform: _p, ...row }) => row), allowUnchecked: true });
     expect(await failureOf(store.as('user_a')(publish, { meet: MEET, options, edits: [], base: 'entries', baseVersion: '1' }))).toEqual({ status: 409, error: STALE_BASE });
@@ -536,7 +536,7 @@ describe('rebuilding from the start list', () => {
     const hal: Lifter = { memberId: '111', name: 'Hal Off', gender: 'Men', weightClass: '89', entryTotal: 140 };
     const ivy: Lifter = { memberId: '112', name: 'Ivy Back', gender: 'Women', weightClass: '58', entryTotal: 75 };
     const unscheduled = (lifter: Lifter) => ({ ...entrant(lifter), meet: MEET, adaptive: false });
-    const store = server({ ...organizer, athletes: [...roster(), unscheduled(hal), unscheduled(ivy)] });
+    const store = server({ athletes: [...roster(), unscheduled(hal), unscheduled({ ...ivy, weightClass: '63' })] });
     await store.record([...sport80Today(), listed(ivy)]);
     const answer = (await store.as(null)(changes, { meet: MEET })) as Board['changes'];
     expect(answer.added.map((a) => a.athlete.name)).toContain('Ivy Back');
@@ -546,7 +546,8 @@ describe('rebuilding from the start list', () => {
     expect(names).toContain('Ivy Back');
     expect(names).not.toContain('Hal Off');
     await publishAs(store, 'user_a', 'entries', version);
-    expect(store.rows('athletes').filter((a) => a.name === 'Ivy Back')).toEqual([expect.objectContaining({ sessionNumber: expect.any(Number) })]);
+    await store.as(null)(approve, { publicationId: store.docs('schedule_publications')[0]?._id });
+    expect(store.rows('athletes').filter((a) => a.name === 'Ivy Back')).toEqual([expect.objectContaining({ weightClass: '58', sessionNumber: expect.any(Number) })]);
     expect(store.rows('athletes').find((a) => a.name === 'Hal Off')?.sessionNumber).toBeUndefined();
   });
 });
@@ -559,7 +560,7 @@ describe('a draft on the published schedule', () => {
       session_schedule: [scheduleRow(1, '09:00:00', 'W 58'), { ...scheduleRow(2, '11:00:00', 'W 63'), platform: longName }],
     });
     const { options } = await opened(store);
-    const save = (platforms: string[]) => store.as('user_a')(saveDraft, { meet: MEET, options: { ...options, platforms }, edits: [], base: 'published', baseVersion: null });
+    const save = (platforms: string[]) => store.as('user_a')(saveDraft, { meet: MEET, options: { ...options, platforms }, edits: [], base: 'published', baseVersion: null, expectedDraft: null });
     expect(await save(['Red', longName])).toMatchObject({ meet: MEET });
     expect(await failureOf(save(['Red', '']))).toMatchObject({ status: 400 });
     expect(await failureOf(save(['Red', 'x'.repeat(31)]))).toMatchObject({ status: 400 });
@@ -657,13 +658,72 @@ describe('overlaps on a hand-loaded schedule', () => {
   });
 });
 
+describe('a pending publish when Sport80 changes', () => {
+  const swap = [{ kind: 'swapSessions', session: 1, withSession: 3 }];
+
+  it('is still approved when only its unplaced or withdrawn lists change, and writes what was submitted', async () => {
+    const store = server();
+    await store.record(sport80Today());
+    const { options } = await opened(store);
+    const submitted = await store.as(null)(preview, { meet: MEET, options, edits: swap, base: 'published' }) as Board;
+    await publishAs(store, 'user_b', 'published', null, swap);
+    const newcomer: Lifter = { memberId: '121', name: 'Kai New', gender: 'Women', weightClass: '58', entryTotal: 60 };
+    await store.record([...sport80Today().filter((row) => row.name !== 'Ann Lee'), listed(newcomer)]);
+    await store.as(null)(approve, { publicationId: pendingId(store) });
+    expect(store.rows('athletes').map((a) => [a.name, a.sessionNumber]).sort()).toEqual(submitted.sessions.flatMap((s) => s.groups.flatMap((g) => g.athletes.map((a) => [a.name, s.number]))).sort());
+  });
+
+  it('is still approved when a new total only reorders lifters within a session', async () => {
+    const entered = (lifter: Lifter) => ({ ...entrant(lifter), meet: MEET, adaptive: false });
+    const store = server({ session_schedule: [], athletes: [entered(ann), entered(bea)] });
+    const options = defaultBuilderOptions(meetRow);
+    await store.as('user_b')(publish, await previewed(store, 'user_b', { meet: MEET, options, edits: [] }));
+    const annRow = store.docs('athletes').find((row) => row.name === 'Ann Lee');
+    await store.db.patch(String(annRow?._id), { entryTotal: 95 });
+    await store.as(null)(approve, { publicationId: pendingId(store) });
+    expect(store.rows('athletes').map((a) => [a.name, a.sessionNumber])).toEqual([['Ann Lee', 1], ['Bea Cho', 1]]);
+  });
+
+  it('emails why it cannot be approved instead of an empty schedule', async () => {
+    const store = server();
+    await publishAs(store, 'user_b', 'published', null, swap);
+    await store.as(null)(replaceMeetSchedule, { meet: MEET, rows: publishedRows() });
+    const { html } = renderPublicationEmail((await store.as(null)(emailContent, { publicationId: pendingId(store) })) as PublicationEmailContent);
+    expect(html).toContain(STALE_APPROVAL);
+    expect(html).not.toContain('0 athletes');
+  });
+});
+
 describe('an added entrant already on the roster without a session', () => {
   it('is placed on that row, matched by name and gender when it has no member id, not added again', async () => {
     const jane: Lifter = { memberId: 'noid:jane-doe', name: 'Jane Doe', gender: 'Women', weightClass: '58', entryTotal: 85 };
     const store = server({ ...organizer, athletes: [...roster(), { ...entrant(jane), meet: MEET, adaptive: false }] });
-    await store.record([...sport80Today(), listed({ ...jane, memberId: '120' })]);
+    await store.record([...sport80Today(), listed({ ...jane, memberId: '120', weightClass: '63' })]);
     await publishAs(store, 'user_a', 'published', null, [{ kind: 'addAthlete', athlete: '120|jane doe', toSession: 1, toPlatform: 'Red' }]);
-    expect(store.rows('athletes').filter((a) => a.name === 'Jane Doe').map((a) => [a.memberId, a.sessionNumber, a.sessionPlatform])).toEqual([['noid:jane-doe', 1, 'Red']]);
+    expect(store.rows('athletes').filter((a) => a.name === 'Jane Doe').map((a) => [a.memberId, a.weightClass, a.sessionNumber, a.sessionPlatform])).toEqual([['120', '63', 1, 'Red']]);
+  });
+
+  it('keeps a numbered lifter and an unnumbered namesake apart', async () => {
+    const jane: Lifter = { memberId: '120', name: 'Jane Doe', gender: 'Women', weightClass: '58', entryTotal: 85 };
+    const namesake: Lifter = { ...jane, memberId: 'noid:jane-doe', weightClass: '63', entryTotal: 100 };
+    const addNamesake = { kind: 'addAthlete', athlete: 'noid:jane-doe|jane doe', toSession: 1, toPlatform: 'Red' };
+    const addJane = { kind: 'addAthlete', athlete: '120|jane doe', toSession: 3, toPlatform: 'Red' };
+    for (const [edits, janeSession] of [[[addNamesake, addJane], 3], [[addNamesake], undefined]] as const) {
+      const store = server({ ...organizer, athletes: [...roster(), { ...entrant(jane), meet: MEET, adaptive: false }] });
+      await store.record([...sport80Today(), listed(jane), listed(namesake)]);
+      await publishAs(store, 'user_a', 'published', null, [...edits]);
+      expect(store.rows('athletes').filter((a) => a.name === 'Jane Doe').map((a) => [a.memberId, a.weightClass, a.sessionNumber]).sort()).toEqual([['120', '58', janeSession], ['noid:jane-doe', '63', 1]]);
+    }
+  });
+
+  it('keeps the member id and WSO the roster knows when Sport80 lists the lifter without them', async () => {
+    const jane: Lifter = { memberId: '120', name: 'Jane Doe', gender: 'Women', weightClass: '58', entryTotal: 85 };
+    for (const memberId of ['120', 'noid:jane-doe']) {
+      const store = server({ ...organizer, athletes: [...roster(), { ...entrant(jane), wso: 'Texas', meet: MEET, adaptive: false }] });
+      await store.record([...sport80Today(), listed({ ...jane, memberId, weightClass: '63' })]);
+      await publishAs(store, 'user_a', 'published', null, [{ kind: 'addAthlete', athlete: `${memberId}|jane doe`, toSession: 1, toPlatform: 'Red' }]);
+      expect(store.rows('athletes').filter((a) => a.name === 'Jane Doe')).toMatchObject([{ memberId: '120', wso: 'Texas', weightClass: '63', sessionNumber: 1 }]);
+    }
   });
 });
 
