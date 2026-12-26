@@ -206,24 +206,24 @@ jobs:
           cache: npm
           cache-dependency-path: web/package-lock.json
 
-      - uses: actions/download-artifact@v8
-        with:
-          name: meetcal-web-dist
-          path: web/dist
+      - parallel:
+          - uses: actions/download-artifact@v8
+            with:
+              name: meetcal-web-dist
+              path: web/dist
+          - name: Install test dependencies
+            run: npm ci --ignore-scripts
 
-      - name: Install test dependencies
-        run: npm ci --ignore-scripts
-
-      - name: Install the browser
-        run: |
-          up_to_three_times() { "$@" || "$@" || "$@"; }
-          echo 'APT::Get::Download-Only "true";' > "$RUNNER_TEMP/download-only.conf"
-          up_to_three_times sudo env "PATH=$PATH" "APT_CONFIG=$RUNNER_TEMP/download-only.conf" timeout 240 npx playwright install-deps ${{ matrix.browser }}
-          npx playwright install --with-deps --only-shell ${{ matrix.browser }}
-
-      - name: Balance WebKit tests by duration
-        if: matrix.browser == 'webkit'
-        run: node scripts/webkit-shards.mjs
+      - parallel:
+          - name: Install the browser
+            run: |
+              up_to_three_times() { "$@" || "$@" || "$@"; }
+              echo 'APT::Get::Download-Only "true";' > "$RUNNER_TEMP/download-only.conf"
+              up_to_three_times sudo env "PATH=$PATH" "APT_CONFIG=$RUNNER_TEMP/download-only.conf" timeout 240 npx playwright install-deps ${{ matrix.browser }}
+              npx playwright install --with-deps --only-shell ${{ matrix.browser }}
+          - name: Balance WebKit tests by duration
+            if: matrix.browser == 'webkit'
+            run: node scripts/webkit-shards.mjs
 
       - name: Run browser tests
         run: npm run test:e2e -- ${{ matrix.select }}
