@@ -2,7 +2,7 @@ import React from "react";
 import { act, create } from "react-test-renderer";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { AppState, type AppStateStatus } from "react-native";
-import { useSavedSessions } from "@/hooks/useSavedSessions";
+import { SIGN_IN_GRACE_MS, useSavedSessions } from "@/hooks/useSavedSessions";
 import { clearLocalUserData } from "@/lib/account-deletion";
 import { clearAccountDeleted } from "@/lib/deleted-accounts";
 import { fetchApiSchedule } from "@/lib/api/meets-api";
@@ -24,11 +24,13 @@ import { reindexAppEntities } from "@/utils/appIntents";
 import {
   countPendingWrites,
   flushOutbox,
+  getSavedSessionsOutboxKey,
   markSessionPut,
   MAX_SAVED_SESSION_ATHLETE_NAMES,
   readOutbox,
 } from "@/lib/saved-sessions-outbox";
 import { MAX_RECONCILE_FETCHES } from "@/lib/saved-sessions-load";
+import { getSessionEditTimesKey, hasEditSince, readSessionEditTimes } from "@/lib/session-edit-times";
 import type { LiftResult } from "@/data/types/athletes";
 import type { Schedule } from "@/types/schedule";
 import { itemAt } from "@/test-support/checked-access";
@@ -115,6 +117,9 @@ jest.mock("@/utils/savedWidget", () => ({
 }));
 
 jest.mock("@/utils/appIntents", () => ({ reindexAppEntities: jest.fn() }));
+
+jest.mock("expo-notifications", () => ({ getPermissionsAsync: async () => ({ status: "granted" }) }));
+jest.mock("@/utils/watchBridge", () => ({ hasWatchBridge: () => true }));
 
 jest.mock("@/utils/notifications", () => ({
   NOTIFICATION_ENABLED_KEY: "notificationsEnabled",
@@ -298,6 +303,17 @@ function apiRow(id: string) {
     athlete_names: [],
     updated_at: 1,
   };
+}
+
+function answerFromStoredRows() {
+  const rows = new Map<string, ReturnType<typeof apiRow>>();
+  mockFetchSavedSessions.mockImplementation(async () => [...rows.values()]);
+  mockPutSavedSession.mockImplementation(async (_token, id, { date }) => {
+    rows.set(id, { ...apiRow(id), date: date ?? "" });
+    return { session_id: id, updated_at: 1 };
+  });
+  mockDeleteSavedSession.mockImplementation(async (_token, id) => ({ deleted: rows.delete(id) }));
+  return rows;
 }
 
 describe("saveAllFromAthletes", () => {
@@ -632,6 +648,48 @@ describe("server reconcile with the pending-writes outbox", () => {
     ]);
   });
 
+  it.each(["save", "remove"])("uploads sessions from before the outbox even when a new %s is sent first", async (action) => {
+    const server = answerFromStoredRows();
+    await AsyncStorage.setItem(SESSION_KEY, JSON.stringify([makeSession("old"), makeSession("older")]));
+    mockGetToken.mockResolvedValue(null);
+    const offline = await mountHook();
+    await act(async () => {
+      if (action === "save") await offline.current.saveSession(makeSession("new"));
+      else await offline.current.removeSession("older");
+    });
+    mockGetToken.mockResolvedValue(TOKEN);
+    const hook = await mountHook();
+    const expected = action === "save" ? ["new", "old", "older"] : ["old"];
+    expect(hook.current.savedSessions.map((row) => row.id).sort()).toEqual(expected);
+    expect([...server.keys()].sort()).toEqual(expected);
+    expect(countPendingWrites(await readOutbox("user_1"))).toBe(0);
+  });
+
+  it("holds a new save until it knows whether sessions from before the outbox reached the server", async () => {
+    await AsyncStorage.setItem(SESSION_KEY, JSON.stringify([makeSession("old")]));
+    mockFetchSavedSessions.mockRejectedValue(new MeetCalApiError("down", 503, ""));
+    const hook = await mountHook();
+    await act(async () => { expect(await hook.current.saveSession(makeSession("new"))).toBe(true); });
+    expect(mockPutSavedSession).not.toHaveBeenCalled();
+    expect(hook.current.syncFailed).toBe(true);
+    mockFetchSavedSessions.mockResolvedValue([apiRow("tablet")]);
+    await act(async () => hook.current.loadSavedSessions());
+    expect(mockPutSavedSession.mock.calls.map(([, id]) => id)).toEqual(["new"]);
+    expect(hook.current.syncFailed).toBe(false);
+  });
+
+  it("does not adopt a retried phone save as legacy data after a tablet removed it", async () => {
+    const row = makeSession("a");
+    await AsyncStorage.setItem(SESSION_KEY, JSON.stringify([row]));
+    await markSessionPut("user_1", row);
+    mockPutSavedSession.mockRejectedValueOnce(new Error("reply lost"));
+    await flushOutbox("user_1", async () => TOKEN);
+    const hook = await mountHook();
+    expect(mockPutSavedSession.mock.calls).toHaveLength(2);
+    expect(mockPutSavedSession.mock.calls[1]).toEqual(mockPutSavedSession.mock.calls[0]);
+    expect(hook.current.savedSessions).toEqual([]);
+  });
+
   it("fetches the list again when the server refuses a write while it is read", async () => {
     const hook = await mountHook();
     let resolveFetch: (rows: ReturnType<typeof apiRow>[]) => void = () => {};
@@ -658,7 +716,7 @@ describe("server reconcile with the pending-writes outbox", () => {
       await loading;
     });
 
-    expect(mockFetchSavedSessions.mock.calls.length - fetchesBefore).toBe(2);
+    expect(mockFetchSavedSessions.mock.calls.length - fetchesBefore).toBe(3);
     expect(hook.current.savedSessions.map((s) => s.id)).toEqual(["Test-Meet-1-Red"]);
   });
 
@@ -724,6 +782,7 @@ describe("server reconcile with the pending-writes outbox", () => {
       await hook.current.saveSession(makeSession("Test-Meet-1-Red", { notes: "kept" }));
     });
     mockPutSavedSession.mockRejectedValueOnce(new MeetCalApiError("notes too long", 400, ""));
+    mockFetchSavedSessions.mockRejectedValueOnce(new Error("offline"));
 
     let saved = true;
     await act(async () => {
@@ -768,7 +827,7 @@ describe("server reconcile with the pending-writes outbox", () => {
 
   it("uploads rows from a pre-outbox build once when the server has none", async () => {
     await AsyncStorage.setItem(SESSION_KEY, JSON.stringify([makeSession("Test-Meet-1-Red")]));
-    mockFetchSavedSessions.mockResolvedValue([]);
+    answerFromStoredRows();
 
     const hook = await mountHook();
 
@@ -807,6 +866,47 @@ describe("server reconcile with the pending-writes outbox", () => {
     await flushEffects();
 
     expect(hook.current.savedSessions).toEqual([]);
+    expect(hook.current.isLoading).toBe(false);
+  });
+
+  it("shows the list again after signing out and back in while an earlier load is slow", async () => {
+    const { getCachedAuthState } = jest.requireMock("@/lib/authCache");
+    mockFetchSavedSessions.mockResolvedValue([apiRow("Test-Meet-1-Red")]);
+    const hook = await mountHook();
+    const switchTo = async (user: typeof mockClerkUser) => {
+      mockClerkUser = user;
+      if (!user) getCachedAuthState.mockResolvedValueOnce({ isSignedIn: false, userId: null });
+      await hook.rerender();
+    };
+    let finishSlowRead = () => {};
+    mockFetchSavedSessions.mockImplementationOnce(() => new Promise((resolve) => {
+      finishSlowRead = () => resolve([apiRow("Test-Meet-1-Red")]);
+    }));
+    await act(async () => { void hook.current.loadSavedSessions(); });
+    await switchTo(null);
+    await switchTo({ id: "user_1" });
+    await switchTo(null);
+    await act(async () => { void hook.current.loadSavedSessions(); });
+    await switchTo({ id: "user_1" });
+    await act(async () => finishSlowRead());
+    await flushEffects();
+
+    expect(hook.current.savedSessions.map(({ id }) => id)).toEqual(["Test-Meet-1-Red"]);
+    expect(hook.current.isLoading).toBe(false);
+    expect(hook.current.syncFailed).toBe(false);
+  });
+
+  it("still says the list is not synced after a later save clears an expired sign-in", async () => {
+    mockFetchSavedSessions.mockRejectedValueOnce(new MeetCalApiError("expired", 401, ""));
+    const hook = await mountHook();
+    expect(hook.current.authExpired).toBe(true);
+
+    await act(async () => { await hook.current.saveSession(makeSession("y")); });
+    expect(hook.current.authExpired).toBe(false);
+    expect(hook.current.syncFailed).toBe(true);
+
+    await act(async () => { await hook.current.loadSavedSessions(); });
+    expect(hook.current.syncFailed).toBe(false);
   });
 
   it("replays the outbox when the network comes back", async () => {
@@ -872,6 +972,7 @@ describe("server reconcile with the pending-writes outbox", () => {
   it("reconciles with the server when Clerk resolves the id the cache already gave", async () => {
     mockClerkUser = null;
     await AsyncStorage.setItem(SESSION_KEY, JSON.stringify([makeSession("Test-Meet-1-Red")]));
+    await AsyncStorage.setItem("@saved_sessions_outbox_seeded_user_1", "1");
     const hook = await mountHook();
     expect(hook.current.savedSessions).toHaveLength(1);
     expect(mockFetchSavedSessions).not.toHaveBeenCalled();
@@ -902,6 +1003,7 @@ describe("server reconcile with the pending-writes outbox", () => {
   });
 
   it("prunes only once RevenueCat confirms the subscription, not on the cached hint", async () => {
+    answerFromStoredRows();
     await AsyncStorage.setItem(SESSION_KEY, JSON.stringify([makeSession("Test-Meet-1-Red", STARTED)]));
     mockFetchUserPreferences.mockResolvedValue({ auto_unsave_started_sessions: true });
     mockConfirmedIsSubscribed = null;
@@ -917,6 +1019,7 @@ describe("server reconcile with the pending-writes outbox", () => {
   });
 
   it("never prunes on the previous account's confirmed subscription after a switch", async () => {
+    answerFromStoredRows();
     await AsyncStorage.setItem(SESSION_KEY, JSON.stringify([makeSession("Test-Meet-1-Red", STARTED)]));
     mockFetchUserPreferences.mockResolvedValue({ auto_unsave_started_sessions: true });
     mockConfirmedFor = "user_0";
@@ -947,6 +1050,7 @@ describe("server reconcile with the pending-writes outbox", () => {
   });
 
   it("never prunes for a lapse RevenueCat reports, though the cache says subscribed", async () => {
+    answerFromStoredRows();
     await AsyncStorage.setItem(SESSION_KEY, JSON.stringify([makeSession("Test-Meet-1-Red", STARTED)]));
     mockFetchUserPreferences.mockResolvedValue({ auto_unsave_started_sessions: true });
     mockConfirmedIsSubscribed = false;
@@ -1064,6 +1168,744 @@ describe("destructive writes: resets, removals and batch saves", () => {
     return hook;
   }
 
+  describe.each(["save", "remove", "reset", "reset all"])("interrupted %s", (action) => {
+    const id = "Test-Meet-1-Red";
+    const other = "Other-Meet-1-Red";
+    const apply = (hook: Hook) => action === "save" ? hook.saveSession(makeSession(id, { notes: "new" }))
+      : action === "remove" ? hook.removeSession(id)
+      : hook.resetAllSessions(action === "reset" ? "Test Meet" : undefined);
+
+    it.each(["queue", "list", "watch", "ready", "ack"].flatMap((boundary) =>
+      ["lost", "rejected"].map((fault) => ({ boundary, fault }))))("recovers after a $fault $boundary write", async ({ boundary, fault }) => {
+      const hook = await mountWithTwoMeets();
+      const write = jest.mocked(AsyncStorage.setItem);
+      const original = write.getMockImplementation()!;
+      let queueWrites = 0;
+      let interrupted = false;
+      const started = Date.now();
+      write.mockImplementation(async (key, value) => {
+        const step = key === SESSION_KEY ? "list" : key === getSessionEditTimesKey("user_1") ? "watch"
+          : key === getSavedSessionsOutboxKey("user_1") ? ["queue", "ready", "ack"][queueWrites++] : null;
+        if (step === boundary) {
+          interrupted = true;
+          if (fault === "lost") return;
+          throw new Error("disk full");
+        }
+        return original(key, value);
+      });
+      try {
+        await act(async () => { expect(await apply(hook.current)).toBe(boundary !== "queue"); });
+      } finally {
+        write.mockImplementation(original);
+      }
+      expect(interrupted).toBe(true);
+      const expected = boundary === "queue" || action === "save" ? [id, other] : action === "reset all" ? [] : [other];
+      const check = (state: Hook) => {
+        expect(state.savedSessions.map((row) => row.id)).toEqual(expected);
+        if (action === "save") expect(state.savedSessions[0]?.notes).toBe(boundary === "queue" ? undefined : "new");
+      };
+      check(hook.current);
+      expect(hook.current.syncFailed).toBe(boundary !== "queue");
+      const sent = () => [...mockPutSavedSession.mock.calls, ...mockDeleteSavedSession.mock.calls, ...mockDeleteSavedSessions.mock.calls];
+      expect(sent()).toHaveLength(boundary === "ack" ? 1 : 0);
+      mockGetToken.mockResolvedValue(null);
+      const restarted = await mountHook();
+      check(restarted.current);
+      expect(hasEditSince(await readSessionEditTimes("user_1"), id, "Test Meet", started)).toBe(boundary !== "queue");
+      mockGetToken.mockResolvedValue(TOKEN);
+      const tablet = { ...apiRow(id), notes: "tablet" };
+      mockFetchSavedSessions.mockResolvedValue([tablet]);
+      await act(async () => restarted.current.loadSavedSessions());
+      expect(sent()).toHaveLength(boundary === "queue" ? 0 : boundary === "ack" ? 2 : 1);
+      if (boundary === "ack") expect(sent()[1]).toEqual(sent()[0]);
+      expect(countPendingWrites(await readOutbox("user_1"))).toBe(0);
+      expect(restarted.current.savedSessions.map((row) => row.notes)).toEqual(["tablet"]);
+    });
+
+    it("restores the previous state after a definitive refusal", async () => {
+      const hook = await mountWithTwoMeets();
+      const before = hook.current.savedSessions;
+      const refusal = new MeetCalApiError("invalid", 400, "");
+      mockPutSavedSession.mockRejectedValueOnce(refusal);
+      mockDeleteSavedSession.mockRejectedValueOnce(refusal);
+      mockDeleteSavedSessions.mockRejectedValueOnce(refusal);
+      await act(async () => { expect(await apply(hook.current)).toBe(false); });
+      expect(hook.current.savedSessions).toEqual(expect.arrayContaining(before));
+      expect(countPendingWrites(await readOutbox("user_1"))).toBe(0);
+    });
+  });
+
+  it.each(["remove", "reset", "reset all", "reset then remove"])("discards an older build's uncommitted %s before replay", async (action) => {
+    const id = "Test-Meet-1-Red";
+    await AsyncStorage.setItem(SESSION_KEY, JSON.stringify([makeSession(id)]));
+    await AsyncStorage.setItem(getSavedSessionsOutboxKey("user_1"), JSON.stringify({
+      sessions: action.endsWith("remove") ? { [id]: { op: "delete", rev: 5, meet: "Test Meet" } } : {},
+      resets: action === "remove" ? {} : { [action === "reset" ? "Test Meet" : "*"]: 4 },
+      nextRev: 6,
+    }));
+    mockFetchSavedSessions.mockResolvedValue([apiRow(id)]);
+    const hook = await mountHook();
+    expect(hook.current.isSessionSaved(id)).toBe(true);
+    expect(countPendingWrites(await readOutbox("user_1"))).toBe(0);
+    expect(mockDeleteSavedSession).not.toHaveBeenCalled();
+    expect(mockDeleteSavedSessions).not.toHaveBeenCalled();
+  });
+
+  it("never reports a reset as failed when the first write and its readbacks lose their replies", async () => {
+    const hook = await mountWithTwoMeets();
+    const write = jest.mocked(AsyncStorage.setItem);
+    const original = write.getMockImplementation()!;
+    write.mockImplementationOnce(async (key, value) => {
+      await original(key, value);
+      const error = new Error("storage unavailable");
+      jest.mocked(AsyncStorage.getItem).mockRejectedValueOnce(error).mockRejectedValueOnce(error).mockRejectedValueOnce(error);
+      throw error;
+    });
+    await act(async () => { expect(await hook.current.resetAllSessions()).toBe(true); });
+    expect(hook.current.syncFailed).toBe(true);
+    expect(hook.current.savedSessions).toEqual([]);
+    expect(mockDeleteSavedSessions).not.toHaveBeenCalled();
+    mockFetchSavedSessions.mockResolvedValue([]);
+    await act(async () => hook.current.loadSavedSessions());
+    expect(mockDeleteSavedSessions).toHaveBeenCalledTimes(1);
+    expect(hook.current.syncFailed).toBe(false);
+  });
+
+  it("does not report a committed reset as failed after stale verification reads", async () => {
+    const hook = await mountWithTwoMeets();
+    const write = jest.mocked(AsyncStorage.setItem);
+    const original = write.getMockImplementation()!;
+    write.mockImplementationOnce(async (key, value) => {
+      const before = await AsyncStorage.getItem(key);
+      await original(key, value);
+      jest.mocked(AsyncStorage.getItem).mockResolvedValueOnce(before).mockResolvedValueOnce(before);
+    });
+    await act(async () => { expect(await hook.current.resetAllSessions()).toBe(true); });
+    expect(hook.current.savedSessions).toEqual([]);
+    expect(mockDeleteSavedSessions).toHaveBeenCalledTimes(1);
+  });
+
+  it("cannot replay a refused reset after a silently lost acknowledgement clear", async () => {
+    const hook = await mountWithTwoMeets();
+    mockDeleteSavedSessions.mockImplementationOnce(async () => {
+      jest.mocked(AsyncStorage.setItem).mockResolvedValueOnce(undefined);
+      throw new MeetCalApiError("invalid", 400, "");
+    });
+    await act(async () => { expect(await hook.current.resetAllSessions()).toBe(false); });
+    await act(async () => hook.current.loadSavedSessions());
+    expect(mockDeleteSavedSessions).toHaveBeenCalledTimes(1);
+    expect(hook.current.savedSessions).toHaveLength(2);
+  });
+
+  it("restores a refused delete without discarding a concurrent save elsewhere", async () => {
+    const hook = await mountWithTwoMeets();
+    let refuse = () => {};
+    mockDeleteSavedSession.mockImplementationOnce(() => new Promise((_resolve, reject) => {
+      refuse = () => reject(new MeetCalApiError("invalid", 400, ""));
+    }));
+    let removal = Promise.resolve(true);
+    let saving = Promise.resolve(false);
+    await act(async () => { removal = hook.current.removeSession("Test-Meet-1-Red"); });
+    await act(async () => { saving = hook.current.saveSession(makeSession("new")); });
+    mockFetchSavedSessions.mockResolvedValue([
+      apiRow("Test-Meet-1-Red"),
+      { ...apiRow("Other-Meet-1-Red"), meet: OTHER_MEET },
+      apiRow("new"),
+    ]);
+    await act(async () => {
+      refuse();
+      expect(await removal).toBe(false);
+      expect(await saving).toBe(true);
+    });
+    expect(hook.current.savedSessions.map((row) => row.id).sort()).toEqual(["Other-Meet-1-Red", "Test-Meet-1-Red", "new"]);
+  });
+
+  it("says a write is pending only until a later action delivers it", async () => {
+    const hook = await mountHook();
+    mockPutSavedSession.mockRejectedValueOnce(new MeetCalApiError("down", 503, ""));
+    await act(async () => { await hook.current.saveSession(makeSession("a")); });
+    expect(hook.current.syncFailed).toBe(true);
+    await act(async () => { await hook.current.saveSession(makeSession("b")); });
+    expect(countPendingWrites(await readOutbox("user_1"))).toBe(0);
+    expect(hook.current.syncFailed).toBe(false);
+  });
+
+  it("does not say a first attempt failed while it is still being sent", async () => {
+    const hook = await mountHook();
+    let answer = () => {};
+    mockPutSavedSession.mockImplementationOnce((_token, id) => new Promise((resolve) => {
+      answer = () => resolve({ session_id: id, updated_at: 1 });
+    }));
+    let saving = Promise.resolve(false);
+    let loading = Promise.resolve();
+    await act(async () => { saving = hook.current.saveSession(makeSession("a")); });
+    await act(async () => { loading = hook.current.loadSavedSessions(); });
+    expect(mockPutSavedSession).toHaveBeenCalledTimes(1);
+    expect(hook.current.syncFailed).toBe(false);
+    await act(async () => { answer(); await Promise.all([saving, loading]); });
+    expect(hook.current.syncFailed).toBe(false);
+  });
+
+  it("stops saying a change is pending once a later save repairs the list and sends both", async () => {
+    const hook = await mountHook();
+    const write = jest.mocked(AsyncStorage.setItem);
+    const original = write.getMockImplementation()!;
+    write.mockImplementation(async (key, value) => {
+      if (key === SESSION_KEY) throw new Error("disk full");
+      return original(key, value);
+    });
+    await act(async () => { await hook.current.saveSession(makeSession("a")); });
+    write.mockImplementation(original);
+    expect(hook.current.syncFailed).toBe(true);
+    await act(async () => { await hook.current.saveSession(makeSession("b")); });
+    expect(mockPutSavedSession.mock.calls.map(([, id]) => id)).toEqual(["a", "b"]);
+    expect(hook.current.syncFailed).toBe(false);
+  });
+
+  it.each(["save", "remove"])("reports a refused %s whose first flush stopped for another edit", async (action) => {
+    const hook = await mountWithTwoMeets();
+    const id = action === "save" ? "new" : "Test-Meet-1-Red";
+    let answerFirst = () => {};
+    let releaseList = () => {};
+    mockPutSavedSession.mockImplementation(async (_token, key) => {
+      if (key === "first") await new Promise<void>((resolve) => { answerFirst = resolve; });
+      if (key === "new") throw new MeetCalApiError("invalid", 400, "");
+      return { session_id: key, updated_at: 1 };
+    });
+    mockDeleteSavedSession.mockRejectedValue(new MeetCalApiError("invalid", 400, ""));
+    const write = jest.mocked(AsyncStorage.setItem);
+    const original = write.getMockImplementation()!;
+    const results: Promise<boolean>[] = [];
+    await act(async () => { results.push(hook.current.saveSession(makeSession("first"))); });
+    await act(async () => {
+      results.push(action === "save" ? hook.current.saveSession(makeSession(id)) : hook.current.removeSession(id));
+    });
+    write.mockImplementation(async (key, value) => {
+      if (key === SESSION_KEY && value.includes('"last"')) await new Promise<void>((resolve) => { releaseList = resolve; });
+      return original(key, value);
+    });
+    await act(async () => { results.push(hook.current.saveSession(makeSession("last"))); });
+    await act(async () => { answerFirst(); });
+    write.mockImplementation(original);
+    await act(async () => { releaseList(); expect(await Promise.all(results)).toEqual([true, false, true]); });
+    expect(hook.current.isSessionSaved(id)).toBe(action === "remove");
+    expect(countPendingWrites(await readOutbox("user_1"))).toBe(0);
+  });
+
+  it.each(["save", "remove"])("sends the queued %s again when the save that replaced it is refused", async (action) => {
+    const hook = await mountWithTwoMeets();
+    const id = "Test-Meet-1-Red";
+    mockGetToken.mockResolvedValue(null);
+    await act(async () => {
+      if (action === "save") await hook.current.saveSession(makeSession(id, { notes: "v1" }));
+      else await hook.current.removeSession(id);
+    });
+    mockGetToken.mockResolvedValue(TOKEN);
+    mockFetchSavedSessions.mockRejectedValueOnce(new Error("offline"));
+    mockPutSavedSession.mockRejectedValueOnce(new MeetCalApiError("invalid", 400, ""));
+    await act(async () => { expect(await hook.current.saveSession(makeSession(id, { notes: "v2" }))).toBe(false); });
+    expect(mockPutSavedSession.mock.calls.map(([, , body]) => body.notes)).toEqual(action === "save" ? ["v2", "v1"] : ["v2"]);
+    expect(mockDeleteSavedSession).toHaveBeenCalledTimes(action === "save" ? 0 : 1);
+    expect(hook.current.savedSessions.filter((row) => row.id === id).map((row) => row.notes)).toEqual(action === "save" ? ["v1"] : []);
+    expect(countPendingWrites(await readOutbox("user_1"))).toBe(0);
+  });
+
+  it("takes the server's list when the write restored by a refusal is refused too", async () => {
+    const hook = await mountWithTwoMeets();
+    mockGetToken.mockResolvedValue(null);
+    await act(async () => { await hook.current.saveSession(makeSession("a", { notes: "v1" })); });
+    mockGetToken.mockResolvedValue(TOKEN);
+    mockPutSavedSession.mockRejectedValue(new MeetCalApiError("too many", 400, ""));
+    await act(async () => { expect(await hook.current.saveSession(makeSession("a", { notes: "v2" }))).toBe(false); });
+    await flushEffects();
+    expect(mockPutSavedSession).toHaveBeenCalledTimes(2);
+    expect(hook.current.savedSessions.map((row) => row.id).sort()).toEqual(["Other-Meet-1-Red", "Test-Meet-1-Red"]);
+    expect(hook.current.syncFailed).toBe(false);
+  });
+
+  describe("cold start with a write still queued", () => {
+    beforeEach(async () => {
+      mockGetToken.mockResolvedValue(null);
+      const earlier = await mountHook();
+      await act(async () => { await earlier.current.saveSession(makeSession("a")); });
+      expect(earlier.current.syncFailed).toBe(true);
+    });
+
+    it("does not say syncing failed until the first attempt has", async () => {
+      mockGetToken.mockResolvedValue(TOKEN);
+      let fail = () => {};
+      mockPutSavedSession.mockImplementationOnce(() => new Promise((_resolve, reject) => {
+        fail = () => reject(new MeetCalApiError("down", 503, ""));
+      }));
+      const hook = await mountHook();
+      expect(mockPutSavedSession).toHaveBeenCalledTimes(1);
+      expect(hook.current.syncFailed).toBe(false);
+      await act(async () => { fail(); });
+      expect(hook.current.syncFailed).toBe(true);
+    });
+
+    it("says so when there is no token to send it with", async () => {
+      const hook = await mountHook();
+      expect(hook.current.syncFailed).toBe(true);
+    });
+
+    it.each(["reopening", "saving again"])("gives sign-in a moment before saying so after %s", async (step) => {
+      mockClerkUser = null;
+      jest.useFakeTimers({ doNotFake: ["nextTick", "setImmediate", "queueMicrotask", "Date", "performance"] });
+      try {
+        const hook = await mountHook();
+        if (step === "saving again") await act(async () => { await hook.current.saveSession(makeSession("b")); });
+        expect(hook.current.isSessionSaved("a")).toBe(true);
+        expect(hook.current.syncFailed).toBe(false);
+        await act(async () => { await jest.advanceTimersByTimeAsync(SIGN_IN_GRACE_MS); });
+        expect(hook.current.syncFailed).toBe(true);
+      } finally {
+        jest.useRealTimers();
+      }
+    });
+  });
+
+  it("takes a refused save off the list when undoing it could not be stored", async () => {
+    const hook = await mountWithTwoMeets();
+    const write = jest.mocked(AsyncStorage.setItem);
+    const original = write.getMockImplementation()!;
+    let failures = 0;
+    mockPutSavedSession.mockImplementationOnce(async () => {
+      write.mockImplementation(async (key, value) => {
+        if (key === SESSION_KEY && (failures += 1) === 1) throw new Error("disk full");
+        return original(key, value);
+      });
+      throw new MeetCalApiError("too many", 400, "");
+    });
+    try {
+      await act(async () => { expect(await hook.current.saveSession(makeSession("n"))).toBe(false); });
+      await flushEffects();
+    } finally {
+      write.mockImplementation(original);
+    }
+    expect(failures).toBeGreaterThan(0);
+    expect(hook.current.isSessionSaved("n")).toBe(false);
+    expect(await AsyncStorage.getItem(SESSION_KEY)).not.toContain('"n"');
+  });
+
+  it.each(["save", "remove"])("shows the server's list after two overlapping %ss of one session are refused", async (action) => {
+    const hook = await mountWithTwoMeets();
+    const id = action === "save" ? "n" : "Test-Meet-1-Red";
+    const edit = (notes: string) => action === "save" ? hook.current.saveSession(makeSession(id, { notes })) : hook.current.removeSession(id);
+    const refusal = new MeetCalApiError("invalid", 400, "");
+    let second = Promise.resolve(true);
+    const refuse = async () => {
+      if (mockPutSavedSession.mock.calls.length + mockDeleteSavedSession.mock.calls.length === 1) second = edit("v2");
+      throw refusal;
+    };
+    mockPutSavedSession.mockImplementation(refuse);
+    mockDeleteSavedSession.mockImplementation(refuse);
+    await act(async () => { expect(await edit("v1")).toBe(false); await second; });
+    await flushEffects();
+    expect(hook.current.savedSessions.map((row) => row.id).sort()).toEqual(["Other-Meet-1-Red", "Test-Meet-1-Red"]);
+    expect(countPendingWrites(await readOutbox("user_1"))).toBe(0);
+  });
+
+  it("does not reload the list once per action when overlapping saves are refused", async () => {
+    const hook = await mountHook();
+    const fetches = mockFetchSavedSessions.mock.calls.length;
+    let answer = () => {};
+    mockPutSavedSession.mockRejectedValue(new MeetCalApiError("too many", 400, ""));
+    mockPutSavedSession.mockImplementationOnce(() => new Promise((_resolve, reject) => {
+      answer = () => reject(new MeetCalApiError("too many", 400, ""));
+    }));
+    const ids = ["a", "b", "c", "d", "e", "f"];
+    const saves: Promise<boolean>[] = [];
+    for (const id of ids) await act(async () => { saves.push(hook.current.saveSession(makeSession(id))); });
+    await act(async () => { answer(); expect(await Promise.all(saves)).toEqual(ids.map(() => false)); });
+    await flushEffects();
+    expect(mockFetchSavedSessions.mock.calls.length - fetches).toBeLessThanOrEqual(2);
+    expect(hook.current.savedSessions).toEqual([]);
+    expect(hook.current.isLoading).toBe(false);
+  });
+
+  it("keeps a delete that a refused save restored when a load overlaps its retry", async () => {
+    const hook = await mountWithTwoMeets();
+    const id = "Test-Meet-1-Red";
+    mockGetToken.mockResolvedValue(null);
+    await act(async () => { await hook.current.removeSession(id); });
+    mockGetToken.mockResolvedValue(TOKEN);
+    mockPutSavedSession.mockRejectedValueOnce(new MeetCalApiError("invalid", 400, ""));
+    let drop = () => {};
+    mockDeleteSavedSession.mockImplementationOnce(() => new Promise((_resolve, reject) => {
+      drop = () => reject(new Error("offline"));
+    }));
+    mockDeleteSavedSession.mockImplementation(async () => {
+      mockFetchSavedSessions.mockResolvedValue([{ ...apiRow("Other-Meet-1-Red"), meet: OTHER_MEET }]);
+      return { deleted: true };
+    });
+    let saving = Promise.resolve(true);
+    let loading = Promise.resolve();
+    await act(async () => { saving = hook.current.saveSession(makeSession(id)); });
+    await act(async () => { loading = hook.current.loadSavedSessions(); });
+    await act(async () => { drop(); await Promise.all([saving, loading]); });
+    await flushEffects();
+    expect(mockDeleteSavedSession).toHaveBeenCalledTimes(2);
+    expect(countPendingWrites(await readOutbox("user_1"))).toBe(0);
+    expect(hook.current.isSessionSaved(id)).toBe(false);
+  });
+
+  it("keeps a session off the list while a delete restored by a refused save waits", async () => {
+    const hook = await mountWithTwoMeets();
+    const id = "Test-Meet-1-Red";
+    mockGetToken.mockResolvedValue(null);
+    await act(async () => { await hook.current.removeSession(id); });
+    mockGetToken.mockResolvedValue(TOKEN);
+    mockDeleteSavedSession.mockRejectedValue(new Error("offline"));
+    mockFetchSavedSessions.mockRejectedValue(new Error("offline"));
+    const write = jest.mocked(AsyncStorage.setItem);
+    const original = write.getMockImplementation()!;
+    let refused = false;
+    mockPutSavedSession.mockImplementationOnce(async () => {
+      refused = true;
+      throw new MeetCalApiError("invalid", 400, "");
+    });
+    write.mockImplementation(async (key, value) => {
+      if (refused && key === SESSION_KEY) throw new Error("disk full");
+      return original(key, value);
+    });
+    await act(async () => { await hook.current.saveSession(makeSession(id)); });
+    write.mockImplementation(original);
+    expect(await AsyncStorage.getItem(SESSION_KEY)).toContain(id);
+    mockGetToken.mockResolvedValue(null);
+    const restarted = await mountHook();
+    expect(countPendingWrites(await readOutbox("user_1"))).toBe(1);
+    expect(restarted.current.isSessionSaved(id)).toBe(false);
+    await act(async () => { await restarted.current.saveSession(makeSession("b")); });
+    expect(restarted.current.savedSessions.map((row) => row.id).sort()).toEqual(["Other-Meet-1-Red", "b"]);
+  });
+
+  describe("a removal that storage could not confirm while an earlier save is sent", () => {
+    const id = "Test-Meet-1-Red";
+    const unavailable = new Error("storage unavailable");
+
+    async function finishSaveAfterUnconfirmedRemoval(finish: (resolve: () => void, reject: (error: Error) => void) => void) {
+      const hook = await mountWithTwoMeets();
+      let settle = () => {};
+      mockPutSavedSession.mockImplementationOnce((_token, key) => new Promise((resolve, reject) => {
+        settle = () => finish(() => resolve({ session_id: key, updated_at: 1 }), reject);
+      }));
+      let saving = Promise.resolve(false);
+      await act(async () => { saving = hook.current.saveSession(makeSession("x")); });
+      jest.mocked(AsyncStorage.setItem).mockImplementationOnce(async () => {
+        const read = jest.mocked(AsyncStorage.getItem);
+        for (let i = 0; i < 3; i += 1) read.mockRejectedValueOnce(unavailable);
+        throw unavailable;
+      });
+      await act(async () => { expect(await hook.current.removeSession(id)).toBe(true); });
+      expect(hook.current.isSessionSaved(id)).toBe(false);
+      await act(async () => { settle(); await saving; });
+      return hook;
+    }
+
+    it("stays marked as pending when the save is accepted, until the next load", async () => {
+      const hook = await finishSaveAfterUnconfirmedRemoval((resolve) => resolve());
+      expect(hook.current.isSessionSaved(id)).toBe(false);
+      expect(hook.current.syncFailed).toBe(true);
+      await act(async () => hook.current.loadSavedSessions());
+      expect(hook.current.isSessionSaved(id)).toBe(true);
+      expect(hook.current.syncFailed).toBe(false);
+    });
+
+    it("stays marked as pending when the queue cannot be read afterwards", async () => {
+      const read = jest.mocked(AsyncStorage.getItem);
+      const original = read.getMockImplementation()!;
+      let hook: { current: Hook };
+      try {
+        hook = await finishSaveAfterUnconfirmedRemoval((resolve) => {
+          resolve();
+          let reads = 0;
+          read.mockImplementation(async (key) => {
+            const value = await original(key);
+            const drained = key === getSavedSessionsOutboxKey("user_1") && value !== null && JSON.parse(value).sessions.x === undefined;
+            if (drained && (reads += 1) > 3) throw unavailable;
+            return value;
+          });
+        });
+      } finally {
+        read.mockImplementation(original);
+      }
+      expect(hook.current.isSessionSaved(id)).toBe(false);
+      expect(hook.current.syncFailed).toBe(true);
+    });
+
+    it("stops being marked once a refused save puts the real list back", async () => {
+      const hook = await finishSaveAfterUnconfirmedRemoval((_resolve, reject) => reject(new MeetCalApiError("invalid", 400, "")));
+      expect(hook.current.isSessionSaved(id)).toBe(true);
+      expect(hook.current.isSessionSaved("x")).toBe(false);
+      expect(hook.current.syncFailed).toBe(false);
+    });
+  });
+
+  it("asks once to remove an expired session whose delete the server refuses", async () => {
+    mockFetchUserPreferences.mockResolvedValue({ auto_unsave_started_sessions: true });
+    mockFetchSavedSessions.mockResolvedValue([{ ...apiRow("a"), date: "2000-01-01" }]);
+    mockDeleteSavedSession.mockImplementation(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      if (mockDeleteSavedSession.mock.calls.length < 5) throw new MeetCalApiError("invalid", 400, "");
+      return { deleted: true };
+    });
+    const hook = await mountHook();
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 100)); });
+    expect(mockDeleteSavedSession).toHaveBeenCalledTimes(1);
+    expect(hook.current.isSessionSaved("a")).toBe(true);
+  });
+
+  it("keeps expired sessions listed, without looping, when their failed deletes are refused later", async () => {
+    mockFetchUserPreferences.mockResolvedValue({ auto_unsave_started_sessions: true });
+    mockFetchSavedSessions.mockResolvedValue(["a", "b"].map((id) => ({ ...apiRow(id), date: "2000-01-01" })));
+    const attempts = new Map<string, number>();
+    mockDeleteSavedSession.mockImplementation(async (_token: string, id: string) => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      const attempt = (attempts.get(id) ?? 0) + 1;
+      attempts.set(id, attempt);
+      if (mockDeleteSavedSession.mock.calls.length > 20) return { deleted: true };
+      throw new MeetCalApiError("failed", attempt % 2 === 1 ? 503 : 400, "");
+    });
+    const hook = await mountHook();
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 200)); });
+    expect(mockDeleteSavedSession.mock.calls.length).toBeLessThanOrEqual(4);
+    expect(countPendingWrites(await readOutbox("user_1"))).toBe(0);
+    expect(hook.current.savedSessions.map(({ id }) => id).sort()).toEqual(["a", "b"]);
+  });
+
+  it("still prunes on a refresh that arrives while the list reloads after a refusal", async () => {
+    const server = answerFromStoredRows();
+    server.set("expired", { ...apiRow("expired"), date: "2000-01-01" });
+    const hook = await mountHook();
+    expect(hook.current.isSessionSaved("expired")).toBe(true);
+    mockFetchUserPreferences.mockResolvedValue({ auto_unsave_started_sessions: true });
+    let release = () => {};
+    mockFetchSavedSessions.mockImplementationOnce(() => new Promise((resolve) => {
+      release = () => resolve([...server.values()]);
+    }));
+    mockPutSavedSession.mockRejectedValueOnce(new MeetCalApiError("invalid", 400, ""));
+    await act(async () => { expect(await hook.current.saveSession(makeSession("n"))).toBe(false); });
+    await act(async () => {
+      const refresh = hook.current.loadSavedSessions();
+      release();
+      await refresh;
+    });
+    await flushEffects();
+    expect(hook.current.savedSessions).toEqual([]);
+    expect([...server.keys()]).toEqual([]);
+  });
+
+  it("says the list is not synced when a refusal cannot reload it for want of a token", async () => {
+    const server = answerFromStoredRows();
+    await AsyncStorage.setItem(SESSION_KEY, JSON.stringify([makeSession("x")]));
+    await markSessionPut("user_1", makeSession("x"));
+    mockPutSavedSession.mockRejectedValueOnce(new MeetCalApiError("down", 503, ""));
+    const hook = await mountHook();
+    mockPutSavedSession.mockRejectedValueOnce(new MeetCalApiError("invalid", 400, ""));
+    mockPutSavedSession.mockImplementationOnce(async () => {
+      server.set("y", apiRow("y"));
+      mockGetToken.mockResolvedValue(null);
+      return { session_id: "y", updated_at: 1 };
+    });
+    await act(async () => { await hook.current.saveSession(makeSession("y")); });
+    await flushEffects();
+    expect(countPendingWrites(await readOutbox("user_1"))).toBe(0);
+    expect(hook.current.savedSessions.map(({ id }) => id).sort()).toEqual(["x", "y"]);
+    expect([...server.keys()]).toEqual(["y"]);
+    expect(hook.current.syncFailed).toBe(true);
+    mockGetToken.mockResolvedValue(TOKEN);
+    await act(async () => { await hook.current.loadSavedSessions(); });
+    expect(hook.current.savedSessions.map(({ id }) => id)).toEqual(["y"]);
+    expect(hook.current.syncFailed).toBe(false);
+  });
+
+  it("takes a refused save off the list when the refusal arrives while pruning", async () => {
+    mockFetchUserPreferences.mockResolvedValue({ auto_unsave_started_sessions: true });
+    const expired = { ...apiRow("expired"), date: "2000-01-01" };
+    mockFetchSavedSessions.mockResolvedValue([expired]);
+    await AsyncStorage.setItem(SESSION_KEY, JSON.stringify([makeSession("n")]));
+    await markSessionPut("user_1", makeSession("n"));
+    mockPutSavedSession
+      .mockRejectedValueOnce(new MeetCalApiError("down", 503, ""))
+      .mockRejectedValueOnce(new MeetCalApiError("too many", 400, ""));
+    mockDeleteSavedSession.mockImplementation(async () => {
+      mockFetchSavedSessions.mockResolvedValue([]);
+      return { deleted: true };
+    });
+    const hook = await mountHook();
+    await flushEffects();
+    expect(mockPutSavedSession).toHaveBeenCalledTimes(2);
+    expect(countPendingWrites(await readOutbox("user_1"))).toBe(0);
+    expect(hook.current.savedSessions).toEqual([]);
+  });
+
+  it.each(["save", "remove"])("asks the watch to keep a %s that storage could not confirm", async (action) => {
+    const hook = await mountWithTwoMeets();
+    const error = new Error("storage unavailable");
+    jest.mocked(AsyncStorage.setItem).mockImplementationOnce(async () => {
+      const read = jest.mocked(AsyncStorage.getItem);
+      for (let i = 0; i < 3; i += 1) read.mockRejectedValueOnce(error);
+      throw error;
+    });
+    const editedAtMs = Date.now();
+    const apply = () => action === "save"
+      ? hook.current.saveSession(makeSession("n"), { editedAtMs })
+      : hook.current.removeSession("Test-Meet-1-Red", { editedAtMs });
+    await act(async () => { expect(await apply()).toBe(false); });
+    await act(async () => { expect(await apply()).toBe(true); });
+    expect(mockPutSavedSession.mock.calls.length + mockDeleteSavedSession.mock.calls.length).toBe(1);
+  });
+
+  it("still sends saves when only the times of the edits cannot be stored", async () => {
+    const hook = await mountHook();
+    const write = jest.mocked(AsyncStorage.setItem);
+    const original = write.getMockImplementation()!;
+    write.mockImplementation(async (key, value) => {
+      if (key === getSessionEditTimesKey("user_1")) throw new Error("disk full");
+      return original(key, value);
+    });
+    try {
+      await act(async () => { expect(await hook.current.saveSession(makeSession("a"))).toBe(true); });
+      expect(hook.current.syncFailed).toBe(true);
+      await act(async () => { expect(await hook.current.saveSession(makeSession("b"))).toBe(true); });
+      mockFetchSavedSessions.mockResolvedValue([apiRow("a"), apiRow("b")]);
+      await act(async () => hook.current.loadSavedSessions());
+    } finally {
+      write.mockImplementation(original);
+    }
+    expect(mockPutSavedSession.mock.calls.map(([, id]) => id)).toEqual(["a", "b"]);
+    expect(hook.current.syncFailed).toBe(false);
+  });
+
+  it("lists a save an older build queued but never added to the list", async () => {
+    mockGetToken.mockResolvedValue(null);
+    await AsyncStorage.setItem(SESSION_KEY, JSON.stringify([makeSession("listed")]));
+    await AsyncStorage.setItem(getSavedSessionsOutboxKey("user_1"), JSON.stringify({
+      sessions: { queued: { op: "put", rev: 5, meet: "Test Meet", session: makeSession("queued") } }, resets: {}, nextRev: 6,
+    }));
+    const hook = await mountHook();
+    expect(hook.current.savedSessions.map((row) => row.id)).toEqual(["listed", "queued"]);
+  });
+
+  it.each([undefined, "Test Meet"])("still sends an offline meet reset when a later reset of %s is refused", async (later) => {
+    const hook = await mountWithTwoMeets();
+    mockGetToken.mockResolvedValue(null);
+    await act(async () => { await hook.current.resetAllSessions("Test Meet" as never); });
+    mockGetToken.mockResolvedValue(TOKEN);
+    mockDeleteSavedSessions.mockRejectedValueOnce(new MeetCalApiError("invalid", 400, ""));
+    mockFetchSavedSessions.mockRejectedValue(new Error("offline"));
+    await act(async () => { expect(await hook.current.resetAllSessions(later as never)).toBe(false); });
+    await flushEffects();
+    expect(mockDeleteSavedSessions.mock.calls.map(([, meet]) => meet)).toEqual([later, "Test Meet"]);
+    expect(hook.current.savedSessions.map((row) => row.id)).toEqual(["Other-Meet-1-Red"]);
+  });
+
+  it.each([
+    { refused: 2, sent: ["v3", "v2", "v1"], listed: "v1" },
+    { refused: 1, sent: ["v3", "v2"], listed: "v2" },
+    { refused: 0, sent: ["v3"], listed: "v3" },
+  ])("falls back through earlier offline saves when $refused of the later ones are refused", async ({ refused, sent, listed }) => {
+    const hook = await mountHook();
+    mockGetToken.mockResolvedValue(null);
+    for (const notes of ["v1", "v2"]) {
+      await act(async () => { await hook.current.saveSession(makeSession("a", { notes })); });
+    }
+    mockGetToken.mockResolvedValue(TOKEN);
+    const rows = answerFromStoredRows();
+    const accept = mockPutSavedSession.getMockImplementation()!;
+    mockPutSavedSession.mockImplementation(async (token, id, body, revision) => {
+      if (mockPutSavedSession.mock.calls.length <= refused) throw new MeetCalApiError("invalid", 400, "");
+      const answer = await accept(token, id, body, revision);
+      rows.set(id, { ...rows.get(id)!, notes: body.notes ?? null } as never);
+      return answer;
+    });
+    await act(async () => { await hook.current.saveSession(makeSession("a", { notes: "v3" })); });
+    await flushEffects();
+    expect(mockPutSavedSession.mock.calls.map(([, , body]) => body.notes)).toEqual(sent);
+    expect(hook.current.savedSessions.map((row) => row.notes)).toEqual([listed]);
+    expect(await readOutbox("user_1")).toMatchObject({ sessions: {}, displaced: [] });
+  });
+
+  it("still loads when the list of rows from before the outbox is damaged", async () => {
+    await AsyncStorage.setItem(SESSION_KEY, JSON.stringify([makeSession("a")]));
+    await AsyncStorage.setItem("@saved_sessions_outbox_seeded_user_1", "[\"a");
+    mockFetchSavedSessions.mockResolvedValue([apiRow("b")]);
+    const hook = await mountHook();
+    expect(hook.current.savedSessions.map((row) => row.id)).toEqual(["b"]);
+    expect(hook.current.syncFailed).toBe(false);
+  });
+
+  it("reinstates an offline save when the reset that replaced it is refused", async () => {
+    const hook = await mountHook();
+    mockPutSavedSession.mockRejectedValueOnce(new Error("offline"));
+    await act(async () => { await hook.current.saveSession(makeSession("a")); });
+    mockDeleteSavedSessions.mockRejectedValueOnce(new MeetCalApiError("invalid", 400, ""));
+    await act(async () => { expect(await hook.current.resetAllSessions()).toBe(false); });
+    expect(mockPutSavedSession.mock.calls).toHaveLength(2);
+    expect(mockPutSavedSession.mock.calls[1]).toEqual(mockPutSavedSession.mock.calls[0]);
+    mockFetchSavedSessions.mockResolvedValue([apiRow("a")]);
+    await act(async () => hook.current.loadSavedSessions());
+    expect(hook.current.isSessionSaved("a")).toBe(true);
+  });
+
+  it("replays the pending delete rather than its older save after reset refusal", async () => {
+    const hook = await mountWithTwoMeets();
+    mockGetToken.mockResolvedValue(null);
+    await act(async () => {
+      await hook.current.saveSession(makeSession("a"));
+      await hook.current.removeSession("a");
+    });
+    mockGetToken.mockResolvedValue(TOKEN);
+    mockDeleteSavedSessions.mockRejectedValueOnce(new MeetCalApiError("invalid", 400, ""));
+    await act(async () => { expect(await hook.current.resetAllSessions("Test Meet")).toBe(false); });
+    expect(mockDeleteSavedSession).toHaveBeenCalledWith(TOKEN, "a", WRITE_REVISION);
+    expect(mockPutSavedSession).not.toHaveBeenCalled();
+    expect(hook.current.isSessionSaved("a")).toBe(false);
+    expect(hook.current.savedSessions).toHaveLength(2);
+  });
+
+  it.each([true, false])("clears external state when new reads fail after a switch (first published: %s)", async (published) => {
+    const read = jest.mocked(AsyncStorage.getItem);
+    const original = read.getMockImplementation()!;
+    if (!published) read.mockImplementation(async (key) => {
+      if (key === SESSION_KEY) throw new Error("unavailable");
+      return original(key);
+    });
+    const hook = published ? await mountWithTwoMeets() : await mountHook();
+    const stale = hook.current.resetAllSessions;
+    mockListScheduled.mockResolvedValue([{ identifier: "Test-Meet-1-Red", data: { kind: "session-reminder" } }]);
+    mockClerkUser = { id: "user_2" };
+    mockGetToken.mockResolvedValue(jwtFor("user_2"));
+    read.mockImplementation(async (key) => {
+      if (key === "@saved_sessions_user_2") throw new Error("unavailable");
+      return original(key);
+    });
+    try {
+      await hook.rerender();
+      expect(hook.current.savedSessions).toEqual([]);
+      expect(clearSavedWidget).toHaveBeenCalled();
+      expect(cancelNotification).toHaveBeenCalledWith("Test-Meet-1-Red");
+      expect(await stale()).toBe(false);
+      expect(countPendingWrites(await readOutbox("user_1"))).toBe(0);
+    } finally {
+      read.mockImplementation(original);
+    }
+    mockFetchSavedSessions.mockResolvedValue([apiRow("mine")]);
+    await act(async () => hook.current.loadSavedSessions());
+    expect(hook.current.savedSessions.map((row) => row.id)).toEqual(["mine"]);
+  });
+
+  it("refuses a batch with an invalid last row without queueing its valid prefix", async () => {
+    const hook = await mountHook();
+    const invalid = { ...itemAt(ATHLETES, 0), session: { number: 0, platform: "Blue" } };
+    await act(async () => {
+      expect(await hook.current.saveAllFromAthletes([...ATHLETES, invalid], "Test Meet", SCHEDULE)).toEqual({ total: 4, saved: 0 });
+    });
+    expect(countPendingWrites(await readOutbox("user_1"))).toBe(0);
+    expect(hook.current.savedSessions).toEqual([]);
+  });
+
   it("resets one meet: only that meet's rows go, locally and on the server", async () => {
     const hook = await mountWithTwoMeets();
     let ok = false;
@@ -1176,6 +2018,7 @@ describe("destructive writes: resets, removals and batch saves", () => {
       return { session_id: id, updated_at: 1 };
     });
     const hook = await mountHook();
+    mockFetchSavedSessions.mockRejectedValueOnce(new Error("offline"));
 
     let result = { total: 0, saved: 0 };
     await act(async () => {

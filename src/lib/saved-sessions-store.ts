@@ -18,6 +18,16 @@ export interface SavedSession {
   athleteName?: string;
 }
 
+export type LocalEdit = { at: number } & ({ ids: string[] } | { reset: string | null });
+
+export function parseLocalEdit(value: unknown): LocalEdit | undefined {
+  if (!isRecord(value) || typeof value.at !== 'number' || !Number.isFinite(value.at)) return;
+  if (Array.isArray(value.ids) && value.ids.every((id): id is string => typeof id === 'string')) {
+    return { at: value.at, ids: value.ids };
+  }
+  if (value.reset === null || typeof value.reset === 'string') return { at: value.at, reset: value.reset };
+}
+
 export function normalizeStoredSession(value: unknown): SavedSession | null {
   if (!isRecord(value)) return null;
   const row = value;
@@ -128,6 +138,34 @@ export async function readStoredSessions(
   return parsedSessions;
 }
 
+export class UnconfirmedSessionWrite extends Error {}
+
+const MAX_WRITE_CONFIRMATION_READS = 3;
+
+export async function writeSessionData(userId: string, key: string, value: string): Promise<void> {
+  if (isAccountDeleted(userId)) return;
+  let failure: unknown;
+  try {
+    await AsyncStorage.setItem(key, value);
+  } catch (error) {
+    failure = error;
+  }
+  try {
+    const mismatches: (string | null)[] = [];
+    for (let attempt = 0; attempt < MAX_WRITE_CONFIRMATION_READS; attempt += 1) {
+      const stored = await AsyncStorage.getItem(key).catch(() => undefined);
+      if (stored === value) return;
+      if (stored !== undefined) mismatches.push(stored);
+    }
+    if (mismatches.length === MAX_WRITE_CONFIRMATION_READS && new Set(mismatches).size === 1) {
+      throw failure ?? new Error('Saved sessions: write did not persist');
+    }
+    throw new UnconfirmedSessionWrite('Saved sessions: write could not be confirmed', { cause: failure });
+  } finally {
+    if (isAccountDeleted(userId)) await AsyncStorage.removeItem(key);
+  }
+}
+
 export async function commitStoredSessions(
   store: SavedSessionsStore,
   userId: string | null,
@@ -138,11 +176,7 @@ export async function commitStoredSessions(
   const serialized = JSON.stringify(nextSessions);
   const unchanged = cache.owner === userId && cache.raw === serialized;
   if (!unchanged) {
-    await AsyncStorage.setItem(getSavedSessionsKey(userId), serialized);
-    if (isAccountDeleted(userId)) {
-      await AsyncStorage.removeItem(getSavedSessionsKey(userId));
-      return;
-    }
+    await writeSessionData(userId, getSavedSessionsKey(userId), serialized);
     if (!store.isActive(userId)) return;
     cache.raw = serialized;
     cache.sessions = nextSessions;
@@ -157,6 +191,10 @@ export async function removeStoredSessions(
 ): Promise<void> {
   await AsyncStorage.removeItem(getSavedSessionsKey(userId));
   if (!store.isActive(userId)) return;
+  if (await AsyncStorage.getItem(getSavedSessionsKey(userId)) !== null) {
+    throw new Error('Saved sessions: removal did not persist');
+  }
+  if (!store.isActive(userId)) return;
   const { cache } = store;
   cache.owner = userId;
   cache.raw = null;
@@ -167,18 +205,12 @@ export async function removeStoredSessions(
 export async function reloadStoredSessionsFallback(
   store: SavedSessionsStore,
   userId: string,
+  read: () => Promise<SavedSession[]>,
 ): Promise<void> {
   try {
-    const saved = await AsyncStorage.getItem(getSavedSessionsKey(userId));
-    if (!store.isActive(userId)) return;
-    const validSessions = parseStoredSessions(saved).filter((session) => session.meet);
-    const { cache } = store;
-    cache.owner = userId;
-    cache.raw = saved;
-    cache.sessions = validSessions;
-    store.publish(validSessions);
+    const saved = await read();
+    if (store.isActive(userId)) store.publish(saved);
   } catch (localError) {
     console.error('Error loading saved sessions from AsyncStorage fallback:', localError);
-    if (store.isActive(userId)) store.publish([]);
   }
 }

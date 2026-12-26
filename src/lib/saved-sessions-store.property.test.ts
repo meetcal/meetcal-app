@@ -161,7 +161,7 @@ describe('reading the stored list under storage chaos', () => {
     );
   });
 
-  it('the fallback reload never throws and publishes well-formed sessions or an empty list', async () => {
+  it('the fallback reload publishes well-formed sessions only after a successful read', async () => {
     await fc.assert(
       fc.asyncProperty(storedBytesArb, faultPlanArb(storageFaultArb, 2), async (raw, plan) => {
         await AsyncStorage.clear();
@@ -169,9 +169,13 @@ describe('reading the stored list under storage chaos', () => {
         const { store, published } = makeStore(USER);
         const chaos = installStorageChaos(plan);
         try {
-          await reloadStoredSessionsFallback(store, USER);
+          await reloadStoredSessionsFallback(store, USER, () => readStoredSessions(store, USER, true));
         } finally {
           chaos.restore();
+        }
+        if (plan[0]?.kind === 'reject' || plan[0]?.kind === 'quota') {
+          expect(published).toHaveLength(0);
+          return;
         }
         expect(published).toHaveLength(1);
         itemAt(published, 0).forEach(assertWellFormed);

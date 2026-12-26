@@ -1,8 +1,9 @@
 import * as Effect from 'effect/Effect';
 
 import { freshMeetPackage, meetPackageUnlessUnchanged } from '@/lib/api/meet-package-api';
-import { athleteLookup, resultsByNames } from '@/lib/api/results-api';
-import { taggedRoster } from '@/lib/api/meets-api';
+import { athleteLookup, athleteSearch, recentResults, resultsByNames } from '@/lib/api/results-api';
+import { wrappedAnswer } from '@/lib/api/wrapped-api';
+import { plainRoster, sessionRoster, taggedRoster } from '@/lib/api/meets-api';
 import { orphanedHistoryPruned } from '@/lib/database/athlete-history-clears';
 import { athleteHistoryDownloaded, athleteHistoryPlanned, type HistoryPass } from '@/lib/database/athlete-history-download';
 import { athleteHistoriesSaved, cachedAthleteResults, namesWithoutHistory } from '@/lib/database/athlete-history-store';
@@ -70,6 +71,11 @@ export const planHistoryDownload = ({ findMissing, ...input }: HistoryPlanInput 
 export const fetchApiRosterTagged = promising(taggedRoster);
 export const fetchAthlete = promising(athleteLookup);
 export const fetchApiResultsByNames = promising(resultsByNames);
+export const fetchApiRecentResultsByNames = promising(recentResults);
+export const fetchApiAthletes = promising(plainRoster);
+export const fetchApiAthletesWithSession = promising(sessionRoster);
+export const searchApi = promising(athleteSearch);
+export const fetchWrapped = promising(wrappedAnswer);
 
 const freshAnswer = (meet: string, historyCutoffDate: string) =>
   freshMeetPackage(meet, historyCutoffDate).pipe(Effect.map((fresh) => ({ status: 'fresh' as const, ...fresh })));

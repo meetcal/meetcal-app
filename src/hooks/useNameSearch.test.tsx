@@ -1,19 +1,22 @@
 import React from "react";
 import { act, create } from "react-test-renderer";
 
-import { NAME_SEARCH_DEBOUNCE_MS, useNameSearch } from "@/hooks/useNameSearch";
-import { searchAthletesByName } from "@/lib/database/queries";
+import { useNameSearch } from "@/hooks/useNameSearch";
+import { NAME_SEARCH_DEBOUNCE_MS } from "@/lib/athlete-name-search";
 import { isNetworkAvailable, onReconnect, watchNetworkStatus } from "@/lib/networkUtils";
 import { deferred } from "@/test-support/async";
 
-jest.mock("@/lib/database/queries", () => ({ searchAthletesByName: jest.fn() }));
+const mockAttempted = <A,>(work: () => Promise<A>) => jest.requireActual<typeof import("@/lib/effects")>("@/lib/effects").attempting(work);
+const mockSearch = jest.fn<Promise<string[]>, [string]>();
+jest.mock("@/lib/api/results-api", () => ({
+  athleteSearch: (query: string) => mockAttempted(async () => ({ suggestions: await mockSearch(query) })),
+}));
 jest.mock("@/lib/networkUtils", () => ({
   isNetworkAvailable: jest.fn(),
   onReconnect: jest.fn(),
   watchNetworkStatus: jest.fn(),
 }));
 
-const mockSearch = jest.mocked(searchAthletesByName);
 const mockIsNetworkAvailable = jest.mocked(isNetworkAvailable);
 
 let answers = new Map<string, ReturnType<typeof deferred<string[]>>>();
@@ -217,4 +220,25 @@ it("calls a failed search offline once the connection drops, and keeps results a
   await settle("john", ["John Smith"]);
   act(() => setConnected(false));
   expect(hook).toMatchObject({ status: "results", names: ["John Smith"] });
+});
+
+it("says a search failed, and reports it, when handing over the answer hits a bug", async () => {
+  const reported = jest.spyOn(console, "error").mockImplementation(() => {});
+  const bug = new TypeError("not a function");
+  onAnswer.mockImplementationOnce(() => {
+    throw bug;
+  });
+  await ask("john");
+  await settle("john", ["John Smith"]);
+  expect(hook).toMatchObject({ status: "failed", names: [] });
+  expect(reported).toHaveBeenCalledWith("Searching athletes by name hit a bug", bug);
+  reported.mockRestore();
+});
+
+it("logs why a search failed", async () => {
+  const reported = jest.spyOn(console, "error").mockImplementation(() => {});
+  await ask("john");
+  await settle("john", new Error("timeout"));
+  expect(reported).toHaveBeenCalledWith("Error searching athletes by name:", new Error("timeout"));
+  reported.mockRestore();
 });
