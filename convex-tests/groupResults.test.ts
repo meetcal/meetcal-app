@@ -194,12 +194,19 @@ describe('results:groupYears', () => {
     expect(report.top_lifters?.map((lifter) => lifter.best_total)).toEqual(totals);
   });
 
-  it('credits a club that entered both people of a name with an unlinked result', async () => {
+  it.each([
+    ['one club and WSO', {}, true, true],
+    ['one club in two WSOs', { wso: 'Florida' }, true, false],
+    ['one WSO in two clubs', { club: OTHER_CLUB }, false, true],
+    ['two clubs in two WSOs', { club: OTHER_CLUB, wso: 'Florida' }, false, false],
+  ])('credits an unlinked result to every group that entered both people of a name: %s', async (_what, second, club, wso) => {
     const { years } = world({
-      athletes: ['57', '58'].map((memberId) => entered(sharedName, 'Open', { memberId })),
+      athletes: [entered(sharedName, 'Open', { memberId: '57' }), entered(sharedName, 'Open', { memberId: '58', ...second })],
       lifting_results: [lifted(sharedName, 'Open', '2026-03-01', [70, 0, 0], [90, 0, 0])],
     });
-    expect((await years({ club: CLUB })).years).toMatchObject([{ athletes: 1, best_total: 160 }]);
+    const credited = [{ athletes: 1, best_total: 160 }];
+    expect((await years({ club: CLUB })).years).toMatchObject(club ? credited : []);
+    expect((await years({ wso: 'Carolina' })).years).toMatchObject(wso ? credited : []);
   });
 
   it('reads the rosters of many small meets in one query', async () => {

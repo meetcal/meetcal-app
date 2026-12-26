@@ -1,4 +1,4 @@
-import { computeStats, type StatsRow, clubStats } from '../convex/lib/clubStats';
+import { computeStats, type StatsRow, clubStats, wsoStats } from '../convex/lib/clubStats';
 import { liftKey, medalFor, medalGroupOf, rankOf } from '../convex/lib/medals';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -325,6 +325,19 @@ describe('club meet stats for two lifters of one name (#247)', () => {
     const rows = (await computeStats(fakeCtx({ athletes: [x, y, yAgain], lifting_results: [yResult] }), 'Open')).rows;
     expect(rows.map((r) => [r.weight_class, r.total])).toEqual([['89', 300]]);
     expect(clubKey(itemAt(rows, 0).club)).toBe(clubKey('Ong Weightlifting'));
+  });
+
+  it.each([
+    ['one club and WSO', {}, 1, 1],
+    ['one club in two WSOs', { wso: 'Texas' }, 1, 0],
+    ['one WSO in two clubs', { club: 'Club Y' }, 0, 1],
+    ['two clubs in two WSOs', { club: 'Club Y', wso: 'Texas' }, 0, 0],
+  ])('credits a result of either of two entrants to the club and WSO that entered both: %s', async (_what, second, club, wso) => {
+    const x = { name: 'John Smith', meet: 'Open', club: 'Club X', wso: 'Ohio', gender: 'M', weightClass: '89', memberId: '57' };
+    const athletes = [x, { ...x, memberId: '58', ...second }];
+    const { rows } = await computeStats(fakeCtx({ athletes, lifting_results: [{ ...result('John Smith', 130, 170), age: "Open Men's 89kg" }] }), 'Open');
+    expect(clubStats(rows, 'Club X', 1).athlete_results).toHaveLength(club);
+    expect(wsoStats(rows, athletes as never, 'Ohio').athlete_results).toHaveLength(wso);
   });
 
   it('credits each linked result to the lifter its membership names, even in one class', async () => {

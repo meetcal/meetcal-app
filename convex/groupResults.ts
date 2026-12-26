@@ -10,10 +10,12 @@ import { DOCUMENTS_ONE_QUERY_MAY_READ } from './lib/readBudget';
 import { NAMES_OF_LIFTER_MAX } from './lib/boundedRead';
 import { normalizeName } from './lib/names';
 import { groupBy } from './lib/groupBy';
-import { creditedEntryFor } from './lib/medals';
+import { areInOneGroup } from './lib/medals';
 import { MAX_MEET_PARTICIPATION_DOCUMENTS, meetResultTitles, rosterDocs } from './lib/meetReads';
 import { readShownHistories } from './lib/nameSearch';
 import { clubSpellings } from './reference';
+
+const groupKind = v.union(v.literal('club'), v.literal('wso'));
 
 const REGISTRATION_RANGES = 1;
 export const GROUP_REGISTRATION_PAGE_SIZE = membershipCapacity(REGISTRATION_RANGES);
@@ -24,7 +26,7 @@ export const spellings = internalQuery({
 });
 
 export const registrations = internalQuery({
-  args: { kind: v.union(v.literal('club'), v.literal('wso')), name: v.string(), cursor: v.union(v.string(), v.null()) },
+  args: { kind: groupKind, name: v.string(), cursor: v.union(v.string(), v.null()) },
   handler: async (ctx, { kind, name, cursor }): Promise<GroupPage> => {
     const entered = kind === 'club'
       ? ctx.db.query('athletes').withIndex('by_club', (q) => q.eq('club', name))
@@ -41,8 +43,8 @@ export const registrations = internalQuery({
 });
 
 export const resultTitles = internalQuery({
-  args: { meets: v.array(v.string()) },
-  handler: async (ctx, { meets }): Promise<string> => {
+  args: { kind: groupKind, meets: v.array(v.string()) },
+  handler: async (ctx, { kind, meets }): Promise<string> => {
     if (meets.length > GROUP_TITLE_BATCH) throw new Error('Too many group rosters in one read');
     const read: [string, [string[], string[]]][] = [];
     let left = DOCUMENTS_ONE_QUERY_MAY_READ;
@@ -51,7 +53,7 @@ export const resultTitles = internalQuery({
       const [titles, roster] = await Promise.all([meetResultTitles(ctx, meet), rosterDocs(ctx, meet)]);
       left -= titles.length + roster.length + 2;
       const byName = groupBy(roster, (entry) => normalizeName(entry.name));
-      const ambiguous = [...byName].flatMap(([key, entries]) => creditedEntryFor(entries) ? [] : [key]);
+      const ambiguous = [...byName].flatMap(([key, entries]) => areInOneGroup(entries, kind) ? [] : [key]);
       read.push([meet, [titles, ambiguous]]);
     }
     return JSON.stringify(read);

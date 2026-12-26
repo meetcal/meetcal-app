@@ -43,18 +43,18 @@ async function registrationsOf(ctx: Reader, group: Group): Promise<Registration[
 
 const isTitleList = isListOf(isPairOf(isString, isPairOf(isStringList, isStringList)));
 
-async function titlesOfBatch(ctx: Reader, meets: readonly string[]) {
+async function titlesOfBatch(ctx: Reader, kind: Group['kind'], meets: readonly string[]) {
   const read: [string, [string[], string[]]][] = [];
   while (read.length < meets.length) {
-    const page = parsedAs(await ctx.runQuery(internal.groupResults.resultTitles, { meets: meets.slice(read.length) }), isTitleList, 'a batch of results titles');
+    const page = parsedAs(await ctx.runQuery(internal.groupResults.resultTitles, { kind, meets: meets.slice(read.length) }), isTitleList, 'a batch of results titles');
     if (page.length === 0) throw new Error('a batch of results titles did not advance');
     read.push(...page);
   }
   return read;
 }
 
-async function titlesOf(ctx: Reader, meets: readonly string[]) {
-  const read = await mapLimited(chunks(meets, GROUP_TITLE_BATCH), GROUP_READ_CONCURRENCY, async (batch) => await titlesOfBatch(ctx, batch));
+async function titlesOf(ctx: Reader, kind: Group['kind'], meets: readonly string[]) {
+  const read = await mapLimited(chunks(meets, GROUP_TITLE_BATCH), GROUP_READ_CONCURRENCY, async (batch) => await titlesOfBatch(ctx, kind, batch));
   return new Map(read.flat());
 }
 
@@ -64,7 +64,7 @@ const isMarkedRow = (item: unknown): item is [unknown, boolean, boolean, boolean
 export async function readGroup(ctx: Reader, group: Group, { from, to }: { from: string; to: string }): Promise<GroupResult[]> {
   const registrations = await registrationsOf(ctx, group);
   if (registrations.length === 0) throw apiError(404, `No registrations found for ${groupLabel(group)}`);
-  const members = new GroupMembers(registrations, await titlesOf(ctx, [...new Set(registrations.map(([, meet]) => meet))]));
+  const members = new GroupMembers(registrations, await titlesOf(ctx, group.kind, [...new Set(registrations.map(([, meet]) => meet))]));
   const read = await mapLimited(chunks(entrantsOf(registrations), GROUP_HISTORY_BATCH), GROUP_READ_CONCURRENCY, async (batch) =>
     parsedAs(await ctx.runQuery(internal.groupResults.histories, { entrants: batch, from, to }), isListOf(isMarkedRow), 'a batch of histories')
       .flatMap(([compact, totalPr, shared, unlinked, ofUnknownPerson]): GroupResult[] => {

@@ -22,16 +22,33 @@ function entriesInClass<T extends RosterEntry>(entries: readonly T[], age: strin
   return inClass.length > 0 ? inClass : entries;
 }
 
-const onlyWhenAlike = <T>(entries: readonly T[], identityOf: (entry: T) => string): T | undefined =>
-  new Set(entries.map(identityOf)).size === 1 ? entries[0] : undefined;
+export type GroupKind = 'club' | 'wso';
 
-const groupsOf = (entry: RosterEntry) => JSON.stringify([clubKey(entry.club), normalizeName(entry.wso ?? ''), normalizeGender(entry.gender)]);
+const GROUP_KEYS: Record<GroupKind, (entry: RosterEntry) => string> = {
+  club: (entry) => clubKey(entry.club),
+  wso: (entry) => normalizeName(entry.wso ?? ''),
+};
 
-export const rosterEntryFor = <T extends RosterEntry>(entries: readonly T[], age?: string): T | undefined =>
-  onlyWhenAlike(entriesInClass(entries, age), (entry) => rosterPersonKey(entry) + groupsOf(entry));
+const areAlike = <T>(entries: readonly T[], identityOf: (entry: T) => string): boolean => new Set(entries.map(identityOf)).size === 1;
 
-export const creditedEntryFor = <T extends RosterEntry>(entries: readonly T[], age?: string): T | undefined =>
-  onlyWhenAlike(entriesInClass(entries, age), groupsOf);
+export const areInOneGroup = (entries: readonly RosterEntry[], kind: GroupKind): boolean => areAlike(entries, GROUP_KEYS[kind]);
+
+const personEntered = (entry: RosterEntry) => JSON.stringify([rosterPersonKey(entry), GROUP_KEYS.club(entry), GROUP_KEYS.wso(entry), normalizeGender(entry.gender)]);
+
+export function rosterEntryFor<T extends RosterEntry>(entries: readonly T[], age?: string): T | undefined {
+  const candidates = entriesInClass(entries, age);
+  return areAlike(candidates, personEntered) ? candidates[0] : undefined;
+}
+
+export function creditedEntryFor<T extends RosterEntry>(entries: readonly T[], age?: string): { athlete?: T; onlyCredits?: GroupKind } {
+  const candidates = entriesInClass(entries, age);
+  const isInOne = { club: areInOneGroup(candidates, 'club'), wso: areInOneGroup(candidates, 'wso') };
+  if (isInOne.club && isInOne.wso) return { athlete: candidates[0] };
+  if (isInOne.club) return { athlete: candidates[0], onlyCredits: 'club' };
+  const [first] = candidates;
+  const namesAWso = first !== undefined && GROUP_KEYS.wso(first) !== '';
+  return isInOne.wso && namesAWso ? { athlete: first, onlyCredits: 'wso' } : {};
+}
 
 type RankedLift = 'snatch' | 'cj' | 'total';
 
