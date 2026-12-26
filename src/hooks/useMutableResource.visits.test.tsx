@@ -13,6 +13,9 @@ jest.mock("@/lib/networkUtils", () => ({
   },
 }));
 
+const mockScreenTiming = jest.fn();
+jest.mock("@/hooks/useScreenTiming", () => ({ useScreenTiming: (...report: unknown[]) => mockScreenTiming(...report) }));
+
 type Rows = string[];
 type Pending<T> = { settle: (value: T) => void; fail: (error: unknown) => void };
 
@@ -21,13 +24,21 @@ const stored = (data: Rows): ResourceCacheEntry<Rows> => ({ data, lastUpdatedAt:
 function heldResource() {
   const loads: Pending<ResourceCacheEntry<Rows> | null>[] = [];
   const fetches: Pending<Rows>[] = [];
+  const knownTags: (string | null)[] = [];
   const held = <T,>(queue: Pending<T>[]) => new Promise<T>((settle, fail) => void queue.push({ settle, fail }));
   const resource = createMutableResource<Rows, [string]>({
     getKey: (name) => name,
     loadCached: () => held(loads),
-    source: { kind: "plain", fetch: () => held(fetches), persist: async () => null },
+    source: {
+      kind: "tagged",
+      fetch: async (knownTag) => {
+        knownTags.push(knownTag);
+        return { status: "fresh", data: await held(fetches), tag: null };
+      },
+      persist: async () => null,
+    },
   });
-  return { resource, loads, fetches };
+  return { resource, loads, fetches, knownTags };
 }
 
 let state!: MutableResourceState<Rows>;
@@ -44,16 +55,18 @@ afterEach(() => {
 
 function open(resource: ReturnType<typeof heldResource>["resource"], first: string | null) {
   function Screen({ name }: { name: string | null }) {
-    state = useMutableResource({ resource, params: name === null ? null : [name], initialData: [] });
+    state = useMutableResource({ resource, params: name === null ? null : [name], initialData: [], screen: "meets" });
     return null;
   }
   let tree!: ReturnType<typeof create>;
   act(() => {
     tree = create(<Screen name={first} />);
   });
+  const switchTo = (name: string | null) => act(() => tree.update(<Screen name={name} />));
   return {
+    switchTo,
     show: async (name: string | null) => {
-      act(() => tree.update(<Screen name={name} />));
+      switchTo(name);
       await flushEffects();
     },
     close: async () => {
@@ -61,6 +74,14 @@ function open(resource: ReturnType<typeof heldResource>["resource"], first: stri
       await flushEffects();
     },
   };
+}
+
+function startRefresh(): Promise<boolean> {
+  let refreshed = Promise.resolve(false);
+  act(() => {
+    refreshed = state.refresh();
+  });
+  return refreshed;
 }
 
 async function answer<T>(queue: Pending<T>[], reply: (next: Pending<T>) => void) {
@@ -100,8 +121,8 @@ describe("leaving while a request is running", () => {
     const { resource, loads, fetches } = heldResource();
     const screen = open(resource, "a");
     await answer(loads, (load) => load.settle(stored(["a"])));
-    const refreshed = state.refresh();
-    await screen.show("b");
+    const refreshed = startRefresh();
+    screen.switchTo("b");
 
     await answer(fetches, (fetch) => fetch.fail(new Error("Offline")));
 
@@ -113,13 +134,24 @@ describe("leaving while a request is running", () => {
     const { resource, loads, fetches } = heldResource();
     const screen = open(resource, "a");
     await answer(loads, (load) => load.settle(stored(["a"])));
-    const refreshed = state.refresh();
+    const refreshed = startRefresh();
     await screen.close();
 
     await answer(fetches, (fetch) => fetch.fail(new Error("Offline")));
 
     await expect(refreshed).resolves.toBe(true);
     expect(warn).not.toHaveBeenCalled();
+  });
+
+  it("stops listening for answers other screens get", async () => {
+    const { resource } = heldResource();
+    const unsubscribe = jest.fn();
+    const screen = open({ ...resource, subscribe: () => unsubscribe }, "a");
+    expect(unsubscribe).not.toHaveBeenCalled();
+
+    await screen.close();
+
+    expect(unsubscribe).toHaveBeenCalledTimes(1);
   });
 
   it("does not ask the server for what a closed screen was still reading from storage", async () => {
@@ -181,13 +213,24 @@ describe("refresh", () => {
     await answer(loads, (load) => load.settle(null));
     await answer(fetches, (fetch) => fetch.fail(new Error("Offline")));
 
-    await act(async () => void state.refresh());
+    void startRefresh();
     expect(state).toMatchObject({ isInitialLoading: true, isRefreshing: false });
     await answer(loads, (load) => load.settle(null));
     await answer(fetches, (fetch) => fetch.settle(["a"]));
 
-    await act(async () => void state.refresh());
+    void startRefresh();
     expect(state).toMatchObject({ isInitialLoading: false, isRefreshing: true, data: ["a"] });
+  });
+
+  it("asks with the stored copy's version when the first request failed", async () => {
+    const { resource, loads, fetches, knownTags } = heldResource();
+    open(resource, "a");
+    await answer(loads, (load) => load.settle({ ...stored(["a"]), tag: "v1" }));
+    await answer(fetches, (fetch) => fetch.fail(new Error("Offline")));
+
+    void startRefresh();
+
+    expect(knownTags).toEqual(["v1", "v1"]);
   });
 
   it("stays the same function when what is shown changes", async () => {
@@ -200,5 +243,25 @@ describe("refresh", () => {
     await screen.show(null);
     expect(state.refresh).toBe(refresh);
     await expect(refresh()).resolves.toBe(true);
+  });
+});
+
+describe("the screen timing report", () => {
+  it("says where the data came from", async () => {
+    const { resource, loads, fetches } = heldResource();
+    open(resource, "a");
+    expect(mockScreenTiming).toHaveBeenLastCalledWith("meets", { source: null, failed: false });
+    await answer(loads, (load) => load.settle(stored(["a"])));
+    expect(mockScreenTiming).toHaveBeenLastCalledWith("meets", { source: "cache", failed: false });
+    await answer(fetches, (fetch) => fetch.settle(["b"]));
+    expect(mockScreenTiming).toHaveBeenLastCalledWith("meets", { source: "network", failed: false });
+  });
+
+  it("says when a load failed with nothing to show", async () => {
+    const { resource, loads, fetches } = heldResource();
+    open(resource, "a");
+    await answer(loads, (load) => load.settle(null));
+    await answer(fetches, (fetch) => fetch.fail(new Error("Offline")));
+    expect(mockScreenTiming).toHaveBeenLastCalledWith("meets", { source: null, failed: true });
   });
 });
