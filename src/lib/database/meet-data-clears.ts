@@ -4,6 +4,7 @@ import { inTurn } from '@/lib/data/write-chain';
 import { allStorageKeys, decoding, logged, loggedAs, removeStored, tallied, totalTally, type ClearTally } from '@/lib/device-storage';
 import { promised } from '@/lib/effects';
 import { MeetName } from '@/data/types/meet';
+import { meetYearBestsForgotten } from './package-bests-snapshot';
 import { packageEtagCleared } from './package-etags';
 import { runMeetClear } from './offline-clears';
 import { inMeetTurn, offlineStore, storeUpdatedInTurn } from './offline-store-index';
@@ -35,6 +36,7 @@ function leftoverMeetKeys(meet: MeetName, storageKeys: readonly string[]): strin
 
 const meetDataRemoved = Effect.fnUntraced(function* (meet: MeetName, options: MeetClearOptions) {
   yield* packageEtagCleared(meet);
+  yield* meetYearBestsForgotten(meet);
   const rosterNames = options.pruneHistory === false ? [] : (yield* storedAthletes(meet)).map((athlete) => athlete.name);
   if (!options.downloadsForgotten) yield* downloadForgotten(meet);
   yield* removeStored(scheduleStorageKey(meet));

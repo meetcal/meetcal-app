@@ -129,6 +129,16 @@ export function yearBestsSaved(meet: MeetName, yearBests: Readonly<Record<string
   );
 }
 
+const meetSnapshotRemoved = Effect.fnUntraced(function* (meet: MeetName) {
+  const snapshots = yield* storedSnapshots;
+  if (!snapshots[meet]) return;
+  delete snapshots[meet];
+  yield* storeJson(PACKAGE_BESTS_KEY, snapshots);
+});
+
+export const meetYearBestsForgotten = (meet: MeetName) =>
+  inTurn(packageBestsWrites, meetSnapshotRemoved(meet)).pipe(Effect.catch(logged("Could not forget a meet's year bests:", 'warn')));
+
 export const yearBestsForgotten = inTurn(packageBestsWrites, removeStored(PACKAGE_BESTS_KEY));
 
 export function packageYearBests(pkg: ApiMeetPackage): Record<string, PackageBests> {

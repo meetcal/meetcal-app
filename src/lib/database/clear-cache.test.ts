@@ -189,7 +189,7 @@ describe("clearCachedMeetData", () => {
     mockPrefetchMeetData.mockImplementation(async () => failNextWriteOf("meetcal_explicit_meet_downloads"));
     const d = deps();
 
-    await expect(clearCachedMeetData(d)).resolves.toEqual({ status: "downloads-failed", failed: ["Meet A"] });
+    await expect(clearCachedMeetData(d)).resolves.toEqual({ status: "downloads-failed", failed: ["Meet A"], notCleared: 0 });
 
     expect(d.refreshSelectedMeet).toHaveBeenCalledTimes(1);
   });
@@ -209,7 +209,7 @@ describe("clearCachedMeetData", () => {
 
     const outcome = await clearCachedMeetData(deps());
 
-    expect(outcome).toEqual({ status: "downloads-failed", failed: ["Meet B"] });
+    expect(outcome).toEqual({ status: "downloads-failed", failed: ["Meet B"], notCleared: 0 });
     expect(clearCacheToast(outcome)).toEqual({
       type: "error",
       message:
@@ -270,7 +270,11 @@ describe("clearCachedMeetData", () => {
     await markMeetExplicitlyDownloaded("Meet A" as never, true);
     mockPrefetchMeetData.mockRejectedValue(new Error("timeout"));
     await whileRemovalsFail([BROWSE_CACHE_KEYS[0]], async () => {
-      await expect(clearCachedMeetData(deps())).resolves.toEqual({ status: "downloads-failed", failed: ["Meet A"] });
+      const outcome = await clearCachedMeetData(deps());
+      expect(outcome).toEqual({ status: "downloads-failed", failed: ["Meet A"], notCleared: 1 });
+      expect(clearCacheToast(outcome).message).toBe(
+        "Some cached meet data could not be cleared, and an offline download could not be re-downloaded. Download it again from Offline Data.",
+      );
     });
   });
 
@@ -298,7 +302,7 @@ describe("clearCachedMeetData", () => {
     await markMeetExplicitlyDownloaded("Meet A" as never, true);
     mockIsNetworkAvailable.mockResolvedValueOnce(true).mockResolvedValue(false);
 
-    await expect(clearCachedMeetData(deps())).resolves.toEqual({ status: "downloads-failed", failed: ["Meet A"] });
+    await expect(clearCachedMeetData(deps())).resolves.toEqual({ status: "downloads-failed", failed: ["Meet A"], notCleared: 0 });
     expect(mockPrefetchMeetData).not.toHaveBeenCalled();
   });
 

@@ -10,7 +10,7 @@ import { initStore } from "@/lib/database/offline-store-index";
 import { saveMeetAthletes } from "@/lib/database/meet-data-saves";
 import { captureClearEpoch, registerInFlightPrefetchSettler, resetOfflineClearsForTests, wasClearedSince } from "@/lib/database/offline-clears";
 import { clearStorage, isStored, removeStoredItem, storeItem, storedItem, storedKeys } from "@/test-support/stored";
-import { clearImplicitMeetData, markMeetExplicitlyDownloaded, savePackageEtag } from "@/test-support/promised";
+import { clearImplicitMeetData, markMeetExplicitlyDownloaded, readPackageBestsSnapshot, savePackageEtag, writePackageBestsSnapshot } from "@/test-support/promised";
 
 let mockTrustedNow: () => Date | null = () => new Date();
 
@@ -219,6 +219,17 @@ describe("clearMeetData and the package ETag", () => {
     expect(JSON.parse(storedItem(PACKAGE_ETAG_STORAGE_KEY) ?? "{}")).toEqual({
       "Meet B": '"b"',
     });
+  });
+
+  it("drops the meet's year bests and keeps the other meets'", async () => {
+    const bests = { "Jane Doe": { snatch_best: 90, cj_best: 110, total: 200 } };
+    for (const meet of ["Meet A", "Meet B"]) {
+      await savePackageEtag(meet, '"a"');
+      await writePackageBestsSnapshot(meet, bests);
+    }
+    await clearMeetData("Meet A");
+    await expect(readPackageBestsSnapshot("Meet A")).resolves.toBeNull();
+    await expect(readPackageBestsSnapshot("Meet B")).resolves.not.toBeNull();
   });
 
   it("marks the meet cleared and waits for its earlier download before deleting", async () => {

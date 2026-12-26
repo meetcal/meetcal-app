@@ -33,6 +33,10 @@ export const cachedMeets = storedText(MEETS_LIST_CACHE_KEY).pipe(
   Effect.catch((failure) => loggedAs<Meet[]>([], 'Error reading cached meets list:')(failure)),
 );
 
+export const listedEndDates = cachedMeets.pipe(
+  Effect.map((meets) => new Map(meets.flatMap(({ name, dates }): [string, string][] => (dates.end ? [[name, dates.end]] : [])))),
+);
+
 export function getCachedMeets(): Promise<Meet[]> {
   return promised(cachedMeets);
 }

@@ -19,7 +19,7 @@ export type ClearCacheOutcome =
   | { status: 'offline' }
   | { status: 'busy' }
   | { status: 'refresh-failed'; error: unknown }
-  | { status: 'downloads-failed'; failed: string[] }
+  | { status: 'downloads-failed'; failed: string[]; notCleared: number }
   | { status: 'clear-incomplete'; failed: number };
 
 export interface ClearCacheDeps {
@@ -54,7 +54,7 @@ const cacheClearedAndRefilled = Effect.fnUntraced(function* (deps: ClearCacheDep
   const failedDownloads = yield* downloadedAgain(downloads);
   const selectedMeet = yield* screenRefreshed(deps.refreshSelectedMeet);
 
-  if (failedDownloads.length > 0) return { status: 'downloads-failed', failed: failedDownloads } satisfies ClearCacheOutcome;
+  if (failedDownloads.length > 0) return { status: 'downloads-failed', failed: failedDownloads, notCleared } satisfies ClearCacheOutcome;
   if (notCleared > 0) return { status: 'clear-incomplete', failed: notCleared } satisfies ClearCacheOutcome;
   const failedRefresh = [availableMeets, selectedMeet].find(Result.isFailure);
   if (failedRefresh) return { status: 'refresh-failed', error: thrownError(failedRefresh.failure) } satisfies ClearCacheOutcome;
@@ -101,7 +101,7 @@ export function clearCacheToast(outcome: ClearCacheOutcome): {
     case 'downloads-failed':
       return {
         type: 'error',
-        message: `Cache cleared, but ${outcome.failed.length === 1 ? 'an offline download' : `${outcome.failed.length} offline downloads`} could not be re-downloaded. Download ${outcome.failed.length === 1 ? 'it' : 'them'} again from Offline Data.`,
+        message: `${outcome.notCleared > 0 ? 'Some cached meet data could not be cleared, and' : 'Cache cleared, but'} ${outcome.failed.length === 1 ? 'an offline download' : `${outcome.failed.length} offline downloads`} could not be re-downloaded. Download ${outcome.failed.length === 1 ? 'it' : 'them'} again from Offline Data.`,
       };
   }
 }

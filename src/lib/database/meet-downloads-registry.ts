@@ -7,6 +7,7 @@ import { allStorageKeys, decoding, logged, loggedAs, removeStored, storedText, s
 import { promised } from '@/lib/effects';
 import { toMeetCalendarDate } from '@/utils/dateTime';
 import { storedSchedule } from './meet-data-reads';
+import { listedEndDates } from './meets-list-cache';
 import { LIFTING_RESULTS_KEY_PREFIX, meetIdOfStorageKey } from './offline-storage-keys';
 import { storedPackageEtags } from './package-etags';
 
@@ -59,8 +60,9 @@ const lastScheduledDay = (meetId: string) =>
 const meetsWithStoredPackages = Effect.gen(function* () {
   const resultsKeys = (yield* allStorageKeys).filter((key) => key.startsWith(LIFTING_RESULTS_KEY_PREFIX));
   const meetIds = new Set([...Object.keys(yield* storedPackageEtags), ...resultsKeys.flatMap((key) => meetIdOfStorageKey(key) ?? [])]);
+  const listed = yield* listedEndDates;
   const downloads: ExplicitMeetDownloads = {};
-  for (const meetId of meetIds) downloads[meetId] = downloadedUntil(yield* lastScheduledDay(meetId));
+  for (const meetId of meetIds) downloads[meetId] = downloadedUntil(listed.get(meetId) ?? (yield* lastScheduledDay(meetId)));
   return downloads;
 });
 
