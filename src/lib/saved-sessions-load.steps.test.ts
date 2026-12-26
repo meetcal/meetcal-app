@@ -5,26 +5,20 @@ import { putSavedSession } from '../../convex/users';
 import { setApiTransportForTests } from '@/lib/api/transport';
 import { promised } from '@/lib/effects';
 import { posthog } from '@/lib/posthog';
-import { getOutboxSeededKey, getSavedSessionsOutboxKey, sessionPutQueued } from '@/lib/saved-sessions-outbox';
+import { getOutboxSeededKey, sessionPutQueued } from '@/lib/saved-sessions-outbox';
 import { storedSessionsSettled } from '@/lib/saved-sessions-load';
+import { mockLatestSchedule } from '@/test-support/mocked-schedules';
 import { fetchSavedSessions, recordSessionEdits } from '@/test-support/promised';
 import { markSessionPut, readOutbox } from '@/test-support/promised-outbox';
 import { removeSession, saveSession } from '@/test-support/promised-saved-sessions';
 import { apiFailure } from '@/test-support/recording-transport';
-import { device, installServer, meet, sessionNumbered, token, tokenFor, userId } from '@/test-support/saved-sessions-phone';
-import { getSavedSessionsKey } from '@/utils/session';
+import { device, installServer, listKey, meet, outboxKey, sessionNumbered, token, tokenFor, userId } from '@/test-support/saved-sessions-phone';
 
-const mockLatestSchedule = jest.fn(async () => ({ schedule: [] }));
-jest.mock('@/lib/posthog', () => ({ posthog: { capture: jest.fn() } }));
-jest.mock('@/lib/database/latest-schedule', () => ({
-  latestSchedule: () => jest.requireActual<typeof import('@/lib/effects')>('@/lib/effects').attempting(mockLatestSchedule),
-}));
+jest.mock('@/lib/database/latest-schedule', () => jest.requireActual('@/test-support/mocked-schedules').mockedLatestSchedule);
 jest.mock('@/utils/watchBridge', () => ({ hasWatchBridge: () => true }));
 
 const first = sessionNumbered(1);
 const second = sessionNumbered(2);
-const outboxKey = getSavedSessionsOutboxKey(userId);
-const listKey = getSavedSessionsKey(userId);
 const offline = { syncOutbox: () => Effect.succeed(null) };
 const refuse = () => { throw apiFailure(400); };
 const storeList = (sessions: unknown) => AsyncStorage.setItem(listKey, JSON.stringify(sessions));
@@ -37,7 +31,7 @@ async function startedWith(...sessions: (typeof first)[]) {
 
 beforeEach(async () => {
   await AsyncStorage.clear();
-  jest.mocked(posthog.capture).mockClear();
+  jest.spyOn(posthog, 'capture').mockImplementation(() => {});
   await AsyncStorage.setItem(getOutboxSeededKey(userId), '1');
   jest.spyOn(console, 'error').mockImplementation(() => {});
   jest.spyOn(console, 'warn').mockImplementation(() => {});

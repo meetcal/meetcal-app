@@ -3,18 +3,15 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { setApiTransportForTests } from '@/lib/api/transport';
 import { promised } from '@/lib/effects';
 import { storedSessionsSettled } from '@/lib/saved-sessions-load';
-import { getOutboxSeededKey, getSavedSessionsOutboxKey, sessionPutQueued } from '@/lib/saved-sessions-outbox';
+import { getOutboxSeededKey, sessionPutQueued } from '@/lib/saved-sessions-outbox';
 import { parseOutbox } from '@/lib/saved-sessions-outbox-format';
 import { markSessionPut, readOutbox } from '@/test-support/promised-outbox';
 import { removeSession, resetAllSessions, saveSession } from '@/test-support/promised-saved-sessions';
 import { apiFailure } from '@/test-support/recording-transport';
-import { device, installServer, meet, sessionNumbered, token, userId } from '@/test-support/saved-sessions-phone';
-import { getSavedSessionsKey } from '@/utils/session';
+import { device, installServer, listKey, meet, outboxKey, sessionNumbered, token, userId } from '@/test-support/saved-sessions-phone';
 
 jest.mock('@/lib/posthog', () => ({ posthog: { capture: jest.fn() } }));
-jest.mock('@/lib/database/latest-schedule', () => ({
-  latestSchedule: () => jest.requireActual<typeof import('effect/Effect')>('effect/Effect').succeed({ schedule: [] }),
-}));
+jest.mock('@/lib/database/latest-schedule', () => jest.requireActual('@/test-support/mocked-schedules').mockedLatestSchedule);
 jest.mock('@/utils/watchBridge', () => ({ hasWatchBridge: () => true }));
 
 type Phone = ReturnType<typeof device>;
@@ -87,7 +84,7 @@ async function startedPhone(scenario: Scenario, onStep: (kind?: string) => void)
     await saveSession(phone, sessionNumbered(1));
     await saveSession(phone, sessionNumbered(2));
   }
-  await AsyncStorage.setItem(getSavedSessionsKey(userId), JSON.stringify([sessionNumbered(1), sessionNumbered(2)]));
+  await AsyncStorage.setItem(listKey, JSON.stringify([sessionNumbered(1), sessionNumbered(2)]));
   if (!scenario.isFirstLaunch) await AsyncStorage.setItem(getOutboxSeededKey(userId), '1');
   await scenario.prepare?.(phone);
   phone.outsideQueue.length = 0;
@@ -132,11 +129,11 @@ async function runLeavingAt(scenario: Scenario, leaveAt: number) {
   let revAfterLeaving: number | undefined;
   const restore = watchStorage((call, key) => {
     const isLate = hasLeft;
-    const storesList = call !== 'getItem' && key === getSavedSessionsKey(userId);
+    const storesList = call !== 'getItem' && key === listKey;
     if (isLate && storesList) lateCalls.push(`${call} list`);
     if (scenario.listCannotBeStored && storesList) throw new Error('disk full');
     return (answer) => {
-      if (isLate && key === getSavedSessionsOutboxKey(userId) && call === 'getItem') revAfterLeaving ??= nextRevIn(answer);
+      if (isLate && key === outboxKey && call === 'getItem') revAfterLeaving ??= nextRevIn(answer);
       step();
     };
   });

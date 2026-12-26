@@ -6,15 +6,18 @@ import { deleteSavedSession, deleteSavedSessions, putSavedSession, savedSessions
 import type { LiftResult } from '@/data/types/athletes';
 import { setApiTransportForTests } from '@/lib/api/transport';
 import { attempting } from '@/lib/effects';
-import { outboxFlushed } from '@/lib/saved-sessions-outbox';
+import { getSavedSessionsOutboxKey, outboxFlushed, storedOutbox } from '@/lib/saved-sessions-outbox';
 import type { LoadSavedSessionsDeps } from '@/lib/saved-sessions-load';
 import { createSerialQueue } from '@/lib/saved-sessions-queue';
 import { createSavedSessionsCache, type SavedSession, sessionsCommitted, storedSessions } from '@/lib/saved-sessions-store';
 import { loadSavedSessions, saveAllFromAthletes } from '@/test-support/promised-saved-sessions';
 import { apiFailure } from '@/test-support/recording-transport';
+import { getSavedSessionsKey } from '@/utils/session';
 
 export const userId = 'test-athlete';
 export const meet = 'Example Open';
+export const listKey = getSavedSessionsKey(userId);
+export const outboxKey = getSavedSessionsOutboxKey(userId);
 
 export const tokenFor = (owner: string) => `header.${Buffer.from(JSON.stringify({ sub: owner })).toString('base64url')}.sig`;
 export const token = tokenFor(userId);
@@ -56,7 +59,7 @@ export const sessionNumbered = (number: number, changes: Partial<SavedSession> =
   weightClass: '69', startTime: '9:00 AM', weighInTime: '7:00 AM', date: '2099-06-20', ...changes,
 });
 
-export const athletesInSessions = (count: number, start = 1) => Array.from({ length: count }, (_, i): LiftResult => ({
+const athletesInSessions = (count: number, start = 1) => Array.from({ length: count }, (_, i): LiftResult => ({
   name: `Person ${start + i}`, memberId: String(start + i), age: 21, club: 'Club', adaptive: false,
   weightClass: '69', entryTotal: 100, gender: 'Women',
   session: { number: start + i, platform: 'Red', date: '2099-06-20', startTime: '9:00 AM' },
@@ -106,7 +109,7 @@ export function device(changes: Partial<Pick<LoadSavedSessionsDeps, 'getToken' |
     publishPending: shows('pending list', (next: SavedSession[]) => { visible = next; }),
     reloadWithoutPruning: jest.fn(),
     syncOutbox: () => outboxFlushed(userId, async () => (isSignedIn ? getToken() : null)),
-    refreshPendingCount: jest.fn((_syncExpected?: boolean) => Effect.void),
+    refreshPendingCount: jest.fn((_syncExpected?: boolean) => storedOutbox(userId).pipe(Effect.ignore)),
     pruneStartedSessions: attempting(async () => pruned()),
     unconfirmedEdits: new Map(),
     setAuthExpired: shows('auth expired', (_expired: boolean) => {}),

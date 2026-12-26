@@ -3,19 +3,15 @@ import * as Effect from 'effect/Effect';
 import { MAX_SAVED_SESSIONS_PER_USER } from '../../convex/lib/requestLimits';
 import { putSavedSession } from '../../convex/users';
 import { setApiTransportForTests } from '@/lib/api/transport';
-import { getSavedSessionsOutboxKey } from '@/lib/saved-sessions-outbox';
 import { deferred } from '@/test-support/async';
 import { itemAt } from '@/test-support/checked-access';
 import { fetchSavedSessions, readStoredSessions } from '@/test-support/promised';
 import { flushOutbox, markResetPending, markSessionDelete, markSessionPut, readOutbox } from '@/test-support/promised-outbox';
 import { removeSession, saveSession } from '@/test-support/promised-saved-sessions';
-import { device, installServer, meet, sessionNumbered, token, userId } from '@/test-support/saved-sessions-phone';
+import { device, installServer, meet, outboxKey, sessionNumbered, token, userId } from '@/test-support/saved-sessions-phone';
 
 jest.mock('@/lib/posthog', () => ({ posthog: { capture: jest.fn() } }));
-jest.mock('@/lib/database/latest-schedule', () => ({
-  latestSchedule: () => jest.requireActual<typeof import('effect/Effect')>('effect/Effect').succeed({ schedule: [] }),
-}));
-jest.mock('@/utils/watchBridge', () => ({ hasWatchBridge: () => true }));
+jest.mock('@/lib/database/latest-schedule', () => jest.requireActual('@/test-support/mocked-schedules').mockedLatestSchedule);
 
 beforeEach(async () => {
   await AsyncStorage.clear();
@@ -112,19 +108,19 @@ it('keeps the edits of both phones when one was restored from the other’s back
   const { getToken } = device();
   await markSessionPut(userId, sessionNumbered(1));
   await flushOutbox(userId, getToken);
-  const backup = await AsyncStorage.getItem(getSavedSessionsOutboxKey(userId));
-  await AsyncStorage.setItem(getSavedSessionsOutboxKey(userId), backup ?? '');
+  const backup = await AsyncStorage.getItem(outboxKey);
+  await AsyncStorage.setItem(outboxKey, backup ?? '');
   await markSessionPut(userId, sessionNumbered(3));
-  const waitingOnRestored = await AsyncStorage.getItem(getSavedSessionsOutboxKey(userId));
+  const waitingOnRestored = await AsyncStorage.getItem(outboxKey);
 
-  await AsyncStorage.setItem(getSavedSessionsOutboxKey(userId), backup ?? '');
+  await AsyncStorage.setItem(outboxKey, backup ?? '');
   jest.spyOn(Date, 'now').mockReturnValue(Date.now() + 60_000);
   for (const number of [2, 4]) {
     await markSessionPut(userId, sessionNumbered(number));
     await flushOutbox(userId, getToken);
   }
 
-  await AsyncStorage.setItem(getSavedSessionsOutboxKey(userId), waitingOnRestored ?? '');
+  await AsyncStorage.setItem(outboxKey, waitingOnRestored ?? '');
   expect(await flushOutbox(userId, getToken)).toMatchObject({ delivered: 1, remaining: 0 });
   expect((await fetchSavedSessions(token)).map((row) => row.session_number).sort()).toEqual([1, 2, 3, 4]);
 });
@@ -150,7 +146,7 @@ it('keeps and sends what the server lacks when the stored queue is unreadable, a
   });
   const offline = { ...phone, syncOutbox: () => Effect.succeed(null) };
   await saveSession(offline, sessionNumbered(2));
-  await AsyncStorage.setItem(getSavedSessionsOutboxKey(userId), '{"sessions":{');
+  await AsyncStorage.setItem(outboxKey, '{"sessions":{');
   await saveSession(offline, sessionNumbered(3));
 
   const restarted = device();
@@ -178,9 +174,8 @@ it.each([
   const offline = { ...phone, syncOutbox: () => Effect.succeed(null) };
   await saveSession(offline, sessionNumbered(1));
   await saveSession(offline, sessionNumbered(2));
-  const key = getSavedSessionsOutboxKey(userId);
-  const queue = JSON.parse(await AsyncStorage.getItem(key) ?? '') as Record<string, object>;
-  await AsyncStorage.setItem(key, JSON.stringify(damage(queue)));
+  const queue = JSON.parse(await AsyncStorage.getItem(outboxKey) ?? '') as Record<string, object>;
+  await AsyncStorage.setItem(outboxKey, JSON.stringify(damage(queue)));
 
   const restarted = device();
   await restarted.load();
@@ -199,7 +194,7 @@ it('keeps a recovered session the server refuses on the device, unsent', async (
   }
   const phone = device();
   await saveSession({ ...phone, syncOutbox: () => Effect.succeed(null) }, sessionNumbered(1000));
-  await AsyncStorage.setItem(getSavedSessionsOutboxKey(userId), '{"sessions":{');
+  await AsyncStorage.setItem(outboxKey, '{"sessions":{');
 
   const restarted = device();
   await restarted.load();
