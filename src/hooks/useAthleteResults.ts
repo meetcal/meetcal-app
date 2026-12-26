@@ -11,7 +11,6 @@ import {
   type AnsweredPages,
   type AthleteResultsView,
 } from "@/lib/athlete-results-load";
-import { athleteRequestKey } from "@/lib/athlete-results-route";
 
 export type AthleteResultsState = AthleteResultsView & { retryLoad: () => void };
 
@@ -20,11 +19,9 @@ export function useAthleteResults(
   { keepsForOffline = true }: { keepsForOffline?: boolean } = {},
 ): AthleteResultsState {
   const [answered] = useState<AnsweredPages>(() => new Map());
-  const key = request && athleteRequestKey(request);
   const results = useMemo(
     () => (request ? athleteResultsOf(request, answered) : noAthleteResults()),
-    // oxlint-disable-next-line react/exhaustive-deps -- the key stands for the request, which a caller may pass as a new object with the same content
-    [key, answered],
+    [request, answered],
   );
   const shown = useAtomValue(results.view);
   const { run, stop } = useLatestRun();

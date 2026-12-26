@@ -71,6 +71,7 @@ const readRaw = (key: string) =>
         if (!unreadableSince.has(key)) unreadableSince.set(key, Date.now());
       }),
     ),
+    Effect.uninterruptible,
   );
 
 function parseStoredEntry(stored: string): OfflineCacheEntry<unknown> | null {
