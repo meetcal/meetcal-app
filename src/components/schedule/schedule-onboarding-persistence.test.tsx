@@ -1,7 +1,8 @@
 import React from "react";
-import { Text } from "react-native";
+import { RefreshControl, Text } from "react-native";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import ScheduleScreen from "@/app/(tabs)/(index)/index";
+import type { MeetsListState } from "@/lib/meets-list-state";
 import { flushEffects } from "@/test-support/async";
 
 let mockOnboardingMounts = 0;
@@ -30,14 +31,31 @@ jest.mock("@/components/schedule/ScheduleSkeleton", () => {
   return { ScheduleSkeleton: ({ label }: { label: string }) => <MockText>{label}</MockText> };
 });
 jest.mock("@/components/schedule/DayView", () => ({ DayView: () => null }));
-jest.mock("@/components/schedule/MeetSelectionModal", () => ({ MeetSelectionModal: () => null }));
+const mockPickerState = jest.fn();
+jest.mock("@/components/schedule/MeetSelectionModal", () => ({
+  MeetSelectionModal: ({ meetsState }: { meetsState: MeetsListState }) => {
+    mockPickerState(meetsState);
+    return null;
+  },
+}));
+const mockStartupReport = jest.fn();
+jest.mock("@/hooks/useStartupScreenReport", () => ({
+  useStartupScreenReport: (state: unknown) => {
+    mockStartupReport(state);
+    return jest.fn();
+  },
+}));
 jest.mock("@/components/schedule/PageIndicator", () => ({ PageIndicator: () => null }));
 jest.mock("@/components/schedule/VersionAnnouncement", () => ({ VersionAnnouncement: () => null }));
 jest.mock("@/components/saved/NextSessionCard", () => ({ NextSessionCard: () => null }));
 jest.mock("@/lib/toast", () => ({ showToast: jest.fn() }));
 jest.mock("@/components/ui/EmptyState", () => {
   const { Text: MockText } = jest.requireActual<typeof import("react-native")>("react-native");
-  return { EmptyState: ({ title }: { title: string }) => <MockText>{title}</MockText> };
+  return {
+    EmptyState: ({ title, onActionPress }: { title: string; onActionPress: () => void }) => (
+      <MockText onPress={onActionPress}>{title}</MockText>
+    ),
+  };
 });
 jest.mock("@/contexts/SavedSessionsContext", () => ({
   useSavedSessions: () => ({ savedSessions: [] }),
@@ -45,23 +63,29 @@ jest.mock("@/contexts/SavedSessionsContext", () => ({
 
 let mockMeet: {
   isLoading: boolean;
+  meetsState?: MeetsListState;
   selectedMeet: string | null;
   meetDetails: { time: { timeZoneIdentifier: string; abbreviation: string } } | null;
 } = { isLoading: false, selectedMeet: null, meetDetails: null };
+let mockAvailableMeets: unknown[] = [];
+const mockRefreshAvailableMeets = jest.fn(async () => {});
 jest.mock("@/contexts/SelectedMeetContext", () => ({
   useSelectedMeet: () => ({
     ...mockMeet,
-    availableMeets: [],
+    availableMeets: mockAvailableMeets,
     setSelectedMeet: jest.fn(),
-    refreshAvailableMeets: jest.fn(async () => {}),
+    refreshAvailableMeets: mockRefreshAvailableMeets,
   }),
 }));
 
-let mockSchedule: { schedule: unknown[]; isLoading: boolean } = { schedule: [], isLoading: false };
+let mockSchedule: { schedule: unknown[]; isLoading: boolean; loadError: string | null } = {
+  schedule: [],
+  isLoading: false,
+  loadError: null,
+};
 jest.mock("@/hooks/useScheduleData", () => ({
   useScheduleData: () => ({
     ...mockSchedule,
-    loadError: null,
     initialScrollIndex: 0,
     refreshSchedule: jest.fn(async () => {}),
   }),
@@ -78,7 +102,8 @@ jest.mock("@/hooks/usePaginatedSchedule", () => ({
     viewabilityConfig: {},
   }),
 }));
-jest.mock("@/hooks/useIsOffline", () => ({ useIsOffline: () => ({ isOffline: false, hasChecked: true }) }));
+let mockIsOffline = false;
+jest.mock("@/hooks/useIsOffline", () => ({ useIsOffline: () => ({ isOffline: mockIsOffline, hasChecked: true }) }));
 jest.mock("@/hooks/useScreenInsets", () => ({
   useScreenHorizontalInsets: () => ({ paddingLeft: 0, paddingRight: 0 }),
 }));
@@ -109,7 +134,7 @@ describe("Schedule onboarding", () => {
     mockOnboardingMounts = 0;
     mockOnboardingUnmounts = 0;
     mockMeet = { isLoading: false, selectedMeet: null, meetDetails: null };
-    mockSchedule = { schedule: [], isLoading: false };
+    mockSchedule = { schedule: [], isLoading: false, loadError: null };
   });
 
   it("stays mounted while a meet and its schedule load under it", async () => {
@@ -129,15 +154,92 @@ describe("Schedule onboarding", () => {
       selectedMeet: "Nationals",
       meetDetails: { time: { timeZoneIdentifier: "America/New_York", abbreviation: "EDT" } },
     };
-    mockSchedule = { schedule: [], isLoading: true };
+    mockSchedule = { schedule: [], isLoading: true, loadError: null };
     await rerender(renderer);
     expect(texts(renderer)).toContain("Loading schedule...");
 
-    mockSchedule = { schedule: [], isLoading: false };
+    mockSchedule = { schedule: [], isLoading: false, loadError: null };
     await rerender(renderer);
 
     expect(texts(renderer)).toContain("Onboarding");
     expect(mockOnboardingMounts).toBe(1);
     expect(mockOnboardingUnmounts).toBe(0);
+  });
+});
+
+describe("the Schedule tab and the meets list", () => {
+  const NATIONALS = {
+    selectedMeet: "Nationals",
+    meetDetails: { time: { timeZoneIdentifier: "America/New_York", abbreviation: "EDT" } },
+  };
+
+  const mountTab = async () => {
+    let renderer!: ReactTestRenderer;
+    await act(async () => {
+      renderer = create(<ScheduleScreen />);
+    });
+    await flushEffects();
+    return renderer;
+  };
+
+  const openTab = async () => {
+    const renderer = await mountTab();
+    const shown = texts(renderer);
+    act(() => renderer.unmount());
+    return shown;
+  };
+
+  beforeEach(() => {
+    mockMeet = { isLoading: false, selectedMeet: null, meetDetails: null };
+    mockSchedule = { schedule: [], isLoading: false, loadError: null };
+    mockAvailableMeets = [];
+    mockIsOffline = false;
+    mockPickerState.mockClear();
+    mockStartupReport.mockClear();
+    mockRefreshAvailableMeets.mockClear();
+  });
+
+  it.each<[string, MeetsListState, (tab: ReactTestRenderer) => void]>([
+    ["Retry", "failed", (tab) => tab.root.findByProps({ children: "Couldn't Load the Meets List" }).props.onPress()],
+    ["Try Again", "ready", (tab) => tab.root.findByProps({ children: "No Meets Available" }).props.onPress()],
+    ["a pull", "failed", (tab) => tab.root.findByType(RefreshControl).props.onRefresh()],
+  ])("asks for the meets again on %s", async (_case, meetsState, ask) => {
+    mockMeet = { ...mockMeet, meetsState };
+    const tab = await mountTab();
+    expect(mockRefreshAvailableMeets).not.toHaveBeenCalled();
+    await act(async () => ask(tab));
+    expect(mockRefreshAvailableMeets).toHaveBeenCalledTimes(1);
+    act(() => tab.unmount());
+  });
+
+  it.each<[MeetsListState, boolean, string]>([
+    ["ready", false, "No Meets Available"],
+    ["ready", true, "You're Offline"],
+    ["failed", false, "Couldn't Load the Meets List"],
+    ["failed", true, "You're Offline"],
+  ])("with no meets, the list %s and offline %s, says %s", async (meetsState, isOffline, title) => {
+    mockMeet = { ...mockMeet, meetsState };
+    mockIsOffline = isOffline;
+    expect(await openTab()).toContain(title);
+    expect(mockPickerState).toHaveBeenLastCalledWith(meetsState);
+  });
+
+  it("does not call a list it has missing when offline with no upcoming meets", async () => {
+    mockAvailableMeets = [{ name: "Last Year's Nationals" }];
+    mockMeet = { ...mockMeet, meetsState: "ready" };
+    mockIsOffline = true;
+    expect(await openTab()).toContain("No Meets Available");
+  });
+
+  it.each<[string, Partial<typeof mockMeet>, string | null, boolean]>([
+    ["the list failed and no meet is open", { meetsState: "failed" }, null, true],
+    ["the list answered with no meets", { meetsState: "ready" }, null, false],
+    ["the list failed under an open meet", { meetsState: "failed", ...NATIONALS }, null, false],
+    ["the schedule of an open meet failed", { meetsState: "ready", ...NATIONALS }, "down", true],
+  ])("reports to the startup timing when %s", async (_case, meet, loadError, loadFailed) => {
+    mockSchedule = { ...mockSchedule, loadError };
+    mockMeet = { ...mockMeet, ...meet };
+    await openTab();
+    expect(mockStartupReport).toHaveBeenLastCalledWith(expect.objectContaining({ loadFailed }));
   });
 });
