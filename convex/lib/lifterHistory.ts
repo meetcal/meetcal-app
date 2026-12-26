@@ -3,8 +3,13 @@ import type { QueryCtx } from '../_generated/server';
 import { MEMBER_REGISTRATIONS_MAX, MEMBERSHIPS_OF_LIFTER_MAX, readAll } from './boundedRead';
 import { markOf, readHistories } from './history';
 import { namesOfLifter } from './lifterCandidates';
-import { memberIdNamesLifter } from './memberIds';
-import { newestSpelling } from './names';
+import { mapInBatches } from './concurrency';
+import { TIMELINE_READ_BATCH } from './meetReads';
+import { hasNoMemberId, memberIdNamesLifter } from './memberIds';
+import { MAX_NAME_LIST_LEN } from './requestLimits';
+import { requireNameList, requireTextList } from './validation';
+import type { Histories } from './nameSearch';
+import { newestSpelling, normalizeName } from './names';
 import { prMarks, type PrMarks } from './prs';
 import { bestsSince, ZERO_BESTS, type ApiLiftingResult, type YearBests } from './results';
 import { compareBytes } from './sort';
@@ -115,9 +120,37 @@ export async function holderOfNumber(ctx: QueryCtx, memberId: string): Promise<{
   return membership && { athleteId: membership.athleteId, nameKeys: await namesOfLifter(ctx, membership.athleteId) };
 }
 
-export async function lifterOfEntry(ctx: QueryCtx, entry: { memberId: string; name: string }): Promise<string | null> {
-  const holder = await holderOfNumber(ctx, entry.memberId);
-  return holder !== null && memberIdNamesLifter(entry, holder.nameKeys) ? holder.athleteId : null;
+type EnteredMember = { memberId: string; name: string };
+type NumberHolder = Awaited<ReturnType<typeof holderOfNumber>>;
+
+function matchedHolder(entry: EnteredMember, holder: NumberHolder | undefined): string | null {
+  return holder && memberIdNamesLifter(entry, holder.nameKeys) ? holder.athleteId : null;
+}
+
+export async function lifterOfEntry(ctx: QueryCtx, entry: EnteredMember): Promise<string | null> {
+  return matchedHolder(entry, await holderOfNumber(ctx, entry.memberId));
+}
+
+export async function liftersOfEntries<Entry extends EnteredMember>(ctx: QueryCtx, entries: readonly Entry[]): Promise<Map<Entry, string>> {
+  const ids = [...new Set(entries.map((entry) => entry.memberId).filter((id) => id && !hasNoMemberId(id)))];
+  const holders = new Map(await mapInBatches(ids, TIMELINE_READ_BATCH, async (id) => [id, await holderOfNumber(ctx, id)] as const));
+  const matched = new Map<Entry, string>();
+  for (const entry of entries) {
+    const lifter = matchedHolder(entry, holders.get(entry.memberId));
+    if (lifter !== null) matched.set(entry, lifter);
+  }
+  return matched;
+}
+
+export async function requestedLifters(ctx: QueryCtx, histories: Histories, entries: readonly EnteredMember[]) {
+  requireTextList('memberships', entries.map(({ memberId }) => memberId), MAX_NAME_LIST_LEN);
+  requireNameList(entries.map(({ name }) => name));
+  const candidates = entries.filter((entry) => histories.get(normalizeName(entry.name))?.some((row) => row.lifter_id !== undefined));
+  const lifters = await liftersOfEntries(ctx, candidates);
+  return entries.map((entry) => {
+    const id = lifters.get(entry);
+    return id && histories.get(normalizeName(entry.name))?.some((row) => row.lifter_id === id) ? id : null;
+  });
 }
 
 export async function membershipsOfLifter(ctx: QueryCtx, athleteId: string): Promise<string[]> {

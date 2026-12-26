@@ -2,7 +2,7 @@ import { yearOf } from './dates';
 import { groupBy } from './groupBy';
 import { itemAt } from './json';
 import { beats, type Candidate, qpointsOf, rankBests, type RankedFields, sinclairOf } from './leaderboard';
-import { countedRowKey } from './lifterKeys';
+import { countedLifterOf, countedRowKey } from './lifterKeys';
 import { foldedWords } from './meetNameMatch';
 import type { MedalCounts } from './medals';
 import { normalizeName } from './names';
@@ -15,17 +15,20 @@ export const TOP_GROUP_LIFTERS = 15;
 
 export type GroupResult = { row: RankedFields; totalPr: boolean };
 
-export type Registration = [name: string, meet: string];
+export type Registration = [name: string, meet: string, lifter: string | null];
 
 export class GroupMembers {
-  private readonly namesByTitle = new Map<string, Map<string, string>>();
+  private readonly namesByTitle = new Map<string, Map<string, Set<string | null>>>();
   private readonly foldedTitles = new Map<string, string>();
 
   constructor(registrations: Iterable<Registration>, titlesByMeet: ReadonlyMap<string, readonly string[]>) {
-    for (const [name, meet] of registrations) {
+    for (const [name, meet, lifter] of registrations) {
+      const key = normalizeName(name);
       for (const title of new Set([meet, ...(titlesByMeet.get(meet) ?? [])].map((each) => this.folded(each)))) {
-        const names = this.namesByTitle.get(title) ?? new Map<string, string>();
-        names.set(normalizeName(name), name);
+        const names = this.namesByTitle.get(title) ?? new Map<string, Set<string | null>>();
+        const lifters = names.get(key) ?? new Set<string | null>();
+        lifters.add(lifter);
+        names.set(key, lifters);
         this.namesByTitle.set(title, names);
       }
     }
@@ -39,14 +42,11 @@ export class GroupMembers {
     return folded;
   }
 
-  entered({ name, meet }: Pick<RankedFields, 'name' | 'meet'>): boolean {
-    return this.namesByTitle.get(this.folded(meet))?.has(normalizeName(name)) ?? false;
-  }
-
-  namesAt(titles: readonly string[]): string[] {
-    const names = new Map<string, string>();
-    for (const title of titles) for (const [key, name] of this.namesByTitle.get(this.folded(title)) ?? []) names.set(key, name);
-    return [...names.values()].sort(compareBytes);
+  entered(row: RankedFields, shared: boolean): boolean {
+    const entered = this.namesByTitle.get(this.folded(row.meet))?.get(normalizeName(row.name));
+    if (!entered) return false;
+    const id = countedLifterOf(row);
+    return entered.has(id) || (!shared && (id === null || entered.has(null)));
   }
 }
 
@@ -61,18 +61,20 @@ export function withTotalPrs(history: readonly RankedFields[]): GroupResult[] {
   });
 }
 
-export type GroupMeet = { titles: string[]; years: string[] };
+type Participant = { name: string; lifter: string | null };
 
-export function meetsOf(results: readonly GroupResult[]): GroupMeet[] {
-  const meets = new Map<string, { titles: Set<string>; years: Set<string> }>();
-  for (const { row } of results) {
-    const key = normalizeName(row.meet);
-    const meet = meets.get(key) ?? { titles: new Set<string>(), years: new Set<string>() };
-    meet.titles.add(row.meet);
-    meet.years.add(yearOf(row.date));
-    meets.set(key, meet);
-  }
-  return [...meets.values()].map(({ titles, years }) => ({ titles: [...titles].sort(compareBytes), years: [...years] }));
+export function meetsOf(results: readonly GroupResult[]) {
+  return [...groupBy(results, ({ row }) => normalizeName(row.meet)).values()].map((edition) => {
+    const titles = new Set<string>();
+    const years = new Set<string>();
+    const members = new Map<string, Participant>();
+    for (const { row } of edition) {
+      titles.add(row.meet);
+      years.add(yearOf(row.date));
+      members.set(countedRowKey(row), { name: row.name, lifter: countedLifterOf(row) });
+    }
+    return { titles: [...titles].sort(compareBytes), years: [...years], members: [...members.values()] };
+  });
 }
 
 export function medalsByYear(answers: readonly { years: readonly string[]; medals: readonly EditionMedals[] }[]): Map<string, MedalCounts> {

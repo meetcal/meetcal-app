@@ -2,9 +2,9 @@ import { attemptCounts } from './attempts';
 import { isListOf, isNumber, isPairOf, isRecord, isString } from './json';
 import { ATHLETE_RESULTS_MAX, readAll } from './boundedRead';
 import type { QueryCtx } from '../_generated/server';
-import type { Doc, Id } from '../_generated/dataModel';
+import type { Doc } from '../_generated/dataModel';
 import { clubKey, sameClub } from './clubs';
-import { lifterOfEntry } from './lifterHistory';
+import { liftersOfEntries } from './lifterHistory';
 import { apiRowOf, countedLifterOf, entriesOfLifter, rosterPersonKey, soleLiftersAmong } from './lifterKeys';
 import { normalizeName } from './names';
 import { toApiLiftingResult } from './results';
@@ -18,10 +18,10 @@ import { compareBytes, compareCollated } from './sort';
 import { TIMELINE_READ_BATCH, meetResultDocs, rosterDocs } from './meetReads';
 import { isShownByDefault } from './federations';
 import { groupBy } from './groupBy';
-import { mapInBatches } from './concurrency';
 
 export type StatsRow = {
   key: string;
+  memberId?: string;
   name: string;
   club: string;
   weight_class: string;
@@ -57,7 +57,7 @@ async function statsEntries(ctx: QueryCtx, meet: string): Promise<StatsEntry[]> 
   const resultNames = new Set(results.map((row) => normalizeName(row.name)));
   const entryLifters = await liftersOfEntries(ctx, athletes.filter((athlete) => resultNames.has(normalizeName(athlete.name))));
   const sole = soleLiftersAmong(results.map(apiRowOf));
-  const lifterOfEntry = (entry: Doc<'athletes'>) => entryLifters.get(entry._id) ?? null;
+  const lifterOfEntry = (entry: Doc<'athletes'>) => entryLifters.get(entry) ?? null;
   const roster = groupBy([...athletes].sort(inRosterOrder), (athlete) => normalizeName(athlete.name));
 
   const entered = results.map((row) => {
@@ -88,11 +88,6 @@ async function statsEntries(ctx: QueryCtx, meet: string): Promise<StatsEntry[]> 
     });
   }
   return joined;
-}
-
-async function liftersOfEntries(ctx: QueryCtx, athletes: readonly Doc<'athletes'>[]): Promise<Map<Id<'athletes'>, string>> {
-  const lifters = await mapInBatches(athletes, TIMELINE_READ_BATCH, async (athlete) => [athlete._id, athlete.memberId ? await lifterOfEntry(ctx, athlete) : null] as const);
-  return new Map(lifters.flatMap(([id, lifter]) => (lifter === null ? [] : [[id, lifter] as const])));
 }
 
 function rosterEntryFor(entries: readonly Doc<'athletes'>[], age: string | undefined): Doc<'athletes'> | undefined {
@@ -165,7 +160,7 @@ export function statsViewItems(rows: readonly StatsRow[], clubCounts: [string, n
   return [['club_counts', clubCounts], ...rows];
 }
 
-const isStatsRow = (row: unknown): row is StatsRow => isRecord(row) && typeof row.name === 'string' && typeof row.club === 'string';
+const isStatsRow = (row: unknown): row is StatsRow => isRecord(row) && typeof row.name === 'string' && typeof row.club === 'string' && (row.memberId === undefined || typeof row.memberId === 'string');
 
 const isClubCounts = isListOf(isPairOf(isString, isNumber));
 
@@ -182,6 +177,7 @@ function statsRow({ key, row, athlete, placings, otherDivisions }: StatsEntry, p
   return {
     key,
     name: row.name,
+    memberId: athlete.memberId,
     club: athlete.club,
     weight_class: athlete.weightClass,
     body_weight: row.bodyWeight ?? 0,
@@ -273,13 +269,31 @@ export function registeredWithWso(entry: { wso?: string }, wso: string): boolean
   return entry.wso !== undefined && normalizeName(entry.wso) === normalizeName(wso);
 }
 
-function rosterEntryId(nameKey: string, club: string, weightClass: string): string {
-  return `${nameKey}\u0000${club}\u0000${weightClass}`;
+function rosterEntryId(nameKey: string, club: string, weightClass: string, memberId = ''): string {
+  return JSON.stringify([nameKey, club, weightClass, memberId]);
 }
 
-const idOfEntry = (entry: WsoRosterEntry): string => rosterEntryId(normalizeName(entry.name), entry.club, entry.weightClass);
+const idOfEntry = (entry: WsoRosterEntry): string => rosterEntryId(normalizeName(entry.name), entry.club, entry.weightClass, entry.memberId);
+
+const idOfStatsRow = (row: StatsRow): string => rosterEntryId(row.key, row.club, row.weight_class, row.memberId);
 
 const EVERY_ROW_IN_ONE_CLUB = 'wso';
+
+export function matchStoredStats(rows: StatsRow[], roster: readonly WsoRosterEntry[]): StatsRow[] | null {
+  if (rows.every((row) => row.memberId !== undefined)) return rows;
+  const byClass = groupBy(roster, (entry) => rosterEntryId(normalizeName(entry.name), entry.club, entry.weightClass));
+  const matched: StatsRow[] = [];
+  for (const row of rows) {
+    if (row.memberId !== undefined) {
+      matched.push(row);
+      continue;
+    }
+    const entries = byClass.get(idOfStatsRow(row));
+    if (entries?.length !== 1) return null;
+    matched.push({ ...row, memberId: entries[0]?.memberId });
+  }
+  return matched;
+}
 
 function entryEachStatsRowWasJoinedTo(roster: readonly WsoRosterEntry[]): Map<string, WsoRosterEntry> {
   const joined = new Map<string, WsoRosterEntry>();
@@ -313,12 +327,12 @@ export function wsoStats(rows: readonly StatsRow[], roster: readonly WsoRosterEn
   const members = roster.filter((entry) => registeredWithWso(entry, wso)).sort(inRosterOrder);
   const joined = entryEachStatsRowWasJoinedTo(roster);
   const memberRows = rows.filter((row) => {
-    const entry = joined.get(rosterEntryId(row.key, row.club, row.weight_class));
+    const entry = joined.get(idOfStatsRow(row));
     return entry !== undefined && registeredWithWso(entry, wso);
   });
   const resultOfEntry = new Map<string, StatsRow>();
   for (const row of memberRows) {
-    const id = rosterEntryId(row.key, row.club, row.weight_class);
+    const id = idOfStatsRow(row);
     const kept = resultOfEntry.get(id);
     if (kept === undefined || row.total > kept.total) resultOfEntry.set(id, row);
   }

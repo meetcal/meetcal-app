@@ -1,4 +1,4 @@
-import { clubAthleteCount, computeStats, readStatsViewItems, registeredWithWso, wsoStats, clubStats } from './lib/clubStats';
+import { clubAthleteCount, computeStats, matchStoredStats, readStatsViewItems, registeredWithWso, wsoStats, clubStats } from './lib/clubStats';
 import { rosterDocs, meetResultTitles } from './lib/meetReads';
 import { isAnything, isString, isListOf, isPairOf, isStringList, isStringOrNull, parsedAs } from './lib/json';
 import { v } from 'convex/values';
@@ -545,7 +545,8 @@ export const wsoMeetStats = premiumQuery('reference:wsoMeetStats', {
     requireNonEmpty('meet', meet);
     const roster = await rosterDocs(ctx, meet);
     const statsView = await readFreshView(ctx, meetKey(meet, 'stats'));
-    const rows = statsView ? readStatsViewItems(await statsView.items(isAnything)).rows : (await computeStats(ctx, meet, (entry) => registeredWithWso(entry, wso))).rows;
+    const stored = statsView ? matchStoredStats(readStatsViewItems(await statsView.items(isAnything)).rows, roster) : null;
+    const rows = stored ?? (await computeStats(ctx, meet, (entry) => registeredWithWso(entry, wso))).rows;
     return wsoStats(rows, roster, wso);
   },
 });

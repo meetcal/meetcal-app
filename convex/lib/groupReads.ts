@@ -3,7 +3,7 @@ import type { ActionCtx } from '../_generated/server';
 import { chunks, mapLimited } from './concurrency';
 import { type Group, groupLabel } from './group';
 import { GroupMembers, type GroupResult, meetsOf, type Registration } from './groupStats';
-import { isAnything, isBoolean, isListOf, isPairOf, isString, isStringList, isTextPair, parsedAs } from './json';
+import { isBoolean, isListOf, isPairOf, isString, isStringList, isStringOrNull, parsedAs } from './json';
 import { fromCompactRow, readCompactRow } from './leaderboard';
 import { normalizeName } from './names';
 import type { EditionMedals } from './placings';
@@ -21,12 +21,15 @@ export type GroupPage = { json: string; isDone: boolean; continueCursor: string 
 
 type Reader = Pick<ActionCtx, 'runQuery'>;
 
+const isRegistration = (row: unknown): row is Registration =>
+  Array.isArray(row) && row.length === 3 && isString(row[0]) && isString(row[1]) && isStringOrNull(row[2]);
+
 async function registrationsUnder(ctx: Reader, group: Group): Promise<Registration[]> {
   const entered: Registration[] = [];
   let cursor: string | null = null;
   for (let pages = 0; pages < GROUP_MAX_REGISTRATION_PAGES; pages++) {
     const page: GroupPage = await ctx.runQuery(internal.groupResults.registrations, { ...group, cursor });
-    entered.push(...parsedAs(page.json, isListOf(isTextPair), 'a page of registrations'));
+    entered.push(...parsedAs(page.json, isListOf(isRegistration), 'a page of registrations'));
     if (page.isDone) return entered;
     cursor = page.continueCursor;
   }
@@ -46,24 +49,29 @@ async function titlesOf(ctx: Reader, meets: readonly string[]): Promise<Map<stri
   return new Map(read.flat());
 }
 
-const isMarkedRow = isPairOf(isAnything, isBoolean);
+const isMarkedRow = (item: unknown): item is [unknown, boolean, boolean] =>
+  Array.isArray(item) && item.length === 3 && isBoolean(item[1]) && isBoolean(item[2]);
 
-export async function readGroup(ctx: Reader, group: Group, { from, to }: { from: string; to: string }): Promise<{ members: GroupMembers; results: GroupResult[] }> {
+export async function readGroup(ctx: Reader, group: Group, { from, to }: { from: string; to: string }): Promise<GroupResult[]> {
   const registrations = await registrationsOf(ctx, group);
   if (registrations.length === 0) throw apiError(404, `No registrations found for ${groupLabel(group)}`);
   const members = new GroupMembers(registrations, await titlesOf(ctx, [...new Set(registrations.map(([, meet]) => meet))]));
   const names = [...new Set(registrations.map(([name]) => normalizeName(name)))];
   const read = await mapLimited(chunks(names, GROUP_HISTORY_BATCH), GROUP_READ_CONCURRENCY, async (batch) =>
     parsedAs(await ctx.runQuery(internal.groupResults.histories, { names: batch, from, to }), isListOf(isMarkedRow), 'a batch of histories')
-      .map(([row, totalPr]): GroupResult => ({ row: fromCompactRow(readCompactRow(row)), totalPr }))
-      .filter(({ row }) => members.entered(row)),
+      .flatMap(([compact, totalPr, shared]): GroupResult[] => {
+        const row = fromCompactRow(readCompactRow(compact));
+        return members.entered(row, shared) ? [{ row, totalPr }] : [];
+      }),
   );
-  return { members, results: read.flat() };
+  return read.flat();
 }
 
-export async function readGroupMedals(ctx: Reader, members: GroupMembers, results: readonly GroupResult[], pass: string | undefined): Promise<{ years: string[]; medals: EditionMedals[] }[]> {
-  const reads = meetsOf(results).flatMap(({ titles, years }) =>
-    chunks(members.namesAt(titles), GROUP_MEDAL_MEMBERS).map((names) => ({ years, args: { meets: titles, members: names, pass } })),
+export async function readGroupMedals(
+  ctx: Reader, results: readonly GroupResult[], pass: string | undefined, dates: { from?: string; to?: string },
+): Promise<{ years: string[]; medals: EditionMedals[] }[]> {
+  const reads = meetsOf(results).flatMap(({ titles, years, members }) =>
+    chunks(members, GROUP_MEDAL_MEMBERS).map((batch) => ({ years, args: { meets: titles, members: batch, pass, ...dates } })),
   );
   return await mapLimited(reads, GROUP_READ_CONCURRENCY, async ({ years, args }) => ({ years, medals: await ctx.runQuery(api.results.groupMedals, args) }));
 }

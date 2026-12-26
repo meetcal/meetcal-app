@@ -80,6 +80,55 @@ function world(seed: Record<string, Record<string, unknown>[]>) {
 }
 
 describe('results:groupYears', () => {
+  const sharedName = 'Alex Kim';
+  const namesakes = (age: string, weightClass: string) => world({
+    athletes: [
+      entered(sharedName, 'Open', { memberId: '111111' }),
+      entered(sharedName, 'Open', { memberId: '222222', club: OTHER_CLUB, wso: 'Florida', weightClass }),
+    ],
+    lifter_names: ['a', 'b'].map((athleteId) => ({ athleteId, nameKey: 'alex kim' })),
+    lifter_memberships: [{ membership: '111111', athleteId: 'a' }, { membership: '222222', athleteId: 'b' }],
+    lifting_results: [
+      lifted(sharedName, 'Open', '2026-03-01', [70, 0, 0], [90, 0, 0], { age, lifterId: 'a' }),
+      lifted(sharedName, 'Open', '2026-03-01', [80, 0, 0], [100, 0, 0], { age, lifterId: 'b' }),
+    ],
+  });
+
+  it('ranks the entire field and credits only the registered lifter in each club and WSO', async () => {
+    const { years, ranked } = namesakes("Open Women's 63kg", '63');
+    for (const [group, best, gold] of [
+      [{ club: CLUB }, 160, 0], [{ wso: 'Carolina' }, 160, 0], [{ club: OTHER_CLUB }, 180, 1], [{ wso: 'Florida' }, 180, 1],
+    ] as const) {
+      const report = await years({ ...group, medals: true, topLifters: true });
+      expect(report.years).toMatchObject([{
+        athletes: 1, results: 1, best_total: best, weight_lifted: best, medals: { gold, silver: 1 - gold, bronze: 0 },
+      }]);
+      expect(report.top_lifters).toMatchObject([{ name: sharedName, best_total: best, results: 1 }]);
+      expect((await ranked(group)).rows.map((row) => row.value)).toEqual([best]);
+    }
+  });
+
+  it('uses each namesake’s own roster weight class when a division omits the class', async () => {
+    const { years } = namesakes('Open', '69');
+    for (const club of [CLUB, OTHER_CLUB]) {
+      expect((await years({ club, medals: true })).years).toMatchObject([{ medals: { gold: 1, silver: 0, bronze: 0 } }]);
+    }
+  });
+
+  it('limits credited medals to the date range and rejects reversed dates', async () => {
+    const { years } = world({
+      athletes: [entered('Ada', 'Open')],
+      lifting_results: [
+        lifted('Ada', 'Open', '2026-01-02', [70, 0, 0], [90, 0, 0]),
+        lifted('Ada', 'Open', '2026-12-01', [85, 0, 0], [100, 0, 0], { age: "Open Women's 69kg" }),
+      ],
+    });
+    const from = '2026-01-01';
+    const to = '2026-01-31';
+    expect((await years({ club: CLUB, medals: true, from, to })).years).toMatchObject([{ results: 1, medals: { gold: 1 } }]);
+    expect(await statusOf(years({ club: CLUB, from: to, to: from }))).toBe(400);
+  });
+
   it('gives a group of one the figures Weightlifting Wrapped gives the lifter, for duplicated and implausible rows too', async () => {
     const rows = [
       lifted('Ada', 'Spring Open', '2026-03-01', [70, -75, 75], [90, 95, -100]),

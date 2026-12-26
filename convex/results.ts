@@ -1,3 +1,4 @@
+import type { Doc } from './_generated/dataModel';
 import { meetOfResultTitle, meetResultTitles } from './lib/meetReads';
 import { isListOf, isPairOf, isRecord, isString, isStringList, parsedAs, itemAt } from './lib/json';
 import { STANDARDS_MAX, readAll } from './lib/boundedRead';
@@ -11,15 +12,15 @@ import { canadianLifters } from './lib/wchLifters';
 import { WCH_FEDERATION, WCH_ID_PREFIX } from './lib/wch';
 import { historyRows, latestMeetBests, readSummaries, type Mark, type Summary } from './lib/history';
 import { addBests, type Candidate, checkLeaderboardArgs, fromCompactRow, isAskedFederation, type LeaderboardRow, leaderboardRow, monthSlices, parseCompactRows, pruneBests, rankBests, type RankedFields, toCompactRow, readCompactRow } from './lib/leaderboard';
-import { askedGroup } from './lib/group';
-import { ALL_TIME, readGroup, readGroupMedals } from './lib/groupReads';
+import { askedGroup, checkGroupDates } from './lib/group';
+import { ALL_TIME, GROUP_MEDAL_MEMBERS, readGroup, readGroupMedals } from './lib/groupReads';
 import { type GroupLifter, type GroupYear, groupYears as yearsOfGroup, medalsByYear, topLifters } from './lib/groupStats';
 import { countedLifterOf, soleLifter } from './lib/lifterKeys';
 import { checkEliteArgs, type EliteAnswer, type EliteMember, type EliteRegistration, type EliteStandard, isLinkedMemberOrNull, isMemberOf, latestRegistration, type LinkedMember, type MemberResult, ownerOfResult, peopleOfNumber, rankAll, standardTables, withoutLotNumberRepeats } from './lib/elite';
 import { byNameThenNewest, computeMeetResults } from './lib/meetData';
 import { editionSummaries, newestEditionFirst, type EditionSummary } from './lib/meetSummary';
 import { editionMedals, needsRoster, type EditionMedals } from './lib/placings';
-import type { RosterEntry } from './lib/medals';
+import { divisionNamesItsClass } from './lib/medals';
 import { takeWithinBudget, tooLargeToRead, type DocumentBudget } from './lib/readBudget';
 import {
   athleteResults,
@@ -30,6 +31,8 @@ import {
   lifterCard,
   holderOfNumber,
   lifterOfEntry,
+  liftersOfEntries,
+  requestedLifters,
   newestFirst,
   registrationsOfMember,
   rowsByLifter,
@@ -59,7 +62,7 @@ import { meetKey } from './lib/viewKeys';
 import { readFreshView } from './lib/views';
 import { apiError, requireIsoDate, requireNameList, requireNonEmpty, requirePresentIsoDate, requireTextList } from './lib/validation';
 import { groupBy } from './lib/groupBy';
-import { FIRST_WRAPPED_YEAR, LAST_WRAPPED_YEAR, MAX_NAME_LIST_LEN } from './lib/requestLimits';
+import { FIRST_WRAPPED_YEAR, LAST_WRAPPED_YEAR } from './lib/requestLimits';
 
 export const MAX_LIMIT_PER_NAME = 200;
 
@@ -127,7 +130,7 @@ export const leaderboard = action({
       throw apiError(500, `results from ${start} to ${end} did not finish within ${LEADERBOARD_MAX_PAGES} pages`);
     };
     if (group === null) await mapLimited(monthSlices(from, to), LEADERBOARD_CONCURRENCY, readSlice);
-    else rank((await readGroup(ctx, group, { from, to })).results.map(({ row }) => row));
+    else rank((await readGroup(ctx, group, { from, to })).map(({ row }) => row));
     const rows = rankBests(best.values(), limit).map(leaderboardRow);
     const shown = [...federations].filter((federation) => federation.trim() !== '' && (isShownByDefault(federation) || isAskedFederation(filters, federation))).sort(compareBytes);
     return group === null ? { rows, federations: shown } : { rows: JSON.stringify(rows), federations: shown };
@@ -150,10 +153,9 @@ export const groupYears = action({
     checkPass('results:groupYears', pass, await ctx.runQuery(internal.accessPass.passes, {}));
     const group = askedGroup(args);
     if (group === null) throw apiError(400, 'club or wso is required');
-    requireIsoDate('from', args.from);
-    requireIsoDate('to', args.to);
-    const { members, results } = await readGroup(ctx, group, { from: args.from ?? ALL_TIME.from, to: args.to ?? ALL_TIME.to });
-    const won = medals === true ? medalsByYear(await readGroupMedals(ctx, members, results, pass)) : null;
+    checkGroupDates(args);
+    const results = await readGroup(ctx, group, { from: args.from ?? ALL_TIME.from, to: args.to ?? ALL_TIME.to });
+    const won = medals === true ? medalsByYear(await readGroupMedals(ctx, results, pass, { from: args.from, to: args.to })) : null;
     return { years: yearsOfGroup(results, won), top_lifters: withTopLifters === true ? topLifters(results) : null };
   },
 });
@@ -321,7 +323,6 @@ export const byMeet = premiumQuery('results:byMeet', {
 });
 
 export const MAX_MEDAL_MEETS = 10;
-export const MAX_MEDAL_MEMBERS = 2000;
 export const MAX_SUMMARY_MEETS = 4;
 export const MEET_ROWS_READ_BUDGET = 30000;
 
@@ -355,13 +356,21 @@ async function titlesSpelledLike(ctx: QueryCtx, meets: readonly string[]): Promi
 }
 
 export const groupMedals = premiumQuery('results:groupMedals', {
-  args: { meets: v.array(v.string()), members: v.array(v.string()) },
-  handler: async (ctx, { meets, members }): Promise<EditionMedals[]> => {
+  args: {
+    meets: v.array(v.string()),
+    members: v.array(v.union(v.string(), v.object({ name: v.string(), lifter: v.union(v.string(), v.null()) }))),
+    from: v.optional(v.string()),
+    to: v.optional(v.string()),
+  },
+  handler: async (ctx, { meets, members, ...dates }): Promise<EditionMedals[]> => {
+    checkGroupDates(dates);
     requireTextList('meets', meets, MAX_MEDAL_MEETS);
-    requireTextList('members', members, MAX_MEDAL_MEMBERS);
+    requireTextList('members', members.map((member) => typeof member === 'string' ? member : member.name), GROUP_MEDAL_MEMBERS);
+    const lifterIds = members.flatMap((member) => typeof member === 'string' || member.lifter === null ? [] : [member.lifter]);
+    if (lifterIds.length) requireTextList('lifters', lifterIds, GROUP_MEDAL_MEMBERS);
     const budget: DocumentBudget = { left: MEET_ROWS_READ_BUDGET };
     const results = await resultRowsOfTitles(ctx, await titlesSpelledLike(ctx, meets), budget, meets);
-    const roster: RosterEntry[] = [];
+    const roster: Doc<'athletes'>[] = [];
     if (needsRoster(results)) {
       const entered = await Promise.all(meets.map((meet) => meetOfResultTitle(ctx, meet)));
       for (const meet of new Set([...meets, ...entered.filter((meet) => meet !== null)])) {
@@ -375,7 +384,10 @@ export const groupMedals = premiumQuery('results:groupMedals', {
         );
       }
     }
-    return editionMedals(results, roster, members);
+    const classless = new Set(results.filter((row) => !divisionNamesItsClass(row.age)).map((row) => normalizeName(row.name)));
+    const candidates = roster.filter((row) => classless.has(normalizeName(row.name)));
+    const lifters = await liftersOfEntries(ctx, candidates);
+    return editionMedals(results, candidates.map((row) => ({ ...row, lifter: lifters.get(row) })), members, dates);
   },
 });
 
@@ -458,17 +470,6 @@ function checkLimit(limit: number | undefined): void {
 }
 
 const LIFTER_CARD_CONCURRENCY = 8;
-
-async function requestedLifters(ctx: QueryCtx, histories: Histories, entries: readonly { name: string; memberId: string }[]) {
-  requireTextList('memberships', entries.map(({ memberId }) => memberId), MAX_NAME_LIST_LEN);
-  requireNameList(entries.map(({ name }) => name));
-  return mapLimited(entries, LIFTER_CARD_CONCURRENCY, async (entry) => {
-    const history = histories.get(normalizeName(entry.name));
-    if (!history?.some((row) => row.lifter_id !== undefined)) return null;
-    const id = await lifterOfEntry(ctx, entry);
-    return id && history.some((row) => row.lifter_id === id) ? id : null;
-  });
-}
 
 export const byNames = premiumQuery('results:byNames', {
   args: {

@@ -4,11 +4,15 @@ import { isShownByDefault } from './lib/federations';
 import type { GroupPage } from './lib/groupReads';
 import { type Registration, withTotalPrs } from './lib/groupStats';
 import { toCompactRow } from './lib/leaderboard';
+import { liftersOfEntries } from './lib/lifterHistory';
+import { countedLifterOf } from './lib/lifterKeys';
+import { INDEX_RANGES_ONE_QUERY_MAY_READ } from './lib/readBudget';
 import { meetResultTitles } from './lib/meetReads';
 import { readShownHistories } from './lib/nameSearch';
 import { clubSpellings } from './reference';
 
-export const GROUP_REGISTRATION_PAGE_SIZE = 2000;
+const RANGES_PER_MEMBER = 2;
+export const GROUP_REGISTRATION_PAGE_SIZE = Math.floor((INDEX_RANGES_ONE_QUERY_MAY_READ - 1) / RANGES_PER_MEMBER);
 
 export const spellings = internalQuery({
   args: { club: v.string() },
@@ -22,7 +26,9 @@ export const registrations = internalQuery({
       ? ctx.db.query('athletes').withIndex('by_club', (q) => q.eq('club', name))
       : ctx.db.query('athletes').withIndex('by_wso', (q) => q.eq('wso', name));
     const { page, isDone, continueCursor } = await entered.paginate({ cursor, numItems: GROUP_REGISTRATION_PAGE_SIZE });
-    return { json: JSON.stringify(page.map((row): Registration => [row.name, row.meet])), isDone, continueCursor };
+    const lifters = await liftersOfEntries(ctx, page);
+    const entries = page.map((row): Registration => [row.name, row.meet, lifters.get(row) ?? null]);
+    return { json: JSON.stringify(entries), isDone, continueCursor };
   },
 });
 
@@ -37,12 +43,13 @@ export const histories = internalQuery({
   handler: async (ctx, { names, from, to }): Promise<string> => {
     const read = await readShownHistories(ctx, names, isShownByDefault);
     return JSON.stringify(
-      [...read.values()].flatMap((history) =>
-        withTotalPrs(history)
+      [...read.values()].flatMap((history) => {
+        const shared = new Set(history.map(countedLifterOf)).size > 1;
+        return withTotalPrs(history)
           .reverse()
           .filter(({ row }) => row.date >= from && row.date <= to)
-          .map(({ row, totalPr }) => [toCompactRow(row), totalPr]),
-      ),
+          .map(({ row, totalPr }) => [toCompactRow(row), totalPr, shared]);
+      }),
     );
   },
 });
