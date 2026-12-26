@@ -3,6 +3,7 @@ import { setApiTransportForTests } from "@/lib/api/transport";
 import { intlRankingsResource } from "@/lib/database/fetchIntlRankings";
 import { readCopy, saveCopy } from "@/test-support/offline-cache";
 import { subscribeTestUser } from "@/test-support/subscriber";
+import { promised } from "@/lib/effects";
 
 beforeEach(subscribeTestUser);
 
@@ -20,7 +21,7 @@ afterAll(() => {
   setApiTransportForTests(null);
 });
 
-const fetchIntlRankings = async () => (await intlRankingsResource.revalidate()).data;
+const fetchIntlRankings = async () => (await promised(intlRankingsResource.revalidate())).data;
 
 const row = (overrides: Record<string, unknown>) => ({
   meet: "Worlds",

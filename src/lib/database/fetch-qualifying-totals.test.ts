@@ -3,6 +3,7 @@ import { setApiTransportForTests } from "@/lib/api/transport";
 import { qualifyingTotalsResource } from "@/lib/database/fetch-qualifying-totals";
 import { readCopy, saveCopy } from "@/test-support/offline-cache";
 import { subscribeTestUser } from "@/test-support/subscriber";
+import { promised } from "@/lib/effects";
 
 beforeEach(subscribeTestUser);
 
@@ -20,7 +21,7 @@ afterAll(() => {
   setApiTransportForTests(null);
 });
 
-const fetchQualifyingTotals = async () => (await qualifyingTotalsResource.revalidate()).data;
+const fetchQualifyingTotals = async () => (await promised(qualifyingTotalsResource.revalidate())).data;
 
 const row = (overrides: Record<string, unknown>) => ({
   event_name: "Nationals",

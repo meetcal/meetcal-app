@@ -1,7 +1,11 @@
+import * as Effect from 'effect/Effect';
+import * as Result from 'effect/Result';
+
 import { qualifyingTotalsResource } from '@/lib/database/fetch-qualifying-totals';
 import { standardsResource } from '@/lib/database/fetch-standards';
 import { intlRankingsResource } from '@/lib/database/fetchIntlRankings';
 import type { MutableResource } from '@/lib/data/mutable-resource';
+import { promised } from '@/lib/effects';
 import { devLog } from '@/lib/logger';
 import { startupTiming } from '@/lib/startup-timing';
 import {
@@ -55,42 +59,31 @@ export interface DataWidgetRefreshDeps {
 
 export type SourceCheckLog = Map<string, number>;
 
-export async function readWidgetSource<T>(
-  resource: MutableResource<T, []>,
-  now: number,
-  checkLog: SourceCheckLog,
-): Promise<T | null> {
+export const widgetSource = Effect.fnUntraced(function* <T>(resource: MutableResource<T, []>, now: number, checkLog: SourceCheckLog) {
   const key = resource.getKey();
-  let cached: Awaited<ReturnType<typeof resource.loadCached>> = null;
-  try {
-    cached = await resource.loadCached();
-  } catch {
-    cached = null;
-  }
+  const cached = yield* resource.loadCached().pipe(Effect.catch(() => Effect.succeed(null)));
   const lastConfirmedAt = Math.max(cached?.lastUpdatedAt ?? 0, checkLog.get(key) ?? 0);
-  if (cached && now - lastConfirmedAt < DATA_WIDGET_SOURCE_MAX_AGE_MS) {
-    return cached.data;
-  }
-  try {
-    const { data } = await resource.revalidateWithCached(cached);
-    checkLog.set(key, now);
-    return data;
-  } catch {
-    return cached?.data ?? null;
-  }
-}
+  if (cached && now - lastConfirmedAt < DATA_WIDGET_SOURCE_MAX_AGE_MS) return cached.data;
+  const answer = yield* Effect.result(resource.revalidateWithCached(cached));
+  if (Result.isFailure(answer)) return cached?.data ?? null;
+  checkLog.set(key, now);
+  return answer.success.data;
+});
 
 const sourceCheckLog: SourceCheckLog = new Map();
 
-async function loadDefaultSource(now: number): Promise<DataWidgetSourceData | null> {
-  const [totalsData, standardsData, intlRankings] = await Promise.all([
-    readWidgetSource(qualifyingTotalsResource, now, sourceCheckLog),
-    readWidgetSource(standardsResource, now, sourceCheckLog),
-    readWidgetSource(intlRankingsResource, now, sourceCheckLog),
-  ]);
+export const dataWidgetSource = Effect.fnUntraced(function* (now: number) {
+  const [totalsData, standardsData, intlRankings] = yield* Effect.all(
+    [
+      widgetSource(qualifyingTotalsResource, now, sourceCheckLog),
+      widgetSource(standardsResource, now, sourceCheckLog),
+      widgetSource(intlRankingsResource, now, sourceCheckLog),
+    ],
+    { concurrency: 'unbounded' },
+  );
   if (!totalsData || !standardsData || !intlRankings) return null;
-  return { totalsData, standardsData, intlRankings };
-}
+  return { totalsData, standardsData, intlRankings } satisfies DataWidgetSourceData;
+});
 
 let launchWait: Promise<void> | null = null;
 
@@ -229,7 +222,7 @@ const defaultRefresher = createDataWidgetRefresher({
   isAvailable: isDataWidgetModuleAvailable,
   installedWidgets: installedDataWidgets,
   launchSettled: () => afterLaunchSettles(),
-  loadSource: loadDefaultSource,
+  loadSource: (now) => promised(dataWidgetSource(now)),
   loadSettings: loadWidgetSettings,
   saveSettings: saveWidgetSettings,
   sync: syncDataWidgets,

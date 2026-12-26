@@ -5,6 +5,7 @@ import { setAccessPassSource } from "@/lib/api/premium-queries";
 import { deferred } from "@/test-support/async";
 import { readCopy, saveCopy } from "@/test-support/offline-cache";
 import { subscribeTestUser } from "@/test-support/subscriber";
+import { promised } from "@/lib/effects";
 
 beforeEach(subscribeTestUser);
 
@@ -22,7 +23,7 @@ afterAll(() => {
   setApiTransportForTests(null);
 });
 
-const fetchStandards = async () => (await standardsResource.revalidate()).data;
+const fetchStandards = async () => (await promised(standardsResource.revalidate())).data;
 
 const row = (overrides: Record<string, unknown>) => ({
   age_category: "Senior",
@@ -65,6 +66,15 @@ describe("standardsResource", () => {
     } finally {
       unsubscribe();
     }
+  });
+
+  it("does not show the stored copy to an account that signed in while it was read", async () => {
+    const pending = deferred<null>();
+    readCopy.mockReturnValueOnce(pending.promise);
+    const stored = promised(standardsResource.loadCached());
+    subscribeTestUser();
+    pending.resolve(null);
+    await expect(stored).rejects.toThrow("Account changed");
   });
 
   it("finishes a read that a purchase opened before the subscriber's pass source arrived", async () => {

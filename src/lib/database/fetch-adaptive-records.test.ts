@@ -3,6 +3,7 @@ import { setApiTransportForTests } from "@/lib/api/transport";
 import { adaptiveRecordsFor, adaptiveRecordsResource } from "@/lib/database/fetch-adaptive-records";
 import { readCopy, saveCopy } from "@/test-support/offline-cache";
 import { subscribeTestUser } from "@/test-support/subscriber";
+import { promised } from "@/lib/effects";
 
 beforeEach(subscribeTestUser);
 
@@ -20,7 +21,7 @@ afterAll(() => {
   setApiTransportForTests(null);
 });
 
-const fetchAdaptiveRecords = async () => (await adaptiveRecordsResource.revalidate()).data;
+const fetchAdaptiveRecords = async () => (await promised(adaptiveRecordsResource.revalidate())).data;
 
 describe("adaptiveRecordsResource", () => {
   beforeEach(() => {
