@@ -86,7 +86,7 @@ jobs:
           restore-keys: jest-${{ runner.os }}-${{ hashFiles('bun.lock', 'package.json', 'babel.config.js', 'jest/**', 'patches/**') }}-
 
       - name: Unit tests and coverage
-        run: bun run test:coverage --maxWorkers=100% --cacheDirectory="$HOME/.cache/jest"
+        run: bun run test:coverage --cacheDirectory="$HOME/.cache/jest"
 
       - name: Save Jest's transform cache
         if: github.event_name != 'pull_request'

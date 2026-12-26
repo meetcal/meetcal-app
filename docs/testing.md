@@ -10,7 +10,7 @@ bun run test:coverage
 bun .codex/skills/review-code-performance-tests/scripts/report-coverage-gaps.ts
 ```
 
-The dedicated CI runner uses one Jest worker per available CPU. Local runs keep Jest's default worker count to leave room for other processes. Jest passes each suite's own `Math` object to modules so tight loops such as view etag calculations avoid repeated sandbox lookups. `jest.setup.js` configures the real `fast-check` on first import, including imports through a helper.
+`test:coverage` uses one Jest worker per available CPU locally and in CI. Jest recycles a worker between suites if its heap exceeds 1 GB. Watch mode and ordinary runs keep Jest's default worker counts. Jest passes each suite's own `Math` object to modules so tight loops such as view etag calculations avoid repeated sandbox lookups. `jest.setup.js` configures the real `fast-check` on first import, including imports through a helper.
 
 CI (`.github/workflows/ci.yml`) runs the doc reference check, the comment check, lint, both typechecks, unused exports, twin functions, chaos coverage, Jest coverage, the Convex simulation, the golden scraper snapshots and the coverage-gap inventory with the Bun version pinned in `mise.toml`. It runs them as two jobs, the static checks with the Convex simulation and the golden scraper snapshots in one and Jest in the other, and Jest starts from the transform cache the last `master` run saved for the same lockfile, `package.json`, `babel.config.js`, `jest/` and `patches/`. The `test` script is watch mode and is not the CI gate.
 
