@@ -38,7 +38,7 @@ import {
   type AthleteAnswer,
   type AthleteResults,
 } from './lib/lifterHistory';
-import { cleanNameList, distinctNameKeys, newestSpelling, normalizeName, requestedNamesByKey } from './lib/names';
+import { cleanNameList, distinctNameKeys, newestSpelling, normalizeName } from './lib/names';
 import {
   bestsSince,
   hasAnyBest,
@@ -497,7 +497,7 @@ export const bests = premiumQuery('results:bests', {
     const names = cleanNameList(args.names);
     requireNameList(names);
     const cutoff = requirePresentIsoDate('cutoff_date', args.cutoffDate);
-    const summaries = await readSummaries(ctx, [...requestedNamesByKey(names).keys()]);
+    const summaries = await readSummaries(ctx, distinctNameKeys(names));
     if (args.latestWhenEmpty) return answerBestsOrLatest(summaries, names, cutoff);
     return answerBests(summaries, names, cutoff);
   },

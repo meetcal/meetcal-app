@@ -8,15 +8,15 @@ function compareKeys(a: WeightClassSortKey, b: WeightClassSortKey): number {
 }
 
 export function sortByWeightClass<T>(items: T[], weightClass: (item: T) => string): T[] {
-  const keyed = items.map((item, index) => ({ item, index, key: weightClassKey(weightClass(item)) }));
-  keyed.sort((a, b) => compareKeys(a.key, b.key) || a.index - b.index);
+  const keyed = items.map((item) => ({ item, key: weightClassKey(weightClass(item)) }));
+  keyed.sort((a, b) => compareKeys(a.key, b.key));
   return keyed.map(({ item }) => item);
 }
 
 const collator = new Intl.Collator('en-US');
 
 export function compareCollated(a: string, b: string): number {
-  return collator.compare(a, b) || (a < b ? -1 : a > b ? 1 : 0);
+  return collator.compare(a, b) || compareBytes(a, b);
 }
 
 export function compareBytes(a: string, b: string): number {

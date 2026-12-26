@@ -9,6 +9,15 @@ pub(crate) fn us_date(value: &str) -> String {
     meetcal_wire::format::us_date(value, MonthStyle::Short)
 }
 
+pub(crate) fn address_parts(parts: &[&str], separator: &str) -> String {
+    parts
+        .iter()
+        .map(|part| part.trim())
+        .filter(|part| !part.is_empty())
+        .collect::<Vec<_>>()
+        .join(separator)
+}
+
 pub(crate) fn date_range(start: &str, end: &str) -> String {
     if start == end || end.is_empty() {
         return us_date(start);

@@ -1,4 +1,5 @@
 import { YEAR_NAMED, yearOf } from './dates';
+import { groupBy } from './groupBy';
 import { countedRowKey, type CountedRow } from './lifterKeys';
 import { compareBytes } from './sort';
 
@@ -48,17 +49,17 @@ function enteredYear(scheduled: AttendanceFacts['scheduled'], held: readonly str
 
 export function attendanceByYear(facts: AttendanceFacts): YearAttendance[] {
   const { meet, results, registrations, scheduled } = facts;
-  const years = [...new Set(results.map((row) => yearOf(row.date)))].sort(compareBytes);
-  const entered = enteredYear(scheduled, years);
-  const held = years.map((year) => ({
+  const editions = [...groupBy(results, (row) => yearOf(row.date))].sort(([a], [b]) => compareBytes(a, b));
+  const entered = enteredYear(scheduled, editions.map(([year]) => year));
+  const held = editions.map(([year, rows]) => ({
     year,
     ...attendanceOf({
       ...facts,
-      results: results.filter((row) => yearOf(row.date) === year),
+      results: rows,
       registrations: year === entered ? registrations : 0,
       scheduled: year === entered ? scheduled : null,
     }),
   }));
-  if (held.length > 0 && (registrations === 0 || (entered !== null && years.includes(entered)))) return held;
+  if (held.length > 0 && (registrations === 0 || held.some(({ year }) => year === entered))) return held;
   return [...held, { year: entered ?? YEAR_NAMED.exec(meet)?.[0] ?? null, ...attendanceOf({ ...facts, results: [], titles: held.length > 0 ? [] : facts.titles }) }];
 }

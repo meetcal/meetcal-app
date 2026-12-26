@@ -1,18 +1,6 @@
 import { MeetName } from "@/data/types/meet";
 import { Schedule } from "./schedule";
 
-export interface SessionPlatformsSummary {
-  number: number;
-  platforms: SessionPlatformDetails[];
-}
-
-export interface SessionPlatformDetails {
-  platform: string;
-  platformStartTime?: string;
-  platformWeighInTime?: string;
-  weightClass?: string;
-}
-
 export interface HeaderSectionProps {
   sessionNumber: string;
   platform: string;

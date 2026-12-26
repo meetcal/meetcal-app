@@ -2,7 +2,7 @@ import * as fc from 'fast-check';
 
 import { hostileStringArb } from '@/test-support/arbitraries';
 
-import { cleanNameList, distinctNameKeys, normalizeName, requestedNamesByKey } from '../convex/lib/names';
+import { cleanNameList, distinctNameKeys, normalizeName } from '../convex/lib/names';
 
 const SPACES = [' ', '\t', '\n', '\r', '\v', '\f', ' ', ' ', ' ', '　', '﻿'] as const;
 const spaceRunArb = fc.array(fc.constantFrom(...SPACES), { minLength: 1, maxLength: 4 }).map((run) => run.join(''));
@@ -108,21 +108,6 @@ describe('distinctNameKeys (property)', () => {
           expect(distinctNameKeys(respaced)).toEqual(distinctNameKeys(names));
         },
       ),
-    );
-  });
-});
-
-describe('requestedNamesByKey (property)', () => {
-  it('groups every spelling under its key, keys in the order distinctNameKeys gives', () => {
-    fc.assert(
-      fc.property(namesArb, (names) => {
-        const byKey = requestedNamesByKey(names);
-        expect([...byKey.keys()]).toEqual(distinctNameKeys(names));
-        for (const [key, spellings] of byKey) {
-          expect(spellings).toEqual(names.filter((name) => normalizeName(name) === key));
-        }
-        expect([...byKey.values()].flat()).toHaveLength(names.length);
-      }),
     );
   });
 });

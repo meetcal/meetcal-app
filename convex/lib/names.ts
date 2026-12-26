@@ -23,20 +23,6 @@ export function cleanNameList(names: readonly string[]): string[] {
   return names.map((name) => name.trim()).filter((name) => name.length > 0);
 }
 
-export function requestedNamesByKey(names: readonly string[]): Map<string, string[]> {
-  const byKey = new Map<string, string[]>();
-  for (const name of names) {
-    const key = normalizeName(name);
-    const spellings = byKey.get(key);
-    if (spellings) {
-      spellings.push(name);
-    } else {
-      byKey.set(key, [name]);
-    }
-  }
-  return byKey;
-}
-
 export function distinctNameKeys(names: readonly string[]): string[] {
   return Array.from(new Set(names.map(normalizeName)));
 }

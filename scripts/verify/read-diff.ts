@@ -2,6 +2,7 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { globSync, readFileSync } from 'node:fs';
 import { basename } from 'node:path';
 
+import { nulSeparated } from '../check/repository-files';
 import { diffLines, type DiffLine, type DiffLines } from './diff-lines';
 
 const READ_WHOLE_REPOSITORY = 256 * 1024 * 1024;
@@ -13,7 +14,7 @@ const linesOfNewFile = (path: string): DiffLine[] => readFileSync(path, 'utf8').
 export const linesChangedSinceMaster = (): DiffLines => {
   const base = git('merge-base', 'origin/master', 'HEAD').trim();
   const { added, removed } = diffLines(git('diff', '-U0', '--no-renames', '--no-ext-diff', '--no-color', base));
-  const untracked = git('ls-files', '--others', '--exclude-standard', '-z').split('\0').filter((path) => /\.(?:tsx?|rs|swift)$/.test(path));
+  const untracked = nulSeparated(git('ls-files', '--others', '--exclude-standard', '-z')).filter((path) => /\.(?:tsx?|rs|swift)$/.test(path));
   return { added: [...added, ...untracked.flatMap(linesOfNewFile)], removed };
 };
 
@@ -25,11 +26,11 @@ export const linesThatRead = (text: string): DiffLine[] => {
   });
 };
 
-export const unmergedPaths = (): string[] => [...new Set(git('diff', '--name-only', '--diff-filter=U', '-z').split('\0').filter(Boolean))];
+export const unmergedPaths = (): string[] => [...new Set(nulSeparated(git('diff', '--name-only', '--diff-filter=U', '-z')))];
 
 export const whatWasChecked = (): string => {
   const commit = git('rev-parse', '--short', 'HEAD').trim();
-  const uncommitted = git('status', '--porcelain', '-z', '--no-renames').split('\0').filter(Boolean).length;
+  const uncommitted = nulSeparated(git('status', '--porcelain', '-z', '--no-renames')).length;
   return uncommitted === 0 ? `Checked commit ${commit}.` : `Checked ${commit} with ${uncommitted} uncommitted files: commit them and run again before you push.`;
 };
 

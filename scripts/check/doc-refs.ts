@@ -1,6 +1,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join, posix } from 'node:path';
 
+import { escapeGlobLiteral } from './plan';
 import { repositoryFiles, trackedFiles } from './repository-files';
 
 const PROJECTS = ['web', 'cli'] as const;
@@ -64,9 +65,7 @@ export const isScannedDoc = (path: string): boolean =>
 
 const projectOf = (doc: string): Project => PROJECTS.find((project) => doc.startsWith(`${project}/`)) ?? '';
 
-const escaped = (text: string) => text.replace(/[.+?^${}()|[\]\\]/g, '\\$&');
-
-const globPattern = (glob: string, star: string) => new RegExp(`^${glob.split('*').map(escaped).join(star)}$`);
+const globPattern = (glob: string, star: string) => new RegExp(`^${glob.split('*').map(escapeGlobLiteral).join(star)}$`);
 
 const someMatch = (pattern: RegExp, names: Iterable<string>) => {
   for (const name of names) if (pattern.test(name)) return true;
@@ -82,7 +81,10 @@ const baseFolders = (doc: string): string[] => {
 const existsUnder = (base: string, path: string, index: DocIndex): boolean => {
   const full = posix.normalize(`${base}${path}`).replace(/\/$/, '');
   if (full.startsWith('../')) return false;
-  if (full.includes('*')) return someMatch(globPattern(full, '[^/]*'), index.files) || someMatch(globPattern(full, '[^/]*'), index.directories);
+  if (full.includes('*')) {
+    const pattern = globPattern(full, '[^/]*');
+    return someMatch(pattern, index.files) || someMatch(pattern, index.directories);
+  }
   return index.files.has(full) || index.directories.has(full);
 };
 
@@ -98,7 +100,7 @@ export const pathProblem = (doc: string, word: string, index: DocIndex, inComman
   const first = word.replace(/^(?:\.\.\/)+/, '').split('/')[0] ?? '';
   if (word.startsWith('../') || isRootEntry(first, doc, index)) return `\`${word}\` names a path that does not exist`;
   if (inCommand || word.includes('*') || !FILE_EXTENSION.test(word)) return null;
-  if (someMatch(new RegExp(`/${escaped(word)}$`), index.files)) return null;
+  if (someMatch(new RegExp(`/${escapeGlobLiteral(word)}$`), index.files)) return null;
   return `\`${word}\` names a file no path in the repository ends with`;
 };
 

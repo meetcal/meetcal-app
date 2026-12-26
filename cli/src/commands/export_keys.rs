@@ -62,13 +62,7 @@ fn a_meet() -> Meet {
         start_date: "2026-03-01".into(),
         end_date: "2026-03-01".into(),
         time_zone: "America/New_York".into(),
-        venue_name: String::new(),
-        venue_street: String::new(),
-        venue_city: String::new(),
-        venue_state: String::new(),
-        venue_zip: String::new(),
-        venue_map_pdf_url: None,
-        venue_map_apple_url: None,
+        ..Meet::default()
     }
 }
 

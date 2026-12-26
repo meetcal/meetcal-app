@@ -1,9 +1,8 @@
-import { clearHttpValidatorCache } from '@/lib/api/revalidated-reads';
 import { fetchApiMeets } from '@/lib/api/meets-api';
-import { awaitServerClock, getServerClockSample, getTrustedNow, MAX_PLAUSIBLE_CLOCK_SKEW_MS, SERVER_CLOCK_DECISION_GRACE_MS, resetServerClockForTests, SERVER_CLOCK_RESAMPLE_MS } from '@/lib/api/server-clock';
+import { awaitServerClock, getServerClockSample, getTrustedNow, MAX_PLAUSIBLE_CLOCK_SKEW_MS, SERVER_CLOCK_DECISION_GRACE_MS, SERVER_CLOCK_RESAMPLE_MS } from '@/lib/api/server-clock';
 import { MeetCalApiError, readQuery } from '@/lib/api/meetcal-api';
 import { answer, apiFailure, installTransport } from '@/test-support/recording-transport';
-import { setApiTransportForTests } from './transport';
+import { isolateApiTests } from '@/test-support/api-test-state';
 import { deferred, flushPromises } from '@/test-support/async';
 
 const readPublicNames = () => readQuery('/names', 'meets:names');
@@ -14,19 +13,7 @@ function never(): Promise<never> {
   return new Promise<never>(() => {});
 }
 
-beforeEach(() => {
-  resetServerClockForTests();
-  clearHttpValidatorCache();
-  jest.spyOn(console, 'info').mockImplementation(() => {});
-});
-
-afterEach(() => {
-  setApiTransportForTests(null);
-  resetServerClockForTests();
-  clearHttpValidatorCache();
-  jest.useRealTimers();
-  jest.restoreAllMocks();
-});
+isolateApiTests();
 
 describe('server clock', () => {
   const T0 = Date.parse('2026-06-20T12:00:00.000Z');

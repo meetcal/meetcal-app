@@ -23,17 +23,6 @@ fn parses_wrapped_with_default_year() {
 }
 
 #[test]
-fn parses_wrapped_with_calendar_year() {
-    let cli = Cli::parse_from(["meetcal", "wrapped", "Maddisen Mohnsen", "--year", "2025"]);
-
-    let Commands::Wrapped(args) = cli.command else {
-        panic!("expected wrapped command");
-    };
-
-    assert_eq!(args.year, Some(2025));
-}
-
-#[test]
 fn rejects_wrapped_with_invalid_year() {
     assert!(Cli::try_parse_from(["meetcal", "wrapped", "Name", "--year", "0"]).is_err());
     assert!(Cli::try_parse_from(["meetcal", "wrapped", "Name", "--year", "2101"]).is_err());
@@ -48,10 +37,15 @@ async fn wrapped_is_a_public_read_of_the_exact_name() {
     let login = saved_login(&dir, &base_url, FAR_FUTURE);
     let access = Access::from_file(login);
 
-    let answer = get_wrapped_from(&base_url, &access, "maddisen mohnsen", 2024)
+    let cli = Cli::parse_from(["meetcal", "wrapped", "maddisen mohnsen", "--year", "2024"]);
+    let Commands::Wrapped(args) = cli.command else {
+        panic!("expected wrapped command");
+    };
+    let year = args.year.unwrap();
+    let answer = get_wrapped_from(&base_url, &access, &args.name, year)
         .await
         .unwrap();
-    let (name, stats) = athlete_year("maddisen mohnsen", 2024, answer).unwrap();
+    let (name, stats) = athlete_year(&args.name, year, answer).unwrap();
 
     assert_eq!(name, "Maddisen Mohnsen");
     assert_eq!(stats.total_meets, 2);

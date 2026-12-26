@@ -1,4 +1,4 @@
-import { compareCollated } from './sort';
+import { compareBytes, compareCollated } from './sort';
 
 export function clubKey(club: string): string {
   return club.normalize('NFC').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
@@ -13,7 +13,7 @@ export function clubSpellingGroups(spellings: Iterable<string>): [key: string, s
     if (key === '') continue;
     groups.set(key, (groups.get(key) ?? new Set()).add(spelling));
   }
-  return [...groups].map(([key, set]): [string, string[]] => [key, [...set].sort(compareCollated)]).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+  return [...groups].map(([key, set]): [string, string[]] => [key, [...set].sort(compareCollated)]).sort(([a], [b]) => compareBytes(a, b));
 }
 
 const mixedCase = (spelling: string) => spelling !== spelling.toUpperCase() && spelling !== spelling.toLowerCase();

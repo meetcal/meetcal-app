@@ -2,6 +2,7 @@ import { spawnSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 import ts from 'typescript'
 import { isAllowedJavaScriptComment, isExemptFromCommentPolicy } from '../../comment-policy.cjs'
+import { nulSeparated } from '../check/repository-files'
 import { commentLanguageOf } from './comment-languages'
 import type { CommentLanguage } from './comment-languages'
 
@@ -514,13 +515,10 @@ export const findForbiddenComments = (language: CommentLanguage, source: string)
   return comments.filter((_, position) => !isRustSafetyJustification(comments, position, sourceLines))
 }
 
-export const checkedPathsFrom = (trackedPaths: readonly string[]): string[] =>
-  trackedPaths.filter((path) => commentLanguageOf(path) !== null && !isExemptFromCommentPolicy(path))
-
-const trackedPaths = (): string[] => {
+export const checkedPaths = (): string[] => {
   const listing = spawnSync('git', ['ls-files', '-z'], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 })
   if (listing.status !== 0) throw new Error(`git ls-files failed: ${listing.stderr}`)
-  return listing.stdout.split('\0').filter((path) => path !== '')
+  return nulSeparated(listing.stdout).filter((path) => commentLanguageOf(path) !== null && !isExemptFromCommentPolicy(path))
 }
 
 const isMissingOrDirectory = (error: unknown) =>
@@ -528,7 +526,7 @@ const isMissingOrDirectory = (error: unknown) =>
 
 const reportForbiddenComments = (): number => {
   let violationCount = 0
-  for (const path of checkedPathsFrom(trackedPaths())) {
+  for (const path of checkedPaths()) {
     let source: string
     try {
       source = readFileSync(path, 'utf8')
