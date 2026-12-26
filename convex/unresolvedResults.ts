@@ -13,7 +13,7 @@ import { candidateLifters, rowsOfName } from './lib/lifterCandidates';
 import { fitsDivision, liftersForResult } from './lib/lifters';
 import { eventResultDocs } from './lib/meetReads';
 import { normalizeName } from './lib/names';
-import { AMBIGUOUS_RESULTS_STEPS, resultKey, sameResultValues, unresolvedResult, type ResultValues } from './lib/results';
+import { AMBIGUOUS_RESULTS_STEPS, resultKey, sameResultValues, saysNameShared, unresolvedResult, type ResultValues } from './lib/results';
 import { RESULT_COLUMNS } from './lib/shrinkGuard';
 
 export const UNRESOLVED_PAGE_ROWS = 1000;
@@ -101,7 +101,7 @@ export const match = internalMutation({
     const row = await resultToSettle(ctx, resultId);
     if (row.identityConflict === 'unmatched') throw new Error(`the source no longer lists result ${resultId}: remove it with unresolvedResults:remove, or read its meet again`);
     if (to === 'undecided') {
-      await ctx.db.patch(row._id, { lifterId: undefined, lifterMatch: undefined, soleLifterId: undefined, identityConflict: 'reopened' });
+      await ctx.db.patch(row._id, { lifterId: undefined, lifterMatch: undefined, soleLifterId: undefined, identityConflict: 'reopened', nameShared: saysNameShared(row) || undefined });
       await queueRelink(ctx, normalizeName(row.name));
       await refresh(ctx, row);
       return { matched: null };
@@ -110,7 +110,7 @@ export const match = internalMutation({
     if (to !== 'name' && !candidates.includes(to)) {
       throw new Error(`${to} is no lifter of this result's name and federation: pass ${[...candidates, '"name"', '"undecided"'].join(', ')}`);
     }
-    await ctx.db.patch(row._id, { lifterId: to === 'name' ? undefined : to, lifterMatch: 'manual', soleLifterId: undefined });
+    await ctx.db.patch(row._id, { lifterId: to === 'name' ? undefined : to, lifterMatch: 'manual', soleLifterId: undefined, nameShared: undefined });
     await refresh(ctx, row);
     return { matched: to };
   },

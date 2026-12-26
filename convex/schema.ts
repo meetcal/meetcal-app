@@ -93,6 +93,7 @@ export const lifterLinkFields = {
     lifterId: v.optional(v.string()),
     lifterMatch: v.optional(lifterMatch),
     handMatched: v.optional(v.boolean()),
+    nameShared: v.optional(v.boolean()),
     soleLifterId: v.optional(v.string()),
 };
 

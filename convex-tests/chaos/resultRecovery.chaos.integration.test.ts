@@ -751,6 +751,43 @@ it('treats a name as shared while the result a person said so about waits for th
   }
 });
 
+it('does not take a name for shared when every result a person matched is the known lifter\'s', async () => {
+  const changes: Record<string, Read> = { dropped: [first], corrected: [first, altered], 'in a new division': [first, heavier, { ...first, age: "Junior Women's 63kg", total: 150 }] };
+  for (const rows of Object.values(changes)) {
+    const t = await backend();
+    const prior = { ...first, eventId: '900000', meet: 'Earlier Open', date: '2026-02-13' };
+    const plain = { ...first, eventId: '910009', meet: 'Lakeside Open', date: '2026-10-01', total: 145 };
+    const relink = () => t.mutation(internal.ingest.linkLifterResults, linkedTo('10', [prior]));
+    await t.mutation(internal.ingest.upsertLifters, { sightings: [sighting('10')] });
+    await t.mutation(internal.ingest.upsertLiftingResults, { rows: [prior, plain, first, heavier] });
+    await relink();
+    for (const row of await t.query(internal.unresolvedResults.ofEvent, { eventId: first.eventId })) await t.mutation(internal.unresolvedResults.match, { resultId: row.resultId, to: '10' });
+    await t.mutation(internal.ingest.upsertLiftingResults, { rows });
+    await t.mutation(internal.ingest.pruneEventResults, { eventId: first.eventId, keep: rows.map(({ meet, name, age, date }) => ({ meet, name, age, date })) });
+    await t.mutation(internal.ingest.upsertLiftingResults, { rows: [{ ...first, eventId: 'm1', meet: 'Masters Open', date: '2026-10-02', total: 160, federation: 'USAMW' }] });
+    await relink();
+    expect((await linksOf(t)).filter(([title]) => title !== meet)).toEqual([['Earlier Open', 143, '10'], ['Lakeside Open', 145, '10'], ['Masters Open', 160, '10']]);
+  }
+});
+
+it('stores the rest of a partial table that repeats a row stored twice, and merges the copies once it reads whole', async () => {
+  const t = await backend();
+  await t.run(async (ctx) => { for (const date of [first.date, '2026-09-14']) await ctx.db.insert('lifting_results', { ...first, date, nameKey: 'avery vale' }); });
+  const rows = [first, zoe];
+  expect(await t.mutation(internal.ingest.upsertLiftingResults, { rows, incomplete: true })).toMatchObject({ inserted: 1, refused: 0, duplicates: 0 });
+  expect(await t.mutation(internal.ingest.upsertLiftingResults, { rows })).toMatchObject({ duplicates: 1, refused: 0 });
+});
+
+it('finds the year of a meet\'s club stats from the results its source still lists', async () => {
+  const t = await backend();
+  await t.run(async (ctx) => {
+    await ctx.db.insert('lifting_results', { ...first, nameKey: 'avery vale' });
+    await ctx.db.insert('lifting_results', { ...heavier, date: '2027-01-02', nameKey: 'avery vale', identityConflict: 'unmatched' });
+  });
+  await enter(t, [{ meet, name, memberId: '5', club: 'Fixture' }]);
+  expect(await clubStatsAt(t, meet, 'Fixture')).toMatchObject({ athlete_results: [{ name }] });
+});
+
 it('keeps matches made by hand when only the date of their event moves', async () => {
   const t = await matchedToAnother();
   await t.mutation(internal.ingest.upsertLiftingResults, { rows: [first, heavier].map((row) => ({ ...row, date: '2026-09-13' })) });

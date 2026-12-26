@@ -46,10 +46,11 @@ function previousBestId({ key, before, lifter }: PreviousBestWanted): string {
 }
 
 async function ownEditionResults(ctx: QueryCtx, meet: string): Promise<Doc<'lifting_results'>[]> {
-  const [row, results] = await Promise.all([meetByName(ctx, meet), meetResultDocs(ctx, meet)]);
+  const [row, stored] = await Promise.all([meetByName(ctx, meet), meetResultDocs(ctx, meet)]);
+  const results = stored.filter(listedInSource);
   const newest = results.reduce((max, { date }) => (date > max ? date : max), '');
   const years = new Set((row ? [row.startDate, row.endDate] : [newest]).map(yearOf));
-  return results.filter((row) => years.has(yearOf(row.date)) && listedInSource(row));
+  return results.filter((row) => years.has(yearOf(row.date)));
 }
 
 type CountedDoc = Pick<Doc<'lifting_results'>, 'name' | 'lifterId' | 'soleLifterId' | 'lifterMatch'>;
