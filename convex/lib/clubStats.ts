@@ -12,7 +12,7 @@ import { listedInSource, saysNameShared, toApiLiftingResult, unresolvedResult } 
 import { yearOf } from './dates';
 import { meetByName } from './meetData';
 import { groupAtMeet, rankedResultOf } from './placings';
-import { bestRowOf, countMedals, creditedEntryFor, divisionNamesItsClass, type GroupKind, inRosterOrder, rosterEntryFor, medalFor, placeLifters, type Medal, type Placing, type Placings } from './medals';
+import { bestRowOf, countMedals, creditedEntryFor, divisionNamesItsClass, GROUP_KINDS, type GroupKind, inRosterOrder, rosterEntryFor, medalFor, placeLifters, type Medal, type Placing, type Placings } from './medals';
 import { athleteGenderLabel } from './normalize';
 import { compareBytes, compareCollated } from './sort';
 import { RANGE_RESERVE_FOR_MEET_READS, TIMELINE_READ_BATCH, meetResultDocs, rosterDocs } from './meetReads';
@@ -150,19 +150,25 @@ async function statsEntries(ctx: QueryCtx, meet: string, isWanted: WantsEntry, v
   const placingsOf = new Map(placed.map(({ row, placings }) => [row, placings]));
 
   const joined: StatsEntry[] = [];
-  const listedOnceForEachClub = ({ person, row, athlete, onlyCredits }: Entered) => (athlete && !unresolvedResult(row) ? `${person}\u0000${clubKey(athlete.club)}\u0000${onlyCredits ?? ''}` : null);
-  for (const [listing, own] of groupBy(entered, listedOnceForEachClub)) {
+  const list = (own: readonly Entered[], onlyCredits?: GroupKind) => {
+    if (own.length === 0) return;
     const best = bestRowOf(own, resultOf);
-    if (listing === null || !best.athlete) continue;
+    if (!best.athlete) return;
     joined.push({
       key: best.key,
       lifter: best.lifter,
       row: best.row,
       athlete: best.athlete,
-      onlyCredits: best.onlyCredits,
+      onlyCredits,
       placings: placingsOf.get(best) ?? [null, null, null],
       otherDivisions: own.map((entry) => (entry === best ? undefined : placingsOf.get(entry))).filter((placings) => placings !== undefined),
     });
+  };
+  const listedOnceForEachClub = ({ person, row, athlete }: Entered) => (athlete && !unresolvedResult(row) ? `${person}\u0000${clubKey(athlete.club)}` : null);
+  for (const [listing, own] of groupBy(entered, listedOnceForEachClub)) {
+    if (listing === null) continue;
+    if (own.every(({ onlyCredits }) => onlyCredits === undefined)) list(own);
+    else for (const kind of GROUP_KINDS) list(own.filter(({ onlyCredits }) => (onlyCredits ?? kind) === kind), kind);
   }
   return joined;
 }

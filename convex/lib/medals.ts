@@ -22,7 +22,9 @@ function entriesInClass<T extends RosterEntry>(entries: readonly T[], age: strin
   return inClass.length > 0 ? inClass : entries;
 }
 
-export type GroupKind = 'club' | 'wso';
+export const GROUP_KINDS = ['club', 'wso'] as const;
+
+export type GroupKind = (typeof GROUP_KINDS)[number];
 
 const GROUP_KEYS: Record<GroupKind, (entry: RosterEntry) => string> = {
   club: (entry) => clubKey(entry.club),

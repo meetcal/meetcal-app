@@ -340,6 +340,24 @@ describe('club meet stats for two lifters of one name (#247)', () => {
     expect(wsoStats(rows, athletes as never, 'Ohio').athlete_results).toHaveLength(wso);
   });
 
+  it.each([
+    ['two WSOs of one club', { wso: 'Texas' }, {}],
+    ['two WSOs of one club, both linked', { wso: 'Texas' }, { lifterId: 'L1' }],
+    ['two clubs of one WSO', { club: 'Club Y' }, {}],
+  ])('lists a performance once when its division tells the entries apart and another does not: %s', async (_what, second, link) => {
+    const x = { name: 'John Smith', meet: 'Open', club: 'Club X', wso: 'Ohio', gender: 'M', weightClass: '89', memberId: '57' };
+    const athletes = [x, { ...x, memberId: '58', weightClass: '96', ...second }];
+    const lifting_results = ["Open Men's 89kg", 'Masters'].map((age) => ({ ...result('John Smith', 130, 170), age, ...link }));
+    const lifters = {
+      lifter_memberships: ['57', '58'].map((membership) => ({ membership, athleteId: 'L1' })),
+      lifter_names: [{ nameKey: 'john smith', athleteId: 'L1' }],
+    };
+    const { rows } = await computeStats(fakeCtx({ athletes, lifting_results, ...('lifterId' in link ? lifters : {}) }), 'Open');
+    for (const report of [clubStats(rows, 'Club X', 1), wsoStats(rows, athletes as never, 'Ohio')]) {
+      expect(report).toMatchObject({ athlete_results: [{ total: 300 }], total_weight_lifted: 300 });
+    }
+  });
+
   it('credits each linked result to the lifter its membership names, even in one class', async () => {
     const x = { name: 'John Smith', meet: 'Open', club: 'Club X', gender: 'M', weightClass: '89', memberId: 'M1' };
     const y = { ...x, club: 'Club Y', memberId: 'M2' };
