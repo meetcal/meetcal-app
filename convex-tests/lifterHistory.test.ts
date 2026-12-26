@@ -298,13 +298,15 @@ describe('one athlete’s results', () => {
     ]);
   });
 
+  const lifterWithANamesake = (...newer: Row[]) => fakeMutationCtx({
+    lifter_memberships: [{ membership: '555', athleteId: '24655' }, { membership: '777', athleteId: '20730' }],
+    lifter_names: ['20730', '24655'].map((athleteId) => ({ nameKey: 'taylor johnson', athleteId })),
+    lifting_results: [result({ date: '2025-07-01', lifterId: '20730', lifterMatch: 'history' }), ...newer],
+  }).ctx;
+
   it('keeps a lifter’s bests from a namesake with no results, and answers by name when nobody disputes them', async () => {
     const name = 'Taylor Johnson';
-    const { ctx } = fakeMutationCtx({
-      lifter_memberships: [{ membership: '555', athleteId: '24655' }, { membership: '777', athleteId: '20730' }],
-      lifter_names: [{ nameKey: 'taylor johnson', athleteId: '20730' }, { nameKey: 'taylor johnson', athleteId: '24655' }],
-      lifting_results: [result({ date: '2025-07-01', lifterId: '20730', lifterMatch: 'history' })],
-    });
+    const ctx = lifterWithANamesake();
     const best = { best_snatch: 70, best_cj: 93, best_total: 163 };
     const askBests = (...memberIds: string[]) =>
       handlerOf<Row, unknown>(bests)(ctx, { names: [name], memberships: memberIds.map((memberId) => ({ name, memberId })), cutoffDate: '2025-06-15' });
@@ -315,16 +317,10 @@ describe('one athlete’s results', () => {
   it.each([
     ['marked as theirs', { soleLifterId: '20730' }, { best_snatch: 0, best_cj: 0, best_total: 0 }],
     ['not linked yet, which a namesake without linked results also reads', {}, { best_snatch: 80, best_cj: 100, best_total: 180 }],
-  ])('answers a name’s only lifter by name while their newest result is %s', async (_kind, link, ofNamesake) => {
+  ])('counts a name’s only lifter’s newest result while it is %s', async (_kind, link, ofNamesake) => {
     const name = 'Taylor Johnson';
-    const { ctx } = fakeMutationCtx({
-      lifter_memberships: [{ membership: '555', athleteId: '24655' }, { membership: '777', athleteId: '20730' }],
-      lifter_names: [{ nameKey: 'taylor johnson', athleteId: '20730' }, { nameKey: 'taylor johnson', athleteId: '24655' }],
-      lifting_results: [
-        result({ date: '2025-07-01', lifterId: '20730', lifterMatch: 'history' }),
-        result({ eventId: '601', meet: 'Newest Open', date: '2025-08-01', snatchBest: 80, cjBest: 100, total: 180, lifterId: undefined, lifterMatch: undefined, ...link }),
-      ],
-    });
+    const newest = { eventId: '601', meet: 'Newest Open', date: '2025-08-01', snatchBest: 80, cjBest: 100, total: 180 };
+    const ctx = lifterWithANamesake(result({ ...newest, ...link }));
     const memberships = ['777', '1', '555'].map((memberId) => ({ name, memberId }));
     expect(await handlerOf<Row, unknown>(bests)(ctx, { names: [name], memberships, cutoffDate: '2025-06-15' })).toEqual([
       { name, best_snatch: 80, best_cj: 100, best_total: 180, entrants: [{ member_id: '555', ...ofNamesake }] },

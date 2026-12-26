@@ -18,7 +18,7 @@ import { athleteBestsSaved, forgetBests } from '@/lib/database/athlete-bests-sto
 import { getAthleteBestsKey } from '@/lib/database/offline-storage-keys';
 import { athleteHistoriesSaved } from '@/lib/database/athlete-history-store';
 import {
-  fetchApiRecentResultsByNames, fetchAthlete, findAthleteNamesWithoutHistory, getAllCachedLiftingResultsForAthlete, markMeetExplicitlyDownloaded, planAthleteHistory, runAthleteHistory, saveMeetAthletes,
+  fetchApiRecentResultsByNames, fetchAthlete, findAthleteNamesWithoutHistory, getAllCachedLiftingResultsForAthlete, markHistorySynced, markMeetExplicitlyDownloaded, planAthleteHistory, runAthleteHistory, saveMeetAthletes,
 } from '@/test-support/promised';
 import { calculateEstimates } from '@/lib/attempt-estimator';
 import { getHistoryCutoffDate, YEAR_BESTS_YEARS } from '@/utils/dateTime';
@@ -304,6 +304,15 @@ const downloadRoster = async (memberIds: readonly string[]) => {
   return runAthleteHistory(meet, pass);
 };
 
+const later = async (days: number, check: () => Promise<void>) => {
+  jest.useFakeTimers({ now: Date.now() + days * 24 * 60 * 60 * 1000, doNotFake: ['nextTick', 'queueMicrotask', 'setImmediate', 'setTimeout'] });
+  try {
+    await check();
+  } finally {
+    jest.useRealTimers();
+  }
+};
+
 const disconnect = () => setApiTransportForTests(async () => Promise.reject(new Error('offline')));
 
 it('shows each lifter of a shared name their own bests, sorts by them, and keeps them apart once stored', async () => {
@@ -348,7 +357,6 @@ it.each([
   const own = { '111111': expected['111111'], '222222': expected['222222'] };
   expect(await bestsShown(['111111', '222222'])).toEqual(own);
 
-  await Effect.runPromise(athleteBestsSaved([{ owner: { name }, bests: emptyBests() }], 'lookup', Date.now() + 1));
   forgetBests();
   disconnect();
   expect(await bestsShown(['111111', '222222'])).toEqual(own);
@@ -362,12 +370,7 @@ it('reads a downloaded lifter’s newer package bests without asking the server'
   await Effect.runPromise(athleteBestsSaved([{ owner: { name }, bests: improved }], 'package', Date.now() + 1));
   const asked = jest.fn(async () => Promise.reject(new Error('offline')));
   setApiTransportForTests(asked);
-  jest.useFakeTimers({ now: Date.now() + 2, doNotFake: ['nextTick', 'queueMicrotask', 'setImmediate', 'setTimeout'] });
-  try {
-    expect(await bestsShown(['111111'])).toEqual({ '111111': improved });
-  } finally {
-    jest.useRealTimers();
-  }
+  await later(1, async () => expect(await bestsShown(['111111'])).toEqual({ '111111': improved }));
   expect(asked).not.toHaveBeenCalled();
 });
 
@@ -405,4 +408,24 @@ it('downloads a name again when its lifters’ bests could not be stored', async
   failNextWriteOf(getAthleteBestsKey(nameKey, '111111'));
   expect(await downloadRoster(['111111'])).toBe('failed');
   expect(await findAthleteNamesWithoutHistory([name])).toEqual([name]);
+});
+
+it('remembers offline that a namesake has no results, though the download knows only the other lifter', async () => {
+  installHistory([result('a', 90, 100)]);
+  forgetBests();
+  expect(await downloadRoster(['111111'])).toBe('saved');
+  expect(await bestsShown(['222222'])).toEqual({ '222222': emptyBests() });
+  disconnect();
+  await later(2, async () => {
+    expect(await bestsShown(['222222'])).toEqual({ '222222': emptyBests() });
+  });
+});
+
+it('downloads the lifters of a shared name again a day later, though the meet did not change', async () => {
+  installHistory();
+  expect(await downloadRoster(['111111', '222222'])).toBe('saved');
+  await markHistorySynced('Spring Open');
+  const planned = async () => (await planAthleteHistory('Spring Open', [name], { packageChanged: false, force: false })).names;
+  expect(await planned()).toEqual([]);
+  await later(1, async () => expect(await planned()).toEqual([name]));
 });

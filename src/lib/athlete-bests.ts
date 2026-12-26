@@ -93,7 +93,7 @@ const fallbackBests = Effect.fnUntraced(function* (athletes: readonly BestsOwner
   for (const owner of athletes) {
     const key = bestsKey(owner);
     const stale = usableBests(stored[key]);
-    if (stale && hasAnyAthleteBest(stale)) bests[key] = stale;
+    if (stale && (stored[key]?.own || hasAnyAthleteBest(stale))) bests[key] = stale;
     else withoutStored.push(owner);
   }
   return withoutStored.length === 0 ? bests : { ...bests, ...(yield* downloadedBests(withoutStored)) };

@@ -183,6 +183,7 @@ jest.mock("@/lib/database/athlete-history-store", () => ({
 }));
 
 jest.mock("@/lib/database/athlete-bests-store", () => ({
+  ...jest.requireActual("@/lib/database/athlete-bests-store"),
   athleteBestsSaved: jest.fn(() => mockAttempted(() => undefined)),
 }));
 

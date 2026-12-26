@@ -155,10 +155,19 @@ describe("cached athlete bests", () => {
     it.each(["package", "lookup"] as const)("asks again once a %s says the name has no bests of its own", async (source) => {
       await save([{ owner, bests }], "lookup", NOW);
       await save([{ owner: { name }, bests: none }], source, NOW + 1);
-      await expect(read(NOW + 2)).resolves.toMatchObject({ bests, isFresh: false });
+      await expect(read(NOW + 2)).resolves.toMatchObject({ bests: none, isFresh: false });
       await save([{ owner, bests: newer, own: true }], "lookup", NOW + 2);
       await expect(read(NOW + 3)).resolves.toMatchObject({ bests: newer, isFresh: true });
     });
+  });
+
+  it("does not hand a namesake's new bests to a lifter who had none", async () => {
+    const owner = { name: "Shared Athlete", memberId: "222222" };
+    const none = { snatch_best: null, cj_best: null, total: null };
+    await Effect.runPromise(athleteBestsSaved([{ owner, bests: none }], "lookup", NOW));
+    await Effect.runPromise(athleteBestsSaved([{ owner: { name: owner.name }, bests: { snatch_best: 90, cj_best: 110, total: 200 } }], "package", NOW + 1));
+    const stored = await Effect.runPromise(storedAthleteBests([owner], NOW + 2));
+    expect(stored[bestsKey(owner)]).toMatchObject({ bests: none, isFresh: false });
   });
 
   it("treats a fetch time in the future (clock moved back) as stale", () => {

@@ -3,10 +3,10 @@ import * as Result from 'effect/Result';
 
 import { MeetName } from '@/data/types/meet';
 import type { AthleteMeetResult } from '@/data/types/athletes';
-import { normalizeAthleteName, rosterMembers, type RosterMembers } from '@/lib/athletes';
+import { normalizeAthleteName, rosterMembers, type RosterMembers, uniqueAthleteNames } from '@/lib/athletes';
 import { createWriteChain, inTurn } from '@/lib/data/write-chain';
 import { athleteHistoriesSaved, namesWithoutHistory, type AthleteHistoryEntry } from '@/lib/database/athlete-history-store';
-import { athleteBestsSaved, type SavedBests } from '@/lib/database/athlete-bests-store';
+import { athleteBestsSaved, namesWithOwnBestsDue, type SavedBests } from '@/lib/database/athlete-bests-store';
 import { countedRowsOfMember } from '@/lib/athlete-results-route';
 import { deriveDownloadedBests } from '@/lib/year-bests';
 import { CONVEX_TRANSIENT_MESSAGE } from '@/lib/api/transport';
@@ -141,6 +141,12 @@ export interface HistoryPass {
 
 type HistoryPassOptions = { packageChanged: boolean; changedNames?: readonly string[] | null; force: boolean };
 
+const namesToDownload = Effect.fnUntraced(function* (meet: MeetName, rosterNames: readonly string[]) {
+  const missing = yield* namesWithoutHistory(rosterNames);
+  const due = yield* namesWithOwnBestsDue(yield* storedAthletes(meet));
+  return uniqueAthleteNames([...missing, ...due]);
+});
+
 export const athleteHistoryPlanned = Effect.fnUntraced(function* (
   meet: MeetName,
   rosterNames: readonly string[],
@@ -151,7 +157,7 @@ export const athleteHistoryPlanned = Effect.fnUntraced(function* (
   const pending = pendingUnreadable ? undefined : storedPending[meet];
   const plan = yield* historyDownloadPlanned({
     rosterNames,
-    missingNames: namesWithoutHistory(rosterNames),
+    missingNames: namesToDownload(meet, rosterNames),
     pending,
     syncedAt: syncedAtByMeet[meet] ?? 0,
     packageChanged: options.packageChanged,
