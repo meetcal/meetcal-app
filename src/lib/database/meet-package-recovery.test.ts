@@ -12,7 +12,7 @@ import { SubscriptionUnchecked } from '@/lib/subscription-unchecked';
 import { deferred, flushEffects, until } from '@/test-support/async';
 import { installMeetServer, taggedPackage } from '@/test-support/meet-server';
 import { clearStorage, failNextWriteOf, removeStoredItem, seedStorage, storedItem, storedItems, storedJson, storedKeys, storeItem, whileRemovalsFail } from '@/test-support/stored';
-import { getAllCachedLiftingResultsForAthlete, getMeetData, getMeetLiftingResults, saveMeetAthletes } from '@/test-support/promised';
+import { getAllCachedLiftingResultsForAthlete, getMeetData, getMeetLiftingResults, getSessionAthletesFromMeetCache, saveMeetAthletes, saveSessionAthletes } from '@/test-support/promised';
 import { apiFailure } from '@/test-support/recording-transport';
 import { renderHook, renderTree } from '@/test-support/render';
 import { subscribeTestUser } from '@/test-support/subscriber';
@@ -29,7 +29,6 @@ import { downloadMeetForOffline } from './offline-datasets';
 import { athletesStorageKey, getAthleteHistoryKey, getSessionAthletesKey, liftingResultsStorageKey, packageStorageKey, scheduleStorageKey } from './offline-storage-keys';
 import { latestRoster } from './queries';
 import { scheduleResource } from './schedule-resource';
-import { getSessionAthletesFromMeetCache, saveSessionAthletes } from './session-roster-cache';
 import { SyncManager } from './sync-manager';
 
 jest.mock('@/lib/networkUtils', () => ({ isNetworkAvailable: jest.fn(async () => true), onReconnect: jest.fn(() => () => {}) }));

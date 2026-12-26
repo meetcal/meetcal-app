@@ -1,5 +1,5 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import { OFFLINE_CACHE_KEYS, writeBoundedCacheEntry } from "@/lib/database/offline-cache";
+import { OFFLINE_CACHE_KEYS } from "@/lib/database/offline-cache";
 import {
   MAX_CACHED_RANKING_CLASSES,
   nationalRankingsResource,
@@ -7,6 +7,7 @@ import {
 import { jsonTransportStub } from "@/test-support/json-transport-stub";
 import { setApiTransportForTests } from "@/lib/api/transport";
 import { subscribeTestUser } from "@/test-support/subscriber";
+import { writeBoundedCacheEntry } from "@/test-support/promised";
 
 beforeEach(subscribeTestUser);
 

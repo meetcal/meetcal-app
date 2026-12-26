@@ -15,7 +15,7 @@ import { losesRows } from "@/lib/database/meet-package-store";
 import { captureClearEpoch, isClearRunning, waitForClears, wasClearedSince, type ClearEpoch } from "@/lib/database/offline-clears";
 import { meetAthletesTag } from "@/lib/database/offline-store-index";
 import { latestRoster, type RosterAnswer } from "@/lib/database/queries";
-import { fetchSchedule, scheduleResource } from "@/lib/database/schedule-resource";
+import { latestSchedule, scheduleResource } from "@/lib/database/schedule-resource";
 import { logged, loggedAs } from "@/lib/device-storage";
 import { attempting, bugsAsFailures, bugsReported } from "@/lib/effects";
 import { emptyLoadFailure, type LoadFailure } from "@/lib/load-failure";
@@ -115,7 +115,7 @@ export function startListOf(meet: MeetName): StartList {
     yield* Effect.promise(() => waitForClears(meet));
     const askedAt = captureClearEpoch();
     const answers = yield* Effect.result(
-      Effect.all([rosterAsked(meet, null), attempting(() => fetchSchedule(meet))], { concurrency: "unbounded" }),
+      Effect.all([rosterAsked(meet, null), latestSchedule(meet).pipe(bugsAsFailures)], { concurrency: "unbounded" }),
     );
     if (Result.isFailure(answers) || answers.success[0].status !== "fresh") {
       yield* onFailure;
@@ -147,7 +147,7 @@ export function startListOf(meet: MeetName): StartList {
     }
 
     const tag = athletes.length > 0 ? yield* meetAthletesTag(meet) : null;
-    const [roster, latestSchedule] = yield* Effect.all(
+    const [roster, revalidated] = yield* Effect.all(
       [Effect.result(rosterAsked(meet, tag)), Effect.result(attempting(() => scheduleResource.revalidate(meet)))],
       { concurrency: "unbounded" },
     );
@@ -155,7 +155,7 @@ export function startListOf(meet: MeetName): StartList {
     const requestFailed = Result.isFailure(roster);
     if (requestFailed) yield* onFailure;
     const kept = requestFailed ? athletes : yield* rosterKept(meet, roster.success, athletes);
-    yield* shown({ athletes: kept, schedule: Result.isSuccess(latestSchedule) ? latestSchedule.success.data : schedule }, requestFailed);
+    yield* shown({ athletes: kept, schedule: Result.isSuccess(revalidated) ? revalidated.success.data : schedule }, requestFailed);
   });
 
   return {

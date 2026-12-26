@@ -1,4 +1,4 @@
-import { createMutableResource } from "@/lib/data/mutable-resource";
+import { createPromisedResource } from "@/test-support/promised-resource";
 
 describe("createMutableResource", () => {
   it("persists fresh data when it differs from cached data", async () => {
@@ -6,7 +6,7 @@ describe("createMutableResource", () => {
       data,
       lastUpdatedAt: 20,
     }));
-    const resource = createMutableResource({
+    const resource = createPromisedResource({
       getKey: () => "resource",
       loadCached: async () => ({
         data: { value: 1 },
@@ -28,7 +28,7 @@ describe("createMutableResource", () => {
 
   it("does not persist unchanged fresh data", async () => {
     const persist = jest.fn();
-    const resource = createMutableResource({
+    const resource = createPromisedResource({
       getKey: () => "resource",
       loadCached: async () => ({
         data: { value: 1 },
@@ -51,7 +51,7 @@ describe("createMutableResource", () => {
   it("serves the fresh data when the cache write fails", async () => {
     const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
     const diskFull = new Error("SQLITE_FULL");
-    const resource = createMutableResource({
+    const resource = createPromisedResource({
       getKey: () => "unpersistable",
       loadCached: async () => ({ data: { value: 1 }, lastUpdatedAt: 10 }),
       source: {
@@ -79,7 +79,7 @@ describe("createMutableResource", () => {
 
   it("keeps the cached data, unpersisted, when keepCached says so", async () => {
     const persist = jest.fn();
-    const resource = createMutableResource<number[], []>({
+    const resource = createPromisedResource<number[], []>({
       getKey: () => "keep-cached",
       loadCached: async () => ({ data: [1, 2], lastUpdatedAt: 10 }),
       source: {
@@ -98,7 +98,7 @@ describe("createMutableResource", () => {
 
   it("takes the fresh data when there is no cache, whatever keepCached says", async () => {
     const persist = jest.fn(async (data: number[]) => ({ data, lastUpdatedAt: 20 }));
-    const resource = createMutableResource<number[], []>({
+    const resource = createPromisedResource<number[], []>({
       getKey: () => "keep-cached-empty",
       loadCached: async () => null,
       source: {
@@ -119,7 +119,7 @@ describe("createMutableResource", () => {
     function resourceHolding(cached: { value: number }) {
       const persist = jest.fn(async (_data: { value: number }) => null);
       const markVerified = jest.fn(async (_key: string) => undefined);
-      const resource = createMutableResource<{ value: number }, [string]>({
+      const resource = createPromisedResource<{ value: number }, [string]>({
         getKey: (key) => key,
         loadCached: async () => ({ data: cached, lastUpdatedAt: 10 }),
         source: { kind: "plain", fetch: async () => cached, persist },
@@ -165,7 +165,7 @@ describe("createMutableResource", () => {
           setTimeout(() => resolve({ value: 3 }), 0),
         ),
     );
-    const resource = createMutableResource({
+    const resource = createPromisedResource({
       getKey: () => "resource",
       loadCached: async () => null,
       source: {

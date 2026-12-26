@@ -3,7 +3,7 @@ import * as Effect from "effect/Effect";
 import * as Result from "effect/Result";
 
 import { accessPassGeneration } from "@/lib/api/premium-queries";
-import { attempting, promised, thrownError } from "@/lib/effects";
+import { bugsAsFailures, promised, thrownError } from "@/lib/effects";
 import { isRecord } from "@/lib/is-record";
 
 export type ResourceSource = "cache" | "network";
@@ -18,6 +18,8 @@ export type TaggedFresh<T> = { status: "unchanged" } | { status: "fresh"; data: 
 
 type Stored<T> = ResourceCacheEntry<T> | null | void;
 
+type Loading<A> = Effect.Effect<A, Error>;
+
 type ComparisonOrigin = "disk" | "screen";
 
 type StoreOutcome = { stored: true } | { stored: false; storeError: unknown };
@@ -25,25 +27,25 @@ type StoreOutcome = { stored: true } | { stored: false; storeError: unknown };
 export type ResourceFeed<T, TParams extends readonly unknown[]> =
   | {
       kind: "plain";
-      fetch: (...params: TParams) => Promise<T>;
-      persist: (data: T, ...params: TParams) => Promise<Stored<T>>;
+      fetch: (...params: TParams) => Loading<T>;
+      persist: (data: T, ...params: TParams) => Loading<Stored<T>>;
     }
   | {
       kind: "tagged";
-      fetch: (knownTag: string | null, ...params: TParams) => Promise<TaggedFresh<T>>;
-      persist: (data: T, tag: string | null, ...params: TParams) => Promise<Stored<T>>;
+      fetch: (knownTag: string | null, ...params: TParams) => Loading<TaggedFresh<T>>;
+      persist: (data: T, tag: string | null, ...params: TParams) => Loading<Stored<T>>;
     };
 
 export type MutableResourceConfig<T, TParams extends readonly unknown[]> = {
   publicRead?: boolean;
   getKey: (...params: TParams) => string;
   requestScope?: (...params: TParams) => number | string;
-  loadCached: (...params: TParams) => Promise<ResourceCacheEntry<T> | null>;
+  loadCached: (...params: TParams) => Loading<ResourceCacheEntry<T> | null>;
   source: ResourceFeed<T, TParams>;
   isEqual?: (left: T, right: T) => boolean;
   isPublishable?: (data: T) => boolean;
   keepCached?: (cached: T, fresh: T) => boolean;
-  markVerified?: (...params: TParams) => Promise<unknown>;
+  markVerified?: (...params: TParams) => Loading<unknown>;
 };
 
 export type ResourceRevalidation<T> = {
@@ -123,13 +125,15 @@ function asTagged<T, TParams extends readonly unknown[]>(
   if (source.kind === "tagged") return source;
   return {
     kind: "tagged",
-    fetch: async (_knownTag, ...params) => ({ status: "fresh", data: await source.fetch(...params), tag: null }),
+    fetch: (_knownTag, ...params) => source.fetch(...params).pipe(Effect.map((data) => ({ status: "fresh", data, tag: null }))),
     persist: (data, _tag, ...params) => source.persist(data, ...params),
   };
 }
 
 class NothingToConfirm extends Data.TaggedError("NothingToConfirm")<{ message: string }> {}
 class AccountChanged extends Data.TaggedError("AccountChanged")<{ message: string }> {}
+
+const asked = <A>(work: () => Loading<A>) => Effect.suspend(work).pipe(bugsAsFailures);
 
 type InFlight<T> = Promise<ResourceRevalidation<T>>;
 
@@ -146,8 +150,8 @@ export function createMutableResource<T, TParams extends readonly unknown[]>(
     ? Effect.void
     : Effect.fail(new AccountChanged({ message: "Account changed during the request" }));
   const cachedEntry = (params: TParams, owner: number) =>
-    attempting(() => config.loadCached(...params)).pipe(Effect.tap(() => stillCurrent(owner)));
-  const persisted = (data: T, tag: string | null, params: TParams) => attempting(() => source.persist(data, tag, ...params));
+    asked(() => config.loadCached(...params)).pipe(Effect.tap(() => stillCurrent(owner)));
+  const persisted = (data: T, tag: string | null, params: TParams) => asked(() => source.persist(data, tag, ...params));
 
   const publish = (key: string, result: ResourceRevalidation<T>) => {
     if (config.isPublishable && !config.isPublishable(result.data)) return;
@@ -161,7 +165,7 @@ export function createMutableResource<T, TParams extends readonly unknown[]>(
   };
 
   const markedVerified = (key: string, params: TParams) =>
-    attempting(async () => config.markVerified?.(...params)).pipe(
+    asked(() => config.markVerified?.(...params) ?? Effect.void).pipe(
       Effect.catch((failure) =>
         Effect.sync(() => {
           console.warn("Failed to record that the stored resource is current", { key, error: thrownError(failure) });
@@ -250,7 +254,7 @@ export function createMutableResource<T, TParams extends readonly unknown[]>(
   ) {
     const cacheEntry = cached === undefined ? yield* cachedEntry(params, owner) : cached;
     const knownTag = cacheEntry?.tag ?? null;
-    const answer = yield* attempting(() => source.fetch(knownTag, ...params));
+    const answer = yield* asked(() => source.fetch(knownTag, ...params));
     yield* stillCurrent(owner);
     if (answer.status === "fresh") return yield* freshAccepted(cacheEntry, answer.data, answer.tag, params, origin, owner);
     if (!cacheEntry) return yield* new NothingToConfirm({ message: `${key} answered unchanged with nothing cached` });
@@ -293,7 +297,7 @@ export function createMutableResource<T, TParams extends readonly unknown[]>(
 
   return {
     getKey: (...params) => config.getKey(...params),
-    loadCached: (...params) => promised(cachedEntry(params, generation())),
+    loadCached: async (...params) => promised(cachedEntry(params, generation())),
     revalidate: async (...params) => revalidateAgainst(undefined, "disk", params),
     revalidateWithCached: async (cached, ...params) => revalidateAgainst(cached, "disk", params),
     revalidateShown: async (shown, ...params) => revalidateAgainst(shown, "screen", params),

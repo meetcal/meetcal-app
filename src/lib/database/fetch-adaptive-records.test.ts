@@ -1,22 +1,17 @@
 import { jsonTransportStub } from "@/test-support/json-transport-stub";
 import { setApiTransportForTests } from "@/lib/api/transport";
 import { adaptiveRecordsFor, adaptiveRecordsResource } from "@/lib/database/fetch-adaptive-records";
+import { readCopy, saveCopy } from "@/test-support/offline-cache";
 import { subscribeTestUser } from "@/test-support/subscriber";
 
 beforeEach(subscribeTestUser);
 
 const mockGetJsonArray = jest.fn();
-const mockGetOfflineCache = jest.fn();
-const mockSetOfflineCache = jest.fn();
 
 jest.mock("@/lib/networkUtils", () => ({
   isNetworkAvailable: jest.fn(async () => true),
 }));
-jest.mock("@/lib/database/offline-cache", () => ({
-  OFFLINE_CACHE_KEYS: { adaptiveRecords: "@offline_cache/adaptive_records" },
-  getOfflineCache: (...args: unknown[]) => mockGetOfflineCache(...args),
-  setOfflineCache: (...args: unknown[]) => mockSetOfflineCache(...args),
-}));
+jest.mock("@/lib/database/offline-cache", () => jest.requireActual("@/test-support/offline-cache"));
 
 beforeAll(() => {
   setApiTransportForTests(jsonTransportStub((path, query) => mockGetJsonArray(path, query)));
@@ -30,11 +25,11 @@ const fetchAdaptiveRecords = async () => (await adaptiveRecordsResource.revalida
 describe("adaptiveRecordsResource", () => {
   beforeEach(() => {
     jest.clearAllMocks();
-    mockSetOfflineCache.mockImplementation(async (_key: string, data: unknown) => ({
+    saveCopy.mockImplementation(async (_key: string, data: unknown) => ({
       data,
       lastSynced: 1,
     }));
-    mockGetOfflineCache.mockResolvedValue(null);
+    readCopy.mockResolvedValue(null);
   });
 
   it("drops rows without a weight class, normalizes the unit and nulls, and keeps the server's order", async () => {
@@ -56,21 +51,21 @@ describe("adaptiveRecordsResource", () => {
       { weightClass: "102kg", snatchRecord: 100, cjRecord: 120, totalRecord: 220 },
     ]);
     expect(records.Adaptive?.Women).toEqual([]);
-    expect(mockSetOfflineCache).toHaveBeenCalledWith("@offline_cache/adaptive_records", records);
+    expect(saveCopy).toHaveBeenCalledWith("@offline_cache/adaptive_records", records);
   });
 
   it("rejects when the API fails, leaving the cached copy to the screen", async () => {
     mockGetJsonArray.mockRejectedValue(new Error("down"));
     await expect(fetchAdaptiveRecords()).rejects.toThrow("down");
-    expect(mockSetOfflineCache).not.toHaveBeenCalled();
+    expect(saveCopy).not.toHaveBeenCalled();
   });
 
   it("shows an empty fresh answer but leaves the stored download untouched", async () => {
-    mockGetOfflineCache.mockResolvedValue({ data: { Adaptive: { Men: [{ weightClass: "67kg", snatchRecord: 1, cjRecord: 2, totalRecord: 3 }], Women: [] } }, lastSynced: 5 });
+    readCopy.mockResolvedValue({ data: { Adaptive: { Men: [{ weightClass: "67kg", snatchRecord: 1, cjRecord: 2, totalRecord: 3 }], Women: [] } }, lastSynced: 5 });
     mockGetJsonArray.mockResolvedValue([]);
 
     await expect(fetchAdaptiveRecords()).resolves.toEqual({ Adaptive: { Men: [], Women: [] } });
-    expect(mockSetOfflineCache).not.toHaveBeenCalled();
+    expect(saveCopy).not.toHaveBeenCalled();
   });
 });
 

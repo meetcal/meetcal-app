@@ -1,12 +1,23 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 
-import { fetchApiMeets } from "@/lib/api/meets-api";
-import { getCachedMeets, MEETS_LIST_CACHE_KEY } from "@/lib/database/meets-list-cache";
+import { MeetCalApiTimeoutError } from "@/lib/api/meetcal-api";
+import { MEETS_LIST_CACHE_KEY } from "@/lib/database/meets-list-cache";
 import { meetsListResource } from "@/lib/database/meets-list-resource";
 import { isOfflineError } from "@/lib/database/tagged-read";
 import { isNetworkAvailable } from "@/lib/networkUtils";
+import { getCachedMeets } from "@/test-support/promised";
+import type { Meet } from "@/data/types/meet";
 
-jest.mock("@/lib/api/meets-api", () => ({ fetchApiMeets: jest.fn(), fetchApiMeetByName: jest.fn() }));
+const mockFetchApiMeets = jest.fn<Promise<Meet[]>, []>();
+const mockBuildRequest = jest.fn();
+
+jest.mock("@/lib/api/meets-api", () => ({
+  ...jest.requireActual("@/lib/api/meets-api"),
+  meetsList: jest.requireActual<typeof import("effect/Effect")>("effect/Effect").suspend(() => {
+    mockBuildRequest();
+    return jest.requireActual<typeof import("@/lib/effects")>("@/lib/effects").attempting(() => mockFetchApiMeets());
+  }),
+}));
 jest.mock("@/lib/networkUtils", () => ({ isNetworkAvailable: jest.fn() }));
 
 const meet = (name: string) =>
@@ -14,7 +25,7 @@ const meet = (name: string) =>
     name,
     dates: { start: "2099-06-20", end: "2099-06-22" },
     time: { timeZoneIdentifier: "America/New_York" },
-  }) as Awaited<ReturnType<typeof fetchApiMeets>>[number];
+  }) as Meet;
 
 const storedList = () => AsyncStorage.getItem(MEETS_LIST_CACHE_KEY);
 
@@ -22,12 +33,12 @@ describe("meetsListResource", () => {
   beforeEach(async () => {
     await AsyncStorage.clear();
     jest.mocked(isNetworkAvailable).mockResolvedValue(true);
-    jest.mocked(fetchApiMeets).mockReset();
+    mockFetchApiMeets.mockReset();
   });
 
   it("keeps the cached list when /meets answers with no meets, and answers with it", async () => {
     await AsyncStorage.setItem(MEETS_LIST_CACHE_KEY, JSON.stringify([meet("Meet A"), meet("Meet B")]));
-    jest.mocked(fetchApiMeets).mockResolvedValueOnce([]);
+    mockFetchApiMeets.mockResolvedValueOnce([]);
 
     const answer = await meetsListResource.revalidate();
 
@@ -39,7 +50,7 @@ describe("meetsListResource", () => {
 
   it("still writes a non-empty answer over the cache", async () => {
     await AsyncStorage.setItem(MEETS_LIST_CACHE_KEY, JSON.stringify([meet("Meet A"), meet("Meet B")]));
-    jest.mocked(fetchApiMeets).mockResolvedValueOnce([meet("Meet C")]);
+    mockFetchApiMeets.mockResolvedValueOnce([meet("Meet C")]);
 
     await meetsListResource.revalidate();
 
@@ -47,7 +58,7 @@ describe("meetsListResource", () => {
   });
 
   it("writes an empty answer when there was no cache to lose", async () => {
-    jest.mocked(fetchApiMeets).mockResolvedValueOnce([]);
+    mockFetchApiMeets.mockResolvedValueOnce([]);
 
     await meetsListResource.revalidate();
 
@@ -55,7 +66,7 @@ describe("meetsListResource", () => {
   });
 
   it("stores the list again after Clear Cache removed it, though it has not changed", async () => {
-    jest.mocked(fetchApiMeets).mockResolvedValue([meet("Meet A")]);
+    mockFetchApiMeets.mockResolvedValue([meet("Meet A")]);
     await meetsListResource.revalidate();
     await AsyncStorage.removeItem(MEETS_LIST_CACHE_KEY);
 
@@ -65,7 +76,7 @@ describe("meetsListResource", () => {
   });
 
   it("stores the list again when a refresh of the list on screen finds nothing new and Clear Cache removed the stored one", async () => {
-    jest.mocked(fetchApiMeets).mockResolvedValue([meet("Meet A")]);
+    mockFetchApiMeets.mockResolvedValue([meet("Meet A")]);
     const shown = await meetsListResource.revalidate();
     await AsyncStorage.removeItem(MEETS_LIST_CACHE_KEY);
 
@@ -78,7 +89,7 @@ describe("meetsListResource", () => {
   it("says a list the phone refused to store is not stored, so the next refresh writes it", async () => {
     const warned = jest.spyOn(console, "warn").mockImplementation(() => {});
     const diskFull = new Error("SQLITE_FULL");
-    jest.mocked(fetchApiMeets).mockResolvedValue([meet("Meet A")]);
+    mockFetchApiMeets.mockResolvedValue([meet("Meet A")]);
     jest.spyOn(AsyncStorage, "setItem").mockRejectedValueOnce(diskFull);
 
     await expect(meetsListResource.revalidate()).resolves.toMatchObject({ stored: false, storeError: diskFull });
@@ -94,8 +105,37 @@ describe("meetsListResource", () => {
 
     expect(isOfflineError(await meetsListResource.revalidate().catch((error: unknown) => error))).toBe(true);
 
-    expect(fetchApiMeets).not.toHaveBeenCalled();
+    expect(mockFetchApiMeets).not.toHaveBeenCalled();
     expect(reported).not.toHaveBeenCalled();
     reported.mockRestore();
+  });
+
+  it("reports a bug thrown while asking for the list, and fails with it", async () => {
+    const reported = jest.spyOn(console, "error").mockImplementation(() => {});
+    const bug = new Error("clock bug");
+    mockBuildRequest.mockImplementationOnce(() => {
+      throw bug;
+    });
+
+    await expect(meetsListResource.revalidate()).rejects.toBe(bug);
+
+    expect(reported.mock.calls[0]?.[1]).toBe(bug);
+    reported.mockRestore();
+  });
+
+  it("warns once about a read that timed out, and does not report it as an error", async () => {
+    const reported = jest.spyOn(console, "error").mockImplementation(() => {});
+    const warned = jest.spyOn(console, "warn").mockImplementation(() => {});
+    mockFetchApiMeets.mockImplementation(async () => {
+      throw new MeetCalApiTimeoutError("GET", "/meets", 1);
+    });
+
+    await expect(meetsListResource.revalidate()).rejects.toBeInstanceOf(MeetCalApiTimeoutError);
+    await expect(meetsListResource.revalidate()).rejects.toBeInstanceOf(MeetCalApiTimeoutError);
+
+    expect(warned).toHaveBeenCalledTimes(1);
+    expect(reported).not.toHaveBeenCalled();
+    reported.mockRestore();
+    warned.mockRestore();
   });
 });

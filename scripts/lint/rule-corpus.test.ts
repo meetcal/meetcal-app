@@ -134,7 +134,7 @@ const CORPUS: CorpusEntry[] = [
   {
     rule: 'meetcal-owners/one-owner',
     file: 'src/hooks/corpus/meetsList.ts',
-    violation: "import { getCachedMeets } from '@/lib/database/meets-list-cache';\nexport { getCachedMeets };\n",
+    violation: "import { cachedMeets } from '@/lib/database/meets-list-cache';\nexport { cachedMeets };\n",
     clean: "import { meetsListResource } from '@/lib/database/meets-list-resource';\nexport { meetsListResource };\n",
   },
   {
@@ -147,7 +147,7 @@ const CORPUS: CorpusEntry[] = [
   {
     rule: 'meetcal-owners/one-owner',
     file: 'src/lib/corpus/namespaceMeets.ts',
-    violation: "import * as meetsApi from '@/lib/api/meets-api';\nexport const meets = () => meetsApi.fetchApiMeets();\n",
+    violation: "import * as meetsApi from '@/lib/api/meets-api';\nexport const meets = () => meetsApi.meetsList;\n",
     clean: "import * as meetsApi from '@/lib/api/meets-api';\nexport const meet = (name: string) => meetsApi.fetchApiMeetByName(name);\n",
   },
   {
@@ -159,7 +159,7 @@ const CORPUS: CorpusEntry[] = [
   {
     rule: 'meetcal-owners/one-owner',
     file: 'src/lib/corpus/destructuredNamespace.ts',
-    violation: "import * as meetsApi from '@/lib/api/meets-api';\nconst { fetchApiMeets } = meetsApi;\nexport { fetchApiMeets };\n",
+    violation: "import * as meetsApi from '@/lib/api/meets-api';\nconst { meetsList } = meetsApi;\nexport { meetsList };\n",
     clean: "import * as meetsApi from '@/lib/api/meets-api';\nconst { fetchApiMeetByName } = meetsApi;\nexport { fetchApiMeetByName };\n",
   },
   {
@@ -171,25 +171,25 @@ const CORPUS: CorpusEntry[] = [
   {
     rule: 'meetcal-owners/one-owner',
     file: 'src/lib/corpus/dynamicMember.ts',
-    violation: "export const load = async () => (await import('@/lib/api/meets-api')).fetchApiMeets();\n",
+    violation: "export const load = async () => (await import('@/lib/api/meets-api')).meetsList;\n",
     clean: "export const load = async (name: string) => (await import('@/lib/api/meets-api')).fetchApiMeetByName(name);\n",
   },
   {
     rule: 'meetcal-owners/one-owner',
     file: 'src/lib/corpus/dynamicDestructured.ts',
-    violation: "export async function load() {\n  const { fetchApiMeets } = await import('@/lib/api/meets-api');\n  return fetchApiMeets();\n}\n",
+    violation: "export async function load() {\n  const { meetsList } = await import('@/lib/api/meets-api');\n  return meetsList;\n}\n",
     clean: "export async function load(name: string) {\n  const { fetchApiMeetByName } = await import('@/lib/api/meets-api');\n  return fetchApiMeetByName(name);\n}\n",
   },
   {
     rule: 'meetcal-owners/one-owner',
     file: 'src/lib/corpus/dynamicNamespace.ts',
-    violation: "export async function load() {\n  const meetsApi = await import('@/lib/api/meets-api');\n  return meetsApi.fetchApiMeets();\n}\n",
+    violation: "export async function load() {\n  const meetsApi = await import('@/lib/api/meets-api');\n  return meetsApi.meetsList;\n}\n",
     clean: "export async function load(name: string) {\n  const meetsApi = await import('@/lib/api/meets-api');\n  return meetsApi.fetchApiMeetByName(name);\n}\n",
   },
   {
     rule: 'meetcal-owners/one-owner',
     file: 'src/lib/corpus/dynamicThen.ts',
-    violation: "export const load = () => import('@/lib/api/meets-api').then((meetsApi) => meetsApi.fetchApiMeets());\nexport const pick = () => import('@/lib/api/meets-api').then(({ fetchApiMeets }) => fetchApiMeets());\n",
+    violation: "export const load = () => import('@/lib/api/meets-api').then((meetsApi) => meetsApi.meetsList);\nexport const pick = () => import('@/lib/api/meets-api').then(({ meetsList }) => meetsList());\n",
     clean: "export const load = (name: string) => import('@/lib/api/meets-api').then(({ fetchApiMeetByName }) => fetchApiMeetByName(name));\n",
   },
   {
@@ -317,7 +317,7 @@ export const time = new RegExp('^\\d{2}:\\d{2}$');`,
     rule: 'meetcal-tests/no-async-storage-mock',
     file: 'src/lib/corpus/templateMock.test.ts',
     violation: 'jest.mock(`@react-native-async-storage/async-storage`, () => ({ getItem: jest.fn() }));\n',
-    clean: 'jest.doMock(`@/lib/api/meets-api`, () => ({ fetchApiMeets: jest.fn() }));\n',
+    clean: 'jest.doMock(`@/lib/api/meets-api`, () => ({ fetchApiMeetByName: jest.fn() }));\n',
   },
   {
     rule: 'meetcal-tests/no-async-storage-mock',
@@ -330,13 +330,13 @@ export const time = new RegExp('^\\d{2}:\\d{2}$');`,
     rule: 'meetcal-tests/no-async-storage-mock',
     file: 'src/lib/corpus/doMock.test.ts',
     violation: "jest.doMock('@react-native-async-storage/async-storage', () => ({ getItem: jest.fn() }));\n",
-    clean: "jest.doMock('@/lib/api/meets-api', () => ({ fetchApiMeets: jest.fn() }));\n",
+    clean: "jest.doMock('@/lib/api/meets-api', () => ({ fetchApiMeetByName: jest.fn() }));\n",
   },
   {
     rule: 'meetcal-tests/no-async-storage-mock',
     file: 'src/lib/corpus/setMock.test.ts',
     violation: "jest.setMock('@react-native-async-storage/async-storage', { getItem: jest.fn() });\n",
-    clean: "jest.doMock('@/lib/api/meets-api', () => ({ fetchApiMeets: jest.fn() }));\n",
+    clean: "jest.doMock('@/lib/api/meets-api', () => ({ fetchApiMeetByName: jest.fn() }));\n",
   },
   {
     rule: 'meetcal-tests/shared-waiting',

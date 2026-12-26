@@ -2,13 +2,10 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as fc from 'fast-check';
 
 import type { Meet } from '@/data/types/meet';
-import {
-  getCachedMeets,
-  MEETS_LIST_CACHE_KEY,
-  setCachedMeets,
-} from '@/lib/database/meets-list-cache';
+import { MEETS_LIST_CACHE_KEY } from '@/lib/database/meets-list-cache';
 import { corruptedArb, hostileStringArb } from '@/test-support/arbitraries';
 import { faultPlanArb, installStorageChaos, storageFaultArb } from '@/test-support/chaos';
+import { getCachedMeets, setCachedMeets } from '@/test-support/promised';
 
 const meet = (name: string, timeZoneIdentifier = 'America/New_York'): Meet =>
   ({

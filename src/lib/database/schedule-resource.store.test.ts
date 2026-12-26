@@ -53,6 +53,11 @@ describe("storing a schedule", () => {
     expect(rawStoredSchedule("Test Meet")).toEqual(saturday("10:00 AM"));
   });
 
+  it("does not store an empty schedule when none is stored", async () => {
+    await storeSchedule("Test Meet", []);
+    expect(rawStoredSchedule("Test Meet")).toBeNull();
+  });
+
   it("moves the last updated time when a later check finds the same schedule", async () => {
     const now = jest.spyOn(Date, "now").mockReturnValue(1_000);
     await storeSchedule("Test Meet", saturday("10:00 AM"));

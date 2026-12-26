@@ -1,13 +1,12 @@
+import * as Effect from 'effect/Effect';
+
+import { promised } from '@/lib/effects';
 import { isRecord } from '@/lib/is-record';
 import { arrayOf, finiteNumber } from './cached-shapes';
 import { createMutableResource } from '@/lib/data/mutable-resource';
-import {
-  getOfflineCache,
-  OFFLINE_CACHE_KEYS,
-  setOfflineCache,
-} from './offline-cache';
-import { fetchApiIntlRankingsTagged, type ApiIntlRankingRow } from '@/lib/api/reference-api';
-import { mapTagged, requireNetwork, resourceEntry, untagged } from './tagged-read';
+import { OFFLINE_CACHE_KEYS, offlineCopy, offlineCopySaved } from './offline-cache';
+import { intlRankingsTagged, type ApiIntlRankingRow } from '@/lib/api/reference-api';
+import { NothingDownloaded, resourceEntry, taggedReadOnline, untagged } from './tagged-read';
 
 export type IntlRanking = {
   meet: string;
@@ -69,18 +68,7 @@ const readIntlRankings = arrayOf((value): IntlRanking | undefined => {
   return { meet, ranking, name, weightClass, total, percentA, gender, ageCategory };
 });
 
-async function readIntlRankingsCache() {
-  return resourceEntry(await getOfflineCache(OFFLINE_CACHE_KEYS.intlRankings, readIntlRankings));
-}
-
-async function fetchIntlRankingsTagged(knownTag: string | null) {
-  await requireNetwork();
-  return mapTagged(await fetchApiIntlRankingsTagged(knownTag), toIntlRankings);
-}
-
-function fetchIntlRankingsFresh(): Promise<IntlRanking[]> {
-  return untagged(fetchIntlRankingsTagged(null), '/data/intl-rankings');
-}
+const latestIntlRankings = (knownTag: string | null) => taggedReadOnline(intlRankingsTagged(knownTag), toIntlRankings);
 
 function toIntlRankings(rows: readonly Readonly<ApiIntlRankingRow>[]): IntlRanking[] {
   const rankings: IntlRanking[] = [];
@@ -95,25 +83,27 @@ function isIntlRankingsEmpty(rankings: readonly IntlRanking[]): boolean {
   return rankings.length === 0;
 }
 
-async function persistIntlRankings(rankings: IntlRanking[], tag: string | null) {
-  if (isIntlRankingsEmpty(rankings)) return null;
-  return resourceEntry(await setOfflineCache(OFFLINE_CACHE_KEYS.intlRankings, rankings, tag));
-}
-
-export async function downloadIntlRankingsForOffline(): Promise<void> {
-  const rankings = await fetchIntlRankingsFresh();
+const intlRankingsDownloaded = Effect.gen(function* () {
+  const rankings = yield* untagged(latestIntlRankings(null), '/data/intl-rankings');
   if (isIntlRankingsEmpty(rankings)) {
-    throw new Error('International rankings download returned no rows');
+    return yield* new NothingDownloaded({ message: 'International rankings download returned no rows' });
   }
-  await setOfflineCache(OFFLINE_CACHE_KEYS.intlRankings, rankings);
+  yield* offlineCopySaved(OFFLINE_CACHE_KEYS.intlRankings, rankings);
+});
+
+export function downloadIntlRankingsForOffline(): Promise<void> {
+  return promised(intlRankingsDownloaded);
 }
 
 export const intlRankingsResource = createMutableResource<IntlRanking[], []>({
   getKey: () => OFFLINE_CACHE_KEYS.intlRankings,
-  loadCached: () => readIntlRankingsCache(),
+  loadCached: () => offlineCopy(OFFLINE_CACHE_KEYS.intlRankings, readIntlRankings).pipe(Effect.map(resourceEntry)),
   source: {
     kind: 'tagged',
-    fetch: (knownTag) => fetchIntlRankingsTagged(knownTag),
-    persist: (data, tag) => persistIntlRankings(data, tag),
+    fetch: latestIntlRankings,
+    persist: (data, tag) =>
+      isIntlRankingsEmpty(data)
+        ? Effect.succeed(null)
+        : offlineCopySaved(OFFLINE_CACHE_KEYS.intlRankings, data, tag).pipe(Effect.map(resourceEntry)),
   },
 });

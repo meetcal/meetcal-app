@@ -1,0 +1,187 @@
+import { clearHttpValidatorCache } from '@/lib/api/revalidated-reads';
+import { adaptiveRecordsResource, downloadAdaptiveRecordsForOffline } from '@/lib/database/fetch-adaptive-records';
+import { clubMeetsResource, clubMeetStatsResource, clubsResource } from '@/lib/database/fetch-club-stats';
+import { nationalRankingsResource } from '@/lib/database/fetch-national-rankings';
+import {
+  downloadQualifyingTotalsForOffline,
+  qualifyingTotalCategoriesResource,
+  qualifyingTotalsForEventResource,
+  qualifyingTotalsResource,
+} from '@/lib/database/fetch-qualifying-totals';
+import { downloadRecordsForOffline, federationRecordsResource, fetchAgeGroups, fetchRecordFederations } from '@/lib/database/fetch-records';
+import { downloadStandardsForOffline, standardsResource } from '@/lib/database/fetch-standards';
+import { downloadWSORecordsForOffline, fetchWSOAgeGroups, wsoListResource, wsoRecordsResource } from '@/lib/database/fetch-wso-records';
+import { downloadIntlRankingsForOffline, intlRankingsResource } from '@/lib/database/fetchIntlRankings';
+import { OFFLINE_CACHE_KEYS } from '@/lib/database/offline-cache';
+import { isOfflineError } from '@/lib/database/tagged-read';
+import { isNetworkAvailable } from '@/lib/networkUtils';
+import { isolateApiTests } from '@/test-support/api-test-state';
+import { answer, installTransport } from '@/test-support/recording-transport';
+import { clearStorage, storedKeys, storeItem } from '@/test-support/stored';
+import { subscribeTestUser } from '@/test-support/subscriber';
+
+jest.mock('@/lib/networkUtils', () => ({ ...jest.requireActual('@/lib/networkUtils'), isNetworkAvailable: jest.fn() }));
+
+isolateApiTests();
+
+beforeEach(() => {
+  subscribeTestUser();
+  clearStorage();
+  jest.mocked(isNetworkAvailable).mockResolvedValue(true);
+  jest.spyOn(console, 'error').mockImplementation(() => {});
+});
+
+const EVENT = 'Nationals';
+
+const refreshes = {
+  records: () => federationRecordsResource.revalidate('USAW'),
+  standards: () => standardsResource.revalidate(),
+  'WSO records': () => wsoRecordsResource.revalidate('Ohio', 'Senior', 'Men'),
+  'WSO list': () => wsoListResource.revalidate(),
+  'adaptive records': () => adaptiveRecordsResource.revalidate(),
+  'international rankings': () => intlRankingsResource.revalidate(),
+  'qualifying totals': () => qualifyingTotalsResource.revalidate(),
+  "an event's qualifying totals": () => qualifyingTotalsForEventResource.revalidate(EVENT),
+  'qualifying total categories': () => qualifyingTotalCategoriesResource.revalidate(),
+  clubs: () => clubsResource.revalidate(),
+  "a club's meets": () => clubMeetsResource.revalidate('Club A'),
+  "a club's meet stats": () => clubMeetStatsResource.revalidate('Club A', 'Meet A'),
+};
+
+const downloads = {
+  'the records download': downloadRecordsForOffline,
+  'the standards download': downloadStandardsForOffline,
+  'the WSO records download': downloadWSORecordsForOffline,
+  'the adaptive records download': downloadAdaptiveRecordsForOffline,
+  'the international rankings download': downloadIntlRankingsForOffline,
+  'the qualifying totals download': downloadQualifyingTotalsForOffline,
+  'the age groups of a federation': () => fetchAgeGroups('USAW'),
+  'the record federations': fetchRecordFederations,
+};
+
+describe('without a connection', () => {
+  it.each<[string, () => Promise<unknown>]>([...Object.entries(refreshes), ...Object.entries(downloads)])(
+    '%s fails as offline and sends nothing',
+    async (_name, read) => {
+      jest.mocked(isNetworkAvailable).mockResolvedValue(false);
+      const { transport } = installTransport(answer([]));
+
+      expect(isOfflineError(await read().catch((error: unknown) => error))).toBe(true);
+      expect(transport).not.toHaveBeenCalled();
+    },
+  );
+});
+
+describe('a read that asks without checking the connection first', () => {
+  it.each<[string, () => Promise<unknown>, unknown]>([
+    ['national rankings', () => nationalRankingsResource.revalidate("Open Men's 89kg"), []],
+    ["a WSO's age groups", () => fetchWSOAgeGroups('Ohio'), ['Senior']],
+  ])('is %s', async (_name, read, body) => {
+    jest.mocked(isNetworkAvailable).mockResolvedValue(false);
+    const { dataCalls } = installTransport(answer(body));
+
+    await read();
+    expect(dataCalls()).toHaveLength(1);
+  });
+});
+
+describe('an empty answer', () => {
+  it.each<keyof typeof refreshes>([
+    'standards',
+    'WSO list',
+    'adaptive records',
+    'international rankings',
+    'qualifying totals',
+    "an event's qualifying totals",
+    'qualifying total categories',
+  ])('is not stored for %s', async (name) => {
+    installTransport(answer([]));
+    await refreshes[name]();
+    expect(storedKeys()).toEqual([]);
+  });
+
+  it('gives no record federations to show', async () => {
+    installTransport(answer([]));
+    await expect(fetchRecordFederations()).rejects.toThrow('Records table returned no federations');
+  });
+
+  it('is no age groups when no federation is chosen, without asking', async () => {
+    const { transport } = installTransport(answer([]));
+    await expect(fetchAgeGroups('')).resolves.toEqual([]);
+    expect(transport).not.toHaveBeenCalled();
+  });
+});
+
+describe('an empty stored copy counts as nothing stored', () => {
+  const list = (data: unknown) => JSON.stringify({ data, lastSynced: 5 });
+
+  it.each([
+    ['the browsed WSO list', OFFLINE_CACHE_KEYS.wsoList, [], wsoListResource],
+    ['the downloaded WSO records', OFFLINE_CACHE_KEYS.wsoRecords, {}, wsoListResource],
+    ['the downloaded qualifying totals', OFFLINE_CACHE_KEYS.qualifyingTotals, {}, qualifyingTotalCategoriesResource],
+  ])('for %s', async (_name, key, data, resource) => {
+    storeItem(key, list(data));
+    await expect(resource.loadCached()).resolves.toBeNull();
+  });
+});
+
+it('offers the events and age groups of downloaded qualifying totals that were never browsed', async () => {
+  const data = { [EVENT]: { Senior: { Men: { '89kg': 300 }, Women: {} } } };
+  storeItem(OFFLINE_CACHE_KEYS.qualifyingTotals, JSON.stringify({ data, lastSynced: 5 }));
+
+  await expect(qualifyingTotalCategoriesResource.loadCached()).resolves.toEqual({
+    data: { events: [EVENT], ageGroupsByEvent: { [EVENT]: ['Senior'] } },
+    lastUpdatedAt: 5,
+  });
+});
+
+describe('the version tag of a stored copy', () => {
+  const row = {
+    event_name: EVENT,
+    age_category: 'Senior',
+    gender: 'Men',
+    weight_class: '89kg',
+    record_type: 'USAW',
+    qualifying_total: 300,
+    snatch_record: 1,
+    cj_record: 2,
+    total_record: 3,
+    standard_a: 2,
+    standard_b: 1,
+    meet: 'Worlds',
+    ranking: 1,
+    rank: 1,
+    name: 'Athlete A',
+    total: 300,
+    percent_a: 90,
+  };
+
+  it.each<[string, () => Promise<unknown>, unknown]>([
+    ['records', refreshes.records, [row]],
+    ['standards', refreshes.standards, [row]],
+    ['WSO records', refreshes['WSO records'], [row]],
+    ['the WSO list', refreshes['WSO list'], ['Ohio']],
+    ['international rankings', refreshes['international rankings'], [row]],
+    ['qualifying totals', refreshes['qualifying totals'], [row]],
+    ["an event's qualifying totals", refreshes["an event's qualifying totals"], [row]],
+    ['national rankings', () => nationalRankingsResource.revalidate("Open Men's 89kg"), [row]],
+    ['clubs', refreshes.clubs, ['Club A']],
+  ])('is sent with the next request for %s after a restart', async (_name, refresh, body) => {
+    const { lastCall } = installTransport(answer(body, '"v1"'));
+    await refresh();
+    clearHttpValidatorCache();
+    await refresh();
+    expect(lastCall().args.ifNoneMatch).toBe('"v1"');
+  });
+});
+
+it('says why the age groups could not be read when none are stored', async () => {
+  const failure = new Error('refused');
+  installTransport(() => {
+    throw failure;
+  });
+  await expect(fetchAgeGroups('USAW')).rejects.toBe(failure);
+  const [message, logged] = jest.mocked(console.error).mock.calls[0] ?? [];
+  expect(message).toBe('Error fetching age groups for USAW:');
+  expect(logged).toBe(failure);
+});

@@ -5,7 +5,6 @@ import type { LiftResult } from '@/data/types/athletes';
 import { MeetName } from '@/data/types/meet';
 import { filterSessionAthletes, normalizePlatformKey } from '@/lib/athletes';
 import { allStorageKeys, decoding, logged, loggedAs, storage } from '@/lib/device-storage';
-import { promised } from '@/lib/effects';
 import { inMeetTurn } from './offline-store-index';
 import { getSessionAthletesKey, sessionAthletesKeyPrefix } from './offline-storage-keys';
 import { removeAllStored, storeTexts } from './storage-batches';
@@ -49,10 +48,6 @@ export const sessionRosterSaved = (meetId: MeetName, sessionNumber: number, plat
         sessionStored(meetId, sessionNumber, platform, athletes, requestedAt).pipe(Effect.tapError(logged('Error saving session athletes:'))),
       );
 
-export function saveSessionAthletes(...asked: Parameters<typeof sessionRosterSaved>): Promise<void> {
-  return promised(sessionRosterSaved(...asked));
-}
-
 const sessionEntries = (meetId: string, athletes: LiftResult[]) =>
   Array.from(groupAthletesBySession(athletes)).map(([groupKey, group]): [string, string] => {
     const [sessionNumber, platform = ''] = groupKey.split(':');
@@ -89,7 +84,3 @@ export const storedSessionRoster = Effect.fnUntraced(
   },
   (work) => work.pipe(Effect.catch(loggedAs<LiftResult[]>([], 'Error getting session athletes from meet cache:'))),
 );
-
-export function getSessionAthletesFromMeetCache(meetId: MeetName, sessionNumber: number, platform: string): Promise<LiftResult[]> {
-  return promised(storedSessionRoster(meetId, sessionNumber, platform));
-}
