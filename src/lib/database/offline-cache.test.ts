@@ -43,6 +43,12 @@ describe("offline cache", () => {
     await expect(setOfflineCache("k", [1]).catch((error: unknown) => error)).resolves.toBe(full);
   });
 
+  it("does not report a download as removed when storage refuses", async () => {
+    const broken = new Error("disk");
+    jest.mocked(AsyncStorage.removeItem).mockRejectedValueOnce(broken);
+    await expect(clearOfflineCache("k").catch((error: unknown) => error)).resolves.toBe(broken);
+  });
+
   it("logs the error storage threw when a read or a clear fails, and goes on", async () => {
     const broken = new Error("disk");
     jest.mocked(AsyncStorage.getItem).mockRejectedValueOnce(broken);
@@ -50,7 +56,7 @@ describe("offline cache", () => {
     expect(console.error).toHaveBeenLastCalledWith("Error reading offline cache:", broken);
     expect(jest.mocked(console.error).mock.lastCall?.[1]).toBe(broken);
     jest.mocked(AsyncStorage.removeItem).mockRejectedValueOnce(broken);
-    await expect(clearOfflineCache("k")).resolves.toBeUndefined();
+    await expect(clearBrowseCaches()).resolves.toEqual({ failed: 1 });
     expect(console.error).toHaveBeenLastCalledWith("Error clearing offline cache:", broken);
     expect(jest.mocked(console.error).mock.lastCall?.[1]).toBe(broken);
   });

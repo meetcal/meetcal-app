@@ -6,7 +6,7 @@ import type { AthleteBests, AthleteMeetResult } from '@/data/types/athletes';
 import { normalizeAthleteName } from '@/lib/athletes';
 import { type ApiMeetPackage } from '@/lib/api/meet-package-api';
 import { createWriteChain, inTurn } from '@/lib/data/write-chain';
-import { logged, loggedAs, storedText, storeJson } from '@/lib/device-storage';
+import { logged, loggedAs, removeStored, storedText, storeJson } from '@/lib/device-storage';
 import { stableSerialize } from '@/lib/data/mutable-resource';
 import { storedPackageEtags } from './package-etags';
 
@@ -128,6 +128,18 @@ export function yearBestsSaved(meet: MeetName, yearBests: Readonly<Record<string
     Effect.catch(logged('Could not record the package year bests:', 'warn')),
   );
 }
+
+const meetSnapshotRemoved = Effect.fnUntraced(function* (meet: MeetName) {
+  const snapshots = yield* storedSnapshots;
+  if (!snapshots[meet]) return;
+  delete snapshots[meet];
+  yield* storeJson(PACKAGE_BESTS_KEY, snapshots);
+});
+
+export const meetYearBestsForgotten = (meet: MeetName) =>
+  inTurn(packageBestsWrites, meetSnapshotRemoved(meet)).pipe(Effect.catch(logged("Could not forget a meet's year bests:", 'warn')));
+
+export const yearBestsForgotten = inTurn(packageBestsWrites, removeStored(PACKAGE_BESTS_KEY));
 
 export function packageYearBests(pkg: ApiMeetPackage): Record<string, PackageBests> {
   const yearBests: Record<string, PackageBests> = {};

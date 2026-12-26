@@ -251,7 +251,7 @@ describe("eviction during a full prefetch", () => {
     const disk = new Error("disk");
     jest.mocked(AsyncStorage.removeMany).mockRejectedValueOnce(disk);
 
-    await expect(clearCachedMeetsList()).resolves.toBeUndefined();
+    await expect(clearCachedMeetsList()).resolves.toEqual({ failed: 1 });
     expect(error).toHaveBeenCalledWith("Error clearing cached meets list:", disk);
     error.mockRestore();
   });

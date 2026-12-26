@@ -53,7 +53,7 @@ function parseSchedule(payload: string): Schedule | null {
   return null;
 }
 
-const storedSchedule = Effect.fnUntraced(function* (meetId: string) {
+export const storedSchedule = Effect.fnUntraced(function* (meetId: string) {
   const payload = yield* storedText(scheduleStorageKey(meetId));
   if (!payload) return null;
   return yield* decoding(() => parseSchedule(payload)).pipe(

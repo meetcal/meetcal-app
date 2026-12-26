@@ -1,11 +1,11 @@
-import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Effect from 'effect/Effect';
 
 import { inTurn } from '@/lib/data/write-chain';
-import { logged, loggedAs, storage } from '@/lib/device-storage';
+import { allStorageKeys, loggedAs, tallied, type ClearTally } from '@/lib/device-storage';
 import { promised } from '@/lib/effects';
 import { allPackageEtagsCleared } from './package-etags';
 import { historyStateForgotten } from './history-download-state';
+import { yearBestsForgotten } from './package-bests-snapshot';
 import { runHistoryClear } from './offline-clears';
 import { normalizeAthleteName } from '@/lib/athletes';
 import { ATHLETE_BESTS_KEY_PREFIX, ATHLETE_HISTORY_KEY_PREFIX, ATHLETES_KEY_PREFIX, LIFTING_RESULTS_CHUNK_MARKER } from './offline-storage-keys';
@@ -92,7 +92,7 @@ export const historyExclusiveToRosterPruned = Effect.fnUntraced(function* (
 });
 
 const orphansPruned = Effect.fnUntraced(function* (keepNames: readonly string[]) {
-  const storageKeys = yield* storage(() => AsyncStorage.getAllKeys());
+  const storageKeys = yield* allStorageKeys;
   const withStoredData = athleteNamesWithStoredDataInListing(storageKeys);
   if (withStoredData.size === 0) return 0;
 
@@ -112,21 +112,19 @@ export const orphanedHistoryPruned = (options?: { keepNames?: readonly string[] 
   orphansPruned(options?.keepNames ?? []).pipe(Effect.catch(loggedAs(0, 'Error pruning orphaned athlete history:')));
 
 const allHistoryRemoved = Effect.gen(function* () {
-  const keys = yield* storage(() => AsyncStorage.getAllKeys());
+  const keys = yield* allStorageKeys;
   const athleteHistoryKeys = keys.filter(
     (k) => k.startsWith(ATHLETE_HISTORY_KEY_PREFIX) || k.startsWith(ATHLETE_BESTS_KEY_PREFIX),
   );
-  const removals = yield* Effect.all([removeAllStored(athleteHistoryKeys), allPackageEtagsCleared, historyStateForgotten], {
+  const removals = yield* Effect.all([removeAllStored(athleteHistoryKeys), allPackageEtagsCleared, historyStateForgotten, yearBestsForgotten], {
     concurrency: 'unbounded',
     mode: 'result',
   });
   for (const removal of removals) yield* Effect.fromResult(removal);
 });
 
-export const allAthleteHistoryCleared = inTurn(runHistoryClear, allHistoryRemoved).pipe(
-  Effect.catch(logged('Error clearing athlete history:')),
-);
+export const allAthleteHistoryCleared = inTurn(runHistoryClear, allHistoryRemoved).pipe(tallied('Error clearing athlete history:'));
 
-export function clearAllAthleteHistory(): Promise<void> {
+export function clearAllAthleteHistory(): Promise<ClearTally> {
   return promised(allAthleteHistoryCleared);
 }

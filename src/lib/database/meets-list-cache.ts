@@ -28,9 +28,13 @@ function parseCachedMeets(cached: string): Meet[] {
   return Array.isArray(parsed) ? parsed.filter(isCachedMeet) : [];
 }
 
-export const cachedMeets = storedText(MEETS_LIST_CACHE_KEY).pipe(
+const cachedMeets = storedText(MEETS_LIST_CACHE_KEY).pipe(
   Effect.flatMap((cached) => decoding(() => (cached ? parseCachedMeets(cached) : []))),
   Effect.catch((failure) => loggedAs<Meet[]>([], 'Error reading cached meets list:')(failure)),
+);
+
+export const listedEndDates = cachedMeets.pipe(
+  Effect.map((meets) => new Map(meets.flatMap(({ name, dates }): [string, string][] => (dates.end ? [[name, dates.end]] : [])))),
 );
 
 export function getCachedMeets(): Promise<Meet[]> {

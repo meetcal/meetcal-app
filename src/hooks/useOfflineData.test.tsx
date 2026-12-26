@@ -9,6 +9,7 @@ import { useOfflineData } from "@/hooks/useOfflineData";
 import { describeDownloadStatus, isRowStatusKnown } from "@/utils/offline";
 import { deferred, flushEffects } from "@/test-support/async";
 import { renderTree } from "@/test-support/render";
+import { whileRemovalsFail } from "@/test-support/stored";
 
 const mockIsNetworkAvailable = jest.fn<Promise<boolean>, []>(async () => true);
 jest.mock("@/lib/networkUtils", () => ({
@@ -55,7 +56,7 @@ jest.mock("@/lib/database/meet-manager", () => ({
 
 const mockGetExplicitlyDownloadedMeetIds = jest.fn(async () => new Set(["Meet A"]));
 const mockClearMeetData = jest.fn(async (_meet: string, _options?: unknown) => {});
-const mockClearAllAthleteHistory = jest.fn(async () => {});
+const mockClearAllAthleteHistory = jest.fn(async () => ({ failed: 0 }));
 const mockMarkMeetExplicitlyDownloaded = jest.fn(async (..._args: unknown[]) => {});
 const mockClearAllMeetData = jest.fn(async () => ({ failed: 0 }));
 jest.mock("@/lib/database/athlete-history-clears", () => ({
@@ -637,8 +638,11 @@ describe("useOfflineData failure paths release their claim", () => {
     act(() => tree.unmount());
   });
 
-  it("Delete All reports a meet it could not clear instead of Deleted", async () => {
-    mockClearAllMeetData.mockResolvedValueOnce({ failed: 1 });
+  it.each([
+    ["a meet", () => mockClearAllMeetData.mockResolvedValueOnce({ failed: 1 })],
+    ["the athletes' histories", () => mockClearAllAthleteHistory.mockResolvedValueOnce({ failed: 1 })],
+  ])("Delete All reports %s it could not clear instead of Deleted", async (_, fail) => {
+    fail();
     const tree = await mount();
 
     act(() => captured!.confirmDeleteAll());
@@ -646,6 +650,21 @@ describe("useOfflineData failure paths release their claim", () => {
 
     expect(alertSpy.mock.calls.at(-1)?.[0]).toBe("Delete Failed");
     expect(captured!.isDeletingAll).toBe(false);
+    act(() => tree.unmount());
+  });
+
+  it.each([
+    ["a downloaded data set", OFFLINE_CACHE_KEYS.records],
+    ["a browse cache", BROWSE_CACHE_KEYS[0]],
+  ])("Delete All still removes the rest when %s stays, and does not say Deleted", async (_, stuck) => {
+    const tree = await mount();
+
+    act(() => captured!.confirmDeleteAll());
+    await whileRemovalsFail([stuck], () => tap("Delete All"));
+
+    expect(alertSpy.mock.calls.at(-1)?.[0]).toBe("Delete Failed");
+    await expect(AsyncStorage.getItem(OFFLINE_CACHE_KEYS.standards)).resolves.toBeNull();
+    expect(mockClearAllMeetData).toHaveBeenCalledTimes(1);
     act(() => tree.unmount());
   });
 

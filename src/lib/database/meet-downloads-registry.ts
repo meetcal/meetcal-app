@@ -3,8 +3,12 @@ import * as Effect from 'effect/Effect';
 import { isRecord } from '@/lib/is-record';
 import { MeetName } from '@/data/types/meet';
 import { createWriteChain, inTurn } from '@/lib/data/write-chain';
-import { decoding, logged, loggedAs, removeStored, storedText, storeJson } from '@/lib/device-storage';
+import { allStorageKeys, decoding, logged, loggedAs, removeStored, storedText, storeJson } from '@/lib/device-storage';
 import { promised } from '@/lib/effects';
+import { toMeetCalendarDate } from '@/utils/dateTime';
+import { storedSchedule } from './meet-data-reads';
+import { listedEndDates } from './meets-list-cache';
+import { LIFTING_RESULTS_KEY_PREFIX, meetIdOfStorageKey } from './offline-storage-keys';
 import { storedPackageEtags } from './package-etags';
 
 const EXPLICIT_MEET_DOWNLOADS_KEY = 'meetcal_explicit_meet_downloads';
@@ -15,6 +19,11 @@ type ExplicitMeetDownloadEntry = {
 };
 
 type ExplicitMeetDownloads = Record<string, ExplicitMeetDownloadEntry>;
+
+const downloadedUntil = (endDate: string | undefined): ExplicitMeetDownloadEntry => ({
+  markedAt: Date.now(),
+  ...(endDate ? { endDate } : {}),
+});
 
 function parseExplicitMeetDownloads(raw: string): ExplicitMeetDownloads {
   const parsed: unknown = JSON.parse(raw);
@@ -42,21 +51,30 @@ export const storedDownloads = readableDownloads.pipe(
 
 const explicitDownloadsWrites = createWriteChain();
 
-const meetsWithStoredPackages = storedPackageEtags.pipe(
-  Effect.map((etags): ExplicitMeetDownloads => {
-    const downloads: ExplicitMeetDownloads = {};
-    for (const meetId of Object.keys(etags)) downloads[meetId] = { markedAt: Date.now() };
-    return downloads;
-  }),
+const lastScheduledDay = (meetId: string) =>
+  storedSchedule(meetId).pipe(
+    Effect.map((schedule) => schedule?.map(({ fullDate }) => toMeetCalendarDate(fullDate)).sort().at(-1)),
+    Effect.catch(loggedAs(undefined, "Could not read a rebuilt download's last day:", 'warn')),
+  );
+
+const meetsWithStoredPackages = Effect.gen(function* () {
+  const resultsKeys = (yield* allStorageKeys).filter((key) => key.startsWith(LIFTING_RESULTS_KEY_PREFIX));
+  const meetIds = new Set([...Object.keys(yield* storedPackageEtags), ...resultsKeys.flatMap((key) => meetIdOfStorageKey(key) ?? [])]);
+  const listed = yield* listedEndDates;
+  const downloads: ExplicitMeetDownloads = {};
+  for (const meetId of meetIds) downloads[meetId] = downloadedUntil(listed.get(meetId) ?? (yield* lastScheduledDay(meetId)));
+  return downloads;
+});
+
+const downloadsRebuiltIfDamaged = readableDownloads.pipe(
+  Effect.catchTag('StoredUnreadable', (failure) =>
+    Effect.andThen(logged('Rebuilding the damaged list of downloads from the stored packages:')(failure), meetsWithStoredPackages),
+  ),
 );
 
 const downloadAdded = Effect.fnUntraced(function* (meetId: MeetName, endDate: string | undefined) {
-  const downloads = yield* readableDownloads.pipe(
-    Effect.catchTag('StoredUnreadable', (failure) =>
-      Effect.andThen(logged('Rebuilding the damaged list of downloads from the stored packages:')(failure), meetsWithStoredPackages),
-    ),
-  );
-  downloads[meetId] = { markedAt: Date.now(), ...(endDate ? { endDate } : {}) };
+  const downloads = yield* downloadsRebuiltIfDamaged;
+  downloads[meetId] = downloadedUntil(endDate);
   yield* storeJson(EXPLICIT_MEET_DOWNLOADS_KEY, downloads);
 });
 
@@ -111,6 +129,6 @@ export function getExplicitlyDownloadedMeetIds(): Promise<Set<string>> {
   return promised(downloadedMeetIds);
 }
 
-export const recordedDownloads = storedDownloads.pipe(
+export const recordedDownloads = downloadsRebuiltIfDamaged.pipe(
   Effect.map((downloads) => Object.entries(downloads).map(([meet, { endDate }]) => ({ meet: meet as MeetName, endDate }))),
 );

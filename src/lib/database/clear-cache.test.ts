@@ -9,10 +9,12 @@ import {
 import { clearCachedMeetData, clearCacheToast } from "@/lib/database/clear-cache";
 import { MEETS_LIST_CACHE_KEY } from "@/lib/database/meets-list-cache";
 import { BROWSE_CACHE_KEYS } from "@/lib/database/offline-cache";
+import { PACKAGE_ETAG_STORAGE_KEY } from "@/lib/database/package-etags";
 import * as Effect from "effect/Effect";
 import * as meetDataClears from "@/lib/database/meet-data-clears";
-import { failNextWriteOf } from "@/test-support/stored";
-import { getExplicitMeetDownloadEntries, markMeetExplicitlyDownloaded } from "@/test-support/promised";
+import { failNextWriteOf, whileRemovalsFail } from "@/test-support/stored";
+import { storeSchedule } from "@/test-support/stored-schedule";
+import { getExplicitMeetDownloadEntries, markMeetExplicitlyDownloaded, savePackageEtag } from "@/test-support/promised";
 
 const mockPrefetchMeetData = jest.fn(async (_meet: string, _options?: unknown) => {});
 let mockTrustedNow: Date | null = null;
@@ -187,7 +189,7 @@ describe("clearCachedMeetData", () => {
     mockPrefetchMeetData.mockImplementation(async () => failNextWriteOf("meetcal_explicit_meet_downloads"));
     const d = deps();
 
-    await expect(clearCachedMeetData(d)).resolves.toEqual({ status: "downloads-failed", failed: ["Meet A"] });
+    await expect(clearCachedMeetData(d)).resolves.toEqual({ status: "downloads-failed", failed: ["Meet A"], notCleared: 0 });
 
     expect(d.refreshSelectedMeet).toHaveBeenCalledTimes(1);
   });
@@ -207,7 +209,7 @@ describe("clearCachedMeetData", () => {
 
     const outcome = await clearCachedMeetData(deps());
 
-    expect(outcome).toEqual({ status: "downloads-failed", failed: ["Meet B"] });
+    expect(outcome).toEqual({ status: "downloads-failed", failed: ["Meet B"], notCleared: 0 });
     expect(clearCacheToast(outcome)).toEqual({
       type: "error",
       message:
@@ -248,11 +250,59 @@ describe("clearCachedMeetData", () => {
     expect(getOfflineActivity().bulk).toBeNull();
   });
 
+  it.each([
+    ["the package tags", [PACKAGE_ETAG_STORAGE_KEY]],
+    ["the meets list", [MEETS_LIST_CACHE_KEY]],
+    ["two browse caches", [BROWSE_CACHE_KEYS[0], BROWSE_CACHE_KEYS[1]]],
+  ])("downloads everything again, and does not report success, when %s could not be cleared", async (_, stuck) => {
+    for (const key of BROWSE_CACHE_KEYS) await AsyncStorage.setItem(key, "{}");
+    await markMeetExplicitlyDownloaded("Meet A" as never, true);
+
+    await whileRemovalsFail(stuck, async () => {
+      await expect(clearCachedMeetData(deps())).resolves.toEqual({ status: "clear-incomplete", failed: stuck.length });
+    });
+
+    expect(mockPrefetchMeetData.mock.calls.map(([meet]) => meet)).toEqual(["Meet A"]);
+    await expect(AsyncStorage.getItem(BROWSE_CACHE_KEYS[2])).resolves.toBeNull();
+  });
+
+  it("names a download that did not come back even when something else could not be cleared", async () => {
+    await markMeetExplicitlyDownloaded("Meet A" as never, true);
+    mockPrefetchMeetData.mockRejectedValue(new Error("timeout"));
+    await whileRemovalsFail([BROWSE_CACHE_KEYS[0]], async () => {
+      const outcome = await clearCachedMeetData(deps());
+      expect(outcome).toEqual({ status: "downloads-failed", failed: ["Meet A"], notCleared: 1 });
+      expect(clearCacheToast(outcome).message).toBe(
+        "Some cached meet data could not be cleared, and an offline download could not be re-downloaded. Download it again from Offline Data.",
+      );
+    });
+  });
+
+  it("downloads the meets with a stored package again when the list of downloads is damaged", async () => {
+    await savePackageEtag("Meet A" as never, "v1");
+    await AsyncStorage.setItem("meetcal_explicit_meet_downloads", "{damaged");
+
+    await expect(clearCachedMeetData(deps())).resolves.toEqual({ status: "cleared" });
+
+    expect(mockPrefetchMeetData.mock.calls.map(([meet]) => meet)).toEqual(["Meet A"]);
+  });
+
+  it("does not bring back an ended meet found while rebuilding a damaged list", async () => {
+    mockTrustedNow = new Date("2026-12-25T12:00:00Z");
+    await savePackageEtag("Ended" as never, "v1");
+    await storeSchedule("Ended" as never, [{ date: "Saturday, June 20", fullDate: "2026-06-20", sessions: [] }]);
+    await AsyncStorage.setItem("meetcal_explicit_meet_downloads", "{damaged");
+
+    await clearCachedMeetData(deps());
+
+    expect(mockPrefetchMeetData).not.toHaveBeenCalled();
+  });
+
   it("counts every download as failed when the connection drops before they are downloaded again", async () => {
     await markMeetExplicitlyDownloaded("Meet A" as never, true);
     mockIsNetworkAvailable.mockResolvedValueOnce(true).mockResolvedValue(false);
 
-    await expect(clearCachedMeetData(deps())).resolves.toEqual({ status: "downloads-failed", failed: ["Meet A"] });
+    await expect(clearCachedMeetData(deps())).resolves.toEqual({ status: "downloads-failed", failed: ["Meet A"], notCleared: 0 });
     expect(mockPrefetchMeetData).not.toHaveBeenCalled();
   });
 

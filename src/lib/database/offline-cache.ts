@@ -2,7 +2,7 @@ import * as Effect from 'effect/Effect';
 import * as Result from 'effect/Result';
 
 import { createKeyedWriteChain, inTurn } from '@/lib/data/write-chain';
-import { logged, loggedAs, removeStored, storedText, storeJson } from '@/lib/device-storage';
+import { logged, loggedAs, removeStored, storedText, storeJson, tallied, totalTally, type ClearTally } from '@/lib/device-storage';
 import { promised } from '@/lib/effects';
 import { isRecord } from '@/lib/is-record';
 import { decodePersistedTag, encodePersistedTag } from '@/lib/database/persisted-tag';
@@ -96,7 +96,7 @@ const written = Effect.fnUntraced(function* <T>(key: string, data: T, tag: strin
   return entry;
 });
 
-const cleared = (key: string) => removeStored(key).pipe(Effect.catch(logged('Error clearing offline cache:')));
+export const cacheCleared = (key: string) => removeStored(key).pipe(tallied('Error clearing offline cache:'));
 
 export async function getOfflineCache<T>(key: string, read: ReadCached<T>): Promise<OfflineCacheEntry<T> | null> {
   const entry = await promised(readEntryIfPossible(key));
@@ -114,7 +114,7 @@ export function setOfflineCache<T>(key: string, data: T, tag: string | null = nu
 }
 
 export function clearOfflineCache(key: string): Promise<void> {
-  return promised(cleared(key));
+  return promised(removeStored(key));
 }
 
 const browseCacheWrites = createKeyedWriteChain();
@@ -195,7 +195,7 @@ const boundedEntryRemoved = Effect.fnUntraced(function* (cacheKey: string, entry
   const records = readBoundedRecords(entry);
   const kept = records.filter((r) => r.key !== entryKey);
   if (kept.length === records.length) return;
-  if (kept.length === 0) yield* cleared(cacheKey);
+  if (kept.length === 0) yield* cacheCleared(cacheKey);
   else yield* written(cacheKey, kept);
 });
 
@@ -217,8 +217,8 @@ export const BROWSE_CACHE_KEYS = [
   OFFLINE_CACHE_KEYS.qualifyingTotalCategories,
 ] as const;
 
-export const browseCachesCleared = Effect.forEach(BROWSE_CACHE_KEYS, (key) => inCacheTurn(key, cleared(key)), { discard: true });
+export const browseCachesCleared = Effect.forEach(BROWSE_CACHE_KEYS, (key) => inCacheTurn(key, cacheCleared(key))).pipe(Effect.map(totalTally));
 
-export function clearBrowseCaches(): Promise<void> {
+export function clearBrowseCaches(): Promise<ClearTally> {
   return promised(browseCachesCleared);
 }

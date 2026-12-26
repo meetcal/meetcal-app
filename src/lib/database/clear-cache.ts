@@ -11,6 +11,7 @@ import { recordedDownloads } from '@/lib/database/meet-downloads-registry';
 import { hasMeetEnded } from '@/lib/database/downloaded-meet-expiry';
 import { awaitServerClock, getTrustedNow } from '@/lib/api/server-clock';
 import { attempting, promised, thrownError } from '@/lib/effects';
+import { totalTally } from '@/lib/device-storage';
 import { isNetworkAvailable } from '@/lib/networkUtils';
 
 export type ClearCacheOutcome =
@@ -18,7 +19,7 @@ export type ClearCacheOutcome =
   | { status: 'offline' }
   | { status: 'busy' }
   | { status: 'refresh-failed'; error: unknown }
-  | { status: 'downloads-failed'; failed: string[] }
+  | { status: 'downloads-failed'; failed: string[]; notCleared: number }
   | { status: 'clear-incomplete'; failed: number };
 
 export interface ClearCacheDeps {
@@ -45,17 +46,16 @@ const screenRefreshed = (refresh: () => Promise<void>) => Effect.result(attempti
 
 const cacheClearedAndRefilled = Effect.fnUntraced(function* (deps: ClearCacheDeps) {
   const downloads = yield* downloadsToKeep;
-  const { failed: notCleared } = yield* everyMeetCleared;
-  yield* allAthleteHistoryCleared;
-  yield* cachedMeetsListCleared;
-  yield* browseCachesCleared;
+  const { failed: notCleared } = totalTally(
+    yield* Effect.all([everyMeetCleared, allAthleteHistoryCleared, cachedMeetsListCleared, browseCachesCleared]),
+  );
 
   const availableMeets = yield* screenRefreshed(deps.refreshAvailableMeets);
   const failedDownloads = yield* downloadedAgain(downloads);
   const selectedMeet = yield* screenRefreshed(deps.refreshSelectedMeet);
 
+  if (failedDownloads.length > 0) return { status: 'downloads-failed', failed: failedDownloads, notCleared } satisfies ClearCacheOutcome;
   if (notCleared > 0) return { status: 'clear-incomplete', failed: notCleared } satisfies ClearCacheOutcome;
-  if (failedDownloads.length > 0) return { status: 'downloads-failed', failed: failedDownloads } satisfies ClearCacheOutcome;
   const failedRefresh = [availableMeets, selectedMeet].find(Result.isFailure);
   if (failedRefresh) return { status: 'refresh-failed', error: thrownError(failedRefresh.failure) } satisfies ClearCacheOutcome;
   return { status: 'cleared' } satisfies ClearCacheOutcome;
@@ -101,7 +101,7 @@ export function clearCacheToast(outcome: ClearCacheOutcome): {
     case 'downloads-failed':
       return {
         type: 'error',
-        message: `Cache cleared, but ${outcome.failed.length === 1 ? 'an offline download' : `${outcome.failed.length} offline downloads`} could not be re-downloaded. Download ${outcome.failed.length === 1 ? 'it' : 'them'} again from Offline Data.`,
+        message: `${outcome.notCleared > 0 ? 'Some cached meet data could not be cleared, and' : 'Cache cleared, but'} ${outcome.failed.length === 1 ? 'an offline download' : `${outcome.failed.length} offline downloads`} could not be re-downloaded. Download ${outcome.failed.length === 1 ? 'it' : 'them'} again from Offline Data.`,
       };
   }
 }
