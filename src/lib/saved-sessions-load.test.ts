@@ -122,8 +122,7 @@ describe("createLoadChain", () => {
     const queued = ["b", "c", "b"].map((key) => chain.run(key, logged(key)));
     gate.resolve();
     await Promise.all([running, ...queued]);
-    expect(log.at(-1)).toBe("b");
-    expect(log).toContain("c");
+    expect(log).toEqual(["c", "b"]);
   });
 
   it("queues a new key behind the running task, even one that fails", async () => {

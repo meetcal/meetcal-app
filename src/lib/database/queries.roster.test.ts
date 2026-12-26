@@ -10,10 +10,6 @@ jest.mock('@/lib/api/meets-api', () => ({
   taggedRoster: jest.fn(),
   plainRoster: jest.fn(),
 }));
-jest.mock('@/config/dev-mock-meet', () => ({
-  ...jest.requireActual('@/config/dev-mock-meet'),
-  isMockedMeet: async () => false,
-}));
 
 const MEET = 'Roster Meet' as MeetName;
 

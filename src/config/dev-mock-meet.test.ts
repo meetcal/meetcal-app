@@ -4,6 +4,7 @@ import {
   getMockSchedule,
   isMockedMeet,
 } from "@/config/dev-mock-meet";
+import { promised } from "@/lib/effects";
 
 const MEET = "Mock Meet";
 
@@ -12,9 +13,9 @@ describe("dev mock meet hydration", () => {
     await AsyncStorage.setItem("@dev_mock_meet", "Race Meet");
 
     const answers = await Promise.all([
-      isMockedMeet("Race Meet"),
-      isMockedMeet("Another Meet"),
-      isMockedMeet("Race Meet"),
+      promised(isMockedMeet("Race Meet")),
+      promised(isMockedMeet("Another Meet")),
+      promised(isMockedMeet("Race Meet")),
     ]);
 
     expect(answers).toEqual([true, false, true]);

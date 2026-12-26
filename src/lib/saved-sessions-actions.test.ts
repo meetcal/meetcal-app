@@ -79,6 +79,7 @@ describe("when a session was last edited", () => {
       stored = next;
     },
     syncOutbox: async () => null,
+    unconfirmedEdits: new Map(),
     reloadWithoutPruning: () => {},
   };
 

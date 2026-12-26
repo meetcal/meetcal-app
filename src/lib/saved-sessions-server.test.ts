@@ -64,6 +64,7 @@ function device() {
     syncOutbox: () => flushOutbox(userId, getToken),
     refreshPendingCount: async () => {},
     pruneStartedSessions: async () => {},
+    unconfirmedEdits: new Map(),
     setAuthExpired: jest.fn(), setIsLoading: jest.fn(), setSyncFailed: jest.fn(),
   };
   return {
@@ -249,7 +250,7 @@ it.each([
   expect((await readOutbox(userId)).lostChanges).toBeUndefined();
 });
 
-it('does not list a recovered session the server refuses', async () => {
+it('keeps a recovered session the server refuses on the device, unsent', async () => {
   const call = installServer();
   for (let number = 1; number <= MAX_SAVED_SESSIONS_PER_USER; number += 1) {
     await call(putSavedSession, {
@@ -263,9 +264,10 @@ it('does not list a recovered session the server refuses', async () => {
   const restarted = device();
   await restarted.load();
 
-  expect(restarted.list()).toHaveLength(MAX_SAVED_SESSIONS_PER_USER);
-  expect(restarted.list().some(({ sessionNumber }) => sessionNumber === 1000)).toBe(false);
-  expect(await readOutbox(userId)).toMatchObject({ sessions: {} });
+  expect(restarted.list()).toHaveLength(MAX_SAVED_SESSIONS_PER_USER + 1);
+  expect(restarted.list().some(({ sessionNumber }) => sessionNumber === 1000)).toBe(true);
+  expect(await readOutbox(userId)).toMatchObject({ sessions: { [sessionNumbered(1000).id]: { adopted: 'refused' } } });
+  expect(await restarted.syncOutbox()).toMatchObject({ delivered: 0, remaining: 0 });
 });
 
 it('lists the other saved sessions when one stored row has no usable session number', async () => {

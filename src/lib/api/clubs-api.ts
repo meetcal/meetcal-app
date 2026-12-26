@@ -1,21 +1,19 @@
-import { isRecord } from '@/lib/is-record';
-import { copiedList, revalidateTagged, type TaggedAnswer } from '@/lib/api/revalidated-reads';
-import { assertArray, assertObject, nullableString, validateStringList } from '@/lib/api/api-validators';
-import { readQuery } from '@/lib/api/meetcal-api';
+import * as Effect from 'effect/Effect';
 
-export async function fetchApiClubNamesTagged(knownTag: string | null): Promise<TaggedAnswer<string[]>> {
-  return copiedList(
-    await revalidateTagged('/clubs', 'reference:clubs', {}, (json) => validateStringList(json, '/clubs'), { knownTag }),
-  );
-}
+import { isRecord } from '@/lib/is-record';
+import { copiedList, revalidated } from '@/lib/api/revalidated-reads';
+import { assertArray, assertObject, nullableString, validateStringList } from '@/lib/api/api-validators';
+import { reading, requested } from '@/lib/api/meetcal-api';
+
+export const clubNamesTagged = (knownTag: string | null) =>
+  revalidated('/clubs', 'reference:clubs', {}, (json) => validateStringList(json, '/clubs'), { knownTag }).pipe(Effect.map(copiedList));
 
 export type ApiClubMeet = {
   meet: string;
   date: string | null;
 };
 
-export async function fetchApiClubMeets(club: string): Promise<ApiClubMeet[]> {
-  const response = await readQuery('/clubs/meets', 'reference:clubMeets', { club });
+function readClubMeets(response: unknown, club: string): ApiClubMeet[] {
   assertObject(response, '/clubs/meets');
   const rows = assertArray(response.meets, '/clubs/meets');
   const meets: ApiClubMeet[] = [];
@@ -34,8 +32,17 @@ export async function fetchApiClubMeets(club: string): Promise<ApiClubMeet[]> {
   return meets;
 }
 
-export async function fetchApiClubMeetStats(club: string, meet: string): Promise<Record<string, unknown>> {
-  const response = await readQuery('/clubs/meet-stats', 'reference:clubMeetStats', { club, meet });
+export const clubMeets = (club: string) =>
+  requested({ path: '/clubs/meets', fn: 'reference:clubMeets', kind: 'query', args: { club } }).pipe(
+    Effect.flatMap((response) => reading(() => readClubMeets(response, club))),
+  );
+
+function readClubMeetStats(response: unknown): Record<string, unknown> {
   assertObject(response, '/clubs/meet-stats');
   return response;
 }
+
+export const clubMeetStats = (club: string, meet: string) =>
+  requested({ path: '/clubs/meet-stats', fn: 'reference:clubMeetStats', kind: 'query', args: { club, meet } }).pipe(
+    Effect.flatMap((response) => reading(() => readClubMeetStats(response))),
+  );

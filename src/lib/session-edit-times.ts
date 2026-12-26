@@ -2,7 +2,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 
 import type { MeetName } from '@/data/types/meet';
 import { createWriteChain } from '@/lib/data/write-chain';
-import { isAccountDeleted } from '@/lib/deleted-accounts';
+import { isAccountDeleted, onAccountDeleted } from '@/lib/deleted-accounts';
 import { isRecord } from '@/lib/is-record';
 import { RESET_ALL_MEETS } from '@/lib/saved-sessions-outbox';
 import { writeSessionData } from '@/lib/saved-sessions-store';
@@ -16,6 +16,11 @@ export interface SessionEditTimes {
 }
 
 const enqueue = createWriteChain();
+
+type EditTimesUpdate = (times: SessionEditTimes) => SessionEditTimes;
+
+const unstoredUpdates = new Map<string, EditTimesUpdate[]>();
+onAccountDeleted((userId) => unstoredUpdates.delete(userId));
 
 export function getSessionEditTimesKey(userId: string): string {
   return `@saved_session_edit_times_${userId}`;
@@ -50,19 +55,20 @@ function newest(times: Record<string, number>): Record<string, number> {
 }
 
 export async function readSessionEditTimes(userId: string): Promise<SessionEditTimes> {
-  return parseEditTimes(await AsyncStorage.getItem(getSessionEditTimesKey(userId)));
+  const stored = parseEditTimes(await AsyncStorage.getItem(getSessionEditTimesKey(userId)));
+  return (unstoredUpdates.get(userId) ?? []).reduce((times, update) => update(times), stored);
 }
 
-async function updateEditTimes(
-  userId: string,
-  update: (times: SessionEditTimes) => SessionEditTimes,
-): Promise<void> {
+async function updateEditTimes(userId: string, update: EditTimesUpdate): Promise<void> {
   if (!hasWatchBridge()) return;
   await enqueue(async () => {
-    const next = update(await readSessionEditTimes(userId));
+    if (isAccountDeleted(userId)) return;
+    unstoredUpdates.set(userId, [...(unstoredUpdates.get(userId) ?? []), update]);
+    const next = await readSessionEditTimes(userId);
     if (isAccountDeleted(userId)) return;
     const key = getSessionEditTimesKey(userId);
     await writeSessionData(userId, key, JSON.stringify({ sessions: newest(next.sessions), resets: newest(next.resets) }));
+    unstoredUpdates.delete(userId);
   });
 }
 

@@ -108,8 +108,8 @@ jest.mock("@/lib/database/queries", () => ({
 jest.mock("@/lib/database/schedule-resource", () => ({
   ...jest.requireActual("@/lib/database/schedule-resource"),
   scheduleResource: {
-    revalidate: (meet: string) => mockScheduleResource.revalidate(meet),
-    publishFresh: (schedule: unknown[], meet: string) => mockScheduleResource.publishFresh(schedule, meet),
+    revalidate: (meet: string) => mockAttempted(() => mockScheduleResource.revalidate(meet)),
+    publishFresh: (schedule: unknown[], meet: string) => mockAttempted(() => mockScheduleResource.publishFresh(schedule, meet)),
   },
 }));
 
@@ -127,7 +127,7 @@ jest.mock("@/lib/api/results-api", () => ({
 
 jest.mock("@/lib/api/meets-api", () => ({
   ...jest.requireActual("@/lib/api/meets-api"),
-  fetchApiMeets: () => mockFetchApiMeets(),
+  meetsList: jest.requireActual<typeof import("@/lib/effects")>("@/lib/effects").attempting(() => mockFetchApiMeets()),
 }));
 
 jest.mock("@/lib/database/meet-data-clears", () => ({
@@ -989,6 +989,19 @@ describe("package revalidation with ETag", () => {
     expect(pendingWrites[pendingWrites.length - 1]).toEqual({
       "Etag Meet D": { names: ["Athlete A"], since: expect.any(Number) },
     });
+  });
+
+  it("drops the ETag, and saves no roster, when the package's schedule could not be stored", async () => {
+    storedEtags({ "Etag Meet D3": '"old-tag"' });
+    jest.spyOn(console, "error").mockImplementation(() => {});
+    mockFetchApiMeetPackageConditional.mockResolvedValueOnce({ status: "fresh", etag: '"new-tag"', package: freshPackage });
+    mockScheduleResource.publishFresh.mockResolvedValueOnce({ stored: false, storeError: new Error("disk") } as never);
+
+    await expect(prefetchMeetData("Etag Meet D3" as any)).rejects.toThrow(/meet_package/);
+
+    const saved = savedEtags();
+    expect(saved[saved.length - 1]).toEqual({});
+    expect(mockSaveMeetAthletes).not.toHaveBeenCalled();
   });
 
   it("drops the ETag when the package ingest itself fails", async () => {

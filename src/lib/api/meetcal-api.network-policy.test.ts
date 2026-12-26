@@ -1,4 +1,3 @@
-import { fetchApiClubMeets } from './clubs-api';
 import { MeetCalApiError, MeetCalApiTimeoutError } from './meetcal-api';
 import { clearHttpValidatorCache } from './revalidated-reads';
 import { patchAutoUnsavePreference } from './user-preferences-api';
@@ -7,6 +6,7 @@ import { resetServerClockForTests } from './server-clock';
 import { setApiTransportForTests, TransportRequestError, type ApiCall } from './transport';
 import { resetAccessPassSourceForTests, setAccessPassSource } from './premium-queries';
 import { subscribeTestUser } from '@/test-support/subscriber';
+import { fetchApiClubMeets } from '@/test-support/promised';
 
 beforeEach(subscribeTestUser);
 

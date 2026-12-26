@@ -1,28 +1,32 @@
 import { isNetworkAvailable } from '@/lib/networkUtils';
-import { isOfflineError, readNewestOffline, requireNetwork } from './tagged-read';
+import * as Effect from 'effect/Effect';
+
+import { promised } from '@/lib/effects';
+import { isOfflineError, newestOffline } from './tagged-read';
+import { requireNetwork } from '@/test-support/promised';
 
 jest.mock('@/lib/networkUtils', () => ({ isNetworkAvailable: jest.fn() }));
 
-const entry = (data: string, lastUpdatedAt: number | null) => Promise.resolve({ data, lastUpdatedAt });
+const entry = (data: string, lastUpdatedAt: number | null) => Effect.succeed({ data, lastUpdatedAt });
 
-describe('readNewestOffline', () => {
+describe('newestOffline', () => {
   it.each([
     ['the later browsed copy', entry('download', 1), entry('browse', 2), 'browse'],
     ['the later download', entry('download', 2), entry('browse', 1), 'download'],
     ['the download on a tie', entry('download', 1), entry('browse', 1), 'download'],
     ['a dated browsed copy over an undated download', entry('download', null), entry('browse', 1), 'browse'],
-    ['the only copy, downloaded', entry('download', 1), Promise.resolve(null), 'download'],
-    ['the only copy, browsed', Promise.resolve(null), entry('browse', 1), 'browse'],
+    ['the only copy, downloaded', entry('download', 1), Effect.succeed(null), 'download'],
+    ['the only copy, browsed', Effect.succeed(null), entry('browse', 1), 'browse'],
   ])('answers %s', async (_label, downloaded, browsed, expected) => {
-    await expect(readNewestOffline(downloaded, browsed)).resolves.toMatchObject({ data: expected });
+    await expect(promised(newestOffline(downloaded, browsed))).resolves.toMatchObject({ data: expected });
   });
 
   it('answers nothing when neither copy exists', async () => {
-    await expect(readNewestOffline(Promise.resolve(null), Promise.resolve(null))).resolves.toBeNull();
+    await expect(promised(newestOffline(Effect.succeed(null), Effect.succeed(null)))).resolves.toBeNull();
   });
 });
 
-describe('requireNetwork', () => {
+describe('networkRequired', () => {
   it('fails offline with an error only isOfflineError recognizes', async () => {
     jest.mocked(isNetworkAvailable).mockResolvedValue(false);
     const failure = await requireNetwork().catch((error: unknown) => error);

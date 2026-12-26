@@ -4,7 +4,6 @@ import * as Effect from 'effect/Effect';
 import type { LiftResult, AthleteMeetResult } from '@/data/types/athletes';
 import { devLog } from '@/lib/logger';
 import { logged, loggedAs, storage, storedText } from '@/lib/device-storage';
-import { promised } from '@/lib/effects';
 import { inMeetTurn, meetEntryUpdated, offlineStore, type MeetIndexEntry } from './offline-store-index';
 import { athletesStorageKey, liftingResultsStorageKey, scheduleStorageKey } from './offline-storage-keys';
 import { sessionAthletesStored } from './session-roster-cache';
@@ -19,7 +18,11 @@ const storedScheduleListed = Effect.fnUntraced(function* (meetId: string, now: n
   return yield* meetEntryUpdated(meetId, (current) => (current ? null : { lastSyncTime: now }));
 });
 
-const scheduleVerified = Effect.fnUntraced(function* (meetId: string, now: number, minIntervalMs: number) {
+export const scheduleVerified = Effect.fnUntraced(function* (
+  meetId: string,
+  now: number = Date.now(),
+  minIntervalMs: number = UNCHANGED_SYNC_STAMP_INTERVAL_MS,
+) {
   const entry = (yield* offlineStore).meets[meetId];
   if (!entry) return yield* inMeetTurn(meetId, storedScheduleListed(meetId, now));
   const age = now - entry.lastSyncTime;
@@ -28,14 +31,6 @@ const scheduleVerified = Effect.fnUntraced(function* (meetId: string, now: numbe
     current && now - current.lastSyncTime >= minIntervalMs ? { lastSyncTime: now } : null,
   );
 });
-
-export function markMeetScheduleVerified(
-  meetId: string,
-  now: number = Date.now(),
-  minIntervalMs: number = UNCHANGED_SYNC_STAMP_INTERVAL_MS,
-): Promise<boolean> {
-  return promised(scheduleVerified(meetId, now, minIntervalMs));
-}
 
 export const storedRosterCurrent = (meetId: string) =>
   inMeetTurn(

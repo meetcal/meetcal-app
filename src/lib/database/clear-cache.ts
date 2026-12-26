@@ -30,7 +30,7 @@ export interface ClearCacheDeps {
 type RecordedDownload = Effect.Success<typeof recordedDownloads>[number];
 
 const downloadsToKeep = Effect.gen(function* () {
-  yield* Effect.promise(() => awaitServerClock());
+  yield* awaitServerClock();
   const now = getTrustedNow()?.getTime();
   const downloads = yield* recordedDownloads;
   return downloads.filter(({ endDate }) => !(now !== undefined && endDate && hasMeetEnded(endDate, now)));

@@ -1,21 +1,16 @@
+import * as Effect from 'effect/Effect';
+
+import { promised } from '@/lib/effects';
 import { readQualifyingTotalCategories, readQualifyingTotalsData } from './cached-shapes';
 import { createMutableResource } from '@/lib/data/mutable-resource';
+import { boundedCacheEntry, boundedCacheEntryWritten, OFFLINE_CACHE_KEYS, offlineCopy, offlineCopySaved } from './offline-cache';
 import {
-  getOfflineCache,
-  OFFLINE_CACHE_KEYS,
-  readBoundedCacheEntry,
-  setOfflineCache,
-  writeBoundedCacheEntry,
-} from './offline-cache';
-import {
-  fetchApiQualifyingTotalCategories,
-  fetchApiQualifyingTotalsTagged,
+  qualifyingTotalCategories,
+  qualifyingTotalsTagged,
   type ApiQualifyingTotalCategory,
   type ApiQualifyingTotalRow,
 } from '@/lib/api/reference-api';
-import type { ResourceCacheEntry } from '@/lib/data/mutable-resource';
-import { mapTagged, readNewestOffline, requireNetwork, resourceEntry, untagged } from './tagged-read';
-
+import { networkRequired, newestOffline, NothingDownloaded, resourceEntry, taggedReadOnline, untagged } from './tagged-read';
 
 export type QualifyingTotalsData = {
   [eventName: string]: {
@@ -26,19 +21,9 @@ export type QualifyingTotalsData = {
   };
 };
 
-async function readQualifyingTotalsCache() {
-  const cacheKey = OFFLINE_CACHE_KEYS.qualifyingTotals;
-  return resourceEntry(await getOfflineCache(cacheKey, readQualifyingTotalsData));
-}
+const downloadedTotals = offlineCopy(OFFLINE_CACHE_KEYS.qualifyingTotals, readQualifyingTotalsData).pipe(Effect.map(resourceEntry));
 
-async function fetchQualifyingTotalsTagged(knownTag: string | null) {
-  await requireNetwork();
-  return mapTagged(await fetchApiQualifyingTotalsTagged(knownTag), mapQualifyingTotals);
-}
-
-function fetchQualifyingTotalsFresh(): Promise<QualifyingTotalsData> {
-  return untagged(fetchQualifyingTotalsTagged(null), '/data/qualifying-totals');
-}
+const latestQualifyingTotals = (knownTag: string | null) => taggedReadOnline(qualifyingTotalsTagged(knownTag), mapQualifyingTotals);
 
 function mapQualifyingTotals(rows: readonly Readonly<ApiQualifyingTotalRow>[]): QualifyingTotalsData {
   const result: QualifyingTotalsData = {};
@@ -64,17 +49,16 @@ function isQualifyingTotalsDataEmpty(data: QualifyingTotalsData): boolean {
   return Object.keys(data).length === 0;
 }
 
-async function persistQualifyingTotals(data: QualifyingTotalsData, tag: string | null) {
-  if (isQualifyingTotalsDataEmpty(data)) return null;
-  return resourceEntry(await setOfflineCache(OFFLINE_CACHE_KEYS.qualifyingTotals, data, tag));
-}
-
-export async function downloadQualifyingTotalsForOffline(): Promise<void> {
-  const data = await fetchQualifyingTotalsFresh();
+const qualifyingTotalsDownloaded = Effect.gen(function* () {
+  const data = yield* untagged(latestQualifyingTotals(null), '/data/qualifying-totals');
   if (isQualifyingTotalsDataEmpty(data)) {
-    throw new Error('Qualifying totals download returned no rows');
+    return yield* new NothingDownloaded({ message: 'Qualifying totals download returned no rows' });
   }
-  await setOfflineCache(OFFLINE_CACHE_KEYS.qualifyingTotals, data);
+  yield* offlineCopySaved(OFFLINE_CACHE_KEYS.qualifyingTotals, data);
+});
+
+export function downloadQualifyingTotalsForOffline(): Promise<void> {
+  return promised(qualifyingTotalsDownloaded);
 }
 
 export const qualifyingTotalsResource = createMutableResource<
@@ -82,11 +66,14 @@ export const qualifyingTotalsResource = createMutableResource<
   []
 >({
   getKey: () => OFFLINE_CACHE_KEYS.qualifyingTotals,
-  loadCached: () => readQualifyingTotalsCache(),
+  loadCached: () => downloadedTotals,
   source: {
     kind: 'tagged',
-    fetch: (knownTag) => fetchQualifyingTotalsTagged(knownTag),
-    persist: (data, tag) => persistQualifyingTotals(data, tag),
+    fetch: latestQualifyingTotals,
+    persist: (data, tag) =>
+      isQualifyingTotalsDataEmpty(data)
+        ? Effect.succeed(null)
+        : offlineCopySaved(OFFLINE_CACHE_KEYS.qualifyingTotals, data, tag).pipe(Effect.map(resourceEntry)),
   },
 });
 
@@ -97,42 +84,28 @@ export type QualifyingTotalCategories = {
   ageGroupsByEvent: Record<string, string[]>;
 };
 
-async function readDownloadedEventTotals(event: string): Promise<ResourceCacheEntry<QualifyingTotalsData> | null> {
-  const whole = await readQualifyingTotalsCache();
-  const totals = whole?.data[event];
-  return totals ? { data: { [event]: totals }, lastUpdatedAt: whole.lastUpdatedAt } : null;
-}
-
-function readEventTotalsCache(event: string): Promise<ResourceCacheEntry<QualifyingTotalsData> | null> {
-  return readNewestOffline(
-    readDownloadedEventTotals(event),
-    readBoundedCacheEntry(OFFLINE_CACHE_KEYS.qualifyingTotalsBrowse, event, readQualifyingTotalsData),
+const downloadedEventTotals = (event: string) =>
+  downloadedTotals.pipe(
+    Effect.map((whole) => {
+      const totals = whole?.data[event];
+      return totals ? { data: { [event]: totals }, lastUpdatedAt: whole.lastUpdatedAt } : null;
+    }),
   );
-}
-
-async function fetchEventTotalsTagged(knownTag: string | null, event: string) {
-  await requireNetwork();
-  return mapTagged(await fetchApiQualifyingTotalsTagged(knownTag, { event }), mapQualifyingTotals);
-}
-
-async function persistEventTotals(event: string, data: QualifyingTotalsData, tag: string | null) {
-  if (isQualifyingTotalsDataEmpty(data)) return null;
-  return writeBoundedCacheEntry(
-    OFFLINE_CACHE_KEYS.qualifyingTotalsBrowse,
-    event,
-    data,
-    MAX_BROWSED_QUALIFYING_EVENTS,
-    tag,
-  );
-}
 
 export const qualifyingTotalsForEventResource = createMutableResource<QualifyingTotalsData, [string]>({
   getKey: (event) => `${OFFLINE_CACHE_KEYS.qualifyingTotalsBrowse}:${event}`,
-  loadCached: (event) => readEventTotalsCache(event),
+  loadCached: (event) =>
+    newestOffline(
+      downloadedEventTotals(event),
+      boundedCacheEntry(OFFLINE_CACHE_KEYS.qualifyingTotalsBrowse, event, readQualifyingTotalsData),
+    ),
   source: {
     kind: 'tagged',
-    fetch: (knownTag, event) => fetchEventTotalsTagged(knownTag, event),
-    persist: (data, tag, event) => persistEventTotals(event, data, tag),
+    fetch: (knownTag, event) => taggedReadOnline(qualifyingTotalsTagged(knownTag, { event }), mapQualifyingTotals),
+    persist: (data, tag, event) =>
+      isQualifyingTotalsDataEmpty(data)
+        ? Effect.succeed(null)
+        : boundedCacheEntryWritten(OFFLINE_CACHE_KEYS.qualifyingTotalsBrowse, event, data, MAX_BROWSED_QUALIFYING_EVENTS, tag),
   },
 });
 
@@ -151,36 +124,27 @@ export function categoriesFromTotals(data: QualifyingTotalsData): QualifyingTota
   return { events: Object.keys(ageGroupsByEvent), ageGroupsByEvent };
 }
 
-async function readDownloadedCategories(): Promise<ResourceCacheEntry<QualifyingTotalCategories> | null> {
-  const whole = await readQualifyingTotalsCache();
-  if (!whole || isQualifyingTotalsDataEmpty(whole.data)) return null;
-  return { data: categoriesFromTotals(whole.data), lastUpdatedAt: whole.lastUpdatedAt };
-}
+const downloadedCategories = downloadedTotals.pipe(
+  Effect.map((whole) =>
+    whole && !isQualifyingTotalsDataEmpty(whole.data)
+      ? { data: categoriesFromTotals(whole.data), lastUpdatedAt: whole.lastUpdatedAt }
+      : null,
+  ),
+);
 
-async function readBrowsedCategories(): Promise<ResourceCacheEntry<QualifyingTotalCategories> | null> {
-  return resourceEntry(await getOfflineCache(OFFLINE_CACHE_KEYS.qualifyingTotalCategories, readQualifyingTotalCategories));
-}
-
-function readCategoriesCache(): Promise<ResourceCacheEntry<QualifyingTotalCategories> | null> {
-  return readNewestOffline(readDownloadedCategories(), readBrowsedCategories());
-}
-
-async function fetchCategoriesFresh(): Promise<QualifyingTotalCategories> {
-  await requireNetwork();
-  return categoriesFromRows(await fetchApiQualifyingTotalCategories());
-}
-
-async function persistCategories(data: QualifyingTotalCategories) {
-  if (data.events.length === 0) return null;
-  return resourceEntry(await setOfflineCache(OFFLINE_CACHE_KEYS.qualifyingTotalCategories, data));
-}
+const browsedCategories = offlineCopy(OFFLINE_CACHE_KEYS.qualifyingTotalCategories, readQualifyingTotalCategories).pipe(
+  Effect.map(resourceEntry),
+);
 
 export const qualifyingTotalCategoriesResource = createMutableResource<QualifyingTotalCategories, []>({
   getKey: () => OFFLINE_CACHE_KEYS.qualifyingTotalCategories,
-  loadCached: () => readCategoriesCache(),
+  loadCached: () => newestOffline(downloadedCategories, browsedCategories),
   source: {
     kind: 'plain',
-    fetch: () => fetchCategoriesFresh(),
-    persist: (data) => persistCategories(data),
+    fetch: () => networkRequired.pipe(Effect.andThen(qualifyingTotalCategories), Effect.map(categoriesFromRows)),
+    persist: (data) =>
+      data.events.length === 0
+        ? Effect.succeed(null)
+        : offlineCopySaved(OFFLINE_CACHE_KEYS.qualifyingTotalCategories, data).pipe(Effect.map(resourceEntry)),
   },
 });

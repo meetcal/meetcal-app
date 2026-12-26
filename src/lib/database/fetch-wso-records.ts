@@ -1,21 +1,15 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import * as Data from 'effect/Data';
+import * as Effect from 'effect/Effect';
+
+import { logged, storage, storedText } from '@/lib/device-storage';
+import { bugsAsFailures, promised } from '@/lib/effects';
 import { readRecordsData, readRecordsDataByKey, readStringList } from './cached-shapes';
 import { createMutableResource } from '@/lib/data/mutable-resource';
 import { RecordsData } from '@/types/records';
-import {
-  getOfflineCache,
-  OFFLINE_CACHE_KEYS,
-  readBoundedCacheEntry,
-  setOfflineCache,
-  writeBoundedCacheEntry,
-} from './offline-cache';
-import {
-  fetchApiWsoAgeGroups,
-  fetchApiWsoListTagged,
-  fetchApiWsoRecordsTagged,
-  type ApiWsoRecordRow,
-} from '@/lib/api/reference-api';
-import { mapTagged, readNewestOffline, requireNetwork, resourceEntry, untagged } from './tagged-read';
+import { boundedCacheEntry, boundedCacheEntryWritten, OFFLINE_CACHE_KEYS, offlineCopy, offlineCopySaved } from './offline-cache';
+import { wsoAgeGroups, wsoListTagged, wsoRecordsTagged, type ApiWsoRecordRow } from '@/lib/api/reference-api';
+import { newestOffline, NothingDownloaded, resourceEntry, taggedReadOnline, untagged } from './tagged-read';
 import { filterRecordsData } from './records-filter';
 
 type WSORecordsCache = Record<string, RecordsData>;
@@ -24,49 +18,27 @@ export const MAX_OFFLINE_WSO_COUNT = 100;
 
 export const MAX_CACHED_WSO_RECORD_VIEWS = 30;
 
-async function readWSOCache() {
-  return await getOfflineCache(OFFLINE_CACHE_KEYS.wsoRecords, readRecordsDataByKey);
-}
+const downloadedWsos = offlineCopy(OFFLINE_CACHE_KEYS.wsoRecords, readRecordsDataByKey);
 
 function getFilteredCacheKey(wso: string, ageGroup: string, gender: 'Men' | 'Women') {
   return [wso, ageGroup, gender].join(':');
 }
 
-async function readWSORecordsCache(wso: string) {
-  const cached = await readWSOCache();
-  const data = cached?.data?.[wso];
-  return data ? { data, lastUpdatedAt: cached.lastSynced } : null;
-}
-
-async function readDownloadedWSORecordsView(wso: string, ageGroup: string, gender: 'Men' | 'Women') {
-  const downloaded = await readWSORecordsCache(wso);
-  return downloaded ? { ...downloaded, data: filterRecordsData(downloaded.data, ageGroup, gender) } : null;
-}
-
-function readFilteredWSORecordsCache(wso: string, ageGroup: string, gender: 'Men' | 'Women') {
-  return readNewestOffline(
-    readDownloadedWSORecordsView(wso, ageGroup, gender),
-    readBoundedCacheEntry(
-      OFFLINE_CACHE_KEYS.wsoRecordsFiltered,
-      getFilteredCacheKey(wso, ageGroup, gender),
-      readRecordsData,
-    ),
+const downloadedWsoRecords = (wso: string) =>
+  downloadedWsos.pipe(
+    Effect.map((cached) => {
+      const data = cached?.data?.[wso];
+      return data ? { data, lastUpdatedAt: cached.lastSynced } : null;
+    }),
   );
-}
 
-async function fetchWSORecordsTagged(
-  knownTag: string | null,
-  wso: string,
-  ageGroup?: string,
-  gender?: 'Men' | 'Women',
-) {
-  await requireNetwork();
-  return mapTagged(await fetchApiWsoRecordsTagged(knownTag, wso, ageGroup, gender), mapWsoRecordRows);
-}
+const downloadedWsoView = (wso: string, ageGroup: string, gender: 'Men' | 'Women') =>
+  downloadedWsoRecords(wso).pipe(
+    Effect.map((downloaded) => (downloaded ? { ...downloaded, data: filterRecordsData(downloaded.data, ageGroup, gender) } : null)),
+  );
 
-function fetchWSORecordsFresh(wso: string, ageGroup?: string, gender?: 'Men' | 'Women'): Promise<RecordsData> {
-  return untagged(fetchWSORecordsTagged(null, wso, ageGroup, gender), '/data/wso/records');
-}
+const latestWsoRecords = (knownTag: string | null, wso: string, ageGroup?: string, gender?: 'Men' | 'Women') =>
+  taggedReadOnline(wsoRecordsTagged(knownTag, wso, ageGroup, gender), mapWsoRecordRows);
 
 function mapWsoRecordRows(rows: readonly Readonly<ApiWsoRecordRow>[]): RecordsData {
   const completeRows = rows.filter(
@@ -97,44 +69,31 @@ function mapWsoRecordRows(rows: readonly Readonly<ApiWsoRecordRow>[]): RecordsDa
   return result;
 }
 
-async function fetchWSOListTagged(knownTag: string | null) {
-  await requireNetwork();
-  return mapTagged(await fetchApiWsoListTagged(knownTag), sortWsoNames);
-}
-
-function fetchWSOListFresh(): Promise<string[]> {
-  return untagged(fetchWSOListTagged(null), '/data/wso/');
-}
+const latestWsoList = (knownTag: string | null) => taggedReadOnline(wsoListTagged(knownTag), sortWsoNames);
 
 function sortWsoNames(wsos: readonly string[]): string[] {
   return [...wsos].sort((a, b) => a.localeCompare(b, undefined, { sensitivity: 'base' }));
 }
 
-async function readDownloadedWSOList() {
-  const downloaded = await readWSOCache();
-  const names = sortWsoNames(Object.keys(downloaded?.data ?? {}));
-  return downloaded && names.length > 0 ? { data: names, lastUpdatedAt: downloaded.lastSynced } : null;
-}
+const downloadedWsoList = downloadedWsos.pipe(
+  Effect.map((downloaded) => {
+    const names = sortWsoNames(Object.keys(downloaded?.data ?? {}));
+    return downloaded && names.length > 0 ? { data: names, lastUpdatedAt: downloaded.lastSynced } : null;
+  }),
+);
 
-async function readBrowsedWSOList() {
-  const browsed = await getOfflineCache(OFFLINE_CACHE_KEYS.wsoList, readStringList);
-  return browsed && browsed.data.length > 0 ? resourceEntry(browsed) : null;
-}
-
-function readWSOListCache() {
-  return readNewestOffline(readDownloadedWSOList(), readBrowsedWSOList());
-}
-
-async function persistWSOList(wsos: string[], tag: string | null) {
-  if (wsos.length === 0) return null;
-  return resourceEntry(await setOfflineCache(OFFLINE_CACHE_KEYS.wsoList, wsos, tag));
-}
+const browsedWsoList = offlineCopy(OFFLINE_CACHE_KEYS.wsoList, readStringList).pipe(
+  Effect.map((browsed) => (browsed && browsed.data.length > 0 ? resourceEntry(browsed) : null)),
+);
 
 export const LAST_WSO_STORAGE_KEY = '@wso_records_last_wso';
 
-export async function readRememberedWso(): Promise<string | null> {
-  const stored = await AsyncStorage.getItem(LAST_WSO_STORAGE_KEY);
-  return stored && stored.trim().length > 0 ? stored : null;
+const rememberedWso = storedText(LAST_WSO_STORAGE_KEY).pipe(
+  Effect.map((stored) => (stored && stored.trim().length > 0 ? stored : null)),
+);
+
+export function readRememberedWso(): Promise<string | null> {
+  return promised(rememberedWso);
 }
 
 export function wsoToShow(current: string, remembered: string | null, available: readonly string[]): string | null {
@@ -144,80 +103,75 @@ export function wsoToShow(current: string, remembered: string | null, available:
   return available[0] ?? null;
 }
 
+const wsoRemembered = (wso: string) =>
+  storage(() => AsyncStorage.setItem(LAST_WSO_STORAGE_KEY, wso)).pipe(Effect.catch(logged('Could not remember the WSO', 'warn')));
+
 export async function rememberWso(wso: string): Promise<void> {
-  if (wso.trim().length === 0) return;
-  try {
-    await AsyncStorage.setItem(LAST_WSO_STORAGE_KEY, wso);
-  } catch (error) {
-    console.warn('Could not remember the WSO', error);
-  }
+  if (wso.trim().length > 0) await promised(wsoRemembered(wso));
 }
 
-function persistFilteredWSORecords(
-  wso: string,
-  ageGroup: string,
-  gender: 'Men' | 'Women',
-  result: RecordsData,
-  tag: string | null,
-) {
-  return writeBoundedCacheEntry(
-    OFFLINE_CACHE_KEYS.wsoRecordsFiltered,
-    getFilteredCacheKey(wso, ageGroup, gender),
-    result,
-    MAX_CACHED_WSO_RECORD_VIEWS,
-    tag,
-  );
-}
+class TooManyWsos extends Data.TaggedError('TooManyWsos')<{ message: string }> {}
 
-export async function downloadWSORecordsForOffline(): Promise<void> {
-  const wsos = await fetchWSOListFresh();
-  if (wsos.length === 0) {
-    throw new Error('WSO records download returned no WSOs');
-  }
+const wsoRecordsDownloaded = Effect.gen(function* () {
+  const wsos = yield* untagged(latestWsoList(null), '/data/wso/');
+  if (wsos.length === 0) return yield* new NothingDownloaded({ message: 'WSO records download returned no WSOs' });
   if (wsos.length > MAX_OFFLINE_WSO_COUNT) {
-    throw new Error(
-      `WSO list has ${wsos.length} entries, more than ${MAX_OFFLINE_WSO_COUNT}`,
-    );
+    return yield* new TooManyWsos({ message: `WSO list has ${wsos.length} entries, more than ${MAX_OFFLINE_WSO_COUNT}` });
   }
 
   const nextCache: WSORecordsCache = {};
   for (const wso of wsos) {
-    nextCache[wso] = await fetchWSORecordsFresh(wso);
+    nextCache[wso] = yield* untagged(latestWsoRecords(null, wso), '/data/wso/records');
   }
-  await setOfflineCache(OFFLINE_CACHE_KEYS.wsoRecords, nextCache);
+  yield* offlineCopySaved(OFFLINE_CACHE_KEYS.wsoRecords, nextCache);
+});
+
+export function downloadWSORecordsForOffline(): Promise<void> {
+  return promised(wsoRecordsDownloaded);
 }
 
 export const wsoRecordsResource = createMutableResource<RecordsData, [string, string, 'Men' | 'Women']>({
   getKey: (wso, ageGroup, gender) => `${OFFLINE_CACHE_KEYS.wsoRecords}:${wso}:${ageGroup}:${gender}`,
-  loadCached: (wso, ageGroup, gender) => readFilteredWSORecordsCache(wso, ageGroup, gender),
+  loadCached: (wso, ageGroup, gender) =>
+    newestOffline(
+      downloadedWsoView(wso, ageGroup, gender),
+      boundedCacheEntry(OFFLINE_CACHE_KEYS.wsoRecordsFiltered, getFilteredCacheKey(wso, ageGroup, gender), readRecordsData),
+    ),
   source: {
     kind: 'tagged',
-    fetch: (knownTag, wso, ageGroup, gender) => fetchWSORecordsTagged(knownTag, wso, ageGroup, gender),
-    persist: (data, tag, wso, ageGroup, gender) => persistFilteredWSORecords(wso, ageGroup, gender, data, tag),
+    fetch: latestWsoRecords,
+    persist: (data, tag, wso, ageGroup, gender) =>
+      boundedCacheEntryWritten(
+        OFFLINE_CACHE_KEYS.wsoRecordsFiltered,
+        getFilteredCacheKey(wso, ageGroup, gender),
+        data,
+        MAX_CACHED_WSO_RECORD_VIEWS,
+        tag,
+      ),
   },
 });
 
 export const wsoListResource = createMutableResource<string[], []>({
   getKey: () => `${OFFLINE_CACHE_KEYS.wsoRecords}:list`,
-  loadCached: () => readWSOListCache(),
+  loadCached: () => newestOffline(downloadedWsoList, browsedWsoList),
   source: {
     kind: 'tagged',
-    fetch: (knownTag) => fetchWSOListTagged(knownTag),
-    persist: (data, tag) => persistWSOList(data, tag),
+    fetch: latestWsoList,
+    persist: (data, tag) =>
+      data.length === 0 ? Effect.succeed(null) : offlineCopySaved(OFFLINE_CACHE_KEYS.wsoList, data, tag).pipe(Effect.map(resourceEntry)),
   },
 });
 
-export async function fetchWSOAgeGroups(wso: string): Promise<string[]> {
-  if (!wso) return [];
+const ageGroupsOf = (wso: string) =>
+  wsoAgeGroups(wso).pipe(
+    bugsAsFailures,
+    Effect.catch((failure) =>
+      downloadedWsoRecords(wso).pipe(
+        Effect.flatMap((cached) => (cached ? Effect.succeed(Object.keys(cached.data)) : Effect.fail(failure))),
+      ),
+    ),
+  );
 
-  try {
-    const ageGroups = await fetchApiWsoAgeGroups(wso);
-    return ageGroups;
-  } catch (error) {
-    const cached = await readWSORecordsCache(wso);
-    if (cached?.data) {
-      return Object.keys(cached.data);
-    }
-    throw error;
-  }
+export async function fetchWSOAgeGroups(wso: string): Promise<string[]> {
+  return wso ? promised(ageGroupsOf(wso)) : [];
 }

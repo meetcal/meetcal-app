@@ -1,19 +1,16 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import * as Effect from "effect/Effect";
 import { removeAllStored } from "@/lib/database/storage-batches";
-import { clearExpiredDownloadedMeets, hasMeetEnded } from "@/lib/database/downloaded-meet-expiry";
+import { hasMeetEnded } from "@/lib/database/downloaded-meet-expiry";
 import { getExplicitlyDownloadedMeetIds } from "@/lib/database/meet-downloads-registry";
 import { initStore } from "@/lib/database/offline-store-index";
 import { clearStorage, removeStoredItem, storeItem, storedItem } from "@/test-support/stored";
-import { getMeetData, markMeetExplicitlyDownloaded, saveMeetAthletes } from "@/test-support/promised";
+import { clearExpiredDownloadedMeets, getMeetData, markMeetExplicitlyDownloaded, saveMeetAthletes } from "@/test-support/promised";
 
 let mockTrustedNow: () => Date | null = () => new Date();
 let mockAwaitServerClock = async (): Promise<void> => {};
 
-jest.mock("@/lib/api/server-clock", () => ({
-  awaitServerClock: () => mockAwaitServerClock(),
-  getTrustedNow: () => mockTrustedNow(),
-}));
+jest.mock("@/lib/api/server-clock", () => jest.requireActual<typeof import("@/test-support/mocked-clock")>("@/test-support/mocked-clock").mockedServerClock(() => mockTrustedNow(), () => mockAwaitServerClock()));
 
 jest.mock("@/lib/database/storage-batches", () => {
   const actual = jest.requireActual("@/lib/database/storage-batches");
@@ -57,6 +54,18 @@ describe("downloaded meet expiry on the server's clock", () => {
     await clearExpiredDownloadedMeets();
 
     await expect(isMeetExplicitlyDownloadedFor("Ended")).resolves.toBe(false);
+  });
+
+  it("does not reject, and logs why, when a bug stops the sweep", async () => {
+    const logged = jest.spyOn(console, "error").mockImplementation(() => {});
+    const bug = new TypeError("not a function");
+    mockTrustedNow = () => {
+      throw bug;
+    };
+
+    await expect(clearExpiredDownloadedMeets()).resolves.toBeUndefined();
+    expect(logged).toHaveBeenCalledWith("Error clearing expired downloaded meets:", bug);
+    logged.mockRestore();
   });
 
   it("clears nothing, and does not reject, when the list of downloads cannot be read", async () => {

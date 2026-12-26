@@ -1,12 +1,8 @@
 import { readNationalRankings } from './cached-shapes';
 import { createMutableResource } from '@/lib/data/mutable-resource';
-import {
-  OFFLINE_CACHE_KEYS,
-  readBoundedCacheEntry,
-  writeBoundedCacheEntry,
-} from './offline-cache';
-import { fetchApiNationalRankingsTagged, type ApiNationalRankingRow } from '@/lib/api/reference-api';
-import { mapTagged } from './tagged-read';
+import { boundedCacheEntry, boundedCacheEntryWritten, OFFLINE_CACHE_KEYS } from './offline-cache';
+import { nationalRankingsTagged, type ApiNationalRankingRow } from '@/lib/api/reference-api';
+import { taggedRead } from './tagged-read';
 
 export type NationalRanking = {
   id: number;
@@ -21,34 +17,17 @@ function mapRankings(rows: readonly Readonly<ApiNationalRankingRow>[]): National
   return rows.flatMap(({ name, total, rank }, id) => (!name || total === null || rank === null ? [] : [{ id, name, total, rank }]));
 }
 
-function readNationalRankingsCache(weightClassAge: string) {
-  return readBoundedCacheEntry(OFFLINE_CACHE_KEYS.nationalRankings, weightClassAge, readNationalRankings);
-}
-
-async function fetchNationalRankingsTagged(knownTag: string | null, weightClassAge: string) {
-  return mapTagged(await fetchApiNationalRankingsTagged(knownTag, 'USAW', weightClassAge), mapRankings);
-}
-
-function persistNationalRankings(weightClassAge: string, rankings: NationalRanking[], tag: string | null) {
-  return writeBoundedCacheEntry(
-    OFFLINE_CACHE_KEYS.nationalRankings,
-    weightClassAge,
-    rankings,
-    MAX_CACHED_RANKING_CLASSES,
-    tag,
-  );
-}
-
 export const nationalRankingsResource = createMutableResource<
   NationalRanking[],
   [string]
 >({
   getKey: (weightClassAge) =>
     `${OFFLINE_CACHE_KEYS.nationalRankings}:${weightClassAge}`,
-  loadCached: (weightClassAge) => readNationalRankingsCache(weightClassAge),
+  loadCached: (weightClassAge) => boundedCacheEntry(OFFLINE_CACHE_KEYS.nationalRankings, weightClassAge, readNationalRankings),
   source: {
     kind: 'tagged',
-    fetch: (knownTag, weightClassAge) => fetchNationalRankingsTagged(knownTag, weightClassAge),
-    persist: (data, tag, weightClassAge) => persistNationalRankings(weightClassAge, data, tag),
+    fetch: (knownTag, weightClassAge) => taggedRead(nationalRankingsTagged(knownTag, 'USAW', weightClassAge), mapRankings),
+    persist: (data, tag, weightClassAge) =>
+      boundedCacheEntryWritten(OFFLINE_CACHE_KEYS.nationalRankings, weightClassAge, data, MAX_CACHED_RANKING_CLASSES, tag),
   },
 });

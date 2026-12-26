@@ -91,7 +91,7 @@ const readStoredEntry = (key: string) => readRaw(key).pipe(Effect.map((stored) =
 const readEntryIfPossible = (key: string) =>
   readStoredEntry(key).pipe(Effect.catch(loggedAs(null, 'Error reading offline cache:')));
 
-const written = Effect.fnUntraced(function* <T>(key: string, data: T, tag: string | null = null) {
+export const offlineCopySaved = Effect.fnUntraced(function* <T>(key: string, data: T, tag: string | null = null) {
   const entry: OfflineCacheEntry<T> = withTag({ data, lastSynced: Date.now() }, tag);
   yield* storeJson(key, storedEntry(entry));
   return entry;
@@ -99,19 +99,15 @@ const written = Effect.fnUntraced(function* <T>(key: string, data: T, tag: strin
 
 export const cacheCleared = (key: string) => removeStored(key).pipe(tallied('Error clearing offline cache:'));
 
-export async function getOfflineCache<T>(key: string, read: ReadCached<T>): Promise<OfflineCacheEntry<T> | null> {
-  const entry = await promised(readEntryIfPossible(key));
+export const offlineCopy = Effect.fnUntraced(function* <T>(key: string, read: ReadCached<T>) {
+  const entry = yield* readEntryIfPossible(key);
   if (!entry) return null;
   const data = read(entry.data);
   return data === undefined ? null : withTag({ data, lastSynced: entry.lastSynced }, entry.tag ?? null);
-}
+});
 
 export async function getOfflineCacheSyncedAt(key: string): Promise<number | null> {
   return (await promised(readStoredEntry(key)))?.lastSynced ?? null;
-}
-
-export function setOfflineCache<T>(key: string, data: T, tag: string | null = null): Promise<OfflineCacheEntry<T>> {
-  return promised(written(key, data, tag));
 }
 
 export function clearOfflineCache(key: string): Promise<void> {
@@ -151,17 +147,8 @@ export const boundedCacheEntry = Effect.fnUntraced(function* <T>(cacheKey: strin
   return withTag({ data, lastUpdatedAt: record.lastSynced }, decodePersistedTag(record.tag));
 });
 
-export function readBoundedCacheEntry<T>(
-  cacheKey: string,
-  entryKey: string,
-  read: ReadCached<T>,
-): Promise<{ data: T; lastUpdatedAt: number; tag?: string } | null> {
-  return promised(boundedCacheEntry(cacheKey, entryKey, read));
-}
-
-export async function readBoundedCacheKeys(cacheKey: string): Promise<string[]> {
-  return readBoundedRecords(await promised(readEntryIfPossible(cacheKey))).map((r) => r.key);
-}
+export const boundedCacheKeys = (cacheKey: string) =>
+  readEntryIfPossible(cacheKey).pipe(Effect.map((entry) => readBoundedRecords(entry).map((r) => r.key)));
 
 const inCacheTurn = <A, E>(cacheKey: string, work: Effect.Effect<A, E>) => inTurn((task) => browseCacheWrites(cacheKey, task), work);
 
@@ -177,25 +164,14 @@ const boundedEntryWritten = Effect.fnUntraced(function* <T>(cacheKey: string, en
   const storedTag = encodePersistedTag(tag);
   const record: BoundedCacheRecord =
     storedTag === undefined ? { key: entryKey, data, lastSynced } : { key: entryKey, data, lastSynced, tag: storedTag };
-  yield* written(cacheKey, [...kept.slice(Math.max(0, kept.length - (maxEntries - 1))), record]);
+  yield* offlineCopySaved(cacheKey, [...kept.slice(Math.max(0, kept.length - (maxEntries - 1))), record]);
   return entry;
 });
 
 export const boundedCacheEntryWritten = <T>(cacheKey: string, entryKey: string, data: T, maxEntries: number, tag: string | null = null) =>
-  inCacheTurn(cacheKey, boundedEntryWritten(cacheKey, entryKey, data, maxEntries, tag));
-
-export async function writeBoundedCacheEntry<T>(
-  cacheKey: string,
-  entryKey: string,
-  data: T,
-  maxEntries: number,
-  tag: string | null = null,
-): Promise<{ data: T; lastUpdatedAt: number; tag?: string }> {
-  if (!Number.isInteger(maxEntries) || maxEntries < 1) {
-    throw new Error(`Bounded cache ${cacheKey} needs maxEntries >= 1, got ${maxEntries}`);
-  }
-  return promised(boundedCacheEntryWritten(cacheKey, entryKey, data, maxEntries, tag));
-}
+  Number.isInteger(maxEntries) && maxEntries >= 1
+    ? inCacheTurn(cacheKey, boundedEntryWritten(cacheKey, entryKey, data, maxEntries, tag))
+    : Effect.die(new Error(`Bounded cache ${cacheKey} needs maxEntries >= 1, got ${maxEntries}`));
 
 const boundedEntryRemoved = Effect.fnUntraced(function* (cacheKey: string, entryKey: string) {
   const entry = yield* readEntryIfPossible(cacheKey);
@@ -204,12 +180,10 @@ const boundedEntryRemoved = Effect.fnUntraced(function* (cacheKey: string, entry
   const kept = records.filter((r) => r.key !== entryKey);
   if (kept.length === records.length) return;
   if (kept.length === 0) yield* cacheCleared(cacheKey);
-  else yield* written(cacheKey, kept);
+  else yield* offlineCopySaved(cacheKey, kept);
 });
 
-export function removeBoundedCacheEntry(cacheKey: string, entryKey: string): Promise<void> {
-  return promised(inCacheTurn(cacheKey, boundedEntryRemoved(cacheKey, entryKey)));
-}
+export const boundedCacheEntryRemoved = (cacheKey: string, entryKey: string) => inCacheTurn(cacheKey, boundedEntryRemoved(cacheKey, entryKey));
 
 export const BROWSE_CACHE_KEYS = [
   OFFLINE_CACHE_KEYS.recordsBrowse,

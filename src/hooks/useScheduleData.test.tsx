@@ -11,16 +11,10 @@ import {
 } from "@/lib/database/schedule-resource";
 import { rawStoredSchedule } from "@/test-support/stored-schedule";
 import { deferred, flushEffects } from "@/test-support/async";
+import { mockServerSchedule, mockStoredSchedule } from "@/test-support/mocked-schedules";
 
-const mockGetMeetSchedule = jest.fn<Promise<Schedule>, [string]>();
-const mockFetchSchedule = jest.fn<Promise<Schedule>, [string]>();
-
-jest.mock("@/lib/database/meet-data-reads", () => ({
-  getMeetSchedule: (meet: string) => mockGetMeetSchedule(meet),
-}));
-jest.mock("@/lib/api/meets-api", () => ({
-  fetchApiSchedule: (meet: string) => mockFetchSchedule(meet),
-}));
+jest.mock("@/lib/database/meet-data-reads", () => jest.requireActual<typeof import("@/test-support/mocked-schedules")>("@/test-support/mocked-schedules").mockedScheduleReads);
+jest.mock("@/lib/api/meets-api", () => jest.requireActual<typeof import("@/test-support/mocked-schedules")>("@/test-support/mocked-schedules").mockedScheduleRequests);
 
 jest.mock("@/lib/networkUtils", () => ({
   onReconnect: jest.fn(() => () => {}),
@@ -60,9 +54,9 @@ describe("useScheduleData", () => {
   });
 
   it("paints a primed schedule from the cache while the fetch is pending", async () => {
-    mockGetMeetSchedule.mockResolvedValue([DAY]);
+    mockStoredSchedule.mockResolvedValue([DAY]);
     const fresh = deferred<Schedule>();
-    mockFetchSchedule.mockReturnValue(fresh.promise);
+    mockServerSchedule.mockReturnValue(fresh.promise);
     primeScheduleCache("Primed Meet");
 
     let tree!: ReturnType<typeof create>;
@@ -84,9 +78,9 @@ describe("useScheduleData", () => {
   });
 
   it("reports loading, not an empty schedule, on the render where a meet first arrives", async () => {
-    mockGetMeetSchedule.mockResolvedValue([DAY]);
+    mockStoredSchedule.mockResolvedValue([DAY]);
     const fresh = deferred<Schedule>();
-    mockFetchSchedule.mockReturnValue(fresh.promise);
+    mockServerSchedule.mockReturnValue(fresh.promise);
     const timing = createStartupTiming({ now: () => 0, setTimer: () => 0, clearTimer: () => undefined });
     const seen: string[] = [];
     let onLayout: (() => void) | null = null;
@@ -135,8 +129,8 @@ describe("useScheduleData", () => {
   });
 
   it("fetches the selected meet's schedule", async () => {
-    mockGetMeetSchedule.mockResolvedValue([]);
-    mockFetchSchedule.mockResolvedValue([DAY]);
+    mockStoredSchedule.mockResolvedValue([]);
+    mockServerSchedule.mockResolvedValue([DAY]);
 
     let tree!: ReturnType<typeof create>;
     act(() => {
@@ -144,7 +138,7 @@ describe("useScheduleData", () => {
     });
     await flushEffects();
 
-    expect(mockFetchSchedule).toHaveBeenCalledWith("Cached Meet");
+    expect(mockServerSchedule).toHaveBeenCalledWith("Cached Meet");
 
     act(() => {
       tree.unmount();
@@ -152,8 +146,8 @@ describe("useScheduleData", () => {
   });
 
   it("keeps the downloaded schedule when the API returns an empty list", async () => {
-    mockGetMeetSchedule.mockResolvedValue([DAY]);
-    mockFetchSchedule.mockResolvedValue([]);
+    mockStoredSchedule.mockResolvedValue([DAY]);
+    mockServerSchedule.mockResolvedValue([]);
 
     let tree!: ReturnType<typeof create>;
     act(() => {
@@ -170,8 +164,8 @@ describe("useScheduleData", () => {
   });
 
   it("persists a non-empty fresh schedule", async () => {
-    mockGetMeetSchedule.mockResolvedValue([]);
-    mockFetchSchedule.mockResolvedValue([DAY]);
+    mockStoredSchedule.mockResolvedValue([]);
+    mockServerSchedule.mockResolvedValue([DAY]);
 
     let tree!: ReturnType<typeof create>;
     act(() => {
@@ -189,8 +183,8 @@ describe("useScheduleData", () => {
 
   it("reports a failed load when nothing is cached", async () => {
     jest.spyOn(console, "error").mockImplementation(() => {});
-    mockGetMeetSchedule.mockResolvedValue([]);
-    mockFetchSchedule.mockRejectedValue(new Error("Network request failed"));
+    mockStoredSchedule.mockResolvedValue([]);
+    mockServerSchedule.mockRejectedValue(new Error("Network request failed"));
 
     let tree!: ReturnType<typeof create>;
     act(() => {
@@ -210,8 +204,8 @@ describe("useScheduleData", () => {
 
   it("reports a failed retry as a load failure after an empty answer", async () => {
     jest.spyOn(console, "error").mockImplementation(() => {});
-    mockGetMeetSchedule.mockResolvedValue([]);
-    mockFetchSchedule.mockResolvedValueOnce([]);
+    mockStoredSchedule.mockResolvedValue([]);
+    mockServerSchedule.mockResolvedValueOnce([]);
 
     let tree!: ReturnType<typeof create>;
     act(() => {
@@ -221,7 +215,7 @@ describe("useScheduleData", () => {
     expect(captured!.schedule).toEqual([]);
     expect(captured!.loadError).toBeNull();
 
-    mockFetchSchedule.mockRejectedValueOnce(new Error("Network request failed"));
+    mockServerSchedule.mockRejectedValueOnce(new Error("Network request failed"));
     await act(async () => {
       await captured!.refreshSchedule();
     });
@@ -236,8 +230,8 @@ describe("useScheduleData", () => {
   });
 
   it("keeps a cached schedule on screen and reports the failed refresh separately", async () => {
-    mockGetMeetSchedule.mockResolvedValue([DAY]);
-    mockFetchSchedule.mockRejectedValue(new Error("Network request failed"));
+    mockStoredSchedule.mockResolvedValue([DAY]);
+    mockServerSchedule.mockRejectedValue(new Error("Network request failed"));
 
     let tree!: ReturnType<typeof create>;
     act(() => {

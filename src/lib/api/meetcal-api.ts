@@ -183,10 +183,6 @@ const sent = (call: ApiCall, timeoutMs: number): Effect.Effect<unknown, ApiFailu
     return answerBeforeSilence(call, timeoutMs).pipe(Effect.ensuring(Effect.sync(() => logWhenSlow(call, startedAt))));
   });
 
-export function readQuery(path: string, fn: string, args: Record<string, unknown> = {}): Promise<unknown> {
-  return request({ path, fn, kind: 'query', args });
-}
-
 function parseJsonText(text: string, path: string): unknown {
   if (text.length === 0) throw new Error(`${path} returned an empty body`);
   try {

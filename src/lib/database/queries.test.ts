@@ -1,17 +1,11 @@
-import { fetchAthletesWithSession } from "@/lib/database/queries";
 import { deferred } from "@/test-support/async";
+import { fetchAthletesWithSession } from "@/test-support/promised";
 
 const mockSessionRoster = jest.fn();
 const mockAttempted = <A,>(work: () => Promise<A>) => jest.requireActual<typeof import("@/lib/effects")>("@/lib/effects").attempting(work);
 
 jest.mock("@/lib/api/meets-api", () => ({
   sessionRoster: (...args: unknown[]) => mockAttempted(async () => mockSessionRoster(...args)),
-}));
-
-jest.mock("@/config/dev-mock-meet", () => ({
-  isMockedMeet: jest.fn(async () => false),
-  getMockSchedule: jest.fn(() => []),
-  getMockAthletesWithSession: jest.fn(() => []),
 }));
 
 const tick = async () => {

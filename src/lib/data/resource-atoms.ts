@@ -10,7 +10,7 @@ import type {
   ResourceSource,
 } from "@/lib/data/mutable-resource";
 import { viewAtom } from "@/lib/data/view-atom";
-import { attempting, thrownError } from "@/lib/effects";
+import { thrownError } from "@/lib/effects";
 
 export type ResourceView<T> = {
   data: T;
@@ -95,7 +95,7 @@ export function resourceAtoms<T, TParams extends readonly unknown[]>(
     });
 
   const asked = Effect.fnUntraced(function* (
-    ask: (shown: ResourceView<T>) => Promise<ResourceRevalidation<T>>,
+    ask: (shown: ResourceView<T>) => Effect.Effect<ResourceRevalidation<T>, Error>,
     inBackground: boolean,
   ) {
     const shown = yield* Atom.get(view);
@@ -103,7 +103,7 @@ export function resourceAtoms<T, TParams extends readonly unknown[]>(
     yield* change((current) =>
       hasDataOnScreen || inBackground ? { ...current, isRefreshing: true } : { ...current, isInitialLoading: true },
     );
-    const answer = yield* Effect.result(attempting(() => ask(shown)));
+    const answer = yield* Effect.result(ask(shown));
     if (!isOpen) return true;
     if (answer._tag === "Success") {
       yield* change((current) => settled(showingAnswer(current, answer.success)));
@@ -131,7 +131,7 @@ export function resourceAtoms<T, TParams extends readonly unknown[]>(
 
   const loadedThenAsked = Effect.gen(function* () {
     const published = yield* publishedAnswers;
-    const cached = yield* attempting(() => resource.loadCached(...params));
+    const cached = yield* resource.loadCached(...params);
     yield* change((current) => ({ ...current, nothingStored: cached === null }));
     if (published.any()) return yield* change((current) => ({ ...current, isInitialLoading: false }));
     if (cached) yield* change((current) => showingCached(current, cached));

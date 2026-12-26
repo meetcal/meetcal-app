@@ -1,62 +1,82 @@
-import type { Meet } from '@/data/types/meet';
-import { fetchApiMeetByName } from '@/lib/api/meets-api';
+import { mapApiMeet, validateApiMeetDetails } from '@/lib/api/api-meet-mappers';
 import { fetchMeetByName } from '@/lib/database/meets-fetch';
-import { MEETS_LIST_CACHE_KEY, setCachedMeets } from '@/lib/database/meets-list-cache';
+import { MEETS_LIST_CACHE_KEY } from '@/lib/database/meets-list-cache';
 import { isNetworkAvailable } from '@/lib/networkUtils';
+import { isolateApiTests } from '@/test-support/api-test-state';
+import { setCachedMeets } from '@/test-support/promised';
+import { answer, apiFailure, installTransport } from '@/test-support/recording-transport';
 import { clearStorage, storeItem } from '@/test-support/stored';
+import { meetRow } from '@/test-support/wire-rows';
 
-jest.mock('@/lib/networkUtils', () => ({ isNetworkAvailable: jest.fn() }));
-jest.mock('@/lib/api/meets-api', () => ({ fetchApiMeetByName: jest.fn() }));
+jest.mock('@/lib/networkUtils', () => ({ ...jest.requireActual('@/lib/networkUtils'), isNetworkAvailable: jest.fn() }));
 
-const meetNamed = (name: string, timeZoneIdentifier = 'America/Denver') =>
-  ({ name, dates: { start: '2026-06-20', end: '2026-06-22' }, time: { timeZoneIdentifier } }) as Meet;
+isolateApiTests();
+
+const NAME = 'Meet A';
+
+const listed = () => mapApiMeet(validateApiMeetDetails(meetRow(NAME, 'Listed Hall')));
 
 describe('fetchMeetByName', () => {
-  beforeEach(async () => {
-    await clearStorage();
-    jest.mocked(isNetworkAvailable).mockReset().mockResolvedValue(true);
-    jest.mocked(fetchApiMeetByName).mockReset().mockResolvedValue(null);
+  beforeEach(() => {
+    clearStorage();
+    jest.mocked(isNetworkAvailable).mockResolvedValue(true);
   });
 
-  it('answers the stored meet of exactly that name without a request', async () => {
-    await setCachedMeets([meetNamed('Test Open 2025', 'America/New_York'), meetNamed('Test Open')]);
+  it('answers a listed meet without a request', async () => {
+    await setCachedMeets([listed()]);
+    const { transport } = installTransport(answer(meetRow(NAME)));
 
-    await expect(fetchMeetByName('Test Open')).resolves.toEqual(meetNamed('Test Open'));
-    expect(fetchApiMeetByName).not.toHaveBeenCalled();
+    await expect(fetchMeetByName(NAME)).resolves.toMatchObject({ venue: { name: 'Listed Hall' } });
+    expect(transport).not.toHaveBeenCalled();
   });
 
-  it('asks the server for a meet the stored list does not hold', async () => {
-    await setCachedMeets([meetNamed('Another Meet')]);
-    jest.mocked(fetchApiMeetByName).mockResolvedValue(meetNamed('Test Open'));
-
-    await expect(fetchMeetByName('Test Open')).resolves.toEqual(meetNamed('Test Open'));
-    expect(fetchApiMeetByName).toHaveBeenCalledWith('Test Open');
+  it('asks the server for a meet that is not listed', async () => {
+    installTransport(answer(meetRow(NAME)));
+    await expect(fetchMeetByName(NAME)).resolves.toMatchObject({ name: NAME, venue: { name: 'Hall' } });
   });
 
-  it('asks the server when the stored meet has a time zone the app cannot use', async () => {
-    await storeItem(MEETS_LIST_CACHE_KEY, JSON.stringify([meetNamed('Test Open', 'Mars/Base')]));
-    jest.mocked(fetchApiMeetByName).mockResolvedValue(meetNamed('Test Open'));
-
-    await expect(fetchMeetByName('Test Open')).resolves.toEqual(meetNamed('Test Open'));
+  it('asks the server when the listed meet has a time zone the app cannot use', async () => {
+    storeItem(MEETS_LIST_CACHE_KEY, JSON.stringify([{ ...listed(), time: { ...listed().time, timeZoneIdentifier: 'Mars/Base' } }]));
+    installTransport(answer(meetRow(NAME)));
+    await expect(fetchMeetByName(NAME)).resolves.toMatchObject({ venue: { name: 'Hall' } });
   });
 
-  it('sends nothing offline and answers no meet', async () => {
+  it('answers no meet for an unlisted one without a connection, and asks nothing', async () => {
     jest.mocked(isNetworkAvailable).mockResolvedValue(false);
+    const { transport } = installTransport(answer(meetRow(NAME)));
 
-    await expect(fetchMeetByName('Test Open')).resolves.toBeNull();
-    expect(fetchApiMeetByName).not.toHaveBeenCalled();
+    await expect(fetchMeetByName(NAME)).resolves.toBeNull();
+    expect(transport).not.toHaveBeenCalled();
   });
 
-  it('logs a failed request, and answers the meet if the list arrived meanwhile', async () => {
-    const logged = jest.spyOn(console, 'error').mockImplementation(() => {});
-    const failure = new Error('timed out');
-    jest.mocked(fetchApiMeetByName).mockImplementation(async () => {
-      await setCachedMeets([meetNamed('Test Open')]);
+  it('answers no meet when the server does not know it', async () => {
+    installTransport(() => {
+      throw apiFailure(404);
+    });
+    await expect(fetchMeetByName(NAME)).resolves.toBeNull();
+  });
+
+  it('answers no meet when the connection check itself breaks, and logs why', async () => {
+    const error = jest.spyOn(console, 'error').mockImplementation(() => {});
+    const broken = new Error('no network module');
+    jest.mocked(isNetworkAvailable).mockRejectedValue(broken);
+
+    await expect(fetchMeetByName(NAME)).resolves.toBeNull();
+    expect(error.mock.calls[0]?.[1]).toBe(broken);
+    error.mockRestore();
+  });
+
+  it('looks in the list once more after a failed request, and logs the failure', async () => {
+    const error = jest.spyOn(console, 'error').mockImplementation(() => {});
+    const failure = new Error('refused');
+    installTransport(async () => {
+      await setCachedMeets([listed()]);
       throw failure;
     });
 
-    await expect(fetchMeetByName('Test Open')).resolves.toEqual(meetNamed('Test Open'));
-    expect(logged).toHaveBeenCalledWith('Error in fetchMeetByName:', failure);
-    logged.mockRestore();
+    await expect(fetchMeetByName(NAME)).resolves.toMatchObject({ venue: { name: 'Listed Hall' } });
+    expect(error.mock.calls[0]?.[0]).toBe('Error in fetchMeetByName:');
+    expect(error.mock.calls[0]?.[1]).toBe(failure);
+    error.mockRestore();
   });
 });

@@ -115,10 +115,6 @@ export const explicitlyDownloaded = (meetId: MeetName) =>
     Effect.catch(loggedAs(false, 'Could not read whether the meet was downloaded:', 'warn')),
   );
 
-export function isMeetExplicitlyDownloaded(meetId: MeetName): Promise<boolean> {
-  return promised(explicitlyDownloaded(meetId));
-}
-
 const meetIdsOf = (downloads: ExplicitMeetDownloads) => new Set(Object.keys(downloads));
 
 export const downloadedMeetIds = storedDownloads.pipe(Effect.map(meetIdsOf));

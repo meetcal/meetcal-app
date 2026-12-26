@@ -6,14 +6,9 @@ import { setApiTransportForTests } from "@/lib/api/transport";
 import { scheduleResource } from "@/lib/database/schedule-resource";
 import { itemAt } from "@/test-support/checked-access";
 import { subscribeTestUser } from "@/test-support/subscriber";
+import { promised } from "@/lib/effects";
 
 beforeEach(subscribeTestUser);
-
-jest.mock("@/config/dev-mock-meet", () => ({
-  isMockedMeet: jest.fn(async () => false),
-  getMockSchedule: jest.fn(() => []),
-  getMockAthletesWithSession: jest.fn(() => []),
-}));
 
 const SCHEDULE_ROWS = [
   {
@@ -42,7 +37,7 @@ beforeEach(async () => {
 
 describe("a schedule read's requests", () => {
   it("costs one /meets/schedule request, with no /meets/details companion", async () => {
-    const { data: schedule } = await scheduleResource.revalidate("Cached Meet");
+    const { data: schedule } = await promised(scheduleResource.revalidate("Cached Meet"));
 
     expect(requests).toEqual(["/meets/schedule"]);
     expect(schedule).toHaveLength(1);
@@ -50,9 +45,9 @@ describe("a schedule read's requests", () => {
   });
 
   it("shares one request between readers that ask at the same time, and asks again afterwards", async () => {
-    await Promise.all([scheduleResource.revalidate("Shared Meet"), scheduleResource.revalidate("Shared Meet")]);
+    await Promise.all([promised(scheduleResource.revalidate("Shared Meet")), promised(scheduleResource.revalidate("Shared Meet"))]);
     expect(requests).toEqual(["/meets/schedule"]);
-    await scheduleResource.revalidate("Shared Meet");
+    await promised(scheduleResource.revalidate("Shared Meet"));
     expect(requests).toEqual(["/meets/schedule", "/meets/schedule"]);
   });
 });

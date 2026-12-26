@@ -1,28 +1,30 @@
+import * as Effect from 'effect/Effect';
+
 import { Meet } from '@/data/types/meet';
+import { logged } from '@/lib/device-storage';
+import { bugsAsFailures, promised } from '@/lib/effects';
 import { isNetworkAvailable } from '@/lib/networkUtils';
-import { fetchApiMeetByName } from '@/lib/api/meets-api';
-import { getCachedMeetByName, getCachedMeets } from './meets-list-cache';
+import { meetByName } from '@/lib/api/meets-api';
+import { cachedMeetNamed } from './meets-list-cache';
 import { devLog } from '@/lib/logger';
 
-export async function fetchMeetByName(name: string): Promise<Meet | null> {
-  try {
-    const cachedMeet = await getCachedMeetByName(name);
-    if (cachedMeet) return cachedMeet;
+const knownMeet = Effect.fnUntraced(
+  function* (name: string) {
+    const cached = yield* cachedMeetNamed(name);
+    if (cached) return cached;
+    if (!(yield* Effect.promise(isNetworkAvailable))) return null;
+    const found = yield* meetByName(name);
+    if (!found) devLog('No meet found with name:', name);
+    return found;
+  },
+  (work, name) =>
+    work.pipe(
+      bugsAsFailures,
+      Effect.tapError(logged('Error in fetchMeetByName:')),
+      Effect.catch(() => cachedMeetNamed(name)),
+    ),
+);
 
-    const hasNetwork = await isNetworkAvailable();
-    if (!hasNetwork) return null;
-
-    const actualMeet = await fetchApiMeetByName(name);
-
-    if (!actualMeet) {
-      devLog('No meet found with name:', name);
-      return null;
-    }
-
-    return actualMeet;
-  } catch (error) {
-    console.error('Error in fetchMeetByName:', error);
-    const cached = await getCachedMeets();
-    return cached.find(meet => meet.name === name) ?? null;
-  }
+export function fetchMeetByName(name: string): Promise<Meet | null> {
+  return promised(knownMeet(name));
 }

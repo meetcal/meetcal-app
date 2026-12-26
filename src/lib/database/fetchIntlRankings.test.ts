@@ -1,31 +1,16 @@
-import { jsonTransportStub } from "@/test-support/json-transport-stub";
-import { setApiTransportForTests } from "@/lib/api/transport";
 import { intlRankingsResource } from "@/lib/database/fetchIntlRankings";
-import { subscribeTestUser } from "@/test-support/subscriber";
-
-beforeEach(subscribeTestUser);
-
-const mockGetJsonArray = jest.fn();
-const mockGetOfflineCache = jest.fn();
-const mockSetOfflineCache = jest.fn();
+import { readCopy, saveCopy } from "@/test-support/offline-cache";
+import { answerReferenceReads, mockGetJsonArray } from "@/test-support/reference-reads";
+import { promised } from "@/lib/effects";
 
 jest.mock("@/lib/networkUtils", () => ({
   isNetworkAvailable: jest.fn(async () => true),
 }));
-jest.mock("@/lib/database/offline-cache", () => ({
-  OFFLINE_CACHE_KEYS: { intlRankings: "@offline_cache/intl_rankings" },
-  getOfflineCache: (...args: unknown[]) => mockGetOfflineCache(...args),
-  setOfflineCache: (...args: unknown[]) => mockSetOfflineCache(...args),
-}));
+jest.mock("@/lib/database/offline-cache", () => jest.requireActual("@/test-support/offline-cache"));
 
-beforeAll(() => {
-  setApiTransportForTests(jsonTransportStub((path, query) => mockGetJsonArray(path, query)));
-});
-afterAll(() => {
-  setApiTransportForTests(null);
-});
+answerReferenceReads();
 
-const fetchIntlRankings = async () => (await intlRankingsResource.revalidate()).data;
+const fetchIntlRankings = async () => (await promised(intlRankingsResource.revalidate())).data;
 
 const row = (overrides: Record<string, unknown>) => ({
   meet: "Worlds",
@@ -40,15 +25,6 @@ const row = (overrides: Record<string, unknown>) => ({
 });
 
 describe("fetchIntlRankings", () => {
-  beforeEach(() => {
-    jest.clearAllMocks();
-    mockSetOfflineCache.mockImplementation(async (_key: string, data: unknown) => ({
-      data,
-      lastSynced: 1,
-    }));
-    mockGetOfflineCache.mockResolvedValue(null);
-  });
-
   it("maps complete rows and drops incomplete ones", async () => {
     mockGetJsonArray.mockResolvedValue([
       row({}),
@@ -78,20 +54,20 @@ describe("fetchIntlRankings", () => {
         ageCategory: "Senior",
       },
     ]);
-    expect(mockSetOfflineCache).toHaveBeenCalledTimes(1);
+    expect(saveCopy).toHaveBeenCalledTimes(1);
   });
 
   it("rejects when the API fails instead of reporting fresh data", async () => {
     mockGetJsonArray.mockRejectedValue(new Error("down"));
     await expect(fetchIntlRankings()).rejects.toThrow("down");
-    expect(mockSetOfflineCache).not.toHaveBeenCalled();
+    expect(saveCopy).not.toHaveBeenCalled();
   });
 
   it("shows an empty fresh answer but leaves the stored download untouched", async () => {
-    mockGetOfflineCache.mockResolvedValue({ data: [{ meet: "Worlds", ranking: 1, name: "Athlete A", weightClass: "89kg", total: 380, percentA: 101.5, gender: "Men", ageCategory: "Senior" }], lastSynced: 5 });
+    readCopy.mockResolvedValue({ data: [{ meet: "Worlds", ranking: 1, name: "Athlete A", weightClass: "89kg", total: 380, percentA: 101.5, gender: "Men", ageCategory: "Senior" }], lastSynced: 5 });
     mockGetJsonArray.mockResolvedValue([row({ gender: "Mixed" })]);
 
     await expect(fetchIntlRankings()).resolves.toEqual([]);
-    expect(mockSetOfflineCache).not.toHaveBeenCalled();
+    expect(saveCopy).not.toHaveBeenCalled();
   });
 });

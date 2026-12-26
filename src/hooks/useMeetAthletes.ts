@@ -1,3 +1,4 @@
+import * as Effect from "effect/Effect";
 import { useMemo, useState } from "react";
 
 import { MeetName } from "@/data/types/meet";
@@ -5,8 +6,8 @@ import { LiftResult } from "@/data/types/athletes";
 import { useMutableResource } from "@/hooks/useMutableResource";
 import { filterSessionAthletes, freshRosterReplacesShown } from "@/lib/athletes";
 import { createMutableResource, defaultIsEqual } from "@/lib/data/mutable-resource";
-import { getSessionAthletesFromMeetCache, saveSessionAthletes } from "@/lib/database/session-roster-cache";
-import { fetchAthletesWithSession } from "@/lib/database/queries";
+import { sessionRosterSaved, storedSessionRoster } from "@/lib/database/session-roster-cache";
+import { latestSessionRoster } from "@/lib/database/queries";
 
 export interface UseMeetAthletesReturn {
   athletes: LiftResult[];
@@ -24,29 +25,20 @@ const sessionAthletesResource = createMutableResource<
   publicRead: true,
   getKey: (meet, sessionNumber, platform) =>
     `athletes:${meet}:session:${sessionNumber}:${platform}`,
-  loadCached: async (meet, sessionNumber, platform) => {
-    const athletes = await getSessionAthletesFromMeetCache(
-      meet,
-      sessionNumber,
-      platform,
-    );
-    return athletes.length > 0
-      ? { data: athletes, lastUpdatedAt: Date.now() }
-      : null;
-  },
+  loadCached: (meet, sessionNumber, platform) =>
+    storedSessionRoster(meet, sessionNumber, platform).pipe(
+      Effect.map((athletes) => (athletes.length > 0 ? { data: athletes, lastUpdatedAt: Date.now() } : null)),
+    ),
   source: {
     kind: "plain",
-    fetch: async (meet, sessionNumber, platform) =>
-      filterSessionAthletes(
-        await fetchAthletesWithSession(meet, sessionNumber, platform),
-        sessionNumber,
-        platform,
+    fetch: (meet, sessionNumber, platform) =>
+      latestSessionRoster(meet, sessionNumber, platform).pipe(
+        Effect.map((athletes) => filterSessionAthletes(athletes, sessionNumber, platform)),
       ),
-    persist: async (data, meet, sessionNumber, platform) => {
-      if (data.length === 0) return null;
-      await saveSessionAthletes(meet, sessionNumber, platform, data);
-      return { data, lastUpdatedAt: Date.now() };
-    },
+    persist: (data, meet, sessionNumber, platform) =>
+      data.length === 0
+        ? Effect.succeed(null)
+        : sessionRosterSaved(meet, sessionNumber, platform, data).pipe(Effect.map(() => ({ data, lastUpdatedAt: Date.now() }))),
   },
   keepCached: (cached, fresh) =>
     !freshRosterReplacesShown(fresh.length, cached.length),

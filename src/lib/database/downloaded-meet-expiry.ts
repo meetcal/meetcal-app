@@ -5,7 +5,7 @@ import { meetCalendarDateAnchor, toMeetCalendarDate } from '@/utils/dateTime';
 import { awaitServerClock, getTrustedNow } from '@/lib/api/server-clock';
 import { devLog } from '@/lib/logger';
 import { allStorageKeys, logged } from '@/lib/device-storage';
-import { bugsAsFailures, promised } from '@/lib/effects';
+import { bugsAsFailures } from '@/lib/effects';
 import { listedEndDates } from './meets-list-cache';
 import { downloadEndDatesUpdated, storedDownloads } from './meet-downloads-registry';
 import { meetDataCleared } from './meet-data-clears';
@@ -22,8 +22,8 @@ export function hasMeetEnded(endDate: string, now: number): boolean {
   return endOfMeetDay < now;
 }
 
-const expiredDownloadsCleared = Effect.gen(function* () {
-  yield* Effect.promise(() => awaitServerClock());
+export const expiredDownloadsCleared = Effect.gen(function* () {
+  yield* awaitServerClock();
   const trustedNow = getTrustedNow();
   if (!trustedNow) {
     devLog('Skipping downloaded meet expiry: no server clock sample yet');
@@ -49,8 +49,4 @@ const expiredDownloadsCleared = Effect.gen(function* () {
       Effect.catch(logged('Error clearing expired downloaded meet:')),
     );
   }
-});
-
-export function clearExpiredDownloadedMeets(): Promise<void> {
-  return promised(expiredDownloadsCleared.pipe(Effect.catch(logged('Error clearing expired downloaded meets:'))));
-}
+}).pipe(bugsAsFailures, Effect.catch(logged('Error clearing expired downloaded meets:')));

@@ -1,8 +1,7 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { getMeetWriteGeneration, initStore } from "@/lib/database/offline-store-index";
-import { getSessionAthletesFromMeetCache, saveSessionAthletes } from "@/lib/database/session-roster-cache";
 import { clearStorage, storeItem, storedKeys } from "@/test-support/stored";
-import { saveMeetAthletes } from "@/test-support/promised";
+import { getSessionAthletesFromMeetCache, saveMeetAthletes, saveSessionAthletes } from "@/test-support/promised";
 
 let mockTrustedNow: () => Date | null = () => new Date();
 

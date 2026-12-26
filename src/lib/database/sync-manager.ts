@@ -1,6 +1,9 @@
+import * as Effect from 'effect/Effect';
 import { AppState, type NativeEventSubscription } from 'react-native';
 import type { MeetName } from '@/data/types/meet';
 import { scheduleResource } from '@/lib/database/schedule-resource';
+import { logged } from '@/lib/device-storage';
+import { bugsAsFailures, promised } from '@/lib/effects';
 import { isNetworkAvailable } from '@/lib/networkUtils';
 import { devLog } from '../logger';
 
@@ -49,29 +52,35 @@ export class SyncManager {
     }, SYNC_INTERVAL_MS);
   }
 
-  public async syncIfNeeded(): Promise<void> {
-    if (this.isSyncing) {
-      devLog('Already syncing, skipping...');
-      return;
-    }
+  public syncIfNeeded(): Promise<void> {
+    return promised(Effect.suspend(() => this.syncedUnlessRunning()));
+  }
+
+  private syncedUnlessRunning() {
+    if (this.isSyncing) return Effect.sync(() => devLog('Already syncing, skipping...'));
 
     const previousSyncStartedAt = this.lastSyncStartedAt;
-    try {
-      this.isSyncing = true;
-      const hasNetwork = await isNetworkAvailable();
-      if (!hasNetwork) {
-        return;
-      }
-      this.lastSyncStartedAt = Date.now();
+    this.isSyncing = true;
+    return this.synced().pipe(
+      bugsAsFailures,
+      Effect.tapError((failure) => {
+        this.lastSyncStartedAt = previousSyncStartedAt;
+        return logged('Sync failed:')(failure);
+      }),
+      Effect.ensuring(
+        Effect.sync(() => {
+          this.isSyncing = false;
+        }),
+      ),
+    );
+  }
 
-      await scheduleResource.revalidate(this.meetId);
-    } catch (error) {
-      this.lastSyncStartedAt = previousSyncStartedAt;
-      console.error('Sync failed:', error);
-      throw error;
-    } finally {
-      this.isSyncing = false;
-    }
+  private synced() {
+    return Effect.gen({ self: this }, function* () {
+      if (!(yield* Effect.promise(isNetworkAvailable))) return;
+      this.lastSyncStartedAt = Date.now();
+      yield* scheduleResource.revalidate(this.meetId);
+    });
   }
 
   public stopSync() {

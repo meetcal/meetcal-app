@@ -1,7 +1,7 @@
-import { fetchApiClubMeets } from '@/lib/api/clubs-api';
 import { isolateApiTests } from '@/test-support/api-test-state';
 import { answer, installTransport } from '@/test-support/recording-transport';
 import { SUBSCRIBER_PASS, subscribeTestUser } from '@/test-support/subscriber';
+import { fetchApiClubMeets } from '@/test-support/promised';
 
 beforeEach(subscribeTestUser);
 isolateApiTests();

@@ -9,11 +9,11 @@ import { type ApiMeetPackage, freshMeetPackage, type FreshMeetPackage, meetPacka
 import { reading } from '@/lib/api/meetcal-api';
 import { readApiAthletes, readApiLiftingResult } from '@/lib/api/api-athlete-mappers';
 import { mapApiSchedule } from '@/lib/api/api-meet-mappers';
-import { decoding, storage } from '@/lib/device-storage';
+import { decoding } from '@/lib/device-storage';
 import { packageEtagCleared, storedPackageEtag } from './package-etags';
 import { namesWithChangedPackageData, packageYearBests, storedYearBests, yearBestsSaved } from './package-bests-snapshot';
 import { pendingNamesSaved } from './history-download-state';
-import { requireStored, scheduleResource } from './schedule-resource';
+import { scheduleResource, storeRequired } from './schedule-resource';
 
 export function validatePrefetchedLiftingResults(
   meet: MeetName,
@@ -94,7 +94,7 @@ export const meetPackageIngested = Effect.fnUntraced(function* (
   const { schedule, athletes, athleteNames, results, yearBests } = rows;
   const changedNames = options.findChanges ? yield* changedNamesRecorded(meet, rows) : null;
 
-  yield* storage(async () => requireStored(await scheduleResource.publishFresh(schedule, meet)));
+  yield* storeRequired(yield* scheduleResource.publishFresh(schedule, meet));
   const rosterSaved = yield* meetAthletesSaved(meet, athletes);
 
   if (results.length > 0) {

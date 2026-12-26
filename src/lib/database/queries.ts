@@ -1,5 +1,4 @@
 import * as Effect from 'effect/Effect';
-import type * as Result from 'effect/Result';
 
 import type { LiftResult } from '@/data/types/athletes';
 import { MeetName } from '@/data/types/meet';
@@ -10,28 +9,14 @@ import {
 import type { ReadFailure } from '@/lib/api/meetcal-api';
 import { plainRoster, sessionRoster, taggedRoster } from '@/lib/api/meets-api';
 import type { TaggedAnswer } from '@/lib/api/revalidated-reads';
+import { joined, type Flights } from '@/lib/data/flights';
 import { logged } from '@/lib/device-storage';
-import { promised, thrownError } from '@/lib/effects';
+import { thrownError } from '@/lib/effects';
 
-type Flights<A> = Map<string, Promise<Result.Result<A, ReadFailure>>>;
-
-const joined = <A>(flights: Flights<A>, key: string, read: Effect.Effect<A, ReadFailure>): Effect.Effect<A, ReadFailure> =>
-  Effect.suspend(() => {
-    const flight =
-      flights.get(key) ??
-      Effect.runPromise(Effect.result(read)).finally(() => {
-        flights.delete(key);
-      });
-    flights.set(key, flight);
-    return Effect.promise(() => flight).pipe(Effect.flatMap(Effect.fromResult));
-  });
-
-const mockedMeet = (meet: MeetName) => (__DEV__ ? Effect.promise(() => isMockedMeet(meet)) : Effect.succeed(false));
-
-const sessionRostersInFlight: Flights<LiftResult[]> = new Map();
+const sessionRostersInFlight: Flights<LiftResult[], ReadFailure> = new Map();
 
 const sessionRosterRead = Effect.fnUntraced(function* (meet: MeetName, sessionNumber: number, platform: string) {
-  if (yield* mockedMeet(meet)) return getMockAthletesWithSession(meet, sessionNumber, platform);
+  if (yield* isMockedMeet(meet)) return getMockAthletesWithSession(meet, sessionNumber, platform);
   return yield* sessionRoster(meet, sessionNumber, platform).pipe(
     Effect.tapError(logged(`Error fetching the athletes of session ${sessionNumber} ${platform} of ${meet}:`)),
   );
@@ -40,13 +25,9 @@ const sessionRosterRead = Effect.fnUntraced(function* (meet: MeetName, sessionNu
 export const latestSessionRoster = (meet: MeetName, sessionNumber: number, platform: string) =>
   joined(sessionRostersInFlight, `${meet}:${sessionNumber}:${platform}`, sessionRosterRead(meet, sessionNumber, platform));
 
-export function fetchAthletesWithSession(meet: MeetName, sessionNumber: number, platform: string): Promise<LiftResult[]> {
-  return promised(latestSessionRoster(meet, sessionNumber, platform));
-}
-
 export type RosterAnswer = TaggedAnswer<LiftResult[]>;
 
-const rostersInFlight: Flights<RosterAnswer> = new Map();
+const rostersInFlight: Flights<RosterAnswer, ReadFailure> = new Map();
 
 const untaggedRoster = (meet: MeetName, sessionsFailure: ReadFailure) =>
   Effect.sync(() => {
@@ -57,7 +38,7 @@ const untaggedRoster = (meet: MeetName, sessionsFailure: ReadFailure) =>
   );
 
 const rosterRead = Effect.fnUntraced(function* (meet: MeetName, knownTag: string | null) {
-  if (yield* mockedMeet(meet)) return { status: 'fresh', value: getMockAthletesWithSession(meet), tag: null } satisfies RosterAnswer;
+  if (yield* isMockedMeet(meet)) return { status: 'fresh', value: getMockAthletesWithSession(meet), tag: null } satisfies RosterAnswer;
   return yield* taggedRoster(meet, knownTag).pipe(Effect.catch((failure) => untaggedRoster(meet, failure)));
 });
 

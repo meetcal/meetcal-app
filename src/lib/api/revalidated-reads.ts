@@ -5,7 +5,6 @@ import { HTTP_VALIDATOR_CACHE_LIMIT, usableEtag, ValidatorCache, type ValidatorE
 import { assertObject } from '@/lib/api/api-validators';
 import { decodeJsonText, reading, requested, type ReadFailure } from '@/lib/api/meetcal-api';
 import { accessPassGeneration, isPremiumCall } from '@/lib/api/premium-queries';
-import { promised } from '@/lib/effects';
 
 type ConditionalAnswer =
   | { status: 'full'; body: unknown; etag: string | null }
@@ -69,10 +68,6 @@ export const revalidated = <T>(
       Effect.map(({ answer }) => answer),
     );
   });
-
-export function revalidateTagged<T>(...asked: Parameters<typeof revalidated<T>>): Promise<TaggedAnswer<T>> {
-  return promised(revalidated(...asked));
-}
 
 function validatedShare<T>(shared: SharedAnswer, validate: (json: unknown) => T): Effect.Effect<TaggedAnswer<T>, ReadFailure> {
   if (shared.status === 'unchanged') return Effect.succeed(shared);
@@ -147,12 +142,10 @@ export function copiedList(answer: TaggedAnswer<readonly string[]>): TaggedAnswe
   return answer.status === 'fresh' ? { ...answer, value: [...answer.value] } : answer;
 }
 
-export async function getRevalidated<T>(
+export const freshlyRead = <T>(
   path: string,
   fn: string,
   args: Record<string, unknown>,
   validate: (json: unknown) => T,
   keyArgs: Record<string, unknown> = args,
-): Promise<T> {
-  return freshValue(await revalidateTagged(path, fn, args, validate, { keyArgs }), path);
-}
+) => revalidated(path, fn, args, validate, { keyArgs }).pipe(Effect.flatMap((answer) => reading(() => freshValue(answer, path))));

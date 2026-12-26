@@ -1,5 +1,7 @@
+import * as Effect from 'effect/Effect';
+
 import { assertHasFields, nullableNumber, nullableString, validateRows, validateStringList } from '@/lib/api/api-validators';
-import { copiedList, freshValue, getRevalidated, revalidateTagged, type TaggedAnswer } from '@/lib/api/revalidated-reads';
+import { copiedList, freshlyRead, revalidated } from '@/lib/api/revalidated-reads';
 
 export type ApiRecordRow = {
   age_category: string | null;
@@ -142,16 +144,12 @@ function validateApiAdaptiveRecords(
   }));
 }
 
-type Rows<T> = readonly Readonly<T>[];
-
 export type RecordsFilter = { federation?: string; ageCategory?: string; gender?: string };
 
-export function fetchApiRecordsTagged(
-  knownTag: string | null,
-  filter: RecordsFilter = {},
-): Promise<TaggedAnswer<Rows<ApiRecordRow>>> {
-  return revalidateTagged('/data/records', 'reference:records', { ...filter }, validateApiRecords, { knownTag });
-}
+export const recordsTagged = (knownTag: string | null, filter: RecordsFilter = {}) =>
+  revalidated('/data/records', 'reference:records', { ...filter }, validateApiRecords, { knownTag });
+
+export const allRecords = Effect.suspend(() => freshlyRead('/data/records', 'reference:records', {}, validateApiRecords));
 
 export type ApiRecordCategory = { record_type: string; gender: string; age_category: string };
 
@@ -167,9 +165,9 @@ function validateApiRecordCategories(json: unknown): readonly Readonly<ApiRecord
   );
 }
 
-export async function fetchApiRecordCategories(): Promise<Rows<ApiRecordCategory>> {
-  return getRevalidated('/data/record-categories', 'reference:recordCategories', {}, validateApiRecordCategories);
-}
+export const recordCategories = Effect.suspend(() =>
+  freshlyRead('/data/record-categories', 'reference:recordCategories', {}, validateApiRecordCategories),
+);
 
 export type ApiQualifyingTotalCategory = { event_name: string; gender: string; age_category: string };
 
@@ -185,100 +183,34 @@ function validateApiQualifyingTotalCategories(json: unknown): readonly Readonly<
   );
 }
 
-export async function fetchApiQualifyingTotalCategories(): Promise<Rows<ApiQualifyingTotalCategory>> {
-  return getRevalidated(
-    '/data/qualifying-total-categories',
-    'reference:qualifyingTotalCategories',
-    {},
-    validateApiQualifyingTotalCategories,
-  );
-}
+export const qualifyingTotalCategories = Effect.suspend(() =>
+  freshlyRead('/data/qualifying-total-categories', 'reference:qualifyingTotalCategories', {}, validateApiQualifyingTotalCategories),
+);
 
-export async function fetchApiRecords(): Promise<Rows<ApiRecordRow>> {
-  return freshValue(await fetchApiRecordsTagged(null), '/data/records');
-}
-
-export function fetchApiStandardsTagged(knownTag: string | null): Promise<TaggedAnswer<Rows<ApiStandardRow>>> {
-  return revalidateTagged('/data/standards', 'reference:standards', {}, validateApiStandards, { knownTag });
-}
+export const standardsTagged = (knownTag: string | null) =>
+  revalidated('/data/standards', 'reference:standards', {}, validateApiStandards, { knownTag });
 
 export type QualifyingTotalsFilter = { event?: string; ageCategory?: string; gender?: string };
 
-export function fetchApiQualifyingTotalsTagged(
-  knownTag: string | null,
-  filter: QualifyingTotalsFilter = {},
-): Promise<TaggedAnswer<Rows<ApiQualifyingTotalRow>>> {
-  return revalidateTagged(
-    '/data/qualifying-totals',
-    'reference:qualifyingTotals',
-    { ...filter },
-    validateApiQualifyingTotals,
-    { knownTag },
+export const qualifyingTotalsTagged = (knownTag: string | null, filter: QualifyingTotalsFilter = {}) =>
+  revalidated('/data/qualifying-totals', 'reference:qualifyingTotals', { ...filter }, validateApiQualifyingTotals, { knownTag });
+
+export const intlRankingsTagged = (knownTag: string | null) =>
+  revalidated('/data/intl-rankings', 'reference:intlRankings', {}, validateApiIntlRankings, { knownTag });
+
+export const nationalRankingsTagged = (knownTag: string | null, federation: string, ageCategory: string) =>
+  revalidated('/data/nat-rankings', 'reference:nationalRankings', { federation, ageCategory }, validateApiNationalRankings, { knownTag });
+
+export const wsoRecordsTagged = (knownTag: string | null, wso: string, ageCategory?: string, gender?: string) =>
+  revalidated('/data/wso/records', 'reference:wsoRecords', { wso, ageCategory, gender }, validateApiWsoRecords, { knownTag });
+
+export const adaptiveRecords = (gender: string) =>
+  freshlyRead('/data/adaptive', 'reference:adaptiveRecords', { gender }, validateApiAdaptiveRecords);
+
+export const wsoListTagged = (knownTag: string | null) =>
+  revalidated('/data/wso/', 'reference:wsoList', {}, (json) => validateStringList(json, '/data/wso/'), { knownTag }).pipe(Effect.map(copiedList));
+
+export const wsoAgeGroups = (wso: string) =>
+  freshlyRead('/data/wso/age-groups', 'reference:wsoAgeGroups', { wso }, (json) => validateStringList(json, '/data/wso/age-groups')).pipe(
+    Effect.map((ageGroups) => [...ageGroups]),
   );
-}
-
-export function fetchApiIntlRankingsTagged(knownTag: string | null): Promise<TaggedAnswer<Rows<ApiIntlRankingRow>>> {
-  return revalidateTagged('/data/intl-rankings', 'reference:intlRankings', {}, validateApiIntlRankings, { knownTag });
-}
-
-export function fetchApiNationalRankingsTagged(
-  knownTag: string | null,
-  federation: string,
-  ageCategory: string,
-): Promise<TaggedAnswer<Rows<ApiNationalRankingRow>>> {
-  return revalidateTagged(
-    '/data/nat-rankings',
-    'reference:nationalRankings',
-    { federation, ageCategory },
-    validateApiNationalRankings,
-    { knownTag },
-  );
-}
-
-export function fetchApiWsoRecordsTagged(
-  knownTag: string | null,
-  wso: string,
-  ageCategory?: string,
-  gender?: string,
-): Promise<TaggedAnswer<Rows<ApiWsoRecordRow>>> {
-  return revalidateTagged(
-    '/data/wso/records',
-    'reference:wsoRecords',
-    { wso, ageCategory, gender },
-    validateApiWsoRecords,
-    { knownTag },
-  );
-}
-
-function fetchApiAdaptiveRecordsTagged(
-  knownTag: string | null,
-  gender: string,
-): Promise<TaggedAnswer<Rows<ApiAdaptiveRecordRow>>> {
-  return revalidateTagged(
-    '/data/adaptive',
-    'reference:adaptiveRecords',
-    { gender },
-    validateApiAdaptiveRecords,
-    { knownTag },
-  );
-}
-
-export async function fetchApiAdaptiveRecords(gender: string): Promise<Rows<ApiAdaptiveRecordRow>> {
-  return freshValue(await fetchApiAdaptiveRecordsTagged(null, gender), '/data/adaptive');
-}
-
-export async function fetchApiWsoListTagged(knownTag: string | null): Promise<TaggedAnswer<string[]>> {
-  return copiedList(
-    await revalidateTagged('/data/wso/', 'reference:wsoList', {}, (json) => validateStringList(json, '/data/wso/'), {
-      knownTag,
-    }),
-  );
-}
-
-export async function fetchApiWsoAgeGroups(wso: string): Promise<string[]> {
-  return [
-    ...(await getRevalidated('/data/wso/age-groups', 'reference:wsoAgeGroups', { wso }, (json) =>
-      validateStringList(json, '/data/wso/age-groups'),
-    )),
-  ];
-}

@@ -4,7 +4,6 @@ import { removeAllStored } from "@/lib/database/storage-batches";
 import { clearAllAthleteHistory } from "@/lib/database/athlete-history-clears";
 import { clearAllMeetData, clearMeetData, storedMeets } from "@/lib/database/meet-data-clears";
 import { promised } from "@/lib/effects";
-import { clearExpiredDownloadedMeets } from "@/lib/database/downloaded-meet-expiry";
 import { meetYearBestsForgotten } from "@/lib/database/package-bests-snapshot";
 import { PACKAGE_ETAG_STORAGE_KEY } from "@/lib/database/package-etags";
 import { getExplicitlyDownloadedMeetIds } from "@/lib/database/meet-downloads-registry";
@@ -12,6 +11,7 @@ import { initStore } from "@/lib/database/offline-store-index";
 import { captureClearEpoch, registerInFlightPrefetchSettler, resetOfflineClearsForTests, wasClearedSince } from "@/lib/database/offline-clears";
 import { clearStorage, failNextWriteOf, isStored, removeStoredItem, storeItem, storedItem, storedKeys, whileFirstReads } from "@/test-support/stored";
 import {
+  clearExpiredDownloadedMeets,
   clearImplicitMeetData,
   getMeetData,
   markMeetExplicitlyDownloaded,
@@ -23,10 +23,7 @@ import {
 
 let mockTrustedNow: () => Date | null = () => new Date();
 
-jest.mock("@/lib/api/server-clock", () => ({
-  awaitServerClock: async () => null,
-  getTrustedNow: () => mockTrustedNow(),
-}));
+jest.mock("@/lib/api/server-clock", () => jest.requireActual<typeof import("@/test-support/mocked-clock")>("@/test-support/mocked-clock").mockedServerClock(() => mockTrustedNow()));
 
 jest.mock("@/lib/database/storage-batches", () => {
   const actual = jest.requireActual("@/lib/database/storage-batches");

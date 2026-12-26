@@ -1,12 +1,11 @@
 import React from "react";
 import { act, create } from "react-test-renderer";
 import { useMutableResource } from "@/hooks/useMutableResource";
-import {
-  createMutableResource,
-  ResourceCacheEntry,
-} from "@/lib/data/mutable-resource";
+import { ResourceCacheEntry } from "@/lib/data/mutable-resource";
+import { createPromisedResource } from "@/test-support/promised-resource";
 import { itemAt } from "@/test-support/checked-access";
 import { flushEffects } from "@/test-support/async";
+import { promised } from "@/lib/effects";
 
 jest.mock("@/lib/networkUtils", () => ({
   onReconnect: jest.fn(() => () => {}),
@@ -19,7 +18,7 @@ describe("useMutableResource", () => {
     null;
 
   function harness(
-    resource: ReturnType<typeof createMutableResource<Row[], [string]>>,
+    resource: ReturnType<typeof createPromisedResource<Row[], [string]>>,
     initialParam: string | null,
   ) {
     function Harness({ param }: { param: string | null }) {
@@ -49,7 +48,7 @@ describe("useMutableResource", () => {
 
   it("compares a refresh with what is on screen and keeps its identity when unchanged", async () => {
     const persist = jest.fn(async () => null);
-    const resource = createMutableResource<Row[], [string]>({
+    const resource = createPromisedResource<Row[], [string]>({
       getKey: (param) => `identity:${param}`,
       loadCached: async () => ({ data: [{ id: "same" }], lastUpdatedAt: 1 }),
       source: { kind: "plain", fetch: async () => [{ id: "same" }], persist },
@@ -74,7 +73,7 @@ describe("useMutableResource", () => {
     function resourceOverDisk(kind: "plain" | "tagged") {
       const disk: { entry: StoredRows } = { entry: { data: rows, lastUpdatedAt: 1, tag: kind === "tagged" ? '"v1"' : null } };
       const persist = jest.fn(async (data: Row[], tag: string | null) => (disk.entry = { data, lastUpdatedAt: 2, tag }));
-      const resource = createMutableResource<Row[], [string]>({
+      const resource = createPromisedResource<Row[], [string]>({
         getKey: (param) => `cleared-${kind}:${param}`,
         loadCached: async () => disk.entry,
         source:
@@ -138,7 +137,7 @@ describe("useMutableResource", () => {
       .mockRejectedValueOnce(new Error("disk full"))
       .mockImplementation(async (data) => ({ data, lastUpdatedAt: 3 }));
     jest.spyOn(console, "warn").mockImplementation(() => {});
-    const resource = createMutableResource<Row[], [string]>({
+    const resource = createPromisedResource<Row[], [string]>({
       getKey: (param) => `stored-again:${param}`,
       loadCached: async () => ({ data: [{ id: "old" }], lastUpdatedAt: 1 }),
       source: {
@@ -171,7 +170,7 @@ describe("useMutableResource", () => {
       .mockResolvedValueOnce([{ id: "old" }])
       .mockResolvedValue([{ id: "new" }]);
     jest.spyOn(console, "warn").mockImplementation(() => {});
-    const resource = createMutableResource<Row[], [string]>({
+    const resource = createPromisedResource<Row[], [string]>({
       getKey: (param) => `published-unstored:${param}`,
       loadCached: async () => ({ data: [{ id: "old" }], lastUpdatedAt: 1 }),
       source: {
@@ -186,7 +185,7 @@ describe("useMutableResource", () => {
     expect(persist).not.toHaveBeenCalled();
 
     await act(async () => {
-      await resource.revalidate("a");
+      await promised(resource.revalidate("a"));
     });
     expect(captured!.data).toEqual([{ id: "new" }]);
     expect(persist).toHaveBeenCalledTimes(1);
@@ -204,7 +203,7 @@ describe("useMutableResource", () => {
       data: [{ id: "cached" }],
       lastUpdatedAt: 1,
     };
-    const resource = createMutableResource<Row[], [string]>({
+    const resource = createPromisedResource<Row[], [string]>({
       getKey: (param) => `offline:${param}`,
       loadCached: async () => cached,
       source: {
@@ -227,7 +226,7 @@ describe("useMutableResource", () => {
 
   it("takes a revalidate started elsewhere, keeping the value when it is unchanged", async () => {
     let fresh: Row[] = [{ id: "v1" }];
-    const resource = createMutableResource<Row[], [string]>({
+    const resource = createPromisedResource<Row[], [string]>({
       getKey: (param) => `shared:${param}`,
       loadCached: async () => null,
       source: {
@@ -244,26 +243,26 @@ describe("useMutableResource", () => {
 
     fresh = [{ id: "v1" }];
     await act(async () => {
-      await resource.revalidate("a");
+      await promised(resource.revalidate("a"));
     });
     expect(captured!.data).toBe(first);
 
     fresh = [{ id: "v2" }];
     await act(async () => {
-      await resource.revalidate("a");
+      await promised(resource.revalidate("a"));
     });
     expect(captured!.data).toEqual([{ id: "v2" }]);
 
     fresh = [{ id: "other" }];
     await act(async () => {
-      await resource.revalidate("b");
+      await promised(resource.revalidate("b"));
     });
     expect(captured!.data).toEqual([{ id: "v2" }]);
   });
 
   it("does not repaint a published answer with a disk copy read before it", async () => {
     let releaseCache!: (entry: ResourceCacheEntry<Row[]>) => void;
-    const resource = createMutableResource<Row[], [string]>({
+    const resource = createPromisedResource<Row[], [string]>({
       getKey: (param) => `race:${param}`,
       loadCached: jest
         .fn()
@@ -286,7 +285,7 @@ describe("useMutableResource", () => {
     harness(resource, "a");
     await flushEffects();
     await act(async () => {
-      await resource.revalidate("a");
+      await promised(resource.revalidate("a"));
     });
     expect(captured!.data).toEqual([{ id: "fresh" }]);
 
@@ -299,7 +298,7 @@ describe("useMutableResource", () => {
   });
 
   it("reports an error when there is no cache to fall back on", async () => {
-    const resource = createMutableResource<Row[], [string]>({
+    const resource = createPromisedResource<Row[], [string]>({
       getKey: (param) => `nocache:${param}`,
       loadCached: async () => null,
       source: {
@@ -321,7 +320,7 @@ describe("useMutableResource", () => {
 
   it("does not let a slow request for the old key overwrite the new one", async () => {
     const resolvers = new Map<string, (rows: Row[]) => void>();
-    const resource = createMutableResource<Row[], [string]>({
+    const resource = createPromisedResource<Row[], [string]>({
       getKey: (param) => `switch:${param}`,
       loadCached: async () => null,
       source: {
@@ -358,7 +357,7 @@ describe("useMutableResource", () => {
 
   it("stays idle until params arrive, then loads", async () => {
     const fetch = jest.fn(async () => [{ id: "fresh" }]);
-    const resource = createMutableResource<Row[], [string]>({
+    const resource = createPromisedResource<Row[], [string]>({
       getKey: (param) => `gated:${param}`,
       loadCached: async () => null,
       source: {
@@ -397,7 +396,7 @@ describe("useMutableResource", () => {
 
   it("clears refreshError once a revalidate succeeds", async () => {
     let shouldFail = true;
-    const resource = createMutableResource<Row[], [string]>({
+    const resource = createPromisedResource<Row[], [string]>({
       getKey: (param) => `recover:${param}`,
       loadCached: async () => ({ data: [{ id: "cached" }], lastUpdatedAt: 1 }),
       source: {
@@ -428,7 +427,7 @@ describe("useMutableResource", () => {
   });
 
   it("resolves false from a refresh that failed, without rejecting", async () => {
-    const resource = createMutableResource<Row[], [string]>({
+    const resource = createPromisedResource<Row[], [string]>({
       getKey: (param) => `refresh-outcome:${param}`,
       loadCached: async () => ({ data: [{ id: "cached" }], lastUpdatedAt: 1 }),
       source: {
@@ -453,7 +452,7 @@ describe("useMutableResource", () => {
     expect(captured!.refreshError).toBe("Offline");
   });
   it("clears previous rows and metadata when selection becomes unavailable", async () => {
-    const resource = createMutableResource<Row[], [string]>({
+    const resource = createPromisedResource<Row[], [string]>({
       getKey: (param) => `disabled:${param}`,
       loadCached: async () => null,
       source: {
@@ -476,7 +475,7 @@ describe("useMutableResource", () => {
   });
 
   it("reports a new key failure as an initial error after a warm previous key", async () => {
-    const resource = createMutableResource<Row[], [string]>({
+    const resource = createPromisedResource<Row[], [string]>({
       getKey: (param) => `warm-switch:${param}`,
       loadCached: async (param) => param === "a"
         ? { data: [{ id: "a" }], lastUpdatedAt: 1 }
@@ -502,7 +501,7 @@ describe("useMutableResource", () => {
 
   describe("the render where the key changes", () => {
     function recordingHarness(
-      resource: ReturnType<typeof createMutableResource<Row[], [string]>>,
+      resource: ReturnType<typeof createPromisedResource<Row[], [string]>>,
     ) {
       const renders: { param: string | null; isInitialLoading: boolean; ids: string[] }[] = [];
       function Recorder({ param }: { param: string | null }) {
@@ -533,7 +532,7 @@ describe("useMutableResource", () => {
     }
 
     function rowsResource() {
-      return createMutableResource<Row[], [string]>({
+      return createPromisedResource<Row[], [string]>({
         getKey: (param) => `rows:${param}`,
         loadCached: async (param) => ({ data: [{ id: param }], lastUpdatedAt: 1 }),
         source: {

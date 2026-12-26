@@ -98,14 +98,14 @@ const OWNED_NAMES = [
   },
   {
     kind: 'import',
-    names: ['getCachedMeets'],
+    names: ['cachedMeetNamed'],
     in: 'src/',
-    owners: [MEETS_LIST_RESOURCE, 'src/lib/database/meets-fetch.ts', 'src/lib/database/downloaded-meet-expiry.ts'],
+    owners: ['src/lib/database/meets-fetch.ts'],
     instead: READ_THE_MEETS_LIST,
   },
   {
     kind: 'import',
-    names: ['setCachedMeets', 'fetchApiMeets'],
+    names: ['cachedMeets', 'meetsListSaved', 'meetsList'],
     in: 'src/',
     owners: [MEETS_LIST_RESOURCE],
     instead: READ_THE_MEETS_LIST,

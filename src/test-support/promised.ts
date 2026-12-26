@@ -1,24 +1,54 @@
 import * as Effect from 'effect/Effect';
 
+import { clubMeets, clubMeetStats, clubNamesTagged } from '@/lib/api/clubs-api';
 import { freshMeetPackage, meetPackageUnlessUnchanged } from '@/lib/api/meet-package-api';
+import {
+  adaptiveRecords,
+  allRecords,
+  intlRankingsTagged,
+  nationalRankingsTagged,
+  qualifyingTotalCategories,
+  qualifyingTotalsTagged,
+  recordCategories,
+  recordsTagged,
+  standardsTagged,
+  wsoAgeGroups,
+  wsoListTagged,
+  wsoRecordsTagged,
+} from '@/lib/api/reference-api';
+import { revalidated, type TaggedAnswer } from '@/lib/api/revalidated-reads';
 import { athleteLookup, athleteSearch, recentResults, resultsByNames, yearBestsByNames } from '@/lib/api/results-api';
 import { wrappedAnswer } from '@/lib/api/wrapped-api';
-import { plainRoster, sessionRoster, taggedRoster } from '@/lib/api/meets-api';
+import { meetByName, meetSchedule, meetsList, plainRoster, sessionRoster, taggedRoster } from '@/lib/api/meets-api';
 import { athleteBestsSaved, storedAthleteBests } from '@/lib/database/athlete-bests-store';
 import { orphanedHistoryPruned } from '@/lib/database/athlete-history-clears';
 import { athleteHistoryDownloaded, athleteHistoryPlanned, type HistoryPass } from '@/lib/database/athlete-history-download';
 import { athleteHistoriesSaved, cachedAthleteResults, cachedResults, namesWithoutHistory } from '@/lib/database/athlete-history-store';
 import { browsedResults, browsedResultsSaved } from '@/lib/database/browsed-athlete-results';
+import { expiredDownloadsCleared } from '@/lib/database/downloaded-meet-expiry';
 import { historyDownloadPlanned, historySynced, historySyncedAt, pendingHistory, pendingHistorySaved, pendingNamesSaved } from '@/lib/database/history-download-state';
 import { cachedMeetsListCleared, meetAccessTouched, oldMeetDataCleanedUp } from '@/lib/database/meet-cache-eviction';
 import { implicitMeetDataCleared } from '@/lib/database/meet-data-clears';
-import { downloadForgotten, downloadRecorded, recordedDownloads } from '@/lib/database/meet-downloads-registry';
+import { downloadForgotten, downloadRecorded, explicitlyDownloaded, recordedDownloads } from '@/lib/database/meet-downloads-registry';
 import { storedMeetData, storedMeetResults } from '@/lib/database/meet-data-reads';
-import { meetAthletesSaved, meetLiftingResultsSaved, storedRosterCurrent } from '@/lib/database/meet-data-saves';
+import { meetAthletesSaved, meetLiftingResultsSaved, scheduleVerified, storedRosterCurrent } from '@/lib/database/meet-data-saves';
+import { cachedMeetNamed, cachedMeets, meetsListSaved } from '@/lib/database/meets-list-cache';
 import { meetAthletesSyncedAt, meetAthletesTag, meetEntryUpdated } from '@/lib/database/offline-store-index';
+import {
+  boundedCacheEntry,
+  boundedCacheEntryRemoved,
+  boundedCacheEntryWritten,
+  boundedCacheKeys,
+  offlineCopy,
+  offlineCopySaved,
+  type OfflineCacheEntry,
+} from '@/lib/database/offline-cache';
+import type { ReadCached } from '@/lib/database/cached-shapes';
 import { storedYearBests, yearBestsSaved } from '@/lib/database/package-bests-snapshot';
 import { packageEtagCleared, packageEtagSaved, storedPackageEtag } from '@/lib/database/package-etags';
-import { latestRoster } from '@/lib/database/queries';
+import { latestRoster, latestSessionRoster } from '@/lib/database/queries';
+import { sessionRosterSaved, storedSessionRoster } from '@/lib/database/session-roster-cache';
+import { networkRequired } from '@/lib/database/tagged-read';
 import { promised } from '@/lib/effects';
 
 const promising =
@@ -48,6 +78,8 @@ export const touchMeetAccess = promising(meetAccessTouched);
 export const clearCachedMeetsList = promising(() => cachedMeetsListCleared);
 export const markMeetExplicitlyDownloaded = (meet: string, downloaded: boolean, options?: { endDate?: string }) =>
   promised(downloaded ? downloadRecorded(meet, options?.endDate) : downloadForgotten(meet));
+export const isMeetExplicitlyDownloaded = promising(explicitlyDownloaded);
+export const clearExpiredDownloadedMeets = promising(() => expiredDownloadsCleared);
 export const getExplicitMeetDownloadEntries = promising(() => recordedDownloads);
 export const cleanupOldMeetData = promising(() => oldMeetDataCleanedUp);
 export const updateMeetEntry = promising(meetEntryUpdated);
@@ -72,6 +104,14 @@ type HistoryPlanInput = Omit<Parameters<typeof historyDownloadPlanned<never>>[0]
 export const planHistoryDownload = ({ findMissing, ...input }: HistoryPlanInput & { findMissing: () => Promise<string[]> }) =>
   promised(historyDownloadPlanned({ ...input, missingNames: Effect.promise(findMissing) }));
 
+export const fetchApiMeetByName = promising(meetByName);
+export const fetchApiMeets = promising(() => meetsList);
+export const fetchApiSchedule = promising(meetSchedule);
+export const getCachedMeets = promising(() => cachedMeets);
+export const setCachedMeets = promising(meetsListSaved);
+export const getCachedMeetByName = promising(cachedMeetNamed);
+export const markMeetScheduleVerified = promising(scheduleVerified);
+
 export const fetchApiRosterTagged = promising(taggedRoster);
 export const fetchAthlete = promising(athleteLookup);
 export const fetchApiResultsByNames = promising(resultsByNames);
@@ -87,3 +127,33 @@ const freshAnswer = (meet: string, historyCutoffDate: string) =>
 
 export const fetchApiMeetPackageConditional = (meet: string, historyCutoffDate = '2024-01-01', ifNoneMatch?: string | null) =>
   promised(ifNoneMatch ? meetPackageUnlessUnchanged(meet, historyCutoffDate, ifNoneMatch) : freshAnswer(meet, historyCutoffDate));
+
+export const fetchApiRecords = promising(() => allRecords);
+export const fetchApiRecordsTagged = promising(recordsTagged);
+export const fetchApiRecordCategories = promising(() => recordCategories);
+export const fetchApiQualifyingTotalCategories = promising(() => qualifyingTotalCategories);
+export const fetchApiQualifyingTotalsTagged = promising(qualifyingTotalsTagged);
+export const fetchApiStandardsTagged = promising(standardsTagged);
+export const fetchApiIntlRankingsTagged = promising(intlRankingsTagged);
+export const fetchApiNationalRankingsTagged = promising(nationalRankingsTagged);
+export const fetchApiWsoRecordsTagged = promising(wsoRecordsTagged);
+export const fetchApiWsoListTagged = promising(wsoListTagged);
+export const fetchApiWsoAgeGroups = promising(wsoAgeGroups);
+export const fetchApiAdaptiveRecords = promising(adaptiveRecords);
+export const fetchApiClubNamesTagged = promising(clubNamesTagged);
+export const fetchApiClubMeets = promising(clubMeets);
+export const fetchApiClubMeetStats = promising(clubMeetStats);
+export const revalidateTagged = <T>(...asked: Parameters<typeof revalidated<T>>): Promise<TaggedAnswer<T>> => promised(revalidated(...asked));
+
+export const getOfflineCache = <T>(key: string, read: ReadCached<T>): Promise<OfflineCacheEntry<T> | null> => promised(offlineCopy(key, read));
+export const setOfflineCache = <T>(key: string, data: T, tag?: string | null) => promised(offlineCopySaved(key, data, tag));
+export const readBoundedCacheEntry = <T>(cacheKey: string, entryKey: string, read: ReadCached<T>) =>
+  promised(boundedCacheEntry(cacheKey, entryKey, read));
+export const readBoundedCacheKeys = promising(boundedCacheKeys);
+export const writeBoundedCacheEntry = <T>(...asked: Parameters<typeof boundedCacheEntryWritten<T>>) => promised(boundedCacheEntryWritten(...asked));
+export const removeBoundedCacheEntry = promising(boundedCacheEntryRemoved);
+export const requireNetwork = promising(() => networkRequired);
+
+export const fetchAthletesWithSession = promising(latestSessionRoster);
+export const getSessionAthletesFromMeetCache = promising(storedSessionRoster);
+export const saveSessionAthletes = promising(sessionRosterSaved);

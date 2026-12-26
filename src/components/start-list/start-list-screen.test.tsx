@@ -133,10 +133,13 @@ jest.mock("expo-router", () => ({
 }));
 jest.mock("@/lib/database/meet-data-reads", () => ({ storedMeetData: jest.fn() }));
 jest.mock("@/lib/database/queries", () => ({
-  fetchAthletesWithSession: jest.fn(async () => []),
+  latestSessionRoster: () => jest.requireActual("effect/Effect").succeed([]),
 }));
 jest.mock("@/lib/database/schedule-resource", () => ({
-  scheduleResource: { loadCached: jest.fn(async () => null), revalidate: jest.fn(async () => ({ data: [] })) },
+  scheduleResource: {
+    loadCached: () => jest.requireActual<typeof import("effect/Effect")>("effect/Effect").succeed(null),
+    revalidate: () => jest.requireActual<typeof import("effect/Effect")>("effect/Effect").succeed({ data: [] }),
+  },
 }));
 jest.mock("@/lib/networkUtils", () => ({
   isNetworkAvailable: jest.fn(async () => false),

@@ -6,6 +6,7 @@ import { standardsResource } from "@/lib/database/fetch-standards";
 import { nationalRankingsResource } from "@/lib/database/fetch-national-rankings";
 import { OFFLINE_CACHE_KEYS } from "@/lib/database/offline-cache";
 import { subscribeTestUser } from "@/test-support/subscriber";
+import { promised } from "@/lib/effects";
 
 beforeEach(subscribeTestUser);
 
@@ -53,13 +54,13 @@ afterAll(() => setApiTransportForTests(null));
 describe("tags persisted with offline-cache bodies", () => {
   it("revalidates after a restart with the stored tag and keeps the stored body", async () => {
     const sent = serverWithTag('"s1"', [standardRow]);
-    const first = await standardsResource.revalidate();
+    const first = await promised(standardsResource.revalidate());
     expect(first.changed).toBe(true);
 
     restartProcess();
-    const cached = await standardsResource.loadCached();
+    const cached = await promised(standardsResource.loadCached());
     expect(cached?.tag).toBe('"s1"');
-    const second = await standardsResource.revalidateWithCached(cached);
+    const second = await promised(standardsResource.revalidateWithCached(cached));
     expect(sent).toEqual([undefined, '"s1"']);
     expect(second).toMatchObject({ changed: false, tag: '"s1"' });
     expect(second.data).toBe(cached?.data);
@@ -67,29 +68,29 @@ describe("tags persisted with offline-cache bodies", () => {
 
   it("downloads in full after an app update, whose mapper may read the body differently", async () => {
     const sent = serverWithTag('"s1"', [standardRow]);
-    await standardsResource.revalidate();
+    await promised(standardsResource.revalidate());
 
     restartProcess();
     mockBundle = "update-2:42:3.0.0";
-    const cached = await standardsResource.loadCached();
+    const cached = await promised(standardsResource.loadCached());
     expect(cached?.tag).toBeUndefined();
-    const result = await standardsResource.revalidateWithCached(cached);
+    const result = await promised(standardsResource.revalidateWithCached(cached));
     expect(sent).toEqual([undefined, undefined]);
     expect(result.changed).toBe(false);
 
     restartProcess();
-    const retagged = await standardsResource.loadCached();
+    const retagged = await promised(standardsResource.loadCached());
     expect(retagged?.tag).toBe('"s1"');
   });
 
   it("keeps a tag per browsed entry of a bounded cache", async () => {
     const sent = serverWithTag('"r1"', [{ name: "A Lifter", total: 300, rank: 1 }]);
-    await nationalRankingsResource.revalidate("Senior 89");
+    await promised(nationalRankingsResource.revalidate("Senior 89"));
 
     restartProcess();
-    const cached = await nationalRankingsResource.loadCached("Senior 89");
+    const cached = await promised(nationalRankingsResource.loadCached("Senior 89"));
     expect(cached?.tag).toBe('"r1"');
-    const result = await nationalRankingsResource.revalidateWithCached(cached, "Senior 89");
+    const result = await promised(nationalRankingsResource.revalidateWithCached(cached, "Senior 89"));
     expect(sent).toEqual([undefined, '"r1"']);
     expect(result.changed).toBe(false);
   });
@@ -99,7 +100,7 @@ describe("tags persisted with offline-cache bodies", () => {
       OFFLINE_CACHE_KEYS.standards,
       JSON.stringify({ data: { senior: { men: [], women: [] } }, lastSynced: 1, tag: 7 }),
     );
-    const cached = await standardsResource.loadCached();
+    const cached = await promised(standardsResource.loadCached());
     expect(cached?.tag).toBeUndefined();
   });
 });
