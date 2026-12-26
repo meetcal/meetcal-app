@@ -27,6 +27,12 @@ it('shares one request between callers holding the same tag', async () => {
   expect(taggedRoster).toHaveBeenCalledTimes(1);
 });
 
+it('asks separately for callers holding different tags', async () => {
+  jest.mocked(taggedRoster).mockReturnValue(Effect.succeed({ status: 'unchanged', tag: '"r1"' }));
+  await Promise.all([fetchRosterTagged(MEET, '"r1"'), fetchRosterTagged(MEET, null)]);
+  expect(taggedRoster).toHaveBeenCalledTimes(2);
+});
+
 it('falls back to the plain roster, untagged, when the session roster fails', async () => {
   jest.spyOn(console, 'error').mockImplementation(() => {});
   jest.mocked(taggedRoster).mockReturnValue(Effect.fail(new MeetCalApiError('down', 503, '')));

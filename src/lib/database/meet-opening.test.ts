@@ -105,15 +105,15 @@ it("keeps the roster waiting when a second launch of the meet waits for the firs
 
 describe("the roster", () => {
   it("comes from the plain list when the one with sessions fails, and logs why", async () => {
-    serve({ roster: refused, plainRoster: () => [{ ...athleteRow, name: "Plain Athlete" }] });
+    const lostConnection = new TypeError("Network request failed");
+    serve({ roster: () => Promise.reject(lostConnection), plainRoster: () => [{ ...athleteRow, name: "Plain Athlete" }] });
 
     await settled(prefetchCriticalMeetData(MEET));
 
     await expect(storedNames()).resolves.toEqual(["Plain Athlete"]);
-    expect(logged).toHaveBeenCalledWith("Error fetching athletes with session, falling back to fetchAthletes", {
-      meet: MEET,
-      error: expect.objectContaining({ name: "MeetCalApiError", status: 500 }),
-    });
+    const [message, { error }] = logged.mock.calls[0]!;
+    expect(message).toBe("Error fetching athletes with session, falling back to fetchAthletes");
+    expect(error).toBe(lostConnection);
   });
 
   it("may be unreadable without failing a meet whose schedule arrived", async () => {
@@ -172,7 +172,7 @@ describe("the full download that follows for a downloaded meet", () => {
   });
 
   it("does not start when the meet is cleared while it checks for the download", async () => {
-    const { packageTags } = serve();
+    const { asked } = serve();
     await settled(warmMeetData(MEET));
     let cleared: Promise<void> | undefined;
     getItem.mockImplementation(async (key) => {
@@ -182,8 +182,9 @@ describe("the full download that follows for a downloaded meet", () => {
 
     await jest.advanceTimersByTimeAsync(FULL_PREFETCH_DELAY_MS);
     await cleared;
+    await jest.advanceTimersByTimeAsync(FULL_PREFETCH_DELAY_MS);
 
     expect(cleared).toBeDefined();
-    expect(packageTags()).toEqual([]);
+    expect(asked()).not.toContain("meets:packageForMeet");
   });
 });
