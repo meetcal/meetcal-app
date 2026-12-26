@@ -2,7 +2,7 @@ import { MeetName } from '@/data/types/meet';
 import { normalizeAthleteName, normalizePlatformKey } from '@/lib/athletes';
 import { readOldFormat } from '@/lib/old-formats';
 
-export const SCHEDULE_KEY_PREFIX = 'meetcal_schedule_';
+const SCHEDULE_KEY_PREFIX = 'meetcal_schedule_';
 
 export const ATHLETES_KEY_PREFIX = 'meetcal_athletes_';
 
