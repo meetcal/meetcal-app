@@ -1,26 +1,10 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import * as Crypto from "expo-crypto";
 import type { SavedSession } from "@/lib/saved-sessions-store";
-import { deleteSavedSession, deleteSavedSessions, putSavedSession } from "@/lib/api/saved-sessions-api";
+import { mockDeleteSavedSession as mockDelete, mockDeleteSavedSessions as mockDeleteAll, mockPutSavedSession as mockPut } from "@/test-support/mocked-saved-sessions-api";
 import { MeetCalApiError } from "@/lib/api/meetcal-api";
-import {
-  adoptPreOutboxSessions,
-  capAthleteNames,
-  clearSessionPending,
-  countPendingWrites,
-  finishLocalEdit,
-  flushOutbox,
-  getSavedSessionsOutboxKey,
-  markResetPending,
-  markSessionBatch,
-  markSessionDelete,
-  markSessionPut,
-  MAX_SAVED_SESSION_ATHLETE_NAMES,
-  mergeServerSessions,
-  readOutbox,
-  RESET_ALL_MEETS,
-  toSavedSessionBody,
-} from "@/lib/saved-sessions-outbox";
+import { capAthleteNames, countPendingWrites, getSavedSessionsOutboxKey, MAX_SAVED_SESSION_ATHLETE_NAMES, mergeServerSessions, RESET_ALL_MEETS, toSavedSessionBody } from "@/lib/saved-sessions-outbox";
+import { adoptPreOutboxSessions, clearSessionPending, finishLocalEdit, flushOutbox, markResetPending, markSessionBatch, markSessionDelete, markSessionPut, readOutbox } from "@/test-support/promised-outbox";
 import { newDeviceId } from "@/lib/device-id";
 import { describeTokenClaims, tokenBelongsTo } from "@/lib/token-claims";
 import { itemAt, valueAt } from "@/test-support/checked-access";
@@ -39,18 +23,8 @@ jest.mock("@/lib/api/meetcal-api", () => {
   class MeetCalApiTimeoutError extends Error {}
   return { MeetCalApiError, MeetCalApiTimeoutError };
 });
-jest.mock("@/lib/api/saved-sessions-api", () => ({
-  deleteSavedSession: jest.fn(async () => ({ deleted: true })),
-  deleteSavedSessions: jest.fn(async () => ({ deleted_count: 0 })),
-  putSavedSession: jest.fn(async (_t: string, id: string) => ({
-    session_id: id,
-    updated_at: 1,
-  })),
-}));
+jest.mock("@/lib/api/saved-sessions-api", () => jest.requireActual<typeof import("@/test-support/mocked-saved-sessions-api")>("@/test-support/mocked-saved-sessions-api").mockedSavedSessionsApi);
 
-const mockPut = putSavedSession as jest.MockedFunction<typeof putSavedSession>;
-const mockDelete = deleteSavedSession as jest.MockedFunction<typeof deleteSavedSession>;
-const mockDeleteAll = deleteSavedSessions as jest.MockedFunction<typeof deleteSavedSessions>;
 
 const USER = "user_1";
 

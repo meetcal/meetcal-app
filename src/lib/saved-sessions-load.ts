@@ -1,19 +1,19 @@
 import { MeetName } from '@/data/types/meet';
-import { type ApiSavedSession, fetchSavedSessions } from '@/lib/api/saved-sessions-api';
+import { type ApiSavedSession, savedSessionRows } from '@/lib/api/saved-sessions-api';
 import { MeetCalApiError, MeetCalApiTimeoutError } from '@/lib/api/meetcal-api';
 import { attempting, promised } from '@/lib/effects';
 import { devLog, devWarn } from '@/lib/logger';
 import { readOldFormat } from '@/lib/old-formats';
 import {
-  adoptPreOutboxSessions,
   currentDeliverySeq,
   deliveriesSince,
-  hasSettledPreOutboxSessions,
-  identifyPreOutboxSessions,
   mergeServerSessions,
-  readOutbox,
+  preOutboxSessionsAdopted,
+  preOutboxSessionsIdentified,
+  preOutboxSessionsSettled,
   refusedSince,
-  settleWithServerList,
+  settledWithServerList,
+  storedOutbox,
 } from '@/lib/saved-sessions-outbox';
 import { recoverSessions, type SavedSessionsActionDeps } from '@/lib/saved-sessions-actions';
 import {
@@ -141,16 +141,16 @@ export async function settlePreOutboxSessions(
   userId: string,
 ): Promise<boolean> {
   return readOldFormat('savedSessionsBeforeTheOutbox', async () => {
-    if (await hasSettledPreOutboxSessions(userId)) return true;
-    await deps.queue.run(async () => identifyPreOutboxSessions(userId, await deps.readStoredSessions(true)));
-    if (await hasSettledPreOutboxSessions(userId)) return true;
+    if (await promised(preOutboxSessionsSettled(userId))) return true;
+    await deps.queue.run(async () => promised(preOutboxSessionsIdentified(userId, await deps.readStoredSessions(true))));
+    if (await promised(preOutboxSessionsSettled(userId))) return true;
     const token = await deps.getToken();
     if (!token || !tokenBelongsTo(token, userId)) return false;
-    const serverIsEmpty = (await fetchSavedSessions(token)).length === 0;
+    const serverIsEmpty = (await promised(savedSessionRows(token))).length === 0;
     return deps.queue.run(async () => {
       const stored = await deps.readStoredSessions(true);
       if (!deps.store.isActive(userId)) return false;
-      await adoptPreOutboxSessions(userId, serverIsEmpty, stored);
+      await promised(preOutboxSessionsAdopted(userId, serverIsEmpty, stored));
       return true;
     });
   });
@@ -188,9 +188,9 @@ async function reconcileWithServer(
   let merged = false;
   for (let fetches = 0; fetches < MAX_RECONCILE_FETCHES && !merged; fetches += 1) {
     const fetchStartedAt = currentDeliverySeq();
-    let apiSessions: Awaited<ReturnType<typeof fetchSavedSessions>>;
+    let apiSessions: ApiSavedSession[];
     try {
-      apiSessions = await fetchSavedSessions(token);
+      apiSessions = await promised(savedSessionRows(token));
     } catch (error) {
       if (error instanceof MeetCalApiError && error.status === 401) {
         devWarn('Saved sessions: API rejected the sign-in token (401)', describeTokenClaims(token));
@@ -222,7 +222,7 @@ async function mergeFetchedList(
   return deps.queue.run(async () => {
     if (!isCurrent()) return false;
     await recoverSessions(deps, userId, true);
-    const outbox = await readOutbox(userId);
+    const outbox = await promised(storedOutbox(userId));
     if (refusedSince(userId, fetchStartedAt)) return false;
     const merged = mergeServerSessions(
       serverSessions,
@@ -235,7 +235,7 @@ async function mergeFetchedList(
     } else {
       await deps.commitSessions(merged);
     }
-    await settleWithServerList(userId, outbox, serverSessions);
+    await promised(settledWithServerList(userId, outbox, serverSessions));
     return true;
   });
 }
@@ -275,7 +275,7 @@ export async function loadSavedSessionsFor(deps: LoadSavedSessionsDeps): Promise
       const localSessions = await recoverSessions(deps, userId, true);
       if (!isCurrent()) return;
       store.publish(localSessions);
-      await readOldFormat('savedSessionsBeforeTheOutbox', () => identifyPreOutboxSessions(userId, localSessions));
+      await readOldFormat('savedSessionsBeforeTheOutbox', () => promised(preOutboxSessionsIdentified(userId, localSessions)));
     });
     if (!isCurrent()) return;
     await deps.refreshPendingCount(deps.verified);

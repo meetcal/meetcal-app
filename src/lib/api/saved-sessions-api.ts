@@ -1,5 +1,8 @@
+import * as Effect from 'effect/Effect';
+
 import { assertArray, assertHasFields, assertObject } from '@/lib/api/api-validators';
-import { requireToken, userCall } from '@/lib/api/meetcal-api';
+import { reading, requested, requireToken } from '@/lib/api/meetcal-api';
+import type { ApiCall } from '@/lib/api/transport';
 
 export type ApiSavedSession = {
   session_id: string;
@@ -55,17 +58,6 @@ function readApiSavedSession(row: unknown, index: number): ApiSavedSession {
   };
 }
 
-export async function fetchSavedSessions(token: string): Promise<ApiSavedSession[]> {
-  const authToken = requireToken(token, 'fetchSavedSessions');
-  const response = await userCall('/users/me/saved-sessions', 'users:savedSessions', 'query', authToken);
-  assertObject(response, '/users/me/saved-sessions');
-  const sessions = assertArray(
-    (response as { sessions?: unknown }).sessions,
-    '/users/me/saved-sessions.sessions',
-  );
-  return sessions.map(readApiSavedSession);
-}
-
 export interface SavedSessionWriteRevision {
   device: string;
   rev: number;
@@ -88,7 +80,41 @@ function writeRevisionArgs(
   return { device, rev };
 }
 
-export async function putSavedSession(
+type SavedSessionsCall = Pick<ApiCall, 'path' | 'fn' | 'args'>;
+
+const written = Effect.fnUntraced(function* (
+  label: string,
+  token: string,
+  call: SavedSessionsCall,
+  revision: SavedSessionWriteRevision | undefined,
+) {
+  const authToken = yield* reading(() => requireToken(token, label));
+  const order = yield* reading(() => writeRevisionArgs(revision, label));
+  return yield* requested({ ...call, kind: 'mutation', args: { ...call.args, ...order }, token: authToken });
+});
+
+const LIST_PATH = '/users/me/saved-sessions';
+
+function readSavedSessionRows(response: unknown): ApiSavedSession[] {
+  assertObject(response, LIST_PATH);
+  return assertArray(response.sessions, `${LIST_PATH}.sessions`).map(readApiSavedSession);
+}
+
+export const savedSessionRows = Effect.fnUntraced(function* (token: string) {
+  const authToken = yield* reading(() => requireToken(token, 'fetchSavedSessions'));
+  const response = yield* requested({ path: LIST_PATH, fn: 'users:savedSessions', kind: 'query', args: {}, token: authToken });
+  return yield* reading(() => readSavedSessionRows(response));
+});
+
+function readPutReceipt(response: unknown): { session_id: string; updated_at: number } {
+  const row = assertHasFields(response, 'putSavedSession', ['session_id', 'updated_at']);
+  if (typeof row.session_id !== 'string' || typeof row.updated_at !== 'number') {
+    throw new Error('putSavedSession returned an invalid payload');
+  }
+  return { session_id: row.session_id, updated_at: row.updated_at };
+}
+
+export const savedSessionPut = (
   token: string,
   sessionId: string,
   body: {
@@ -102,59 +128,37 @@ export async function putSavedSession(
     athlete_names?: string[];
   },
   revision?: SavedSessionWriteRevision,
-): Promise<{ session_id: string; updated_at: number }> {
-  const authToken = requireToken(token, 'putSavedSession');
-  const order = writeRevisionArgs(revision, 'putSavedSession');
-  const row = assertHasFields(
-    await userCall(`/users/me/saved-sessions/${sessionId}`, 'users:putSavedSession', 'mutation', authToken, {
-      sessionId,
-      ...body,
-      ...order,
-    }),
+) =>
+  written(
     'putSavedSession',
-    ['session_id', 'updated_at'],
-  );
-  if (typeof row.session_id !== 'string' || typeof row.updated_at !== 'number') {
-    throw new Error('putSavedSession returned an invalid payload');
-  }
-  return { session_id: row.session_id, updated_at: row.updated_at };
+    token,
+    { path: `${LIST_PATH}/${sessionId}`, fn: 'users:putSavedSession', args: { sessionId, ...body } },
+    revision,
+  ).pipe(Effect.flatMap((response) => reading(() => readPutReceipt(response))));
+
+function readDeleteReceipt(response: unknown): { deleted: boolean } {
+  const { deleted } = assertHasFields(response, 'deleteSavedSession', ['deleted']);
+  if (typeof deleted !== 'boolean') throw new Error('deleteSavedSession returned an invalid payload');
+  return { deleted };
 }
 
-export async function deleteSavedSession(
-  token: string,
-  sessionId: string,
-  revision?: SavedSessionWriteRevision,
-): Promise<{ deleted: boolean }> {
-  const authToken = requireToken(token, 'deleteSavedSession');
-  const order = writeRevisionArgs(revision, 'deleteSavedSession');
-  const row = await userCall(
-    `/users/me/saved-sessions/${sessionId}`,
-    'users:deleteSavedSession',
-    'mutation',
-    authToken,
-    { sessionId, ...order },
-  );
-  const ack = assertHasFields(row, 'deleteSavedSession', ['deleted']);
-  if (typeof ack.deleted !== 'boolean') {
-    throw new Error('deleteSavedSession returned an invalid payload');
-  }
-  return { deleted: ack.deleted };
-}
+export const savedSessionDeleted = (token: string, sessionId: string, revision?: SavedSessionWriteRevision) =>
+  written(
+    'deleteSavedSession',
+    token,
+    { path: `${LIST_PATH}/${sessionId}`, fn: 'users:deleteSavedSession', args: { sessionId } },
+    revision,
+  ).pipe(Effect.flatMap((response) => reading(() => readDeleteReceipt(response))));
 
-export async function deleteSavedSessions(
-  token: string,
-  meet?: string,
-  revision?: SavedSessionWriteRevision,
-): Promise<{ deleted_count: number }> {
-  const authToken = requireToken(token, 'deleteSavedSessions');
-  const order = writeRevisionArgs(revision, 'deleteSavedSessions');
-  const row = await userCall('/users/me/saved-sessions', 'users:deleteSavedSessions', 'mutation', authToken, {
-    meet,
-    ...order,
-  });
-  const ack = assertHasFields(row, 'deleteSavedSessions', ['deleted_count']);
-  if (typeof ack.deleted_count !== 'number' || !Number.isFinite(ack.deleted_count)) {
+function readDeleteAllReceipt(response: unknown): { deleted_count: number } {
+  const { deleted_count: count } = assertHasFields(response, 'deleteSavedSessions', ['deleted_count']);
+  if (typeof count !== 'number' || !Number.isFinite(count)) {
     throw new Error('deleteSavedSessions returned an invalid payload');
   }
-  return { deleted_count: ack.deleted_count };
+  return { deleted_count: count };
 }
+
+export const savedSessionsDeleted = (token: string, meet?: string, revision?: SavedSessionWriteRevision) =>
+  written('deleteSavedSessions', token, { path: LIST_PATH, fn: 'users:deleteSavedSessions', args: { meet } }, revision).pipe(
+    Effect.flatMap((response) => reading(() => readDeleteAllReceipt(response))),
+  );

@@ -12,21 +12,15 @@ import {
   scheduleNotification,
 } from "@/utils/notifications";
 import { setRemindersEnabled } from "@/lib/reminder-preference";
-import { deleteSavedSession, deleteSavedSessions, fetchSavedSessions, putSavedSession } from "@/lib/api/saved-sessions-api";
+import { mockDeleteSavedSession, mockDeleteSavedSessions, mockFetchSavedSessions, mockPutSavedSession } from "@/test-support/mocked-saved-sessions-api";
 import { fetchUserPreferences } from "@/lib/api/user-preferences-api";
 import { MeetCalApiError } from "@/lib/api/meetcal-api";
 import { clearMeetConfigCache } from "@/data/meets/config";
 import { fetchMeetByName } from "@/lib/database/meets-fetch";
 import { clearSavedWidget, syncSavedWidget } from "@/utils/savedWidget";
 import { reindexAppEntities } from "@/utils/appIntents";
-import {
-  countPendingWrites,
-  flushOutbox,
-  getSavedSessionsOutboxKey,
-  markSessionPut,
-  MAX_SAVED_SESSION_ATHLETE_NAMES,
-  readOutbox,
-} from "@/lib/saved-sessions-outbox";
+import { countPendingWrites, getSavedSessionsOutboxKey, MAX_SAVED_SESSION_ATHLETE_NAMES } from "@/lib/saved-sessions-outbox";
+import { flushOutbox, markSessionPut, readOutbox } from "@/test-support/promised-outbox";
 import { MAX_RECONCILE_FETCHES } from "@/lib/saved-sessions-load";
 import { getSessionEditTimesKey, hasEditSince } from "@/lib/session-edit-times";
 import { readSessionEditTimes } from "@/test-support/promised";
@@ -143,15 +137,7 @@ jest.mock("@/lib/api/meetcal-api", () => {
   class MeetCalApiTimeoutError extends Error {}
   return { MeetCalApiError, MeetCalApiTimeoutError };
 });
-jest.mock("@/lib/api/saved-sessions-api", () => ({
-  deleteSavedSession: jest.fn(async () => ({ deleted: true })),
-  deleteSavedSessions: jest.fn(async () => ({ deleted_count: 0 })),
-  fetchSavedSessions: jest.fn(async () => []),
-  putSavedSession: jest.fn(async (_token: string, id: string) => ({
-    session_id: id,
-    updated_at: 1,
-  })),
-}));
+jest.mock("@/lib/api/saved-sessions-api", () => jest.requireActual<typeof import("@/test-support/mocked-saved-sessions-api")>("@/test-support/mocked-saved-sessions-api").mockedSavedSessionsApi);
 jest.mock("@/lib/api/user-preferences-api", () => ({
   fetchUserPreferences: jest.fn(async () => ({
     auto_unsave_started_sessions: false,
@@ -163,20 +149,8 @@ jest.mock("@/lib/api/server-clock", () => ({
   MAX_PLAUSIBLE_CLOCK_SKEW_MS: 15 * 60 * 1000,
 }));
 
-const mockFetchSavedSessions = fetchSavedSessions as jest.MockedFunction<
-  typeof fetchSavedSessions
->;
 const mockFetchUserPreferences = fetchUserPreferences as jest.MockedFunction<
   typeof fetchUserPreferences
->;
-const mockPutSavedSession = putSavedSession as jest.MockedFunction<
-  typeof putSavedSession
->;
-const mockDeleteSavedSession = deleteSavedSession as jest.MockedFunction<
-  typeof deleteSavedSession
->;
-const mockDeleteSavedSessions = deleteSavedSessions as jest.MockedFunction<
-  typeof deleteSavedSessions
 >;
 
 beforeEach(() => {
@@ -1071,7 +1045,7 @@ describe("server reconcile with the pending-writes outbox", () => {
 
     const hook = await mountHook();
     expect(hook.current.savedSessions.map((s) => s.id)).toEqual(["Test-Meet-1-Red"]);
-    expect(deleteSavedSession).not.toHaveBeenCalled();
+    expect(mockDeleteSavedSession).not.toHaveBeenCalled();
 
     mockConfirmedIsSubscribed = true;
     await hook.rerender();
@@ -1088,7 +1062,7 @@ describe("server reconcile with the pending-writes outbox", () => {
     const hook = await mountHook();
 
     expect(hook.current.savedSessions.map((s) => s.id)).toEqual(["Test-Meet-1-Red"]);
-    expect(deleteSavedSession).not.toHaveBeenCalled();
+    expect(mockDeleteSavedSession).not.toHaveBeenCalled();
   });
 
   it("loads again after a load in flight when RevenueCat confirms mid-load", async () => {
@@ -1119,7 +1093,7 @@ describe("server reconcile with the pending-writes outbox", () => {
     const hook = await mountHook();
 
     expect(hook.current.savedSessions.map((s) => s.id)).toEqual(["Test-Meet-1-Red"]);
-    expect(deleteSavedSession).not.toHaveBeenCalled();
+    expect(mockDeleteSavedSession).not.toHaveBeenCalled();
   });
 
   it("keeps local sessions and does not shrink storage when getToken() rejects", async () => {
