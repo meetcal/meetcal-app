@@ -86,6 +86,10 @@ export function editionMedals(
       const sole = soleLiftersAmong(edition);
       const performances = performancesAtMeet(edition);
       const unclearNames = new Set(edition.filter((row) => row.identity_conflict || row.matched_to_name).map(nameAtMeet));
+      const lifterOf = (row: ApiLiftingResult) => {
+        const lifter = performances.get(row)?.lifter ?? null;
+        return lifter === null ? countedRowKey(row) : countedKey(lifter, normalizeName(row.name));
+      };
       const groupOf = (row: ApiLiftingResult) => {
         const [key, title] = [normalizeName(row.name), normalizeName(row.meet)];
         const titles = [title, normalizeName(rosterMeets.get(title) ?? '')];
@@ -96,10 +100,10 @@ export function editionMedals(
         const group = groupAtMeet(row.age, entries, classEntryFor(own, divisions), { waits: row.identity_conflict === true, isUnclear, lifterOfEntry });
         return group === null ? null : JSON.stringify([title, group]);
       };
-      const placed = placeLifters(edition, { groupOf, lifterOf: (row) => (row.identity_conflict ? JSON.stringify(row) : countedRowKey(row)), resultOf: rankedResultOf });
+      const placed = placeLifters(edition, { groupOf, lifterOf: (row) => (row.identity_conflict ? JSON.stringify(row) : lifterOf(row)), resultOf: rankedResultOf });
       const ofMembers = placed.filter(({ row }) =>
         !row.identity_conflict && (dates.from === undefined || row.date >= dates.from) && (dates.to === undefined || row.date <= dates.to)
-        && (lifters.has(countedRowKey(row)) || names.has(normalizeName(row.name))));
+        && (lifters.has(lifterOf(row)) || names.has(normalizeName(row.name))));
       return { year, ...countMedals(ofMembers.map(({ placings }) => placings[2])) };
     });
 }

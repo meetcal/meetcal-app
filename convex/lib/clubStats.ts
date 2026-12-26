@@ -142,7 +142,7 @@ async function statsEntries(ctx: QueryCtx, meet: string, isWanted: WantsEntry, v
   const guessed = results.map((row, index) => {
     const key = normalizeName(row.name);
     const performance = published.get(itemAt(answers, index)) ?? { divisions: [], lifter: null };
-    const lifter = statsLifterOf(row, sharedNames.has(key)) ?? performance.lifter;
+    const lifter = performance.lifter ?? statsLifterOf(row, sharedNames.has(key));
     const noEntryIsTheirs = lifter === NO_KNOWN_LIFTER ? enteredByNameAlone.has(key) : lifter === null && entryIsUnclear(key);
     const named = noEntryIsTheirs ? [] : (roster.get(key) ?? []);
     const only = entryIsUnclear(key) ? null : (sole.get(key) ?? null);
