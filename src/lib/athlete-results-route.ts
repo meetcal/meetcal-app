@@ -59,6 +59,7 @@ export function rowsForRequest<Row extends SelectableRow>(rows: Row[], request: 
 }
 
 export function countedRowsOfMember<Row extends SelectableRow>(rows: Row[], name: string, memberId: string | undefined): Row[] {
+  if (memberId === undefined || !namesALifter(rows, memberId)) return hasNamesakes(rows) ? [] : rows;
   const own = rowsForRequest(rows, { name, membership: memberId });
   const lifter = soleLifter(own);
   return lifter === null ? own : countedHistory(rows, lifter);

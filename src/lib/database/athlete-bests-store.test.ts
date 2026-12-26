@@ -152,10 +152,10 @@ describe("cached athlete bests", () => {
       await expect(read(NOW + 2)).resolves.toMatchObject({ bests, isFresh: true });
     });
 
-    it.each(["package", "lookup"] as const)("asks again once a %s says the name has no bests of its own", async (source) => {
+    it.each(["package", "lookup"] as const)("asks again, showing their last known bests, once a %s says the name has none", async (source) => {
       await save([{ owner, bests }], "lookup", NOW);
       await save([{ owner: { name }, bests: none }], source, NOW + 1);
-      await expect(read(NOW + 2)).resolves.toMatchObject({ bests: none, isFresh: false });
+      await expect(read(NOW + 2)).resolves.toMatchObject({ bests, isFresh: false });
       await save([{ owner, bests: newer, own: true }], "lookup", NOW + 2);
       await expect(read(NOW + 3)).resolves.toMatchObject({ bests: newer, isFresh: true });
     });

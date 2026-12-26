@@ -132,8 +132,7 @@ function memberAnswer(ofMember: ParsedBests | null, ofName: ParsedBests | null, 
   if (!ofMember) return ofName && { ...ofName, isFresh: false };
   const isNameNewer = !ofMember.own && ofName !== null && ofName.fetchedAt > ofMember.fetchedAt;
   if (!isNameNewer) return answered(ofMember, now);
-  if (!hasAnyAthleteBest(ofName.bests)) return { ...ofName, isFresh: false };
-  if (!hasAnyAthleteBest(ofMember.bests)) return { ...ofMember, isFresh: false };
+  if (!hasAnyAthleteBest(ofName.bests) || !hasAnyAthleteBest(ofMember.bests)) return { ...ofMember, isFresh: false };
   return answered({ ...ofName, fetchedAt: ofMember.fetchedAt }, now);
 }
 

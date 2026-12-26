@@ -167,6 +167,14 @@ it('gives neither of two entrants who share a name a result that is not known to
   expect(await bests([unlinked, { ...result('a', 110, 130), snatch1: 105, snatch2: 110 }])).toEqual([110, null]);
 });
 
+it('gives an entrant whose number names nobody the only lifter’s bests from a download, as the server does, though a namesake is entered', async () => {
+  installHistory([result('a', 90, 100), { ...result('a', 95, 120), lifterId: undefined, lifterMatch: undefined, meet: 'Newest Open' }]);
+  const unknown = { name, memberId: '57' };
+  const rows = await Effect.runPromise(resultsByNames([name], new Map([[nameKey, new Set(['111111', '222222', '57'])]])));
+  expect(deriveDownloadedBests(countedRowsOfMember(rows, name, unknown.memberId)).total).toBe(215);
+  expect((await Effect.runPromise(yearBestsOf([unknown])))[bestsKey(unknown)]?.bestTotal).toBe(215);
+});
+
 it('keeps a result matched to someone else of the name out of a lifter’s own bests and rows, online and from a download', async () => {
   installHistory([result('a', 90, 100), { ...result('a', 120, 140), lifterId: undefined, lifterMatch: 'manual', meet: 'Stranger Open' }]);
   const athletes = ['111111', '222222'].map((memberId) => ({ name, memberId }));
