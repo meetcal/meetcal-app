@@ -153,12 +153,23 @@ function editionWrites(incoming: IncomingResult[], stored: StoredResult[], match
     const decided = match?.lifterMatch === 'manual';
     const reopened = unchanged ? !decided && matchedByHandBefore(match) : matchedByHand.length > 0;
     const nameShared = reopened && (unchanged ? match.nameShared : matchedByHand.some(saysNameShared)) ? true : undefined;
-    const identityConflict: StoredResult['identityConflict'] = reopened ? 'reopened' : conflict ? 'collision' : undefined;
+    const waits = match?.identityConflict === 'waiting' || (!conflict && match?.identityConflict === 'unmatched');
+    const identityConflict: StoredResult['identityConflict'] = reopened ? 'reopened' : waits ? 'waiting' : conflict ? 'collision' : undefined;
     const confirmed = decided || match?.identityConflict || match?.lifterMatch === 'history';
     const keepLink = unchanged ? !conflict || confirmed : !conflict && !reopened;
     return { next, stored: match, identityConflict, nameShared, keepLink };
   });
   return { writes, copies, retained: [...remaining] };
+}
+
+export const repeatsWaitingResult = (row: StoredResult, named: readonly StoredResult[]) =>
+  named.some((other) => other._id !== row._id && other.eventId === row.eventId && unresolvedResult(other) && sameEditionDates(other.date, row.date) && sameResultValues(other, row));
+
+async function askAboutRepeats(ctx: MutationCtx, nameKey: string, waitedBefore: readonly StoredResult[], eventIds: ReadonlySet<string>, rewritten: ReadonlySet<StoredResult['_id']>, hints: WriteHint[]): Promise<number> {
+  const named = (await rowsOfName(ctx, nameKey)).filter((row) => eventIds.has(row.eventId));
+  const copies = named.filter((row) => !row.identityConflict && row.lifterMatch !== 'manual' && (!row.lifterId || rewritten.has(row._id)) && repeatsWaitingResult(row, [...named, ...waitedBefore]));
+  await askAbout(ctx, copies, { identityConflict: 'waiting' }, hints);
+  return copies.length;
 }
 
 const storedPairs = (writes: readonly { stored: StoredResult | undefined; next: IncomingResult }[]) =>
@@ -169,11 +180,17 @@ export async function writeResults(ctx: MutationCtx, rows: IncomingResult[], { a
   const duplicates: StoredResult[] = [];
   const retained: StoredResult[] = [];
   const heldBack: { stored: StoredResult; next: IncomingResult }[] = [];
+  const waiting = new Map<string, StoredResult[]>();
+  const waits = (nameKey: string, before: StoredResult[] = []) => waiting.set(nameKey, [...(waiting.get(nameKey) ?? []), ...before]);
+  const rewritten = new Set<StoredResult['_id']>();
   let refused = 0;
   const normalized = rows.map((row) => row.federation === undefined ? row : { ...row, federation: normalizeFederation(row.federation) });
   for (const [eventId, eventRows] of groupBy(normalized, (r) => r.eventId)) {
     const byKey = await eventResultsByKey(ctx, eventId);
-    const byHand = [...byKey.values()].flat().filter(matchedByHandBefore);
+    const storedRows = [...byKey.values()].flat();
+    const byHand = storedRows.filter(matchedByHandBefore);
+    const written = new Set(eventRows.map((row) => normalizeName(row.name)));
+    for (const row of storedRows) if (unresolvedResult(row) && written.has(normalizeName(row.name))) waits(normalizeName(row.name), [row]);
     for (const [key, group] of groupBy(eventRows, resultKey)) {
       const editions = groupBy(group, (r) => r.date);
       const stored = groupBy(byKey.get(key) ?? [], (old) => {
@@ -235,9 +252,10 @@ export async function writeResults(ctx: MutationCtx, rows: IncomingResult[], { a
     if (unresolvedResult(doc)) {
       ambiguous += 1;
       relink.add(normalizeName(row.name));
+      waits(normalizeName(row.name));
     }
     if (!existing) {
-      await ctx.db.insert('lifting_results', doc);
+      rewritten.add(await ctx.db.insert('lifting_results', doc));
       inserted += 1;
     } else {
       const { _id, _creationTime, ...sourceValues } = existing;
@@ -247,6 +265,7 @@ export async function writeResults(ctx: MutationCtx, rows: IncomingResult[], { a
       }
       hints.push(...resultHints(existing));
       await ctx.db.replace(_id, doc);
+      if (!sameResultValues(existing, row)) rewritten.add(_id);
       updated += 1;
     }
     const otherLifts = existing && isSport80Result(row) && !(sameSourceResult(existing, row) && sameResultValues(existing, row));
@@ -254,6 +273,8 @@ export async function writeResults(ctx: MutationCtx, rows: IncomingResult[], { a
     hints.push(...resultHints(doc));
   }
   for (const key of relink) await queueRelink(ctx, key);
+  const eventIds = new Set(normalized.map((row) => row.eventId));
+  for (const [key, before] of waiting) ambiguous += await askAboutRepeats(ctx, key, before, eventIds, rewritten, hints);
   if (hints.length > 0) {
     await writeHistories(ctx, athleteKeys(hints));
     await recordWrite(ctx, 'lifting_results', hints);
@@ -310,9 +331,9 @@ const RESULT_PRUNE_LIMIT = { share: 0.1, min: 5 };
 
 export const RESULT_PRUNE_BATCH = 200;
 
-async function reopen(ctx: MutationCtx, rows: readonly StoredResult[], nameShared: boolean, hints: WriteHint[]): Promise<void> {
+async function askAbout(ctx: MutationCtx, rows: readonly StoredResult[], state: Pick<StoredResult, 'identityConflict' | 'nameShared'>, hints: WriteHint[]): Promise<void> {
   for (const row of rows) {
-    await ctx.db.patch(row._id, { identityConflict: 'reopened', nameShared: nameShared || undefined, lifterId: undefined, lifterMatch: undefined, soleLifterId: undefined });
+    await ctx.db.patch(row._id, { ...state, lifterId: undefined, lifterMatch: undefined, soleLifterId: undefined });
     hints.push(...resultHints(row));
     await queueRelink(ctx, normalizeName(row.name));
   }
@@ -352,7 +373,7 @@ export const pruneEventResults = internalMutation({
     }
     const hints: WriteHint[] = [];
     for (const row of unlisted) {
-      if (matchedByHandBefore(row)) await reopen(ctx, listedCopies(row).filter((copy) => !matchedByHandBefore(copy)), saysNameShared(row), hints);
+      if (matchedByHandBefore(row)) await askAbout(ctx, listedCopies(row).filter((copy) => !matchedByHandBefore(copy)), { identityConflict: 'reopened', nameShared: saysNameShared(row) || undefined }, hints);
       if (listedInSource(row) && !stale.includes(row)) await markUnmatched(ctx, row, hints);
     }
     const deleted = await deleteResultRows(ctx, [...dropped, ...retitled].slice(0, RESULT_PRUNE_BATCH), hints);
@@ -516,7 +537,7 @@ export const linkLifterResults = internalMutation({
         hints.push(...resultHints(row));
       });
       if (!dryRun) {
-        await reopen(ctx, rows.filter((_, index) => asked[index]), false, hints);
+        await askAbout(ctx, rows.filter((_, index) => asked[index]), { identityConflict: 'reopened' }, hints);
         for (const [index, row] of rows.entries()) {
           const link = links[index] ?? null;
           const soleLifterId = soles[index];
@@ -528,7 +549,7 @@ export const linkLifterResults = internalMutation({
       if (hints.length > 0) await recordWrite(ctx, 'lifting_results', hints);
       await clearRelink(ctx, nameKey);
       const listed = (row: StoredResult) => row.identityConflict !== undefined && listedInSource(row) && isSport80Result(row);
-      if (rows.some((row, index) => !links[index] && (row.lifterMatch === 'history' || listed(row)))) await ctx.db.insert('lifter_relinks', { nameKey });
+      if (rows.some((row, index) => !links[index] && ((row.lifterMatch !== undefined && isSport80Result(row)) || listed(row)))) await ctx.db.insert('lifter_relinks', { nameKey });
     }
     return { ...counts, stale };
   },

@@ -139,8 +139,10 @@ function reportFailures({ rejected, unread, unplaced }: ScrapeResult) {
   for (const { line, problem } of unread) console.error(`  ${problem}\n    ${line}`);
 }
 
-const ingestBatch = Effect.fnUntraced(function* (rows: UsamwResult[], incomplete: boolean, prod: boolean) {
-  const args = ['convex', 'run', 'ingest:upsertLiftingResults', JSON.stringify({ rows, incomplete }), ...(prod ? ['--prod'] : [])];
+type IngestOptions = { incomplete: boolean; allowShrink: boolean };
+
+const ingestBatch = Effect.fnUntraced(function* (rows: UsamwResult[], options: IngestOptions, prod: boolean) {
+  const args = ['convex', 'run', 'ingest:upsertLiftingResults', JSON.stringify({ rows, ...options }), ...(prod ? ['--prod'] : [])];
   const run = yield* attempt(() => spawnSync('bunx', args, { encoding: 'utf8' }));
   if (run.status !== 0) return yield* new IngestError({ message: `convex run failed:\n${run.stderr || run.stdout}` });
   return yield* decodeIngestCounts(run.stdout.slice(run.stdout.indexOf('{'))).pipe(
@@ -148,13 +150,13 @@ const ingestBatch = Effect.fnUntraced(function* (rows: UsamwResult[], incomplete
   );
 });
 
-const ingest = Effect.fnUntraced(function* (rows: UsamwResult[], incomplete: boolean, prod: boolean) {
+const ingest = Effect.fnUntraced(function* (rows: UsamwResult[], options: IngestOptions, prod: boolean) {
   const totals = { inserted: 0, updated: 0, unchanged: 0 };
   let ambiguous = 0;
   let refused = 0;
   const batches = yield* attempt(() => resultBatches(rows, INGEST_BATCH_ROWS));
   for (const batch of batches) {
-    const counts = yield* ingestBatch(batch, incomplete, prod);
+    const counts = yield* ingestBatch(batch, options, prod);
     ambiguous += counts.ambiguous;
     refused += counts.refused;
     totals.inserted += counts.inserted;
@@ -175,12 +177,13 @@ const commandLine = () =>
       adaptive: { type: 'boolean', default: false },
       'dry-run': { type: 'boolean', default: false },
       'skip-invalid': { type: 'boolean', default: false },
+      'allow-shrink': { type: 'boolean', default: false },
       prod: { type: 'boolean', default: false },
     },
   });
 
 const USAGE =
-  'Usage: bun scripts/usamw-results.ts --meet "Meet Name" --date YYYY-MM-DD --pdf URL [--pdf URL] [--adaptive] [--dry-run] [--skip-invalid] [--prod]';
+  'Usage: bun scripts/usamw-results.ts --meet "Meet Name" --date YYYY-MM-DD --pdf URL [--pdf URL] [--adaptive] [--dry-run] [--skip-invalid] [--allow-shrink] [--prod]';
 
 const refusalOf = ({ rows, rejected, unread, undetectedMisses }: ScrapeResult, skipInvalid: boolean): string | null => {
   if (undetectedMisses.length) {
@@ -210,7 +213,7 @@ const main = Effect.gen(function* () {
   }
   if (refusal) return yield* new ResultsRefused({ message: refusal });
   if (!rows.length) return yield* new ResultsRefused({ message: `No row of ${meet} passes the checks; nothing written` });
-  const totals = yield* ingest(rows, rejected.length + unread.length > 0, values.prod ?? false);
+  const totals = yield* ingest(rows, { incomplete: rejected.length + unread.length > 0, allowShrink: values['allow-shrink'] ?? false }, values.prod ?? false);
   console.log(`USAMW results for ${meet}: ${rows.length} parsed, ${totals.inserted} inserted, ${totals.updated} updated, ${totals.unchanged} unchanged`);
   return 0;
 });

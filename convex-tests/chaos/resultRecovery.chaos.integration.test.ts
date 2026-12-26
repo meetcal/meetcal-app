@@ -266,7 +266,7 @@ it('deletes withdrawn results and keeps the unresolved ones when the first and l
     expect(await t.run(async (ctx) => (await ctx.db.query('lifting_results').collect()).length)).toBe(201);
   }
   const other = { ...first, name: 'Zoe Last' };
-  for (const rows of [[other], [other, { ...first, age: 'Junior' }]]) {
+  for (const rows of [[other], [other, { ...first, age: 'Junior', snatchBest: 65, total: 145 }]]) {
     mockMeet(rows);
     expect((await t.action(internal.scrapers.sport80.run, { only: ['910001'], years: [2026], allowShrink: true })).failed).toEqual([]);
     await expect(t.action(internal.unresolvedResults.health, {})).rejects.toThrow('2 result(s) of 1 meet(s)');
@@ -670,23 +670,31 @@ const sourceChanges: [string, Read[][], { undecided?: boolean }][] = [
   ['its match is taken back and its twin leaves', [[[heavier, zoe]]], { undecided: true }],
 ];
 
+const keepOf = (rows: Read) => rows.map(({ meet, name, age, date }) => ({ meet, name, age, date }));
+
+async function oneKnownLifter(federation: string) {
+  const t = await backend();
+  const from = (rows: Read) => rows.map((row) => ({ ...row, federation }));
+  const relink = () => t.mutation(internal.ingest.linkLifterResults, linkedTo('10', [first]));
+  const evidence = () => t.query(internal.unresolvedResults.ofEvent, { eventId: first.eventId });
+  const read = async (batches: Read[]) => {
+    for (const rows of batches) await t.mutation(internal.ingest.upsertLiftingResults, { rows: from(rows) });
+    if (federation === 'USAW') await t.mutation(internal.ingest.pruneEventResults, { eventId: first.eventId, keep: keepOf(batches.flat()), allowShrink: true });
+    await relink();
+  };
+  await t.mutation(internal.ingest.upsertLifters, { sightings: [sighting('10')] });
+  return { t, from, relink, evidence, read };
+}
+
 it.each(sourceChanges.flatMap(([label, reads, options]) => ['USAW', 'USAMW'].map((federation) => ({ label, reads, options, federation }))))(
   'never credits the one known lifter with a result matched to someone else when $label ($federation)',
   async ({ reads, options, federation }) => {
-    const t = await backend();
-    const from = (rows: Read) => rows.map((row) => ({ ...row, federation }));
-    const relink = () => t.mutation(internal.ingest.linkLifterResults, linkedTo('10', [first]));
-    const evidence = () => t.query(internal.unresolvedResults.ofEvent, { eventId: first.eventId });
-    await t.mutation(internal.ingest.upsertLifters, { sightings: [sighting('10')] });
+    const { t, from, relink, evidence, read } = await oneKnownLifter(federation);
     await t.mutation(internal.ingest.upsertLiftingResults, { rows: from([first, heavier, zoe]) });
     await relink();
     for (const row of await evidence()) await t.mutation(internal.unresolvedResults.match, { resultId: row.resultId, to: row.total === 251 ? 'name' : '10' });
     if (options.undecided) for (const row of await evidence()) if (row.total === 251) await t.mutation(internal.unresolvedResults.match, { resultId: row.resultId, to: 'undecided' });
-    for (const batches of reads) {
-      for (const rows of batches) await t.mutation(internal.ingest.upsertLiftingResults, { rows: from(rows) });
-      if (federation === 'USAW') await t.mutation(internal.ingest.pruneEventResults, { eventId: first.eventId, keep: batches.flat().map(({ meet, name, age, date }) => ({ meet, name, age, date })), allowShrink: true });
-      await relink();
-    }
+    for (const batches of reads) await read(batches);
     for (const row of await evidence()) if (row.state === 'left the table') await t.mutation(internal.unresolvedResults.remove, { resultId: row.resultId });
     await relink();
     expect((await linksOf(t)).filter(([, total]) => total === 251)).toEqual([[meet, 251, 'none']]);
@@ -866,11 +874,16 @@ it('removes by hand only what the source dropped, and refuses to rematch what a 
 
 const linkedTo = (athleteId: string, results: typeof first[]) => ({ names: [{ nameKey: 'avery vale', histories: [{ athleteId, results: results.map(sourceOf) }] }] });
 
-async function matchedToAnother() {
+async function besideWaitingNamesake() {
   const t = await backend();
   await t.mutation(internal.ingest.upsertLifters, { sightings: [sighting('10')] });
   await t.mutation(internal.ingest.upsertLiftingResults, { rows: [first, heavier] });
   await t.mutation(internal.ingest.linkLifterResults, linkedTo('10', [first]));
+  return t;
+}
+
+async function matchedToAnother() {
+  const t = await besideWaitingNamesake();
   const [open] = await t.query(internal.unresolvedResults.ofEvent, { eventId: first.eventId });
   await t.mutation(internal.unresolvedResults.match, { resultId: open!.resultId, to: 'name' });
   return t;
@@ -991,6 +1004,86 @@ it('gives a result to its own lifter when a namesake with the same best lifts ta
   const nameKeys = await t.query(internal.lifters.queuedRelinks, {});
   await t.mutation(internal.ingest.linkLifterResults, { names: nameKeys.map((nameKey) => ({ nameKey, histories })) });
   expect(await linksOf(t)).toEqual([[meet, 143, '20']]);
+});
+
+const juniorHeavier = { ...heavier, age: "Junior Women's 63kg" };
+const retitled = (rows: Read) => rows.map((row) => ({ ...row, meet: 'Riverbend Classic' }));
+const waitingMoves: [string, Read[][]][] = [
+  ['moves to another division', [[[first, heavier, zoe]], [[first, juniorHeavier, zoe]]]],
+  ['moves to a new title without its twin', [[[first, heavier, zoe]], [retitled([heavier, zoe])]]],
+  ['leaves with its twin and returns alone', [[[first, heavier, zoe]], [[zoe]], [[heavier, zoe]]]],
+  ['is listed in two divisions', [[[first, heavier, juniorHeavier, zoe]]]],
+  ['is stored in its second division first', [[[juniorHeavier, zoe], [first, heavier]]]],
+  ['is stored in its second division last', [[[first, heavier], [juniorHeavier, zoe]]]],
+  ['trades divisions with its twin after waiting in one alone', [[[first, heavier, zoe]], [retitled([heavier, zoe])], [retitled([first, juniorHeavier, zoe])]]],
+  ['takes over the row of a result that left another division', [[[first, heavier, { ...juniorHeavier, snatchBest: 66, total: 146 }, zoe]], [[first, juniorHeavier, zoe]]]],
+];
+
+it.each(waitingMoves.flatMap(([label, reads]) => ['USAW', 'USAMW'].map((federation) => ({ label, reads, federation }))))(
+  'keeps a result no one has matched waiting when it $label ($federation)',
+  async ({ reads, federation }) => {
+    const { t, from, relink, evidence, read } = await oneKnownLifter(federation);
+    for (const batches of reads) await read(batches);
+    for (const row of await evidence()) if (row.state === 'left the table' && row.total === 251) await t.mutation(internal.unresolvedResults.remove, { resultId: row.resultId });
+    for (const rows of reads.at(-1) ?? []) expect(await t.mutation(internal.ingest.upsertLiftingResults, { rows: from(rows) })).toMatchObject({ inserted: 0, updated: 0 });
+    await relink();
+    const kept = (await linksOf(t)).filter(([, total]) => total === 251);
+    expect(kept.length).toBeGreaterThan(0);
+    expect(new Set(kept.map(([, , lifter]) => lifter))).toEqual(new Set(['none']));
+    expect((await evidence()).filter((row) => row.total === 251)).toHaveLength(kept.length);
+    await expect(t.action(internal.unresolvedResults.health, {})).rejects.toThrow('have no lifter matched');
+  },
+);
+
+it('keeps a waiting result waiting when it and its twin trade divisions at the two ends of a table longer than a batch', async () => {
+  const t = await backend();
+  await t.mutation(internal.ingest.upsertLifters, { sightings: [sighting('10')] });
+  for (const rows of [retitled([first, heavier, zoe]), [heavier, zoe]]) {
+    await t.mutation(internal.ingest.upsertLiftingResults, { rows });
+    await t.mutation(internal.ingest.pruneEventResults, { eventId: first.eventId, keep: keepOf(rows) });
+  }
+  mockMeet([first, ...filler.map((name) => ({ ...first, name })), juniorHeavier]);
+  expect((await t.action(internal.scrapers.sport80.run, { only: ['910001'], years: [2026], allowShrink: true })).failed).toEqual([]);
+  await t.mutation(internal.ingest.linkLifterResults, linkedTo('10', [first]));
+  expect((await linksOf(t)).filter(([, total]) => total === 251)).toEqual([[meet, 251, 'none']]);
+});
+
+it('tries a corrected result again on a later night when its division had decided between two histories', async () => {
+  const t = await backend();
+  await t.mutation(internal.ingest.upsertLifters, { sightings: [{ ...sighting('10'), gender: 'Men' }, { ...sighting('20'), gender: 'Women' }] });
+  const relink = (ten: Read, twenty: Read) => t.mutation(internal.ingest.linkLifterResults, {
+    names: [{ nameKey: 'avery vale', histories: [{ athleteId: '10', results: ten.map(sourceOf) }, { athleteId: '20', results: twenty.map(sourceOf) }] }],
+  });
+  await t.mutation(internal.ingest.upsertLiftingResults, { rows: [first] });
+  await relink([first], [first]);
+  expect(await linksOf(t)).toEqual([[meet, 143, '20']]);
+  await t.mutation(internal.ingest.upsertLiftingResults, { rows: [corrected] });
+  await relink([first], [first]);
+  expect(await linksOf(t)).toEqual([[meet, 146, 'none']]);
+  expect(await t.query(internal.lifters.queuedRelinks, {})).toEqual(['avery vale']);
+  await relink([first], [corrected]);
+  expect(await linksOf(t)).toEqual([[meet, 146, '20']]);
+  expect(await t.query(internal.lifters.queuedRelinks, {})).toEqual([]);
+});
+
+it('credits neither club while a namesake waits and both are entered under numbers that name no lifter', async () => {
+  const t = await besideWaitingNamesake();
+  await enter(t, [{ meet, name, memberId: '1', club: 'Harbor WL' }]);
+  expect(await clubStatsAt(t, meet, 'Harbor WL')).toMatchObject({ athlete_results: [{ total: 143 }] });
+  await enter(t, [{ meet, name, memberId: '2', club: 'Summit WL' }]);
+  for (const club of ['Harbor WL', 'Summit WL']) expect(await clubStatsAt(t, meet, club)).toMatchObject({ total_weight_lifted: 0, athlete_results: [] });
+});
+
+it('does not bring back a withdrawn answer that a name is shared when a lifter\'s history is missing for a night', async () => {
+  const t = await matchedToAnother();
+  const plain = { ...first, eventId: '910009', meet: 'Lakeside Open', date: '2026-10-01', snatchBest: 65, total: 145 };
+  const settled = { ...first, eventId: '900000', meet: 'Earlier Open', date: '2026-02-13' };
+  await t.mutation(internal.ingest.upsertLiftingResults, { rows: [corrected, heavier, plain, settled] });
+  await t.mutation(internal.ingest.linkLifterResults, linkedTo('10', [corrected, settled]));
+  const wrong = (await t.query(internal.unresolvedResults.ofEvent, { eventId: first.eventId })).find((row) => row.total === 251);
+  await t.mutation(internal.unresolvedResults.match, { resultId: wrong!.resultId, to: '10' });
+  await t.mutation(internal.ingest.linkLifterResults, linkedTo('10', [settled]));
+  expect((await linksOf(t)).filter(([title]) => title === plain.meet)).toEqual([[plain.meet, 145, '10']]);
 });
 
 it('judges whether a name is shared by the links a relink is about to write', async () => {

@@ -18,7 +18,7 @@ export const resultKey = (row: ResultIdentity) => JSON.stringify([row.meet, norm
 export function resultBatches<T extends ResultIdentity & { eventId: string }>(rows: T[], limit: number): T[][] {
   const batches: T[][] = [];
   let batch: T[] = [];
-  for (const listed of groupBy(rows, (row) => JSON.stringify([row.eventId, resultKey(row)])).values()) {
+  for (const listed of groupBy(rows, (row) => JSON.stringify([row.eventId, normalizeName(row.name)])).values()) {
     const group = [...new Map(listed.map((row) => [JSON.stringify(row), row])).values()];
     if (group.length > limit) throw new Error(`ambiguous result group exceeds ${limit} rows for event ${group[0]?.eventId}`);
     if (batch.length + group.length > limit) {

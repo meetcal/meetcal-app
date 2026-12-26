@@ -3,7 +3,7 @@ import { v } from 'convex/values';
 import { internal } from './_generated/api';
 import type { Doc } from './_generated/dataModel';
 import { internalAction, internalMutation, internalQuery, type ActionCtx, type MutationCtx } from './_generated/server';
-import { deleteResultRows, markSoleLifters, queueRelink, resultHints } from './ingest';
+import { deleteResultRows, markSoleLifters, queueRelink, resultHints, repeatsWaitingResult } from './ingest';
 import { recordWrite } from './ingest/hints';
 import { sourcesFailed } from './lib/cronAlerts';
 import { DAY_MS, sameEditionDates } from './lib/dates';
@@ -95,6 +95,12 @@ async function resultToSettle(ctx: MutationCtx, resultId: StoredResult['_id']): 
   return row;
 }
 
+async function withdrawSharedName(ctx: MutationCtx, row: StoredResult): Promise<void> {
+  const others = (await eventResultDocs(ctx, row.eventId)).filter((other) => other._id !== row._id && normalizeName(other.name) === normalizeName(row.name) && sameEditionDates(other.date, row.date));
+  if (others.some(saysNameShared)) return;
+  for (const other of others) if (other.nameShared) await ctx.db.patch(other._id, { nameShared: undefined });
+}
+
 export const match = internalMutation({
   args: { resultId: v.id('lifting_results'), to: v.string() },
   handler: async (ctx, { resultId, to }): Promise<{ matched: string | null }> => {
@@ -111,6 +117,7 @@ export const match = internalMutation({
       throw new Error(`${to} is no lifter of this result's name and federation: pass ${[...candidates, '"name"', '"undecided"'].join(', ')}`);
     }
     await ctx.db.patch(row._id, { lifterId: to === 'name' ? undefined : to, lifterMatch: 'manual', soleLifterId: undefined, nameShared: undefined });
+    if (to !== 'name' && saysNameShared(row)) await withdrawSharedName(ctx, row);
     await refresh(ctx, row);
     return { matched: to };
   },
@@ -122,9 +129,11 @@ export const remove = internalMutation({
     const row = await resultToSettle(ctx, resultId);
     if (row.identityConflict !== 'unmatched') throw new Error(`the source still lists result ${resultId}, so its next read would store it again: match it instead`);
     const deleted = await deleteResultRows(ctx, [row]);
-    const left = (await eventResultDocs(ctx, row.eventId)).filter((other) => resultKey(other) === resultKey(row) && sameEditionDates(other.date, row.date));
+    const stored = await eventResultDocs(ctx, row.eventId);
+    const left = stored.filter((other) => resultKey(other) === resultKey(row) && sameEditionDates(other.date, row.date));
     const [only] = left;
-    if (left.length === 1 && only?.identityConflict === 'collision') {
+    const named = stored.filter((other) => normalizeName(other.name) === normalizeName(row.name));
+    if (left.length === 1 && only?.identityConflict === 'collision' && !repeatsWaitingResult(only, named)) {
       await ctx.db.patch(only._id, { identityConflict: undefined });
       await queueRelink(ctx, normalizeName(only.name));
       await refresh(ctx, only);
