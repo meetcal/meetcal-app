@@ -7,11 +7,10 @@ import { useSessionAthletes } from "@/hooks/useMeetAthletes";
 import { useStartListData } from "@/hooks/useStartListData";
 import { clearHttpValidatorCache } from "@/lib/api/revalidated-reads";
 import { setApiTransportForTests } from "@/lib/api/transport";
-import { fetchApiSchedule } from "@/lib/api/meets-api";
 import { isNetworkAvailable } from "@/lib/networkUtils";
 import { sessionsFromAthletes } from "@/lib/saved-sessions-list";
 import { storeSchedule } from "@/test-support/stored-schedule";
-import { fetchApiRosterTagged, getSessionAthletesFromMeetCache, saveMeetAthletes } from "@/test-support/promised";
+import { fetchApiRosterTagged, fetchApiSchedule, getSessionAthletesFromMeetCache, saveMeetAthletes } from "@/test-support/promised";
 
 jest.mock("@/lib/networkUtils", () => ({
   isNetworkAvailable: jest.fn(async () => true),

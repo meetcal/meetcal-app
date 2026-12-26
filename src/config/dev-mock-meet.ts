@@ -1,4 +1,6 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import * as Effect from 'effect/Effect';
+
 import type { LiftResult, Platform } from '@/data/types/athletes';
 import { MeetName } from '@/data/types/meet';
 import type { Schedule } from '@/types/schedule';
@@ -25,11 +27,8 @@ async function hydrate(): Promise<void> {
   await hydratePromise;
 }
 
-export async function isMockedMeet(meet: MeetName): Promise<boolean> {
-  if (!__DEV__) return false;
-  await hydrate();
-  return mockedMeet === meet;
-}
+export const isMockedMeet = (meet: MeetName): Effect.Effect<boolean> =>
+  __DEV__ ? Effect.promise(hydrate).pipe(Effect.map(() => mockedMeet === meet)) : Effect.succeed(false);
 
 export async function enableMockMeetData(meet: MeetName): Promise<void> {
   if (!__DEV__) return;

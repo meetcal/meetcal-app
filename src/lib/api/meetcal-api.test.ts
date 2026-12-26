@@ -1,6 +1,6 @@
 import { clearHttpValidatorCache } from '@/lib/api/revalidated-reads';
 import { deleteSavedSession, deleteSavedSessions, fetchSavedSessions, putSavedSession } from '@/lib/api/saved-sessions-api';
-import { fetchApiMeetByName, fetchApiMeets, fetchApiSchedule } from '@/lib/api/meets-api';
+import { fetchApiMeetByName } from '@/lib/api/meets-api';
 import { NAMES_QUERY_CHUNK_SIZE, SMALL_ROWS_NAMES_CHUNK_SIZE } from '@/lib/api/results-api';
 import { fetchUserPreferences, patchAutoUnsavePreference } from '@/lib/api/user-preferences-api';
 import { isolateApiTests } from '@/test-support/api-test-state';
@@ -21,7 +21,7 @@ import { freshAnswer } from '@/test-support/fresh-answer';
 import { athleteRow, meetRow, resultRow } from '@/test-support/wire-rows';
 import { deferred } from '@/test-support/async';
 import { setConnected } from '@/test-support/network';
-import { fetchApiAdaptiveRecords, fetchApiAthletes, fetchApiAthletesWithSession, fetchApiClubMeets, fetchApiClubMeetStats, fetchApiClubNamesTagged, fetchApiIntlRankingsTagged, fetchApiMeetPackageConditional, fetchApiNationalRankingsTagged, fetchApiQualifyingTotalsTagged, fetchApiRecentResultsByNames, fetchApiRecords, fetchApiResultsByNames, fetchApiStandardsTagged, fetchApiWsoAgeGroups, fetchApiWsoListTagged, fetchApiWsoRecordsTagged, fetchApiYearBestsByNames, searchApi } from '@/test-support/promised';
+import { fetchApiAdaptiveRecords, fetchApiAthletes, fetchApiAthletesWithSession, fetchApiClubMeets, fetchApiClubMeetStats, fetchApiClubNamesTagged, fetchApiIntlRankingsTagged, fetchApiMeetPackageConditional, fetchApiMeets, fetchApiNationalRankingsTagged, fetchApiQualifyingTotalsTagged, fetchApiRecentResultsByNames, fetchApiRecords, fetchApiResultsByNames, fetchApiSchedule, fetchApiStandardsTagged, fetchApiWsoAgeGroups, fetchApiWsoListTagged, fetchApiWsoRecordsTagged, fetchApiYearBestsByNames, searchApi } from '@/test-support/promised';
 
 beforeEach(subscribeTestUser);
 isolateApiTests();

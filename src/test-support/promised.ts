@@ -19,7 +19,7 @@ import {
 import { revalidated, type TaggedAnswer } from '@/lib/api/revalidated-reads';
 import { athleteLookup, athleteSearch, recentResults, resultsByNames, yearBestsByNames } from '@/lib/api/results-api';
 import { wrappedAnswer } from '@/lib/api/wrapped-api';
-import { plainRoster, sessionRoster, taggedRoster } from '@/lib/api/meets-api';
+import { meetSchedule, meetsList, plainRoster, sessionRoster, taggedRoster } from '@/lib/api/meets-api';
 import { athleteBestsSaved, storedAthleteBests } from '@/lib/database/athlete-bests-store';
 import { orphanedHistoryPruned } from '@/lib/database/athlete-history-clears';
 import { athleteHistoryDownloaded, athleteHistoryPlanned, type HistoryPass } from '@/lib/database/athlete-history-download';
@@ -30,7 +30,8 @@ import { cachedMeetsListCleared, meetAccessTouched, oldMeetDataCleanedUp } from 
 import { implicitMeetDataCleared } from '@/lib/database/meet-data-clears';
 import { downloadForgotten, downloadRecorded, recordedDownloads } from '@/lib/database/meet-downloads-registry';
 import { storedMeetData, storedMeetResults } from '@/lib/database/meet-data-reads';
-import { meetAthletesSaved, meetLiftingResultsSaved, storedRosterCurrent } from '@/lib/database/meet-data-saves';
+import { meetAthletesSaved, meetLiftingResultsSaved, scheduleVerified, storedRosterCurrent } from '@/lib/database/meet-data-saves';
+import { cachedMeetNamed, cachedMeets, meetsListSaved } from '@/lib/database/meets-list-cache';
 import { meetAthletesSyncedAt, meetAthletesTag, meetEntryUpdated } from '@/lib/database/offline-store-index';
 import {
   boundedCacheEntry,
@@ -99,6 +100,13 @@ type HistoryPlanInput = Omit<Parameters<typeof historyDownloadPlanned<never>>[0]
 
 export const planHistoryDownload = ({ findMissing, ...input }: HistoryPlanInput & { findMissing: () => Promise<string[]> }) =>
   promised(historyDownloadPlanned({ ...input, missingNames: Effect.promise(findMissing) }));
+
+export const fetchApiMeets = promising(() => meetsList);
+export const fetchApiSchedule = promising(meetSchedule);
+export const getCachedMeets = promising(() => cachedMeets);
+export const setCachedMeets = promising(meetsListSaved);
+export const getCachedMeetByName = promising(cachedMeetNamed);
+export const markMeetScheduleVerified = promising(scheduleVerified);
 
 export const fetchApiRosterTagged = promising(taggedRoster);
 export const fetchAthlete = promising(athleteLookup);

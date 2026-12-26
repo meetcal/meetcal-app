@@ -2,11 +2,11 @@ import * as Effect from 'effect/Effect';
 
 import type { Meet } from '@/data/types/meet';
 import { MeetCalApiTimeoutError } from '@/lib/api/meetcal-api';
-import { fetchApiMeets } from '@/lib/api/meets-api';
+import { meetsList } from '@/lib/api/meets-api';
 import { createMutableResource } from '@/lib/data/mutable-resource';
-import { getCachedMeets, setCachedMeets } from '@/lib/database/meets-list-cache';
+import { cachedMeets, meetsListSaved } from '@/lib/database/meets-list-cache';
 import { isOfflineError, networkRequired } from '@/lib/database/tagged-read';
-import { attempting, thrownError } from '@/lib/effects';
+import { bugsAsFailures, thrownError } from '@/lib/effects';
 import { devLog } from '@/lib/logger';
 
 const TIMEOUT_LOG_THROTTLE_MS = 30000;
@@ -32,15 +32,16 @@ export const meetsListResource = createMutableResource<Meet[], []>({
   publicRead: true,
   getKey: () => 'meets-list',
   loadCached: () =>
-    attempting(getCachedMeets).pipe(Effect.map((meets) => (meets.length > 0 ? { data: meets, lastUpdatedAt: null } : null))),
+    cachedMeets.pipe(Effect.map((meets) => (meets.length > 0 ? { data: meets, lastUpdatedAt: null } : null))),
   source: {
     kind: 'plain',
     fetch: () =>
       networkRequired.pipe(
-        Effect.andThen(attempting(fetchApiMeets)),
+        Effect.andThen(meetsList),
+        bugsAsFailures,
         Effect.tapError((failure) => Effect.sync(() => logFailedRead(thrownError(failure)))),
       ),
-    persist: (meets) => attempting(() => setCachedMeets(meets)),
+    persist: meetsListSaved,
   },
   isPublishable: (meets) => meets.length > 0,
   keepCached: (_cached, fresh) => fresh.length === 0,

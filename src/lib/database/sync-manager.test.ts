@@ -9,14 +9,15 @@ const mockFetchSchedule = jest.fn();
 const mockMarkVerified = jest.fn(async () => true);
 const mockIsNetworkAvailable = jest.fn(async () => true);
 
+const { attempting: mockAttempting } = jest.requireActual<typeof import("@/lib/effects")>("@/lib/effects");
 jest.mock("@/lib/database/meet-data-saves", () => ({
-  markMeetScheduleVerified: (...args: unknown[]) => mockMarkVerified(...(args as [])),
+  scheduleVerified: (...args: unknown[]) => mockAttempting(() => mockMarkVerified(...(args as []))),
 }));
 jest.mock("@/lib/database/meet-data-reads", () => ({
-  getMeetSchedule: () => mockGetMeetSchedule(),
+  storedScheduleOrEmpty: () => mockAttempting(() => mockGetMeetSchedule()),
 }));
 jest.mock("@/lib/api/meets-api", () => ({
-  fetchApiSchedule: (...args: unknown[]) => mockFetchSchedule(...args),
+  meetSchedule: (...args: unknown[]) => mockAttempting(() => mockFetchSchedule(...args)),
 }));
 jest.mock("@/lib/networkUtils", () => ({
   isNetworkAvailable: () => mockIsNetworkAvailable(),

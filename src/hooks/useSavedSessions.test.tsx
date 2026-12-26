@@ -5,7 +5,6 @@ import { AppState, type AppStateStatus } from "react-native";
 import { SIGN_IN_GRACE_MS, useSavedSessions } from "@/hooks/useSavedSessions";
 import { clearLocalUserData } from "@/lib/account-deletion";
 import { clearAccountDeleted } from "@/lib/deleted-accounts";
-import { fetchApiSchedule } from "@/lib/api/meets-api";
 import {
   NOTIFICATION_ENABLED_KEY,
   cancelNotification,
@@ -16,7 +15,6 @@ import { setRemindersEnabled } from "@/lib/reminder-preference";
 import { deleteSavedSession, deleteSavedSessions, fetchSavedSessions, putSavedSession } from "@/lib/api/saved-sessions-api";
 import { fetchUserPreferences } from "@/lib/api/user-preferences-api";
 import { MeetCalApiError } from "@/lib/api/meetcal-api";
-import { getMeetSchedule } from "@/lib/database/meet-data-reads";
 import { clearMeetConfigCache } from "@/data/meets/config";
 import { fetchMeetByName } from "@/lib/database/meets-fetch";
 import { clearSavedWidget, syncSavedWidget } from "@/utils/savedWidget";
@@ -36,6 +34,7 @@ import type { Schedule } from "@/types/schedule";
 import { itemAt } from "@/test-support/checked-access";
 import { dropAndRestoreConnection, setConnected } from "@/test-support/network";
 import { deferred, flushEffects } from "@/test-support/async";
+import { mockServerSchedule, mockStoredSchedule } from "@/test-support/mocked-schedules";
 import { requireSavedSessionWhen } from "../../convex/users";
 
 let mockClerkUser: { id: string } | null = null;
@@ -95,13 +94,9 @@ jest.mock("@/contexts/SelectedMeetContext", () => ({
   }),
 }));
 
-jest.mock("@/lib/api/meets-api", () => ({
-  fetchApiSchedule: jest.fn(),
-}));
+jest.mock("@/lib/api/meets-api", () => jest.requireActual<typeof import("@/test-support/mocked-schedules")>("@/test-support/mocked-schedules").mockedScheduleRequests);
 
-jest.mock("@/lib/database/meet-data-reads", () => ({
-  getMeetSchedule: jest.fn(async () => []),
-}));
+jest.mock("@/lib/database/meet-data-reads", () => jest.requireActual<typeof import("@/test-support/mocked-schedules")>("@/test-support/mocked-schedules").mockedScheduleReads);
 
 jest.mock("@/lib/authCache", () => ({
   getCachedAuthState: jest.fn(async () => ({
@@ -182,7 +177,6 @@ const mockDeleteSavedSession = deleteSavedSession as jest.MockedFunction<
 const mockDeleteSavedSessions = deleteSavedSessions as jest.MockedFunction<
   typeof deleteSavedSessions
 >;
-const mockGetMeetSchedule = jest.mocked(getMeetSchedule);
 
 beforeEach(() => {
   clearMeetConfigCache();
@@ -198,8 +192,6 @@ beforeEach(() => {
 const mockListScheduled = listScheduledNotifications as jest.MockedFunction<
   typeof listScheduledNotifications
 >;
-
-const mockFetchSchedule = jest.mocked(fetchApiSchedule);
 
 const SCHEDULE: Schedule = [
   {
@@ -335,7 +327,7 @@ describe("saveAllFromAthletes", () => {
     mockGetToken.mockResolvedValue(null);
     await AsyncStorage.clear();
     await AsyncStorage.setItem(NOTIFICATION_ENABLED_KEY, "true");
-    mockFetchSchedule.mockResolvedValue(SCHEDULE);
+    mockServerSchedule.mockResolvedValue(SCHEDULE);
   });
 
   it("fetches the meet schedule once for the whole batch", async () => {
@@ -349,7 +341,7 @@ describe("saveAllFromAthletes", () => {
       );
     });
 
-    expect(mockFetchSchedule).toHaveBeenCalledTimes(1);
+    expect(mockServerSchedule).toHaveBeenCalledTimes(1);
     expect(result).toEqual({ total: 3, saved: 3 });
     expect(hook.current.savedSessions).toHaveLength(3);
   });
@@ -365,7 +357,7 @@ describe("saveAllFromAthletes", () => {
       );
     });
 
-    expect(mockFetchSchedule).not.toHaveBeenCalled();
+    expect(mockServerSchedule).not.toHaveBeenCalled();
     expect(hook.current.savedSessions).toHaveLength(3);
   });
 
@@ -376,7 +368,7 @@ describe("saveAllFromAthletes", () => {
       await hook.current.saveSession(makeSession("Test Meet-1-Red"));
     });
 
-    expect(mockFetchSchedule).not.toHaveBeenCalled();
+    expect(mockServerSchedule).not.toHaveBeenCalled();
   });
 
   it("records the whole batch in one write and sends it in one flush", async () => {
@@ -424,7 +416,7 @@ describe("saveAllFromAthletes", () => {
         ]),
       );
       let release: () => void = () => {};
-      mockFetchSchedule.mockImplementationOnce(
+      mockServerSchedule.mockImplementationOnce(
         () =>
           new Promise((resolve) => {
             release = () => resolve(SCHEDULE);
@@ -436,7 +428,7 @@ describe("saveAllFromAthletes", () => {
         batch = hook.current.saveAllFromAthletes(ATHLETES, "Test Meet" as never);
       });
       await flushEffects();
-      expect(mockFetchSchedule).toHaveBeenCalledTimes(1);
+      expect(mockServerSchedule).toHaveBeenCalledTimes(1);
       return {
         hook,
         finish: async () => {
@@ -1214,9 +1206,9 @@ describe("destructive writes: resets, removals and batch saves", () => {
     mockFetchSavedSessions.mockReset();
     mockFetchSavedSessions.mockResolvedValue([]);
     mockFetchUserPreferences.mockResolvedValue({ auto_unsave_started_sessions: false });
-    mockFetchSchedule.mockReset();
-    mockGetMeetSchedule.mockReset();
-    mockGetMeetSchedule.mockResolvedValue([]);
+    mockServerSchedule.mockReset();
+    mockStoredSchedule.mockReset();
+    mockStoredSchedule.mockResolvedValue([]);
     await AsyncStorage.clear();
   });
 
@@ -2226,8 +2218,8 @@ describe("destructive writes: resets, removals and batch saves", () => {
   });
 
   it("falls back to the downloaded schedule when the schedule fetch fails", async () => {
-    mockFetchSchedule.mockRejectedValue(new Error("offline"));
-    mockGetMeetSchedule.mockResolvedValue(SCHEDULE);
+    mockServerSchedule.mockRejectedValue(new Error("offline"));
+    mockStoredSchedule.mockResolvedValue(SCHEDULE);
     const hook = await mountHook();
 
     let ok = false;
@@ -2236,7 +2228,7 @@ describe("destructive writes: resets, removals and batch saves", () => {
     });
 
     expect(ok).toBe(true);
-    expect(mockGetMeetSchedule).toHaveBeenCalledWith("Test Meet");
+    expect(mockStoredSchedule).toHaveBeenCalledWith("Test Meet");
     expect(hook.current.savedSessions.map((s) => [s.sessionNumber, s.date, s.startTime])).toEqual([
       [1, "2099-06-20", "10:00 AM"],
       [2, "2099-06-20", "10:00 AM"],

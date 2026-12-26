@@ -8,12 +8,6 @@ jest.mock("@/lib/api/meets-api", () => ({
   sessionRoster: (...args: unknown[]) => mockAttempted(async () => mockSessionRoster(...args)),
 }));
 
-jest.mock("@/config/dev-mock-meet", () => ({
-  isMockedMeet: jest.fn(async () => false),
-  getMockSchedule: jest.fn(() => []),
-  getMockAthletesWithSession: jest.fn(() => []),
-}));
-
 const tick = async () => {
   for (let i = 0; i < 4; i += 1) await Promise.resolve();
 };

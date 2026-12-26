@@ -4,7 +4,11 @@ import { join, resolve } from 'node:path';
 import * as Effect from 'effect/Effect';
 
 import { ONE_OWNER_RULE, OWNED_NAMES, type OwnedName } from '../../lint-owners.cjs';
+import { repositoryFiles } from '../check/repository-files';
 import { lintProbes, type LintFinding } from './oxlint-probe';
+
+const productionFiles = (folder: string) =>
+  repositoryFiles(ROOT, folder).filter((file) => /\.tsx?$/.test(file) && !/\.test\.|\/test-support\//.test(file));
 
 const LINT_TIMEOUT_MS = 120_000;
 const ROOT = resolve(__dirname, '..', '..');
@@ -119,6 +123,19 @@ describe('one-owner', () => {
 describe('the owned names', () => {
   it('name owner files and folders that exist, so a moved module cannot leave a row behind', () => {
     const missing = OWNED_NAMES.flatMap((owned) => [owned.in, ...owned.owners]).filter((path) => !existsSync(join(ROOT, path)));
+    expect(missing).toEqual([]);
+  });
+
+  it('exist in the code, so a renamed function cannot switch its row off', () => {
+    const exported = (name: string) => new RegExp(`^export (?:default )?(?:async )?(?:const|function|class) ${name}\\b`, 'm');
+    const used = (name: string) => new RegExp(`\\b${name}\\b`);
+    const missing = OWNED_NAMES.flatMap((owned) => {
+      if (owned.kind === 'literal' || 'source' in owned) return [];
+      const files = owned.kind === 'import' ? productionFiles(owned.in.split('/')[0] ?? '') : owned.owners;
+      const sources = files.map((file) => readFileSync(join(ROOT, file), 'utf8'));
+      const found = owned.kind === 'member' ? used : exported;
+      return owned.names.filter((name) => !sources.some((source) => found(name).test(source)));
+    });
     expect(missing).toEqual([]);
   });
 
