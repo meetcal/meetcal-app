@@ -257,15 +257,16 @@ describe("WeightliftingWrappedScreen athlete selection", () => {
     );
   });
 
-  it("sends picked: true for a name picked from the dropdown", async () => {
+  it("resubmits the full WSO and age category choice and shows only the selected athlete's name", async () => {
     const year = new Date().getFullYear();
-    wrappedAnswers({ kind: "ambiguous", names: ["Jane Smith", "John Smith"], truncated: false });
-    await submit("Smith");
-    pickShown("Jane Smith");
+    const choice = `Jane Smith · Ohio · Junior (${year})`;
+    wrappedAnswers({ kind: "ambiguous", names: [choice, `Jane Smith · Texas · Senior (${year})`], truncated: false });
+    await submit("Jane Smith");
+    pickShown(choice);
 
     wrappedAnswers(athleteAnswer("Jane Smith"));
     await submitBox();
-    expect(jest.mocked(fetchWrapped)).toHaveBeenLastCalledWith("Jane Smith", year, true);
+    expect(jest.mocked(fetchWrapped)).toHaveBeenLastCalledWith(choice, year, true);
     expect(texts()).toContain("JANE SMITH");
   });
 

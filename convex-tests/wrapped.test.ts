@@ -421,12 +421,64 @@ describe('results:wrapped', () => {
     expect(answer.kind === 'athlete' && answer.stats.improvementFromFirst).toBe(10);
   });
 
+  const sharedName = 'Jordan Example';
+  const senior = '624821';
+  const junior = '951826';
+  function sharedHistory(options: { sameLabel?: boolean; other?: boolean; differentYears?: boolean } = {}) {
+    const rows = [
+      { ...searchRow(sharedName, options.differentYears ? '2025-01-20' : '2026-01-20', 190), lifter_id: senior },
+      { ...searchRow(sharedName, '2026-05-20', 200), lifter_id: junior },
+      { ...searchRow(sharedName, '2025-02-01', 180), lifter_id: junior },
+      { ...searchRow(sharedName, '2026-06-01', 300), federation: 'BWL', lifter_id: 'hidden' },
+      ...(options.other ? [searchRow(sharedName, '2026-02-01', 120)] : []),
+    ];
+    const profile = { name: sharedName, wso: 'Florida', birthYear: 2006, club: 'Private Club' };
+    const fake = fakeMutationCtx({
+      data_versions: [{ table: HISTORY_READY, version: 1 }],
+      athlete_history: [{ nameKey: sharedName.toLowerCase(), json: JSON.stringify(historyOf(rows)) }],
+      lifters: [
+        { ...profile, athleteId: junior },
+        { ...profile, athleteId: senior, ...(options.sameLabel ? {} : { wso: 'Georgia', birthYear: 1999 }) },
+      ],
+    });
+    return (query = sharedName, picked = false, year = 2026) =>
+      handlerOf<Record<string, unknown>, WrappedAnswer>(wrapped)({ ...fake.ctx, auth: { getUserIdentity } }, { query, picked, year });
+  }
+
+  it('keeps namesakes separate even after an exact-name pick and returns only WSO, age group and stats', async () => {
+    const score = sharedHistory();
+    const first = 'Jordan Example · Florida · Junior (2026)';
+    const second = 'Jordan Example · Georgia · Senior (2026)';
+    const choices = { kind: 'ambiguous', names: [first, second], truncated: false };
+    expect(await score()).toEqual(choices);
+    expect(await score(sharedName, true)).toEqual(choices);
+    expect(await score('Jordan Example · Georgia · Junior (2026)', true)).toEqual(choices);
+    expect(await score(first, true)).toEqual({ kind: 'athlete', name: sharedName, stats: wrappedStats([searchRow(sharedName, '2026-05-20', 200)]) });
+    expect(await score(second, true)).toMatchObject({ kind: 'athlete', stats: { bestTotal: 190 } });
+    expect(await score(first, true, 2025)).toMatchObject({ kind: 'athlete', stats: { bestTotal: 180 } });
+  });
+
+  it('keeps equal labels and unlinked results separately selectable without publishing IDs', async () => {
+    const score = sharedHistory({ sameLabel: true, other: true });
+    const names = ['Florida · Junior #1', 'Florida · Junior #2', 'Other Results'].map((label) => `${sharedName} · ${label} (2026)`);
+    expect(await score()).toEqual({ kind: 'ambiguous', names, truncated: false });
+    for (const [index, label] of names.entries()) {
+      expect(await score(label, true)).toMatchObject({ kind: 'athlete', stats: { bestTotal: [190, 200, 120][index] } });
+    }
+  });
+
+  it('does not silently compare different people when their active years differ', async () => {
+    const score = sharedHistory({ differentYears: true });
+    expect(await score(sharedName, true)).toMatchObject({ kind: 'ambiguous' });
+    expect(await score('Jordan Example · Georgia · Senior (2026)', true)).toEqual({ kind: 'none', suggestions: [] });
+  });
+
   it('falls back to the name-contains search without a pick', async () => {
     expect(await ask({ query: 'smith', year: 2026 })).toEqual({ kind: 'ambiguous', names: ['Ann Smithers', 'Bob Smith'], truncated: false });
     expect(await ask({ query: 'Ann Smith', year: 2026 })).toEqual({ kind: 'none', suggestions: ['Ann Smith', 'Ann Smithers'] });
   });
 
-  it('asks for more of the name, without reading any history, when the name matches too many athletes', async () => {
+  it('asks for more of the name, without reading fallback histories, when the name matches too many athletes', async () => {
     const names = Array.from({ length: WRAPPED_FALLBACK_NAMES }, (_, i) => `Many Lifter ${String(i).padStart(3, '0')}`);
     const fake = fakeMutationCtx({
       data_versions: [{ table: HISTORY_READY, version: 1 }],
@@ -436,7 +488,7 @@ describe('results:wrapped', () => {
     const before = fake.reads.count;
     const answer = await handlerOf<Record<string, unknown>, WrappedAnswer>(wrapped)({ ...fake.ctx, auth: { getUserIdentity } }, { query: 'lifter', year: 2026 });
     expect(answer).toEqual({ kind: 'narrow' });
-    expect(fake.docs('athlete_history')).toEqual([]);
+    expect(fake.reads.queries.get('athlete_history')).toBe(1);
     expect(fake.reads.count - before).toBeLessThan(WRAPPED_FALLBACK_NAMES + 20);
   });
 
@@ -468,6 +520,23 @@ describe('results:search and results:wrapped', () => {
     expect(await choiceOf({ query: 'ann lee', ...YEAR })).toEqual({ kind: 'athlete', name: 'Ann Lee' });
     expect(await choiceOf({ query: 'Bob', ...YEAR })).toEqual({ kind: 'athlete', name: 'Bob Smith' });
     expect(await choiceOf({ query: 'Zed Nobody', ...YEAR })).toEqual({ kind: 'none' });
+  });
+
+  it('routes a partial match for two lifters with one name through the exact-name chooser', async () => {
+    const name = 'Jordan Example';
+    const rows = ['112233', '445566'].map((lifter_id) => ({ ...searchRow(name, '2026-01-20'), lifter_id }));
+    const fake = fakeMutationCtx({
+      data_versions: [{ table: HISTORY_READY, version: 1 }],
+      athlete_history: [{ nameKey: name.toLowerCase(), json: JSON.stringify(rows) }],
+    });
+    await writeView(fake.ctx as never, RESULT_NAMES_VIEW, textChunks(name), [], { text: true });
+    const result = await handlerOf<Record<string, unknown>, { choice: AthleteChoice }>(searchResults)(fake.ctx, { query: 'Jordan', ...YEAR });
+    expect(result.choice).toEqual({ kind: 'ambiguous', names: [name], truncated: false });
+    const fallback = await handlerOf<Record<string, unknown>, WrappedAnswer>(wrapped)(fake.ctx, { query: 'Jordan', year: 2026 });
+    expect(fallback).toEqual({
+      kind: 'ambiguous', truncated: false,
+      names: [1, 2].map((number) => `${name} · Unknown WSO · Unknown Age Category #${number} (2026)`),
+    });
   });
 
   it('leave a search without dates as suggestions only', async () => {

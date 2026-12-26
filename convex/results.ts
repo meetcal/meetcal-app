@@ -50,11 +50,11 @@ import {
   type YearBests,
 } from './lib/results';
 import { compareBytes } from './lib/sort';
-import { datedSearch, readShownHistories, suggestedNames, type Histories, type SearchAnswer } from './lib/nameSearch';
+import { datedSearch, exactSearchAnswer, readShownHistories, suggestedNames, type Histories, type SearchAnswer } from './lib/nameSearch';
 import { DEFAULT_FEDERATION, federationFilter, federationOfRow, filterFor, includeFederationsArg, isShownByDefault } from './lib/federations';
 import { federationOfSiteId } from './lib/sport80Sites';
-import { athleteChoice, type AthleteChoice } from './lib/athleteChoice';
-import { selectWrapped, type WrappedAnswer } from './lib/wrapped';
+import { athleteChoice, selectAthlete, type AthleteChoice } from './lib/athleteChoice';
+import { selectWrapped, wrappedChoices, wrappedPeople, wrappedRequest, type WrappedAnswer } from './lib/wrapped';
 import { meetKey } from './lib/viewKeys';
 import { readFreshView } from './lib/views';
 import { apiError, requireIsoDate, requireNameList, requireNonEmpty, requirePresentIsoDate, requireTextList } from './lib/validation';
@@ -589,7 +589,7 @@ export const search = query({
     }
     await premiumRead(ctx, 'results:search', args.pass);
     if (args.endDate < args.startDate) throw apiError(400, 'end_date must not be before start_date');
-    const answer = await datedSearch(ctx, args.query, args.startDate, args.endDate, { shown });
+    const { answer } = await datedSearch(ctx, args.query, args.startDate, args.endDate, { shown });
     return { ...answer, choice: athleteChoice(answer) };
   },
 });
@@ -603,11 +603,27 @@ export const wrapped = query({
     if (!Number.isInteger(args.year) || args.year < FIRST_WRAPPED_YEAR || args.year > LAST_WRAPPED_YEAR) {
       throw apiError(400, 'year must be a four-digit year');
     }
-    const answer = await datedSearch(ctx, args.query, `${args.year}-01-01`, `${args.year}-12-31`, {
+    const request = wrappedRequest(args.query, args.year, args.picked === true);
+    const start = `${args.year}-01-01`;
+    const end = `${args.year}-12-31`;
+    const { answer, histories } = await datedSearch(ctx, request.name, start, end, {
       exactOnly: args.picked === true,
       fallbackNames: WRAPPED_FALLBACK_NAMES,
       fallbackForKnownName: false,
     });
-    return selectWrapped(answer);
+    const match = selectAthlete(answer);
+    if (match.kind !== 'athlete') return selectWrapped(answer);
+    const nameKey = normalizeName(match.name);
+    const history = histories.get(nameKey) ?? match.rows;
+    const { ids, truncated } = wrappedPeople(history);
+    if (ids.length < 2 && request.selection === null) return selectWrapped(answer);
+    const profiles = await mapLimited(ids, LIFTER_CARD_CONCURRENCY, async (id) =>
+      [id, id === undefined ? null : await lifterById(ctx, id)] as const);
+    const choices = wrappedChoices(newestSpelling(history) ?? match.name, request.labelYear, new Map(profiles));
+    const selected = choices.find((choice) => choice.label === request.selection);
+    if (!selected) return { kind: 'ambiguous', names: choices.map((choice) => choice.label), truncated };
+    const rows = selected.id === undefined ? history.filter(unlinked) : history.filter((row) => row.lifter_id === selected.id);
+    const score = exactSearchAnswer(rows, start, end);
+    return score ? selectWrapped(score) : { kind: 'none', suggestions: [] };
   },
 });

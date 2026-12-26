@@ -2,7 +2,11 @@ import { attemptsOf } from './attempts';
 import { itemAt } from './json';
 import type { ApiLiftingResult } from './results';
 import { daysBetween } from './dates';
-import { selectAthlete } from './athleteChoice';
+import { hasNamesakes, MAX_ATHLETE_CHOICES, selectAthlete } from './athleteChoice';
+import { groupOfAge } from './elite';
+import { groupBy } from './groupBy';
+import { titleCase } from './normalize';
+import { compareBytes } from './sort';
 import type { SearchAnswer } from './nameSearch';
 import { isPlausibleResult } from './plausible';
 import { compareBytes } from './sort';
@@ -191,6 +195,40 @@ export function selectWrapped(search: SearchAnswer): WrappedAnswer {
       return choice;
     case 'athlete':
       if (search.truncated) return { kind: 'tooManyResults', name: choice.name };
+      if (hasNamesakes(choice.rows)) return { kind: 'ambiguous', names: [choice.name], truncated: false };
       return { kind: 'athlete', name: choice.name, stats: wrappedStats(inDateOrder(choice.rows)) };
   }
+}
+
+const PICK_SEPARATOR = ' · ';
+
+export function wrappedRequest(query: string, year: number, picked: boolean) {
+  const selection = picked ? query.trim() : '';
+  const separator = selection.indexOf(PICK_SEPARATOR);
+  const labelYear = /\((\d{4})\)$/.exec(selection)?.[1];
+  if (separator < 1 || !labelYear) return { name: query, labelYear: year, selection: null };
+  return { name: selection.slice(0, separator), labelYear: Number(labelYear), selection };
+}
+
+type Profile = { wso?: string; birthYear?: number };
+
+export function wrappedChoices(name: string, year: number, profiles: ReadonlyMap<string | undefined, Profile | null>) {
+  const labels = new Map<string | undefined, string>();
+  for (const [id, profile] of profiles) {
+    const age = profile?.birthYear === undefined ? null : groupOfAge(year - profile.birthYear);
+    const wso = profile?.wso?.trim() || 'Unknown WSO';
+    const category = age === null ? 'Unknown Age Category' : titleCase(age);
+    labels.set(id, id === undefined ? 'Other Results' : [wso, category].join(PICK_SEPARATOR));
+  }
+  const sameLabel = groupBy(labels.keys(), (id) => labels.get(id));
+  return [...labels].map(([id, label]) => {
+    const same = sameLabel.get(label) ?? [];
+    const ordinal = same.length > 1 ? ' #' + (same.indexOf(id) + 1) : '';
+    return { id, label: `${name}${PICK_SEPARATOR}${label}${ordinal} (${year})` };
+  }).sort((a, b) => compareBytes(a.label, b.label));
+}
+
+export function wrappedPeople(history: readonly ApiLiftingResult[]) {
+  const ids = [...new Set(history.map((row) => row.lifter_id))].sort();
+  return { ids: ids.slice(0, MAX_ATHLETE_CHOICES), truncated: ids.length > MAX_ATHLETE_CHOICES };
 }

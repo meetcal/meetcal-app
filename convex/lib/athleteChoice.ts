@@ -25,7 +25,13 @@ export function selectAthlete({ matched_name, results, truncated }: SearchAnswer
   return { kind: 'ambiguous', names, truncated: truncated || athletes.size > MAX_ATHLETE_CHOICES };
 }
 
+export function hasNamesakes(rows: readonly ApiLiftingResult[]): boolean {
+  return rows.some((row) => row.lifter_id !== rows[0]?.lifter_id);
+}
+
 export function athleteChoice(search: SearchAnswer): AthleteChoice {
   const selected = selectAthlete(search);
-  return selected.kind === 'athlete' ? { kind: 'athlete', name: selected.name } : selected;
+  if (selected.kind !== 'athlete') return selected;
+  if (hasNamesakes(selected.rows)) return { kind: 'ambiguous', names: [selected.name], truncated: search.truncated };
+  return { kind: 'athlete', name: selected.name };
 }
