@@ -22,7 +22,7 @@ import {
   resultValues,
   type ResultRow,
 } from './parse/sport80';
-import { ambiguousResults, refusedResults, resultBatches } from '../lib/results';
+import { refusedResults, resultBatches } from '../lib/results';
 import { computing } from '../lib/effects';
 import { sourcesFailed, type SourceFailure } from '../lib/cronAlerts';
 import { backfillStateArgs, carryFailures, runBackfillStep, type BackfillStep } from './lib/backfill';
@@ -203,7 +203,6 @@ const storeMeet = Effect.fnUntraced(function* (
   failures: SourceFailure[],
 ) {
   const source = eventSource(meet, eventId);
-  const ambiguousSource = eventSource(`Ambiguous results of ${meet}`, eventId);
   if (budget.spent()) {
     failures.push({ source, error: `read but not stored: ${NOT_REACHED}`, notReached: true });
     return null;
@@ -236,7 +235,7 @@ const storeMeet = Effect.fnUntraced(function* (
     return { outcome, stored: false };
   }
   const stored = valid.length > 0;
-  if (ambiguous > 0) failures.push({ source: ambiguousSource, error: ambiguousResults(ambiguous) });
+  if (ambiguous > 0) console.warn(`sport80: ${source}: ${ambiguous} result(s) wait for a lifter match`);
   if (refused > 0) failures.push({ source, error: refusedResults(refused) });
   if (outcome.failed > 0 || valid.length === 0) return { outcome, stored };
   if (notWhole) {
@@ -253,7 +252,7 @@ const storeMeet = Effect.fnUntraced(function* (
       );
       outcome.deleted += pruned.deleted;
       if (pruned.remaining === 0) {
-        if (pruned.unresolved > 0) failures.push({ source: ambiguousSource, error: `stale results not deleted: ${ambiguousResults(pruned.unresolved)}` });
+        if (pruned.unresolved > 0) console.warn(`sport80: ${source}: ${pruned.unresolved} unresolved result(s) left the table and stay stored`);
         break;
       }
       if (pruned.deleted === 0 || call + 1 === MAX_PRUNE_CALLS) {

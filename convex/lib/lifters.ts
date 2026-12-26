@@ -94,7 +94,7 @@ export function sameLifterFields(a: LifterFields, b: LifterFields): boolean {
 
 export type SourceResult = { date: string; meet: string; age: string } & ResultValues;
 
-export type LinkableResult = Pick<Doc<'lifting_results'>, 'date' | 'meet' | 'age' | 'federation' | 'identityConflict'> & ResultValues;
+export type LinkableResult = Pick<Doc<'lifting_results'>, 'date' | 'meet' | 'age' | 'federation' | 'identityConflict' | 'lifterId' | 'lifterMatch'> & ResultValues;
 
 export const foldDivision = (division: string | undefined) => (division ?? '').toLowerCase().replace(/\s+/g, '');
 
@@ -157,17 +157,21 @@ const linkingFederation = (row: { federation?: string | null }): Sport80Federati
 const liftersOfFederation = <T extends Pick<LifterFacts, 'athleteId'>>(lifters: readonly T[], federation: Sport80Federation | null): T[] =>
   federation === null ? [] : lifters.filter((lifter) => federationOfSiteId(lifter.athleteId) === federation);
 
-export type LifterLink = { lifterId: string; lifterMatch: LifterMatch } | null;
+export const liftersForResult = <T extends Pick<LifterFacts, 'athleteId'>>(row: { federation?: string | null }, lifters: readonly T[]): T[] => liftersOfFederation(lifters, linkingFederation(row));
+
+export type LifterLink = { lifterId: string; lifterMatch: Exclude<LifterMatch, 'manual'> } | { lifterId: string | undefined; lifterMatch: 'manual' } | null;
 
 export type SourceHistories = ReadonlyMap<string, readonly SourceResult[]>;
 
 export function linkFor(row: LinkableResult, lifters: readonly LifterFacts[], histories: SourceHistories | null): LifterLink {
-  let candidates = liftersOfFederation(lifters, linkingFederation(row));
+  if (row.lifterMatch === 'manual') return { lifterId: row.lifterId, lifterMatch: 'manual' };
+  let candidates = liftersForResult(row, lifters);
   if (candidates.length === 0 || row.identityConflict === 'unmatched') return null;
   if (isSport80Result(row)) {
     if (histories === null) return null;
-    const holdsResult = (source: SourceResult) => sameSourceResult(row, source) && (!row.identityConflict || sameResultValues(row, source));
-    const owners = candidates.filter((lifter) => (histories.get(lifter.athleteId) ?? []).some(holdsResult));
+    const holding = (matches: (source: SourceResult) => boolean) => candidates.filter((lifter) => (histories.get(lifter.athleteId) ?? []).some(matches));
+    const exact = holding((source) => sameSourceResult(row, source) && sameResultValues(row, source));
+    const owners = row.identityConflict || exact.length === 1 ? exact : holding((source) => sameSourceResult(row, source));
     if (owners.length === 0) return null;
     if (owners.length === 1) return { lifterId: itemAt(owners, 0).athleteId, lifterMatch: 'history' };
     candidates = owners;

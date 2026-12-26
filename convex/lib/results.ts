@@ -29,7 +29,7 @@ export function resultBatches<T extends ResultIdentity & { eventId: string }>(ro
   return batches;
 }
 
-export const unresolvedResult = (row: Pick<Doc<'lifting_results'>, 'identityConflict' | 'lifterId'>) => row.identityConflict !== undefined && !row.lifterId;
+export const unresolvedResult = (row: Pick<Doc<'lifting_results'>, 'identityConflict' | 'lifterId' | 'lifterMatch'>) => row.identityConflict !== undefined && !row.lifterId && row.lifterMatch !== 'manual';
 
 export const listedInSource = (row: Pick<Doc<'lifting_results'>, 'identityConflict'>) => row.identityConflict !== 'unmatched';
 

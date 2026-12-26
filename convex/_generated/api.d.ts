@@ -244,6 +244,7 @@ import type * as scrapers_wchResults from "../scrapers/wchResults.js";
 import type * as scrapers_wchStandards from "../scrapers/wchStandards.js";
 import type * as scrapers_wsoRecords from "../scrapers/wsoRecords.js";
 import type * as system from "../system.js";
+import type * as unresolvedResults from "../unresolvedResults.js";
 import type * as users from "../users.js";
 import type * as views from "../views.js";
 import type * as views_builders from "../views/builders.js";
@@ -497,6 +498,7 @@ declare const fullApi: ApiFromModules<{
   "scrapers/wchStandards": typeof scrapers_wchStandards;
   "scrapers/wsoRecords": typeof scrapers_wsoRecords;
   system: typeof system;
+  unresolvedResults: typeof unresolvedResults;
   users: typeof users;
   views: typeof views;
   "views/builders": typeof views_builders;

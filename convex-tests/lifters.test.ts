@@ -166,6 +166,13 @@ describe('which lifter a stored result belongs to', () => {
     expect(linkFor(row(), all, woman)).toEqual({ lifterId: '20730', lifterMatch: 'fit' });
   });
 
+  it('tells two lifters with the same best lifts apart by the body weight and attempts their histories hold', () => {
+    const weighed = (bodyWeight: number, cj1: number) => ({ bodyWeight, cj1 });
+    const both = new Map([...histories, ['20730', [source(weighed(80.3, 88))]], ['22081', [source(weighed(80.6, 85))]]]);
+    expect(linkFor(row(weighed(80.6, 85)), all, both)).toEqual({ lifterId: '22081', lifterMatch: 'history' });
+    expect(linkFor(row(weighed(80.6, 86)), all, both)).toBeNull();
+  });
+
   it('places another federation by fit alone, never by a USAW history it could not be in', () => {
     const usamw = { date: '2016-03-19', meet: 'USAMW Nationals', age: "Open Women's +75 Kg", total: 98, snatchBest: 40, cjBest: 58, federation: 'USAMW' };
     expect(linkFor(usamw, all, histories)).toEqual({ lifterId: '24655', lifterMatch: 'fit' });

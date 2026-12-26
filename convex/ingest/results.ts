@@ -145,7 +145,8 @@ function editionWrites(incoming: IncomingResult[], stored: StoredResult[], merge
   }
   const writes = available.map(({ row, match }) => {
     const next = match && merge ? merge(row, match) : row;
-    const keepLink = !conflict || (match?.identityConflict && sameResultEntry(match, next) && match.date === next.date);
+    const decided = match?.lifterMatch === 'manual';
+    const keepLink = (!conflict && !decided) || ((match?.identityConflict || decided) && match && sameResultEntry(match, next) && match.date === next.date);
     return { next, stored: match, conflict, keepLink };
   });
   return { writes, copies, retained: [...remaining] };
@@ -237,7 +238,7 @@ export async function writeResults(ctx: MutationCtx, rows: IncomingResult[], { a
       updated += 1;
     }
     const otherLifts = existing && isSport80Result(row) && !sameSourceResult(existing, row);
-    if (conflict || existing?.identityConflict || otherLifts) relink.add(normalizeName(row.name));
+    if (conflict || existing?.identityConflict || otherLifts || (existing?.lifterMatch && !keepLink)) relink.add(normalizeName(row.name));
     hints.push(...resultHints(doc));
   }
   for (const key of relink) await queueRelink(ctx, key);
@@ -479,7 +480,7 @@ export const linkLifterResults = internalMutation({
       const soles = soleLifterIds(rows, links.map((link) => link?.lifterId), lifters);
       rows.forEach((row, index) => {
         const link = links[index] ?? null;
-        counts[link?.lifterMatch ?? 'unlinked'] += 1;
+        if (link?.lifterMatch !== 'manual') counts[link?.lifterMatch ?? 'unlinked'] += 1;
         if (sameLink(row, link, soles[index])) return;
         counts.changed += 1;
         hints.push(...resultHints(row));
@@ -494,7 +495,8 @@ export const linkLifterResults = internalMutation({
       if (dryRun) continue;
       await writeHistories(ctx, [nameKey]);
       if (hints.length > 0) await recordWrite(ctx, 'lifting_results', hints);
-      if (rows.some((row, index) => row.lifterMatch === 'history' && !links[index])) await queueRelink(ctx, nameKey);
+      const listed = (row: StoredResult) => row.identityConflict === 'collision' && isSport80Result(row);
+      if (rows.some((row, index) => !links[index] && (row.lifterMatch === 'history' || listed(row)))) await queueRelink(ctx, nameKey);
       else await clearRelink(ctx, nameKey);
     }
     return { ...counts, stale };
@@ -506,16 +508,18 @@ export const markSoleLifterRows = internalMutation({
   handler: async (ctx, { names }): Promise<number> => {
     if (names.length > MAX_LINK_NAMES) throw new Error(`at most ${MAX_LINK_NAMES} names a call, got ${names.length}`);
     let marked = 0;
-    for (const nameKey of names) {
-      const rows = await rowsOfName(ctx, nameKey);
-      const soles = soleLifterIds(rows, rows.map((row) => row.lifterId), await candidateLifters(ctx, nameKey));
-      const changed = rows.flatMap((row, index) => (row.soleLifterId === soles[index] ? [] : [{ row, soleLifterId: soles[index] }]));
-      if (changed.length === 0) continue;
-      for (const { row, soleLifterId } of changed) await ctx.db.patch(row._id, { soleLifterId });
-      await writeHistories(ctx, [nameKey]);
-      await recordWrite(ctx, 'lifting_results', changed.flatMap(({ row }) => resultHints(row)));
-      marked += changed.length;
-    }
+    for (const nameKey of names) marked += await markSoleLifters(ctx, nameKey);
     return marked;
   },
 });
+
+export async function markSoleLifters(ctx: MutationCtx, nameKey: string): Promise<number> {
+  const rows = await rowsOfName(ctx, nameKey);
+  const soles = soleLifterIds(rows, rows.map((row) => row.lifterId), await candidateLifters(ctx, nameKey));
+  const changed = rows.flatMap((row, index) => (row.soleLifterId === soles[index] ? [] : [{ row, soleLifterId: soles[index] }]));
+  if (changed.length === 0) return 0;
+  for (const { row, soleLifterId } of changed) await ctx.db.patch(row._id, { soleLifterId });
+  await writeHistories(ctx, [nameKey]);
+  await recordWrite(ctx, 'lifting_results', changed.flatMap(({ row }) => resultHints(row)));
+  return changed.length;
+}

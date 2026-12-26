@@ -129,7 +129,7 @@ it('relinks the remaining row once its conflict is cleared', async () => {
   await t.mutation(internal.ingest.upsertLiftingResults, { rows: [first, heavier] });
   await t.mutation(internal.ingest.linkLifterResults, { names: [{ nameKey: 'avery vale', histories: [{ athleteId: '10', results: [] }] }] });
   const queued = () => t.run(async (ctx) => (await ctx.db.query('lifter_relinks').collect()).map((row) => row.nameKey));
-  expect(await queued()).toEqual([]);
+  expect(await queued()).toEqual(['avery vale']);
   await t.run(async (ctx) => {
     for (const row of await ctx.db.query('lifting_results').collect()) if (row.total === 251) await ctx.db.delete(row._id);
   });
@@ -231,7 +231,7 @@ it('never replaces a stored performance from a partial table, then accepts the c
   expect(stored.sort()).toEqual([[name, 143, 'none'], ...filler.map((name) => [name, 143, 'none'])]);
   mockMeet([first, heavier], false);
   const both = await sync().then(() => '', String);
-  expect(both).toContain('2 ambiguous results preserved');
+  await expect(t.action(internal.unresolvedResults.health, {})).rejects.toThrow('Unresolved results of Riverbend Open (event 910001): 2 ambiguous results preserved');
   expect(both).toContain('stale results not deleted');
   await t.run(async (ctx) => {
     for (const row of await ctx.db.query('lifting_results').collect()) if (row.total === 251) await ctx.db.delete(row._id);
@@ -258,7 +258,7 @@ it('deletes withdrawn results and keeps the unresolved ones when the first and l
   const source = [first, ...filler.map((name) => ({ ...first, name })), corrected];
   for (const rows of [source, [...source].reverse()]) {
     mockMeet(rows);
-    await expect(t.action(internal.scrapers.sport80.run, { only: ['910001'], years: [2026] })).rejects.toThrow('2 ambiguous results preserved');
+    expect((await t.action(internal.scrapers.sport80.run, { only: ['910001'], years: [2026] })).failed).toEqual([]);
     const history = await t.query(api.results.byNames, { names: [name], pass });
     expect(JSON.parse(history.json)).toMatchObject([{ total: 143, identity_conflict: true }, { total: 146, identity_conflict: true }]);
     expect(await t.run(async (ctx) => (await ctx.db.query('lifting_results').collect()).length)).toBe(201);
@@ -266,7 +266,8 @@ it('deletes withdrawn results and keeps the unresolved ones when the first and l
   const other = { ...first, name: 'Zoe Last' };
   for (const rows of [[other], [other, { ...first, age: 'Junior' }]]) {
     mockMeet(rows);
-    await expect(t.action(internal.scrapers.sport80.run, { only: ['910001'], years: [2026], allowShrink: true })).rejects.toThrow('2 ambiguous results preserved');
+    expect((await t.action(internal.scrapers.sport80.run, { only: ['910001'], years: [2026], allowShrink: true })).failed).toEqual([]);
+    await expect(t.action(internal.unresolvedResults.health, {})).rejects.toThrow('2 ambiguous results preserved');
     expect((await t.query(api.results.byNames, { names: [name], pass })).json).not.toContain('identity_conflict');
     const kept = await t.run(async (ctx) => (await ctx.db.query('lifting_results').collect()).filter((row) => row.identityConflict === 'unmatched').map((row) => row.total));
     expect(kept.sort()).toEqual([143, 146]);
@@ -348,9 +349,10 @@ it('gives a pair that left the table no place, no link and no share of the meet 
   const sync = () => t.action(internal.scrapers.sport80.run, { only: ['910001'], years: [2026] });
   await t.mutation(internal.ingest.upsertLifters, { sightings: [sighting('10'), sighting('20')] });
   mockMeet([first, heavier, ...others]);
-  await expect(sync()).rejects.toThrow('Ambiguous results of Riverbend Open (event 910001): 2 ambiguous results preserved');
+  await sync();
   mockMeet([{ ...heavier, name: 'Avery Vale Sr' }, { ...first, name: 'Avery Vale Jr' }, ...others]);
-  await expect(sync()).rejects.toThrow('Ambiguous results of Riverbend Open (event 910001): stale results not deleted: 2 ambiguous results preserved');
+  await sync();
+  await expect(t.action(internal.unresolvedResults.health, {})).rejects.toThrow('Unresolved results of Riverbend Open (event 910001): 2 ambiguous results preserved');
   await t.mutation(internal.ingest.linkLifterResults, { names: [{ nameKey: 'avery vale', histories: [{ athleteId: '10', results: [sourceOf(first)] }, { athleteId: '20', results: [sourceOf(heavier)] }] }] });
   await runAllJobsInScheduledOrder(t, 100);
   expect(JSON.parse((await t.query(api.reference.nationalRankings, ranking)).json ?? 'null').map((row: { total: number }) => row.total)).toEqual([251, 150, 145, 144, 143]);
@@ -520,4 +522,77 @@ it('recovers row 201 and a correction during a rebuild, then serves the exact so
   }
   expect((await sync()).outcomes).toMatchObject([{ inserted: 0, updated: 0, deleted: 0, unchanged: 201 }]);
   expect(await t.query(internal.views.refreshHealth, {})).toMatchObject({ oldestHintAt: null, rebuildFailures: 0 });
+});
+
+it('takes a match made by hand, keeps it through every later read and relink, and asks again once the result changes', async () => {
+  for (const federation of ['USAW', 'USAMW']) {
+    const t = await backend();
+    const rows = [first, heavier].map((row) => ({ ...row, federation }));
+    await t.mutation(internal.ingest.upsertLifters, { sightings: [sighting('10'), sighting('20')] });
+    const relink = () => t.mutation(internal.ingest.linkLifterResults, { names: [{ nameKey: 'avery vale', histories: ['10', '20'].map((athleteId) => ({ athleteId, results: [] })) }] });
+    const store = (next: typeof rows) => t.mutation(internal.ingest.upsertLiftingResults, { rows: next });
+    const health = () => t.action(internal.unresolvedResults.health, {});
+    const evidence = () => t.query(internal.unresolvedResults.ofEvent, { eventId: first.eventId });
+    const links = () => t.run(async (ctx) => (await ctx.db.query('lifting_results').collect()).sort((a, b) => (a.total ?? 0) - (b.total ?? 0)).map((row) => [row.total, row.lifterMatch ?? 'none', row.lifterId ?? 'none']));
+    await store(rows);
+    await relink();
+    await expect(health()).rejects.toThrow('2 ambiguous results preserved');
+    const [light, heavy] = (await evidence()).sort((a, b) => (a.total ?? 0) - (b.total ?? 0));
+    expect(light).toMatchObject({ state: 'undecided', bodyWeight: 58.2, total: 143, candidates: [{ athleteId: '10', fitsDivision: true, results: 0 }, { athleteId: '20' }] });
+    await expect(t.mutation(internal.unresolvedResults.match, { resultId: light!.resultId, to: '30' })).rejects.toThrow('pass 10, 20, "name", "undecided"');
+    await expect(t.mutation(internal.unresolvedResults.remove, { resultId: light!.resultId })).rejects.toThrow('still lists');
+    await t.mutation(internal.unresolvedResults.match, { resultId: light!.resultId, to: '10' });
+    await t.mutation(internal.unresolvedResults.match, { resultId: heavy!.resultId, to: 'name' });
+    const decided = [[143, 'manual', '10'], [251, 'manual', 'none']];
+    expect(await links()).toEqual(decided);
+    expect(await health()).toEqual({ unresolved: 0 });
+    for (const read of [rows, [...rows].reverse()]) {
+      expect(await store(read)).toMatchObject({ unchanged: 2, ambiguous: 0 });
+      await relink();
+      expect(await links()).toEqual(decided);
+    }
+    expect((await evidence()).map((row) => row.state).sort()).toEqual(['matched to 10', 'matched to name']);
+    expect((await t.query(api.results.byNames, { names: [name], pass })).json).not.toContain('identity_conflict');
+    if (federation === 'USAW') {
+      await runAllJobsInScheduledOrder(t, 100);
+      expect(JSON.parse((await t.query(api.reference.nationalRankings, ranking)).json ?? 'null').map((row: { total: number }) => row.total)).toEqual([251, 143]);
+    }
+    await t.mutation(internal.unresolvedResults.match, { resultId: heavy!.resultId, to: 'undecided' });
+    expect(await links()).toEqual([[143, 'manual', '10'], [251, 'none', 'none']]);
+    await t.mutation(internal.unresolvedResults.match, { resultId: heavy!.resultId, to: '20' });
+    expect(await store([{ ...corrected, federation }, itemAt(rows, 1)])).toMatchObject({ updated: 1, unchanged: 1, ambiguous: 1 });
+    expect(await links()).toEqual([[146, 'none', 'none'], [251, 'manual', '20']]);
+    await expect(health()).rejects.toThrow('1 ambiguous results preserved');
+  }
+});
+
+it('asks again about a hand match when its namesake leaves in the same read that changes it', async () => {
+  const t = await backend();
+  await t.mutation(internal.ingest.upsertLifters, { sightings: [sighting('10'), sighting('20')] });
+  await t.mutation(internal.ingest.upsertLiftingResults, { rows: [first, heavier] });
+  const stored = () => t.run(async (ctx) => (await ctx.db.query('lifting_results').collect()).map((row) => [row.total, row.lifterId ?? 'none', row.lifterMatch ?? 'none', row.identityConflict ?? 'none']));
+  for (const row of await t.query(internal.unresolvedResults.ofEvent, { eventId: first.eventId })) await t.mutation(internal.unresolvedResults.match, { resultId: row.resultId, to: row.total === 143 ? '10' : '20' });
+  await t.run(async (ctx) => {
+    for (const row of await ctx.db.query('lifting_results').collect()) if (row.total === 251) await ctx.db.delete(row._id);
+  });
+  await t.mutation(internal.ingest.upsertLiftingResults, { rows: [first] });
+  expect(await stored()).toEqual([[143, '10', 'manual', 'none']]);
+  await t.mutation(internal.ingest.upsertLiftingResults, { rows: [{ ...first, bodyWeight: 58.4 }] });
+  expect(await stored()).toEqual([[143, 'none', 'none', 'none']]);
+  expect(await t.run(async (ctx) => (await ctx.db.query('lifter_relinks').collect()).length)).toBe(1);
+});
+
+it('removes by hand only what the source dropped, and refuses to rematch what a history settled', async () => {
+  const t = await backend();
+  await t.mutation(internal.ingest.upsertLifters, { sightings: [sighting('10'), sighting('20')] });
+  await t.mutation(internal.ingest.upsertLiftingResults, { rows: [first, heavier] });
+  await t.mutation(internal.ingest.linkLifterResults, { names: [{ nameKey: 'avery vale', histories: [{ athleteId: '10', results: [sourceOf(first)] }, { athleteId: '20', results: [] }] }] });
+  const [open] = await t.query(internal.unresolvedResults.ofEvent, { eventId: first.eventId });
+  expect(open).toMatchObject({ total: 251, candidates: [{ athleteId: '10', results: 1, nearest: [{ total: 143, sameValues: false }] }, { athleteId: '20', results: 0 }] });
+  const settled = await t.run(async (ctx) => (await ctx.db.query('lifting_results').collect()).find((row) => row.total === 143)!._id);
+  await expect(t.mutation(internal.unresolvedResults.match, { resultId: settled, to: '20' })).rejects.toThrow('already settled: Sport80 lists it for lifter 10');
+  await t.mutation(internal.ingest.pruneEventResults, { eventId: first.eventId, keep: [{ meet, name: 'Zoe Last', age, date: first.date }] });
+  await expect(t.mutation(internal.unresolvedResults.match, { resultId: open!.resultId, to: '20' })).rejects.toThrow('no longer lists');
+  expect(await t.mutation(internal.unresolvedResults.remove, { resultId: open!.resultId })).toEqual({ deleted: 1 });
+  expect(await t.action(internal.unresolvedResults.health, {})).toEqual({ unresolved: 0 });
 });
