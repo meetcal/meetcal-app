@@ -3,7 +3,7 @@ import type { QueryCtx } from '../_generated/server';
 import { MEMBER_REGISTRATIONS_MAX, MEMBERSHIPS_OF_LIFTER_MAX, NAMES_OF_LIFTER_MAX, readAll } from './boundedRead';
 import { isShownByDefault } from './federations';
 import { federationOfSiteId } from './sport80Sites';
-import { type HistoryMatch, matchesHistory, soleLifter } from './lifterKeys';
+import { countedHistory, type HistoryMatch, matchesHistory, soleLifter } from './lifterKeys';
 import { markOf, readHistories, type Summary } from './history';
 import { namesOfLifter } from './lifterCandidates';
 import { INDEX_RANGES_ONE_QUERY_MAY_READ, type DocumentBudget } from './readBudget';
@@ -137,6 +137,7 @@ export async function lifterOfEntry(ctx: QueryCtx, entry: EnteredMember): Promis
 }
 
 const RANGES_PER_MEMBER = 2;
+const RANGES_PER_SUMMARY = 2;
 const MAX_HOLDER_DOCS = 1 + NAMES_OF_LIFTER_MAX;
 
 export const membershipCapacity = (otherRanges: number): number =>
@@ -184,7 +185,7 @@ function requireEntries(entries: readonly EnteredMember[]): void {
   requireNameList(entries.map(({ name }) => name));
 }
 
-export async function requestedLifters(ctx: QueryCtx, histories: Histories, entries: readonly EnteredMember[]) {
+export async function requestedLifters(ctx: QueryCtx, histories: Histories, entries: readonly EnteredMember[], earlierRanges = 0) {
   requireEntries(entries);
   const candidates = entries.filter((entry) => histories.get(normalizeName(entry.name))?.length);
   const holders = await entryHolders(ctx, candidates);
@@ -202,7 +203,7 @@ export async function requestedLifters(ctx: QueryCtx, histories: Histories, entr
       for (const key of nameKeys) if (!histories.has(key)) missing.add(key);
     }
   }
-  const reads = histories.size + RANGES_PER_MEMBER * candidates.length + missing.size + 2;
+  const reads = earlierRanges + histories.size + RANGES_PER_MEMBER * candidates.length + missing.size + 2;
   if (reads > INDEX_RANGES_ONE_QUERY_MAY_READ) throw apiError(413, 'Too many alternate lifter names in one request');
   const aliases = missing.size ? await readHistories(ctx, [...missing]) : new Map<string, ApiLiftingResult[]>();
   for (const [entry, { athleteId, nameKeys }] of unmatched) {
@@ -218,7 +219,8 @@ export async function entrantHistories(ctx: QueryCtx, summaries: ReadonlyMap<str
   requireEntries(entries);
   const summaryOf = (entry: EnteredMember) => summaries.get(normalizeName(entry.name));
   const withResults = entries.filter((entry) => summaryOf(entry)?.latest.length);
-  const lifters = await liftersOfEntries(ctx, withResults.filter((entry) => !summaryOf(entry)?.sharedName));
+  const ofUnsharedNames = withResults.filter((entry) => !summaryOf(entry)?.sharedName);
+  const lifters = await liftersOfEntries(ctx, ofUnsharedNames);
   const needingOwnRows = withResults.filter((entry) => {
     const summary = summaryOf(entry);
     const lifter = lifters.get(entry);
@@ -226,11 +228,15 @@ export async function entrantHistories(ctx: QueryCtx, summaries: ReadonlyMap<str
   });
   if (needingOwnRows.length === 0) return [];
   const histories = await readShownHistories(ctx, distinctNameKeys(needingOwnRows.map(({ name }) => name)), isShownByDefault);
-  const matches = await requestedLifters(ctx, histories, needingOwnRows);
+  const earlierRanges = RANGES_PER_SUMMARY * summaries.size + RANGES_PER_MEMBER * ofUnsharedNames.length;
+  const matches = await requestedLifters(ctx, histories, needingOwnRows, earlierRanges);
   return needingOwnRows.flatMap((entry, index): EntrantHistory[] => {
     const match = matches[index] ?? null;
-    if (match === null) return summaryOf(entry)?.sharedName ? [{ entry, rows: [] }] : [];
-    return [{ entry, rows: (histories.get(normalizeName(entry.name)) ?? []).filter((row) => matchesHistory(row, match)) }];
+    const isShared = summaryOf(entry)?.sharedName === true;
+    if (match === null) return isShared ? [{ entry, rows: [] }] : [];
+    const history = histories.get(normalizeName(entry.name)) ?? [];
+    const rows = countedHistory(history, match);
+    return isShared || rows.length < history.length ? [{ entry, rows }] : [];
   });
 }
 

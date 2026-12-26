@@ -38,6 +38,12 @@ export function soleLifter(history: Iterable<CountedRow>): string | null {
   return only !== undefined && others.length === 0 ? only : null;
 }
 
+export function countedHistory<Row extends CountedRow>(history: readonly Row[], match: HistoryMatch): Row[] {
+  if (typeof match !== 'string') return history.filter((row) => matchesHistory(row, match));
+  const unlinkedOwner = soleLifter(history) === match ? match : null;
+  return history.filter((row) => (countedLifterOf(row) ?? unlinkedOwner) === match);
+}
+
 export function soleLiftersAmong(rows: Iterable<CountedRow & { name: string }>): Map<string, string> {
   const sole = new Map<string, string>();
   for (const [nameKey, named] of groupBy(rows, (row) => normalizeName(row.name))) {

@@ -7,7 +7,7 @@ import { normalizeAthleteName, rosterMembers, type RosterMembers } from '@/lib/a
 import { createWriteChain, inTurn } from '@/lib/data/write-chain';
 import { athleteHistoriesSaved, namesWithoutHistory, type AthleteHistoryEntry } from '@/lib/database/athlete-history-store';
 import { athleteBestsSaved, type SavedBests } from '@/lib/database/athlete-bests-store';
-import { rowsForRequest } from '@/lib/athlete-results-route';
+import { countedRowsOfMember } from '@/lib/athlete-results-route';
 import { deriveDownloadedBests } from '@/lib/year-bests';
 import { CONVEX_TRANSIENT_MESSAGE } from '@/lib/api/transport';
 import { NAMES_QUERY_CHUNK_SIZE, resultsByNames } from '@/lib/api/results-api';
@@ -48,11 +48,11 @@ function historiesOf(batch: readonly string[], rows: readonly AthleteMeetResult[
   return batch.map((name) => ({ name, results: resultsByName.get(normalizeAthleteName(name)) ?? [] }));
 }
 
-function ownBests(histories: readonly AthleteHistoryEntry[], roster: RosterMembers): SavedBests[] {
+function rosterBests(histories: readonly AthleteHistoryEntry[], roster: RosterMembers): SavedBests[] {
   return histories.flatMap(({ name, results }) =>
-    Array.from(roster.get(normalizeAthleteName(name)) ?? []).flatMap((memberId): SavedBests[] => {
-      const own = rowsForRequest(results, { name, membership: memberId });
-      return own.length === results.length ? [] : [{ owner: { name, memberId }, bests: deriveDownloadedBests(own), own: true }];
+    Array.from(roster.get(normalizeAthleteName(name)) ?? [], (memberId): SavedBests => {
+      const own = countedRowsOfMember(results, name, memberId);
+      return { owner: { name, memberId }, bests: deriveDownloadedBests(own), own: own.length < results.length };
     }),
   );
 }
@@ -63,8 +63,8 @@ const activeBatches = new Set<Set<string>>();
 const currentHistoriesSaved = Effect.fnUntraced(function* (current: Set<string>, entries: AthleteHistoryEntry[], roster: RosterMembers) {
   const wanted = entries.filter(({ name }) => current.has(normalizeAthleteName(name)));
   if (!wanted.length) return;
+  yield* athleteBestsSaved(rosterBests(wanted, roster), 'history');
   yield* athleteHistoriesSaved(wanted);
-  yield* athleteBestsSaved(ownBests(wanted, roster), 'history');
   for (const earlier of activeBatches) {
     if (earlier === current) break;
     for (const name of current) earlier.delete(name);

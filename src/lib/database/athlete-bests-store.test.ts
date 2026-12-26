@@ -1,10 +1,11 @@
 import * as Effect from "effect/Effect";
+import { bestsKey } from "@/lib/athletes";
 import { bestsLoaded, storedBestsFor } from "@/lib/athlete-bests";
 import { meetPackageIngested } from "@/lib/database/meet-package-ingest";
 import { PACKAGE_MEET, athleteRow } from "@/test-support/wire-rows";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { clearAllAthleteHistory } from "@/lib/database/athlete-history-clears";
-import { ATHLETE_BESTS_EMPTY_TTL_MS, ATHLETE_BESTS_TTL_MS, isAthleteBestsFresh, recallBests } from "@/lib/database/athlete-bests-store";
+import { athleteBestsSaved, ATHLETE_BESTS_RECHECK_TTL_MS, ATHLETE_BESTS_TTL_MS, isAthleteBestsFresh, recallBests, storedAthleteBests } from "@/lib/database/athlete-bests-store";
 import { clearStorage, failNextWriteOf, isStored, storeItem, storedKeys } from "@/test-support/stored";
 import { getStoredAthleteBestsForNames, saveAthleteBestsBatch } from "@/test-support/promised";
 
@@ -54,11 +55,11 @@ describe("cached athlete bests", () => {
       const stored = await getStoredAthleteBestsForNames(["Lifter", "Newcomer"], now);
       return { lifter: stored.Lifter?.isFresh, newcomer: stored.Newcomer?.isFresh };
     };
-    await expect(at(NOW + ATHLETE_BESTS_EMPTY_TTL_MS - 1)).resolves.toEqual({
+    await expect(at(NOW + ATHLETE_BESTS_RECHECK_TTL_MS - 1)).resolves.toEqual({
       lifter: true,
       newcomer: true,
     });
-    await expect(at(NOW + ATHLETE_BESTS_EMPTY_TTL_MS)).resolves.toEqual({
+    await expect(at(NOW + ATHLETE_BESTS_RECHECK_TTL_MS)).resolves.toEqual({
       lifter: true,
       newcomer: false,
     });
@@ -125,11 +126,46 @@ describe("cached athlete bests", () => {
     expect(await Effect.runPromise(bestsLoaded([{ name }]))).toEqual({ [name]: fresh });
   });
 
+  describe("of a lifter with a membership number", () => {
+    const name = "Shared Athlete";
+    const owner = { name, memberId: "111111" };
+    const bests = { snatch_best: 90, cj_best: 110, total: 200 };
+    const newer = { snatch_best: 95, cj_best: 115, total: 210 };
+    const none = { snatch_best: null, cj_best: null, total: null };
+    const read = async (now: number) => (await Effect.runPromise(storedAthleteBests([owner], now)))[bestsKey(owner)];
+    const save = (...args: Parameters<typeof athleteBestsSaved>) => Effect.runPromise(athleteBestsSaved(...args));
+
+    it("rechecks their own bests daily, and those the name shares weekly", async () => {
+      await save([{ owner, bests, own: true }], "history", NOW);
+      await expect(read(NOW + ATHLETE_BESTS_RECHECK_TTL_MS - 1)).resolves.toMatchObject({ bests, isFresh: true });
+      await expect(read(NOW + ATHLETE_BESTS_RECHECK_TTL_MS)).resolves.toMatchObject({ bests, isFresh: false });
+      await save([{ owner, bests }], "history", NOW);
+      await expect(read(NOW + ATHLETE_BESTS_TTL_MS - 1)).resolves.toMatchObject({ bests, isFresh: true });
+    });
+
+    it("follows the name's newer bests only while it shares them, until it is time to check again", async () => {
+      await save([{ owner, bests }], "history", NOW);
+      await save([{ owner: { name }, bests: newer }], "package", NOW + 1);
+      await expect(read(NOW + 2)).resolves.toMatchObject({ bests: newer, isFresh: true });
+      await expect(read(NOW + ATHLETE_BESTS_TTL_MS)).resolves.toMatchObject({ bests: newer, isFresh: false });
+      await save([{ owner, bests, own: true }], "history", NOW);
+      await expect(read(NOW + 2)).resolves.toMatchObject({ bests, isFresh: true });
+    });
+
+    it.each(["package", "lookup"] as const)("asks again once a %s says the name has no bests of its own", async (source) => {
+      await save([{ owner, bests }], "lookup", NOW);
+      await save([{ owner: { name }, bests: none }], source, NOW + 1);
+      await expect(read(NOW + 2)).resolves.toMatchObject({ bests, isFresh: false });
+      await save([{ owner, bests: newer, own: true }], "lookup", NOW + 2);
+      await expect(read(NOW + 3)).resolves.toMatchObject({ bests: newer, isFresh: true });
+    });
+  });
+
   it("treats a fetch time in the future (clock moved back) as stale", () => {
     const bests = { snatch_best: 90, cj_best: 110, total: 200 };
-    expect(isAthleteBestsFresh(bests, NOW + 60_000, NOW)).toBe(false);
-    expect(isAthleteBestsFresh(bests, NOW, NOW)).toBe(true);
-    expect(isAthleteBestsFresh(bests, 0, NOW)).toBe(false);
+    expect(isAthleteBestsFresh({ bests, fetchedAt: NOW + 60_000 }, NOW)).toBe(false);
+    expect(isAthleteBestsFresh({ bests, fetchedAt: NOW }, NOW)).toBe(true);
+    expect(isAthleteBestsFresh({ bests, fetchedAt: 0 }, NOW)).toBe(false);
   });
 
   it("reads corrupt or mistyped blobs as missing or null, never as numbers", async () => {

@@ -15,13 +15,15 @@ import { bestsKey } from '@/lib/athletes';
 import { sortSessionAthletes } from '@/lib/session-athlete-sort';
 import { compareStartListAthletes } from '@/lib/start-list-utils';
 import { athleteBestsSaved, forgetBests } from '@/lib/database/athlete-bests-store';
+import { getAthleteBestsKey } from '@/lib/database/offline-storage-keys';
 import { athleteHistoriesSaved } from '@/lib/database/athlete-history-store';
 import {
-  fetchApiRecentResultsByNames, fetchAthlete, getAllCachedLiftingResultsForAthlete, markMeetExplicitlyDownloaded, planAthleteHistory, runAthleteHistory, saveMeetAthletes,
+  fetchApiRecentResultsByNames, fetchAthlete, findAthleteNamesWithoutHistory, getAllCachedLiftingResultsForAthlete, markMeetExplicitlyDownloaded, planAthleteHistory, runAthleteHistory, saveMeetAthletes,
 } from '@/test-support/promised';
 import { calculateEstimates } from '@/lib/attempt-estimator';
 import { getHistoryCutoffDate, YEAR_BESTS_YEARS } from '@/utils/dateTime';
 import { deriveDownloadedBests, emptyBests } from '@/lib/year-bests';
+import { failNextWriteOf } from '@/test-support/stored';
 import { itemAt } from '@/test-support/checked-access';
 import { subscribeTestUser } from '@/test-support/subscriber';
 
@@ -295,6 +297,13 @@ const bestsShown = async (memberIds: readonly string[]) => {
   return Object.fromEntries(entrants.map((entrant) => [entrant.memberId, loaded[bestsKey(entrant)]]));
 };
 
+const downloadRoster = async (memberIds: readonly string[]) => {
+  const meet = 'Spring Open';
+  await saveMeetAthletes(meet, memberIds.map((memberId) => entrantNamed(memberId)));
+  const pass = await planAthleteHistory(meet, [name], { packageChanged: true, force: true });
+  return runAthleteHistory(meet, pass);
+};
+
 const disconnect = () => setApiTransportForTests(async () => Promise.reject(new Error('offline')));
 
 it('shows each lifter of a shared name their own bests, sorts by them, and keeps them apart once stored', async () => {
@@ -320,14 +329,80 @@ it.each([
 ])('shows the entrants of %s their own bests from a downloaded meet, offline', async (_kind, results, packaged, expected) => {
   installHistory(results);
   forgetBests();
-  const meet = 'Spring Open';
-  await saveMeetAthletes(meet, ['111111', '222222', '333333'].map((memberId) => entrantNamed(memberId)));
   await Effect.runPromise(athleteBestsSaved([{ owner: { name }, bests: packaged }], 'package'));
-  const pass = await planAthleteHistory(meet, [name], { packageChanged: true, force: true });
-  expect(await runAthleteHistory(meet, pass)).toBe('saved');
+  expect(await downloadRoster(['111111', '222222', '333333'])).toBe('saved');
 
   disconnect();
   expect(await bestsShown(['111111', '222222', '333333'])).toEqual(expected);
   await Effect.runPromise(athleteBestsSaved([{ owner: { name }, bests: packaged }], 'package'));
   expect(await bestsShown(['111111', '222222', '333333'])).toEqual(expected);
+});
+
+it.each([
+  ['nothing', [result('a', 90, 100), result('b', 85, 115)], emptyBests(), OWN_BESTS],
+  ['the bests of a namesake in another meet', [result('a', 90, 100)], OWN_BESTS['111111'], { '111111': OWN_BESTS['111111'], '222222': emptyBests() }],
+])('asks for a known lifter once when the phone holds only %s under the name', async (_kind, results, held, expected) => {
+  installHistory(results);
+  forgetBests();
+  await Effect.runPromise(athleteBestsSaved([{ owner: { name }, bests: held }], 'lookup'));
+  const own = { '111111': expected['111111'], '222222': expected['222222'] };
+  expect(await bestsShown(['111111', '222222'])).toEqual(own);
+
+  await Effect.runPromise(athleteBestsSaved([{ owner: { name }, bests: emptyBests() }], 'lookup', Date.now() + 1));
+  forgetBests();
+  disconnect();
+  expect(await bestsShown(['111111', '222222'])).toEqual(own);
+});
+
+it('reads a downloaded lifter’s newer package bests without asking the server', async () => {
+  installHistory([result('a', 90, 100)]);
+  forgetBests();
+  expect(await downloadRoster(['111111'])).toBe('saved');
+  const improved = { snatch_best: 95, cj_best: 105, total: 200 };
+  await Effect.runPromise(athleteBestsSaved([{ owner: { name }, bests: improved }], 'package', Date.now() + 1));
+  const asked = jest.fn(async () => Promise.reject(new Error('offline')));
+  setApiTransportForTests(asked);
+  jest.useFakeTimers({ now: Date.now() + 2, doNotFake: ['nextTick', 'queueMicrotask', 'setImmediate', 'setTimeout'] });
+  try {
+    expect(await bestsShown(['111111'])).toEqual({ '111111': improved });
+  } finally {
+    jest.useRealTimers();
+  }
+  expect(asked).not.toHaveBeenCalled();
+});
+
+it.each([
+  ['marked as theirs', { soleLifterId: 'a' }, emptyBests()],
+  ['not linked yet, as a namesake without linked results does,', {}, { snatch_best: 95, cj_best: 120, total: 215 }],
+])('counts a name’s only lifter’s newest result while it is %s online and downloaded', async (_kind, link, ofNamesake) => {
+  const unlinked = { ...result('a', 95, 120), lifterId: undefined, lifterMatch: undefined, meet: 'Newest Open', ...link };
+  installHistory([result('a', 90, 100), unlinked]);
+  const newest = { snatch_best: 95, cj_best: 120, total: 215 };
+  const expected = { '111111': newest, '222222': ofNamesake };
+  forgetBests();
+  expect(await bestsShown(['111111', '222222'])).toEqual(expected);
+
+  await AsyncStorage.clear();
+  forgetBests();
+  expect(await downloadRoster(['111111', '222222'])).toBe('saved');
+  disconnect();
+  expect(await bestsShown(['111111', '222222'])).toEqual(expected);
+});
+
+it('replaces a downloaded lifter’s own bests once the name is theirs alone', async () => {
+  installHistory();
+  forgetBests();
+  expect(await downloadRoster(['111111'])).toBe('saved');
+  installHistory([result('a', 90, 100), { ...result('a', 85, 115), meet: 'Relinked Open' }]);
+  expect(await downloadRoster(['111111'])).toBe('saved');
+  disconnect();
+  expect(await bestsShown(['111111'])).toEqual({ '111111': { snatch_best: 90, cj_best: 115, total: 200 } });
+});
+
+it('downloads a name again when its lifters’ bests could not be stored', async () => {
+  jest.spyOn(console, 'error').mockImplementation(() => {});
+  installHistory();
+  failNextWriteOf(getAthleteBestsKey(nameKey, '111111'));
+  expect(await downloadRoster(['111111'])).toBe('failed');
+  expect(await findAthleteNamesWithoutHistory([name])).toEqual([name]);
 });

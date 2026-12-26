@@ -1,4 +1,4 @@
-import { hasNamesakes } from '../../convex/lib/lifterKeys';
+import { countedHistory, hasNamesakes, soleLifter } from '../../convex/lib/lifterKeys';
 import type { AthleteRequest } from '@/lib/api/results-api';
 import type { Href } from 'expo-router';
 
@@ -56,4 +56,10 @@ export function rowsForRequest<Row extends SelectableRow>(rows: Row[], request: 
   const { membership } = request;
   const own = membership && namesALifter(rows, membership) ? rowsOfMembership(rows, membership) : rows;
   return haveSeveralOwners(own) ? [] : own;
+}
+
+export function countedRowsOfMember<Row extends SelectableRow>(rows: Row[], name: string, memberId: string | undefined): Row[] {
+  const own = rowsForRequest(rows, { name, membership: memberId });
+  const lifter = soleLifter(own);
+  return lifter === null ? own : countedHistory(rows, lifter);
 }

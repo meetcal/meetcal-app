@@ -4,7 +4,7 @@ import * as Result from "effect/Result";
 
 import type { AthleteBests } from "@/data/types/athletes";
 import { SMALL_ROWS_NAMES_CHUNK_SIZE, yearBestsOf } from "@/lib/api/results-api";
-import { rowsForRequest } from "@/lib/athlete-results-route";
+import { countedRowsOfMember } from "@/lib/athlete-results-route";
 import { bestsKey, type BestsOwner, uniqueAthleteNames, uniqueBestsOwners } from "@/lib/athletes";
 import {
   athleteBestsSaved,
@@ -41,8 +41,8 @@ const lookedUp = Effect.fnUntraced(function* (athletes: readonly BestsOwner[]) {
     if (!row) continue;
     const bests = bestWeights(row.bestSnatch, row.bestCJ, row.bestTotal);
     answered[bestsKey(owner)] = bests;
-    saved.push({ owner, bests, ...(row.own ? { own: true } : {}) });
-    rememberBests(owner, bests, fetchedAt);
+    saved.push({ owner, bests, own: row.own });
+    rememberBests(owner, { bests, fetchedAt, own: row.own });
   }
   yield* athleteBestsSaved(saved, "lookup").pipe(bugsAsFailures, Effect.catch(logged("Could not store athlete bests:", "warn")));
   return answered;
@@ -79,7 +79,7 @@ const downloadedBests = (athletes: readonly BestsOwner[]) =>
       for (const owner of athletes) {
         const rows = history[owner.name] ?? [];
         if (rows.length === 0) continue;
-        bests[bestsKey(owner)] = deriveDownloadedBests(rowsForRequest(rows, { name: owner.name, membership: owner.memberId }));
+        bests[bestsKey(owner)] = deriveDownloadedBests(countedRowsOfMember(rows, owner.name, owner.memberId));
       }
       return bests;
     }),
@@ -122,7 +122,7 @@ export const bestsLoaded = Effect.fnUntraced(function* <R = never>(
   const stored = yield* storedAthleteBests(notRemembered);
   const needingLookup = notRemembered.filter((owner) => {
     const entry = stored[bestsKey(owner)];
-    if (entry?.isFresh) rememberBests(owner, entry.bests, entry.fetchedAt);
+    if (entry?.isFresh) rememberBests(owner, entry);
     return !keepRemembered(owner);
   });
   if (needingLookup.length === 0) return bests;
