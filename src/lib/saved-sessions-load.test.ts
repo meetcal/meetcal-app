@@ -113,18 +113,17 @@ describe("createLoadChain", () => {
     expect(fresh).toHaveBeenCalledTimes(2);
   });
 
-  it("runs one waiting task per key however the requests alternate", async () => {
+  it("runs the last request last, even when its key was already waiting", async () => {
     const chain = createLoadChain();
     const gate = deferred();
     const log: string[] = [];
-    const running = chain.run("full", () => gate.promise);
-    const queued = [1, 2, 3].flatMap(() => [
-      chain.run("reload", async () => { log.push("reload"); }, { fresh: true }),
-      chain.run("full", async () => { log.push("full"); }),
-    ]);
+    const logged = (name: string) => async () => { log.push(name); };
+    const running = chain.run("a", () => gate.promise);
+    const queued = ["b", "c", "b"].map((key) => chain.run(key, logged(key)));
     gate.resolve();
     await Promise.all([running, ...queued]);
-    expect(log).toEqual(["reload", "full"]);
+    expect(log.at(-1)).toBe("b");
+    expect(log).toContain("c");
   });
 
   it("queues a new key behind the running task, even one that fails", async () => {

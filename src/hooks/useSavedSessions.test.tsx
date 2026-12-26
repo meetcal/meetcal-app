@@ -869,6 +869,33 @@ describe("server reconcile with the pending-writes outbox", () => {
     expect(hook.current.isLoading).toBe(false);
   });
 
+  it("shows the list again after signing out and back in while an earlier load is slow", async () => {
+    const { getCachedAuthState } = jest.requireMock("@/lib/authCache");
+    mockFetchSavedSessions.mockResolvedValue([apiRow("Test-Meet-1-Red")]);
+    const hook = await mountHook();
+    const switchTo = async (user: typeof mockClerkUser) => {
+      mockClerkUser = user;
+      if (!user) getCachedAuthState.mockResolvedValueOnce({ isSignedIn: false, userId: null });
+      await hook.rerender();
+    };
+    let finishSlowRead = () => {};
+    mockFetchSavedSessions.mockImplementationOnce(() => new Promise((resolve) => {
+      finishSlowRead = () => resolve([apiRow("Test-Meet-1-Red")]);
+    }));
+    await act(async () => { void hook.current.loadSavedSessions(); });
+    await switchTo(null);
+    await switchTo({ id: "user_1" });
+    await switchTo(null);
+    await act(async () => { void hook.current.loadSavedSessions(); });
+    await switchTo({ id: "user_1" });
+    await act(async () => finishSlowRead());
+    await flushEffects();
+
+    expect(hook.current.savedSessions.map(({ id }) => id)).toEqual(["Test-Meet-1-Red"]);
+    expect(hook.current.isLoading).toBe(false);
+    expect(hook.current.syncFailed).toBe(false);
+  });
+
   it("still says the list is not synced after a later save clears an expired sign-in", async () => {
     mockFetchSavedSessions.mockRejectedValueOnce(new MeetCalApiError("expired", 401, ""));
     const hook = await mountHook();

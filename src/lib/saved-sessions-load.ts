@@ -56,23 +56,20 @@ export interface LoadChain {
 }
 
 export function createLoadChain(): LoadChain {
-  let last: { key: string; promise: Promise<void> } | null = null;
-  const waiting = new Map<string, Promise<void>>();
+  let current: { key: string; promise: Promise<void>; awaitingFreshStart: boolean } | null = null;
   return {
     run(key, task, options) {
-      const queued = waiting.get(key);
-      if (queued) return queued;
-      if (last?.key === key && !options?.fresh) return last.promise;
-      const previous = last?.promise ?? Promise.resolve();
+      const running = current;
+      if (running && running.key === key && (!options?.fresh || running.awaitingFreshStart)) return running.promise;
+      const previous = running?.promise ?? Promise.resolve();
       const promise = previous.catch(() => undefined).then(() => {
-        waiting.delete(key);
+        entry.awaitingFreshStart = false;
         return task();
       });
-      const entry = { key, promise };
-      if (last) waiting.set(key, promise);
-      last = entry;
+      const entry = { key, promise, awaitingFreshStart: Boolean(options?.fresh) };
+      current = entry;
       const release = () => {
-        if (last === entry) last = null;
+        if (current === entry) current = null;
       };
       promise.then(release, release);
       return promise;
