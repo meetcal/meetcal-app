@@ -1,10 +1,11 @@
+import { UNDATED_RESULT_DATE } from './dates';
 import { isListOf, isRecord } from './json';
 import type { Doc } from '../_generated/dataModel';
 import { normalizeName } from './names';
 import { compareBytes } from './sort';
 import { isValidIsoDate } from './validation';
 
-export const UNDATED_RESULT_DATE = '1970-01-01';
+export { UNDATED_RESULT_DATE };
 
 export const isDatedResult = (date: string) => date !== UNDATED_RESULT_DATE && isValidIsoDate(date);
 
@@ -31,6 +32,7 @@ export type ApiLiftingResult = {
   total: number;
   adaptive: boolean;
   lifter_id?: string;
+  performance_id?: number;
   sole_lifter_id?: string;
   province?: string;
 };

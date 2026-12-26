@@ -1,3 +1,6 @@
+import { toApiLiftingResult } from '../convex/lib/results';
+import { meetKey } from '../convex/lib/viewKeys';
+import { writeView, jsonChunks } from '../convex/lib/views';
 import { setPremiumModeForTests } from '../convex/lib/access';
 import { etagOf } from '../convex/lib/etag';
 import { computeMeetResults } from '../convex/lib/meetData';
@@ -135,6 +138,21 @@ describe('meets:athletesSessions answers a tag', () => {
 });
 
 describe('results:byMeet answers a tag', () => {
+  it('groups the same divisions in live, rebuilt and older views and keeps namesakes distinct', async () => {
+    const first = { ...result('Ada', '2026-04-01', 200), lifterId: 'a' };
+    const rows = [first, { ...first, age: "Junior Women's 64kg" }, { ...first, lifterId: 'b' }];
+    const { db } = tracked({ lifting_results: rows });
+    const live = await ask(byMeet, db, { meet: MEET });
+    const expected = JSON.parse(live.json!);
+    expect(expected).toMatchObject([{ performance_id: 0 }, { performance_id: 0 }, { lifter_id: 'b' }]);
+    expect(expected[2]).not.toHaveProperty('performance_id');
+    const built = await withViews({ lifting_results: rows });
+    expect(await ask(byMeet, built.db, { meet: MEET })).toEqual(live);
+    const legacy = rows.map((row) => toApiLiftingResult(row as never));
+    await writeView({ db } as never, meetKey(MEET, 'results'), jsonChunks(legacy), []);
+    expect(await ask(byMeet, db, { meet: MEET, ifNoneMatch: etagOf(JSON.stringify(legacy)) })).toEqual(live);
+  });
+
   it('answers the same JSON as before, now with its tag, from the results view and live alike', async () => {
     const live = fakeDb(SEED);
     const json = JSON.stringify(await computeMeetResults({ db: live.db } as never, MEET));

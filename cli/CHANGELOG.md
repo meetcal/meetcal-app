@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- Search, progress and meet reports count a performance once when a lifter appears in multiple divisions. Each division still appears in the results.
+
 ## 4.2.0
 
 ### Changed

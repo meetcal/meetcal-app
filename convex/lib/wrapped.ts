@@ -1,13 +1,13 @@
 import { attemptsOf } from './attempts';
 import { itemAt } from './json';
 import type { ApiLiftingResult } from './results';
-import { daysBetween } from './dates';
+import { distinctLifts, type LiftedRow, withinOneEdition } from './performances';
+import { normalizeName } from './names';
 import { hasNamesakes } from './lifterKeys';
 import { MAX_ATHLETE_CHOICES, selectAthlete } from './athleteChoice';
 import { groupOfAge } from './elite';
 import { groupBy } from './groupBy';
 import { titleCase } from './normalize';
-import { compareBytes } from './sort';
 import type { SearchAnswer } from './nameSearch';
 import { isPlausibleResult } from './plausible';
 import { compareBytes } from './sort';
@@ -35,39 +35,7 @@ export type WrappedAnswer =
   | { kind: 'tooManyResults'; name: string }
   | { kind: 'none'; suggestions: string[] };
 
-export const MEET_EDITION_SPAN_DAYS = 10;
-
 const wasTaken = (attempt: number | null | undefined): attempt is number => typeof attempt === 'number' && attempt !== 0;
-
-export type LiftedRow = Pick<
-  ApiLiftingResult,
-  'meet' | 'date' | 'snatch1' | 'snatch2' | 'snatch3' | 'snatch_best' | 'cj1' | 'cj2' | 'cj3' | 'cj_best' | 'total'
->;
-
-const meetKey = (meet: string) => meet.trim().toLowerCase();
-
-function withinOneEdition(a: string, b: string): boolean {
-  return daysBetween(a, b) <= MEET_EDITION_SPAN_DAYS;
-}
-
-export const numbersLifted = (row: LiftedRow): string => JSON.stringify([...attemptsOf(row), row.total]);
-
-export function distinctLifts<Row extends LiftedRow>(rows: readonly Row[]): Row[] {
-  const keptBySignature = new Map<string, Row[]>();
-  const kept: Row[] = [];
-  for (const row of rows) {
-    const signature = numbersLifted(row);
-    const sameNumbers = keptBySignature.get(signature) ?? [];
-    const duplicate = sameNumbers.some(
-      (other) => other.date === row.date || (meetKey(other.meet) === meetKey(row.meet) && withinOneEdition(other.date, row.date)),
-    );
-    if (duplicate) continue;
-    sameNumbers.push(row);
-    keptBySignature.set(signature, sameNumbers);
-    kept.push(row);
-  }
-  return kept;
-}
 
 export function isCounted(row: LiftedRow): boolean {
   return isPlausibleResult({
@@ -86,7 +54,7 @@ export function isCounted(row: LiftedRow): boolean {
 function meetEditions(rows: readonly LiftedRow[]): string[] {
   const firstDays = new Map<string, string[]>();
   return rows.map((row) => {
-    const name = meetKey(row.meet);
+    const name = normalizeName(row.meet);
     const editions = firstDays.get(name) ?? [];
     let edition = editions.find((first) => withinOneEdition(first, row.date));
     if (edition === undefined) {

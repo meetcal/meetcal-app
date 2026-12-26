@@ -1,3 +1,4 @@
+import { RESULTS_VIEW_FORMAT } from '../lib/performances';
 import * as Effect from 'effect/Effect';
 import { clubAthleteCounts, computeStats, previousBests, statsPreviousBestKeys, statsViewItems, type PreviousBest } from '../lib/clubStats';
 import { rosterDocs } from '../lib/meetReads';
@@ -94,7 +95,7 @@ export const buildMeet = internalMutation({
     await writeView(ctx, meetKey(meet, 'sessions'), jsonChunks(athletesWithSessions(roster)), pick('sessions'));
     await writeView(ctx, meetKey(meet, 'athletes'), jsonChunks(plainRoster(roster, meet)), pick('athletes'));
     await writeView(ctx, meetKey(meet, 'keys'), jsonChunks(keys), pick('keys'));
-    await writeView(ctx, meetKey(meet, 'results'), jsonChunks(results), pick('results'));
+    await writeView(ctx, meetKey(meet, 'results'), jsonChunks(results), pick('results'), { meta: RESULTS_VIEW_FORMAT });
     const meetRow = await meetByName(ctx, meet);
     if (meetRow) {
       const staticText = packageStaticText(toApiMeet(meetRow), schedule, roster.map(packageAthlete), results);

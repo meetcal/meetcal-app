@@ -1,3 +1,4 @@
+import { RESULTS_VIEW_FORMAT, withPerformanceIds } from './lib/performances';
 import type { Doc } from './_generated/dataModel';
 import { meetOfResultTitle, meetResultTitles } from './lib/meetReads';
 import { isListOf, isPairOf, isRecord, isString, isStringList, parsedAs, itemAt } from './lib/json';
@@ -45,6 +46,7 @@ import { cleanNameList, distinctNameKeys, newestSpelling, normalizeName } from '
 import {
   bestsSince,
   hasAnyBest,
+  isApiLiftingResults,
   namedBests,
   toApiLiftingResult,
   ZERO_BESTS,
@@ -317,7 +319,8 @@ export const byMeet = premiumQuery('results:byMeet', {
   handler: async (ctx, { meet, ifNoneMatch }) => {
     requireNonEmpty('meet', meet);
     const view = await readFreshView(ctx, meetKey(meet, 'results'));
-    if (view) return await revalidatedText(view.etag, view.json, ifNoneMatch);
+    if (view?.meta === RESULTS_VIEW_FORMAT) return await revalidatedText(view.etag, view.json, ifNoneMatch);
+    if (view) return revalidated(withPerformanceIds(parsedAs(await view.json(), isApiLiftingResults, 'meet results')), ifNoneMatch);
     return revalidated(await computeMeetResults(ctx, meet), ifNoneMatch);
   },
 });

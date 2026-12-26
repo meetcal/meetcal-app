@@ -4,6 +4,7 @@ import { act, create } from "react-test-renderer";
 import AthleteResultsScreen from "@/app/shared-screens/athlete-results";
 import type { AthleteLookup, AthleteMeetResult } from "@/data/types/athletes";
 import type { SavedResults } from "@/lib/athlete-results-load";
+import { resultRow } from "@/test-support/wire-rows";
 
 const mockAttempted = <A,>(work: () => Promise<A>) => jest.requireActual<typeof import("@/lib/effects")>("@/lib/effects").attempting(work);
 const mockReadDownloaded = jest.fn(async (): Promise<AthleteMeetResult[]> => []);
@@ -81,10 +82,14 @@ jest.mock("@/components/ui/EmptyState", () => {
   };
 });
 
+function lifted(name: string, meet: string, extra: Partial<AthleteMeetResult> = {}): AthleteMeetResult {
+  return { ...resultRow, name, meet, snatch1: 90, snatch_best: 90, cj1: 110, cj_best: 110, total: 200, ...extra };
+}
+
 it("does not display the previous athlete's history when the next athlete fails to load", async () => {
   const errorLog = jest.spyOn(console, "error").mockImplementation(() => {});
   jest.mocked(mockFetchRows)
-    .mockResolvedValueOnce([{ name: mockName, date: "2026-06-20", total: 100 }] as Awaited<ReturnType<typeof mockFetchRows>>)
+    .mockResolvedValueOnce([lifted(mockName, "First Open")])
     .mockRejectedValueOnce(new Error("Offline"));
   let tree!: ReturnType<typeof create>;
   await act(async () => { tree = create(<AthleteResultsScreen />); });
@@ -132,7 +137,7 @@ it("ignores a previous athlete's response after changing the route", async () =>
   mockName = "Current Athlete";
   await act(async () => { tree.update(<AthleteResultsScreen />); });
   await act(async () => {
-    resolveFirst([{ name: "Slow Athlete", date: "2026-06-20", total: 100 }] as Awaited<ReturnType<typeof mockFetchRows>>);
+    resolveFirst([lifted("Slow Athlete", "Slow Open")]);
   });
   expect(JSON.stringify(tree.toJSON())).toContain("No meet results found for");
   expect(JSON.stringify(tree.toJSON())).toContain("Current Athlete");
@@ -156,9 +161,7 @@ it("marks an on-device history as partial and hides PRs and success rates", asyn
   mockIsOffline = true;
   mockName = "Cached Athlete";
   const errorLog = jest.spyOn(console, "error").mockImplementation(() => {});
-  mockReadDownloaded.mockResolvedValueOnce([
-    { name: mockName, meet: "Cached Open", date: "2026-06-20", snatch_best: 90, cj_best: 110, total: 200 },
-  ] as AthleteMeetResult[]);
+  mockReadDownloaded.mockResolvedValueOnce([lifted(mockName, "Cached Open")]);
   jest.mocked(mockFetchRows).mockRejectedValueOnce(new Error("Offline"));
   let tree!: ReturnType<typeof create>;
   await act(async () => { tree = create(<AthleteResultsScreen />); });
@@ -174,9 +177,7 @@ it("marks an on-device history as partial and hides PRs and success rates", asyn
 
 it("shows PRs and success rates, with no partial note, from the API history", async () => {
   mockName = "Online Athlete";
-  jest.mocked(mockFetchRows).mockResolvedValueOnce([
-    { name: mockName, meet: "API Open", date: "2026-06-20", snatch_best: 90, cj_best: 110, total: 200 },
-  ] as Awaited<ReturnType<typeof mockFetchRows>>);
+  jest.mocked(mockFetchRows).mockResolvedValueOnce([lifted(mockName, "API Open")]);
   let tree!: ReturnType<typeof create>;
   await act(async () => { tree = create(<AthleteResultsScreen />); });
 
@@ -189,14 +190,12 @@ it("shows PRs and success rates, with no partial note, from the API history", as
   await act(async () => { tree.unmount(); });
 });
 
-type ResultRows = Awaited<ReturnType<typeof mockFetchRows>>;
-const cachedRow = (name: string) =>
-  [{ name, meet: "Cached Open", date: "2026-06-20", snatch_best: 90, cj_best: 110, total: 200 }] as ResultRows;
-const apiRows = (name: string) =>
-  [
-    { name, meet: "Cached Open", date: "2026-06-20", snatch_best: 90, cj_best: 110, total: 200 },
-    { name, meet: "Earlier Open", date: "2025-06-20", snatch_best: 85, cj_best: 105, total: 190 },
-  ] as ResultRows;
+type ResultRows = AthleteMeetResult[];
+const cachedRow = (name: string) => [lifted(name, "Cached Open")];
+const apiRows = (name: string) => [
+  ...cachedRow(name),
+  lifted(name, "Earlier Open", { date: "2025-06-20", snatch1: 85, snatch_best: 85, cj1: 105, cj_best: 105, total: 190 }),
+];
 
 it("loads the full history from the partial note's Retry, keeping the on-device rows up meanwhile", async () => {
   mockIsOffline = false;
@@ -311,9 +310,9 @@ it("shows only the chosen lifter's downloaded results while offline", async () =
   mockLifter = "20730";
   const errorLog = jest.spyOn(console, "error").mockImplementation(() => {});
   mockReadDownloaded.mockResolvedValueOnce([
-    { name: mockName, meet: "Their Open", date: "2026-06-20", total: 200, lifter_id: "20730" },
-    { name: mockName, meet: "Someone Else Open", date: "2026-05-20", total: 150, lifter_id: "24655" },
-  ] as AthleteMeetResult[]);
+    lifted(mockName, "Their Open", { lifter_id: "20730" }),
+    lifted(mockName, "Someone Else Open", { date: "2026-05-20", lifter_id: "24655" }),
+  ]);
   mockFetchRows.mockRejectedValueOnce(new Error("Offline"));
   let tree!: ReturnType<typeof create>;
   await act(async () => { tree = create(<AthleteResultsScreen />); });

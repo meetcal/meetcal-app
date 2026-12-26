@@ -1,11 +1,7 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
-<<<<<<< HEAD
 import { getAllCachedLiftingResultsForAthletes } from "@/lib/database/athlete-history-store";
-=======
-import { getAllCachedLiftingResultsForAthlete, getAllCachedLiftingResultsForAthletes } from "@/lib/database/athlete-history-store";
 import { rowsForRequest } from "@/lib/athlete-results-route";
 import { deriveDownloadedBests, emptyBests } from "@/lib/year-bests";
->>>>>>> 66f4e1e6 (Keep selected athlete histories and bests separate online and offline)
 import { initStore } from "@/lib/database/offline-store-index";
 import { clearStorage, failNextWriteOf, storeItem } from "@/test-support/stored";
 import { findAthleteNamesWithoutHistory, getAllCachedLiftingResultsForAthlete, saveAthleteHistoryBatch, saveMeetLiftingResults } from "@/test-support/promised";

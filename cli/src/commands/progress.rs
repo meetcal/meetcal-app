@@ -6,6 +6,7 @@ use clap::Parser;
 use crate::utils::athletes::{LifterPick, history};
 use crate::utils::cell::Cell;
 use crate::utils::output::{self, Report, Rows, column};
+use crate::utils::performances::one_row_per_performance;
 use crate::utils::stats::{
     Lift, QPOINTS_LABEL, SINCLAIR_LABEL, attempt_habits, bombed_out, chronological_indexes,
     pr_flags_at, row_qpoints, row_sinclair, valid_total,
@@ -61,7 +62,8 @@ pub(crate) fn report(
         .map(|(index, row)| (row, pr_flags_at(prs, index)))
         .filter(|(row, _)| from.as_deref().is_none_or(|from| row.date.as_str() >= from))
         .collect();
-    let rows: Vec<&LiftingResult> = shown.iter().map(|(row, _)| *row).collect();
+    let all: Vec<&LiftingResult> = shown.iter().map(|(row, _)| *row).collect();
+    let rows = one_row_per_performance(all.iter().copied());
 
     let columns = [
         column("date", "Date"),
@@ -93,12 +95,12 @@ pub(crate) fn report(
     Report::new()
         .titled(format!("PROGRESSION — {name}"))
         .table("results", Rows::new(columns, results))
-        .headed("trend", "TREND", trend(&rows))
+        .headed("trend", "TREND", trend(&rows, &all))
         .headed("attempts", "ATTEMPT HABITS", attempts(&rows))
         .when_empty(format!("No results for {name} in that range."))
 }
 
-fn trend(rows: &[&LiftingResult]) -> Rows {
+fn trend(rows: &[&LiftingResult], divisions: &[&LiftingResult]) -> Rows {
     let totals: Vec<&&LiftingResult> = rows
         .iter()
         .filter(|row| valid_total(row).is_some())
@@ -109,11 +111,11 @@ fn trend(rows: &[&LiftingResult]) -> Rows {
             Some(kept) if row.total <= kept.total => Some(kept),
             _ => Some(row),
         });
-    let best_sinclair = rows
+    let best_sinclair = divisions
         .iter()
         .filter_map(|row| row_sinclair(row).map(|score| (score, row)))
         .max_by(|a, b| a.0.total_cmp(&b.0));
-    let best_qpoints = rows
+    let best_qpoints = divisions
         .iter()
         .filter_map(|row| row_qpoints(row))
         .max_by(|a, b| a.total_cmp(b));
@@ -275,6 +277,18 @@ mod tests {
         assert_eq!(json["results"], serde_json::json!([]));
         assert_eq!(json["trend"], serde_json::json!([]));
         assert_eq!(json["attempts"], serde_json::json!([]));
+    }
+
+    #[test]
+    fn a_copy_inside_the_date_range_counts_even_if_its_original_is_outside() {
+        let rows = crate::utils::performances::sample();
+        for (since, count) in [(None, 3), (Some(2026), 2)] {
+            let json = report("Taylor Example", &rows, &PrMarks::default(), since).to_json();
+            assert_eq!(json["results"].as_array().unwrap().len(), count);
+            assert_eq!(json["trend"][0]["meets"], 2);
+            assert_eq!(json["attempts"][0]["2nd_make_rate"], 50);
+            assert_eq!(json["attempts"][1]["3rd_make_rate"], 50);
+        }
     }
 
     #[test]

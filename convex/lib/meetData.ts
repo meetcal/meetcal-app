@@ -8,6 +8,7 @@ import type { Doc } from '../_generated/dataModel';
 import { mapInBatches } from './concurrency';
 import { normalizeName } from './names';
 import { apiRowOf, hasNamesakes } from './lifterKeys';
+import { withPerformanceIds } from './performances';
 import { readSummaries } from './history';
 import { hasSession } from './roster';
 import { athleteGenderLabel } from './normalize';
@@ -423,7 +424,7 @@ export function byNameThenNewest(a: { name: string; date: string }, b: { name: s
 }
 
 export async function computeMeetResults(ctx: QueryCtx, meet: string): Promise<ApiLiftingResult[]> {
-  return (await meetResultDocs(ctx, meet)).sort(byNameThenNewest).map(toApiLiftingResult);
+  return withPerformanceIds((await meetResultDocs(ctx, meet)).sort(byNameThenNewest).map(toApiLiftingResult));
 }
 
 const TIMELINE_PREFIX = 'single-lifter:';

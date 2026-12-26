@@ -10,6 +10,7 @@ import { MAX_NAME_LIST_LEN } from './requestLimits';
 import { requireNameList, requireTextList } from './validation';
 import type { Histories } from './nameSearch';
 import { newestSpelling, normalizeName } from './names';
+import { withPerformanceIds } from './performances';
 import { prMarks, type PrMarks } from './prs';
 import { bestsSince, ZERO_BESTS, type ApiLiftingResult, type YearBests } from './results';
 import { compareBytes } from './sort';
@@ -76,7 +77,7 @@ export function athleteResults(lifter: LifterCard | null, rows: readonly ApiLift
     kind: 'results',
     lifter,
     ...(province ? { province } : {}),
-    json: JSON.stringify(rows),
+    json: JSON.stringify(withPerformanceIds(rows)),
     prs: prMarks(rows),
     year_bests: cutoff === undefined ? null : (bestsSince(rows.map(markOf), cutoff) ?? ZERO_BESTS),
   };

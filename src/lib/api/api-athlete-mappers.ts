@@ -137,6 +137,7 @@ export function readApiLiftingResult(row: unknown): AthleteMeetResult {
     cj3: nullableNumber(row.cj3),
     cj_best: nullableNumber(row.cj_best),
     total: nullableNumber(row.total),
+    ...(typeof row.sole_lifter_id === 'string' && row.sole_lifter_id !== '' ? { sole_lifter_id: row.sole_lifter_id } : {}),
     ...(typeof row.lifter_id === 'string' && row.lifter_id !== '' ? { lifter_id: row.lifter_id } : {}),
   };
 }

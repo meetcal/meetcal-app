@@ -79,6 +79,7 @@ import type * as lib_memberIds from "../lib/memberIds.js";
 import type * as lib_nameSearch from "../lib/nameSearch.js";
 import type * as lib_names from "../lib/names.js";
 import type * as lib_normalize from "../lib/normalize.js";
+import type * as lib_performances from "../lib/performances.js";
 import type * as lib_placings from "../lib/placings.js";
 import type * as lib_plausible from "../lib/plausible.js";
 import type * as lib_prs from "../lib/prs.js";
@@ -332,6 +333,7 @@ declare const fullApi: ApiFromModules<{
   "lib/nameSearch": typeof lib_nameSearch;
   "lib/names": typeof lib_names;
   "lib/normalize": typeof lib_normalize;
+  "lib/performances": typeof lib_performances;
   "lib/placings": typeof lib_placings;
   "lib/plausible": typeof lib_plausible;
   "lib/prs": typeof lib_prs;

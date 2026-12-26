@@ -1,3 +1,4 @@
+import { distinctLifts } from '../../convex/lib/performances';
 import type { AthleteMeetResult } from '@/data/types/athletes';
 import { attemptsOf, wasAttemptMade, wasAttemptTaken } from '@/lib/athletes';
 
@@ -59,8 +60,9 @@ function rateLift(attemptsPerResult: readonly AttemptWeights[]): {
 export function calculateAthleteMakeRates(
   results: readonly AthleteMeetResult[],
 ): AthleteMakeRates {
-  const snatch = rateLift(results.map((row) => attemptsOf(row, 'snatch')));
-  const cj = rateLift(results.map((row) => attemptsOf(row, 'cj')));
+  const performances = distinctLifts(results);
+  const snatch = rateLift(performances.map((row) => attemptsOf(row, 'snatch')));
+  const cj = rateLift(performances.map((row) => attemptsOf(row, 'cj')));
   return {
     snatchMakeRate: snatch.overall.rate,
     cjMakeRate: cj.overall.rate,

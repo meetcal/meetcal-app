@@ -2,6 +2,9 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Effect from 'effect/Effect';
 
 import { answerPremiumReadsWithoutAPass, fakeMutationCtx, handlerOf } from '../../convex-tests/support/fakeDb';
+import performances from '../../fixtures/performances.json';
+import { wrappedStats } from '../../convex/lib/wrapped';
+import { calculateAthleteMakeRates } from '@/lib/athlete-make-rates';
 import { athlete, byNames } from '../../convex/results';
 import { resultsByNames } from '@/lib/api/results-api';
 import { setApiTransportForTests } from '@/lib/api/transport';
@@ -108,4 +111,31 @@ it('rejects invalid weights in the selected history', async () => {
     year_bests: { best_snatch: -3, best_cj: 50, best_total: 120 },
   }));
   await expect(fetchAthleteResults({ name })).rejects.toThrow(/year_bests.best_snatch/);
+});
+
+it('keeps every division and PR offset while counting attempts once in the app, Wrapped and the CLI fixture', async () => {
+  const rows = performances.map((row) => ({
+    ...result('a', row.snatch_best, row.cj_best), eventId: row.event_id, date: row.date, meet: row.meet, age: row.age,
+    bodyWeight: row.body_weight, snatch1: row.snatch1, snatch2: row.snatch2, snatch3: row.snatch3,
+    cj1: row.cj1, cj2: row.cj2, cj3: row.cj3,
+  }));
+  const { ctx } = fakeMutationCtx({ lifting_results: rows });
+  setApiTransportForTests(async (request) => {
+    if (request.kind === 'clock') return Date.now();
+    const answer = await handlerOf<unknown, { json: string }>(athlete)(ctx, request.args);
+    expect(JSON.parse(answer.json)).toEqual(performances);
+    return answer;
+  });
+  const history = await fetchAthleteResults({ name, lifter: 'a' });
+  if (history.kind !== 'results') throw new Error('Expected a selected athlete');
+  expect(history.rows).toHaveLength(3);
+  expect(history.prs.total).toBe(2);
+  const rates = calculateAthleteMakeRates(history.rows);
+  expect(rates.totalSnatchAttempts).toBe(6);
+  expect(rates.totalCJAttempts).toBe(6);
+  expect(rates.snatchMakeRate).toBeCloseTo(200 / 3);
+  expect(rates.cjMakeRate).toBeCloseTo(200 / 3);
+  const stats = wrappedStats(performances);
+  expect(stats.attemptsTaken).toBe(12);
+  expect(stats.makePercentage).toBeCloseTo(200 / 3);
 });

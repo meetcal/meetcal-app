@@ -41,6 +41,7 @@ export interface AthleteMeetResult {
   cj_best: number | null;
   total: number | null;
   lifter_id?: string;
+  sole_lifter_id?: string;
   matched_memberships?: string[];
 }
 

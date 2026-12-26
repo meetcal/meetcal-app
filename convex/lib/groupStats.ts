@@ -9,7 +9,8 @@ import { normalizeName } from './names';
 import type { EditionMedals } from './placings';
 import { prMarks } from './prs';
 import { compareBytes } from './sort';
-import { countedLifts, inDateOrder, isCounted, liftStats, numbersLifted } from './wrapped';
+import { performanceIndexes } from './performances';
+import { countedLifts, inDateOrder, isCounted, liftStats } from './wrapped';
 
 export const TOP_GROUP_LIFTERS = 15;
 
@@ -52,12 +53,11 @@ export class GroupMembers {
 
 const lifterOf = ({ row }: GroupResult) => countedRowKey(row);
 
-const liftOf = (row: RankedFields) => `${row.date} ${numbersLifted(row)}`;
-
 export function withTotalPrs(history: readonly RankedFields[]): GroupResult[] {
   return [...groupBy(history, countedRowKey).values()].flatMap((rows) => {
-    const prs = new Set(prMarks(rows).set.total.map((index) => liftOf(itemAt(rows, index))));
-    return rows.map((row) => ({ row, totalPr: prs.has(liftOf(row)) }));
+    const indexes = performanceIndexes(rows);
+    const prs = new Set(prMarks(rows).set.total.map((index) => itemAt(indexes, index)));
+    return rows.map((row, index) => ({ row, totalPr: prs.has(itemAt(indexes, index)) }));
   });
 }
 
