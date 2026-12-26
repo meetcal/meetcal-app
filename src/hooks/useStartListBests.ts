@@ -1,120 +1,36 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useAtomValue } from "@effect/atom-react/Hooks";
+import { useEffect, useMemo, useState } from "react";
 
-import type { AthleteBests, LiftResult } from "@/data/types/athletes";
-import { loadBests, preloadYearBests } from "@/lib/athlete-bests";
-import { uniqueAthleteNames } from "@/lib/athletes";
+import type { LiftResult } from "@/data/types/athletes";
+import { useLatestRun } from "@/hooks/useLatestRun";
+import type { BestsByName } from "@/lib/athlete-bests";
+import { bestsForSelection, firstBestsPreloaded, startListBests } from "@/lib/start-list-bests";
 
-export const YEAR_BESTS_PREFETCH_NAME_CAP = 80;
-
-export const YEAR_BESTS_PREFETCH_DELAY_MS = 500;
+const NO_BESTS: BestsByName = {};
 
 export function usePreloadYearBests(athletes: readonly LiftResult[], enabled: boolean): void {
+  const { run, stop } = useLatestRun();
   useEffect(() => {
-    if (!enabled || athletes.length === 0) return;
-    const firstNameStartsWithA = (athlete: LiftResult) =>
-      ((athlete.name || "").trim().split(/\s+/)[0] || "")
-        .toUpperCase()
-        .startsWith("A");
-    const aNames = athletes.filter(firstNameStartsWithA).map((athlete) => athlete.name);
-    if (aNames.length === 0) return;
-    const timer = setTimeout(
-      () => preloadYearBests(aNames.slice(0, YEAR_BESTS_PREFETCH_NAME_CAP)),
-      YEAR_BESTS_PREFETCH_DELAY_MS,
-    );
-    return () => clearTimeout(timer);
-  }, [athletes, enabled]);
+    if (!enabled) return;
+    void run(firstBestsPreloaded(athletes));
+    return stop;
+  }, [athletes, enabled, run, stop]);
 }
 
-type SortBests = Record<string, AthleteBests>;
-type SortResult = { rows: ReadonlySet<LiftResult>; bests: SortBests };
-type LoadedSort = SortResult & { selection: readonly LiftResult[] };
-type SortLookup = { rows: ReadonlySet<LiftResult>; result: Promise<SortBests> };
-const NO_BESTS: SortBests = {};
-
-function hasAllBests(result: SortResult, athletes: readonly LiftResult[]) {
-  return athletes.every(
-    (athlete) => result.rows.has(athlete) && Object.hasOwn(result.bests, athlete.name),
-  );
-}
-
-function bestsForSelection(loaded: LoadedSort | null, athletes: readonly LiftResult[]) {
-  if (!loaded) return null;
-  return loaded.selection === athletes || hasAllBests(loaded, athletes) ? loaded.bests : null;
-}
-
-function startSortLookup(athletes: readonly LiftResult[], previous: SortResult[]): SortLookup {
-  const rows = new Set(athletes);
-  const names = uniqueAthleteNames(athletes);
-  const shared: SortBests = {};
-  for (const source of previous) {
-    for (const athlete of source.rows) {
-      const bests = source.bests[athlete.name];
-      if (rows.has(athlete) && bests) shared[athlete.name] = bests;
-    }
-  }
-  const missing = previous.length === 0 ? names : names.filter((name) => !Object.hasOwn(shared, name));
-  if (missing.length === names.length) return { rows, result: loadBests(names) };
-  if (missing.length === 0) return { rows, result: Promise.resolve(shared) };
-  const result = loadBests(missing).then(
-    (values) => ({ ...shared, ...values }),
-    () => shared,
-  );
-  return { rows, result };
-}
-
-export function useYearBestsForSort(
-  athletes: readonly LiftResult[],
-  enabled: boolean,
-): SortBests {
-  const [loaded, setLoaded] = useState<LoadedSort | null>(null);
-  const pending = useRef(new Set<SortLookup>());
-  const bests = useMemo(() => bestsForSelection(loaded, athletes), [athletes, loaded]);
+export function useYearBestsForSort(athletes: readonly LiftResult[], enabled: boolean): BestsByName {
+  const [sort] = useState(startListBests);
+  const { loaded } = useAtomValue(sort.view);
+  const { run, stop } = useLatestRun();
+  const isWanted = enabled && athletes.length > 0;
+  const bests = useMemo(() => (isWanted ? bestsForSelection(loaded, athletes) : null), [athletes, isWanted, loaded]);
+  const isMissing = isWanted && bests === null;
 
   useEffect(() => {
-    if (!enabled || athletes.length === 0) {
-      setLoaded(null);
-      return;
-    }
-    if (bests) return;
+    if (!isWanted) void run(sort.cleared);
+    if (!isMissing) return;
+    void run(sort.loaded(athletes));
+    return stop;
+  }, [athletes, isMissing, isWanted, run, sort, stop]);
 
-    let isCancelled = false;
-    const running = pending.current;
-    async function load() {
-      const previous: SortResult[] = loaded ? [loaded] : [];
-      for (const batch of Array.from(running)) {
-        if (!athletes.some((athlete) => batch.rows.has(athlete))) continue;
-        try {
-          const values = await batch.result;
-          if (isCancelled) return;
-          const result = { rows: batch.rows, bests: values };
-          if (hasAllBests(result, athletes)) {
-            setLoaded({ ...result, selection: athletes });
-            return;
-          }
-          previous.push(result);
-        } catch (error) {
-          if (isCancelled) return;
-          if (athletes.every((athlete) => batch.rows.has(athlete))) throw error;
-        }
-      }
-      const batch = startSortLookup(athletes, previous);
-      running.add(batch);
-      try {
-        const values = await batch.result;
-        if (!isCancelled) setLoaded({ rows: batch.rows, bests: values, selection: athletes });
-      } finally {
-        running.delete(batch);
-      }
-    }
-
-    load().catch((error) => {
-      if (!isCancelled) console.warn("StartList: Failed to load athlete bests", error);
-    });
-
-    return () => {
-      isCancelled = true;
-    };
-  }, [athletes, enabled, bests, loaded]);
-
-  return enabled && athletes.length > 0 && bests ? bests : NO_BESTS;
+  return bests ?? NO_BESTS;
 }
