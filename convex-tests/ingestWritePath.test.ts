@@ -111,13 +111,13 @@ describe('result identity: event, meet, folded name, age category (#132)', () =>
   });
 
   it('prunes on the same identity: a respaced name or a new age category is no stale row to count', async () => {
-    const prune = handlerOf<{ eventId: string; keep: Row[]; allowShrink?: boolean }, { deleted: number; remaining: number }>(pruneEventResults);
+    const prune = handlerOf<{ eventId: string; keep: Row[]; allowShrink?: boolean }, { deleted: number; remaining: number; unresolved: number }>(pruneEventResults);
     const names = Array.from({ length: 20 }, (_, i) => `Athlete ${i}`);
     const { ctx, rows } = fakeMutationCtx({
       lifting_results: [...names.map((name) => result(name, { age: 'Open' })), result('John  Smith', { age: 'Open' }), result('Ann Lee', { age: 'Junior' })],
     });
     const keep = [...names, 'John Smith'].map((name) => ({ meet: 'Open', name, age: 'Open', date: '2026-09-01' })).concat([{ meet: 'Open', name: 'Ann Lee', age: 'Open', date: '2026-09-01' }]);
-    expect(await prune(ctx, { eventId: '100', keep })).toEqual({ deleted: 1, remaining: 0 });
+    expect(await prune(ctx, { eventId: '100', keep })).toEqual({ deleted: 1, remaining: 0, unresolved: 0 });
     expect(rows('lifting_results').some((r) => r.name === 'John  Smith')).toBe(true);
     expect(rows('lifting_results').some((r) => r.name === 'Ann Lee')).toBe(false);
   });
@@ -161,13 +161,14 @@ describe("an event id holding two of a meet's editions (#369)", () => {
   });
 
   it("prunes only the payload's edition", async () => {
-    const prune = handlerOf<{ eventId: string; keep: Row[] }, { deleted: number; remaining: number }>(pruneEventResults);
+    const prune = handlerOf<{ eventId: string; keep: Row[] }, { deleted: number; remaining: number; unresolved: number }>(pruneEventResults);
     const { ctx, rows } = fakeMutationCtx({
       lifting_results: [dallas('2020-10-31', 275), dallas('2021-10-24', 310), result('Withdrawn', { eventId: '4598', meet: 'Dallas', date: '2021-10-24' })],
     });
     expect(await prune(ctx, { eventId: '4598', keep: [{ meet: 'Dallas', name: 'Brandon Victorian', age: null, date: '2021-10-24' }] })).toEqual({
       deleted: 1,
       remaining: 0,
+      unresolved: 0,
     });
     expect(rows('lifting_results').map((r) => [r.name, r.date])).toEqual([
       ['Brandon Victorian', '2020-10-31'],

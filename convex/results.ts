@@ -5,6 +5,7 @@ import { v } from 'convex/values';
 import { checkPass, premiumQuery, premiumRead } from './lib/access';
 import { chunks, mapLimited } from './lib/concurrency';
 import { revalidated, revalidatedText } from './lib/etag';
+import type { Doc } from './_generated/dataModel';
 import { action, internalQuery, query, type QueryCtx } from './_generated/server';
 import { internal } from './_generated/api';
 import { canadianLifters } from './lib/wchLifters';
@@ -19,7 +20,6 @@ import { checkEliteArgs, type EliteAnswer, type EliteMember, type EliteRegistrat
 import { byNameThenNewest, computeMeetResults } from './lib/meetData';
 import { editionSummaries, newestEditionFirst, type EditionSummary } from './lib/meetSummary';
 import { editionMedals, needsRoster, type EditionMedals } from './lib/placings';
-import type { RosterEntry } from './lib/medals';
 import { takeWithinBudget, tooLargeToRead, type DocumentBudget } from './lib/readBudget';
 import {
   athleteResults,
@@ -42,8 +42,10 @@ import { cleanNameList, distinctNameKeys, newestSpelling, normalizeName } from '
 import {
   bestsSince,
   hasAnyBest,
+  listedInSource,
   namedBests,
   toApiLiftingResult,
+  unresolvedResult,
   ZERO_BESTS,
   type ApiLiftingResult,
   type NamedBests,
@@ -80,7 +82,7 @@ export const leaderboardPage = internalQuery({
       .withIndex('by_date', (q) => q.gte('date', start).lte('date', end))
       .paginate({ cursor, numItems: LEADERBOARD_PAGE_SIZE });
     return {
-      json: JSON.stringify(result.page.map((row) => toCompactRow(toApiLiftingResult(row)))),
+      json: JSON.stringify(result.page.filter((row) => !unresolvedResult(row)).map((row) => toCompactRow(toApiLiftingResult(row)))),
       isDone: result.isDone,
       continueCursor: result.continueCursor,
     };
@@ -228,7 +230,7 @@ export const eliteResults = internalQuery({
       key,
       {
         sole: soleLifter(rows),
-        linked: rows.some((row) => row.lifter_id !== undefined),
+        linked: rows.some((row) => row.lifter_id !== undefined || row.matched_to_name),
         rows: rows.filter((row) => row.federation === 'USAW' && row.date >= from && row.date <= to).map(toCompactRow),
       },
     ]);
@@ -331,8 +333,8 @@ async function rowsWithinBudget<T>(budget: DocumentBudget, meets: readonly strin
   return rows;
 }
 
-async function resultRowsOfTitles(ctx: QueryCtx, titles: readonly string[], budget: DocumentBudget, meets: readonly string[]): Promise<ApiLiftingResult[]> {
-  const rows: ApiLiftingResult[] = [];
+async function resultDocsOfTitles(ctx: QueryCtx, titles: readonly string[], budget: DocumentBudget, meets: readonly string[]): Promise<Doc<'lifting_results'>[]> {
+  const rows: Doc<'lifting_results'>[] = [];
   for (const title of titles) {
     const docs = await rowsWithinBudget(budget, meets, (limit) =>
       ctx.db
@@ -340,7 +342,7 @@ async function resultRowsOfTitles(ctx: QueryCtx, titles: readonly string[], budg
         .withIndex('by_meet', (q) => q.eq('meet', title))
         .take(limit),
     );
-    rows.push(...docs.filter((doc) => isShownByDefault(doc.federation)).map(toApiLiftingResult));
+    rows.push(...docs.filter((doc) => isShownByDefault(doc.federation)));
   }
   return rows;
 }
@@ -360,11 +362,15 @@ export const groupMedals = premiumQuery('results:groupMedals', {
     requireTextList('meets', meets, MAX_MEDAL_MEETS);
     requireTextList('members', members, MAX_MEDAL_MEMBERS);
     const budget: DocumentBudget = { left: MEET_ROWS_READ_BUDGET };
-    const results = await resultRowsOfTitles(ctx, await titlesSpelledLike(ctx, meets), budget, meets);
-    const roster: RosterEntry[] = [];
+    const docs = await resultDocsOfTitles(ctx, await titlesSpelledLike(ctx, meets), budget, meets);
+    const results = docs.filter(listedInSource).map(toApiLiftingResult);
+    const roster: Doc<'athletes'>[] = [];
+    const rosterMeets = new Map<string, string>();
     if (needsRoster(results)) {
-      const entered = await Promise.all(meets.map((meet) => meetOfResultTitle(ctx, meet)));
-      for (const meet of new Set([...meets, ...entered.filter((meet) => meet !== null)])) {
+      for (const [title, entered] of await Promise.all(meets.map(async (meet) => [meet, await meetOfResultTitle(ctx, meet)] as const))) {
+        if (entered !== null) rosterMeets.set(normalizeName(title), entered);
+      }
+      for (const meet of new Set([...meets, ...rosterMeets.values()])) {
         roster.push(
           ...(await rowsWithinBudget(budget, meets, (limit) =>
             ctx.db
@@ -375,7 +381,7 @@ export const groupMedals = premiumQuery('results:groupMedals', {
         );
       }
     }
-    return editionMedals(results, roster, members);
+    return editionMedals(results, roster, members, rosterMeets);
   },
 });
 
@@ -386,7 +392,7 @@ export const meetSummaries = premiumQuery('results:meetSummaries', {
     const budget: DocumentBudget = { left: MEET_ROWS_READ_BUDGET };
     const summaries: EditionSummary[] = [];
     for (const meet of new Set(meets)) {
-      const rows = await resultRowsOfTitles(ctx, await meetResultTitles(ctx, meet), budget, [meet]);
+      const rows = (await resultDocsOfTitles(ctx, await meetResultTitles(ctx, meet), budget, [meet])).filter(listedInSource).map(toApiLiftingResult);
       rows.sort(byNameThenNewest);
       summaries.push(...editionSummaries(meet, rows));
     }
@@ -545,7 +551,7 @@ export const athlete = premiumQuery('results:athlete', {
     const history = canada ? newestFirst([...cached.filter((row) => row.federation !== WCH_FEDERATION), ...canada.results]) : cached;
     if (memberWithoutResults !== null) {
       const { id, answer } = memberWithoutResults;
-      const unclaimed = history.filter((row) => (countedLifterOf(row) ?? id) === id);
+      const unclaimed = history.filter((row) => !row.matched_to_name && (countedLifterOf(row) ?? id) === id);
       return unclaimed.length > 0 ? athleteResults(null, unclaimed, args.cutoffDate) : answer;
     }
     if (args.other === true && args.lifter === undefined) return athleteResults(null, history.filter(unlinked), args.cutoffDate);

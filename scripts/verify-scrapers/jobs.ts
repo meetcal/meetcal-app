@@ -69,6 +69,7 @@ export const UNVERIFIED_JOBS: Readonly<Record<string, string>> = {
   'meet-submissions-cleanup': NOT_A_SCRAPER,
   'schedule-publications-expire': NOT_A_SCRAPER,
   'result-date-health': NOT_A_SCRAPER,
+  'unresolved-results': NOT_A_SCRAPER,
 };
 
 export type ActionRunner = ActionCtx['runAction'];

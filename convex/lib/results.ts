@@ -1,8 +1,67 @@
+import type { NamedTableInfo, OrderedQuery } from 'convex/server';
 import { isListOf, isRecord } from './json';
-import type { Doc } from '../_generated/dataModel';
+import type { DataModel, Doc } from '../_generated/dataModel';
+import { sameEditionDates } from './dates';
+import { groupBy } from './groupBy';
 import { normalizeName } from './names';
+import { RESULT_COLUMNS } from './shrinkGuard';
 import { compareBytes } from './sort';
 import { isValidIsoDate } from './validation';
+
+export type ResultValues = Pick<Doc<'lifting_results'>, (typeof RESULT_COLUMNS)[number]>;
+
+export const sameResultValues = (a: ResultValues, b: ResultValues) => RESULT_COLUMNS.every((field) => a[field] === b[field]);
+
+type ResultIdentity = { meet: string; name: string; age?: string | null };
+
+export const resultKey = (row: ResultIdentity) => JSON.stringify([row.meet, normalizeName(row.name), row.age ?? null]);
+
+export function resultBatches<T extends ResultIdentity & { eventId: string }>(rows: T[], limit: number): T[][] {
+  const batches: T[][] = [];
+  let batch: T[] = [];
+  for (const listed of groupBy(rows, (row) => JSON.stringify([row.eventId, normalizeName(row.name)])).values()) {
+    const group = [...new Map(listed.map((row) => [JSON.stringify(row), row])).values()];
+    if (group.length > limit) throw new Error(`ambiguous result group exceeds ${limit} rows for event ${group[0]?.eventId}`);
+    if (batch.length + group.length > limit) {
+      batches.push(batch);
+      batch = [];
+    }
+    batch.push(...group);
+  }
+  if (batch.length) batches.push(batch);
+  return batches;
+}
+
+export const unresolvedResult = (row: Pick<Doc<'lifting_results'>, 'identityConflict' | 'lifterId' | 'lifterMatch'>) => row.identityConflict !== undefined && !row.lifterId && row.lifterMatch !== 'manual';
+
+const ATTEMPT_COLUMNS = ['snatch1', 'snatch2', 'snatch3', 'cj1', 'cj2', 'cj3'] as const;
+const LEAST_ATTEMPTS_TO_TELL_A_REPEAT = 2;
+
+const hasTellingNumbers = (row: ResultValues) =>
+  (row.bodyWeight ?? 0) > 0 && (row.total ?? 0) > 0 && ATTEMPT_COLUMNS.filter((column) => (row[column] ?? 0) !== 0).length >= LEAST_ATTEMPTS_TO_TELL_A_REPEAT;
+
+type EditionResult = ResultValues & Pick<Doc<'lifting_results'>, 'date' | 'eventId' | 'lifterMatch'>;
+
+export const editionItRepeats = <T extends EditionResult>(row: EditionResult, named: readonly T[]): T | undefined =>
+  hasTellingNumbers(row) ? named.find((other) => other.lifterMatch === 'history' && other.eventId !== row.eventId && !sameEditionDates(other.date, row.date) && sameResultValues(other, row)) : undefined;
+
+export const matchedToName = (row: Pick<Doc<'lifting_results'>, 'lifterId' | 'lifterMatch'>) => row.lifterMatch === 'manual' && !row.lifterId;
+
+export const saysNameShared = (row: Pick<Doc<'lifting_results'>, 'lifterId' | 'lifterMatch' | 'nameShared'>) => matchedToName(row) || (row.nameShared === true && !row.lifterId);
+
+export const matchedByHandBefore = (row: Pick<Doc<'lifting_results'>, 'handMatched' | 'identityConflict' | 'lifterMatch'>) =>
+  row.lifterMatch === 'manual' || row.identityConflict === 'reopened' || row.handMatched === true;
+
+export const listedInSource = (row: Pick<Doc<'lifting_results'>, 'identityConflict'>) => row.identityConflict !== 'unmatched';
+
+export const listedResults = (results: OrderedQuery<NamedTableInfo<DataModel, 'lifting_results'>>) =>
+  results.filter((q) => q.neq(q.field('identityConflict'), 'unmatched'));
+
+export const AMBIGUOUS_RESULTS_STEPS = 'resolve them with the steps in docs/backend.md (Ambiguous Results)';
+
+export const ambiguousResults = (count: number) => `${count} ambiguous results preserved; ${AMBIGUOUS_RESULTS_STEPS}`;
+
+export const refusedResults = (count: number) => `${count} results held back: they differ from the stored ones, and the table did not read whole. docs/backend.md (How data changes) says how to store them anyway`;
 
 export const UNDATED_RESULT_DATE = '1970-01-01';
 
@@ -32,6 +91,8 @@ export type ApiLiftingResult = {
   adaptive: boolean;
   lifter_id?: string;
   sole_lifter_id?: string;
+  identity_conflict?: true;
+  matched_to_name?: true;
   province?: string;
 };
 
@@ -55,6 +116,8 @@ export function toApiLiftingResult(row: Doc<'lifting_results'>): ApiLiftingResul
     cj_best: row.cjBest ?? 0,
     total: row.total ?? 0,
     adaptive: row.adaptive,
+    ...(unresolvedResult(row) ? { identity_conflict: true } : {}),
+    ...(matchedToName(row) ? { matched_to_name: true } : {}),
     ...(row.lifterId === undefined ? {} : { lifter_id: row.lifterId }),
     ...(row.soleLifterId === undefined ? {} : { sole_lifter_id: row.soleLifterId }),
   };
@@ -108,5 +171,11 @@ export function accumulateBests(bests: YearBests, row: Doc<'lifting_results'>): 
 
 export function compareNewestFirst(a: Doc<'lifting_results'>, b: Doc<'lifting_results'>): number {
   if (a.date !== b.date) return a.date < b.date ? 1 : -1;
+  if (a.age !== b.age) return compareBytes(a.age ?? '', b.age ?? '');
+  if (a.identityConflict || b.identityConflict) {
+    if (!a.identityConflict) return -1;
+    if (!b.identityConflict) return 1;
+    return compareBytes(JSON.stringify(toApiLiftingResult(a)), JSON.stringify(toApiLiftingResult(b)));
+  }
   return b._creationTime - a._creationTime;
 }

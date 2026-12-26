@@ -52,6 +52,14 @@ describe('backfillNameKeys (#166)', () => {
 });
 
 describe('dedupeLiftingResults (#132, #369)', () => {
+  it('keeps identical performances confirmed for different lifters and merges an unlinked copy into them', async () => {
+    for (const lifters of [['10', '20'], [undefined, '10', '20'], ['10', undefined, '20'], ['10', '20', undefined]]) {
+      const store = fakeMutationCtx({ lifting_results: lifters.map((lifterId) => result('Avery Vale', '910001', { lifterId, total: 143 })) });
+      await runPaged('migrations:dedupeLiftingResults', handlerOf<Paged, void>(dedupeLiftingResults), store);
+      expect(store.rows('lifting_results').map((row) => row.lifterId)).toEqual(['10', '20']);
+    }
+  });
+
   it('keeps the newest row of each identity across pages, events read once, and rewrites histories', async () => {
     const seed: Row[] = [];
     for (let i = 0; i < 600; i++) seed.push(result(`Athlete ${i}`, `e${String(i).padStart(3, '0')}`));

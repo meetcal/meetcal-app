@@ -10,7 +10,7 @@ import { normalizeName } from './names';
 import { readSummaries } from './history';
 import { hasSession } from './roster';
 import { athleteGenderLabel } from './normalize';
-import { accumulateBests, bestsSince, namedBests, toApiLiftingResult, ZERO_BESTS, type ApiLiftingResult, type NamedBests, type YearBests } from './results';
+import { accumulateBests, bestsSince, compareNewestFirst, namedBests, listedInSource, listedResults, toApiLiftingResult, unresolvedResult, ZERO_BESTS, type ApiLiftingResult, type NamedBests, type YearBests } from './results';
 import { compareBytes, compareCollated } from './sort';
 import { liftersAtRows } from './startList';
 import { isMeetTimeZone } from './validation';
@@ -332,14 +332,13 @@ async function shownResultBesideHidden(ctx: QueryCtx, meet: string): Promise<Doc
   let after: string | null = null;
   for (const before of [...HIDDEN_IN_INDEX_ORDER, null]) {
     const lower = after;
-    const row = await ctx.db
-      .query('lifting_results')
-      .withIndex('by_meet_and_federation', (q) => {
+    const row = await listedResults(
+      ctx.db.query('lifting_results').withIndex('by_meet_and_federation', (q) => {
         const ofMeet = q.eq('meet', meet);
         const above = lower === null ? ofMeet : ofMeet.gt('federation', lower);
         return before === null ? above : above.lt('federation', before);
-      })
-      .first();
+      }),
+    ).first();
     if (row !== null) return row;
     after = before;
   }
@@ -347,10 +346,7 @@ async function shownResultBesideHidden(ctx: QueryCtx, meet: string): Promise<Doc
 }
 
 export async function shownResultOfMeetWithRanges(ctx: QueryCtx, meet: string): Promise<{ row: Doc<'lifting_results'> | null; ranges: number }> {
-  const first = await ctx.db
-    .query('lifting_results')
-    .withIndex('by_meet', (q) => q.eq('meet', meet))
-    .first();
+  const first = await listedResults(ctx.db.query('lifting_results').withIndex('by_meet', (q) => q.eq('meet', meet))).first();
   if (first === null || isShownByDefault(first.federation)) return { row: first, ranges: 1 };
   return { row: await shownResultBesideHidden(ctx, meet), ranges: SHOWN_RESULT_RANGES };
 }
@@ -368,13 +364,12 @@ async function nextShownResult(ctx: QueryCtx, { after, before }: MeetBounds, bud
   let cursor = after;
   while (budget.ranges >= SHOWN_RESULT_RANGES) {
     budget.ranges -= 1;
-    const row = await ctx.db
-      .query('lifting_results')
-      .withIndex('by_meet', (q) => {
+    const row = await listedResults(
+      ctx.db.query('lifting_results').withIndex('by_meet', (q) => {
         const above = cursor === null ? q : q.gt('meet', cursor);
         return before === undefined ? above : above.lt('meet', before);
-      })
-      .first();
+      }),
+    ).first();
     if (row === null) return { kind: 'end' };
     if (isShownByDefault(row.federation)) return { kind: 'row', row };
     budget.ranges -= SHOWN_BESIDE_HIDDEN_RANGES;
@@ -422,7 +417,7 @@ export function byNameThenNewest(a: { name: string; date: string }, b: { name: s
 }
 
 export async function computeMeetResults(ctx: QueryCtx, meet: string): Promise<ApiLiftingResult[]> {
-  return (await meetResultDocs(ctx, meet)).sort(byNameThenNewest).map(toApiLiftingResult);
+  return (await meetResultDocs(ctx, meet)).filter(listedInSource).sort((a, b) => byNameThenNewest(a, b) || compareNewestFirst(a, b)).map(toApiLiftingResult);
 }
 
 export type TimelinePoint = [string, number, number, number];
@@ -463,7 +458,7 @@ export async function timelinesFromResults(ctx: QueryCtx, names: readonly string
       ATHLETE_RESULTS_MAX,
       'results of one athlete',
     );
-    return [key, rows.filter((row) => isShownByDefault(row.federation)).map(timelinePoint)];
+    return [key, rows.filter((row) => isShownByDefault(row.federation) && !unresolvedResult(row)).sort(compareNewestFirst).reverse().map(timelinePoint)];
   });
 }
 
@@ -488,6 +483,6 @@ export function packageStaticText(
 ): string {
   return (
     `{"meet":${JSON.stringify(meet)},"schedule":${JSON.stringify(packageSchedule(schedule))},` +
-    `"athletes":${JSON.stringify(athletes)},"meet_results":${JSON.stringify(results)}`
+    `"athletes":${JSON.stringify(athletes)},"meet_results":${JSON.stringify(results.filter((row) => !row.identity_conflict))}`
   );
 }
