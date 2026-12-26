@@ -139,6 +139,19 @@ it("ignores a previous athlete's response after changing the route", async () =>
   await act(async () => { tree.unmount(); });
 });
 
+it("logs no failure for a screen closed before its request failed", async () => {
+  mockName = "Closed Athlete";
+  const errorLog = jest.spyOn(console, "error").mockImplementation(() => {});
+  let fail!: (error: Error) => void;
+  mockFetchRows.mockReturnValueOnce(new Promise((_resolve, reject) => { fail = reject; }));
+  let tree!: ReturnType<typeof create>;
+  await act(async () => { tree = create(<AthleteResultsScreen />); });
+  await act(async () => { tree.unmount(); });
+  await act(async () => { fail(new Error("Offline")); });
+  expect(errorLog).not.toHaveBeenCalled();
+  errorLog.mockRestore();
+});
+
 it("marks an on-device history as partial and hides PRs and success rates", async () => {
   mockIsOffline = true;
   mockName = "Cached Athlete";

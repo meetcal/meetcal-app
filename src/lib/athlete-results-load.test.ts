@@ -85,8 +85,13 @@ function openScreen({ load, painted }: ReturnType<typeof makeLoad>) {
     rowsPainted = athleteResults;
     if (rowsSource) painted.push({ source: rowsSource, meets: athleteResults.map((r) => r.meet) });
   });
-  const running = Effect.runFork(results.loaded({ keepsForOffline: true }).pipe(Effect.provideService(AtomRegistry.AtomRegistry, registry)));
+  const started = () =>
+    Effect.runFork(results.loaded({ keepsForOffline: true }).pipe(Effect.provideService(AtomRegistry.AtomRegistry, registry)));
+  let running = started();
   return {
+    again: () => {
+      running = started();
+    },
     current,
     leave: () => running.interruptUnsafe(),
     settled: async (): Promise<AthleteResultsOutcome | null> => {
@@ -169,9 +174,11 @@ describe('loading athlete results', () => {
   });
 
   it('shows an empty API answer when nothing else was shown', async () => {
-    const { load, painted } = makeLoad();
+    const rememberFull = jest.fn(async () => {});
+    const { load, painted } = makeLoad({ rememberFull });
     await expect(outcomeOf({ load, painted })).resolves.toBe('shown');
     expect(painted).toEqual([{ source: 'api', meets: [] }]);
+    expect(rememberFull).not.toHaveBeenCalled();
   });
 
   it('keeps the on-device rows when the request fails, says they are partial, and never rejects', async () => {
@@ -316,6 +323,34 @@ describe('loading athlete results', () => {
     expect(readOffline).not.toHaveBeenCalled();
   });
 
+  it('says the load failed when checking a page that answered empty fails', async () => {
+    const first = makeLoad();
+    await outcomeOf(first);
+    const fetchFull = async () => {
+      throw new Error('offline');
+    };
+    const screen = openScreen(makeLoad({ answered: first.load.answered, fetchFull }));
+    await expect(screen.settled()).resolves.toBe('failed');
+    expect(screen.current().loadFailed).toBe(true);
+  });
+
+  it('forgets the last failure as soon as it tries again', async () => {
+    const { load, painted } = makeLoad({
+      fetchFull: async () => {
+        throw new Error('offline');
+      },
+    });
+    const screen = openScreen({ load, painted });
+    await screen.settled();
+    expect(screen.current()).toMatchObject({ loading: false, loadFailed: true, loadOutcome: 'failed' });
+
+    const retry = deferred<AthleteLookup>();
+    load.fetchFull = () => retry.promise;
+    screen.again();
+    expect(screen.current()).toMatchObject({ loading: true, loadFailed: false, loadOutcome: null });
+    screen.leave();
+  });
+
   it('shows a choice it already answered without asking again', async () => {
     const choice: AthleteLookup = { kind: 'choose', name: 'Jane Lifter', lifters: [], otherResults: 2 };
     const first = makeLoad({ fetchFull: async () => choice });
@@ -384,13 +419,15 @@ describe('loading athlete results with a browsed copy', () => {
   it('paints the history saved on an earlier visit, and keeps it as possibly stale when the request fails', async () => {
     const readOffline = jest.fn(async () => [row('Downloaded')]);
     const { load, painted } = makeLoad({
-      readBrowsed: async () => saved(row('Kept A'), row('Kept B')),
+      readBrowsed: async () => ({ rows: [row('Kept A'), row('Kept B')], details: { lifter: null, prs: NO_PRS } }),
       readOffline,
       fetchFull: async () => {
         throw new Error('Network request failed');
       },
     });
-    await expect(outcomeOf({ load, painted })).resolves.toBe('kept-stale');
+    const screen = openScreen({ load, painted });
+    await expect(screen.settled()).resolves.toBe('kept-stale');
+    expect(screen.current().details).toEqual({ lifter: null, prs: NO_PRS });
     expect(painted).toEqual([{ source: 'saved', meets: ['Kept A', 'Kept B'] }]);
     expect(readOffline).not.toHaveBeenCalled();
   });
@@ -476,5 +513,14 @@ describe('loading athlete results with a browsed copy', () => {
     await expect(screen.settled()).resolves.toBe(outcome);
     expect(screen.current()).toMatchObject({ loading: false, loadFailed: outcome === 'failed' });
     expect(console.error).toHaveBeenCalledWith(message, bug);
+  });
+
+  it('shows the answer and reports a bug met while keeping it', async () => {
+    const warned = jest.spyOn(console, 'warn').mockImplementation(() => {});
+    mockBugIn = 'rememberFull';
+    mockBug = new TypeError('not a function');
+    const { load, painted } = makeLoad({ fetchFull: async () => api(row('Fresh')) });
+    await expect(outcomeOf({ load, painted })).resolves.toBe('shown');
+    expect(warned).toHaveBeenCalledWith('Could not keep the athlete results for offline', mockBug);
   });
 });
