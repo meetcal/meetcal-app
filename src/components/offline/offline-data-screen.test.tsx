@@ -103,11 +103,9 @@ jest.mock("@/lib/database/athlete-history-clears", () => ({
 jest.mock("@/lib/database/meet-data-clears", () => ({
   clearMeetData: (meet: string, options?: unknown) => mockClearMeetData(meet, options),
 }));
-jest.mock("@/lib/database/meet-downloads-registry", () => ({
-  getExplicitlyDownloadedMeetIds: () => mockGetExplicitlyDownloadedMeetIds(),
-  downloadRecorded: (meet: string, endDate?: string) =>
-    jest.requireActual<typeof import("effect/Effect")>("effect/Effect").promise(() => mockMarkMeetExplicitlyDownloaded(meet, true, { endDate })),
-}));
+jest.mock("@/lib/database/meet-downloads-registry", () =>
+  jest.requireActual<typeof import("@/test-support/mocked-downloads")>("@/test-support/mocked-downloads").mockedDownloads(() => ({ ids: mockGetExplicitlyDownloadedMeetIds, record: mockMarkMeetExplicitlyDownloaded })),
+);
 jest.mock("@/lib/database/offline-store-index", () => ({
   getLastSyncTime: async () => Date.UTC(2099, 5, 1),
 }));
