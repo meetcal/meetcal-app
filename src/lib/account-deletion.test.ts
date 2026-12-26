@@ -29,6 +29,7 @@ describe("account deletion", () => {
       ["@saved_sessions_outbox_user_1", "[]"],
       ["@saved_sessions_outbox_seeded_user_1", "1"],
       ["@saved_session_edit_times_user_1", "{}"],
+      ["@saved_session_commit_user_1", "{}"],
       ["savedSessions_user_1", "[]"],
       ["@savedSessions_user_1", "[]"],
       ["sessions_user_1", "[]"],

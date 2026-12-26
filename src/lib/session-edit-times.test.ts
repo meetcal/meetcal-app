@@ -1,19 +1,23 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 
-import { clearAccountDeleted, markAccountDeleted } from "@/lib/deleted-accounts";
+import { getSessionEditTimesKey } from "@/lib/saved-sessions-storage";
 import {
-  getSessionEditTimesKey,
+  editedTimesForCommit,
   hasEditSince,
   MAX_SESSION_EDIT_TIMES,
   readSessionEditTimes,
-  recordSessionEdits,
-  recordSessionsReset,
+  type SessionEdit,
 } from "@/lib/session-edit-times";
 
 let mockHasWatch = true;
 jest.mock("@/utils/watchBridge", () => ({ hasWatchBridge: () => mockHasWatch }));
 
 const USER = "user_1";
+
+async function persist(edit: SessionEdit): Promise<void> {
+  const edits = await editedTimesForCommit(USER, edit);
+  if (edits !== undefined) await AsyncStorage.setItem(getSessionEditTimesKey(USER), edits);
+}
 
 describe("session edit times", () => {
   beforeEach(async () => {
@@ -22,38 +26,31 @@ describe("session edit times", () => {
   });
 
   it("knows a session was edited since a time by its own edits and the resets that cover it", async () => {
-    await recordSessionEdits(USER, ["a"], 200);
+    await persist({ ids: ["a"], editedAtMs: 200 });
     const times = await readSessionEditTimes(USER);
     expect(hasEditSince(times, "a", "Meet", 200)).toBe(true);
     expect(hasEditSince(times, "a", "Meet", 201)).toBe(false);
     expect(hasEditSince(times, "never", "Meet", 1)).toBe(false);
 
-    await recordSessionsReset(USER, "Meet");
+    await persist({ reset: "Meet" });
     const afterReset = await readSessionEditTimes(USER);
     expect(hasEditSince(afterReset, "a", "Meet", 201)).toBe(true);
     expect(hasEditSince(afterReset, "a", "Other", 201)).toBe(false);
 
-    await recordSessionsReset(USER, null);
+    await persist({ reset: null });
     expect(hasEditSince(await readSessionEditTimes(USER), "a", "Other", 201)).toBe(true);
   });
 
   it("keeps the later time when an older edit is recorded after it", async () => {
-    await recordSessionEdits(USER, ["a"], 200);
-    await recordSessionEdits(USER, ["a"], 100);
+    await persist({ ids: ["a"], editedAtMs: 200 });
+    await persist({ ids: ["a"], editedAtMs: 100 });
     expect((await readSessionEditTimes(USER)).sessions).toEqual({ a: 200 });
-  });
-
-  it("stores nothing for a deleted account", async () => {
-    markAccountDeleted("user_gone");
-    await recordSessionEdits("user_gone", ["a"], 100);
-    await expect(AsyncStorage.getItem(getSessionEditTimesKey("user_gone"))).resolves.toBeNull();
-    clearAccountDeleted("user_gone");
   });
 
   it("keeps the newest edits once there are too many", async () => {
     const ids = Array.from({ length: MAX_SESSION_EDIT_TIMES }, (_, index) => `old-${index}`);
-    await recordSessionEdits(USER, ids, 100);
-    await recordSessionEdits(USER, ["new"], 200);
+    await persist({ ids, editedAtMs: 100 });
+    await persist({ ids: ["new"], editedAtMs: 200 });
     const { sessions } = await readSessionEditTimes(USER);
     expect(Object.keys(sessions)).toHaveLength(MAX_SESSION_EDIT_TIMES);
     expect(sessions.new).toBe(200);
@@ -68,16 +65,8 @@ describe("session edit times", () => {
 
   it("writes nothing on a device that cannot have a watch", async () => {
     mockHasWatch = false;
-    await recordSessionEdits(USER, ["a"], 100);
+    await persist({ ids: ["a"], editedAtMs: 100 });
     await expect(AsyncStorage.getItem(getSessionEditTimesKey(USER))).resolves.toBeNull();
   });
 
-  it("does not fail the save when the time cannot be stored", async () => {
-    const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
-    const setItem = jest.spyOn(AsyncStorage, "setItem").mockRejectedValueOnce(new Error("disk full"));
-    await expect(recordSessionEdits(USER, ["a"], 100)).resolves.toBeUndefined();
-    expect(warn).toHaveBeenCalled();
-    setItem.mockRestore();
-    warn.mockRestore();
-  });
 });

@@ -23,16 +23,16 @@ function readApiSavedSession(row: unknown, index: number): ApiSavedSession {
     'athlete_names',
     'updated_at',
   ]);
-  if (typeof obj.session_id !== 'string' || obj.session_id.length === 0) {
+  if (typeof obj.session_id !== 'string' || obj.session_id.trim().length === 0) {
     throw new Error(`/users/me/saved-sessions[${index}] has invalid session_id`);
   }
-  if (typeof obj.meet !== 'string' || obj.meet.length === 0) {
+  if (typeof obj.meet !== 'string' || obj.meet.trim().length === 0) {
     throw new Error(`/users/me/saved-sessions[${index}] has invalid meet`);
   }
-  if (typeof obj.session_number !== 'number' || !Number.isFinite(obj.session_number)) {
+  if (typeof obj.session_number !== 'number' || !Number.isInteger(obj.session_number) || obj.session_number < 1) {
     throw new Error(`/users/me/saved-sessions[${index}] has invalid session_number`);
   }
-  if (typeof obj.platform !== 'string') {
+  if (typeof obj.platform !== 'string' || obj.platform.trim().length === 0) {
     throw new Error(`/users/me/saved-sessions[${index}] has invalid platform`);
   }
   if (!Array.isArray(obj.athlete_names) || !obj.athlete_names.every((name) => typeof name === 'string')) {
@@ -114,7 +114,7 @@ export async function putSavedSession(
     'putSavedSession',
     ['session_id', 'updated_at'],
   );
-  if (typeof row.session_id !== 'string' || typeof row.updated_at !== 'number') {
+  if (row.session_id !== sessionId || typeof row.updated_at !== 'number' || !Number.isFinite(row.updated_at)) {
     throw new Error('putSavedSession returned an invalid payload');
   }
   return { session_id: row.session_id, updated_at: row.updated_at };
@@ -153,7 +153,7 @@ export async function deleteSavedSessions(
     ...order,
   });
   const ack = assertHasFields(row, 'deleteSavedSessions', ['deleted_count']);
-  if (typeof ack.deleted_count !== 'number' || !Number.isFinite(ack.deleted_count)) {
+  if (typeof ack.deleted_count !== 'number' || !Number.isSafeInteger(ack.deleted_count) || ack.deleted_count < 0) {
     throw new Error('deleteSavedSessions returned an invalid payload');
   }
   return { deleted_count: ack.deleted_count };

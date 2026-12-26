@@ -1,7 +1,7 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { markAccountDeleted } from "@/lib/deleted-accounts";
-import { getOutboxSeededKey, getSavedSessionsOutboxKey } from "@/lib/saved-sessions-outbox";
-import { getSessionEditTimesKey } from "@/lib/session-edit-times";
+import { getOutboxSeededKey } from "@/lib/saved-sessions-outbox";
+import { getSessionEditTimesKey, getSavedSessionsOutboxKey, getSessionCommitKey, withSessionStorage } from "@/lib/saved-sessions-storage";
 import { getSavedSessionsKey } from "@/utils/session";
 
 export const ACCOUNT_DELETION_TITLE = "Delete Your Account";
@@ -27,11 +27,12 @@ function namesTheAppListedButNeverStored(userId: string): string[] {
 
 export async function clearLocalUserData(userId: string): Promise<void> {
   markAccountDeleted(userId);
-  await AsyncStorage.removeMany([
+  await withSessionStorage(userId, () => AsyncStorage.removeMany([
+    getSessionCommitKey(userId),
     getSavedSessionsKey(userId),
     ...namesTheAppListedButNeverStored(userId),
     getSavedSessionsOutboxKey(userId),
     getOutboxSeededKey(userId),
     getSessionEditTimesKey(userId),
-  ]);
+  ]));
 }

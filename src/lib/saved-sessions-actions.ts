@@ -3,7 +3,7 @@ import { MeetName } from '@/data/types/meet';
 import { readLatestSchedule } from '@/lib/database/latest-schedule';
 import { posthog } from '@/lib/posthog';
 import {
-  mergeWithStoredSession,
+  mergeSessionBatch,
   revertRefusedSave,
   sessionsFromAthletes,
   upsertSession,
@@ -11,6 +11,7 @@ import {
 import {
   type FlushResult,
   markResetPending,
+  markSessionBatch,
   markSessionDelete,
   markSessionPut,
   readOutbox,
@@ -18,8 +19,6 @@ import {
 import {
   hasEditSince,
   readSessionEditTimes,
-  recordSessionEdits,
-  recordSessionsReset,
 } from '@/lib/session-edit-times';
 import type { SerialQueue } from '@/lib/saved-sessions-queue';
 import type { SavedSession } from '@/lib/saved-sessions-store';
@@ -29,6 +28,7 @@ export interface SavedSessionsActionDeps {
   userId: string | null;
   queue: SerialQueue;
   readStoredSessions: () => Promise<SavedSession[]>;
+  publishSessions: (userId: string, nextSessions: SavedSession[]) => void;
   commitSessions: (nextSessions: SavedSession[]) => Promise<void>;
   syncOutbox: () => Promise<FlushResult | null>;
 }
@@ -115,9 +115,8 @@ export async function saveSession(
       if (await wasEditedLater(userId, session.id, session.meet, options)) return null;
       const storedSessions = await deps.readStoredSessions();
       const upsert = upsertSession(storedSessions, session);
-      const rev = await markSessionPut(userId, upsert.updatedSession);
-      await deps.commitSessions(upsert.nextSessions);
-      await recordSessionEdits(userId, [session.id], options?.editedAtMs);
+      const rev = await markSessionPut(userId, upsert.updatedSession, upsert.nextSessions, options?.editedAtMs);
+      deps.publishSessions(userId, upsert.nextSessions);
       return {
         updatedSession: upsert.updatedSession,
         previousSession: upsert.previousSession,
@@ -153,9 +152,11 @@ export async function removeSession(
       const found = currentSessions.find(session => session.id === sessionId);
       const meet = found?.meet ?? (await readOutbox(userId)).sessions[sessionId]?.meet;
       if (meet && (await wasEditedLater(userId, sessionId, meet, options))) return false;
-      if (meet) await markSessionDelete(userId, sessionId, meet);
-      await deps.commitSessions(currentSessions.filter(session => session.id !== sessionId));
-      await recordSessionEdits(userId, [sessionId], options?.editedAtMs);
+      if (meet) {
+        const next = currentSessions.filter(session => session.id !== sessionId);
+        await markSessionDelete(userId, sessionId, meet, next, options?.editedAtMs);
+        deps.publishSessions(userId, next);
+      }
       return true;
     });
     if (!removed) return false;
@@ -194,22 +195,10 @@ export async function saveAllFromAthletes(
     if (total === 0) return { total, saved: 0 };
 
     const recorded = await deps.queue.run(async () => {
-      let sessions = await deps.readStoredSessions();
-      const saves: (RecordedSave & { isUpdate: boolean })[] = [];
-      for (const row of rows) {
-        const upsert = upsertSession(sessions, mergeWithStoredSession(row, sessions));
-        const rev = await markSessionPut(userId, upsert.updatedSession);
-        saves.push({
-          updatedSession: upsert.updatedSession,
-          previousSession: upsert.previousSession,
-          isUpdate: upsert.isUpdate,
-          rev,
-        });
-        sessions = upsert.nextSessions;
-      }
-      await deps.commitSessions(sessions);
-      await recordSessionEdits(userId, saves.map((save) => save.updatedSession.id));
-      return saves;
+      const { saves, next } = mergeSessionBatch(await deps.readStoredSessions(), rows);
+      const recorded = await markSessionBatch(userId, saves, next);
+      deps.publishSessions(userId, next);
+      return recorded;
     });
     for (const save of recorded) captureSessionSaved(save.updatedSession, save.isUpdate);
 
@@ -239,9 +228,9 @@ export async function resetAllSessions(
   try {
     await deps.queue.run(async () => {
       const currentSessions = await deps.readStoredSessions();
-      await markResetPending(userId, target);
-      await deps.commitSessions(target ? currentSessions.filter(s => s.meet !== target) : []);
-      await recordSessionsReset(userId, target);
+      const next = target ? currentSessions.filter(s => s.meet !== target) : [];
+      await markResetPending(userId, target, next);
+      deps.publishSessions(userId, next);
     });
     await deps.syncOutbox();
     return true;

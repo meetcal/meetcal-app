@@ -65,9 +65,10 @@ describe('saved-session write ordering', () => {
   it('ignores a resent copy of a write it already applied', async () => {
     const s = server();
     await s.put('a', 'v1', at(PHONE, 1));
-    await s.put('a', 'v1', at(PHONE, 1));
-    expect(await s.list()).toEqual(['a:v1']);
-    expect(s.rows('saved_session_revisions')).toHaveLength(1);
+    await s.put('a', 'v2', at(TABLET, 1));
+    expect(await s.put('a', 'v1', at(PHONE, 1))).toMatchObject({ superseded: true });
+    expect(await s.list()).toEqual(['a:v2']);
+    expect(s.rows('saved_session_revisions')).toHaveLength(2);
   });
 
   it('ignores a save from before a reset of its meet, or of every meet, that lands after it', async () => {
@@ -113,6 +114,22 @@ describe('saved-session write ordering', () => {
     await s.put('a', 'tablet', at(TABLET, 1));
     expect(await s.reset(MEET, at(PHONE, 5))).toEqual({ deleted_count: 0 });
     expect(await s.list()).toEqual(['a:tablet']);
+  });
+
+  it.each([MEET, undefined])('protects a newer tablet save from a stale reset of %s after many other resets', async (scope) => {
+    const s = server({
+      saved_session_resets: Array.from({ length: MAX_SAVED_SESSIONS_PER_USER }, (_, i) => ({
+        userId: USER, device: PHONE, meet: `Earlier ${i}`, rev: i + 1, updatedAt: T0,
+      })),
+    });
+    const revision = MAX_SAVED_SESSIONS_PER_USER + 2;
+    await s.reset(MEET, at(PHONE, revision));
+    await s.put('a', 'tablet', at(TABLET, 1));
+    await s.put('b', 'another meet', at(TABLET, 2), OTHER_MEET);
+
+    await s.reset(scope, at(PHONE, scope ? revision : revision - 1));
+
+    expect((await s.list()).sort()).toEqual(scope ? ['a:tablet', 'b:another meet'] : ['a:tablet']);
   });
 
   it('does not let a reset land after a newer reset of its meet, or of every meet, from the same install', async () => {

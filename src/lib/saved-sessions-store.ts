@@ -2,6 +2,7 @@ import { isRecord } from '@/lib/is-record';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { MeetName } from '@/data/types/meet';
 import { isAccountDeleted } from '@/lib/deleted-accounts';
+import { withSessionStorage } from '@/lib/saved-sessions-storage';
 import { getSavedSessionsKey } from '@/utils/session';
 
 export interface SavedSession {
@@ -114,7 +115,7 @@ export async function readStoredSessions(
   if (!forceStorageRead && sameOwner && cache.raw !== null) {
     return cache.sessions;
   }
-  const raw = await AsyncStorage.getItem(getSavedSessionsKey(userId));
+  const raw = await withSessionStorage(userId, () => AsyncStorage.getItem(getSavedSessionsKey(userId)));
   if (sameOwner && raw && raw === cache.raw) {
     return cache.sessions;
   }
@@ -128,6 +129,14 @@ export async function readStoredSessions(
   return parsedSessions;
 }
 
+export function publishStoredSessions(store: SavedSessionsStore, userId: string, sessions: SavedSession[]): void {
+  if (!store.isActive(userId) || isAccountDeleted(userId)) return;
+  store.cache.owner = userId;
+  store.cache.raw = JSON.stringify(sessions);
+  store.cache.sessions = sessions;
+  store.publish(sessions);
+}
+
 export async function commitStoredSessions(
   store: SavedSessionsStore,
   userId: string | null,
@@ -138,7 +147,7 @@ export async function commitStoredSessions(
   const serialized = JSON.stringify(nextSessions);
   const unchanged = cache.owner === userId && cache.raw === serialized;
   if (!unchanged) {
-    await AsyncStorage.setItem(getSavedSessionsKey(userId), serialized);
+    await withSessionStorage(userId, () => AsyncStorage.setItem(getSavedSessionsKey(userId), serialized));
     if (isAccountDeleted(userId)) {
       await AsyncStorage.removeItem(getSavedSessionsKey(userId));
       return;
@@ -155,7 +164,7 @@ export async function removeStoredSessions(
   store: SavedSessionsStore,
   userId: string,
 ): Promise<void> {
-  await AsyncStorage.removeItem(getSavedSessionsKey(userId));
+  await withSessionStorage(userId, () => AsyncStorage.removeItem(getSavedSessionsKey(userId)));
   if (!store.isActive(userId)) return;
   const { cache } = store;
   cache.owner = userId;
@@ -169,16 +178,10 @@ export async function reloadStoredSessionsFallback(
   userId: string,
 ): Promise<void> {
   try {
-    const saved = await AsyncStorage.getItem(getSavedSessionsKey(userId));
-    if (!store.isActive(userId)) return;
-    const validSessions = parseStoredSessions(saved).filter((session) => session.meet);
-    const { cache } = store;
-    cache.owner = userId;
-    cache.raw = saved;
-    cache.sessions = validSessions;
-    store.publish(validSessions);
+    const saved = await readStoredSessions(store, userId, true);
+    if (store.isActive(userId)) store.publish(saved);
   } catch (localError) {
     console.error('Error loading saved sessions from AsyncStorage fallback:', localError);
-    if (store.isActive(userId)) store.publish([]);
+    if (store.isActive(userId)) store.publish(store.cache.owner === userId ? store.cache.sessions : []);
   }
 }

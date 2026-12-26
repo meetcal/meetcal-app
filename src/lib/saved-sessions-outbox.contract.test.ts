@@ -98,6 +98,15 @@ function backendOk(call: ApiCall): unknown {
 }
 
 describe("outbox replay over the real API client", () => {
+  it("retains the pending save when the response acknowledges a different session", async () => {
+    await markSessionPut(USER, session("a"));
+    respond = () => ({ session_id: "b", updated_at: 1 });
+    expect(await flushOutbox(USER, async () => TOKEN)).toMatchObject({ delivered: 0, remaining: 1 });
+    respond = backendOk;
+    expect(await flushOutbox(USER, async () => TOKEN)).toMatchObject({ delivered: 1, remaining: 0 });
+    expect(sent.map((call) => call.args.sessionId)).toEqual(["a", "a"]);
+  });
+
   it("sends a reset, a delete and a put in rev order with the owner's token", async () => {
     const resetRev = await markResetPending(USER, "Other Meet");
     const deleteRev = await markSessionDelete(USER, "Test Meet-2-Red", "Test Meet");

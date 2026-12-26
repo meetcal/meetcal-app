@@ -647,11 +647,6 @@ class StorageFaultCommand implements Command {
         if (consumed.has('lose-write')) for (const id of idsCoveredBy(this.inner)) excuse(m, id, { kind: 'any' });
       }
     }
-    if (consumed.has('corrupt-read')) {
-      for (const id of SESSION_IDS) excuse(m, id, { kind: 'any' });
-      for (const landing of h.inFlight) landing.orphaned = true;
-      m.revFloor = 0;
-    }
     await checkInvariants(m, h);
   }
   toString = () =>
@@ -765,7 +760,7 @@ class BurstCommand implements Command {
           const merged = await onQueue(async () => {
             const outbox = await h.outbox.readOutbox(OWNER);
             processRefusals(m, h, chaos.calls, cursor);
-            if (h.outbox.refusedSince(OWNER, marker)) return false;
+            if (h.outbox.mustRefetchSince(OWNER, marker)) return false;
             const sessions = h.outbox.mergeServerSessions(fetched, outbox, h.outbox.deliveriesSince(OWNER, marker));
             expectMatchesIntent('reconcile racing a flush', wiresOf(h, sessions, 'reconcile racing a flush'), m);
             return true;

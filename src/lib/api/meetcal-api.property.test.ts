@@ -1,3 +1,5 @@
+import { sessionsFromApi } from '@/lib/saved-sessions-load';
+import { parseStoredSessions } from '@/lib/saved-sessions-store';
 /**
  * @jest-environment-options {"deviceTimeZone": "Pacific/Chatham"}
  */
@@ -580,6 +582,8 @@ describe('meetcal API boundary under corrupted payloads (properties)', () => {
             () => fetchSavedSessions('token'),
             (rows) =>
               rows.forEach((row) => {
+                const stored = sessionsFromApi([row]);
+                expect(parseStoredSessions(JSON.stringify(stored))).toEqual(stored);
                 expect(isString(row.session_id) && row.session_id.length > 0).toBe(true);
                 expect(isString(row.meet) && row.meet.length > 0).toBe(true);
                 expect(isFiniteNumber(row.session_number) && isFiniteNumber(row.updated_at)).toBe(true);

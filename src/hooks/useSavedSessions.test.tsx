@@ -358,13 +358,19 @@ describe("saveAllFromAthletes", () => {
     const hook = await mountHook();
     const setItem = AsyncStorage.setItem as jest.MockedFunction<typeof AsyncStorage.setItem>;
     setItem.mockClear();
+    jest.mocked(AsyncStorage.setMany).mockClear();
     mockGetToken.mockClear();
 
     await act(async () => {
       await hook.current.saveAllFromAthletes(ATHLETES, "Test Meet" as never, SCHEDULE);
     });
 
-    expect(setItem.mock.calls.filter(([key]) => key === SESSION_KEY)).toHaveLength(1);
+    expect(AsyncStorage.setMany).toHaveBeenCalledTimes(1);
+    expect(AsyncStorage.setMany).toHaveBeenCalledWith(expect.objectContaining({
+      [SESSION_KEY]: expect.any(String),
+      "@saved_sessions_outbox_user_1": expect.any(String),
+    }));
+    expect(setItem).toHaveBeenCalledTimes(2);
     expect(mockPutSavedSession).toHaveBeenCalledTimes(3);
     expect(countPendingWrites(await readOutbox("user_1"))).toBe(0);
   });

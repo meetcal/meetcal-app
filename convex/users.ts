@@ -92,10 +92,13 @@ function requireMaxLen(what: string, value: string | undefined, max: number): vo
 }
 
 async function savedSessionRows(ctx: QueryCtx, userId: string, sessionId: string) {
-  return await ctx.db
-    .query('saved_sessions')
-    .withIndex('by_sessionId_and_userId', (q) => q.eq('sessionId', sessionId).eq('userId', userId))
-    .take(MAX_SAVED_SESSIONS_PER_USER);
+  return await readAll(
+    ctx.db
+      .query('saved_sessions')
+      .withIndex('by_sessionId_and_userId', (q) => q.eq('sessionId', sessionId).eq('userId', userId)),
+    USER_SAVED_SESSIONS_MAX,
+    'copies of one saved session',
+  );
 }
 
 async function sessionRevision(ctx: QueryCtx, userId: string, sessionId: string, device: string) {
@@ -112,6 +115,11 @@ async function resetMarker(ctx: QueryCtx, userId: string, device: string, meet: 
     .query('saved_session_resets')
     .withIndex('by_userId_and_device_and_meet', (q) => q.eq('userId', userId).eq('device', device).eq('meet', meet))
     .first();
+}
+
+async function resetAlreadyApplied(ctx: QueryCtx, userId: string, revision: WriteRevision, meet: string | null) {
+  const marker = await resetMarker(ctx, userId, revision.device, meet);
+  return marker !== null && marker.rev >= revision.rev;
 }
 
 async function isSuperseded(
@@ -319,16 +327,9 @@ export const deleteSavedSessions = mutation({
     const meet = optionalString(args, 'meet');
     const revision = optionalWriteRevision(args);
     const userId = await requireUserId(ctx);
-    const newerResets = new Map<string | null, number>();
     if (revision) {
-      const markers = await ctx.db
-        .query('saved_session_resets')
-        .withIndex('by_userId_and_device_and_meet', (q) => q.eq('userId', userId).eq('device', revision.device))
-        .take(MAX_SAVED_SESSIONS_PER_USER);
-      for (const marker of markers) {
-        if (marker.rev >= revision.rev) newerResets.set(marker.meet, marker.rev);
-      }
-      if (newerResets.has(meet ?? null) || newerResets.has(null)) return { deleted_count: 0 };
+      if (await resetAlreadyApplied(ctx, userId, revision, null)) return { deleted_count: 0 };
+      if (meet !== undefined && await resetAlreadyApplied(ctx, userId, revision, meet)) return { deleted_count: 0 };
     }
     const inScope = (
       await readAll(
@@ -338,9 +339,16 @@ export const deleteSavedSessions = mutation({
         USER_SAVED_SESSIONS_MAX,
         'saved sessions of one user',
       )
-    ).filter((row) => (meet === undefined || row.meet === meet) && !newerResets.has(row.meet));
+    ).filter((row) => meet === undefined || row.meet === meet);
+    const newerResets = new Set<string>();
+    if (revision && meet === undefined) {
+      for (const title of new Set(inScope.map((row) => row.meet))) {
+        if (await resetAlreadyApplied(ctx, userId, revision, title)) newerResets.add(title);
+      }
+    }
     const rows: Doc<'saved_sessions'>[] = [];
     for (const row of inScope) {
+      if (newerResets.has(row.meet)) continue;
       const own = revision ? await sessionRevision(ctx, userId, row.sessionId, revision.device) : null;
       if (revision && own && own.rev > revision.rev) continue;
       rows.push(row);

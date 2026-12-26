@@ -11,7 +11,7 @@ import {
   type FlushResult,
   mergeServerSessions,
   readOutbox,
-  refusedSince,
+  mustRefetchSince,
   tokenBelongsTo,
 } from '@/lib/saved-sessions-outbox';
 import type { SerialQueue } from '@/lib/saved-sessions-queue';
@@ -169,7 +169,7 @@ async function reconcileWithServer(
     merged = merge.merged;
   }
   if (!merged) {
-    devWarn('Saved sessions: the server kept refusing writes while the list was read; keeping local sessions');
+    devWarn('Saved sessions: the list changed repeatedly while it was being read; keeping local sessions');
     deps.setSyncFailed(true);
   }
   if (adopted > 0) await deps.syncOutbox();
@@ -186,12 +186,13 @@ async function mergeFetchedList(
   const isCurrent = () => deps.store.isActive(userId);
   return deps.queue.run(async () => {
     if (!isCurrent()) return { adopted: 0, merged: false };
+    if (mustRefetchSince(userId, fetchStartedAt)) return { adopted: 0, merged: false };
     const currentLocal = await deps.readStoredSessions(true);
     const adopted = await readOldFormat('savedSessionsBeforeTheOutbox', () =>
       adoptPreOutboxSessions(userId, serverSessions.length === 0, currentLocal),
     );
     const outbox = await readOutbox(userId);
-    if (refusedSince(userId, fetchStartedAt)) return { adopted, merged: false };
+    if (mustRefetchSince(userId, fetchStartedAt)) return { adopted, merged: false };
     const merged = mergeServerSessions(
       serverSessions,
       outbox,

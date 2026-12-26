@@ -10,7 +10,7 @@ import {
 } from "@/lib/saved-sessions-actions";
 import { createSerialQueue } from "@/lib/saved-sessions-queue";
 import type { SavedSession } from "@/lib/saved-sessions-store";
-import { hasEditSince, readSessionEditTimes, recordSessionEdits } from "@/lib/session-edit-times";
+import { hasEditSince, readSessionEditTimes } from "@/lib/session-edit-times";
 import type { Schedule } from "@/types/schedule";
 
 jest.mock("@/lib/posthog", () => ({ posthog: { capture: jest.fn() } }));
@@ -72,6 +72,7 @@ describe("when a session was last edited", () => {
     userId: USER,
     queue: createSerialQueue(),
     readStoredSessions: async () => stored,
+    publishSessions: (_, next) => { stored = next; },
     commitSessions: async (next) => {
       stored = next;
     },
@@ -114,7 +115,7 @@ describe("when a session was last edited", () => {
 
   it("keeps an older watch change from replacing a later edit", async () => {
     stored = [session];
-    await recordSessionEdits(USER, [session.id], 300);
+    await saveSession(deps, session, { editedAtMs: 300 });
     await expect(removeSession(deps, session.id, { editedAtMs: 200 })).resolves.toBe(false);
     expect(stored).toEqual([session]);
 

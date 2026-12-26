@@ -1,3 +1,4 @@
+import { getSavedSessionsOutboxKey, RESET_ALL_MEETS } from "@/lib/saved-sessions-storage";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import * as Crypto from "expo-crypto";
 import type { SavedSession } from "@/lib/saved-sessions-store";
@@ -6,11 +7,9 @@ import { MeetCalApiError } from "@/lib/api/meetcal-api";
 import {
   adoptPreOutboxSessions,
   capAthleteNames,
-  clearSessionPending,
   countPendingWrites,
   describeTokenClaims,
   flushOutbox,
-  getSavedSessionsOutboxKey,
   markResetPending,
   markSessionDelete,
   markSessionPut,
@@ -18,7 +17,6 @@ import {
   mergeServerSessions,
   newDeviceId,
   readOutbox,
-  RESET_ALL_MEETS,
   tokenBelongsTo,
   toSavedSessionBody,
 } from "@/lib/saved-sessions-outbox";
@@ -121,21 +119,22 @@ describe("describeTokenClaims", () => {
 });
 
 describe("outbox bookkeeping", () => {
-  it("marks, counts and clears by rev", async () => {
+  it("clears only the acknowledged revision when a newer edit arrives during the request", async () => {
     const rev = await markSessionPut(USER, session("a"));
-    expect(countPendingWrites(await readOutbox(USER))).toBe(1);
-
-    const newer = await markSessionDelete(USER, "a", "Test Meet");
-    await clearSessionPending(USER, "a", rev);
-    expect((await readOutbox(USER)).sessions.a).toEqual({ op: "delete", rev: newer, meet: "Test Meet" });
-
-    await clearSessionPending(USER, "a", newer);
-    expect(countPendingWrites(await readOutbox(USER))).toBe(0);
+    mockPut.mockImplementationOnce(async () => {
+      await markSessionPut(USER, session("a", { notes: "new" }));
+      return { session_id: "a", updated_at: 1 };
+    });
+    await flushOutbox(USER, getToken);
+    const outbox = await readOutbox(USER);
+    expect(countPendingWrites(outbox)).toBe(1);
+    expect(outbox.sessions.a?.rev).toBeGreaterThan(rev);
+    expect(outbox.sessions.a?.session?.notes).toBe("new");
   });
 
   it("never reuses a rev after the outbox empties", async () => {
     const first = await markSessionPut(USER, session("a"));
-    await clearSessionPending(USER, "a", first);
+    await flushOutbox(USER, getToken);
     const second = await markSessionPut(USER, session("b"));
     expect(second).toBeGreaterThan(first);
   });
@@ -169,9 +168,9 @@ describe("outbox bookkeeping", () => {
     '{"sessions":[1],"resets":"x","nextRev":-1}',
     '{"sessions":{"a":{"op":"nope","rev":1}}}',
     '{"sessions":{"a":{"op":"put","rev":1,"meet":"M"}}}',
-  ])("treats malformed storage %s as empty", async (raw) => {
+  ])("refuses to reconcile with malformed storage %s", async (raw) => {
     await AsyncStorage.setItem(getSavedSessionsOutboxKey(USER), raw);
-    expect(countPendingWrites(await readOutbox(USER))).toBe(0);
+    await expect(readOutbox(USER)).rejects.toThrow();
   });
 });
 
@@ -201,31 +200,33 @@ describe("install id for the server's write ordering", () => {
 
   it("is stored by the first write and kept through later writes and clears", async () => {
     expect((await readOutbox(USER)).device).toBeUndefined();
-    const rev = await markSessionPut(USER, session("a"));
+    await markSessionPut(USER, session("a"));
     const { device } = await readOutbox(USER);
     expect(device).toMatch(DEVICE);
 
-    await clearSessionPending(USER, "a", rev);
+    await flushOutbox(USER, getToken);
     await markResetPending(USER, null);
     expect((await readOutbox(USER)).device).toBe(device);
     await markSessionPut("user_2", session("b"));
     expect((await readOutbox("user_2")).device).not.toBe(device);
   });
 
-  it.each([
-    ["reads as empty", "{corrupt"],
-    ["keeps its id but lost its counter", (device: string) => JSON.stringify({ sessions: {}, resets: {}, device })],
-  ])("starts a new id with the counter when the stored outbox %s", async (_, stored) => {
+  it("preserves every pending edit when one read of the queue returns malformed JSON", async () => {
     await markSessionPut(USER, session("a"));
-    const before = await readOutbox(USER);
-    const raw = typeof stored === "string" ? stored : stored(before.device as string);
-    await AsyncStorage.setItem(getSavedSessionsOutboxKey(USER), raw);
+    jest.mocked(AsyncStorage.getItem).mockResolvedValueOnce("{");
+    await expect(markSessionPut(USER, session("b"))).rejects.toThrow();
+    await flushOutbox(USER, getToken);
+    expect(mockPut.mock.calls.map(([, id]) => id)).toEqual(["a"]);
+  });
 
+  it("starts a new device ID when the stored queue lost its revision counter", async () => {
+    await markSessionPut(USER, session("a"));
+    const { device } = await readOutbox(USER);
+    await AsyncStorage.setItem(getSavedSessionsOutboxKey(USER), JSON.stringify({ sessions: {}, resets: {}, device }));
     await markSessionPut(USER, session("b"));
-
     const after = await readOutbox(USER);
     expect(after.device).toMatch(DEVICE);
-    expect(after.device).not.toBe(before.device);
+    expect(after.device).not.toBe(device);
   });
 
   it("numbers writes past the clock, so a counter restored from a backup still moves past the revs it sent", async () => {

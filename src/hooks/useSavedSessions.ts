@@ -22,6 +22,7 @@ import { createSerialQueue } from '@/lib/saved-sessions-queue';
 import {
   clearSavedSessionsCache,
   commitStoredSessions,
+  publishStoredSessions,
   createSavedSessionsCache,
   readStoredSessions as readStoredSessionsFor,
   type SavedSession,
@@ -200,9 +201,10 @@ export function useSavedSessions() {
     userId: activeUserId,
     queue: mutationQueue,
     readStoredSessions: () => readStoredSessions(),
+    publishSessions: (userId, next) => publishStoredSessions(store, userId, next),
     commitSessions,
     syncOutbox,
-  }), [activeUserId, commitSessions, mutationQueue, readStoredSessions, syncOutbox]);
+  }), [activeUserId, commitSessions, mutationQueue, readStoredSessions, store, syncOutbox]);
 
   const removeSession = useCallback(
     (sessionId: string, options?: SessionEditOptions) => removeSessionFor(actionDeps, sessionId, options),
