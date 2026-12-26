@@ -1,8 +1,10 @@
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 
 import { createMutableResource, type ResourceCacheEntry, type TaggedFresh } from "@/lib/data/mutable-resource";
 import { createPromisedResource, type PromisedConfig } from "@/test-support/promised-resource";
-import { promised } from "@/lib/effects";
+import { promised, thrownError } from "@/lib/effects";
+import { deferred, flushPromises } from "@/test-support/async";
 
 type Rows = { rows: number[] };
 type Tagged = Extract<PromisedConfig<Rows, []>["source"], { kind: "tagged" }>;
@@ -90,6 +92,58 @@ describe("a revalidation whose storage fails", () => {
     await expect(promised(resourceOf({ markVerified }).revalidate())).resolves.toMatchObject({ changed: false, data: cached.data });
     expect(markVerified).toHaveBeenCalledTimes(1);
     expect(loggedError()).toBe(disk);
+  });
+});
+
+describe("a request whose caller closes before it is answered", () => {
+  const answer: TaggedFresh<Rows> = { status: "fresh", data: { rows: [2] }, tag: '"v2"' };
+
+  async function closedWhileAsking() {
+    const request = deferred<TaggedFresh<Rows>>();
+    const fetch = jest.fn(() => request.promise);
+    const persist = jest.fn(async () => null);
+    const listener = jest.fn();
+    const resource = resourceOf({ source: { kind: "tagged", fetch, persist } });
+    resource.subscribe(KEY, listener);
+    const closing = Effect.runFork(resource.revalidate());
+    await flushPromises();
+    expect(fetch).toHaveBeenCalledTimes(1);
+    return { request, fetch, persist, listener, resource, close: () => promised(Fiber.interrupt(closing)) };
+  }
+
+  it("still stores and publishes the answer", async () => {
+    const { request, persist, listener, close } = await closedWhileAsking();
+    await close();
+    request.resolve(answer);
+    await flushPromises();
+    expect(persist).toHaveBeenCalledWith({ rows: [2] }, '"v2"');
+    expect(listener).toHaveBeenCalledTimes(1);
+  });
+
+  it("still answers another caller that shares the request", async () => {
+    const { request, fetch, resource, close } = await closedWhileAsking();
+    const waiting = promised(resource.revalidate());
+    await close();
+    request.resolve(answer);
+    await expect(waiting).resolves.toMatchObject({ changed: true, data: { rows: [2] } });
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("a bug in a resource's own rules", () => {
+  const bug = new TypeError("not a function");
+  const throwing = () => {
+    throw bug;
+  };
+  const recovered = <A>(work: Effect.Effect<A, Error>) =>
+    promised(work.pipe(Effect.catch((error) => Effect.succeed(thrownError(error)))));
+
+  it("fails a published answer, so its caller can recover, when comparing it throws", async () => {
+    await expect(recovered(resourceOf({ isEqual: throwing }).publishFresh({ rows: [2] }))).resolves.toBe(bug);
+  });
+
+  it("fails a revalidation, so its caller can recover, when naming its key throws", async () => {
+    await expect(recovered(resourceOf({ getKey: throwing }).revalidate())).resolves.toBe(bug);
   });
 });
 

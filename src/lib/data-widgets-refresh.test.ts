@@ -422,7 +422,7 @@ describe("createDataWidgetRefresher", () => {
   });
 });
 
-describe("readWidgetSource", () => {
+describe("widgetSource", () => {
   const now = 10 * DATA_WIDGET_SOURCE_MAX_AGE_MS;
 
   function resource(
