@@ -893,6 +893,63 @@ it('never lets a result its source repeated from another edition count twice, an
   expect(await asked(first.eventId)).toMatchObject([{ state: 'repeats Riverbend Open of 2027-09-11' }]);
 });
 
+const attempted = { snatch1: 60, snatch2: 63, cj1: 80 };
+const atLater = (year: number, total: number) => ({ ...first, ...attempted, eventId: `${year}`, meet: `Riverbend ${year}`, date: `${year}-09-11`, total });
+const listedAgain = (row: typeof first) => ({ ...row, eventId: first.eventId, meet, date: first.date });
+
+it('keeps asking about a repeated result once it is the last one of its name and division', async () => {
+  for (const other of ['another repeat', 'a result of the meet']) {
+    const t = await backend();
+    const [next, last] = [atLater(2027, 170), atLater(2028, 190)];
+    const beside = other === 'another repeat' ? listedAgain(last) : first;
+    await t.mutation(internal.ingest.upsertLifters, { sightings: [sighting('10')] });
+    await t.mutation(internal.ingest.upsertLiftingResults, { rows: [next, last, listedAgain(next), beside] });
+    const relink = () => t.mutation(internal.ingest.linkLifterResults, linkedTo('10', [next, last]));
+    await relink();
+    if (other === 'a result of the meet') await t.mutation(internal.ingest.upsertLiftingResults, { rows: [listedAgain(next)] });
+    const asked = () => t.query(internal.unresolvedResults.ofEvent, { eventId: first.eventId });
+    await t.mutation(internal.unresolvedResults.remove, { resultId: (await asked()).find((row) => row.total === beside.total)!.resultId });
+    for (let read = 0; read < 2; read += 1) {
+      await relink();
+      expect(await asked()).toMatchObject([{ total: 170, state: 'repeats Riverbend 2027 of 2027-09-11' }]);
+      expect((await linksOf(t)).filter(([title]) => title === meet)).toEqual([[meet, 170, 'none']]);
+      await t.mutation(internal.ingest.upsertLiftingResults, { rows: [listedAgain(next)] });
+    }
+    await t.mutation(internal.unresolvedResults.remove, { resultId: itemAt(await asked(), 0).resultId });
+    expect(await asked()).toEqual([]);
+  }
+});
+
+it('shows a result matched by hand as a repeat once its original is stored, and lets a person remove it', async () => {
+  const t = await backend();
+  const original = atLater(2027, 170);
+  await t.mutation(internal.ingest.upsertLifters, { sightings: [sighting('10')] });
+  await t.mutation(internal.ingest.upsertLiftingResults, { rows: [first, listedAgain(original)] });
+  await t.mutation(internal.ingest.linkLifterResults, linkedTo('10', [first]));
+  const asked = async () => itemAt((await t.query(internal.unresolvedResults.ofEvent, { eventId: first.eventId })).filter((row) => row.total === 170), 0);
+  const { resultId } = await asked();
+  await t.mutation(internal.unresolvedResults.match, { resultId, to: '10' });
+  expect(await asked()).toMatchObject({ state: 'matched to 10' });
+  await expect(t.mutation(internal.unresolvedResults.remove, { resultId })).rejects.toThrow('still lists');
+  await t.mutation(internal.ingest.upsertLiftingResults, { rows: [original] });
+  await t.mutation(internal.ingest.linkLifterResults, linkedTo('10', [first, original]));
+  expect(await asked()).toMatchObject({ state: 'matched to 10, repeats Riverbend 2027 of 2027-09-11' });
+  expect(await t.mutation(internal.unresolvedResults.remove, { resultId })).toEqual({ deleted: 1 });
+  expect(await linksOf(t)).toEqual([[meet, 143, '10'], ['Riverbend 2027', 170, '10']]);
+});
+
+it('leaves a stored result counting when a partial table lists its numbers beside a waiting one, until the table reads whole', async () => {
+  const t = await backend();
+  const junior = { ...heavier, age: "Junior Women's 63kg" };
+  await t.mutation(internal.ingest.upsertLiftingResults, { rows: [heavier] });
+  const flags = () => t.run(async (ctx) => (await ctx.db.query('lifting_results').collect()).filter((row) => row.age === age).map((row) => row.identityConflict ?? 'none'));
+  const table = [heavier, junior, { ...first, age: junior.age }];
+  await t.mutation(internal.ingest.upsertLiftingResults, { rows: table, incomplete: true });
+  expect(await flags()).toEqual(['none']);
+  await t.mutation(internal.ingest.upsertLiftingResults, { rows: table });
+  expect(await flags()).toEqual(['waiting']);
+});
+
 const linkedTo = (athleteId: string, results: typeof first[]) => ({ names: [{ nameKey: 'avery vale', histories: [{ athleteId, results: results.map(sourceOf) }] }] });
 
 async function besideWaitingNamesake() {
@@ -1034,6 +1091,68 @@ it('gives a result to its own lifter when a namesake with the same best lifts ta
 const juniorFirst = { ...first, age: "Junior Women's 63kg" };
 const juniorHeavier = { ...heavier, age: "Junior Women's 63kg" };
 const retitled = (rows: Read) => rows.map((row) => ({ ...row, meet: 'Riverbend Classic' }));
+const juniorCorrected = { ...corrected, age: juniorFirst.age };
+const juniorAltered = { ...altered, age: juniorFirst.age };
+
+async function answeredShared(rows: Read, held: Read = [first]) {
+  const { t, evidence } = await oneKnownLifter('USAW');
+  const relink = (results: Read) => t.mutation(internal.ingest.linkLifterResults, linkedTo('10', results));
+  const plain = { ...first, eventId: '910009', meet: 'Lakeside Open', date: '2026-10-01', snatchBest: 120, total: 260 };
+  const answer = async (total?: number) => {
+    for (const row of await evidence()) if (row.state === 'undecided' && row.meet === meet && (total ?? row.total) === row.total) await t.mutation(internal.unresolvedResults.match, { resultId: row.resultId, to: (row.total ?? 0) > 200 ? 'name' : '10' });
+  };
+  const store = async (next: Read, incomplete = false) => {
+    await t.mutation(internal.ingest.upsertLiftingResults, { rows: next, incomplete });
+    if (!incomplete) await t.mutation(internal.ingest.pruneEventResults, { eventId: first.eventId, keep: keepOf(next), allowShrink: true });
+  };
+  await t.mutation(internal.ingest.upsertLiftingResults, { rows: [plain] });
+  await store([...rows, zoe]);
+  await relink(held);
+  const leftovers = async () => (await evidence()).filter((row) => row.state === 'left the table').map((row) => row.total);
+  const removeLeftovers = async () => {
+    for (const row of await evidence()) if (row.state === 'left the table') await t.mutation(internal.unresolvedResults.remove, { resultId: row.resultId });
+  };
+  const lakeside = async () => (await linksOf(t)).filter(([title]) => title === plain.meet).map(([, , lifter]) => lifter);
+  return { store, answer, relink, leftovers, removeLeftovers, lakeside };
+}
+
+it('keeps the answer that a name is shared when the known lifter is corrected in the read that lists them in the answered place', async () => {
+  const { store, answer, relink, leftovers, removeLeftovers, lakeside } = await answeredShared([first, heavier]);
+  await answer();
+  await store([first, juniorHeavier, zoe]);
+  await answer();
+  await removeLeftovers();
+  await store([corrected, juniorCorrected, zoe]);
+  await relink([corrected, juniorCorrected]);
+  expect(await leftovers()).toEqual([251]);
+  expect(await lakeside()).toEqual(['none']);
+});
+
+it('moves the answer that a name is shared to the new title when a person gave it between a partial read and the whole one', async () => {
+  const { store, answer, relink, lakeside } = await answeredShared([first, heavier], []);
+  await answer(143);
+  const renamed = retitled([first, heavier, zoe]);
+  await store(renamed, true);
+  await answer();
+  await store(renamed);
+  await relink(retitled([first]));
+  expect(await lakeside()).toEqual(['none']);
+});
+
+it('leaves nothing to remove when a person listed in two divisions is corrected in one read or in two', async () => {
+  for (const reads of [[[first, altered, juniorHeavier, zoe], [first, altered, juniorAltered, zoe]], [[first, altered, juniorAltered, zoe]]]) {
+    const { store, answer, relink, leftovers, lakeside } = await answeredShared([first, heavier, juniorHeavier]);
+    await answer();
+    for (const rows of reads) {
+      await store(rows);
+      await answer();
+    }
+    await relink([first]);
+    expect(await leftovers()).toEqual([]);
+    expect(await lakeside()).toEqual(['none']);
+  }
+});
+
 const waitingMoves: [string, Read[][]][] = [
   ['moves to another division', [[[first, heavier, zoe]], [[first, juniorHeavier, zoe]]]],
   ['moves to a new title without its twin', [[[first, heavier, zoe]], [retitled([heavier, zoe])]]],

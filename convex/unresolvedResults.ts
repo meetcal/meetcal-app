@@ -24,6 +24,8 @@ type StoredResult = Doc<'lifting_results'>;
 
 const decidedByHand = (row: StoredResult) => row.lifterMatch === 'manual';
 
+const personSettles = (row: StoredResult) => unresolvedResult(row) || decidedByHand(row);
+
 const valuesOf = (row: StoredResult): ResultValues => Object.fromEntries(RESULT_COLUMNS.flatMap((column) => (row[column] === undefined ? [] : [[column, row[column]]])));
 
 function nearestResults(row: StoredResult, held: readonly StoredResult[]) {
@@ -48,13 +50,14 @@ export const page = internalQuery({
 export const ofEvent = internalQuery({
   args: { eventId: v.string() },
   handler: async (ctx, { eventId }) => {
-    const asked = (await eventResultDocs(ctx, eventId)).filter((row) => unresolvedResult(row) || decidedByHand(row));
+    const asked = (await eventResultDocs(ctx, eventId)).filter(personSettles);
     const evidence = [];
     for (const row of asked) {
       const nameKey = normalizeName(row.name);
       const named = await rowsOfName(ctx, nameKey);
       const lifters = liftersForResult(row, await candidateLifters(ctx, nameKey));
       const original = editionItRepeats(row, named);
+      const repeated = original && `repeats ${original.meet} of ${original.date}`;
       evidence.push({
         resultId: row._id,
         meet: row.meet,
@@ -63,7 +66,7 @@ export const ofEvent = internalQuery({
         division: row.age ?? null,
         federation: row.federation ?? null,
         ...valuesOf(row),
-        state: decidedByHand(row) ? `matched to ${row.lifterId ?? 'name'}` : row.identityConflict === 'unmatched' ? 'left the table' : original ? `repeats ${original.meet} of ${original.date}` : 'undecided',
+        state: decidedByHand(row) ? [`matched to ${row.lifterId ?? 'name'}`, repeated].filter(Boolean).join(', ') : row.identityConflict === 'unmatched' ? 'left the table' : (repeated ?? 'undecided'),
         candidates: lifters.map((lifter) => {
           const held = named.filter((other) => other._id !== row._id && other.lifterId === lifter.athleteId);
           return {
@@ -123,16 +126,18 @@ export const remove = internalMutation({
   args: { resultId: v.id('lifting_results') },
   handler: async (ctx, { resultId }): Promise<{ deleted: number }> => {
     const row = await resultToSettle(ctx, resultId);
-    const repeats = unresolvedResult(row) && editionItRepeats(row, await rowsOfName(ctx, normalizeName(row.name))) !== undefined;
+    const nameKey = normalizeName(row.name);
+    const repeats = personSettles(row) && editionItRepeats(row, await rowsOfName(ctx, nameKey)) !== undefined;
     if (row.identityConflict !== 'unmatched' && !repeats) throw new Error(`the source still lists result ${resultId}, so its next read would store it again: match it instead`);
     const deleted = await deleteResultRows(ctx, [row]);
     const stored = await eventResultDocs(ctx, row.eventId);
     const left = stored.filter((other) => resultKey(other) === resultKey(row) && sameEditionDates(other.date, row.date));
     const [only] = left;
-    const named = stored.filter((other) => normalizeName(other.name) === normalizeName(row.name));
+    const named = stored.filter((other) => normalizeName(other.name) === nameKey);
     if (left.length === 1 && only?.identityConflict === 'collision' && !repeatsWaitingResult(only, named)) {
-      await ctx.db.patch(only._id, { identityConflict: undefined });
-      await queueRelink(ctx, normalizeName(only.name));
+      const alsoRepeats = unresolvedResult(only) && editionItRepeats(only, await rowsOfName(ctx, nameKey)) !== undefined;
+      await ctx.db.patch(only._id, { identityConflict: alsoRepeats ? 'waiting' : undefined });
+      await queueRelink(ctx, nameKey);
       await refresh(ctx, only);
     }
     return { deleted };
