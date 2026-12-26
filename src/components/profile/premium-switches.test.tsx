@@ -5,6 +5,7 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import { AutoUnsaveSetting } from "@/components/profile/AutoUnsaveSetting";
 import { NotificationSettings } from "@/components/profile/NotificationSettings";
 import type { PremiumAccess } from "@/lib/premium-access";
+import { SUBSCRIPTION_UNCHECKED_MESSAGE } from "@/lib/subscription-unchecked";
 import { showToast } from "@/lib/toast";
 import { flushEffects } from "@/test-support/async";
 import { itemAt } from "@/test-support/checked-access";
@@ -73,7 +74,7 @@ describe.each(SWITCHES)("the $name switch without a confirmed subscription", ({ 
 
   it.each([
     ["checking", "Checking your subscription. Try again in a moment."],
-    ["unknown", "Can't confirm your subscription right now. Connect to the internet and try again."],
+    ["unknown", SUBSCRIPTION_UNCHECKED_MESSAGE],
   ] as const)("says why it cannot answer while the subscription is %s", async (access, message) => {
     const tree = await tapLockedRow(Setting, access);
 

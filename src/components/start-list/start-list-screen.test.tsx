@@ -140,6 +140,7 @@ jest.mock("@/lib/database/schedule-resource", () => ({
 }));
 jest.mock("@/lib/networkUtils", () => ({
   isNetworkAvailable: jest.fn(async () => false),
+  watchNetworkStatus: () => () => undefined,
 }));
 jest.mock("@/lib/athlete-bests", () => ({
   loadBests: jest.fn(async () => ({})),

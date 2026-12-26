@@ -31,6 +31,10 @@ function never(): Promise<never> {
   return new Promise<never>(() => {});
 }
 
+function failingAfter(ms: number, status: number): Promise<never> {
+  return new Promise((_, reject) => setTimeout(() => reject(apiFailure(status)), ms));
+}
+
 describe('meetcal API client', () => {
   it('carries the Clerk token on authenticated calls and never on public reads or the clock', async () => {
     const { lastCall, clockCalls } = installTransport((call) =>
@@ -1104,8 +1108,8 @@ describe('premium reads and the access pass', () => {
   });
 
   it.each<[string, (fn: string) => Promise<unknown>]>([
-    ['the pass query keeps answering 503 slowly', () => new Promise((_, reject) => setTimeout(() => reject(apiFailure(503)), 400))],
-    ['the subscription check never answers', (fn) => (fn === 'accessPass:pass' ? Promise.reject(apiFailure(403)) : never())],
+    ['the pass query keeps answering 503 slowly', () => failingAfter(2500, 503)],
+    ['the subscription check never answers', (fn) => (fn === 'accessPass:pass' ? failingAfter(1500, 403) : never())],
   ])('says the subscription could not be checked when a held pass is refused and %s', async (_how, check) => {
     jest.useFakeTimers();
     let holdsPass = false;
