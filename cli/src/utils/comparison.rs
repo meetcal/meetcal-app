@@ -35,7 +35,7 @@ impl From<&WrappedStats> for YearFigures {
         Self {
             weight_lifted: stats.total_weight_lifted,
             meets: stats.total_meets,
-            make_rate: Some(stats.make_percentage),
+            make_rate: stats.make_rate(),
             best_snatch: stats.best_snatch,
             best_cj: stats.best_clean_jerk,
             best_total: stats.best_total,

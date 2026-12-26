@@ -136,11 +136,24 @@ describe("saved-session row contract", () => {
 
   it("both widgets draw the color they are given", () => {
     expect(kotlinReadKeys(KOTLIN_SAVED)).toContain("platformColor");
-    expect(KOTLIN_SAVED).toContain('session.platformColor?.let { setInt(R.id.platform_chip, "setColorFilter", it) }');
+    expect(KOTLIN_SAVED).toContain("val chipColor = session.platformColor ?: colorOfRowStoredWithoutOne(context, session.platform)");
+    expect(KOTLIN_SAVED).toContain('chipColor?.let { setInt(R.id.platform_chip, "setColorFilter", it) }');
     expect(SWIFT_WIDGET).toContain("MeetCalPlatforms.color(session.platform, appColor: session.platformColor)");
   });
 
-  it("the Android chip of a row without a color is the app's neutral one", () => {
+  it("Android draws a row an earlier app version stored without a color in the app's color", () => {
+    const resourceOf = pairs(KOTLIN_SAVED, /"(\w+)" -> R\.color\.(platform_\w+)/g);
+    const hexOf = pairs(read("widget/res/values/platform_colors.xml"), /<color name="(platform_\w+)">(#[0-9A-F]{6})<\/color>/g);
+    const drawn = pairsThrough(resourceOf, hexOf);
+    const named = Object.keys(PlatformPalette).filter((name) => name !== "neutral");
+    expect(Object.keys(drawn).sort()).toEqual([...named, "grey"].sort());
+    for (const [platform, hex] of Object.entries(drawn)) expect(hex).toBe(platformColor(platform));
+    expect(Object.keys(hexOf)).toHaveLength(named.length);
+    expect(KOTLIN_SAVED).toContain("when (platform.trim().split(WHITESPACE).first().lowercase(Locale.ROOT)) {");
+    expect(platformColor("Red 2")).toBe(platformColor("red"));
+  });
+
+  it("the Android chip of a row without a color, on a platform it does not know, is the app's neutral one", () => {
     const colors = read("widget/res/values/widget_colors.xml");
     expect(colors).toContain(`<color name="widget_chip_neutral">${PlatformPalette.neutral}</color>`);
     expect(read("widget/res/layout/widget_row_saved.xml")).toContain("@drawable/widget_chip_neutral");

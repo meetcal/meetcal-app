@@ -8,6 +8,7 @@ pub struct WrappedStats {
     pub total_weight_lifted: f64,
     pub total_meets: usize,
     pub make_percentage: f64,
+    pub attempts_taken: usize,
     pub best_snatch: f64,
     pub best_clean_jerk: f64,
     pub best_total: f64,
@@ -20,6 +21,12 @@ pub struct WrappedStats {
     #[serde(deserialize_with = "sent_or_null")]
     pub favorite_attempt: Option<usize>,
     pub year_rank: String,
+}
+
+impl WrappedStats {
+    pub fn make_rate(&self) -> Option<f64> {
+        (self.attempts_taken > 0).then_some(self.make_percentage)
+    }
 }
 
 #[derive(Clone, Debug, Deserialize, PartialEq)]

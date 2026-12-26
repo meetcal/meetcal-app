@@ -67,7 +67,7 @@ describe('wrappedStats', () => {
   });
 
   it('reports no attempts as 0% rather than NaN', () => {
-    expect(wrappedStats([row()]).makePercentage).toBe(0);
+    expect(wrappedStats([row()])).toMatchObject({ makePercentage: 0, attemptsTaken: 0 });
   });
 
   it('crosses the ELITE threshold at the real make rate', () => {

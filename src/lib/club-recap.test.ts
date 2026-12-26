@@ -7,7 +7,7 @@ describe("formatMakeRate", () => {
     expect(formatMakeRate(100)).toBe("100%");
   });
 
-  it("shows a rate missing from an older cached answer as 0%", () => {
-    expect(formatMakeRate(undefined)).toBe("0%");
+  it("shows a lift nobody attempted as a dash, not as 0%", () => {
+    expect(formatMakeRate(null)).toBe("—");
   });
 });

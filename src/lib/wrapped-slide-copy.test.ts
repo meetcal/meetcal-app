@@ -27,6 +27,7 @@ describe("accuracyTier", () => {
     [60, "SOLID"],
     [59.9, "GROWING"],
     [0, "GROWING"],
+    [null, "—"],
   ])("rates a %p%% make rate %p", (rate, tier) => {
     expect(accuracyTier(rate)).toBe(tier);
   });

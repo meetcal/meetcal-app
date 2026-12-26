@@ -118,6 +118,22 @@ describe("useStartListData", () => {
     expect(onReconnect).toHaveBeenCalled();
   });
 
+  it("is still loading, not an empty list, until the first request for a meet with nothing stored answers", async () => {
+    store([], [], 0);
+    let answer: (athletes: LiftResult[]) => void = () => {};
+    jest.mocked(fetchAthletesWithSession).mockReturnValue(
+      new Promise((resolve) => {
+        answer = resolve;
+      }),
+    );
+    await mount();
+    expect(hook.loading).toBe(true);
+    await act(async () => answer(FRESH.athletes));
+    await flushEffects();
+    expect(hook.loading).toBe(false);
+    expect(hook.athletes).toEqual(FRESH.athletes);
+  });
+
   it("reports a failed roster request with nothing cached as an error, not an unpublished list", async () => {
     store([], [], 0);
     jest.mocked(fetchAthletesWithSession).mockRejectedValue(new Error("down"));

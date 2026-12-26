@@ -1,75 +1,52 @@
 (function () {
-  var config = window.__MEETCAL_POSTHOG_CONFIG__ || {};
-  var apiKey = config.apiKey;
-  var apiHost = config.apiHost || "https://us.i.posthog.com";
+  const { apiKey, apiHost = "https://us.i.posthog.com" } = window.__MEETCAL_POSTHOG_CONFIG__ || {};
 
-  if (!apiKey || window.posthog) {
-    return;
-  }
+  if (!apiKey || window.posthog) return;
 
-  (function (t, e) {
-    var o;
-    var n;
-    var p;
-    var r;
-    e.__SV = 1;
-    window.posthog = e;
-    e._i = [];
-    e.init = function (i, s, a) {
-      function g(t, e) {
-        var o = e.split(".");
-        if (o.length == 2) {
-          t = t[o[0]];
-          e = o[1];
-        }
-        t[e] = function () {
-          t.push([e].concat(Array.prototype.slice.call(arguments, 0)));
-        };
-      }
+  const origin = window.location.origin;
 
-      p = t.createElement("script");
-      p.type = "text/javascript";
-      p.crossOrigin = "anonymous";
-      p.async = true;
-      p.src = s.api_host.replace(".i.posthog.com", "-assets.i.posthog.com") + "/static/array.js";
-      r = t.getElementsByTagName("script")[0];
-      r.parentNode.insertBefore(p, r);
+  const withoutQuery = (text) =>
+    text.split(origin).map((part, index) => (index ? part.replace(/^([^?#\s"]*)[?#][^\s"]*/, "$1") : part)).join(origin);
 
-      var u = e;
-      if (a !== undefined) {
-        u = e[a] = [];
-      } else {
-        a = "posthog";
-      }
-      u.people = u.people || [];
-      u.toString = function (t) {
-        var e = "posthog";
-        if (a !== "posthog") {
-          e += "." + a;
-        }
-        if (!t) {
-          e += " (stub)";
-        }
-        return e;
-      };
-      u.people.toString = function () {
-        return u.toString(1) + ".people (stub)";
-      };
-      o = "init capture identify alias people.set people.set_once set_config register register_once unregister opt_out_capturing has_opted_out_capturing opt_in_capturing reset isFeatureEnabled onFeatureFlags reloadFeatureFlags getFeatureFlag getFeatureFlagPayload group".split(" ");
-      for (n = 0; n < o.length; n++) {
-        g(u, o[n]);
-      }
-      e._i.push([i, s, a]);
-    };
-  })(document, window.posthog || []);
+  const withoutPageQueries = (value) => {
+    if (typeof value === "string") return withoutQuery(value);
+    if (Array.isArray(value)) return value.map(withoutPageQueries);
+    if (Object.prototype.toString.call(value) !== "[object Object]") return value;
+    return Object.fromEntries(Object.entries(value).map(withoutPageQueries));
+  };
 
-  window.posthog.init(apiKey, {
+  const KEPT = /^(tag_name|classes|attr__class|nth[-_]child|nth[-_]of[-_]type)$/;
+  const CLEAN_CHAIN = /^([\w-]+(\.[\w-]+)*(:((attr__class|nth-child|nth-of-type)="[\w -]*")*)?(;|$))+$/;
+
+  const withoutElementContent = (event) => {
+    const properties = event && event.properties;
+    if (!properties) return event;
+    const { $el_text, $elements, $elements_chain, ...kept } = properties;
+    if ($elements) {
+      kept.$elements = $elements.map((element) => Object.fromEntries(Object.entries(element).filter(([name]) => KEPT.test(name))));
+    }
+    const chain = $elements_chain && $elements_chain.replace(/([^\s"=:;]+)="(\\"|[^"])*"/g, (attribute, name) => (KEPT.test(name) ? attribute : ""));
+    if (CLEAN_CHAIN.test(chain || "")) kept.$elements_chain = chain;
+    return { ...event, properties: kept };
+  };
+
+  const options = {
     api_host: apiHost,
+    advanced_disable_flags: true,
     autocapture: true,
+    before_send: [withoutElementContent, withoutPageQueries],
     capture_pageview: "history_change",
     capture_performance: { web_vitals: true, network_timing: false },
     capture_dead_clicks: false,
+    disable_session_recording: true,
     disable_surveys: true,
     person_profiles: "identified_only",
-  });
+  };
+
+  window.posthog = Object.assign([], { __SV: 1, people: [], _i: [[apiKey, options, "posthog"]] });
+
+  const script = document.createElement("script");
+  script.crossOrigin = "anonymous";
+  script.src = `${apiHost.replace(".i.posthog.com", "-assets.i.posthog.com")}/static/array.js`;
+  document.head.append(script);
 })();

@@ -73,7 +73,7 @@ pub(crate) fn wrapped_report(name: &str, year: i32, stats: &WrappedStats) -> Rep
         ],
         [
             Cell::count(stats.total_meets),
-            Cell::percent(Some(stats.make_percentage)),
+            Cell::percent(stats.make_rate()),
             Cell::kilograms(stats.best_total),
             Cell::text(&stats.year_rank),
         ],
@@ -133,6 +133,7 @@ mod tests {
             total_weight_lifted: 1275.0,
             total_meets: 2,
             make_percentage: 250.0 / 3.0,
+            attempts_taken: 12,
             best_snatch: 113.0,
             best_clean_jerk: 150.0,
             best_total: 263.0,
@@ -143,6 +144,18 @@ mod tests {
             favorite_attempt: Some(1),
             year_rank: "Rising Star".to_string(),
         }
+    }
+
+    #[test]
+    fn a_year_without_a_recorded_attempt_has_no_make_rate() {
+        let unrecorded = WrappedStats {
+            attempts_taken: 0,
+            make_percentage: 0.0,
+            ..stats()
+        };
+        let json = wrapped_report("Jane Doe", 2024, &unrecorded).to_json();
+        assert_eq!(json["headline"][0]["make_rate"], serde_json::Value::Null);
+        assert!(render_wrapped_report("Jane Doe", 2024, &unrecorded).contains("N/A"));
     }
 
     #[test]

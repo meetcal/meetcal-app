@@ -31,6 +31,8 @@ type ApiClubMeetStats = {
   snatch_make_rate?: number | null;
   cj_make_rate?: number | null;
   combined_make_rate?: number | null;
+  snatch_attempts?: number | null;
+  cj_attempts?: number | null;
 };
 
 function getClubMeetStatsKey(club: string, meet: string): string {
@@ -56,7 +58,7 @@ function toApiClubMeetStats(value: unknown): ApiClubMeetStats {
     }
     return read;
   };
-  const optionalRate = (field: string): number | null | undefined => {
+  const optionalCount = (field: string): number | null | undefined => {
     const read = value[field];
     if (read === undefined || read === null) return read;
     return count(field);
@@ -69,13 +71,21 @@ function toApiClubMeetStats(value: unknown): ApiClubMeetStats {
     total_prs: count('total_prs'),
     perfect_6_for_6: count('perfect_6_for_6'),
     total_weight_lifted: count('total_weight_lifted'),
-    snatch_make_rate: optionalRate('snatch_make_rate'),
-    cj_make_rate: optionalRate('cj_make_rate'),
-    combined_make_rate: optionalRate('combined_make_rate'),
+    snatch_make_rate: optionalCount('snatch_make_rate'),
+    cj_make_rate: optionalCount('cj_make_rate'),
+    combined_make_rate: optionalCount('combined_make_rate'),
+    snatch_attempts: optionalCount('snatch_attempts'),
+    cj_attempts: optionalCount('cj_attempts'),
   };
 }
 
+function rateOf(rate: number | null | undefined, tookNone: boolean): number | null {
+  return tookNone ? null : (rate ?? null);
+}
+
 function mapClubMeetStats(row: ApiClubMeetStats): ClubMeetStats {
+  const noSnatches = row.snatch_attempts === 0;
+  const noCleanAndJerks = row.cj_attempts === 0;
   return {
     totalAthletes: row.total_athletes,
     goldMedals: row.gold_medals,
@@ -84,9 +94,9 @@ function mapClubMeetStats(row: ApiClubMeetStats): ClubMeetStats {
     totalPRs: row.total_prs,
     perfect6for6: row.perfect_6_for_6,
     totalWeightLifted: row.total_weight_lifted,
-    snatchMakeRate: row.snatch_make_rate ?? 0,
-    cjMakeRate: row.cj_make_rate ?? 0,
-    combinedMakeRate: row.combined_make_rate ?? 0,
+    snatchMakeRate: rateOf(row.snatch_make_rate, noSnatches),
+    cjMakeRate: rateOf(row.cj_make_rate, noCleanAndJerks),
+    combinedMakeRate: rateOf(row.combined_make_rate, noSnatches && noCleanAndJerks),
   };
 }
 

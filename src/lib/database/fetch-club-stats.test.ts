@@ -74,9 +74,9 @@ describe("club stats mappers", () => {
       totalPRs: 4,
       perfect6for6: 1,
       totalWeightLifted: 1234,
-      snatchMakeRate: 0,
-      cjMakeRate: 0,
-      combinedMakeRate: 0,
+      snatchMakeRate: null,
+      cjMakeRate: null,
+      combinedMakeRate: null,
     });
     await expect(clubMeetStatsResource.loadCached("Club", "Meet")).resolves.toEqual({
       data: result.data,
@@ -305,6 +305,24 @@ describe("club endpoint boundary validation", () => {
 
     mockFetchApiClubMeetStats.mockResolvedValue({ ...STATS_ROW, cj_make_rate: null });
     const result = await clubMeetStatsResource.revalidate("Club", "Meet");
-    expect(result.data.cjMakeRate).toBe(0);
+    expect(result.data.cjMakeRate).toBeNull();
+  });
+
+  it("has no make rate for a lift nobody took, online or from the phone, and 0 for one everybody missed", async () => {
+    mockFetchApiClubMeetStats.mockResolvedValue({
+      ...STATS_ROW,
+      snatch_make_rate: 0,
+      cj_make_rate: 0,
+      combined_make_rate: 0,
+      snatch_attempts: 3,
+      cj_attempts: 0,
+    });
+    const rates = { snatchMakeRate: 0, cjMakeRate: null, combinedMakeRate: 0 };
+
+    expect((await clubMeetStatsResource.revalidate("Club", "Meet")).data).toMatchObject(rates);
+    expect((await clubMeetStatsResource.loadCached("Club", "Meet"))?.data).toMatchObject(rates);
+
+    mockFetchApiClubMeetStats.mockResolvedValue({ ...STATS_ROW, snatch_attempts: 0, cj_attempts: 0 });
+    expect((await clubMeetStatsResource.revalidate("Club", "Meet")).data.combinedMakeRate).toBeNull();
   });
 });

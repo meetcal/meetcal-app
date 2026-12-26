@@ -1,6 +1,7 @@
 import React, { useMemo } from "react";
-import { StyleSheet, Text, View } from "react-native";
+import { StyleSheet, View } from "react-native";
 import { AnimatedCounter } from "@/components/wrapped/AnimatedCounter";
+import { SlideText } from "@/components/wrapped/SlideText";
 import { wrappedStyles } from "@/components/wrapped/wrapped-styles";
 import { BlackAlpha, Palette, WhiteAlpha } from "@/constants/Palette";
 import { pickFunFact } from "@/lib/wrapped-slide-copy";
@@ -11,9 +12,9 @@ export function TotalWeightSlide({ stats, active }: { stats: WrappedStats; activ
 
   return (
     <View style={wrappedStyles.slideInner}>
-      <Text style={wrappedStyles.slideTopLabel}>TOTAL WEIGHT LIFTED</Text>
+      <SlideText style={wrappedStyles.slideTopLabel}>TOTAL WEIGHT LIFTED</SlideText>
       <View style={styles.heroStatCenter}>
-        <Text style={styles.heroStatPrefix}>YOU LIFTED</Text>
+        <SlideText style={styles.heroStatPrefix}>YOU LIFTED</SlideText>
         {active ? (
           <AnimatedCounter
             value={stats.totalWeightLifted}
@@ -22,11 +23,11 @@ export function TotalWeightSlide({ stats, active }: { stats: WrappedStats; activ
             style={styles.heroStatNumber}
           />
         ) : (
-          <Text style={styles.heroStatNumber}>0</Text>
+          <SlideText style={styles.heroStatNumber}>0</SlideText>
         )}
-        <Text style={styles.heroStatSuffix}>KILOGRAMS</Text>
+        <SlideText style={styles.heroStatSuffix}>KILOGRAMS</SlideText>
         <View style={styles.funFactCard}>
-          <Text style={styles.funFactText}>{funFact}</Text>
+          <SlideText style={styles.funFactText}>{funFact}</SlideText>
         </View>
       </View>
     </View>

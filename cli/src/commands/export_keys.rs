@@ -48,6 +48,8 @@ fn club_meet_stats() -> MeetStats {
         snatch_make_rate: 0,
         cj_make_rate: 0,
         combined_make_rate: 0,
+        snatch_attempts: 0,
+        cj_attempts: 0,
         athlete_results: Vec::new(),
     }
 }

@@ -1,7 +1,7 @@
 export interface WrappedStats {
     totalWeightLifted: number;
     totalMeets: number;
-    makePercentage: number;
+    makePercentage: number | null;
     bestSnatch: number;
     bestCleanJerk: number;
     bestTotal: number;

@@ -324,10 +324,17 @@ mod tests {
         shares_unreachable_mark: true,
     };
 
+    const QUICK_TO_CALL_A_STALL: Sending = Sending {
+        answer_within: Duration::from_secs(10),
+        ..QUICK
+    };
+
     #[tokio::test]
     async fn a_read_whose_answer_stalls_is_sent_again() {
         let (base_url, served) = serve(vec![Script::Stall, Script::Whole]);
-        let body = send(request(&base_url), "test:stall", QUICK).await.unwrap();
+        let body = send(request(&base_url), "test:stall", QUICK_TO_CALL_A_STALL)
+            .await
+            .unwrap();
         assert_eq!(body, BODY.as_bytes());
         assert_eq!(*served.lock().unwrap(), 2);
     }
@@ -335,7 +342,7 @@ mod tests {
     #[tokio::test]
     async fn an_answer_that_keeps_stalling_says_so() {
         let (base_url, served) = serve(vec![Script::Stall, Script::Stall, Script::Stall]);
-        let error = send(request(&base_url), "test:stall", QUICK)
+        let error = send(request(&base_url), "test:stall", QUICK_TO_CALL_A_STALL)
             .await
             .unwrap_err();
         assert_eq!(

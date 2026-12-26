@@ -9,6 +9,7 @@ export type WrappedStats = {
   totalWeightLifted: number;
   totalMeets: number;
   makePercentage: number;
+  attemptsTaken: number;
   bestSnatch: number;
   bestCleanJerk: number;
   bestTotal: number;
@@ -76,8 +77,6 @@ export function isCounted(row: LiftedRow): boolean {
     total: row.total,
   });
 }
-
-export const tookAnyAttempt = (rows: readonly LiftedRow[]): boolean => rows.some((row) => attemptsOf(row).some(wasTaken));
 
 function meetEditions(rows: readonly LiftedRow[]): string[] {
   const firstDays = new Map<string, string[]>();
@@ -168,6 +167,7 @@ export function liftStats(lifts: readonly LiftedRow[]): WrappedStats {
     totalWeightLifted: totalWeight,
     totalMeets: new Set(editions).size,
     makePercentage,
+    attemptsTaken: taken,
     bestSnatch,
     bestCleanJerk,
     bestTotal,

@@ -1,6 +1,7 @@
 import React from "react";
-import { StyleSheet, Text, View } from "react-native";
+import { StyleSheet, View } from "react-native";
 import { AnimatedCounter } from "@/components/wrapped/AnimatedCounter";
+import { SlideText } from "@/components/wrapped/SlideText";
 import { wrappedStyles } from "@/components/wrapped/wrapped-styles";
 import { BlackAlpha, Palette, WhiteAlpha, WrappedPalette } from "@/constants/Palette";
 import { formatImprovement } from "@/lib/wrapped-stats";
@@ -12,41 +13,41 @@ export function MeetJourneySlide({ stats, year, active }: { stats: WrappedStats;
 
   return (
     <View style={wrappedStyles.slideInner}>
-      <Text style={wrappedStyles.slideTopLabel}>{`YOUR ${year} JOURNEY`}</Text>
+      <SlideText style={wrappedStyles.slideTopLabel}>{`YOUR ${year} JOURNEY`}</SlideText>
       <View style={styles.journeyCenter}>
         <View style={styles.journeyHero}>
           {active ? (
             <AnimatedCounter value={stats.totalMeets} delay={300} style={styles.journeyHeroNumber} />
           ) : (
-            <Text style={styles.journeyHeroNumber}>0</Text>
+            <SlideText style={styles.journeyHeroNumber}>0</SlideText>
           )}
-          <Text style={styles.journeyHeroLabel}>MEETS COMPETED</Text>
+          <SlideText style={styles.journeyHeroLabel}>MEETS COMPETED</SlideText>
         </View>
 
         <View style={styles.journeyCard}>
-          <Text style={styles.journeyCardLabel}>TOP PERFORMANCE</Text>
-          <Text style={styles.journeyCardValue} numberOfLines={2}>{stats.topMeet}</Text>
+          <SlideText style={styles.journeyCardLabel}>TOP PERFORMANCE</SlideText>
+          <SlideText style={styles.journeyCardValue} numberOfLines={2}>{stats.topMeet}</SlideText>
         </View>
 
         <View style={styles.journeyStatsRow}>
           <View style={styles.journeyStat}>
-            <Text style={styles.journeyStatNumber}>
+            <SlideText style={styles.journeyStatNumber}>
 {stats.averageTotal.toFixed(0)}
 kg
-</Text>
-            <Text style={styles.journeyStatLabel}>AVG TOTAL</Text>
+</SlideText>
+            <SlideText style={styles.journeyStatLabel}>AVG TOTAL</SlideText>
           </View>
           {improvementText !== null && (
             <View style={styles.journeyStat}>
-              <Text
+              <SlideText
                 style={[
                   styles.journeyStatNumber,
                   improved && styles.positiveText,
                 ]}
               >
                 {improvementText}
-              </Text>
-              <Text style={styles.journeyStatLabel}>IMPROVEMENT</Text>
+              </SlideText>
+              <SlideText style={styles.journeyStatLabel}>IMPROVEMENT</SlideText>
             </View>
           )}
         </View>

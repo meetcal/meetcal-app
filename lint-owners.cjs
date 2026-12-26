@@ -18,6 +18,12 @@ const MAKE_A_REQUIRED_CONTEXT =
 
 const PAYWALL_ROUTE = '/shared-screens/paywall';
 
+const RENDER_SLIDE_TEXT =
+  'Render SlideText from @/components/wrapped/SlideText: a slide has a fixed size and never scrolls, so its text stops growing before it is cut off.';
+
+const RENDER_IMAGE_TEXT =
+  "Render ImageText from @/components/share/ImageText: a shared picture has a fixed size, so its text must not follow the phone's text size.";
+
 const OWNED_NAMES = [
   {
     kind: 'import',
@@ -56,6 +62,14 @@ const OWNED_NAMES = [
     owners: ['src/components/ui/AppModal.tsx'],
     instead: 'Render the content in AppModal or ModalCard, which already holds a ToastHost: a second one shows a toast again as the dialog opens and closes.',
   },
+  ...[
+    { in: 'src/components/wrapped/slides/', instead: RENDER_SLIDE_TEXT },
+    { in: 'src/components/club-results/ShareableRecapView.tsx', instead: RENDER_IMAGE_TEXT },
+    { in: 'src/components/share/ShareScheduleView.tsx', instead: RENDER_IMAGE_TEXT },
+  ].flatMap((fixedSize) => [
+    { kind: 'import', names: ['Text'], source: 'react-native', owners: [], ...fixedSize },
+    { kind: 'import', names: ['ThemedText'], owners: [], ...fixedSize },
+  ]),
   {
     kind: 'import',
     names: ['TextInput'],

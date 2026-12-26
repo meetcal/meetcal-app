@@ -1,3 +1,5 @@
+import { MISSING_REFERENCE_VALUE } from "@/lib/reference-values";
+
 type FunFact = { kgEach: number; one: string; many: string };
 
 const ADULT_HUMANS: FunFact = { kgEach: 180, one: "adult human", many: "adult humans" };
@@ -45,7 +47,8 @@ export function pickFunFact(totalWeightLifted: number, random: () => number = Ma
 
 export type AccuracyTier = "ELITE" | "SOLID" | "GROWING";
 
-export function accuracyTier(makePercentage: number): AccuracyTier {
+export function accuracyTier(makePercentage: number | null): AccuracyTier | typeof MISSING_REFERENCE_VALUE {
+  if (makePercentage === null) return MISSING_REFERENCE_VALUE;
   if (makePercentage >= 80) return "ELITE";
   if (makePercentage >= 60) return "SOLID";
   return "GROWING";

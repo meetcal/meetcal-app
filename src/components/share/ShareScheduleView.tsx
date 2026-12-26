@@ -1,4 +1,4 @@
-import { ThemedText } from "@/components/ui/ThemedText";
+import { ImageText } from "@/components/share/ImageText";
 import { platformColor } from "@/constants/Colors";
 import { LiftResult } from "@/data/types/athletes";
 import {
@@ -14,7 +14,7 @@ import {
   ShareScheduleViewProps,
 } from "@/types/start-list";
 import React from "react";
-import { Image, StyleSheet, Text, View } from "react-native";
+import { Image, StyleSheet, View } from "react-native";
 import { BlackAlpha, Palette, ShareSchedulePalette, WhiteAlpha } from "@/constants/Palette";
 
 
@@ -86,12 +86,12 @@ export default function ShareScheduleView({
   return (
     <View style={[styles.canvas, { backgroundColor: presetVisual.canvas }]}>
       <View style={styles.header}>
-        <Text style={[styles.clubName, { color: presetVisual.text }]}>
+        <ImageText style={[styles.clubName, { color: presetVisual.text }]}>
           {selectedGroup}
-        </Text>
-        <Text style={[styles.meetName, { color: presetVisual.accent }]}>
+        </ImageText>
+        <ImageText style={[styles.meetName, { color: presetVisual.accent }]}>
           {selectedMeet}
-        </Text>
+        </ImageText>
       </View>
 
       <View
@@ -103,22 +103,22 @@ export default function ShareScheduleView({
         ]}
       >
         <View style={[styles.headerCell, styles.nameColumn]}>
-          <ThemedText style={[styles.headerText, { color: presetVisual.text }]}>Name</ThemedText>
+          <ImageText style={[styles.headerText, { color: presetVisual.text }]}>Name</ImageText>
         </View>
         <View style={[styles.headerCell, styles.weightColumn]}>
-          <ThemedText style={[styles.headerText, { color: presetVisual.text }]}>Weight Class</ThemedText>
+          <ImageText style={[styles.headerText, { color: presetVisual.text }]}>Weight Class</ImageText>
         </View>
         <View style={[styles.headerCell, styles.sessionColumn]}>
-          <ThemedText style={[styles.headerText, { color: presetVisual.text }]}>Session</ThemedText>
+          <ImageText style={[styles.headerText, { color: presetVisual.text }]}>Session</ImageText>
         </View>
         <View style={[styles.headerCell, styles.platformColumn]}>
-          <ThemedText style={[styles.headerText, { color: presetVisual.text }]}>Platform</ThemedText>
+          <ImageText style={[styles.headerText, { color: presetVisual.text }]}>Platform</ImageText>
         </View>
         <View style={[styles.headerCell, styles.dateColumn]}>
-          <ThemedText style={[styles.headerText, { color: presetVisual.text }]}>Date</ThemedText>
+          <ImageText style={[styles.headerText, { color: presetVisual.text }]}>Date</ImageText>
         </View>
         <View style={[styles.headerCell, styles.timeColumn]}>
-          <ThemedText style={[styles.headerText, { color: presetVisual.text }]}>Start Time</ThemedText>
+          <ImageText style={[styles.headerText, { color: presetVisual.text }]}>Start Time</ImageText>
         </View>
       </View>
 
@@ -137,19 +137,19 @@ export default function ShareScheduleView({
               <View key={`${athlete.name}-${athleteIndex}`}>
                 <View style={styles.tableRow}>
                   <View style={[styles.cell, styles.nameColumn]}>
-                    <ThemedText style={[styles.cellText, { color: presetVisual.text }]}>
+                    <ImageText style={[styles.cellText, { color: presetVisual.text }]}>
                       {athlete.name}
-                    </ThemedText>
+                    </ImageText>
                   </View>
                   <View style={[styles.cell, styles.weightColumn]}>
-                    <ThemedText style={[styles.cellText, { color: presetVisual.text }]}>
+                    <ImageText style={[styles.cellText, { color: presetVisual.text }]}>
                       {athlete.weightClass}
-                    </ThemedText>
+                    </ImageText>
                   </View>
                   <View style={[styles.cell, styles.sessionColumn]}>
-                    <ThemedText style={[styles.cellText, { color: presetVisual.text }]}>
+                    <ImageText style={[styles.cellText, { color: presetVisual.text }]}>
                       {athlete.session?.number}
-                    </ThemedText>
+                    </ImageText>
                   </View>
                   <View style={[styles.cell, styles.platformColumn]}>
                     <View
@@ -162,7 +162,7 @@ export default function ShareScheduleView({
                         },
                       ]}
                     >
-                      <ThemedText
+                      <ImageText
                         style={[
                           styles.platformText,
                           {
@@ -171,18 +171,18 @@ export default function ShareScheduleView({
                         ]}
                       >
                         {athlete.session?.platform}
-                      </ThemedText>
+                      </ImageText>
                     </View>
                   </View>
                   <View style={[styles.cell, styles.dateColumn]}>
-                    <ThemedText style={[styles.cellText, { color: presetVisual.text }]}>
+                    <ImageText style={[styles.cellText, { color: presetVisual.text }]}>
                       {formatSessionDisplayDate(undefined, dateGroup.date)}
-                    </ThemedText>
+                    </ImageText>
                   </View>
                   <View style={[styles.cell, styles.timeColumn]}>
-                    <ThemedText style={[styles.cellText, { color: presetVisual.text }]}>
+                    <ImageText style={[styles.cellText, { color: presetVisual.text }]}>
                       {formatTo12Hour(startTime)}
-                    </ThemedText>
+                    </ImageText>
                   </View>
                 </View>
 
@@ -202,9 +202,9 @@ export default function ShareScheduleView({
       </View>
 
       <View style={styles.footer}>
-        <ThemedText style={[styles.footerText, { color: presetVisual.accent }]}>
+        <ImageText style={[styles.footerText, { color: presetVisual.accent }]}>
           Generated by MeetCal
-        </ThemedText>
+        </ImageText>
         <Image
           source={require("@/assets/images/MeetCal-no-bg.png")}
           style={styles.logo}
@@ -254,6 +254,7 @@ const styles = StyleSheet.create({
   },
   headerText: {
     fontSize: 14,
+    lineHeight: 24,
     fontWeight: "bold",
     textAlign: "center",
   },
@@ -278,6 +279,7 @@ const styles = StyleSheet.create({
   },
   cellText: {
     fontSize: 14,
+    lineHeight: 24,
     textAlign: "center",
   },
   nameColumn: {
@@ -313,6 +315,7 @@ const styles = StyleSheet.create({
   },
   platformText: {
     fontSize: 12,
+    lineHeight: 24,
     fontWeight: "600",
     textTransform: "uppercase",
   },
@@ -326,6 +329,7 @@ const styles = StyleSheet.create({
   },
   footerText: {
     fontSize: 14,
+    lineHeight: 24,
     fontWeight: "600",
   },
   logo: {

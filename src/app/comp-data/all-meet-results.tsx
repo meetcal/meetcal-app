@@ -22,8 +22,8 @@ import {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useScreenHorizontalInsets } from "@/hooks/useScreenInsets";
 
-function captureSearch(query: string, names: string[]): void {
-  posthog.capture("athlete_history_searched", { query, results_count: names.length });
+function captureSearch(_query: string, names: string[]): void {
+  posthog.capture("athlete_history_searched", { results_count: names.length });
 }
 
 export default function AllMeetResultsScreen() {
@@ -59,9 +59,7 @@ function AllMeetResultsScreenContent() {
 
   const handleAthletePress = useCallback(
     (athleteName: string) => {
-      posthog.capture("athlete_history_viewed", {
-        athlete_name: athleteName,
-      });
+      posthog.capture("athlete_history_viewed");
 
       router.push(athleteResultsHref({ name: athleteName }));
     },

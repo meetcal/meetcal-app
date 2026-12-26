@@ -15,7 +15,23 @@ pub struct MeetStats {
     pub snatch_make_rate: usize,
     pub cj_make_rate: usize,
     pub combined_make_rate: usize,
+    pub snatch_attempts: usize,
+    pub cj_attempts: usize,
     pub athlete_results: Vec<AthleteMeetResult>,
+}
+
+impl MeetStats {
+    pub fn snatch_rate(&self) -> Option<usize> {
+        (self.snatch_attempts > 0).then_some(self.snatch_make_rate)
+    }
+
+    pub fn cj_rate(&self) -> Option<usize> {
+        (self.cj_attempts > 0).then_some(self.cj_make_rate)
+    }
+
+    pub fn combined_rate(&self) -> Option<usize> {
+        (self.snatch_attempts + self.cj_attempts > 0).then_some(self.combined_make_rate)
+    }
 }
 
 #[derive(Clone, Debug, Deserialize, PartialEq)]

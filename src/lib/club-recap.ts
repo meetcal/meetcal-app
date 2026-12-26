@@ -1,3 +1,5 @@
-export function formatMakeRate(rate: number | undefined): string {
-  return `${Math.round(rate ?? 0)}%`;
+import { MISSING_REFERENCE_VALUE } from "@/lib/reference-values";
+
+export function formatMakeRate(rate: number | null): string {
+  return rate === null ? MISSING_REFERENCE_VALUE : `${Math.round(rate)}%`;
 }
