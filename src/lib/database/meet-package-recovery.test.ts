@@ -84,6 +84,15 @@ async function whileUnreadable(unreadable: string, work: () => Promise<unknown>)
   }
 }
 
+async function scheduleTabStillLoading(shown: string) {
+  const early = deferred<ReturnType<typeof publicSchedule>>();
+  const answers = [early.promise];
+  const server = installMeetServer({ packageForMeet: () => fixture(146), history: () => [result(146)], schedule: () => answers.shift() ?? publicSchedule(146) }, { retryReads: false });
+  const scheduleTab = renderHook(() => useScheduleData(shown));
+  await flushEffects();
+  return { early, server, scheduleTab };
+}
+
 const refused = () => Promise.reject(new Error('refused'));
 const withoutPass = () => Promise.reject(apiFailure(403));
 
@@ -777,11 +786,7 @@ it('does not call a shipped download synced after checking only its schedule', a
 });
 
 it('leaves the newer schedule on the Schedule tab when an older answer lands after a sync', async () => {
-  const early = deferred<ReturnType<typeof publicSchedule>>();
-  const answers = [early.promise];
-  installMeetServer({ packageForMeet: () => fixture(146), history: () => [result(146)], schedule: () => answers.shift() ?? publicSchedule(146) }, { retryReads: false });
-  const scheduleTab = renderHook(() => useScheduleData(meet));
-  await flushEffects();
+  const { early, scheduleTab } = await scheduleTabStillLoading(meet);
   await act(() => prefetchMeetData(meet));
   early.resolve(publicSchedule(143));
   await flushEffects();
@@ -801,11 +806,7 @@ it.each([
 
 it('loads the Schedule tab once a clear that overlapped its first request has finished', async () => {
   const picked = 'Picked Open';
-  const early = deferred<ReturnType<typeof publicSchedule>>();
-  const answers = [early.promise];
-  const server = installMeetServer({ schedule: () => answers.shift() ?? publicSchedule(146) }, { retryReads: false });
-  const scheduleTab = renderHook(() => useScheduleData(picked));
-  await flushEffects();
+  const { early, server, scheduleTab } = await scheduleTabStillLoading(picked);
   const held = deferred<void>();
   const clearing = runMeetClear(picked, () => held.promise);
   early.resolve(publicSchedule(143));
@@ -820,11 +821,7 @@ it('loads the Schedule tab once a clear that overlapped its first request has fi
 
 it('shows a schedule that arrives while a first download fails to be written', async () => {
   const browsed = 'Browsed Open';
-  const early = deferred<ReturnType<typeof publicSchedule>>();
-  const answers = [early.promise];
-  installMeetServer({ packageForMeet: () => fixture(146), history: () => [result(146)], schedule: () => answers.shift() ?? publicSchedule(146) }, { retryReads: false });
-  const scheduleTab = renderHook(() => useScheduleData(browsed));
-  await flushEffects();
+  const { early, scheduleTab } = await scheduleTabStillLoading(browsed);
   failNextWriteOf(packageStorageKey(browsed), 'disk');
   await expect(downloadMeetForOffline({ name: browsed })).rejects.toThrow('meet_package');
   early.resolve(publicSchedule(146));
