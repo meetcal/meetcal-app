@@ -1,6 +1,6 @@
 import { isListOf, isPairOf, isRecord, isString, isStringList } from './json';
 import { ATHLETE_RESULTS_MAX, readAll } from './boundedRead';
-import { meetResultDocs, rosterDocs, sessionDocs, TIMELINE_READ_BATCH } from './meetReads';
+import { meetResultDocs, RANGE_RESERVE_FOR_MEET_READS, rosterDocs, sessionDocs, TIMELINE_READ_BATCH } from './meetReads';
 import type { QueryCtx } from '../_generated/server';
 import { isoDateOf } from './dates';
 import { groupBy } from './groupBy';
@@ -461,7 +461,6 @@ function timelinePoint(row: Doc<'lifting_results'>): TimelinePoint {
 
 export const timelineKeys = (names: readonly string[]) => Array.from(new Set(names.map(normalizeName))).sort(compareBytes);
 
-const RANGE_RESERVE_FOR_MEET_READS = 300;
 const MAX_LIVE_TIMELINES = INDEX_RANGES_ONE_QUERY_MAY_READ - RANGE_RESERVE_FOR_MEET_READS;
 const MAX_RANGES_PER_LEGACY_NAME = 3;
 export const INLINE_TIMELINES = Math.floor(MAX_LIVE_TIMELINES / MAX_RANGES_PER_LEGACY_NAME);

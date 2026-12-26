@@ -66,20 +66,33 @@ export function liftKey(row: RankedResult, lift: RankedLift): LiftKey {
   return [value, bodyWeight, bar, attempt];
 }
 
-function ranksAhead(a: LiftKey, b: LiftKey): boolean {
-  if (a[0] !== b[0]) return a[0] > b[0];
+function compareLift(a: LiftKey, b: LiftKey): number {
+  if (a[0] !== b[0]) return b[0] - a[0];
   for (let i = 1; i < Math.min(a.length, b.length); i += 1) {
     const [mine, theirs] = [itemAt(a, i), itemAt(b, i)];
-    if (mine !== theirs) return mine < theirs;
+    if (mine !== theirs) return mine - theirs;
   }
-  return false;
+  return 0;
 }
 
 export function rankOf(value: LiftKey, group: readonly LiftKey[]): Placing {
   if (!(value[0] > 0)) return null;
   let better = 0;
-  for (const other of group) if (ranksAhead(other, value)) better += 1;
+  for (const other of group) if (compareLift(other, value) < 0) better += 1;
   return better + 1;
+}
+
+export function ranksOf(group: readonly LiftKey[]): Placing[] {
+  if (group.some((key) => key.length !== group[0]?.length)) return group.map((key) => rankOf(key, group));
+  const sorted = [...group].sort(compareLift);
+  const ranks = new Map<LiftKey, number>();
+  let rank = 0;
+  for (const [index, key] of sorted.entries()) {
+    if (!(key[0] > 0)) break;
+    if (index === 0 || compareLift(itemAt(sorted, index - 1), key) !== 0) rank = index + 1;
+    ranks.set(key, rank);
+  }
+  return group.map((key) => ranks.get(key) ?? null);
 }
 
 function isBetterResult(row: RankedResult, current: RankedResult): boolean {
@@ -88,7 +101,7 @@ function isBetterResult(row: RankedResult, current: RankedResult): boolean {
   const [total, currentTotal] = [row.total ?? 0, current.total ?? 0];
   if (total !== currentTotal) return total > currentTotal;
   if (row.date !== current.date) return row.date > current.date;
-  return !ranksAhead(liftKey(current, 'total'), liftKey(row, 'total'));
+  return compareLift(liftKey(current, 'total'), liftKey(row, 'total')) >= 0;
 }
 
 export function bestRowOf<Row>(rows: readonly Row[], resultOf: (row: Row) => RankedResult): Row {
@@ -109,9 +122,12 @@ export function placeLifters<Row>(
       const result = resultOf(row);
       return { lifter, row, snatch: liftKey(result, 'snatch'), cj: liftKey(result, 'cj'), total: liftKey(result, 'total') };
     });
-    const [snatches, cjs, totals] = [best.map(({ snatch }) => snatch), best.map(({ cj }) => cj), best.map(({ total }) => total)];
-    for (const { lifter, row, snatch, cj, total } of best) {
-      placed.push({ lifter, group, row, placings: [rankOf(snatch, snatches), rankOf(cj, cjs), rankOf(total, totals)] });
+    const places = (lift: RankedLift) => ranksOf(best.map((entry) => entry[lift]));
+    const snatches = places('snatch');
+    const jerks = places('cj');
+    const totals = places('total');
+    for (const [index, { lifter, row }] of best.entries()) {
+      placed.push({ lifter, group, row, placings: [itemAt(snatches, index), itemAt(jerks, index), itemAt(totals, index)] });
     }
   }
   return placed;

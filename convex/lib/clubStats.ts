@@ -11,12 +11,16 @@ import { toApiLiftingResult } from './results';
 import { yearOf } from './dates';
 import { meetByName } from './meetData';
 import { rankedResultOf } from './placings';
-import { bestRowOf, countMedals, inRosterOrder, rosterEntryFor, medalFor, medalGroupOf, placeLifters, type Medal, type Placing, type Placings } from './medals';
+import { bestRowOf, countMedals, divisionNamesItsClass, inRosterOrder, rosterEntryFor, medalFor, medalGroupOf, placeLifters, type Medal, type Placing, type Placings } from './medals';
 import { athleteGenderLabel } from './normalize';
 import { compareBytes, compareCollated } from './sort';
-import { TIMELINE_READ_BATCH, meetResultDocs, rosterDocs } from './meetReads';
+import { RANGE_RESERVE_FOR_MEET_READS, TIMELINE_READ_BATCH, meetResultDocs, rosterDocs } from './meetReads';
 import { isShownByDefault } from './federations';
 import { groupBy } from './groupBy';
+import { hasNoMemberId } from './memberIds';
+import { DOCUMENTS_ONE_QUERY_MAY_READ, INDEX_RANGES_ONE_QUERY_MAY_READ } from './readBudget';
+import { apiError } from './validation';
+import { ROSTER_KEYS_LOOKED_UP } from './views';
 
 export type StatsRow = {
   key: string;
@@ -51,13 +55,55 @@ async function ownEditionResults(ctx: QueryCtx, meet: string): Promise<Doc<'lift
   return results.filter(({ date }) => years.has(yearOf(date)));
 }
 
-async function statsEntries(ctx: QueryCtx, meet: string): Promise<StatsEntry[]> {
+type Entrant = Doc<'athletes'>;
+type WantsEntry = (entry: Entrant) => boolean;
+
+async function meetField(ctx: QueryCtx, meet: string) {
   const [athletes, results] = await Promise.all([rosterDocs(ctx, meet), ownEditionResults(ctx, meet)]);
-  const resultNames = new Set(results.map((row) => normalizeName(row.name)));
-  const entryLifters = await liftersOfEntries(ctx, athletes.filter((athlete) => resultNames.has(normalizeName(athlete.name))));
+  const roster = groupBy(athletes.sort(inRosterOrder), (athlete) => normalizeName(athlete.name));
+  return { athletes, results, roster };
+}
+
+type Field = Awaited<ReturnType<typeof meetField>>;
+
+function membersToCheck({ results, roster }: Field, isWanted: WantsEntry) {
+  const candidates = new Set<Entrant>();
+  const needed = new Set<string>();
+  for (const row of results) {
+    const key = normalizeName(row.name);
+    if (needed.has(key)) continue;
+    const entries = roster.get(key);
+    if (!entries || (entries.length === 1 && countedLifterOf(apiRowOf(row)) === null)) continue;
+    if (divisionNamesItsClass(row.age) && !entries.some(isWanted)) continue;
+    needed.add(key);
+    for (const entry of entries) if (entry.memberId && !hasNoMemberId(entry.memberId)) candidates.add(entry);
+  }
+  return [...candidates];
+}
+
+const statsTooLarge = 'This roster needs a refreshed meet statistics view';
+
+async function liveStatsMembers(ctx: QueryCtx, field: Field, isWanted: WantsEntry) {
+  const { athletes, results, roster } = field;
+  const candidates = membersToCheck(field, isWanted);
+  const hints = roster.size <= ROSTER_KEYS_LOOKED_UP ? roster.size : 1;
+  const previous = athletes.filter(isWanted).length;
+  const otherRanges = RANGE_RESERVE_FOR_MEET_READS + hints + previous;
+  if (otherRanges > INDEX_RANGES_ONE_QUERY_MAY_READ) throw apiError(413, statsTooLarge);
+  const matches = await liftersOfEntries(ctx, candidates, {
+    otherRanges,
+    documents: { left: DOCUMENTS_ONE_QUERY_MAY_READ - athletes.length - results.length - hints },
+    overflow: statsTooLarge,
+  });
+  return new Map([...matches].map(([entry, lifter]) => [entry._id, lifter]));
+}
+
+async function statsEntries(ctx: QueryCtx, meet: string, isWanted: WantsEntry, verified?: ReadonlyMap<string, string>): Promise<StatsEntry[]> {
+  const field = await meetField(ctx, meet);
+  const { results, roster } = field;
+  const entryLifters = verified ?? await liveStatsMembers(ctx, field, isWanted);
   const sole = soleLiftersAmong(results.map(apiRowOf));
-  const lifterOfEntry = (entry: Doc<'athletes'>) => entryLifters.get(entry) ?? null;
-  const roster = groupBy([...athletes].sort(inRosterOrder), (athlete) => normalizeName(athlete.name));
+  const lifterOfEntry = (entry: Entrant) => entryLifters.get(entry._id) ?? null;
 
   const entered = results.map((row) => {
     const key = normalizeName(row.name);
@@ -91,8 +137,17 @@ async function statsEntries(ctx: QueryCtx, meet: string): Promise<StatsEntry[]> 
 
 const wantedOf = ({ key, lifter, row }: StatsEntry): PreviousBestWanted => ({ key, before: row.date, lifter });
 
-export async function statsPreviousBestKeys(ctx: QueryCtx, meet: string): Promise<PreviousBestWanted[]> {
-  return (await statsEntries(ctx, meet)).map(wantedOf);
+export async function statsInputs(ctx: QueryCtx, meet: string) {
+  const field = await meetField(ctx, meet);
+  const previous = new Map<string, PreviousBestWanted>();
+  for (const row of field.results) {
+    const key = normalizeName(row.name);
+    if (!field.roster.has(key)) continue;
+    const wanted = { key, before: row.date, lifter: countedLifterOf(apiRowOf(row)) };
+    previous.set(previousBestId(wanted), wanted);
+  }
+  const members = membersToCheck(field, () => true).map(({ _id, name, memberId }) => ({ id: _id, name, memberId }));
+  return { members, wanted: [...previous.values()] };
 }
 
 export async function previousBests(ctx: QueryCtx, wanted: readonly PreviousBestWanted[]): Promise<PreviousBest[]> {
@@ -134,10 +189,11 @@ async function previousBest(ctx: QueryCtx, key: string, before: string, lifter: 
 export async function computeStats(
   ctx: QueryCtx,
   meet: string,
-  isWanted: (entry: Doc<'athletes'>) => boolean = () => true,
+  isWanted: WantsEntry = () => true,
   known: readonly PreviousBest[] = [],
+  verified?: ReadonlyMap<string, string>,
 ): Promise<{ rows: StatsRow[]; latest: string }> {
-  const joined = await statsEntries(ctx, meet);
+  const joined = await statsEntries(ctx, meet, isWanted, verified);
   const wanted = joined.filter(({ athlete }) => isWanted(athlete));
   const found = new Map(known.map((p) => [previousBestId(p), p.best]));
   const missing = wanted.map(wantedOf).filter((one) => !found.has(previousBestId(one)));
@@ -146,10 +202,17 @@ export async function computeStats(
   return { rows: wanted.map((entry) => statsRow(entry, found.get(previousBestId(wantedOf(entry))) ?? null)), latest };
 }
 
-export type StatsViewItem = ['club_counts', [string, number][]] | StatsRow;
+const STATS_FORMAT = 'members-v1';
+
+export type StatsViewItem = ['club_counts', [string, number][], typeof STATS_FORMAT] | StatsRow;
+
+export function currentStats(items: readonly unknown[]) {
+  const [header] = items;
+  return Array.isArray(header) && header[2] === STATS_FORMAT ? readStatsViewItems(items) : null;
+}
 
 export function statsViewItems(rows: readonly StatsRow[], clubCounts: [string, number][]): StatsViewItem[] {
-  return [['club_counts', clubCounts], ...rows];
+  return [['club_counts', clubCounts, STATS_FORMAT], ...rows];
 }
 
 const isStatsRow = (row: unknown): row is StatsRow => isRecord(row) && typeof row.name === 'string' && typeof row.club === 'string' && (row.memberId === undefined || typeof row.memberId === 'string');

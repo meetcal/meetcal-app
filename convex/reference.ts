@@ -1,4 +1,4 @@
-import { clubAthleteCount, computeStats, matchStoredStats, readStatsViewItems, registeredWithWso, wsoStats, clubStats } from './lib/clubStats';
+import { clubAthleteCount, computeStats, matchStoredStats, currentStats, registeredWithWso, wsoStats, clubStats } from './lib/clubStats';
 import { rosterDocs, meetResultTitles } from './lib/meetReads';
 import { isAnything, isString, isListOf, isPairOf, isStringList, isStringOrNull, parsedAs } from './lib/json';
 import { v } from 'convex/values';
@@ -518,14 +518,19 @@ export const wsoAthletes = premiumQuery('reference:wsoAthletes', {
   },
 });
 
+async function freshStats(ctx: QueryCtx, meet: string) {
+  const view = await readFreshView(ctx, meetKey(meet, 'stats'));
+  return view ? currentStats(await view.items(isAnything)) : null;
+}
+
 export const clubMeetStats = premiumQuery('reference:clubMeetStats', {
   args: { club: v.string(), meet: v.string() },
   handler: async (ctx, { club, meet }) => {
     requireNonEmpty('club', club);
     requireNonEmpty('meet', meet);
-    const statsView = await readFreshView(ctx, meetKey(meet, 'stats'));
-    if (statsView) {
-      const { rows, club_counts } = readStatsViewItems(await statsView.items(isAnything));
+    const stats = await freshStats(ctx, meet);
+    if (stats) {
+      const { rows, club_counts } = stats;
       const key = clubKey(club);
       const count = club_counts.filter(([name]) => clubKey(name) === key).reduce((sum, [, n]) => sum + n, 0);
       return clubStats(rows, club, count);
@@ -544,8 +549,8 @@ export const wsoMeetStats = premiumQuery('reference:wsoMeetStats', {
     requireNonEmpty('wso', wso);
     requireNonEmpty('meet', meet);
     const roster = await rosterDocs(ctx, meet);
-    const statsView = await readFreshView(ctx, meetKey(meet, 'stats'));
-    const stored = statsView ? matchStoredStats(readStatsViewItems(await statsView.items(isAnything)).rows, roster) : null;
+    const stats = await freshStats(ctx, meet);
+    const stored = stats ? matchStoredStats(stats.rows, roster) : null;
     const rows = stored ?? (await computeStats(ctx, meet, (entry) => registeredWithWso(entry, wso))).rows;
     return wsoStats(rows, roster, wso);
   },

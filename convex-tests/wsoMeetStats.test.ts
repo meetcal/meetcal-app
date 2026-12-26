@@ -191,6 +191,9 @@ describe("a WSO's meet stats", () => {
       await writeView(ctx, meetKey('Open', 'stats'), jsonChunks(statsViewItems(stored, [])), [{ table: 'lifting_results', version: 1 }], { meta: '2026-06-20' });
       await check();
     }
+    const mixed = rows.map((row) => ({ ...row, total: 340 }));
+    await writeView(ctx, meetKey('Open', 'stats'), jsonChunks([['club_counts', []], ...mixed]), [{ table: 'lifting_results', version: 1 }], { meta: '2026-06-20' });
+    await check();
   });
 
   it("say whether the meet's start list names every entry's WSO, some of them or none", () => {

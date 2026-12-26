@@ -4,6 +4,7 @@ import { EVENT_RESULTS_MAX, MEET_RESULTS_MAX, MEET_RESULT_TITLES_MAX, MEET_ROSTE
 import { isShownByDefault } from './federations';
 
 export const TIMELINE_READ_BATCH = 250;
+export const RANGE_RESERVE_FOR_MEET_READS = MEET_RESULT_TITLES_MAX + 100;
 export const MAX_MEET_PARTICIPATION_DOCUMENTS = MEET_ROSTER_MAX + MEET_RESULT_TITLES_MAX + 2;
 
 type Db = Pick<QueryCtx, 'db'>;
