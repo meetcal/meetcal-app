@@ -7,6 +7,7 @@ import {
   SelectedMeetProvider,
   useSelectedMeet,
 } from "@/contexts/SelectedMeetContext";
+import { runMeetClear } from "@/lib/database/offline-clears";
 import { RECONNECT_REFETCH_JITTER_MAX_MS } from "@/lib/networkUtils";
 import { dropAndRestoreConnection } from "@/test-support/network";
 import { deferred, flushEffects, flushPromises } from "@/test-support/async";
@@ -1047,6 +1048,25 @@ describe("SelectedMeetProvider persisted selection", () => {
 
     expect(mockPrefetchCriticalMeetData).toHaveBeenCalledWith("Window Meet");
     expect(mockPrefetchMeetData).not.toHaveBeenCalled();
+    act(() => tree.unmount());
+  });
+
+  it("forceSync does not download a meet that was cleared while it looked the download up", async () => {
+    mockFetchApiMeets.mockResolvedValue([makeMeet("Window Meet")]);
+    const tree = await mount();
+    mockIsMeetExplicitlyDownloaded.mockImplementationOnce(async (meet) => {
+      await runMeetClear(meet, async () => {});
+      return true;
+    });
+    mockPrefetchMeetData.mockClear();
+    mockPrefetchCriticalMeetData.mockClear();
+
+    await act(async () => {
+      await captured!.forceSync();
+    });
+
+    expect(mockPrefetchMeetData).not.toHaveBeenCalled();
+    expect(mockPrefetchCriticalMeetData).not.toHaveBeenCalled();
     act(() => tree.unmount());
   });
 });

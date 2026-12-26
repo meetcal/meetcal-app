@@ -15,6 +15,7 @@ import { downloadForgotten, downloadRecorded, recordedDownloads } from '@/lib/da
 import { storedMeetData, storedMeetResults } from '@/lib/database/meet-data-reads';
 import { meetAthletesSaved, meetLiftingResultsSaved, storedRosterCurrent } from '@/lib/database/meet-data-saves';
 import { meetAthletesSyncedAt, meetAthletesTag, meetEntryUpdated } from '@/lib/database/offline-store-index';
+import { packageSnapshotSaved } from '@/lib/database/meet-package-store';
 import { storedYearBests, yearBestsSaved } from '@/lib/database/package-bests-snapshot';
 import { packageEtagCleared, packageEtagSaved, storedPackageEtag } from '@/lib/database/package-etags';
 import { latestRoster } from '@/lib/database/queries';
@@ -49,6 +50,7 @@ export const cleanupOldMeetData = promising(() => oldMeetDataCleanedUp);
 export const updateMeetEntry = promising(meetEntryUpdated);
 export const getMeetAthletesSyncedAt = promising(meetAthletesSyncedAt);
 
+export const savePackageSnapshot = promising(packageSnapshotSaved);
 export const savePackageEtag = promising(packageEtagSaved);
 export const getStoredPackageEtag = promising(storedPackageEtag);
 export const clearPackageEtag = promising(packageEtagCleared);

@@ -71,6 +71,7 @@ const athletesChanged = Effect.fnUntraced(function* (meetId: string, athletes: L
     lastSyncTime: Date.now(),
     athletesSyncedAt: Date.now(),
     athletesTag: encodePersistedTag(tag) ?? undefined,
+    packageSyncedAt: undefined,
   }));
   return true;
 });

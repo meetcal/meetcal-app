@@ -4,6 +4,9 @@ import { useSessionAthletes } from './useMeetAthletes';
 import { storedMeetData } from '@/lib/database/meet-data-reads';
 import { getSessionAthletesFromMeetCache, saveSessionAthletes } from '@/lib/database/session-roster-cache';
 import { fetchAthletesWithSession } from '@/lib/database/queries';
+import { runMeetClear } from '@/lib/database/offline-clears';
+import { deferred } from '@/test-support/async';
+import { renderHook } from '@/test-support/render';
 import type { LiftResult } from '@/data/types/athletes';
 
 jest.mock('@/lib/networkUtils', () => ({
@@ -91,4 +94,19 @@ it('keeps the cached session athletes when the fresh answer is empty, and does n
   expect(saveSessionAthletes).not.toHaveBeenCalled();
   act(() => { tree.unmount(); });
   (getSessionAthletesFromMeetCache as jest.Mock).mockResolvedValue([]);
+});
+
+it('neither shows nor saves session athletes that were asked for before the meet was cleared', async () => {
+  jest.spyOn(console, 'error').mockImplementation(() => {});
+  const answer = deferred<LiftResult[]>();
+  jest.mocked(fetchAthletesWithSession).mockReturnValueOnce(answer.promise);
+  const session = renderHook(() => useSessionAthletes('Cleared Meet', 5, 'Red'));
+  await act(async () => {});
+  await act(async () => {
+    await runMeetClear('Cleared Meet', async () => {});
+    answer.resolve([{ name: 'Late Lifter', session: { number: 5, platform: 'Red' } } as unknown as LiftResult]);
+  });
+  expect(session.current.athletes).toEqual([]);
+  expect(saveSessionAthletes).not.toHaveBeenCalled();
+  jest.restoreAllMocks();
 });

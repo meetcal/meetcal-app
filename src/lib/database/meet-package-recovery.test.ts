@@ -34,10 +34,12 @@ const meet = 'Riverbend Open';
 const name = 'Avery Vale';
 const result = (total: number) => ({ ...resultRow, name, meet, total, date: '2026-09-12', event_id: '910001' });
 const startTime = (total: number) => (total === 143 ? '09:00:00' : '11:00:00');
+const packagedSchedule = (total: number) => [
+  { date: '2026-09-12', sessions: [{ session_id: 1, start_time: startTime(total), platforms: [{ platform: 'Blue', weight_class: '63' }] }] },
+];
 const fixture = (total: number, results = [result(total)]) => taggedPackage([name], `"${total}"`, {
   athletes: [{ ...athleteRow, name, session_number: 1, entry_total: total }],
-  schedule: [{ date: '2026-09-12', sessions: [{ session_id: 1, start_time: startTime(total),
-    platforms: [{ platform: 'Blue', weight_class: '63' }] }] }],
+  schedule: packagedSchedule(total),
   meet_results: results,
 });
 const publicSchedule = (total: number) => [
@@ -444,7 +446,7 @@ it('does not mix a shipped copy when the list of downloads is damaged, and refre
 
 it.each([
   ['is empty', {}],
-  ['has a schedule but no roster', { schedule: [{ date: '2026-09-12', sessions: [{ session_id: 1, start_time: '09:00:00', platforms: [{ platform: 'Blue', weight_class: '63' }] }] }] }],
+  ['has a schedule but no roster', { schedule: packagedSchedule(143) }],
 ])('fails a first download whose package %s instead of erasing the roster that was browsed', async (_case, parts) => {
   const browsed = 'Browsed Open';
   installMeetServer({
@@ -651,4 +653,73 @@ it('reads an untimed roster again when the schedule published its times in betwe
   installMeetServer({ schedule: () => publicSchedule(146), roster: () => answers.shift() ?? publicRoster(146) });
   await prefetchCriticalMeetData(meet);
   expect(await snapshot()).toEqual(['11:00 AM', 146, 146]);
+});
+
+it.each([
+  ['session number', { session_id: 0 }],
+  ['date', { date: '' }],
+])('keeps the stored package when a refreshed schedule has a row without a %s', async (_case, damage) => {
+  const syncedAt = await getDownloadSyncTime(meet);
+  jest.spyOn(console, 'warn').mockImplementation(() => {});
+  const schedule = [...publicSchedule(146), { ...publicSchedule(146)[0], platform: 'Red', ...damage }];
+  installMeetServer({ schedule: () => schedule, roster: () => publicRoster(146) });
+  await prefetchCriticalMeetData(meet).catch(() => undefined);
+  expect(await snapshot()).toEqual(['9:00 AM', 143, 143]);
+  expect(await getDownloadSyncTime(meet)).toBe(syncedAt);
+});
+
+it.each([
+  ['the package', () => prefetchMeetData(meet)],
+  ['the public reads', () => prefetchCriticalMeetData(meet)],
+])('leaves a shipped roster alone when it cannot be read while %s has none', async (_case, refreshed) => {
+  await storeAsShippedBuild();
+  const roster = storedItem(athletesStorageKey(meet));
+  installMeetServer({
+    packageForMeet: () => taggedPackage([], '"empty"', { schedule: packagedSchedule(146), athletes: [], meet_results: [] }),
+    schedule: () => publicSchedule(146),
+    roster: () => [],
+  });
+  const getItem = jest.mocked(AsyncStorage.getItem);
+  const read = getItem.getMockImplementation()!;
+  getItem.mockImplementation((key) => (key === athletesStorageKey(meet) ? Promise.reject(new Error('disk')) : read(key)));
+  try {
+    await refreshed().catch(() => undefined);
+  } finally {
+    getItem.mockImplementation(read);
+  }
+  expect(storedItem(athletesStorageKey(meet))).toBe(roster);
+  expect(await snapshot()).toEqual(['9:00 AM', 143, 143]);
+});
+
+it('syncs once more when the connection came back during a sync that then failed', async () => {
+  const answer = deferred<ReturnType<typeof fixture>>();
+  const failing = installMeetServer({ packageForMeet: () => answer.promise, schedule: refused, roster: refused, plainRoster: refused }, { retryReads: false });
+  const manager = new SyncManager(meet);
+  manager.start();
+  try {
+    const reconnect = jest.mocked(onReconnect).mock.calls.at(-1)?.[0];
+    const syncing = manager.syncIfNeeded().catch((error: unknown) => error);
+    await until(() => failing.packageTags().length === 1);
+    reconnect?.();
+    const server = installMeetServer({ packageForMeet: () => fixture(146), history: () => [result(146)], schedule: refused, roster: refused, plainRoster: refused }, { retryReads: false });
+    answer.reject(new TypeError('Network request failed'));
+    expect(await syncing).toBeInstanceOf(Error);
+    await until(() => server.historyBatches().length === 1);
+    await flushEffects();
+    expect(await snapshot()).toEqual(['11:00 AM', 146, 146]);
+    expect(server.packageTags()).toHaveLength(1);
+  } finally {
+    manager.stopSync();
+  }
+});
+
+it('calls a browsed roster current again after a first download stopped before its package was written', async () => {
+  const browsed = 'Browsed Open';
+  installMeetServer({ schedule: () => publicSchedule(143), roster: () => publicRoster(143), packageForMeet: () => fixture(143), history: () => [result(143)] });
+  await prefetchCriticalMeetData(browsed);
+  storeItem('meetcal_offline_store', JSON.stringify({ meets: { [browsed]: { lastSyncTime: 2_000, athletesSyncedAt: 1_000, packageSyncedAt: 0 } } }));
+  expect(await getMeetData(browsed)).toMatchObject({ lastSyncTime: 0, athletesSyncedAt: 0 });
+  await prefetchCriticalMeetData(browsed);
+  const { lastSyncTime, athletesSyncedAt } = await getMeetData(browsed);
+  expect(Math.min(lastSyncTime, athletesSyncedAt)).toBeGreaterThan(2_000);
 });

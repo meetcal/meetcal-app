@@ -72,6 +72,7 @@ export const separateCopiesRemoved = Effect.fnUntraced(
 const snapshotWritten = Effect.fnUntraced(function* (meet: string, snapshot: PackageSnapshot) {
   const key = packageStorageKey(meet);
   const record = { ...snapshot, athleteCount: snapshot.athletes.length, dayCount: snapshot.schedule.length, platformCount: platformCount(snapshot.schedule) };
+  yield* decoding(() => readSnapshot(JSON.stringify(record)));
   revisions.set(meet, packageRevision(meet) + 1);
   yield* storeJson(key, record);
   const saved = yield* storedText(key);

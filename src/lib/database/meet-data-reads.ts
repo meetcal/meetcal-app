@@ -30,7 +30,9 @@ const storedRoster = <E>(meetId: string, read: (payload: string) => Effect.Effec
   storedText(athletesStorageKey(meetId)).pipe(Effect.flatMap((payload) => (payload ? read(payload) : Effect.succeed<LiftResult[]>([]))));
 
 const browsedAthletes = (meetId: string) =>
-  storedRoster(meetId, athletesFromPayload).pipe(Effect.catch(loggedAs<LiftResult[]>([], 'Error reading stored athletes:')));
+  storedRoster(meetId, (payload) =>
+    athletesFromPayload(payload).pipe(Effect.catch(loggedAs<LiftResult[]>([], 'Error reading stored athletes:'))),
+  );
 
 export const storedAthletes = (meetId: string) =>
   usablePackage(meetId).pipe(Effect.flatMap((pkg) => (pkg ? Effect.succeed(pkg.athletes) : browsedAthletes(meetId))));

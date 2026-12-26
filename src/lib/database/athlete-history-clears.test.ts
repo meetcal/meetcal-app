@@ -7,7 +7,7 @@ import { getStoredAthleteBestsForNames, saveAthleteBestsBatch } from "@/lib/data
 import { initStore } from "@/lib/database/offline-store-index";
 import { normalizeAthleteName } from "@/lib/athletes";
 import { clearStorage, isStored, removeStoredItem, storeItem, storedItem, storedKeys } from "@/test-support/stored";
-import { findAthleteNamesWithoutHistory, getAllCachedLiftingResultsForAthlete, getMeetData, markHistorySynced, markMeetExplicitlyDownloaded, pruneOrphanedAthleteHistory, saveAthleteHistoryBatch, saveMeetAthletes, saveMeetLiftingResults, writePackageBestsSnapshot, writePendingHistory } from "@/test-support/promised";
+import { findAthleteNamesWithoutHistory, getAllCachedLiftingResultsForAthlete, getMeetData, markHistorySynced, markMeetExplicitlyDownloaded, pruneOrphanedAthleteHistory, saveAthleteHistoryBatch, saveMeetAthletes, saveMeetLiftingResults, savePackageSnapshot, writePackageBestsSnapshot, writePendingHistory } from "@/test-support/promised";
 
 const saveAthleteHistory = (name: string, results: Parameters<typeof saveAthleteHistoryBatch>[0][number]["results"]) =>
   saveAthleteHistoryBatch([{ name, results }]);
@@ -198,6 +198,18 @@ describe("athlete history pruning", () => {
     await expect(getMeetData("Kept" as never)).resolves.toMatchObject({
       athletes: [expect.objectContaining({ name: "Shared" }), expect.objectContaining({ name: "Only Kept" })],
     });
+  });
+
+  it("keeps the history of an athlete whose other meet is stored only as a package", async () => {
+    await saveMeetAthletes("Cleared", [athlete("Cleared", "Shared"), athlete("Cleared", "Only Cleared")] as never);
+    await saveAthleteHistoryBatch(["Shared", "Only Cleared"].map((name) => ({ name, results: [row(name)] })));
+    await savePackageSnapshot("Packaged", { schedule: [], athletes: [athlete("Packaged", "Shared")] as never, etag: null, resultCount: 0, bestNames: [] }, 0);
+    storeItem("meetcal_offline_store", JSON.stringify({ meets: { Cleared: { lastSyncTime: 1 } } }));
+
+    await clearMeetData("Cleared" as never);
+
+    expect(keysFor("shared")).toHaveLength(2);
+    expect(keysFor("only cleared")).toEqual([]);
   });
 
   describe("when a stored meet cannot be read", () => {

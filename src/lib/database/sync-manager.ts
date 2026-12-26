@@ -17,6 +17,7 @@ export class SyncManager {
   private appStateSubscription: NativeEventSubscription | null = null;
   private disconnect?: () => void;
   private isSyncing = false;
+  private reconnectedWhileSyncing = false;
   private lastSyncStartedAt: number | null = null;
   private meetId: MeetName;
 
@@ -28,7 +29,8 @@ export class SyncManager {
     this.startPeriodicSync();
     this.disconnect?.();
     this.disconnect = onReconnect(() => {
-      if (this.isSyncDue()) this.runInBackground();
+      if (this.isSyncing) this.reconnectedWhileSyncing = true;
+      else if (this.isSyncDue()) this.runInBackground();
     });
     this.appStateSubscription?.remove();
     this.appStateSubscription = AppState.addEventListener('change', (state) => {
@@ -94,6 +96,9 @@ export class SyncManager {
       throw error;
     } finally {
       this.isSyncing = false;
+      const reconnected = this.reconnectedWhileSyncing;
+      this.reconnectedWhileSyncing = false;
+      if (reconnected && this.disconnect && this.isSyncDue()) this.runInBackground();
     }
   }
 
