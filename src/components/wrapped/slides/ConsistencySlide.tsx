@@ -1,137 +1,116 @@
 import React from "react";
-import { StyleSheet, View } from "react-native";
-import { AnimatedCounter } from "@/components/wrapped/AnimatedCounter";
-import { SlideText } from "@/components/wrapped/SlideText";
-import { wrappedStyles } from "@/components/wrapped/wrapped-styles";
-import { Palette, WhiteAlpha } from "@/constants/Palette";
-import { MISSING_REFERENCE_VALUE } from "@/lib/reference-values";
+import { StyleSheet } from "react-native";
+import Animated, { createAnimatedComponent, useAnimatedProps, useAnimatedStyle } from "react-native-reanimated";
+import Svg, { Circle, Path } from "react-native-svg";
+import { PosterArt, SlideText } from "@/components/wrapped/SlideText";
+import { useReveal } from "@/components/wrapped/useReveal";
+import { WrappedPalette as ink } from "@/constants/Palette";
+import { formatRate } from "@/lib/athlete-result-display";
 import { accuracyTier } from "@/lib/wrapped-slide-copy";
 import type { WrappedStats } from "@/types/wrapped";
 
-const RING_SIZE = 220;
+const Dial = createAnimatedComponent(Circle);
+const RADIUS = 132;
+const LAP = 2 * Math.PI * RADIUS;
 
-export function ConsistencySlide({ stats, active }: { stats: WrappedStats; active: boolean }) {
-  const percentage = stats.makePercentage;
-
+export function ConsistencySlide({ stats, animate }: { stats: WrappedStats; animate: boolean }) {
+  const rate = stats.makePercentage;
+  const sweep = useReveal(animate, 1500);
+  const face = useAnimatedStyle(() => ({ transform: [{ scale: 0.82 + 0.18 * sweep.value }] }));
+  const arc = useAnimatedProps(() => ({ strokeDashoffset: LAP * (1 - (sweep.value * (rate ?? 0)) / 100) }));
   return (
-    <View style={wrappedStyles.slideInner}>
-      <SlideText style={wrappedStyles.slideTopLabel}>CONSISTENCY</SlideText>
-      <View style={styles.consistencyCenter}>
-        <View style={[styles.ringContainer, { width: RING_SIZE, height: RING_SIZE }]}>
-          <View style={styles.ringInner}>
-            <View style={styles.ringValueRow}>
-              {active && percentage !== null ? (
-                <AnimatedCounter
-                  value={percentage}
-                  decimals={1}
-                  delay={500}
-                  style={styles.ringPercentage}
-                />
-              ) : (
-                <SlideText style={styles.ringPercentage}>{percentage === null ? MISSING_REFERENCE_VALUE : 0}</SlideText>
-              )}
-              {percentage === null ? null : <SlideText style={styles.ringPercent}>%</SlideText>}
-            </View>
-            <SlideText style={styles.ringLabel}>MAKE RATE</SlideText>
-          </View>
-        </View>
-
-        <View style={styles.consistencyStatsRow}>
-          <View style={styles.consistencyStat}>
-            {active ? (
-              <AnimatedCounter value={stats.consecutiveMakes} delay={800} style={styles.consistencyStatNumber} />
-            ) : (
-              <SlideText style={styles.consistencyStatNumber}>0</SlideText>
+    <>
+      <SlideText
+        size={54}
+        color={ink.midnight}
+      >
+        Make Rate
+      </SlideText>
+      <SlideText
+        size={22}
+        color={ink.midnight}
+      >
+        {`${stats.attemptsTaken} recorded ${stats.attemptsTaken === 1 ? "attempt" : "attempts"}`}
+      </SlideText>
+      <PosterArt>
+        <Animated.View style={[StyleSheet.absoluteFill, face]}>
+          <Svg
+            width="100%"
+            height="100%"
+            viewBox="0 0 360 360"
+          >
+            <Circle
+              cx="180"
+              cy="190"
+              r="154"
+              fill={ink.midnight}
+            />
+            <Circle
+              cx="180"
+              cy="180"
+              r="155"
+              fill={ink.paper}
+              stroke={ink.midnight}
+              strokeWidth="5"
+            />
+            <Circle
+              cx="180"
+              cy="180"
+              r={RADIUS}
+              fill="none"
+              stroke={ink.peach}
+              strokeWidth="30"
+            />
+            {rate !== null && rate > 0 && (
+              <Dial
+                cx="180"
+                cy="180"
+                r={RADIUS}
+                rotation={-90}
+                origin="180,180"
+                fill="none"
+                stroke={ink.blue}
+                strokeWidth="30"
+                strokeDasharray={[LAP, LAP]}
+                animatedProps={arc}
+              />
             )}
-            <SlideText style={styles.consistencyStatLabel}>
-CONSECUTIVE
-{"\n"}
-MAKES
-</SlideText>
-          </View>
-          <View style={styles.consistencyStatDivider} />
-          <View style={styles.consistencyStat}>
-            <SlideText style={styles.consistencyStatNumber}>
-              {accuracyTier(percentage)}
-            </SlideText>
-            <SlideText style={styles.consistencyStatLabel}>
-ACCURACY
-{"\n"}
-TIER
-</SlideText>
-          </View>
-        </View>
-      </View>
-    </View>
+            {Array.from({ length: 40 }, (_, i) => (
+              <Path
+                key={i}
+                d={i % 5 ? "M180 67v6" : "M180 67v15"}
+                strokeWidth="3"
+                stroke={ink.midnight}
+                rotation={i * 9}
+                origin="180,180"
+              />
+            ))}
+            <Path
+              d="M166 10h28l-14 32z"
+              fill={ink.midnight}
+            />
+          </Svg>
+        </Animated.View>
+        <SlideText
+          color={ink.midnight}
+          size={47}
+        >
+          {formatRate(rate)}
+        </SlideText>
+        <SlideText color={ink.blue}>{accuracyTier(rate)}</SlideText>
+      </PosterArt>
+      <SlideText
+        color={ink.midnight}
+        size={36}
+      >
+        {`${stats.consecutiveMakes} in a row`}
+      </SlideText>
+      <SlideText
+        color={ink.midnight}
+        numberOfLines={2}
+      >
+        Your longest run of successful lifts.
+      </SlideText>
+    </>
   );
 }
-
-const styles = StyleSheet.create({
-  consistencyCenter: {
-    flex: 1,
-    justifyContent: "center",
-    alignItems: "center",
-    gap: 40,
-  },
-  ringContainer: {
-    alignItems: "center",
-    justifyContent: "center",
-    borderRadius: 120,
-    borderWidth: 10,
-    borderColor: WhiteAlpha[10],
-  },
-  ringInner: {
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  ringValueRow: {
-    flexDirection: "row",
-    alignItems: "baseline",
-  },
-  ringPercentage: {
-    fontSize: 44,
-    fontWeight: "900",
-    color: Palette.white,
-  },
-  ringPercent: {
-    fontSize: 24,
-    fontWeight: "800",
-    color: WhiteAlpha[70],
-    marginLeft: 2,
-  },
-  ringLabel: {
-    fontSize: 12,
-    fontWeight: "700",
-    color: WhiteAlpha[50],
-    letterSpacing: 3,
-    marginTop: 2,
-  },
-  consistencyStatsRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 24,
-  },
-  consistencyStat: {
-    alignItems: "center",
-    minWidth: 100,
-  },
-  consistencyStatNumber: {
-    fontSize: 32,
-    fontWeight: "900",
-    color: Palette.white,
-    marginBottom: 4,
-  },
-  consistencyStatLabel: {
-    fontSize: 11,
-    fontWeight: "700",
-    color: WhiteAlpha[50],
-    letterSpacing: 2,
-    textAlign: "center",
-    lineHeight: 16,
-  },
-  consistencyStatDivider: {
-    width: 1,
-    height: 48,
-    backgroundColor: WhiteAlpha[20],
-  },
-});

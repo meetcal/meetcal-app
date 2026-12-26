@@ -1,5 +1,6 @@
 import React from "react";
 import {
+  AccessibilityInfo,
   FlatList,
   type NativeScrollEvent,
   type NativeSyntheticEvent,
@@ -414,14 +415,11 @@ describe("WeightliftingWrappedScreen share", () => {
     const share = jest.spyOn(Share, "share").mockRejectedValueOnce(new Error("share failed"));
     const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
 
-    const isShareLabel = (child: unknown) =>
-      React.isValidElement<{ children?: unknown }>(child) &&
-      child.props.children === "SHARE YOUR WRAPPED";
     const shareButton = itemAt(
       tree.root.findAll(
         (n) =>
           typeof n.props.onPress === "function" &&
-          n.findAll((c) => React.Children.toArray(c.props.children).some(isShareLabel)).length > 0,
+          n.props.accessibilityLabel === "Share your Wrapped",
       ),
       0,
     );
@@ -533,6 +531,53 @@ describe("WeightliftingWrappedScreen tap to advance", () => {
       itemAt(slides, index).props.onPress({ nativeEvent: { pageX, locationX } });
     });
   }
+
+  it("shows a single total and keeps sharing reachable without individual lifts", async () => {
+    wrappedAnswers(athleteAnswer("John Smith", wrappedStats({
+      totalWeightLifted: 0,
+      bestSnatch: 0,
+      bestCleanJerk: 0,
+      attemptsTaken: 0,
+      makePercentage: 0,
+      longestMakeStreak: 0,
+      favoriteAttempt: null,
+    })));
+    await submit("John Smith");
+    expect(selectedDot()).toBe("Slide 1 of 4");
+    expect(texts()).toContain("Meet Total");
+    expect(texts()).not.toContain("Clean & Jerk");
+    expect(texts()).not.toContain("Make Rate");
+    expect(texts()).not.toContain("Your Lifting Style");
+    expect(texts()).not.toContain("Weight Lifted");
+    expect(texts()).toContain("1 meet");
+    const pager = tree.root.findByType(FlatList).instance as FlatList;
+    jest.spyOn(pager, "scrollToIndex").mockImplementation(() => {});
+    pickShown("Slide 4 of 4");
+    expect(texts()).toContain("Share Your Wrapped");
+    pickShown("Close Wrapped");
+    expect(input().props.value).toBe("John Smith");
+  });
+
+  it("keeps a recorded zero make rate distinct from a missing one", async () => {
+    wrappedAnswers(athleteAnswer("John Smith", wrappedStats({
+      totalWeightLifted: 0, bestSnatch: 0, bestCleanJerk: 0, bestTotal: 0, averageTotal: 0,
+      topMeet: null, attemptsTaken: 3, makePercentage: 0, longestMakeStreak: 0, favoriteAttempt: null,
+    })));
+    await submit("John Smith");
+    expect(texts()).toEqual(expect.arrayContaining(["Make Rate", "0.0%", "3 recorded attempts"]));
+    expect(texts()).not.toContain("Weight Lifted");
+    expect(texts()).not.toContain("Your Lifting Style");
+  });
+
+  it("lands on the final weight immediately with reduced motion", async () => {
+    jest.mocked(AccessibilityInfo.isReduceMotionEnabled).mockResolvedValueOnce(true);
+    await openWrapped();
+    const pager = tree.root.findByType(FlatList).instance as FlatList;
+    const scroll = jest.spyOn(pager, "scrollToIndex").mockImplementation(() => {});
+    tapSlide(0, 400, 20);
+    expect(scroll).toHaveBeenCalledWith({ index: 1, animated: false });
+    expect(texts()).toContain("1,185kg");
+  });
 
   it("reads the tap's screen position, not its position inside the touched element", async () => {
     await openWrapped();

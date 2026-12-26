@@ -43,7 +43,7 @@ export function WrappedNameField({ search, scrollPageBy }: WrappedNameFieldProps
         <TextInput
           style={styles.input}
           placeholder="Start typing a name..."
-          placeholderTextColor={WhiteAlpha[30]}
+          placeholderTextColor={WhiteAlpha[65]}
           value={searchQuery}
           onChangeText={onSearchTextChange}
           autoCapitalize="words"

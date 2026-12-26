@@ -1,6 +1,6 @@
-import { LinearGradient } from "expo-linear-gradient";
 import { Stack } from "expo-router";
-import React, { useCallback, useEffect, useRef, useState } from "react";
+import { StatusBar } from "expo-status-bar";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   FlatList,
   type NativeScrollEvent,
@@ -12,22 +12,18 @@ import {
   View,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import ViewShot from "react-native-view-shot";
+import { useStoryReducedMotion } from "@/components/wrapped/useReveal";
+import type ViewShot from "react-native-view-shot";
 import { IconSymbol } from "@/components/ui/IconSymbol";
 import { showToast } from "@/lib/toast";
-import { PulsingDot, SLIDE_DOT_SIZE } from "@/components/wrapped/PulsingDot";
-import { SLIDE_COUNT, WrappedSlide } from "@/components/wrapped/WrappedSlide";
+import { postersFor, WrappedSlide } from "@/components/wrapped/WrappedSlide";
 import { SlideText } from "@/components/wrapped/SlideText";
 import { wrappedStyles } from "@/components/wrapped/wrapped-styles";
-import { BlackAlpha, Palette, WhiteAlpha, WrappedGradients } from "@/constants/Palette";
+import { BlackAlpha, Palette, WrappedPalette } from "@/constants/Palette";
 import type { WrappedYear } from "@/hooks/useWrappedSearch";
 import { captureViewAsPng, shareImageFile } from "@/lib/share-image";
 import { buildWrappedShareText } from "@/lib/wrapped-stats";
 import { wrappedTapDirection } from "@/lib/wrapped-tap-zones";
-
-const SLIDE_DOT_TOUCH_HEIGHT = 44;
-const SLIDE_DOTS_BOTTOM_GAP = 16;
-const SLIDE_INDEXES = Array.from({ length: SLIDE_COUNT }, (_, i) => i);
 
 function useKeepSlideAnchoredOnResize(
   pagerRef: React.RefObject<FlatList | null>,
@@ -57,31 +53,39 @@ export function WrappedStory({ wrapped, onClose }: { wrapped: WrappedYear; onClo
   const { width: screenWidth, height: windowHeight } = useWindowDimensions();
   const [slideHeight, setSlideHeight] = useState(windowHeight);
   const [currentSlide, setCurrentSlide] = useState(0);
+  const reduced = useStoryReducedMotion();
+  const posters = useMemo(() => postersFor(wrapped.stats), [wrapped.stats]);
   const flatListRef = useRef<FlatList>(null);
   const viewShotRef = useRef<React.ComponentRef<typeof ViewShot>>(null);
 
   useKeepSlideAnchoredOnResize(flatListRef, screenWidth, currentSlide);
 
-  const goToSlide = useCallback((index: number) => {
-    if (index >= 0 && index < SLIDE_COUNT) {
-      flatListRef.current?.scrollToIndex({ index, animated: true });
-      setCurrentSlide(index);
-    }
-  }, []);
+  const goToSlide = useCallback(
+    (index: number) => {
+      if (index >= 0 && index < posters.length) {
+        flatListRef.current?.scrollToIndex({ index, animated: !reduced });
+        setCurrentSlide(index);
+      }
+    },
+    [reduced, posters.length],
+  );
 
-  const handleTapAtScreenX = useCallback((pageX: number) => {
-    const direction = wrappedTapDirection({
-      pageX,
-      windowWidth: screenWidth,
-      insetLeft: insets.left,
-      insetRight: insets.right,
-    });
-    if (direction !== 0) goToSlide(currentSlide + direction);
-  }, [currentSlide, screenWidth, insets.left, insets.right, goToSlide]);
+  const handleTapAtScreenX = useCallback(
+    (pageX: number) => {
+      const direction = wrappedTapDirection({
+        pageX,
+        windowWidth: screenWidth,
+        insetLeft: insets.left,
+        insetRight: insets.right,
+      });
+      if (direction !== 0) goToSlide(currentSlide + direction);
+    },
+    [currentSlide, screenWidth, insets.left, insets.right, goToSlide],
+  );
 
   const shareWrapped = async () => {
     try {
-      if (!viewShotRef.current) return;
+      if (!viewShotRef.current) return shareWrappedAsTextOrWarn(wrapped);
       const uri = await captureViewAsPng(viewShotRef);
       await shareImageFile(uri, `My ${wrapped.yearSearched} Weightlifting Wrapped!`);
     } catch {
@@ -97,62 +101,71 @@ export function WrappedStory({ wrapped, onClose }: { wrapped: WrappedYear; onClo
     [screenWidth],
   );
 
-  const renderSlide = useCallback(({ index }: { item: number; index: number }) => (
-    <WrappedSlide
-      index={index}
-      active={currentSlide === index}
-      stats={wrapped.stats}
-      athleteName={wrapped.athleteName}
-      year={wrapped.yearSearched}
-      width={screenWidth}
-      height={slideHeight}
-      insets={insets}
-      onTapAtScreenX={handleTapAtScreenX}
-    />
-  ), [wrapped, currentSlide, screenWidth, slideHeight, insets, handleTapAtScreenX]);
+  const renderSlide = useCallback(
+    ({ item, index }: { item: (typeof posters)[number]; index: number }) => (
+      <WrappedSlide
+        poster={item}
+        active={currentSlide === index}
+        reduced={reduced}
+        wrapped={wrapped}
+        capture={viewShotRef}
+        width={screenWidth}
+        height={slideHeight}
+        insets={insets}
+        onTapAtScreenX={handleTapAtScreenX}
+      />
+    ),
+    [wrapped, currentSlide, screenWidth, slideHeight, insets, handleTapAtScreenX, reduced],
+  );
 
   return (
     <View style={wrappedStyles.storyContainer}>
+      <StatusBar style={posters[currentSlide]?.color === WrappedPalette.paper ? "light" : "dark"} />
       <Stack.Screen options={{ headerShown: false }} />
-      <ViewShot ref={viewShotRef} style={StyleSheet.absoluteFill} options={{ format: "png", quality: 1 }}>
-        <FlatList
-          ref={flatListRef}
-          testID="wrapped-slides"
-          onLayout={({ nativeEvent }) => setSlideHeight(nativeEvent.layout.height)}
-          data={Array.from(SLIDE_INDEXES)}
-          renderItem={renderSlide}
-          keyExtractor={(item) => item.toString()}
-          horizontal
-          pagingEnabled
-          showsHorizontalScrollIndicator={false}
-          bounces={false}
-          onMomentumScrollEnd={onMomentumScrollEnd}
-          getItemLayout={(_, index) => ({ length: screenWidth, offset: screenWidth * index, index })}
-          initialScrollIndex={0}
-        />
-      </ViewShot>
+      <FlatList
+        ref={flatListRef}
+        testID="wrapped-slides"
+        onLayout={({ nativeEvent }) => setSlideHeight(nativeEvent.layout.height)}
+        data={posters}
+        renderItem={renderSlide}
+        keyExtractor={(_, index) => String(index)}
+        horizontal
+        pagingEnabled
+        showsHorizontalScrollIndicator={false}
+        bounces={false}
+        onMomentumScrollEnd={onMomentumScrollEnd}
+        getItemLayout={(_, index) => ({ length: screenWidth, offset: screenWidth * index, index })}
+        initialScrollIndex={0}
+      />
 
       <View
         pointerEvents="box-none"
         style={[
           styles.dotsContainer,
           {
-            bottom: insets.bottom + SLIDE_DOTS_BOTTOM_GAP - (SLIDE_DOT_TOUCH_HEIGHT - SLIDE_DOT_SIZE) / 2,
-            left: insets.left,
-            right: insets.right,
+            bottom: insets.bottom + 4,
+            left: insets.left + 20,
+            right: insets.right + 20,
           },
         ]}
       >
-        {SLIDE_INDEXES.map((i) => (
+        {posters.map((_, i) => (
           <Pressable
             key={i}
             onPress={() => goToSlide(i)}
             style={styles.slideDotTarget}
             accessibilityRole="button"
-            accessibilityLabel={`Slide ${i + 1} of ${SLIDE_COUNT}`}
+            accessibilityLabel={`Slide ${i + 1} of ${posters.length}`}
             accessibilityState={{ selected: currentSlide === i }}
           >
-            <PulsingDot active={currentSlide === i} />
+            <View
+              style={{
+                height: currentSlide === i ? 7 : 4,
+                borderRadius: 4,
+                backgroundColor: posters[currentSlide]?.color,
+                opacity: i > currentSlide ? 0.3 : 1,
+              }}
+            />
           </Pressable>
         ))}
       </View>
@@ -169,7 +182,7 @@ export function WrappedStory({ wrapped, onClose }: { wrapped: WrappedYear; onClo
         </View>
       </Pressable>
 
-      {currentSlide === SLIDE_COUNT - 1 && (
+      {currentSlide === posters.length - 1 && (
         <View
           style={[
             styles.shareOverlay,
@@ -181,20 +194,16 @@ export function WrappedStory({ wrapped, onClose }: { wrapped: WrappedYear; onClo
           ]}
         >
           <Pressable
-            style={({ pressed }) => [styles.shareActionButton, pressed && { opacity: 0.85, transform: [{ scale: 0.97 }] }]}
+            style={({ pressed }) => [
+              styles.shareActionButton,
+              pressed && { opacity: 0.85, transform: [{ scale: 0.97 }] },
+            ]}
             onPress={shareWrapped}
             accessibilityRole="button"
             accessibilityLabel="Share your Wrapped"
           >
-            <LinearGradient
-              colors={WrappedGradients.greenButton}
-              start={{ x: 0, y: 0 }}
-              end={{ x: 1, y: 0 }}
-              style={styles.shareActionGradient}
-            >
-              <IconSymbol name="square.and.arrow.up" size={20} color={Palette.black} />
-              <SlideText style={styles.shareActionText}>SHARE YOUR WRAPPED</SlideText>
-            </LinearGradient>
+            <IconSymbol name="square.and.arrow.up" size={20} color={WrappedPalette.midnight} />
+            <SlideText style={styles.shareActionText}>Share Your Wrapped</SlideText>
           </Pressable>
           <Pressable
             style={({ pressed }) => [styles.searchAgainButton, pressed && { opacity: 0.7 }]}
@@ -231,7 +240,10 @@ const styles = StyleSheet.create({
     alignItems: "center",
   },
   slideDotTarget: {
-    height: SLIDE_DOT_TOUCH_HEIGHT,
+    flex: 1,
+    maxWidth: 74,
+    paddingHorizontal: 3,
+    height: 44,
     justifyContent: "center",
   },
   dotsContainer: {
@@ -245,11 +257,8 @@ const styles = StyleSheet.create({
   },
   shareActionButton: {
     width: "100%",
-    borderRadius: 30,
-    overflow: "hidden",
-    marginBottom: 16,
-  },
-  shareActionGradient: {
+    maxWidth: 460,
+    backgroundColor: WrappedPalette.pool,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
@@ -258,10 +267,9 @@ const styles = StyleSheet.create({
     borderRadius: 30,
   },
   shareActionText: {
-    fontSize: 15,
+    fontSize: 17,
     fontWeight: "900",
-    color: Palette.black,
-    letterSpacing: 2,
+    color: WrappedPalette.midnight,
   },
   searchAgainButton: {
     paddingVertical: 14,
@@ -270,7 +278,7 @@ const styles = StyleSheet.create({
   searchAgainText: {
     fontSize: 15,
     fontWeight: "600",
-    color: WhiteAlpha[60],
+    color: WrappedPalette.paper,
     textDecorationLine: "underline",
   },
 });

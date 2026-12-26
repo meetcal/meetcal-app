@@ -1,48 +1,32 @@
-import { LinearGradient } from "expo-linear-gradient";
 import { Stack, useRouter } from "expo-router";
+import { StatusBar } from "expo-status-bar";
 import React, { useCallback, useRef } from "react";
-import {
-  ActivityIndicator,
-  Keyboard,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  Text,
-  View,
-} from "react-native";
-import Animated, { FadeIn, FadeInDown, FadeInUp } from "react-native-reanimated";
+import { ActivityIndicator, Keyboard, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { useStoryReducedMotion } from "@/components/wrapped/useReveal";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { IconSymbol } from "@/components/ui/IconSymbol";
 import { WrappedNameField } from "@/components/wrapped/WrappedNameField";
 import { wrappedStyles } from "@/components/wrapped/wrapped-styles";
-import { Palette, WhiteAlpha, WrappedGradients, WrappedPalette } from "@/constants/Palette";
+import { PlatformLifter } from "@/components/wrapped/slides/TitleSlide";
+import { Palette, WhiteAlpha, WrappedPalette } from "@/constants/Palette";
 import type { WrappedSearch } from "@/hooks/useWrappedSearch";
 
 const SELECTABLE_YEAR_COUNT = 10;
-const YEARS = Array.from(
-  { length: SELECTABLE_YEAR_COUNT },
-  (_, i) => new Date().getFullYear() - i,
-);
+const YEARS = Array.from({ length: SELECTABLE_YEAR_COUNT }, (_, i) => new Date().getFullYear() - i);
 
 const SEARCH_PAGE_SIDE_PADDING = 28;
 const TITLE_MAX_FONT_SCALE = 1.3;
 
 export function WrappedSearchPage({ search }: { search: WrappedSearch }) {
   const router = useRouter();
+  const reduced = useStoryReducedMotion();
   const insets = useSafeAreaInsets();
-  const {
-    selectedYear,
-    setSelectedYear,
-    loading,
-    isOffline,
-    searchAthlete,
-    closeSuggestions,
-  } = search;
+  const { selectedYear, setSelectedYear, loading, isOffline, searchAthlete, closeSuggestions } = search;
   const pageRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
   const pageOffset = useRef(0);
   const scrollPageBy = useCallback((distance: number) => {
-    pageRef.current?.scrollTo({ y: pageOffset.current + distance });
-  }, []);
+    pageRef.current?.scrollTo({ y: pageOffset.current + distance, animated: !reduced });
+  }, [reduced]);
 
   const leaveSearchField = () => {
     Keyboard.dismiss();
@@ -51,16 +35,11 @@ export function WrappedSearchPage({ search }: { search: WrappedSearch }) {
 
   return (
     <View style={wrappedStyles.storyContainer}>
+      <StatusBar style="light" />
       <Stack.Screen
         options={{
           headerShown: false,
         }}
-      />
-      <LinearGradient
-        colors={WrappedGradients.searchBackground}
-        style={StyleSheet.absoluteFill}
-        start={{ x: 0, y: 0 }}
-        end={{ x: 0.5, y: 1 }}
       />
 
       <Pressable
@@ -94,7 +73,7 @@ export function WrappedSearchPage({ search }: { search: WrappedSearch }) {
           style={[
             styles.searchPage,
             {
-              paddingTop: insets.top + 40,
+              paddingTop: insets.top + 56,
               paddingBottom: insets.bottom + 40,
               paddingLeft: insets.left + SEARCH_PAGE_SIDE_PADDING,
               paddingRight: insets.right + SEARCH_PAGE_SIDE_PADDING,
@@ -109,28 +88,24 @@ export function WrappedSearchPage({ search }: { search: WrappedSearch }) {
               </Text>
             </View>
           )}
-          <Animated.View entering={FadeInDown.duration(600).delay(100)}>
-            <Text style={styles.searchPreTitle}>YOUR</Text>
-            <Text maxFontSizeMultiplier={TITLE_MAX_FONT_SCALE} style={styles.searchTitle}>
-YEAR IN
-{"\n"}
-LIFTING
-</Text>
-            <View style={styles.searchTitleAccent} />
-          </Animated.View>
-
-          <Animated.View entering={FadeInUp.duration(500).delay(300)} style={styles.searchCard}>
-            <Text style={wrappedStyles.inputLabel}>ATHLETE NAME</Text>
+          <View style={styles.searchContent}>
+            <Text style={styles.searchPreTitle}>MeetCal Wrapped</Text>
+            <Text
+              maxFontSizeMultiplier={TITLE_MAX_FONT_SCALE}
+              adjustsFontSizeToFit
+              numberOfLines={1}
+              style={styles.searchTitle}
+            >
+              Your Year in Lifting
+            </Text>
+            <View style={styles.cover}>
+              <PlatformLifter key={selectedYear} animate={!reduced} />
+            </View>
+            <Text style={wrappedStyles.inputLabel}>Athlete Name</Text>
             <WrappedNameField search={search} scrollPageBy={scrollPageBy} />
 
-            <Text style={wrappedStyles.inputLabel}>SELECT YEAR</Text>
-            <ScrollView
-              horizontal
-              showsHorizontalScrollIndicator={false}
-              contentContainerStyle={styles.yearRow}
-              style={styles.yearScroll}
-              keyboardShouldPersistTaps="handled"
-            >
+            <Text style={wrappedStyles.inputLabel}>Select Year</Text>
+            <View style={styles.yearRow}>
               {YEARS.map((year) => {
                 const isSelected = selectedYear === year;
                 return (
@@ -146,13 +121,11 @@ LIFTING
                     accessibilityLabel={String(year)}
                     accessibilityState={{ selected: isSelected, disabled: loading }}
                   >
-                    <Text style={[styles.yearPillText, isSelected && styles.yearPillTextActive]}>
-                      {year}
-                    </Text>
+                    <Text numberOfLines={1} adjustsFontSizeToFit style={[styles.yearPillText, isSelected && styles.yearPillTextActive]}>{year}</Text>
                   </Pressable>
                 );
               })}
-            </ScrollView>
+            </View>
 
             <Pressable
               style={({ pressed }) => [styles.unwrapButton, pressed && { opacity: 0.85 }]}
@@ -162,28 +135,13 @@ LIFTING
               accessibilityLabel="Unwrap my year"
               accessibilityState={{ busy: loading, disabled: loading || isOffline }}
             >
-              <LinearGradient
-                colors={WrappedGradients.greenButton}
-                start={{ x: 0, y: 0 }}
-                end={{ x: 1, y: 0 }}
-                style={styles.unwrapButtonGradient}
-              >
-                {loading ? (
-                  <ActivityIndicator color={Palette.black} size="small" />
-                ) : (
-                  <Text style={styles.unwrapButtonText}>UNWRAP MY YEAR</Text>
-                )}
-              </LinearGradient>
+              {loading ? (
+                <ActivityIndicator color={Palette.black} size="small" />
+              ) : (
+                <Text style={styles.unwrapButtonText}>Unwrap My Year</Text>
+              )}
             </Pressable>
-          </Animated.View>
-
-          <Animated.View entering={FadeIn.duration(500).delay(600)}>
-            <Text style={styles.searchFooter}>
-              Discover your year in weightlifting.
-{"\n"}
-See your stats in a shareable format.
-</Text>
-          </Animated.View>
+          </View>
         </Pressable>
       </ScrollView>
     </View>
@@ -215,70 +173,62 @@ const styles = StyleSheet.create({
     justifyContent: "center",
   },
   searchPreTitle: {
-    fontSize: 16,
+    fontSize: 19,
     fontWeight: "700",
-    color: WrappedPalette.green,
-    letterSpacing: 6,
+    color: WrappedPalette.pool,
     marginBottom: 4,
   },
   searchTitle: {
-    fontSize: 52,
+    fontSize: 46,
     fontWeight: "900",
-    color: Palette.white,
-    lineHeight: 54,
-    marginBottom: 12,
+    color: WrappedPalette.paper,
+    letterSpacing: -2,
   },
-  searchTitleAccent: {
-    width: 48,
-    height: 4,
-    backgroundColor: WrappedPalette.green,
-    borderRadius: 2,
-    marginBottom: 36,
+  cover: {
+    minHeight: 165,
+    maxHeight: 360,
+    marginVertical: 14,
+    flexGrow: 1,
   },
-  searchCard: {
-    zIndex: 1,
-    backgroundColor: WhiteAlpha[7],
-    borderRadius: 20,
-    padding: 24,
-    marginBottom: 32,
-    borderWidth: 1,
-    borderColor: WhiteAlpha[8],
-  },
-  yearScroll: {
-    marginBottom: 16,
+  searchContent: {
+    flexGrow: 1,
+    alignSelf: "center",
+    width: "100%",
+    justifyContent: "center",
+    maxWidth: 520,
   },
   yearRow: {
     flexDirection: "row",
-    gap: 8,
-    paddingVertical: 14,
-    paddingHorizontal: 4,
+    flexWrap: "wrap",
+    justifyContent: "space-between",
+    rowGap: 8,
+    marginBottom: 22,
   },
   yearPill: {
-    paddingHorizontal: 18,
-    paddingVertical: 10,
+    width: "18.5%",
+    minHeight: 44,
+    alignItems: "center",
+    justifyContent: "center",
     borderRadius: 24,
     backgroundColor: WhiteAlpha[6],
     borderWidth: 1,
     borderColor: WhiteAlpha[10],
   },
   yearPillActive: {
-    backgroundColor: WrappedPalette.green,
-    borderColor: WrappedPalette.green,
+    backgroundColor: WrappedPalette.gold,
+    borderColor: WrappedPalette.gold,
   },
   yearPillText: {
     fontSize: 14,
     fontWeight: "600",
-    color: WhiteAlpha[50],
+    color: WhiteAlpha[90],
   },
   yearPillTextActive: {
     color: Palette.black,
     fontWeight: "800",
   },
   unwrapButton: {
-    borderRadius: 30,
-    overflow: "hidden",
-  },
-  unwrapButtonGradient: {
+    backgroundColor: WrappedPalette.pool,
     paddingVertical: 16,
     paddingHorizontal: 20,
     alignItems: "center",
@@ -289,14 +239,7 @@ const styles = StyleSheet.create({
     fontSize: 16,
     textAlign: "center",
     fontWeight: "900",
-    color: Palette.black,
-    letterSpacing: 2,
-  },
-  searchFooter: {
-    fontSize: 14,
-    color: WhiteAlpha[35],
-    textAlign: "center",
-    lineHeight: 22,
+    color: WrappedPalette.midnight,
   },
   offlineBanner: {
     flexDirection: "row",

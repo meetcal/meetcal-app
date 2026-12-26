@@ -1,108 +1,94 @@
 import React from "react";
 import { StyleSheet, View } from "react-native";
+import Animated, { useAnimatedStyle } from "react-native-reanimated";
+import ViewShot from "react-native-view-shot";
 import { SlideText } from "@/components/wrapped/SlideText";
+import { PlatformLifter } from "@/components/wrapped/slides/TitleSlide";
+import { useReveal } from "@/components/wrapped/useReveal";
 import { wrappedStyles } from "@/components/wrapped/wrapped-styles";
-import { Palette, WhiteAlpha } from "@/constants/Palette";
-import { formatMakeRate } from "@/lib/club-recap";
-import type { WrappedStats } from "@/types/wrapped";
+import { WrappedPalette as ink } from "@/constants/Palette";
+import type { WrappedYear } from "@/hooks/useWrappedSearch";
+import { formatRate } from "@/lib/athlete-result-display";
+import { formatReferenceKg, MISSING_REFERENCE_VALUE } from "@/lib/reference-values";
+import { meetCount } from "@/lib/wrapped-slide-copy";
 
 export function ShareSlide({
+  athleteName,
+  yearSearched,
   stats,
-  name,
-  year,
-}: {
-  stats: WrappedStats;
-  name: string;
-  year: number;
+  animate,
+  capture,
+}: WrappedYear & {
+  animate: boolean;
+  capture: React.RefObject<React.ComponentRef<typeof ViewShot> | null>;
 }) {
+  const stamp = useReveal(animate, 980);
+  const print = useAnimatedStyle(() => ({
+    transform: [{ scale: 0.7 + stamp.value * 0.3 }, { rotate: `${(stamp.value - 1) * 14}deg` }],
+  }));
   return (
-    <View style={wrappedStyles.slideInner}>
-      <SlideText style={wrappedStyles.slideTopLabel}>THAT&apos;S A WRAP</SlideText>
-      <View style={styles.shareCenter}>
-        <SlideText style={styles.shareYear}>{year}</SlideText>
-        <SlideText style={styles.shareName}>{name.toUpperCase()}</SlideText>
-
-        <View style={styles.shareSummaryGrid}>
-          <View style={styles.shareSummaryItem}>
-            <SlideText style={styles.shareSummaryValue}>
-{stats.bestSnatch}
-kg
-</SlideText>
-            <SlideText style={styles.shareSummaryLabel}>SNATCH</SlideText>
-          </View>
-          <View style={styles.shareSummaryItem}>
-            <SlideText style={styles.shareSummaryValue}>
-{stats.bestCleanJerk}
-kg
-</SlideText>
-            <SlideText style={styles.shareSummaryLabel}>C&J</SlideText>
-          </View>
-          <View style={styles.shareSummaryItem}>
-            <SlideText style={styles.shareSummaryValue}>
-{stats.bestTotal}
-kg
-</SlideText>
-            <SlideText style={styles.shareSummaryLabel}>TOTAL</SlideText>
-          </View>
-          <View style={styles.shareSummaryItem}>
-            <SlideText style={styles.shareSummaryValue}>{formatMakeRate(stats.makePercentage)}</SlideText>
-            <SlideText style={styles.shareSummaryLabel}>MAKES</SlideText>
-          </View>
+    <Animated.View style={[styles.frame, print]}>
+      <ViewShot
+        ref={capture}
+        style={styles.poster}
+      >
+        <View style={wrappedStyles.row}>
+          <SlideText color={ink.midnight}>MeetCal Wrapped</SlideText>
+          <SlideText color={ink.midnight}>{yearSearched}</SlideText>
         </View>
-      </View>
-    </View>
+        <SlideText
+          color={ink.midnight}
+          size={38}
+          numberOfLines={2}
+        >
+          {athleteName}
+        </SlideText>
+        <View style={{ flex: 1 }}>
+          <PlatformLifter animate={false} />
+        </View>
+        <View style={[wrappedStyles.row, styles.ribbon]}>
+          <SlideText
+            size={19}
+            style={{ flex: 1 }}
+          >
+            {stats.yearRank}
+          </SlideText>
+          <SlideText>{meetCount(stats.totalMeets)}</SlideText>
+        </View>
+        <View style={wrappedStyles.row}>
+          {[
+            ["Snatch", formatReferenceKg(stats.bestSnatch)],
+            ["C&J", formatReferenceKg(stats.bestCleanJerk)],
+            ["Total", formatReferenceKg(stats.bestTotal)],
+            ["Makes", formatRate(stats.makePercentage)],
+          ].filter(([, value]) => value !== MISSING_REFERENCE_VALUE).map(([label, value]) => (
+            <View
+              key={label}
+              style={{ flex: 1 }}
+            >
+              <SlideText
+                size={14}
+                color={ink.blue}
+              >
+                {label}
+              </SlideText>
+              <SlideText
+                size={24}
+                color={ink.midnight}
+                style={{ fontWeight: "900" }}
+              >
+                {value}
+              </SlideText>
+            </View>
+          ))}
+        </View>
+      </ViewShot>
+    </Animated.View>
   );
 }
 
 const styles = StyleSheet.create({
-  shareCenter: {
-    flex: 1,
-    justifyContent: "center",
-    alignItems: "center",
-    width: "100%",
-  },
-  shareYear: {
-    fontSize: 56,
-    fontWeight: "900",
-    color: Palette.white,
-    lineHeight: 56,
-  },
-  shareName: {
-    fontSize: 18,
-    fontWeight: "800",
-    color: WhiteAlpha[70],
-    letterSpacing: 4,
-    marginTop: 8,
-    marginBottom: 32,
-    textAlign: "center",
-  },
-  shareSummaryGrid: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    gap: 12,
-    width: "100%",
-    marginBottom: 36,
-  },
-  shareSummaryItem: {
-    flex: 1,
-    minWidth: "40%",
-    backgroundColor: WhiteAlpha[10],
-    borderRadius: 16,
-    padding: 20,
-    alignItems: "center",
-    borderWidth: 1,
-    borderColor: WhiteAlpha[8],
-  },
-  shareSummaryValue: {
-    fontSize: 28,
-    fontWeight: "900",
-    color: Palette.white,
-    marginBottom: 4,
-  },
-  shareSummaryLabel: {
-    fontSize: 11,
-    fontWeight: "700",
-    color: WhiteAlpha[50],
-    letterSpacing: 2,
-  },
+  frame: { flex: 1, width: "100%", maxWidth: 460, alignSelf: "center" },
+  poster: { flex: 1, padding: 18, backgroundColor: ink.paper, gap: 8 },
+  ribbon: { backgroundColor: ink.blue, marginHorizontal: -18, paddingHorizontal: 18, paddingVertical: 8 },
 });
