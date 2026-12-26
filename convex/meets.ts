@@ -47,7 +47,7 @@ import {
   type EntrantIdentity,
 } from './lib/upcomingEntry';
 import { type Attendance, attendanceByYear, type AttendanceFacts, attendanceOf, type YearAttendance } from './lib/attendance';
-import { apiRowOf, rosterPersonKey } from './lib/lifterKeys';
+import { apiRowOf, rosterPersonKey } from './lib/lifterEntries';
 import { DOCUMENTS_BEFORE_THE_OVERFLOW_PROBE, takeWithinBudget, tooLargeToRead, type DocumentBudget } from './lib/readBudget';
 import { compareBytes } from './lib/sort';
 import { matchingMeetNames, MAX_MATCHING_WORDS, parseMeetNames } from './lib/meetNameMatch';

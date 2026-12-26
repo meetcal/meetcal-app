@@ -1,7 +1,8 @@
 import { countMedals, divisionNamesItsClass, inRosterOrder, rosterEntryFor, medalGroupOf, placeLifters, type MedalCounts, type RankedResult, type RosterEntry } from './medals';
 import { groupBy } from './groupBy';
 import { yearOf } from './dates';
-import { countedKey, countedLifterOf, countedRowKey, entriesOfLifter, soleLiftersAmong } from './lifterKeys';
+import { countedKey, countedLifterOf, countedRowKey, soleLiftersAmong } from './lifterKeys';
+import { entriesOfLifter } from './lifterEntries';
 import { normalizeName } from './names';
 import type { ApiLiftingResult } from './results';
 import { compareBytes } from './sort';

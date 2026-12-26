@@ -1,4 +1,4 @@
-import { RESULTS_VIEW_FORMAT, withPerformanceIds } from './lib/performances';
+import { RESULTS_VIEW_FORMAT, withPerformanceIds } from './lib/performanceIds';
 import { meetResultTitles } from './lib/meetReads';
 import { isListOf, isPairOf, isRecord, isString, isStringList, parsedAs, itemAt } from './lib/json';
 import { STANDARDS_MAX, readAll } from './lib/boundedRead';
@@ -15,7 +15,8 @@ import { addBests, type Candidate, checkLeaderboardArgs, fromCompactRow, isAsked
 import { askedGroup, checkGroupDates } from './lib/group';
 import { ALL_TIME, GROUP_MEDAL_MEMBERS, readGroup, readGroupMedals } from './lib/groupReads';
 import { type GroupLifter, type GroupYear, groupYears as yearsOfGroup, medalsByYear, topLifters } from './lib/groupStats';
-import { matchesHistory, rowsCountedFor, soleLifter } from './lib/lifterKeys';
+import { matchesHistory, soleLifter } from './lib/lifterKeys';
+import { rowsCountedFor } from './lib/lifterEntries';
 import { checkEliteArgs, type EliteAnswer, type EliteMember, type EliteRegistration, type EliteStandard, isLinkedMemberOrNull, isMemberOf, latestRegistration, type LinkedMember, type MemberResult, ownerOfResult, peopleOfNumber, rankAll, standardTables, withoutLotNumberRepeats } from './lib/elite';
 import { byNameThenNewest, computeMeetResults } from './lib/meetData';
 import { editionSummaries, newestEditionFirst, type EditionSummary } from './lib/meetSummary';
@@ -40,7 +41,8 @@ import {
   type AthleteAnswer,
   type AthleteResults,
 } from './lib/lifterHistory';
-import { cleanNameList, distinctNameKeys, newestSpelling, normalizeName } from './lib/names';
+import { cleanNameList, distinctNameKeys, normalizeName } from './lib/names';
+import { newestSpelling } from './lib/nameSpelling';
 import {
   bestsSince,
   hasAnyBest,

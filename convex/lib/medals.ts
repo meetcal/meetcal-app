@@ -6,7 +6,7 @@ import { normalizeGender } from './normalize';
 import { isPlausibleResult } from './plausible';
 import { compareCollated } from './sort';
 import { clubKey } from './clubs';
-import { rosterPersonKey } from './lifterKeys';
+import { rosterPersonKey } from './lifterEntries';
 import { bareWeightClass, classNamedIn } from './weightClass';
 
 export type RankedResult = Pick<

@@ -1,4 +1,4 @@
-import { RESULTS_VIEW_FORMAT } from '../lib/performances';
+import { RESULTS_VIEW_FORMAT } from '../lib/performanceIds';
 import * as Effect from 'effect/Effect';
 import { clubAthleteCounts, computeStats, previousBests, statsInputs, statsViewItems, type PreviousBest } from '../lib/clubStats';
 import { liftersOfEntries } from '../lib/lifterHistory';

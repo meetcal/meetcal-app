@@ -10,7 +10,6 @@ type Performance = Pick<ApiLiftingResult, Identity> & Record<LiftFields, number 
 export type LiftedRow = Pick<ApiLiftingResult, Identity | LiftFields>;
 
 const MEET_EDITION_SPAN_DAYS = 10;
-export const RESULTS_VIEW_FORMAT = 'performances-v1';
 
 export function withinOneEdition(a: string, b: string): boolean {
   return a === b || daysBetween(a, b) <= MEET_EDITION_SPAN_DAYS;
@@ -52,13 +51,4 @@ export function performanceIndexes(rows: readonly Performance[]): number[] {
 export function distinctLifts<Row extends Performance>(rows: readonly Row[]): Row[] {
   const indexes = performanceIndexes(rows);
   return rows.filter((_row, index) => indexes[index] === index);
-}
-
-export function withPerformanceIds(rows: readonly ApiLiftingResult[]): ApiLiftingResult[] {
-  const indexes = performanceIndexes(rows);
-  const repeated = new Set(indexes.filter((owner, index) => owner !== index));
-  return rows.map((row, index) => {
-    const id = indexes[index];
-    return id !== undefined && repeated.has(id) ? { ...row, performance_id: id } : row;
-  });
 }

@@ -3,7 +3,8 @@ import { MAX_LEADERBOARD_YEARS, parseDivision, plausible, qpoints, type RankedFi
 import type { Gender } from './gender';
 import { YEAR_NAMED } from './dates';
 import { genderOfWord } from './gender';
-import { countedLifterOf, entriesOfLifter } from './lifterKeys';
+import { countedLifterOf } from './lifterKeys';
+import { entriesOfLifter } from './lifterEntries';
 import { memberIdNamesLifter } from './memberIds';
 import { normalizeName } from './names';
 import { normalizeGender } from './normalize';

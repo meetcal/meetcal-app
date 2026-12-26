@@ -1,5 +1,6 @@
 import { hasNamesakes } from './lifterKeys';
-import { newestSpellingByAthlete, normalizeName } from './names';
+import { normalizeName } from './names';
+import { newestSpellingByAthlete } from './nameSpelling';
 import type { SearchAnswer } from './nameSearch';
 import type { ApiLiftingResult } from './results';
 
