@@ -65,12 +65,13 @@ export class GroupMembers {
     return folded;
   }
 
-  entered(row: RankedFields, { shared, unlinked }: { shared: boolean; unlinked: boolean }): boolean {
+  entered(row: RankedFields, { shared, unlinked, ofUnknownPerson }: { shared: boolean; unlinked: boolean; ofUnknownPerson: boolean }): boolean {
     const title = this.folded(row.meet);
     const name = normalizeName(row.name);
     const entered = this.namesByTitle.get(title)?.get(name);
     if (!entered) return false;
     const id = countedLifterOf(row);
+    if (ofUnknownPerson && !entered.has(null)) return false;
     const verified = id !== null && entered.has(id);
     if (verified && !unlinked) return true;
     if (this.ambiguous.get(title)?.has(name)) return false;

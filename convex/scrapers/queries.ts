@@ -5,6 +5,7 @@ import { v } from 'convex/values';
 import { internalQuery, type QueryCtx } from '../_generated/server';
 import type { Doc } from '../_generated/dataModel';
 import { meetByName } from '../lib/meetData';
+import { listedResults } from '../lib/results';
 import { holderOfNumber } from '../lib/lifterHistory';
 import { memberIdNamesLifter } from '../lib/memberIds';
 import { meetOfEntries, meetOfSource } from '../lib/sport80Meets';
@@ -51,12 +52,7 @@ export const entriesMeet = internalQuery({
 });
 
 async function hasResultsUnder(ctx: QueryCtx, title: string): Promise<boolean> {
-  return (
-    (await ctx.db
-      .query('lifting_results')
-      .withIndex('by_meet', (q) => q.eq('meet', title))
-      .first()) !== null
-  );
+  return (await listedResults(ctx.db.query('lifting_results').withIndex('by_meet', (q) => q.eq('meet', title))).first()) !== null;
 }
 
 async function missingResultsLink(ctx: QueryCtx, meet: Doc<'meets'>) {

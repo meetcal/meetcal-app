@@ -19,9 +19,10 @@ import {
   pickNewestEvents,
   pickNightlyEvents,
   pickRequestedEvents,
+  resultValues,
   type ResultRow,
 } from './parse/sport80';
-import { chunks } from '../lib/concurrency';
+import { refusedResults, resultBatches } from '../lib/results';
 import { computing } from '../lib/effects';
 import { sourcesFailed, type SourceFailure } from '../lib/cronAlerts';
 import { backfillStateArgs, carryFailures, runBackfillStep, type BackfillStep } from './lib/backfill';
@@ -171,7 +172,7 @@ export const run = internalAction({
 });
 
 type MeetRead = RunResult['meets'][number];
-type WriteCounts = { inserted: number; updated: number; unchanged: number };
+type WriteCounts = { inserted: number; updated: number; unchanged: number; ambiguous: number; refused: number };
 
 const readMeet = Effect.fnUntraced(function* (
   api: Sport80,
@@ -213,13 +214,19 @@ const storeMeet = Effect.fnUntraced(function* (
   if (tooManyUnreadable(outcome.failed, rows.length)) {
     failures.push({ source, error: `${outcome.failed} of ${rows.length} rows unreadable (payload changed?), those not stored` });
   }
+  let ambiguous = 0;
+  let refused = 0;
+  const incomplete = !!notWhole || outcome.failed > 0;
   const writeRows = Effect.gen(function* () {
-    for (const batch of chunks(valid, INGEST_BATCH)) {
+    const batches = yield* computing(() => resultBatches(valid.map(storedResult), INGEST_BATCH));
+    for (const batch of batches) {
       yield* computing(() => budget.writeOnlyBeforeTheHardStop());
-      const counts = yield* storing((): Promise<WriteCounts> => ctx.runMutation(internal.ingest.upsertLiftingResults, { allowShrink, rows: batch.map(storedResult) }));
+      const counts = yield* storing((): Promise<WriteCounts> => ctx.runMutation(internal.ingest.upsertLiftingResults, { allowShrink, incomplete, rows: batch }));
       outcome.inserted += counts.inserted;
       outcome.updated += counts.updated;
       outcome.unchanged += counts.unchanged;
+      ambiguous += counts.ambiguous;
+      refused += counts.refused;
     }
   });
   const written = yield* Effect.result(writeRows);
@@ -228,6 +235,8 @@ const storeMeet = Effect.fnUntraced(function* (
     return { outcome, stored: false };
   }
   const stored = valid.length > 0;
+  if (ambiguous > 0) console.warn(`sport80: ${source}: ${ambiguous} result(s) wait for a lifter match`);
+  if (refused > 0) failures.push({ source, error: refusedResults(refused) });
   if (outcome.failed > 0 || valid.length === 0) return { outcome, stored };
   if (notWhole) {
     failures.push({ source, error: `stale results not deleted: ${notWhole}` });
@@ -239,10 +248,17 @@ const storeMeet = Effect.fnUntraced(function* (
     for (let call = 0; call < MAX_PRUNE_CALLS; call++) {
       yield* computing(() => budget.writeOnlyBeforeTheHardStop());
       const pruned = yield* storing(
-        (): Promise<{ deleted: number; remaining: number }> => ctx.runMutation(internal.ingest.pruneEventResults, { eventId: storedEventId, federation, keep, allowShrink }),
+        (): Promise<{ deleted: number; remaining: number; unresolved: number }> => ctx.runMutation(internal.ingest.pruneEventResults, { eventId: storedEventId, federation, keep, allowShrink }),
       );
       outcome.deleted += pruned.deleted;
-      if (pruned.remaining === 0 || pruned.deleted === 0) break;
+      if (pruned.remaining === 0) {
+        if (pruned.unresolved > 0) console.warn(`sport80: ${source}: ${pruned.unresolved} unresolved result(s) left the table and stay stored`);
+        break;
+      }
+      if (pruned.deleted === 0 || call + 1 === MAX_PRUNE_CALLS) {
+        failures.push({ source, error: `${pruned.remaining} stale results still awaiting deletion` });
+        break;
+      }
     }
   });
   const deleted = yield* Effect.result(deleteStaleRows);
@@ -257,16 +273,7 @@ function storedResult(row: ResultRow) {
     date: row.date,
     name: row.name!,
     age: row.age ?? undefined,
-    bodyWeight: row.bodyWeight ?? undefined,
-    snatch1: row.snatch1 ?? undefined,
-    snatch2: row.snatch2 ?? undefined,
-    snatch3: row.snatch3 ?? undefined,
-    snatchBest: row.snatchBest ?? undefined,
-    cj1: row.cj1 ?? undefined,
-    cj2: row.cj2 ?? undefined,
-    cj3: row.cj3 ?? undefined,
-    cjBest: row.cjBest ?? undefined,
-    total: row.total ?? undefined,
+    ...resultValues(row),
     adaptive: row.adaptive,
     federation: row.federation,
   };

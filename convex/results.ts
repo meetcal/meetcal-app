@@ -51,6 +51,7 @@ import {
   isApiLiftingResults,
   namedBests,
   toApiLiftingResult,
+  unresolvedResult,
   ZERO_BESTS,
   type ApiLiftingResult,
   type NamedBests,
@@ -86,7 +87,7 @@ export const leaderboardPage = internalQuery({
       .withIndex('by_date', (q) => q.gte('date', start).lte('date', end))
       .paginate({ cursor, numItems: LEADERBOARD_PAGE_SIZE });
     return {
-      json: JSON.stringify(result.page.map((row) => toCompactRow(toApiLiftingResult(row)))),
+      json: JSON.stringify(result.page.filter((row) => !unresolvedResult(row)).map((row) => toCompactRow(toApiLiftingResult(row)))),
       isDone: result.isDone,
       continueCursor: result.continueCursor,
     };
@@ -233,7 +234,7 @@ export const eliteResults = internalQuery({
       key,
       {
         sole: soleLifter(rows),
-        linked: rows.some((row) => row.lifter_id !== undefined),
+        linked: rows.some((row) => row.lifter_id !== undefined || row.matched_to_name),
         rows: rows.filter((row) => row.federation === 'USAW' && row.date >= from && row.date <= to).map(toCompactRow),
       },
     ]);
@@ -343,8 +344,8 @@ export const groupMedals = premiumQuery('results:groupMedals', {
     requireTextList('members', members.map((member) => typeof member === 'string' ? member : member.name), GROUP_MEDAL_MEMBERS);
     const lifterIds = members.flatMap((member) => typeof member === 'string' || member.lifter === null ? [] : [member.lifter]);
     if (lifterIds.length) requireTextList('lifters', lifterIds, GROUP_MEDAL_MEMBERS);
-    const { results, roster } = await medalField(ctx, meets);
-    return editionMedals(results, roster, members, dates);
+    const { results, roster, rosterMeets } = await medalField(ctx, meets);
+    return editionMedals(results, roster, members, dates, rosterMeets);
   },
 });
 

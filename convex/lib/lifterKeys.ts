@@ -3,7 +3,7 @@ import { groupBy } from './groupBy';
 
 export type LifterKey = string;
 
-export type CountedRow = { lifter_id?: string; sole_lifter_id?: string };
+export type CountedRow = { lifter_id?: string; sole_lifter_id?: string; matched_to_name?: true };
 
 const lifterKeyOf = (lifterId: string): LifterKey => `lifter:${lifterId}`;
 
@@ -15,7 +15,7 @@ export type HistoryMatch = string | { unclaimedFor: string };
 
 export function matchesHistory(row: CountedRow, match: HistoryMatch): boolean {
   if (typeof match === 'string') return row.lifter_id === match;
-  return (countedLifterOf(row) ?? match.unclaimedFor) === match.unclaimedFor;
+  return !row.matched_to_name && (countedLifterOf(row) ?? match.unclaimedFor) === match.unclaimedFor;
 }
 
 export const countedKey = (lifterId: string | null, nameKey: string): LifterKey => (lifterId === null ? unlinkedKeyOf(nameKey) : lifterKeyOf(lifterId));
@@ -31,11 +31,15 @@ export function countedLifters(rows: Iterable<CountedRow>): Set<string> {
   return lifters;
 }
 
-export const hasNamesakes = (rows: Iterable<CountedRow>): boolean => countedLifters(rows).size > 1;
+const holdsAnUnknownPerson = (rows: readonly CountedRow[]): boolean => rows.some((row) => row.matched_to_name);
 
-export function soleLifter(history: Iterable<CountedRow>): string | null {
-  const [only, ...others] = countedLifters(history);
-  return only !== undefined && others.length === 0 ? only : null;
+const peopleCounted = (rows: readonly CountedRow[]): number => countedLifters(rows).size + (holdsAnUnknownPerson(rows) ? 1 : 0);
+
+export const hasNamesakes = (rows: readonly CountedRow[]): boolean => peopleCounted(rows) > 1;
+
+export function soleLifter(history: readonly CountedRow[]): string | null {
+  const [only] = countedLifters(history);
+  return only !== undefined && peopleCounted(history) === 1 ? only : null;
 }
 
 export function countedHistory<Row extends CountedRow>(history: readonly Row[], match: HistoryMatch): Row[] {

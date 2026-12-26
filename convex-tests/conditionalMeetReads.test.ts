@@ -1,4 +1,3 @@
-import { toApiLiftingResult } from '../convex/lib/results';
 import { meetKey } from '../convex/lib/viewKeys';
 import { writeView, jsonChunks } from '../convex/lib/views';
 import { setPremiumModeForTests } from '../convex/lib/access';
@@ -144,11 +143,12 @@ describe('results:byMeet answers a tag', () => {
     const { db } = tracked({ lifting_results: rows });
     const live = await ask(byMeet, db, { meet: MEET });
     const expected = JSON.parse(live.json!);
-    expect(expected).toMatchObject([{ performance_id: 0 }, { performance_id: 0 }, { lifter_id: 'b' }]);
-    expect(expected[2]).not.toHaveProperty('performance_id');
+    const performancesOf = (lifter: string) => expected.filter((row: { lifter_id: string }) => row.lifter_id === lifter).map((row: { performance_id?: number }) => row.performance_id);
+    expect(performancesOf('a')).toEqual([expect.any(Number), performancesOf('a')[0]]);
+    expect(performancesOf('b')).toEqual([undefined]);
     const built = await withViews({ lifting_results: rows });
     expect(await ask(byMeet, built.db, { meet: MEET })).toEqual(live);
-    const legacy = rows.map((row) => toApiLiftingResult(row as never));
+    const legacy = expected.map(({ performance_id: _added, ...row }: { performance_id?: number }) => row);
     await writeView({ db } as never, meetKey(MEET, 'results'), jsonChunks(legacy), []);
     expect(await ask(byMeet, db, { meet: MEET, ifNoneMatch: etagOf(JSON.stringify(legacy)) })).toEqual(live);
   });

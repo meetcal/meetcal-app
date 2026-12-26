@@ -4,7 +4,8 @@ import { isValidIsoDate } from '../../lib/validation';
 import { normalizeGender } from '../../lib/normalize';
 import { DAY_MS, isoDateOf } from '../../lib/dates';
 import { foldDivision } from '../../lib/lifters';
-import { UNDATED_RESULT_DATE } from '../../lib/results';
+import { UNDATED_RESULT_DATE, type ResultValues } from '../../lib/results';
+import { RESULT_COLUMNS } from '../../lib/shrinkGuard';
 import { siteIdOf, type Sport80Federation } from '../../lib/sport80Sites';
 
 export const RECENT_EVENTS = 30;
@@ -106,6 +107,15 @@ export type ResultRow = {
   adaptive: false;
   federation: Sport80Federation;
 };
+
+export function resultValues(row: ResultRow): ResultValues {
+  const read: ResultValues = {};
+  for (const column of RESULT_COLUMNS) {
+    const value = row[column];
+    if (value !== null) read[column] = value;
+  }
+  return read;
+}
 
 type ResultSource = { federation: Sport80Federation; eventId: string; meet: string; day: string };
 

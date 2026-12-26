@@ -22,6 +22,7 @@ import {
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useScreenHorizontalInsets } from "@/hooks/useScreenInsets";
+import { MEETS_LOADING_LABEL } from "@/lib/meets-list-state";
 import { Palette } from "@/constants/Palette";
 
 export default function ClubMeetsListScreen() {
@@ -88,7 +89,7 @@ function ClubMeetsListScreenContent() {
   );
 
   const renderEmptyState = () => {
-    if (isLoading) return <CenteredLoading label="Loading meets..." />;
+    if (isLoading) return <CenteredLoading label={MEETS_LOADING_LABEL} />;
     if (allMeets.length > 0) {
       return <EmptyState title={`No Meets Match "${meetQuery}"`} message="Try a different search." />;
     }

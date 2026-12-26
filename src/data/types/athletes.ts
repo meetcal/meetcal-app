@@ -42,6 +42,7 @@ export interface AthleteMeetResult {
   total: number | null;
   lifter_id?: string;
   sole_lifter_id?: string;
+  matched_to_name?: true;
   matched_memberships?: string[];
   other_memberships?: string[];
 }

@@ -10,6 +10,7 @@ const STORE_KEY = 'meetcal_offline_store';
 
 export interface MeetIndexEntry {
   lastSyncTime: number;
+  resultsSavedAt?: number;
   packageSyncedAt?: number;
   athletesSyncedAt?: number;
   athletesTag?: string;
@@ -83,6 +84,7 @@ function toMeetIndexEntry(value: unknown): MeetIndexEntry | null {
   const timeOrZero = (time: unknown) => (typeof time === 'number' && Number.isFinite(time) ? time : 0);
   return {
     lastSyncTime: timeOrZero(value.lastSyncTime),
+    ...(value.resultsSavedAt === undefined ? {} : { resultsSavedAt: timeOrZero(value.resultsSavedAt) }),
     ...(value.packageSyncedAt !== undefined ? { packageSyncedAt: timeOrZero(value.packageSyncedAt) } : {}),
     athletesSyncedAt: timeOrZero(value.athletesSyncedAt),
     ...(typeof value.athletesTag === 'string' && value.athletesTag.length > 0 ? { athletesTag: value.athletesTag } : {}),

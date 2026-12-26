@@ -1,9 +1,9 @@
-import { countedLifterOf, countedLifters, type CountedRow } from './lifterKeys';
+import { countedLifterOf, type CountedRow, hasNamesakes } from './lifterKeys';
 import { normalizeName } from './names';
 
-export function rowsCountedFor<Row extends CountedRow>(rows: readonly Row[], lifter: string | null): Row[] {
-  const lifters = countedLifters(lifter === null ? rows : [...rows, { lifter_id: lifter }]);
-  return lifters.size <= 1 ? [...rows] : rows.filter((row) => countedLifterOf(row) === lifter);
+export function rowsCountedFor<Row extends CountedRow>(rows: readonly Row[], lifter: string | null, nameIsShared = false): Row[] {
+  const isShared = nameIsShared || hasNamesakes(lifter === null ? rows : [...rows, { lifter_id: lifter }]);
+  return isShared ? rows.filter((row) => countedLifterOf(row) === lifter) : [...rows];
 }
 
 export const apiRowOf = (row: { name: string; lifterId?: string; soleLifterId?: string }) => ({

@@ -327,6 +327,20 @@ describe('one athlete’s results', () => {
     ]);
   });
 
+  it('counts a result a person matched to someone else of the name for neither known lifter', async () => {
+    const name = 'Taylor Johnson';
+    const ctx = lifterWithANamesake(result({ eventId: '602', meet: 'Stranger Open', date: '2025-08-01', snatchBest: 100, cjBest: 120, total: 220, lifterMatch: 'manual' }));
+    const memberships = ['777', '555', '1'].map((memberId) => ({ name, memberId }));
+    const none = { best_snatch: 0, best_cj: 0, best_total: 0 };
+    expect(await handlerOf<Row, unknown>(bests)(ctx, { names: [name], memberships, cutoffDate: '2025-06-15' })).toEqual([
+      { name, ...none, entrants: [
+        { member_id: '777', best_snatch: 70, best_cj: 93, best_total: 163 },
+        { member_id: '555', ...none },
+        { member_id: '1', ...none },
+      ] },
+    ]);
+  });
+
   it('checks the size and contents of membership requests', async () => {
     const { ctx } = twoLifters();
     const name = 'Taylor Johnson';

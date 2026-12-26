@@ -7,9 +7,9 @@ import { performanceIndexes } from '../../convex/lib/performances';
 import { wrappedStats } from '../../convex/lib/wrapped';
 import { calculateAthleteMakeRates } from '@/lib/athlete-make-rates';
 import { athlete, bests, byNames, recent } from '../../convex/results';
-import { resultsByNames } from '@/lib/api/results-api';
+import { resultsByNames, yearBestsOf } from '@/lib/api/results-api';
 import { setApiTransportForTests } from '@/lib/api/transport';
-import { rowsForRequest } from '@/lib/athlete-results-route';
+import { countedRowsOfMember, rowsForRequest } from '@/lib/athlete-results-route';
 import { bestsLoaded } from '@/lib/athlete-bests';
 import { bestsKey } from '@/lib/athletes';
 import { sortSessionAthletes } from '@/lib/session-athlete-sort';
@@ -165,6 +165,16 @@ it('gives neither of two entrants who share a name a result that is not known to
   const twice = [itemAt(entrants, 0), itemAt(entrants, 0)];
   expect(calculateEstimates(twice, await Effect.runPromise(resultsByNames([name], roster))).map(({ bestSnatch }) => bestSnatch)).toEqual([120, 120]);
   expect(await bests([unlinked, { ...result('a', 110, 130), snatch1: 105, snatch2: 110 }])).toEqual([110, null]);
+});
+
+it('keeps a result matched to someone else of the name out of a lifter’s own bests and rows, online and from a download', async () => {
+  installHistory([result('a', 90, 100), { ...result('a', 120, 140), lifterId: undefined, lifterMatch: 'manual', meet: 'Stranger Open' }]);
+  const athletes = ['111111', '222222'].map((memberId) => ({ name, memberId }));
+  const online = await Effect.runPromise(yearBestsOf(athletes));
+  expect(athletes.map((athlete) => online[bestsKey(athlete)]?.bestTotal)).toEqual([190, 0]);
+  const rows = await Effect.runPromise(resultsByNames([name], roster));
+  expect(athletes.map(({ memberId }) => deriveDownloadedBests(countedRowsOfMember(rows, name, memberId)).total)).toEqual([190, null]);
+  expect(rowsForRequest(rows, { name })).toEqual([]);
 });
 
 it('keeps a download made before membership checks readable while the name has one lifter', async () => {

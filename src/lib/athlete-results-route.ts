@@ -1,4 +1,4 @@
-import { countedHistory, hasNamesakes, soleLifter } from '../../convex/lib/lifterKeys';
+import { type CountedRow, countedHistory, hasNamesakes, soleLifter } from '../../convex/lib/lifterKeys';
 import type { AthleteRequest } from '@/lib/api/results-api';
 import type { Href } from 'expo-router';
 
@@ -39,7 +39,7 @@ export function athleteRequestKey(request: AthleteRequest): string {
   return JSON.stringify([request.name, request.lifter ?? '', request.membership ?? '', request.other === true]);
 }
 
-type SelectableRow = { lifter_id?: string; sole_lifter_id?: string; matched_memberships?: string[]; other_memberships?: string[] };
+type SelectableRow = CountedRow & { matched_memberships?: string[]; other_memberships?: string[] };
 
 export const rowsOfMembership = <Row extends SelectableRow>(rows: readonly Row[], membership: string): Row[] =>
   rows.filter((row) => row.matched_memberships?.includes(membership));

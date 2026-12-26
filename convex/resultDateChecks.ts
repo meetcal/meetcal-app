@@ -12,6 +12,7 @@ import { meetsNamed } from './lib/meetData';
 import { ACCEPTED_RESULT_DATES } from './lib/resultDateBaseline';
 import { reviewResultDates, type ResultDateProblem } from './lib/resultDateReview';
 import { eventDateReport, spansSeveralMeets, type EventDateOutliers, type ResultDateOutliers } from './lib/resultDates';
+import { listedInSource } from './lib/results';
 import { compareBytes } from './lib/sort';
 
 type EventDates = { eventId: string; meet: string; dates: Record<string, number> };
@@ -26,7 +27,7 @@ export const resultDatePage = internalQuery({
       .withIndex('by_event_and_name')
       .paginate({ cursor, numItems: RESULT_DATE_PAGE });
     const groups = new Map<string, EventDates>();
-    for (const row of page.page) {
+    for (const row of page.page.filter(listedInSource)) {
       const id = JSON.stringify([row.eventId, row.meet]);
       const group = groups.get(id) ?? { eventId: row.eventId, meet: row.meet, dates: {} };
       group.dates[row.date] = (group.dates[row.date] ?? 0) + 1;
@@ -87,7 +88,7 @@ export const eventDateOutliers = internalQuery({
     const rows = (
       await eventResultDocs(ctx, eventId)
     )
-      .filter((row) => row.meet === meet)
+      .filter((row) => row.meet === meet && listedInSource(row))
       .map((row) => ({ id: row._id, name: row.name, date: row.date, division: row.age ?? null, total: row.total ?? null }))
       .sort((x, y) => compareBytes(x.name, y.name));
     const stored = (await meetsNamed(ctx, meet, MEETS_OF_ONE_NAME_MAX)).map(({ startDate, endDate }) => ({ startDate, endDate }));

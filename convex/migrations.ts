@@ -19,9 +19,10 @@ import {
   athleteKeys,
   deleteResultRows,
   eventResultsByKey,
+  mostLinked,
   recordWrite,
   resultHints,
-  sameResultEntry,
+  sameStoredPerformance,
   type WriteHint,
 } from './ingest';
 import { groupBy } from './lib/groupBy';
@@ -78,13 +79,13 @@ export const countPage = internalQuery({
 });
 
 function isCopy(a: Doc<'lifting_results'>, b: Doc<'lifting_results'>): boolean {
-  return sameEditionDates(a.date, b.date) && sameResultEntry(a, b);
+  return sameEditionDates(a.date, b.date) && sameStoredPerformance(a, b);
 }
 
 function copySets(rows: readonly Doc<'lifting_results'>[]): Doc<'lifting_results'>[][] {
   const sets: Doc<'lifting_results'>[][] = [];
   for (const row of rows) {
-    const set = sets.find((candidate) => isCopy(itemAt(candidate, 0), row));
+    const set = sets.find((candidate) => candidate.every((other) => isCopy(other, row)));
     if (set) set.push(row);
     else sets.push([row]);
   }
@@ -125,8 +126,8 @@ export const dedupeLiftingResults = internalMutation({
     } else {
       const doomed: Doc<'lifting_results'>[] = [];
       for (const set of sets) {
-        const kept = last(set);
-        const older = set.slice(0, -1).slice(0, DEDUPE_BATCH - doomed.length);
+        const kept = last(mostLinked(set));
+        const older = set.filter((row) => row !== kept).slice(0, DEDUPE_BATCH - doomed.length);
         if (older.length === 0) break;
         const legacyId = kept.legacyId ?? older.find((row) => row.legacyId !== undefined)?.legacyId;
         if (legacyId !== kept.legacyId) await ctx.db.patch(kept._id, { legacyId });

@@ -184,6 +184,20 @@ describe('results:groupYears', () => {
     expect((await ranked({ club: CLUB })).rows.map((row) => row.value)).toEqual([160]);
   });
 
+  it.each([['the known lifter', '111111', [160]], ['a number that names nobody', '57', [270, 160]]])('credits a result matched to someone else of the name to no club that entered only %s', async (_who, memberId, totals) => {
+    const { years } = world({
+      athletes: [entered(sharedName, 'Fall Open', { memberId: '111111' }), entered(sharedName, 'Winter Open', { memberId })],
+      lifter_names: [{ athleteId: 'a', nameKey: 'alex kim' }],
+      lifter_memberships: [{ membership: '111111', athleteId: 'a' }],
+      lifting_results: [
+        lifted(sharedName, 'Fall Open', '2026-10-01', [70, 0, 0], [90, 0, 0], { lifterId: 'a' }),
+        lifted(sharedName, 'Winter Open', '2026-12-01', [120, 0, 0], [150, 0, 0], { lifterMatch: 'manual' }),
+      ],
+    });
+    const report = await years({ club: CLUB, topLifters: true });
+    expect(report.top_lifters?.map((lifter) => lifter.best_total)).toEqual(totals);
+  });
+
   it('reads the rosters of many small meets in one query', async () => {
     const meets = Array.from({ length: 30 }, (_, index) => `Open ${index}`);
     const { years, calls } = world({

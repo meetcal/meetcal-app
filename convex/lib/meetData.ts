@@ -1,5 +1,4 @@
 import { isListOf, isPairOf, isRecord, isString, isStringList } from './json';
-import { ATHLETE_RESULTS_MAX, readAll } from './boundedRead';
 import { meetResultDocs, RANGE_RESERVE_FOR_MEET_READS, rosterDocs, sessionDocs, TIMELINE_READ_BATCH } from './meetReads';
 import type { QueryCtx } from '../_generated/server';
 import { isoDateOf } from './dates';
@@ -8,12 +7,11 @@ import type { Doc } from '../_generated/dataModel';
 import { mapInBatches } from './concurrency';
 import { normalizeName } from './names';
 import { hasNamesakes } from './lifterKeys';
-import { apiRowOf } from './lifterEntries';
 import { withPerformanceIds } from './performanceIds';
-import { readSummaries } from './history';
+import { computeHistory, markOf, readSummaries } from './history';
 import { hasSession } from './roster';
 import { athleteGenderLabel } from './normalize';
-import { accumulateBests, bestsSince, namedBests, toApiLiftingResult, ZERO_BESTS, type ApiLiftingResult, type NamedBests, type YearBests } from './results';
+import { bestsSince, compareNewestFirst, namedBests, listedInSource, listedResults, toApiLiftingResult, type ApiLiftingResult, type NamedBests, type YearBests } from './results';
 import { compareBytes, compareCollated } from './sort';
 import { liftersAtRows } from './startList';
 import { apiError, isMeetTimeZone, isValidIsoDate } from './validation';
@@ -335,14 +333,13 @@ async function shownResultBesideHidden(ctx: QueryCtx, meet: string): Promise<Doc
   let after: string | null = null;
   for (const before of [...HIDDEN_IN_INDEX_ORDER, null]) {
     const lower = after;
-    const row = await ctx.db
-      .query('lifting_results')
-      .withIndex('by_meet_and_federation', (q) => {
+    const row = await listedResults(
+      ctx.db.query('lifting_results').withIndex('by_meet_and_federation', (q) => {
         const ofMeet = q.eq('meet', meet);
         const above = lower === null ? ofMeet : ofMeet.gt('federation', lower);
         return before === null ? above : above.lt('federation', before);
-      })
-      .first();
+      }),
+    ).first();
     if (row !== null) return row;
     after = before;
   }
@@ -350,10 +347,7 @@ async function shownResultBesideHidden(ctx: QueryCtx, meet: string): Promise<Doc
 }
 
 export async function shownResultOfMeetWithRanges(ctx: QueryCtx, meet: string): Promise<{ row: Doc<'lifting_results'> | null; ranges: number }> {
-  const first = await ctx.db
-    .query('lifting_results')
-    .withIndex('by_meet', (q) => q.eq('meet', meet))
-    .first();
+  const first = await listedResults(ctx.db.query('lifting_results').withIndex('by_meet', (q) => q.eq('meet', meet))).first();
   if (first === null || isShownByDefault(first.federation)) return { row: first, ranges: 1 };
   return { row: await shownResultBesideHidden(ctx, meet), ranges: SHOWN_RESULT_RANGES };
 }
@@ -371,13 +365,12 @@ async function nextShownResult(ctx: QueryCtx, { after, before }: MeetBounds, bud
   let cursor = after;
   while (budget.ranges >= SHOWN_RESULT_RANGES) {
     budget.ranges -= 1;
-    const row = await ctx.db
-      .query('lifting_results')
-      .withIndex('by_meet', (q) => {
+    const row = await listedResults(
+      ctx.db.query('lifting_results').withIndex('by_meet', (q) => {
         const above = cursor === null ? q : q.gt('meet', cursor);
         return before === undefined ? above : above.lt('meet', before);
-      })
-      .first();
+      }),
+    ).first();
     if (row === null) return { kind: 'end' };
     if (isShownByDefault(row.federation)) return { kind: 'row', row };
     budget.ranges -= SHOWN_BESIDE_HIDDEN_RANGES;
@@ -425,7 +418,7 @@ export function byNameThenNewest(a: { name: string; date: string }, b: { name: s
 }
 
 export async function computeMeetResults(ctx: QueryCtx, meet: string): Promise<ApiLiftingResult[]> {
-  return withPerformanceIds((await meetResultDocs(ctx, meet)).sort(byNameThenNewest).map(toApiLiftingResult));
+  return withPerformanceIds((await meetResultDocs(ctx, meet)).filter(listedInSource).sort((a, b) => byNameThenNewest(a, b) || compareNewestFirst(a, b)).map(toApiLiftingResult));
 }
 
 const TIMELINE_PREFIX = 'single-lifter:';
@@ -455,11 +448,6 @@ export function readTimelinesView(items: readonly unknown[]): { names: string[];
   return { names: first[1], timelines: rest };
 }
 
-function timelinePoint(row: Doc<'lifting_results'>): TimelinePoint {
-  const bests = accumulateBests(ZERO_BESTS, row);
-  return [row.date, bests.best_snatch, bests.best_cj, bests.best_total];
-}
-
 export const timelineKeys = (names: readonly string[]) => Array.from(new Set(names.map(normalizeName))).sort(compareBytes);
 
 const MAX_LIVE_TIMELINES = INDEX_RANGES_ONE_QUERY_MAY_READ - RANGE_RESERVE_FOR_MEET_READS;
@@ -475,15 +463,8 @@ export async function computeTimelines(ctx: QueryCtx, names: readonly string[], 
 
 export async function timelinesFromResults(ctx: QueryCtx, names: readonly string[], horizon: string): Promise<Timeline[]> {
   return mapInBatches(timelineKeys(names), TIMELINE_READ_BATCH, async (key): Promise<Timeline> => {
-    const rows = await readAll(
-      ctx.db
-        .query('lifting_results')
-        .withIndex('by_nameKey_and_date', (q) => q.eq('nameKey', key)),
-      ATHLETE_RESULTS_MAX,
-      'results of one athlete',
-    );
-    const shown = rows.filter((row) => isShownByDefault(row.federation));
-    return [key, hasNamesakes(shown.map(apiRowOf)) ? [] : shown.filter((row) => row.date >= horizon).map(timelinePoint)];
+    const shown = (await computeHistory(ctx, key)).filter((row) => isShownByDefault(row.federation));
+    return [key, hasNamesakes(shown) ? [] : shown.filter((row) => row.date >= horizon).reverse().map(markOf)];
   });
 }
 
@@ -508,6 +489,6 @@ export function packageStaticText(
 ): string {
   return (
     `{"meet":${JSON.stringify(meet)},"schedule":${JSON.stringify(packageSchedule(schedule))},` +
-    `"athletes":${JSON.stringify(athletes)},"meet_results":${JSON.stringify(results)}`
+    `"athletes":${JSON.stringify(athletes)},"meet_results":${JSON.stringify(results.filter((row) => !row.identity_conflict))}`
   );
 }

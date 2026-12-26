@@ -4,7 +4,7 @@ import { RESULT_NAMES_VIEW } from '../convex/lib/viewKeys';
 import { textChunks, writeView } from '../convex/lib/views';
 import { MAX_ATHLETE_CHOICES, type AthleteChoice } from '../convex/lib/athleteChoice';
 import { distinctLifts } from '../convex/lib/performances';
-import { selectWrapped, type WrappedAnswer, wrappedStats } from '../convex/lib/wrapped';
+import { selectWrapped, type WrappedAnswer, wrappedPeople, wrappedStats } from '../convex/lib/wrapped';
 import { search as searchResults, WRAPPED_FALLBACK_NAMES, wrapped } from '../convex/results';
 import { MAX_SEARCH_RESULT_ROWS } from '../convex/lib/nameSearch';
 import { answerPremiumReadsWithoutAPass, fakeMutationCtx, handlerOf } from './support/fakeDb';
@@ -460,6 +460,13 @@ describe('results:wrapped', () => {
     expect(await score(sharedName, false, 2025)).toMatchObject({ names: ['Jordan Example · Florida · Youth', second] });
     expect(await score(first, true, 2025)).toMatchObject({ kind: 'ambiguous' });
     expect(await score(first, true, 2025, 2026)).toMatchObject({ kind: 'athlete', stats: { bestTotal: 180 } });
+  });
+
+  it('offers the results matched to someone else of the name as their own choice beside the known lifter', () => {
+    const known = { ...searchRow(sharedName, '2026-01-20', 190), lifter_id: senior };
+    const unlinkedRow = searchRow(sharedName, '2026-02-01', 120);
+    expect(wrappedPeople([known, { ...unlinkedRow, matched_to_name: true }])).toEqual({ ids: [senior, undefined], truncated: false });
+    expect(wrappedPeople([known, unlinkedRow])).toEqual({ ids: [senior], truncated: false });
   });
 
   it('keeps equal labels and unlinked results separately selectable without publishing IDs', async () => {

@@ -22,6 +22,8 @@ import {
 import { FallbackHeader } from "@/components/ui/FallbackHeader";
 import { SubscriptionGate } from "@/components/ui/SubscriptionGate";
 import { useScreenHorizontalInsets } from "@/hooks/useScreenInsets";
+import { useRefreshMeets } from "@/hooks/useRefreshMeets";
+import { noMeetsMessage } from "@/lib/meets-list-state";
 
 const OFFLINE_DATA_ROUTE = "/schedule-toolbar/offline-data";
 
@@ -36,8 +38,10 @@ export default function OfflineDataScreen() {
 function OfflineDataContent() {
   const screenInsets = useScreenHorizontalInsets();
   const colors = useAppColors();
+  const { refreshing: isRefreshingMeets, onRefresh: refreshMeets } = useRefreshMeets();
   const {
     isMeetLoading,
+    meetsState,
     filteredMeets,
     downloadingItems,
     downloadStatuses,
@@ -172,8 +176,18 @@ function OfflineDataContent() {
                 <ThemedText
                   style={[styles.emptyText, { color: colors.secondaryText }]}
                 >
-                  No meets available right now.
+                  {noMeetsMessage(isRefreshingMeets ? "loading" : meetsState, "No meets available right now.")}
                 </ThemedText>
+                {meetsState === "failed" && !isRefreshingMeets && (
+                  <Pressable
+                    accessibilityRole="button"
+                    onPress={() => void refreshMeets()}
+                    hitSlop={8}
+                    style={({ pressed }) => [styles.retry, pressed && { opacity: 0.7 }]}
+                  >
+                    <ThemedText style={[styles.emptyText, { color: colors.link }]}>Retry</ThemedText>
+                  </Pressable>
+                )}
               </View>
             )}
             {filteredMeets.map((meet) => {
@@ -264,6 +278,10 @@ const styles = StyleSheet.create({
   },
   emptyText: {
     fontSize: 14,
+  },
+  retry: {
+    alignSelf: "flex-start",
+    marginTop: 12,
   },
   headerActions: {
     flexDirection: "row",

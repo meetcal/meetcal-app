@@ -10,7 +10,7 @@ import { chunks } from './lib/concurrency';
 import { isoDaysAfter } from './lib/dates';
 import { foldDivision, SOURCE_DATE_TOLERANCE_DAYS } from './lib/lifters';
 import { duplicateMeet, MAX_MEET_CANDIDATES, meetCandidates, type ClusterMatches, type MeetMatch, type ResultDateOutliers } from './lib/resultDates';
-import { isDatedResult } from './lib/results';
+import { isDatedResult, listedInSource } from './lib/results';
 import { RESULT_COLUMNS } from './lib/shrinkGuard';
 import { attempting, computing, runHandler } from './lib/effects';
 
@@ -46,7 +46,7 @@ export const rowMatches = internalQuery({
       );
       answer.push(
         near
-          .filter((other) => isDatedResult(other.date) && (other.eventId !== row.eventId || other.meet !== row.meet))
+          .filter((other) => listedInSource(other) && isDatedResult(other.date) && (other.eventId !== row.eventId || other.meet !== row.meet))
           .map((other) => ({ id: other._id, eventId: other.eventId, meet: other.meet, date: other.date, sameResult: isSameResult(row, other) })),
       );
     }

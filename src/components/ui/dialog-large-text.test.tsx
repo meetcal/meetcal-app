@@ -5,6 +5,7 @@ import { act, type ReactTestInstance, type ReactTestRenderer } from "react-test-
 import { CalendarDestinationPickerModal } from "@/components/calendar/CalendarDestinationPickerModal";
 import EventInfoScreen from "@/components/info/EventInfoScreen";
 import { MeetSelectionModal } from "@/components/schedule/MeetSelectionModal";
+import type { MeetsListState } from "@/lib/meets-list-state";
 import { OnboardingView } from "@/components/schedule/OnboardingView";
 import { UpdateNotification } from "@/components/schedule/UpdateNotification";
 import ActionModal from "@/components/start-list/ActionModal";
@@ -51,7 +52,7 @@ const saveAthletes = (
   />
 );
 
-const meetSelector = (
+const meetSelector = (meetsState: MeetsListState) => (
   <MeetSelectionModal
     visible
     onClose={noop}
@@ -60,6 +61,7 @@ const meetSelector = (
     onSelectMeet={async () => {}}
     onRefresh={async () => {}}
     isRefreshing={false}
+    meetsState={meetsState}
   />
 );
 
@@ -115,7 +117,9 @@ it.each([
   ["update-notification", () => renderTree(<UpdateNotification />), "A new version", ["Later", "Update Now"]],
   ["venue-map-chooser", openVenueMap, "PDF Apple Maps", ["Cancel"]],
   ["save-athletes-modal", () => renderTree(saveAthletes), "Download Shareable Schedule", ["Close"]],
-  ["meet-selection-modal", () => renderTree(meetSelector), "No meets within", ["Close meet selector"]],
+  ["meet-selection-modal", () => renderTree(meetSelector("ready")), "No meets within", ["Close meet selector"]],
+  ["meet-selection-modal", () => renderTree(meetSelector("failed")), "Couldn't load meets.", ["Close meet selector"]],
+  ["meet-selection-modal", () => renderTree(meetSelector("loading")), "Loading meets...", ["Close meet selector"]],
   ["calendar-picker", () => renderTree(calendarPicker), "No writable calendars", ["Close", "Clear Selection"]],
 ])("%s scrolls its text and keeps the way out in view", (testID, open, text, waysOut) => {
   const { card, scrolls, body } = dialogIn(open(), testID);

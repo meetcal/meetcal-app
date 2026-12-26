@@ -1,3 +1,4 @@
+import { listedInSource } from '../lib/results';
 import { changedFields, itemAt, typedKeys } from '../lib/json';
 import { MEETS_MAX, MEET_RESULTS_MAX, MEET_RESULT_TITLES_MAX, readAll } from '../lib/boundedRead';
 import { v, type Infer } from 'convex/values';
@@ -89,15 +90,14 @@ export const setMeetResultTitles = internalMutation({
 async function resultCounts(ctx: MutationCtx, titles: readonly string[]): Promise<Record<string, number>> {
   const counts: Record<string, number> = {};
   for (const title of titles) {
-    counts[title] = (
-      await readAll(
-        ctx.db
-          .query('lifting_results')
-          .withIndex('by_meet', (q) => q.eq('meet', title)),
-        MEET_RESULTS_MAX,
-        'results of one meet',
-      )
-    ).length;
+    const rows = await readAll(
+      ctx.db
+        .query('lifting_results')
+        .withIndex('by_meet', (q) => q.eq('meet', title)),
+      MEET_RESULTS_MAX,
+      'results of one meet',
+    );
+    counts[title] = rows.filter(listedInSource).length;
   }
   return counts;
 }

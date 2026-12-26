@@ -69,7 +69,7 @@ export const histories = internalQuery({
       return withTotalPrs(history, lifter)
         .reverse()
         .filter(({ row }) => row.date >= from && row.date <= to)
-        .map(({ row, totalPr, unlinked }) => [toCompactRow(row), totalPr, shared, unlinked]);
+        .map(({ row, totalPr, unlinked }) => [toCompactRow(row), totalPr, shared, unlinked, row.matched_to_name === true]);
     }));
     return JSON.stringify(answers.flat());
   },

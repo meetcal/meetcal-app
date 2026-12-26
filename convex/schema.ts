@@ -86,11 +86,14 @@ export const wchResultFileFields = {
     checkedAt: v.number(),
 };
 
-export const lifterMatch = v.union(v.literal('history'), v.literal('fit'));
+export const lifterMatch = v.union(v.literal('history'), v.literal('fit'), v.literal('manual'));
 
 export const lifterLinkFields = {
+    identityConflict: v.optional(v.union(v.literal('collision'), v.literal('unmatched'), v.literal('reopened'), v.literal('waiting'))),
     lifterId: v.optional(v.string()),
     lifterMatch: v.optional(lifterMatch),
+    handMatched: v.optional(v.boolean()),
+    nameShared: v.optional(v.boolean()),
     soleLifterId: v.optional(v.string()),
 };
 
@@ -219,7 +222,8 @@ export default defineSchema({
     .index('by_event_and_name', ['eventId', 'name'])
     .index('by_federation_age_and_date', ['federation', 'age', 'date'])
     .index('by_adaptive_and_date', ['adaptive', 'date'])
-    .index('by_nameKey_and_date', ['nameKey', 'date']),
+    .index('by_nameKey_and_date', ['nameKey', 'date'])
+    .index('by_identityConflict', ['identityConflict']),
 
   lifters: defineTable(liftersFields).index('by_athleteId', ['athleteId']).index('by_nameKey', ['nameKey']),
 
