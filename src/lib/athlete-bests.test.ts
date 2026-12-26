@@ -2,9 +2,12 @@ import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 
 import type { AthleteBests, AthleteMeetResult, LiftResult } from "@/data/types/athletes";
+import type { BestsOwner } from "@/lib/athletes";
+import type { SavedBests } from "@/lib/database/athlete-bests-store";
 import { promised } from "@/lib/effects";
 import { compareStartListAthletes } from "@/lib/start-list-utils";
 import { itemAt } from "@/test-support/checked-access";
+import { bestsByOwner } from "@/test-support/athlete-bests";
 import { flushPromises } from "@/test-support/async";
 
 const mockBug = new TypeError("not a function");
@@ -21,11 +24,11 @@ const mockLatestRows = jest.fn();
 
 jest.mock("@/lib/api/results-api", () => ({
   SMALL_ROWS_NAMES_CHUNK_SIZE: jest.requireActual("@/lib/api/results-api").SMALL_ROWS_NAMES_CHUNK_SIZE,
-  yearBestsByNames: (names: string[], cutoffDate?: string, options?: { latestWhenEmpty?: boolean }) =>
+  yearBestsOf: (athletes: BestsOwner[], cutoffDate?: string, options?: { latestWhenEmpty?: boolean }) =>
     mockAttempted(() =>
       jest
         .requireActual("@/test-support/latest-bests")
-        .answerBestsOrLatest(names, cutoffDate, options, mockFetchApiYearBestsByNames, mockLatestRows),
+        .answerBestsOrLatest(athletes.map(({ name }) => name), cutoffDate, options, mockFetchApiYearBestsByNames, mockLatestRows),
     ),
 }));
 
@@ -38,8 +41,9 @@ jest.mock("@/lib/database/athlete-history-store", () => ({
 }));
 jest.mock("@/lib/database/athlete-bests-store", () => ({
   ...jest.requireActual("@/lib/database/athlete-bests-store"),
-  storedAthleteBests: (...args: any[]) => mockAttempted(() => mockGetStoredAthleteBestsForNames(...args)),
-  athleteBestsSaved: (...args: any[]) => mockAttempted(() => mockSaveAthleteBestsBatch(...args)),
+  storedAthleteBests: (athletes: BestsOwner[]) => mockAttempted(() => mockGetStoredAthleteBestsForNames(athletes.map(({ name }) => name))),
+  athleteBestsSaved: (saved: SavedBests[], source: string) =>
+    mockAttempted(() => mockSaveAthleteBestsBatch(Object.fromEntries(saved.map(({ owner, bests: kept }) => [owner.name, kept])), source)),
 }));
 
 function answerWindow(bests: { bestSnatch: number; bestCJ: number; bestTotal: number }) {
@@ -78,12 +82,14 @@ function liftRow(overrides: Partial<AthleteMeetResult>): AthleteMeetResult {
 
 type ShownBests = Record<string, AthleteBests>;
 
+const named = (names: readonly string[]): BestsOwner[] => names.map((name) => ({ name }));
+
 const loadingBests = ({ bestsLoaded, storedBestsFor }: typeof import("@/lib/athlete-bests")) => ({
   loadBests: (names: readonly string[], { onDownloaded }: { onDownloaded?: (bests: ShownBests) => void } = {}) =>
-    promised(bestsLoaded(names, onDownloaded && ((found) => Effect.sync(() => onDownloaded(found))))),
-  readStoredBests: (names: readonly string[]) => promised(storedBestsFor(names)),
-  preloadYearBests: (names: readonly string[]) => void Effect.runFork(Effect.ignore(bestsLoaded(names))),
-  startLoading: (names: readonly string[]) => jest.requireActual<typeof Effect>("effect/Effect").runFork(bestsLoaded(names)),
+    promised(bestsLoaded(named(names), onDownloaded && ((found) => Effect.sync(() => onDownloaded(found))))),
+  readStoredBests: (names: readonly string[]) => promised(storedBestsFor(named(names))),
+  preloadYearBests: (names: readonly string[]) => void Effect.runFork(Effect.ignore(bestsLoaded(named(names)))),
+  startLoading: (names: readonly string[]) => jest.requireActual<typeof Effect>("effect/Effect").runFork(bestsLoaded(named(names))),
 });
 
 let athleteBests: ReturnType<typeof loadingBests>;
@@ -557,7 +563,8 @@ describe("the Start List sort without a connection", () => {
     );
 
     const forSort = await athleteBests.loadBests(["Amy", "Bea", "Cat"]);
-    const sorted = ["Cat", "Amy", "Bea"].map(lifter).sort(compareStartListAthletes("bestTotal", forSort));
+    const listed = ["Cat", "Amy", "Bea"].map(lifter);
+    const sorted = [...listed].sort(compareStartListAthletes("bestTotal", bestsByOwner(forSort, listed)));
 
     expect(sorted.map(({ name }) => name)).toEqual(["Bea", "Amy", "Cat"]);
     expect(forSort).toEqual({ Amy: bests(96, 114, 210), Bea: bests(120, 150, 270) });

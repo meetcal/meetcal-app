@@ -4,7 +4,7 @@ import { setWithinLimit } from '@/lib/bounded-map';
 import { logged, loggedAs } from '@/lib/device-storage';
 import { isRecord } from '@/lib/is-record';
 import type { AthleteBests } from '@/data/types/athletes';
-import { normalizeAthleteName, uniqueAthleteNames } from '@/lib/athletes';
+import { bestsKey, type BestsOwner, normalizeAthleteName, uniqueBestsOwners } from '@/lib/athletes';
 import { readOldFormat } from '@/lib/old-formats';
 import { getAthleteBestsKey, legacyAthleteKeyName } from './offline-storage-keys';
 import { storedTexts, storeTexts } from './storage-batches';
@@ -15,12 +15,13 @@ export const ATHLETE_BESTS_EMPTY_TTL_MS = 24 * 60 * 60 * 1000;
 
 const ATHLETE_BESTS_FORMAT_VERSION = 3;
 const ATHLETE_BESTS_MEMORY_LIMIT = 2000;
-const memory = new Map<string, { bests: AthleteBests; fetchedAt: number }>();
+const memory = new Map<string, { nameKey: string; bests: AthleteBests; fetchedAt: number }>();
 
 export type StoredAthleteBests = {
   bests: AthleteBests;
   fetchedAt: number;
   isFresh: boolean;
+  own?: true;
   legacy?: true;
 };
 
@@ -38,12 +39,17 @@ export function isAthleteBestsFresh(
   return fetchedAt > 0 && age >= 0 && age < ttl;
 }
 
-export function rememberBests(name: string, bests: AthleteBests, fetchedAt: number): void {
-  setWithinLimit(memory, normalizeAthleteName(name), { bests, fetchedAt }, ATHLETE_BESTS_MEMORY_LIMIT);
+function storageKeyOf({ name, memberId }: BestsOwner): string {
+  return getAthleteBestsKey(normalizeAthleteName(name), memberId);
 }
 
-export function recallBests(name: string): AthleteBests | null {
-  const key = normalizeAthleteName(name);
+export function rememberBests(owner: BestsOwner, bests: AthleteBests, fetchedAt: number): void {
+  const nameKey = normalizeAthleteName(owner.name);
+  setWithinLimit(memory, storageKeyOf(owner), { nameKey, bests, fetchedAt }, ATHLETE_BESTS_MEMORY_LIMIT);
+}
+
+export function recallBests(owner: BestsOwner): AthleteBests | null {
+  const key = storageKeyOf(owner);
   const entry = memory.get(key);
   if (!entry) return null;
   if (isAthleteBestsFresh(entry.bests, entry.fetchedAt, Date.now())) return entry.bests;
@@ -52,8 +58,7 @@ export function recallBests(name: string): AthleteBests | null {
 }
 
 export function forgetBests(names?: ReadonlySet<string>): void {
-  if (!names) memory.clear();
-  else for (const key of names) memory.delete(key);
+  for (const [key, { nameKey }] of memory) if (!names || names.has(nameKey)) memory.delete(key);
 }
 
 function toStoredBestsValue(value: unknown): AthleteBests | null {
@@ -85,59 +90,61 @@ function parseStoredAthleteBests(payload: string): Omit<StoredAthleteBests, 'isF
       typeof candidate.fetchedAt === 'number' && Number.isFinite(candidate.fetchedAt)
         ? candidate.fetchedAt
         : 0;
-    return bests ? { bests, fetchedAt } : null;
+    return bests ? { bests, fetchedAt, ...(candidate.own === true ? { own: true } : {}) } : null;
   }
   if (candidate.v !== undefined) return null;
   const unversioned = readOldFormat('athleteBestsWithoutVersion', () => toStoredBestsValue(parsed));
   return unversioned ? { bests: unversioned, fetchedAt: 0, legacy: true } : null;
 }
 
+export type SavedBests = { owner: BestsOwner; bests: AthleteBests; own?: boolean };
+
 export function athleteBestsSaved(
-  bestsByName: Record<string, AthleteBests>,
-  source: 'package' | 'lookup',
+  saved: readonly SavedBests[],
+  source: 'package' | 'history' | 'lookup',
   now: number = Date.now(),
 ) {
   const entries: [string, string][] = [];
   const names = new Set<string>();
-  for (const [name, bests] of Object.entries(bestsByName)) {
-    const key = normalizeAthleteName(name);
-    if (!key) continue;
-    names.add(key);
+  for (const { owner, bests, own } of saved) {
+    const name = normalizeAthleteName(owner.name);
+    if (!name) continue;
+    names.add(name);
     const fetchedAt = source === 'package' && !hasAnyAthleteBest(bests) ? 0 : now;
-    entries.push([getAthleteBestsKey(key), JSON.stringify({ v: ATHLETE_BESTS_FORMAT_VERSION, fetchedAt, bests })]);
+    entries.push([storageKeyOf(owner), JSON.stringify({ v: ATHLETE_BESTS_FORMAT_VERSION, fetchedAt, bests, ...(own ? { own } : {}) })]);
   }
   return storeTexts(entries).pipe(
     Effect.map(() => {
-      if (source === 'package') forgetBests(names);
+      if (source !== 'lookup') forgetBests(names);
     }),
     Effect.tapError(logged('Error saving athlete bests:')),
   );
 }
 
-export const storedAthleteBests = Effect.fnUntraced(function* (athleteNames: readonly string[], now: number = Date.now()) {
-  const keysByName = uniqueAthleteNames(athleteNames)
-    .map((name) => ({ name, normalized: normalizeAthleteName(name) }))
-    .filter(({ normalized }) => normalized.length > 0)
-    .map(({ name, normalized }) => ({ name, key: getAthleteBestsKey(normalized) }));
-  const payloads = yield* storedTexts(keysByName.map(({ key }) => key));
+type ParsedBests = Omit<StoredAthleteBests, 'isFresh'>;
+
+function bestsFor(ofMember: ParsedBests | null, ofName: ParsedBests | null): ParsedBests | null {
+  if (!ofMember || !ofName) return ofMember ?? ofName;
+  return ofMember.own || ofMember.fetchedAt >= ofName.fetchedAt ? ofMember : ofName;
+}
+
+export const storedAthleteBests = Effect.fnUntraced(function* (athletes: readonly BestsOwner[], now: number = Date.now()) {
+  const owners = uniqueBestsOwners(athletes).filter(({ name }) => normalizeAthleteName(name).length > 0);
+  const payloads = yield* storedTexts([...new Set(owners.flatMap((owner) => [storageKeyOf(owner), storageKeyOf({ name: owner.name })]))]);
   const legacyKeys = new Map<string, string>();
-  for (const { name, key } of keysByName) {
-    if (payloads.get(key)) continue;
-    const legacyName = legacyAthleteKeyName(name);
+  for (const { name } of owners) {
+    const legacyName = payloads.get(storageKeyOf({ name })) ? null : legacyAthleteKeyName(name);
     if (legacyName) legacyKeys.set(name, getAthleteBestsKey(legacyName));
   }
-  const legacyPayloads = yield* storedTexts(Array.from(legacyKeys.values()));
-  const byName: Record<string, StoredAthleteBests> = {};
-  for (const { name, key } of keysByName) {
+  const legacyPayloads = yield* storedTexts(Array.from(new Set(legacyKeys.values())));
+  const parsed = (payload: string | null | undefined) => (payload ? parseStoredAthleteBests(payload) : null);
+  const byOwner: Record<string, StoredAthleteBests> = {};
+  for (const owner of owners) {
+    const { name, memberId } = owner;
     const legacyKey = legacyKeys.get(name);
-    const payload = payloads.get(key) ?? (legacyKey ? legacyPayloads.get(legacyKey) : undefined);
-    if (!payload) continue;
-    const stored = parseStoredAthleteBests(payload);
-    if (!stored) continue;
-    byName[name] = {
-      ...stored,
-      isFresh: isAthleteBestsFresh(stored.bests, stored.fetchedAt, now),
-    };
+    const ofName = parsed(payloads.get(storageKeyOf({ name })) ?? (legacyKey ? legacyPayloads.get(legacyKey) : undefined));
+    const stored = bestsFor(memberId ? parsed(payloads.get(storageKeyOf(owner))) : null, ofName);
+    if (stored) byOwner[bestsKey(owner)] = { ...stored, isFresh: isAthleteBestsFresh(stored.bests, stored.fetchedAt, now) };
   }
-  return byName;
+  return byOwner;
 }, Effect.catch(loggedAs<Record<string, StoredAthleteBests>>({}, 'Error getting cached athlete bests:')));

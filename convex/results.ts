@@ -10,7 +10,7 @@ import { action, internalQuery, query } from './_generated/server';
 import { internal } from './_generated/api';
 import { canadianLifters } from './lib/wchLifters';
 import { WCH_FEDERATION, WCH_ID_PREFIX } from './lib/wch';
-import { historyRows, latestMeetBests, readSummaries, type Mark, type Summary } from './lib/history';
+import { historyRows, latestMeetBests, markOf, readSummaries, type Mark, type Summary } from './lib/history';
 import { addBests, type Candidate, checkLeaderboardArgs, fromCompactRow, isAskedFederation, type LeaderboardRow, leaderboardRow, monthSlices, parseCompactRows, pruneBests, rankBests, type RankedFields, toCompactRow, readCompactRow } from './lib/leaderboard';
 import { askedGroup, checkGroupDates } from './lib/group';
 import { ALL_TIME, GROUP_MEDAL_MEMBERS, readGroup, readGroupMedals } from './lib/groupReads';
@@ -27,6 +27,7 @@ import {
   athleteResults,
   choiceOf,
   choicesInOrder,
+  entrantHistories,
   hasResults,
   lifterById,
   lifterCard,
@@ -40,6 +41,7 @@ import {
   unlinked,
   type AthleteAnswer,
   type AthleteResults,
+  type EntrantHistory,
 } from './lib/lifterHistory';
 import { cleanNameList, distinctNameKeys, normalizeName } from './lib/names';
 import { newestSpelling } from './lib/nameSpelling';
@@ -396,15 +398,32 @@ export function answerBests(summaries: Map<string, Summary>, names: readonly str
   return namedBests(names, bestByKey);
 }
 
-export type NamedBestsOrLatest = NamedBests & { latest?: true };
+type OrLatest<Bests extends YearBests> = Bests & { latest?: true };
+
+export type NamedBestsOrLatest = OrLatest<NamedBests>;
+
+const orLatest = <Bests extends YearBests>(bests: Bests, newest: readonly ApiLiftingResult[]): OrLatest<Bests> =>
+  hasAnyBest(bests) ? bests : { ...bests, ...(latestMeetBests(newest) ?? ZERO_BESTS), latest: true };
 
 export function answerBestsOrLatest(summaries: Map<string, Summary>, names: readonly string[], cutoff: string): NamedBestsOrLatest[] {
   return answerBests(summaries, names, cutoff).map((row) => {
-    if (hasAnyBest(row)) return row;
     const summary = summaries.get(normalizeName(row.name));
-    if (summary?.sharedName) return row;
-    const latest = summary?.latest ?? [];
-    return { ...row, ...(latestMeetBests(latest) ?? ZERO_BESTS), latest: true };
+    return summary?.sharedName ? row : orLatest(row, summary?.latest ?? []);
+  });
+}
+
+type EntrantBests = OrLatest<{ member_id: string } & YearBests>;
+
+export type BestsAnswer = NamedBestsOrLatest & { entrants?: EntrantBests[] };
+
+function withEntrants(answer: readonly NamedBestsOrLatest[], entrants: readonly EntrantHistory[], cutoff: string, latestWhenEmpty: boolean): BestsAnswer[] {
+  const byName = groupBy(entrants, ({ entry }) => normalizeName(entry.name));
+  return answer.map((row) => {
+    const own = byName.get(normalizeName(row.name))?.map(({ entry, rows }): EntrantBests => {
+      const best = { member_id: entry.memberId, ...answerYearBests(rows.map(markOf), cutoff) };
+      return latestWhenEmpty ? orLatest(best, rows) : best;
+    });
+    return own ? { ...row, entrants: own } : row;
   });
 }
 
@@ -474,14 +493,15 @@ export const yearBests = premiumQuery('results:yearBests', {
 });
 
 export const bests = premiumQuery('results:bests', {
-  args: { names: v.array(v.string()), cutoffDate: v.optional(v.string()), latestWhenEmpty: v.optional(v.boolean()) },
-  handler: async (ctx, args): Promise<NamedBests[] | NamedBestsOrLatest[]> => {
+  args: { ...historyNames, cutoffDate: v.optional(v.string()), latestWhenEmpty: v.optional(v.boolean()) },
+  handler: async (ctx, args): Promise<BestsAnswer[]> => {
     const names = cleanNameList(args.names);
     requireNameList(names);
     const cutoff = requirePresentIsoDate('cutoff_date', args.cutoffDate);
     const summaries = await readSummaries(ctx, distinctNameKeys(names));
-    if (args.latestWhenEmpty) return answerBestsOrLatest(summaries, names, cutoff);
-    return answerBests(summaries, names, cutoff);
+    const answer = args.latestWhenEmpty ? answerBestsOrLatest(summaries, names, cutoff) : answerBests(summaries, names, cutoff);
+    if (!args.memberships?.length) return answer;
+    return withEntrants(answer, await entrantHistories(ctx, summaries, args.memberships), cutoff, args.latestWhenEmpty === true);
   },
 });
 

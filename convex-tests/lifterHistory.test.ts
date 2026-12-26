@@ -272,12 +272,53 @@ describe('one athlete’s results', () => {
     expect(JSON.parse(latest.json)).toMatchObject([{ lifter_id: '24655', meet: 'Youth Nationals' }]);
   });
 
+  it('answers each entrant of a shared name with their own bests, and an unknown number with none', async () => {
+    const own = { lifterId: '20730', lifterMatch: 'history' };
+    const { ctx } = twoLifters([
+      result({ eventId: '600', meet: 'Winter Open', date: '2025-07-01', ...own, snatchBest: 80, cjBest: 100, total: 180 }),
+    ]);
+    await ctx.db.insert('lifter_memberships', { membership: '777', athleteId: '20730' });
+    const name = 'Taylor Johnson';
+    const memberships = ['555', '777', '1'].map((memberId) => ({ name, memberId }));
+    const none = { best_snatch: 0, best_cj: 0, best_total: 0 };
+    const askBests = (args: Row) => handlerOf<Row, unknown>(bests)(ctx, { names: [name], memberships, ...args });
+    expect(await askBests({ cutoffDate: '2025-06-15' })).toEqual([
+      { name, ...none, entrants: [
+        { member_id: '555', ...none },
+        { member_id: '777', best_snatch: 80, best_cj: 100, best_total: 180 },
+        { member_id: '1', ...none },
+      ] },
+    ]);
+    expect(await askBests({ cutoffDate: '2025-06-15', latestWhenEmpty: true })).toMatchObject([
+      { entrants: [
+        { member_id: '555', best_snatch: 70, best_cj: 93, best_total: 163, latest: true },
+        { member_id: '777', best_total: 180 },
+        { member_id: '1', ...none, latest: true },
+      ] },
+    ]);
+  });
+
+  it('keeps a lifter’s bests from a namesake with no results, and answers by name when nobody disputes them', async () => {
+    const name = 'Taylor Johnson';
+    const { ctx } = fakeMutationCtx({
+      lifter_memberships: [{ membership: '555', athleteId: '24655' }, { membership: '777', athleteId: '20730' }],
+      lifter_names: [{ nameKey: 'taylor johnson', athleteId: '20730' }, { nameKey: 'taylor johnson', athleteId: '24655' }],
+      lifting_results: [result({ date: '2025-07-01', lifterId: '20730', lifterMatch: 'history' })],
+    });
+    const best = { best_snatch: 70, best_cj: 93, best_total: 163 };
+    const askBests = (...memberIds: string[]) =>
+      handlerOf<Row, unknown>(bests)(ctx, { names: [name], memberships: memberIds.map((memberId) => ({ name, memberId })), cutoffDate: '2025-06-15' });
+    expect(await askBests('777', '1')).toEqual([{ name, ...best }]);
+    expect(await askBests('777', '555')).toEqual([{ name, ...best, entrants: [{ member_id: '555', best_snatch: 0, best_cj: 0, best_total: 0 }] }]);
+  });
+
   it('checks the size and contents of membership requests', async () => {
     const { ctx } = twoLifters();
     const name = 'Taylor Johnson';
     const entry = { name, memberId: '555' };
     for (const memberships of [[{ name, memberId: ' ' }], Array.from({ length: 101 }, () => entry)]) {
       expect(await statusOf(handlerOf(byNames)(ctx, { names: [name], memberships }))).toBe(400);
+      expect(await statusOf(handlerOf(bests)(ctx, { names: [name], memberships, cutoffDate: '2025-01-01' }))).toBe(400);
     }
   });
 

@@ -1,4 +1,5 @@
 import type { AthleteBests, AthleteMeetResult, LiftResult } from "@/data/types/athletes";
+import { bestsKey, type BestsOwner } from "@/lib/athletes";
 import type { StoredAthleteBests } from "@/lib/database/athlete-bests-store";
 import { useSessionAthleteBests } from "@/hooks/useSessionAthleteBests";
 import { deferred, flushEffects } from "@/test-support/async";
@@ -13,7 +14,8 @@ const mockHistory = jest.fn<Promise<Record<string, AthleteMeetResult[]>>, []>();
 const mockAttempted = <A,>(work: () => Promise<A>) => jest.requireActual<typeof import("@/lib/effects")>("@/lib/effects").attempting(work);
 jest.mock("@/lib/api/results-api", () => ({
   SMALL_ROWS_NAMES_CHUNK_SIZE: 100,
-  yearBestsByNames: () => mockAttempted(mockYearBests),
+  yearBestsOf: (athletes: BestsOwner[]) =>
+    mockAttempted(async () => jest.requireActual("@/test-support/athlete-bests").bestsByOwner(await mockYearBests(), athletes)),
 }));
 jest.mock("@/lib/database/athlete-history-store", () => ({
   cachedResults: () => mockAttempted(mockHistory),
@@ -23,9 +25,9 @@ let mockStoredBug: Error | null = null;
 let mockStored: () => Promise<Record<string, StoredAthleteBests>>;
 jest.mock("@/lib/database/athlete-bests-store", () => ({
   ...jest.requireActual("@/lib/database/athlete-bests-store"),
-  storedAthleteBests: () => {
+  storedAthleteBests: (athletes: BestsOwner[]) => {
     if (mockStoredBug) throw mockStoredBug;
-    return mockAttempted(() => mockStored());
+    return mockAttempted(async () => jest.requireActual("@/test-support/athlete-bests").bestsByOwner(await mockStored(), athletes));
   },
 }));
 
@@ -44,7 +46,10 @@ const roster: LiftResult[] = [
   },
 ];
 
-const jane = (bests: AthleteBests) => ({ "Jane Lifter": bests });
+const ofMember = <T,>(byName: Record<string, T>) =>
+  Object.fromEntries(Object.entries(byName).map(([name, bests]) => [bestsKey({ name, memberId: "1" }), bests]));
+
+const jane = (bests: AthleteBests) => ofMember({ "Jane Lifter": bests });
 
 beforeEach(() => {
   jest.resetAllMocks();
@@ -73,11 +78,11 @@ it("shows stored bests first, then adds downloaded ones, while the request hangs
   const shown = renderHook(() => useSessionAthleteBests(SESSION, names, true));
   await flushEffects();
   const none = { snatch_best: null, cj_best: null, total: null };
-  expect(shown.current).toEqual({ Fresh: lifted(80), Stale: lifted(70), Unstored: none });
+  expect(shown.current).toEqual(ofMember({ Fresh: lifted(80), Stale: lifted(70), Unstored: none }));
 
   history.resolve({ Unstored: [result("Unstored", 60)] });
   await flushEffects();
-  expect(shown.current).toEqual({ Fresh: lifted(80), Stale: lifted(70), Unstored: lifted(60) });
+  expect(shown.current).toEqual(ofMember({ Fresh: lifted(80), Stale: lifted(70), Unstored: lifted(60) }));
 });
 
 it("never adds the previous session's downloaded bests to the next session", async () => {
@@ -90,7 +95,7 @@ it("never adds the previous session's downloaded bests to the next session", asy
   shown.rerender(() => useSessionAthleteBests(SESSION, second, true));
   history.resolve({ "First Session": [result("First Session", 60)] });
   await flushEffects();
-  expect(Object.keys(shown.current)).toEqual(["Second Session"]);
+  expect(Object.keys(shown.current)).toEqual([bestsKey({ name: "Second Session", memberId: "1" })]);
 });
 
 it("asks for nothing once it has closed while the stored bests are read", async () => {
@@ -128,7 +133,7 @@ it("asks for nothing while the reader is not subscribed, and clears the bests wh
 
   shown.rerender(() => useSessionAthleteBests(SESSION, named, true));
   await flushEffects();
-  expect(shown.current).toEqual({ "Jane Subscribed": { snatch_best: 95, cj_best: 118, total: 213 } });
+  expect(shown.current).toEqual(ofMember({ "Jane Subscribed": { snatch_best: 95, cj_best: 118, total: 213 } }));
 
   shown.rerender(() => useSessionAthleteBests(SESSION, named, false));
   await flushEffects();

@@ -898,10 +898,10 @@ describe("package revalidation with ETag", () => {
 
     await prefetchMeetData("Etag Meet Bests" as any);
 
-    expect(saveBests).toHaveBeenCalledWith({
-      "Athlete A": { snatch_best: 90, cj_best: 110, total: 200 },
-      "Not Lifted Lately": { snatch_best: null, cj_best: null, total: null },
-    }, "package");
+    expect(saveBests).toHaveBeenCalledWith([
+      { owner: { name: "Athlete A" }, bests: { snatch_best: 90, cj_best: 110, total: 200 } },
+      { owner: { name: "Not Lifted Lately" }, bests: { snatch_best: null, cj_best: null, total: null } },
+    ], "package");
   });
 
   it("runs the history pass for the stored roster when the package's roster was refused as empty", async () => {

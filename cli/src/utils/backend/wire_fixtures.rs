@@ -28,9 +28,15 @@ fn seated_rosters_read_the_servers_answers() {
 
 #[test]
 fn past_year_bests_read_the_servers_answer() {
-    let bests = fixture("results:bests").read(queries::BESTS);
-    let totals: Vec<_> = bests.iter().flatten().map(|row| row.best_total).collect();
-    assert_eq!(totals, [184.0, 0.0]);
+    let bests = fixture("results:bests")
+        .sometimes_omitting(&["entrants"])
+        .read(queries::BESTS);
+    let totals: Vec<_> = bests
+        .iter()
+        .flatten()
+        .map(|row| row.bests.best_total)
+        .collect();
+    assert_eq!(totals, [184.0, 0.0, 0.0]);
 }
 
 #[test]

@@ -209,17 +209,30 @@ export function mapApiYearBests(row: ApiYearBests) {
   };
 }
 
-export function parseNamedBests(rows: unknown[], label: string): { name: string; bests: ApiYearBests }[] {
+const BESTS_FIELDS = ['best_snatch', 'best_cj', 'best_total'];
+
+const readBestWeights = (fields: Record<string, unknown>): ApiYearBests => ({
+  best_snatch: toFiniteNumber(fields.best_snatch),
+  best_cj: toFiniteNumber(fields.best_cj),
+  best_total: toFiniteNumber(fields.best_total),
+});
+
+function readEntrantBests(value: unknown, label: string): { memberId: string; bests: ApiYearBests } {
+  const fields = assertHasFields(value, label, ['member_id', ...BESTS_FIELDS]);
+  if (typeof fields.member_id !== 'string') throw new Error(`${label} has invalid member_id`);
+  return { memberId: fields.member_id, bests: readBestWeights(fields) };
+}
+
+export function parseNamedBests(rows: unknown[], label: string) {
   return rows.map((row, index) => {
-    const fields = assertHasFields(row, `${label}[${index}]`, ['name', 'best_snatch', 'best_cj', 'best_total']);
-    if (typeof fields.name !== 'string') throw new Error(`${label}[${index}] has invalid name`);
+    const at = `${label}[${index}]`;
+    const fields = assertHasFields(row, at, ['name', ...BESTS_FIELDS]);
+    if (typeof fields.name !== 'string') throw new Error(`${at} has invalid name`);
+    const entrants = fields.entrants === undefined ? [] : assertArray(fields.entrants, `${at}.entrants`);
     return {
       name: fields.name,
-      bests: {
-        best_snatch: toFiniteNumber(fields.best_snatch),
-        best_cj: toFiniteNumber(fields.best_cj),
-        best_total: toFiniteNumber(fields.best_total),
-      },
+      bests: readBestWeights(fields),
+      entrants: entrants.map((entrant, position) => readEntrantBests(entrant, `${at}.entrants[${position}]`)),
     };
   });
 }

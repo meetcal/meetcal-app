@@ -3,16 +3,16 @@ import type { QueryCtx } from '../_generated/server';
 import { MEMBER_REGISTRATIONS_MAX, MEMBERSHIPS_OF_LIFTER_MAX, NAMES_OF_LIFTER_MAX, readAll } from './boundedRead';
 import { isShownByDefault } from './federations';
 import { federationOfSiteId } from './sport80Sites';
-import { type HistoryMatch, matchesHistory } from './lifterKeys';
-import { markOf, readHistories } from './history';
+import { type HistoryMatch, matchesHistory, soleLifter } from './lifterKeys';
+import { markOf, readHistories, type Summary } from './history';
 import { namesOfLifter } from './lifterCandidates';
 import { INDEX_RANGES_ONE_QUERY_MAY_READ, type DocumentBudget } from './readBudget';
 import { TIMELINE_READ_BATCH } from './meetReads';
 import { hasNoMemberId, memberIdNamesLifter } from './memberIds';
 import { MAX_NAME_LIST_LEN } from './requestLimits';
 import { apiError, requireNameList, requireTextList } from './validation';
-import type { Histories } from './nameSearch';
-import { normalizeName } from './names';
+import { readShownHistories, type Histories } from './nameSearch';
+import { distinctNameKeys, normalizeName } from './names';
 import { newestSpelling } from './nameSpelling';
 import { withPerformanceIds } from './performanceIds';
 import { prMarks, type PrMarks } from './prs';
@@ -179,9 +179,13 @@ export async function liftersOfEntries<Entry extends EnteredMember>(ctx: QueryCt
   return new Map([...holders].map(([entry, holder]) => [entry, holder.athleteId]));
 }
 
-export async function requestedLifters(ctx: QueryCtx, histories: Histories, entries: readonly EnteredMember[]) {
+function requireEntries(entries: readonly EnteredMember[]): void {
   requireTextList('memberships', entries.map(({ memberId }) => memberId), MAX_NAME_LIST_LEN);
   requireNameList(entries.map(({ name }) => name));
+}
+
+export async function requestedLifters(ctx: QueryCtx, histories: Histories, entries: readonly EnteredMember[]) {
+  requireEntries(entries);
   const candidates = entries.filter((entry) => histories.get(normalizeName(entry.name))?.length);
   const holders = await entryHolders(ctx, candidates);
   const matches = new Map<EnteredMember, HistoryMatch>();
@@ -206,6 +210,28 @@ export async function requestedLifters(ctx: QueryCtx, histories: Histories, entr
     if (!linked) matches.set(entry, { unclaimedFor: athleteId });
   }
   return entries.map((entry) => matches.get(entry) ?? null);
+}
+
+export type EntrantHistory = { entry: EnteredMember; rows: ApiLiftingResult[] };
+
+export async function entrantHistories(ctx: QueryCtx, summaries: ReadonlyMap<string, Summary>, entries: readonly EnteredMember[]): Promise<EntrantHistory[]> {
+  requireEntries(entries);
+  const summaryOf = (entry: EnteredMember) => summaries.get(normalizeName(entry.name));
+  const withResults = entries.filter((entry) => summaryOf(entry)?.latest.length);
+  const lifters = await liftersOfEntries(ctx, withResults.filter((entry) => !summaryOf(entry)?.sharedName));
+  const needingOwnRows = withResults.filter((entry) => {
+    const summary = summaryOf(entry);
+    const lifter = lifters.get(entry);
+    return summary?.sharedName || (lifter !== undefined && lifter !== soleLifter(summary?.latest ?? []));
+  });
+  if (needingOwnRows.length === 0) return [];
+  const histories = await readShownHistories(ctx, distinctNameKeys(needingOwnRows.map(({ name }) => name)), isShownByDefault);
+  const matches = await requestedLifters(ctx, histories, needingOwnRows);
+  return needingOwnRows.flatMap((entry, index): EntrantHistory[] => {
+    const match = matches[index] ?? null;
+    if (match === null) return summaryOf(entry)?.sharedName ? [{ entry, rows: [] }] : [];
+    return [{ entry, rows: (histories.get(normalizeName(entry.name)) ?? []).filter((row) => matchesHistory(row, match)) }];
+  });
 }
 
 export async function membershipsOfLifter(ctx: QueryCtx, athleteId: string): Promise<string[]> {

@@ -102,14 +102,14 @@ describe("cached athlete bests", () => {
     storeItem("meetcal_athlete_bests_upgrade", JSON.stringify({ v: 2, fetchedAt: Date.now(), bests: mixed }));
     expect(await getStoredAthleteBestsForNames(["Upgrade"])).toEqual({});
     const empty = { snatch_best: null, cj_best: null, total: null };
-    expect(await Effect.runPromise(storedBestsFor(["Upgrade", "Unversioned"]))).toEqual({ Upgrade: empty, Unversioned: empty });
+    expect(await Effect.runPromise(storedBestsFor([{ name: "Upgrade" }, { name: "Unversioned" }]))).toEqual({ Upgrade: empty, Unversioned: empty });
   });
 
   it("a package zero replaces both disk and memory while leaving a latest-result lookup possible", async () => {
     const name = "Shared Athlete";
     const earlier = { snatch_best: 110, cj_best: 140, total: 250 };
     await saveAthleteBestsBatch({ [name]: earlier });
-    expect(await Effect.runPromise(bestsLoaded([name]))).toEqual({ [name]: earlier });
+    expect(await Effect.runPromise(bestsLoaded([{ name }]))).toEqual({ [name]: earlier });
     await Effect.runPromise(meetPackageIngested(PACKAGE_MEET.name, {
       meet: PACKAGE_MEET, schedule: [], athletes: [{ ...athleteRow, name }], meet_results: [],
       year_bests_by_name: { [name.toUpperCase()]: { best_snatch: 0, best_cj: 0, best_total: 0 } },
@@ -117,10 +117,10 @@ describe("cached athlete bests", () => {
     expect(await getStoredAthleteBestsForNames([name])).toMatchObject({
       [name]: { bests: { snatch_best: null, cj_best: null, total: null }, isFresh: false },
     });
-    expect(recallBests(name)).toBeNull();
+    expect(recallBests({ name })).toBeNull();
     const fresh = { snatch_best: 75, cj_best: 95, total: 170 };
     await saveAthleteBestsBatch({ [name]: fresh });
-    expect(await Effect.runPromise(bestsLoaded([name]))).toEqual({ [name]: fresh });
+    expect(await Effect.runPromise(bestsLoaded([{ name }]))).toEqual({ [name]: fresh });
   });
 
   it("treats a fetch time in the future (clock moved back) as stale", () => {

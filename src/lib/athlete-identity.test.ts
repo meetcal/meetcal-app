@@ -6,10 +6,15 @@ import examples from '../../fixtures/performances.json';
 import { performanceIndexes } from '../../convex/lib/performances';
 import { wrappedStats } from '../../convex/lib/wrapped';
 import { calculateAthleteMakeRates } from '@/lib/athlete-make-rates';
-import { athlete, byNames, recent } from '../../convex/results';
+import { athlete, bests, byNames, recent } from '../../convex/results';
 import { resultsByNames } from '@/lib/api/results-api';
 import { setApiTransportForTests } from '@/lib/api/transport';
 import { rowsForRequest } from '@/lib/athlete-results-route';
+import { bestsLoaded } from '@/lib/athlete-bests';
+import { bestsKey } from '@/lib/athletes';
+import { sortSessionAthletes } from '@/lib/session-athlete-sort';
+import { compareStartListAthletes } from '@/lib/start-list-utils';
+import { athleteBestsSaved, forgetBests } from '@/lib/database/athlete-bests-store';
 import { athleteHistoriesSaved } from '@/lib/database/athlete-history-store';
 import {
   fetchApiRecentResultsByNames, fetchAthlete, getAllCachedLiftingResultsForAthlete, markMeetExplicitlyDownloaded, planAthleteHistory, runAthleteHistory, saveMeetAthletes,
@@ -46,7 +51,7 @@ function installHistory(results: Record<string, unknown>[] = [result('a', 90, 10
     ],
     lifting_results: results,
   });
-  const handlers: Record<string, unknown> = { 'results:athlete': athlete, 'results:byNames': byNames, 'results:recent': recent };
+  const handlers: Record<string, unknown> = { 'results:athlete': athlete, 'results:bests': bests, 'results:byNames': byNames, 'results:recent': recent };
   setApiTransportForTests(async (request) => {
     if (request.kind === 'clock') return Date.now();
     return handlerOf(handlers[request.fn])(ctx, request.args);
@@ -258,8 +263,7 @@ it('keeps every division and PR offset while counting attempts once in the app, 
 it('refreshes the shared history for every downloaded meet without forgetting another roster’s verified entry', async () => {
   installHistory();
   const download = async (meet: string, memberId: string) => {
-    const entrant = { memberId, name, age: 26, club: 'Example', gender: 'Women', weightClass: '63', entryTotal: 180, adaptive: false };
-    await saveMeetAthletes(meet, [entrant]);
+    await saveMeetAthletes(meet, [entrantNamed(memberId)]);
     const pass = await planAthleteHistory(meet, [name], { packageChanged: true, force: true });
     expect(await runAthleteHistory(meet, pass)).toBe('saved');
     await markMeetExplicitlyDownloaded(meet, true);
@@ -274,4 +278,56 @@ it('refreshes the shared history for every downloaded meet without forgetting an
   await download('Fall Open', '222222');
   expect(await own('111111')).toEqual([]);
   expect(await own('222222')).toEqual([200]);
+});
+
+const entrantNamed = (memberId: string) =>
+  ({ memberId, name, age: 26, club: 'Example', gender: 'Women', weightClass: '63', entryTotal: 180, adaptive: false });
+
+const OWN_BESTS = {
+  '111111': { snatch_best: 90, cj_best: 100, total: 190 },
+  '222222': { snatch_best: 85, cj_best: 115, total: 200 },
+  '333333': emptyBests(),
+};
+
+const bestsShown = async (memberIds: readonly string[]) => {
+  const entrants = memberIds.map((memberId) => entrantNamed(memberId));
+  const loaded = await Effect.runPromise(bestsLoaded(entrants));
+  return Object.fromEntries(entrants.map((entrant) => [entrant.memberId, loaded[bestsKey(entrant)]]));
+};
+
+const disconnect = () => setApiTransportForTests(async () => Promise.reject(new Error('offline')));
+
+it('shows each lifter of a shared name their own bests, sorts by them, and keeps them apart once stored', async () => {
+  installHistory();
+  forgetBests();
+  expect(await bestsShown(['111111', '222222', '333333'])).toEqual(OWN_BESTS);
+
+  forgetBests();
+  disconnect();
+  expect(await bestsShown(['222222', '111111'])).toEqual({ '111111': OWN_BESTS['111111'], '222222': OWN_BESTS['222222'] });
+
+  const entrants = ['111111', '222222'].map((memberId) => entrantNamed(memberId));
+  const loaded = await Effect.runPromise(bestsLoaded(entrants));
+  const order = (sort: 'bestSnatch' | 'bestTotal') => [...entrants].sort(compareStartListAthletes(sort, loaded)).map(({ memberId }) => memberId);
+  expect(order('bestSnatch')).toEqual(['111111', '222222']);
+  expect(order('bestTotal')).toEqual(['222222', '111111']);
+  expect(sortSessionAthletes(entrants, loaded, 'cj', 'desc').map(({ memberId }) => memberId)).toEqual(['222222', '111111']);
+});
+
+it.each([
+  ['a shared name', [result('a', 90, 100), result('b', 85, 115)], emptyBests(), OWN_BESTS],
+  ['a namesake without results', [result('a', 90, 100)], OWN_BESTS['111111'], { ...OWN_BESTS, '222222': emptyBests(), '333333': OWN_BESTS['111111'] }],
+])('shows the entrants of %s their own bests from a downloaded meet, offline', async (_kind, results, packaged, expected) => {
+  installHistory(results);
+  forgetBests();
+  const meet = 'Spring Open';
+  await saveMeetAthletes(meet, ['111111', '222222', '333333'].map((memberId) => entrantNamed(memberId)));
+  await Effect.runPromise(athleteBestsSaved([{ owner: { name }, bests: packaged }], 'package'));
+  const pass = await planAthleteHistory(meet, [name], { packageChanged: true, force: true });
+  expect(await runAthleteHistory(meet, pass)).toBe('saved');
+
+  disconnect();
+  expect(await bestsShown(['111111', '222222', '333333'])).toEqual(expected);
+  await Effect.runPromise(athleteBestsSaved([{ owner: { name }, bests: packaged }], 'package'));
+  expect(await bestsShown(['111111', '222222', '333333'])).toEqual(expected);
 });

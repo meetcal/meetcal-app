@@ -9,7 +9,7 @@ import { historyStateForgotten } from './history-download-state';
 import { yearBestsForgotten } from './package-bests-snapshot';
 import { runHistoryClear } from './offline-clears';
 import { normalizeAthleteName } from '@/lib/athletes';
-import { ATHLETE_BESTS_KEY_PREFIX, ATHLETE_HISTORY_KEY_PREFIX, ATHLETES_KEY_PREFIX, LIFTING_RESULTS_CHUNK_MARKER } from './offline-storage-keys';
+import { ATHLETE_BESTS_KEY_PREFIX, ATHLETE_HISTORY_KEY_PREFIX, ATHLETES_KEY_PREFIX, BESTS_MEMBER_MARKER, LIFTING_RESULTS_CHUNK_MARKER } from './offline-storage-keys';
 import { removeAllStored } from './storage-batches';
 import { offlineStore, type OfflineStore } from './offline-store-index';
 import { readableAthletes } from './meet-data-reads';
@@ -22,8 +22,8 @@ function athleteNameOfStorageKey(key: string): string | null {
       : null;
   if (!prefix) return null;
   const rest = key.slice(prefix.length);
-  const chunkAt = rest.indexOf(LIFTING_RESULTS_CHUNK_MARKER);
-  return normalizeAthleteName(chunkAt === -1 ? rest : rest.slice(0, chunkAt));
+  const suffixAt = rest.indexOf(prefix === ATHLETE_BESTS_KEY_PREFIX ? BESTS_MEMBER_MARKER : LIFTING_RESULTS_CHUNK_MARKER);
+  return normalizeAthleteName(suffixAt === -1 ? rest : rest.slice(0, suffixAt));
 }
 
 function athleteNamesWithStoredDataInListing(storageKeys: readonly string[]): Set<string> {

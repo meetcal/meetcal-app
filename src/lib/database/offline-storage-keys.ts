@@ -30,8 +30,11 @@ export function getAthleteHistoryKey(normalizedName: string): string {
   return `${ATHLETE_HISTORY_KEY_PREFIX}${normalizedName}`;
 }
 
-export function getAthleteBestsKey(normalizedName: string): string {
-  return `${ATHLETE_BESTS_KEY_PREFIX}${normalizedName}`;
+export const BESTS_MEMBER_MARKER = '__member_';
+
+export function getAthleteBestsKey(normalizedName: string, memberId?: string): string {
+  const name = `${ATHLETE_BESTS_KEY_PREFIX}${normalizedName}`;
+  return memberId ? `${name}${BESTS_MEMBER_MARKER}${memberId}` : name;
 }
 
 export function legacyAthleteKeyName(name: string): string | null {

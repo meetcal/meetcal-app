@@ -266,6 +266,8 @@ function seed() {
     ],
     lifter_memberships: [
       { membership: '100001', athleteId: LIFTER_ID },
+      { membership: '100005', athleteId: '30002' },
+      { membership: '100006', athleteId: '30003' },
       { membership: 'bwl-5150', athleteId: BRITISH_LIFTER_ID },
     ],
     lifter_names: [

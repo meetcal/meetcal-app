@@ -29,7 +29,8 @@ import {
   type AthleteSortOption,
   type StartListFilters,
 } from "@/lib/start-list-utils";
-import type { LiftResult } from "@/data/types/athletes";
+import type { AthleteBests, LiftResult } from "@/data/types/athletes";
+import { bestsByOwner } from "@/test-support/athlete-bests";
 
 describe("sortWeightClasses", () => {
   it("places the '+' (super-heavy) class after the same number", () => {
@@ -340,10 +341,11 @@ describe("Start List filtering and sorting", () => {
   });
 
   it("sorts A-Z, by entry total, and by bests with no bests last", () => {
-    const bests = {
+    const byName: Record<string, AthleteBests> = {
       "Jane Doe": { snatch_best: 70, cj_best: 90, total: 160 },
       "John Smith": { snatch_best: 120, cj_best: 150, total: 270 },
     };
+    const bests = bestsByOwner(byName, roster);
     const sorted = (sort: AthleteSortOption) =>
       names([...roster].sort(compareStartListAthletes(sort, bests)));
     expect(sorted("alphabetical")).toEqual(["Alex Moore", "Jane Doe", "John Smith"]);

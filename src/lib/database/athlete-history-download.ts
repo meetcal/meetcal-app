@@ -5,6 +5,9 @@ import { MeetName } from '@/data/types/meet';
 import type { AthleteMeetResult } from '@/data/types/athletes';
 import { normalizeAthleteName, rosterMembers, type RosterMembers } from '@/lib/athletes';
 import { athleteHistoriesSaved, namesWithoutHistory, type AthleteHistoryEntry } from '@/lib/database/athlete-history-store';
+import { athleteBestsSaved, type SavedBests } from '@/lib/database/athlete-bests-store';
+import { rowsForRequest } from '@/lib/athlete-results-route';
+import { deriveDownloadedBests } from '@/lib/year-bests';
 import { CONVEX_TRANSIENT_MESSAGE } from '@/lib/api/transport';
 import { NAMES_QUERY_CHUNK_SIZE, resultsByNames } from '@/lib/api/results-api';
 import { MeetCalApiError, type ReadFailure } from '@/lib/api/meetcal-api';
@@ -44,6 +47,15 @@ function historiesOf(batch: readonly string[], rows: readonly AthleteMeetResult[
   return batch.map((name) => ({ name, results: resultsByName.get(normalizeAthleteName(name)) ?? [] }));
 }
 
+function ownBests(histories: readonly AthleteHistoryEntry[], roster: RosterMembers): SavedBests[] {
+  return histories.flatMap(({ name, results }) =>
+    Array.from(roster.get(normalizeAthleteName(name)) ?? []).flatMap((memberId): SavedBests[] => {
+      const own = rowsForRequest(results, { name, membership: memberId });
+      return own.length === results.length ? [] : [{ owner: { name, memberId }, bests: deriveDownloadedBests(own), own: true }];
+    }),
+  );
+}
+
 type BatchPass = { outcome: DownloadOutcome; askAgain: boolean };
 
 const BATCH_FAILED: BatchPass = { outcome: 'failed', askAgain: false };
@@ -57,7 +69,8 @@ const batchDownloaded = Effect.fnUntraced(function* (meet: MeetName, batch: read
     return { outcome: failedOutcome(error), askAgain: gotNoAnswer(rows.failure) };
   }
   yield* stillWanted;
-  const saved = yield* Effect.result(athleteHistoriesSaved(historiesOf(batch, rows.success)));
+  const histories = historiesOf(batch, rows.success);
+  const saved = yield* Effect.result(athleteHistoriesSaved(histories).pipe(Effect.andThen(athleteBestsSaved(ownBests(histories, roster), 'history'))));
   if (Result.isSuccess(saved)) return { outcome: 'saved', askAgain: false } satisfies BatchPass;
   yield* batchFailureLogged(meet, batch, thrownError(saved.failure));
   return BATCH_FAILED;

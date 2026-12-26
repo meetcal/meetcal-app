@@ -90,6 +90,19 @@ export function uniqueAthleteNames(athletes: readonly { name: string }[] | reado
   return Array.from(names);
 }
 
+export type BestsOwner = { name: string; memberId?: string };
+
+export const bestsKey = ({ name, memberId }: BestsOwner): string => (memberId?.trim() ? `${name}|${memberId}` : name);
+
+export function uniqueBestsOwners(athletes: readonly BestsOwner[]): BestsOwner[] {
+  const owners = new Map<string, BestsOwner>();
+  for (const { name, memberId } of athletes) {
+    const owner = memberId?.trim() ? { name, memberId } : { name };
+    if (name?.trim()) owners.set(bestsKey(owner), owner);
+  }
+  return Array.from(owners.values());
+}
+
 export function normalizeAthleteName(name: string | null | undefined): string {
   return normalizeName(name ?? '');
 }

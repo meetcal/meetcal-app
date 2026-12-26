@@ -1,4 +1,5 @@
 import type { AthleteBests } from "@/data/types/athletes";
+import { bestsKey, type BestsOwner } from "@/lib/athletes";
 
 export const SESSION_ATHLETE_SORT_KEYS = ["entryTotal", "snatch", "cj", "total"] as const;
 export const SESSION_ATHLETE_SORT_DIRECTIONS = ["asc", "desc"] as const;
@@ -6,7 +7,7 @@ export type SessionAthleteSortKey = (typeof SESSION_ATHLETE_SORT_KEYS)[number];
 export type SessionAthleteSortDirection = (typeof SESSION_ATHLETE_SORT_DIRECTIONS)[number];
 
 function sortValue(
-  athlete: { name: string; entryTotal: number },
+  athlete: { entryTotal: number },
   bests: AthleteBests | undefined,
   key: SessionAthleteSortKey,
 ): number | null {
@@ -16,15 +17,15 @@ function sortValue(
   return typeof value === "number" && Number.isFinite(value) && value > 0 ? value : null;
 }
 
-export function sortSessionAthletes<T extends { name: string; entryTotal: number }>(
+export function sortSessionAthletes<T extends BestsOwner & { entryTotal: number }>(
   athletes: readonly T[],
-  bestsByName: Readonly<Record<string, AthleteBests | undefined>>,
+  bestsByAthlete: Readonly<Record<string, AthleteBests | undefined>>,
   key: SessionAthleteSortKey,
   direction: SessionAthleteSortDirection,
 ): T[] {
   const keyed = athletes.map((athlete) => ({
     athlete,
-    value: sortValue(athlete, bestsByName[athlete.name], key),
+    value: sortValue(athlete, bestsByAthlete[bestsKey(athlete)], key),
   }));
   keyed.sort((a, b) => {
     if (a.value === b.value) return 0;
