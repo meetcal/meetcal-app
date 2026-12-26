@@ -1,5 +1,5 @@
 import React from "react";
-import { Alert, Text } from "react-native";
+import { Alert, Platform, Text } from "react-native";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import OfflineDataScreen from "@/app/schedule-toolbar/offline-data";
@@ -22,7 +22,7 @@ jest.mock("@/components/paywall/PaywallView", () => {
 });
 
 type HeaderItem = { label: string; disabled: boolean; onPress: () => void };
-type ScreenOptions = { unstable_headerRightItems?: () => HeaderItem[] };
+type ScreenOptions = { unstable_headerRightItems?: () => HeaderItem[]; headerRight?: () => React.ReactElement };
 let mockScreenOptions: ScreenOptions = {};
 jest.mock("expo-router", () => ({
   usePathname: () => "/schedule-toolbar/offline-data",
@@ -331,6 +331,41 @@ describe("OfflineDataScreen", () => {
     expect(alertSpy).not.toHaveBeenCalled();
     expect(texts()).toEqual(["Meet A", expect.stringMatching(/^Last synced /)]);
     act(() => tree.unmount());
+  });
+
+  it("keeps Retry in place while it downloads, and names the connection and storage when it fails", async () => {
+    mockSyncTime = null;
+    const gate = deferred();
+    mockPrefetchMeetData.mockImplementation(async () => {
+      await gate.promise;
+      throw new Error("SQLITE_FULL");
+    });
+    const tree = await mount();
+    const texts = () => row(tree, "Meet A").findAllByType(Text).map((text) => text.props.children);
+
+    await act(async () => {
+      void labelled(tree, "Meet A, Download incomplete, Retry").props.onPress();
+    });
+    expect(texts()).toEqual(["Meet A", "Download incomplete", "Retry"]);
+    await act(async () => gate.resolve());
+    await flushEffects();
+
+    expect(alertSpy.mock.calls.at(-1)).toEqual(["Download Failed", "Check your connection and available storage, then try again."]);
+    expect(texts()).toEqual(["Meet A", "Download incomplete", "Retry"]);
+    act(() => tree.unmount());
+  });
+
+  it("names Android's header buttons", async () => {
+    const platform = jest.replaceProperty(Platform, "OS", "android");
+    const tree = await mount();
+    const header = renderTree(mockScreenOptions.headerRight?.() ?? <Text>No header buttons</Text>);
+    const names = header.root.findAll((node) => typeof node.props.onPress === "function" && typeof node.props.accessibilityLabel === "string").map((node) => node.props.accessibilityLabel);
+    expect([...new Set(names)]).toEqual(["Refresh All Offline Data", "Delete All Offline Data"]);
+    act(() => {
+      header.unmount();
+      tree.unmount();
+    });
+    platform.restore();
   });
 
   it("offers no Retry on a status it could not read", async () => {

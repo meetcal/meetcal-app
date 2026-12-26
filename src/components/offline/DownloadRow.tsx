@@ -45,8 +45,14 @@ function DownloadRow({
       >
         {subtitle}
       </ThemedText>
-      {onRetry && !isDownloading && (
-        <ThemedText style={[styles.retryText, { color: colors.link }]}>
+      {onRetry && (
+        <ThemedText
+          style={[
+            styles.retryText,
+            { color: colors.link },
+            isDownloading && styles.disabled,
+          ]}
+        >
           Retry
         </ThemedText>
       )}
