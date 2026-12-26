@@ -41,7 +41,7 @@ interface DisplacedWrite {
   entry?: PendingSessionEntry;
 }
 
-const MAX_DISPLACED_WRITES = 200;
+const MAX_DISPLACED_WRITES = 500;
 
 export interface FlushResult {
   authExpired: boolean;
@@ -250,7 +250,8 @@ function settleDisplaced(outbox: SavedSessionsOutbox, rev: number, refused: bool
 
 function newerQueuedRev(outbox: SavedSessionsOutbox, { key, rev, entry }: DisplacedWrite): number | undefined {
   const queued = entry ? [outbox.sessions[key]?.rev, ...resetRevsFor(entry.meet, outbox)] : resetRevsFor(key, outbox);
-  return queued.find((other) => other !== undefined && other > rev);
+  const newer = queued.filter((other): other is number => other !== undefined && other > rev);
+  return newer.length > 0 ? Math.min(...newer) : undefined;
 }
 
 export function markSessionDelete(userId: string, sessionId: string, meet: string, local?: LocalEdit): Promise<number> {

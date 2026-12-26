@@ -273,7 +273,7 @@ export function useSavedSessions() {
     isActive: store.isActive,
     getToken: () => getTokenRef.current(),
     readStoredSessions: () => readStoredSessions(),
-    removeSession: (sessionId) => removeSessionFor({ ...actionDeps, reload: () => {} }, sessionId),
+    removeSession: (sessionId) => removeSessionFor(actionDeps, sessionId, { isAutomatic: true }),
     readSchedule: getMeetSchedule,
   }), [actionDeps, clerkUserId, readStoredSessions, store]);
 

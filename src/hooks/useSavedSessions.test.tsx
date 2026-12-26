@@ -1615,6 +1615,26 @@ describe("destructive writes: resets, removals and batch saves", () => {
     expect(hook.current.isSessionSaved("a")).toBe(true);
   });
 
+  it("takes a refused save off the list when the refusal arrives while pruning", async () => {
+    mockFetchUserPreferences.mockResolvedValue({ auto_unsave_started_sessions: true });
+    const expired = { ...apiRow("expired"), date: "2000-01-01" };
+    mockFetchSavedSessions.mockResolvedValue([expired]);
+    await AsyncStorage.setItem(SESSION_KEY, JSON.stringify([makeSession("n")]));
+    await markSessionPut("user_1", makeSession("n"));
+    mockPutSavedSession
+      .mockRejectedValueOnce(new MeetCalApiError("down", 503, ""))
+      .mockRejectedValueOnce(new MeetCalApiError("too many", 400, ""));
+    mockDeleteSavedSession.mockImplementation(async () => {
+      mockFetchSavedSessions.mockResolvedValue([]);
+      return { deleted: true };
+    });
+    const hook = await mountHook();
+    await flushEffects();
+    expect(mockPutSavedSession).toHaveBeenCalledTimes(2);
+    expect(countPendingWrites(await readOutbox("user_1"))).toBe(0);
+    expect(hook.current.savedSessions).toEqual([]);
+  });
+
   it.each(["save", "remove"])("asks the watch to keep a %s that storage could not confirm", async (action) => {
     const hook = await mountWithTwoMeets();
     const error = new Error("storage unavailable");

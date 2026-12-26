@@ -114,7 +114,7 @@ export async function recoverSessions(
 
 const MAX_EDIT_WAITS = 5;
 
-async function syncQueued(deps: SavedSessionsActionDeps): Promise<ReadonlySet<number>> {
+async function syncQueued(deps: SavedSessionsActionDeps, automaticRev?: number): Promise<ReadonlySet<number>> {
   const rejected = new Set<number>();
   try {
     for (let attempt = 0; attempt < MAX_EDIT_WAITS; attempt += 1) {
@@ -126,12 +126,16 @@ async function syncQueued(deps: SavedSessionsActionDeps): Promise<ReadonlySet<nu
   } catch (error) {
     console.error('Saved sessions: sync failed after queueing', error);
   }
-  if (rejected.size > 0) deps.reload();
+  if ([...rejected].some((rev) => rev !== automaticRev)) deps.reload();
   return rejected;
 }
 
 export interface SessionEditOptions {
   editedAtMs?: number;
+}
+
+interface RemoveSessionOptions extends SessionEditOptions {
+  isAutomatic?: boolean;
 }
 
 export interface SaveSessionOptions extends SessionEditOptions {
@@ -245,9 +249,10 @@ async function syncRemoval(
   key: string,
   rev: number | null,
   removed: SavedSession[],
+  isAutomatic = false,
 ): Promise<boolean> {
   const start = currentDeliverySeq();
-  if (rev === null || !(await syncQueued(deps)).has(rev)) return true;
+  if (rev === null || !(await syncQueued(deps, isAutomatic ? rev : undefined)).has(rev)) return true;
   await deps.queue.run(async () => {
     const outbox = await readOutbox(userId);
     if (!deps.isActive(userId)) return;
@@ -264,7 +269,7 @@ async function syncRemoval(
 export async function removeSession(
   deps: SavedSessionsActionDeps,
   sessionId: string,
-  options?: SessionEditOptions,
+  options?: RemoveSessionOptions,
 ): Promise<boolean> {
   const { userId } = deps;
   if (!userId) return false;
@@ -286,7 +291,7 @@ export async function removeSession(
     });
     if (!removed) return removed === null;
     if (removed.rev === null) return options?.editedAtMs === undefined;
-    return await syncRemoval(deps, userId, sessionId, removed.rev, removed.found ? [removed.found] : []);
+    return await syncRemoval(deps, userId, sessionId, removed.rev, removed.found ? [removed.found] : [], options?.isAutomatic);
   } catch (error) {
     console.error('Error removing session:', error);
     return false;
