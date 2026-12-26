@@ -306,6 +306,17 @@ function apiRow(id: string) {
   };
 }
 
+function leaveNextWriteUnconfirmed({ lands, failedReads = 3 }: { lands: boolean; failedReads?: number }) {
+  const write = jest.mocked(AsyncStorage.setItem);
+  const original = write.getMockImplementation()!;
+  write.mockImplementationOnce(async (key, value) => {
+    if (lands) await original(key, value);
+    const error = new Error("storage unavailable");
+    for (let i = 0; i < failedReads; i += 1) jest.mocked(AsyncStorage.getItem).mockRejectedValueOnce(error);
+    throw error;
+  });
+}
+
 function answerFromStoredRows() {
   const rows = new Map<string, ReturnType<typeof apiRow>>();
   mockFetchSavedSessions.mockImplementation(async () => [...rows.values()]);
@@ -1814,14 +1825,7 @@ describe("destructive writes: resets, removals and batch saves", () => {
     let loading = Promise.resolve();
     await act(async () => { loading = hook.current.loadSavedSessions(); });
     await flushEffects();
-    const write = jest.mocked(AsyncStorage.setItem);
-    const original = write.getMockImplementation()!;
-    write.mockImplementationOnce(async (key, value) => {
-      if (lands) await original(key, value);
-      const error = new Error("storage unavailable");
-      for (let i = 0; i < 3; i += 1) jest.mocked(AsyncStorage.getItem).mockRejectedValueOnce(error);
-      throw error;
-    });
+    leaveNextWriteUnconfirmed({ lands });
     await act(async () => { expect(await hook.current.removeSession("Test-Meet-1-Red")).toBe(true); });
     await act(async () => { fail(); await loading; });
     expect(hook.current.savedSessions.map(({ id }) => id)).toEqual(["Other-Meet-1-Red"]);
@@ -1833,10 +1837,7 @@ describe("destructive writes: resets, removals and batch saves", () => {
     const write = jest.mocked(AsyncStorage.setItem);
     const original = write.getMockImplementation()!;
     const full = new Error("disk full");
-    write.mockImplementationOnce(async () => {
-      for (let i = 0; i < 3; i += 1) jest.mocked(AsyncStorage.getItem).mockRejectedValueOnce(full);
-      throw full;
-    });
+    leaveNextWriteUnconfirmed({ lands: false });
     await act(async () => { await hook.current.removeSession("Test-Meet-1-Red"); });
     write.mockImplementation(async () => { throw full; });
     try {
@@ -1868,14 +1869,7 @@ describe("destructive writes: resets, removals and batch saves", () => {
     server.set("s", apiRow("s"));
     const hook = await mountHook();
     const refuse = async () => {
-      const write = jest.mocked(AsyncStorage.setItem);
-      const original = write.getMockImplementation()!;
-      write.mockImplementationOnce(async (key, value) => {
-        await original(key, value);
-        const error = new Error("storage unavailable");
-        for (let i = 0; i < 4; i += 1) jest.mocked(AsyncStorage.getItem).mockRejectedValueOnce(error);
-        throw error;
-      });
+      leaveNextWriteUnconfirmed({ lands: true, failedReads: 4 });
       throw new MeetCalApiError("invalid", 400, "");
     };
     mockPutSavedSession.mockImplementationOnce(refuse);
@@ -1893,14 +1887,7 @@ describe("destructive writes: resets, removals and batch saves", () => {
     const server = answerFromStoredRows();
     server.set("s", apiRow("s"));
     const hook = await mountHook();
-    const write = jest.mocked(AsyncStorage.setItem);
-    const original = write.getMockImplementation()!;
-    write.mockImplementationOnce(async (key, value) => {
-      if (lands) await original(key, value);
-      const error = new Error("storage unavailable");
-      for (let i = 0; i < 3; i += 1) jest.mocked(AsyncStorage.getItem).mockRejectedValueOnce(error);
-      throw error;
-    });
+    leaveNextWriteUnconfirmed({ lands });
     await act(async () => { await hook.current.removeSession("s"); });
     await act(async () => { await hook.current.removeSession("not listed"); });
     expect([...server.keys()]).toEqual(["s"]);
