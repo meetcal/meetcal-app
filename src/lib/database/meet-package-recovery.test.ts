@@ -486,11 +486,17 @@ it.each([
   expect(await snapshot()).toEqual(['9:00 AM', 143, 143]);
 });
 
-it('keeps the stored results when the server empties the whole package', async () => {
+it.each([
+  ['keeps the stored results', null, [{ total: 143 }]],
+  ['drops results that cannot be read', 'AAAA', []],
+])('%s and stays synced when the server empties the whole package', async (_case, damage, kept) => {
+  jest.spyOn(console, 'warn').mockImplementation(() => {});
+  const chunk = storedKeys().find((key) => key.startsWith(`${liftingResultsStorageKey(meet)}__chunk_`)) ?? '';
+  if (damage) storeItem(chunk, damage);
   installMeetServer({ packageForMeet: () => taggedPackage([], '"empty"', { athletes: [], schedule: [], meet_results: [] }), history: () => [result(143)] });
   await prefetchMeetData(meet);
   expect(await snapshot()).toEqual(['9:00 AM', 143, 143]);
-  expect(await getMeetLiftingResults(meet)).toMatchObject([{ total: 143 }]);
+  expect(await getMeetLiftingResults(meet)).toMatchObject(kept);
   expect(await getDownloadSyncTime(meet)).toBeGreaterThan(0);
 });
 
@@ -749,16 +755,6 @@ it('does not call a shipped download synced after checking only its schedule', a
   installMeetServer({ packageForMeet: withoutPass, schedule: () => publicSchedule(143), roster: refused, plainRoster: refused }, { retryReads: false });
   await new SyncManager(meet).syncIfNeeded().catch(() => undefined);
   expect(await getDownloadSyncTime(meet)).toBe(2_000);
-});
-
-it('completes a download whose stored results are damaged when the server empties the package', async () => {
-  const chunk = storedKeys().find((key) => key.startsWith(`${liftingResultsStorageKey(meet)}__chunk_`)) ?? '';
-  storeItem(chunk, 'AAAA');
-  jest.spyOn(console, 'warn').mockImplementation(() => {});
-  installMeetServer({ packageForMeet: () => taggedPackage([], '"empty"', { athletes: [], schedule: [], meet_results: [] }), history: () => [result(143)] });
-  await prefetchMeetData(meet);
-  expect(await snapshot()).toEqual(['9:00 AM', 143, 143]);
-  expect(await getDownloadSyncTime(meet)).toBeGreaterThan(0);
 });
 
 it('leaves the newer schedule on the Schedule tab when an older answer lands after a sync', async () => {
