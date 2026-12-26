@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useLayoutEffect } from "react";
 import { act, create } from "react-test-renderer";
 
 import { useMutableResource, type MutableResourceState } from "@/hooks/useMutableResource";
@@ -86,6 +86,17 @@ function startRefresh(): Promise<boolean> {
   return refreshed;
 }
 
+async function withoutAct<T>(work: () => Promise<T>): Promise<T> {
+  const environment = globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean };
+  const before = environment.IS_REACT_ACT_ENVIRONMENT;
+  environment.IS_REACT_ACT_ENVIRONMENT = false;
+  try {
+    return await work();
+  } finally {
+    environment.IS_REACT_ACT_ENVIRONMENT = before;
+  }
+}
+
 async function answer<T>(queue: Pending<T>[], reply: (next: Pending<T>) => void) {
   const next = queue.shift();
   if (!next) throw new Error("Nothing is waiting for an answer");
@@ -130,6 +141,30 @@ describe("leaving while a request is running", () => {
 
     await expect(refreshed).resolves.toBe(true);
     expect(state).toMatchObject({ data: [], error: null, refreshError: null });
+  });
+
+  it("counts a refresh as done when it fails between showing the next thing and cleaning up after the last", async () => {
+    const { resource, loads, fetches } = heldResource();
+    function Screen({ name }: { name: string }) {
+      state = useMutableResource({ resource, params: [name], initialData: [] });
+      useLayoutEffect(() => {
+        if (name === "b") fetches.shift()?.fail(new Error("Offline"));
+      }, [name]);
+      return null;
+    }
+    let tree!: ReturnType<typeof create>;
+    act(() => {
+      tree = create(<Screen name="a" />);
+    });
+    await answer(loads, (load) => load.settle(stored(["a"])));
+    const refreshed = startRefresh();
+
+    const outcome = await withoutAct(() => {
+      tree.update(<Screen name="b" />);
+      return refreshed;
+    });
+
+    expect(outcome).toBe(true);
   });
 
   it("neither updates nor warns after the screen closed", async () => {
