@@ -219,7 +219,6 @@ export async function writeResults(ctx: MutationCtx, rows: IncomingResult[], { a
   for (const old of retained) {
     if (old.identityConflict === 'unmatched') continue;
     await markUnmatched(ctx, old, hints);
-    relink.add(normalizeName(old.name));
   }
   for (const { next: row, stored: existing, identityConflict, nameShared, keepLink } of prepared) {
     const { legacyId: _legacy, nameKey: _key, ...fields } = row;
@@ -250,7 +249,7 @@ export async function writeResults(ctx: MutationCtx, rows: IncomingResult[], { a
       await ctx.db.replace(_id, doc);
       updated += 1;
     }
-    const otherLifts = existing && isSport80Result(row) && !sameSourceResult(existing, row);
+    const otherLifts = existing && isSport80Result(row) && !(sameSourceResult(existing, row) && sameResultValues(existing, row));
     if (identityConflict || existing?.identityConflict || otherLifts || (existing?.lifterMatch && !keepLink)) relink.add(normalizeName(row.name));
     hints.push(...resultHints(doc));
   }
@@ -338,15 +337,16 @@ export const pruneEventResults = internalMutation({
     const listed = stored.filter((row) => kept.has(resultKey(row)));
     const unlisted = stored.filter((row) => !listed.includes(row));
     const listedCopies = (row: StoredResult) =>
-      listed.filter((other) => normalizeName(other.name) === normalizeName(row.name) && other.age === row.age && other.date === row.date && sameResultEntry(other, row));
+      listed.filter((other) => listedInSource(other) && normalizeName(other.name) === normalizeName(row.name) && other.age === row.age && other.date === row.date && sameResultEntry(other, row));
     const waitsForPerson = (row: StoredResult) => unresolvedResult(row) || matchedByHandBefore(row);
     const stale = unlisted.filter((row) => !waitsForPerson(row) || listedCopies(row).length > 0);
     const dropped = stale.filter((row) => !names.has(normalizeName(row.name)));
     const retitled = stale.filter((row) => names.has(normalizeName(row.name)));
-    if (!allowShrink && exceedsShrink(dropped.length, stored.length - retitled.length, RESULT_PRUNE_LIMIT)) {
+    const leaving = unlisted.filter((row) => listedInSource(row) && !names.has(normalizeName(row.name)));
+    if (!allowShrink && exceedsShrink(leaving.length, stored.length - retitled.length, RESULT_PRUNE_LIMIT)) {
       throw new Error(
-        `refusing to delete ${dropped.length} of event ${eventId}'s ${stored.length - retitled.length} stored results no longer in its Sport80 table ` +
-          `(${dropped.slice(0, 10).map((row) => row.name).join(', ')}${dropped.length > 10 ? ', …' : ''}). ` +
+        `refusing to delete ${leaving.length} of event ${eventId}'s ${stored.length - retitled.length} stored results no longer in its Sport80 table ` +
+          `(${leaving.slice(0, 10).map((row) => row.name).join(', ')}${leaving.length > 10 ? ', …' : ''}). ` +
           `If Sport80 really dropped them: npx convex run scrapers/sport80:run '{"federation":"${federation}","only":["${sourceIdOf(eventId)}"],"years":[${dates[0]?.slice(0, 4) ?? ''}],"allowShrink":true}' (add --prod for production)`,
       );
     }
@@ -408,6 +408,7 @@ export async function queueRelink(ctx: MutationCtx, nameKey: string): Promise<vo
 async function markUnmatched(ctx: MutationCtx, row: StoredResult, hints: WriteHint[]): Promise<void> {
   await ctx.db.patch(row._id, { identityConflict: 'unmatched', handMatched: matchedByHandBefore(row) || undefined, nameShared: saysNameShared(row) || undefined, soleLifterId: undefined, lifterId: undefined, lifterMatch: undefined });
   hints.push(...resultHints(row));
+  await queueRelink(ctx, normalizeName(row.name));
 }
 
 async function clearRelink(ctx: MutationCtx, nameKey: string): Promise<void> {

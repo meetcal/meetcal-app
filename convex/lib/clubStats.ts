@@ -7,7 +7,7 @@ import { clubKey, sameClub } from './clubs';
 import { lifterOfEntry } from './lifterHistory';
 import { apiRowOf, countedLifterOf, entriesOfLifter, rosterPersonKey, soleLiftersAmong } from './lifterKeys';
 import { normalizeName } from './names';
-import { listedInSource, matchedToName, toApiLiftingResult, unresolvedResult } from './results';
+import { listedInSource, saysNameShared, toApiLiftingResult, unresolvedResult } from './results';
 import { yearOf } from './dates';
 import { meetByName } from './meetData';
 import { rankedResultOf } from './placings';
@@ -53,7 +53,7 @@ async function ownEditionResults(ctx: QueryCtx, meet: string): Promise<Doc<'lift
   return results.filter((row) => years.has(yearOf(row.date)));
 }
 
-type CountedDoc = Pick<Doc<'lifting_results'>, 'name' | 'lifterId' | 'soleLifterId' | 'lifterMatch'>;
+type CountedDoc = Pick<Doc<'lifting_results'>, 'name' | 'lifterId' | 'soleLifterId' | 'lifterMatch' | 'nameShared'>;
 
 const NO_KNOWN_LIFTER = 'no known lifter';
 
@@ -67,12 +67,21 @@ async function statsEntries(ctx: QueryCtx, meet: string): Promise<StatsEntry[]> 
   const lifterOfEntry = (entry: Doc<'athletes'>) => entryLifters.get(entry._id) ?? null;
   const roster = groupBy([...athletes].sort(inRosterOrder), (athlete) => normalizeName(athlete.name));
 
-  const sharedNames = new Set(results.filter(matchedToName).map((row) => normalizeName(row.name)));
+  const sharedNames = new Set(results.filter(saysNameShared).map((row) => normalizeName(row.name)));
+  const isEntered = (key: string, lifter: string) => (roster.get(key) ?? []).some((entry) => lifterOfEntry(entry) === lifter);
+  const enteredByNameAlone = new Set(
+    results.flatMap((row) => {
+      const [key, lifter] = [normalizeName(row.name), countedLifterOf(apiRowOf(row))];
+      return lifter !== null && !isEntered(key, lifter) ? [key] : [];
+    }),
+  );
 
   const entered = results.map((row) => {
     const key = normalizeName(row.name);
     const lifter = statsLifterOf(row, sharedNames.has(key));
-    const entries = entriesOfLifter(roster.get(key) ?? [], lifter === NO_KNOWN_LIFTER ? null : lifter, sole.get(key) ?? null, lifterOfEntry, lifter !== NO_KNOWN_LIFTER);
+    const named = lifter === NO_KNOWN_LIFTER && enteredByNameAlone.has(key) ? [] : (roster.get(key) ?? []);
+    const only = sharedNames.has(key) ? null : (sole.get(key) ?? null);
+    const entries = entriesOfLifter(named, lifter === NO_KNOWN_LIFTER ? null : lifter, only, lifterOfEntry, lifter !== NO_KNOWN_LIFTER);
     const athlete = rosterEntryFor(entries, row.age);
     const person = unresolvedResult(row) ? `unresolved:${row._id}` : lifter === null ? `${key}\u0000${athlete ? entries.indexOf(athlete) : -1}` : lifter === NO_KNOWN_LIFTER ? `${key}\u0000${lifter}` : `lifter:${lifter}`;
     return { key, lifter, person, row, athlete, group: unresolvedResult(row) ? onlyMedalGroupOf(row.age, roster.get(key) ?? []) : medalGroupOf(row.age, athlete), ranked: rankedResultOf(toApiLiftingResult(row)) };
@@ -130,7 +139,7 @@ export async function previousBests(ctx: QueryCtx, wanted: readonly PreviousBest
 }
 
 export function sameLifterRows<Row extends CountedDoc>(rows: readonly Row[], lifter: string | null): Row[] {
-  const nameIsShared = lifter === NO_KNOWN_LIFTER || rows.some(matchedToName);
+  const nameIsShared = lifter === NO_KNOWN_LIFTER || rows.some(saysNameShared);
   const lifterOf = (row: Row) => statsLifterOf(row, nameIsShared);
   const wanted = lifter ?? (nameIsShared ? NO_KNOWN_LIFTER : null);
   const lifters = new Set([wanted, ...rows.map(lifterOf)].filter((id) => id !== null));
@@ -147,9 +156,9 @@ async function previousBest(ctx: QueryCtx, key: string, before: string, lifter: 
     'results of one athlete',
   );
   let best: number | null = null;
-  const shown = previous.filter((row) => isShownByDefault(row.federation) && !unresolvedResult(row));
+  const shown = previous.filter((row) => isShownByDefault(row.federation));
   for (const p of sameLifterRows(shown, lifter)) {
-    if (p.total === undefined || !(p.total > 0)) continue;
+    if (unresolvedResult(p) || p.total === undefined || !(p.total > 0)) continue;
     best = best === null ? p.total : Math.max(best, p.total);
   }
   return best;
