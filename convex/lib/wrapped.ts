@@ -191,6 +191,7 @@ export function selectWrapped(search: SearchAnswer): WrappedAnswer {
       return choice;
     case 'athlete':
       if (search.truncated) return { kind: 'tooManyResults', name: choice.name };
+      if (choice.rows.length > 0 && choice.rows.every((row) => row.identity_conflict)) return { kind: 'none', suggestions: [] };
       return { kind: 'athlete', name: choice.name, stats: wrappedStats(inDateOrder(choice.rows)) };
   }
 }

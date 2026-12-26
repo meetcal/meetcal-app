@@ -9,7 +9,8 @@ use crate::utils::format::number;
 use crate::utils::meet_names::result_year;
 use crate::utils::output::{self, Report, Rows, column, export_only};
 use crate::utils::stats::{
-    Lift, SINCLAIR_LABEL, chronological, row_qpoints, row_sinclair, valid_lift, valid_total,
+    Lift, SINCLAIR_LABEL, chronological, only_unresolved, row_qpoints, row_sinclair, valid_lift,
+    valid_total,
 };
 use meetcal_wire::answers::LiftingResult;
 use meetcal_wire::names::fold;
@@ -55,6 +56,11 @@ pub async fn run(args: H2hArgs) -> Result<()> {
         history(&args.second, &second_pick)
     );
     let (first, second) = (first?.rows, second?.rows);
+    for (name, rows) in [(&args.first, &first), (&args.second, &second)] {
+        if !rows.is_empty() && chronological(rows).is_empty() {
+            bail!(only_unresolved(name));
+        }
+    }
     let cutoff = cutoff_date(Utc::now().date_naive(), YEAR_BESTS_YEARS);
     output::emit(report(&first, &second, &cutoff));
     Ok(())
@@ -229,15 +235,9 @@ mod tests {
         let own = raw_row([60.0, 63.0, 0.0], [75.0, 80.0, 0.0]);
         let mut unresolved = raw_row([105.0, 111.0, 0.0], [130.0, 140.0, 0.0]);
         unresolved.identity_conflict = true;
-        let json = report(
-            &[own.clone(), unresolved.clone()],
-            &[unresolved],
-            "2000-01-01",
-        )
-        .to_json();
+        let json = report(&[unresolved.clone()], &[own, unresolved], "2000-01-01").to_json();
         assert_eq!(json["meetings"].as_array().map(Vec::len), Some(0));
-        assert_eq!(json["summary"][0]["best_total"], 143);
-        assert_eq!(json["summary"][1]["best_total"], 0);
+        assert_eq!(json["summary"][1]["best_total"], 143);
     }
     use crate::utils::stats::tests::row;
 

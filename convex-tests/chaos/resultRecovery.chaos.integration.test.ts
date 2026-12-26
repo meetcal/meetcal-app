@@ -1,6 +1,7 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { api, internal } from '../../convex/_generated/api';
 import { chunks } from '../../convex/lib/concurrency';
+import { itemAt } from '../../convex/lib/json';
 import { MAX_NAME_LIST_LEN } from '../../convex/lib/requestLimits';
 import { natKey } from '../../convex/lib/viewKeys';
 import { storedViews } from './viewOracle';
@@ -294,6 +295,31 @@ it('keeps both results of a lifter listed twice once their own history alone hol
   expect(await t.mutation(internal.ingest.upsertLiftingResults, { rows })).toMatchObject({ unchanged: 2, ambiguous: 0 });
   await runAllJobsInScheduledOrder(t, 100);
   expect(JSON.parse((await t.query(api.reference.nationalRankings, ranking)).json ?? 'null')).toEqual([{ name, total: 146, rank: 1 }]);
+});
+
+it('links corrected rows again when a namesake or a whole new table arrives in the same read', async () => {
+  const relink = (t: Awaited<ReturnType<typeof backend>>) => t.mutation(internal.ingest.linkLifterResults, {
+    names: [{ nameKey: 'avery vale', histories: [{ athleteId: '10', results: [sourceOf(first)] }, { athleteId: '20', results: [sourceOf(heavier)] }] }],
+  });
+  const reweighed = (row: typeof first, by: number) => ({ ...row, bodyWeight: row.bodyWeight + by });
+  const cases = [
+    { reads: [[first], [reweighed(first, 1), heavier]], leftover: 0 },
+    { reads: [[first, heavier], [reweighed(first, 1), reweighed(heavier, 1)]], leftover: 0 },
+    { reads: [[first, reweighed(first, 1)], [reweighed(first, 2), heavier]], leftover: 2 },
+  ];
+  for (const { reads, leftover } of cases) for (const reversed of [false, true]) {
+    const t = await backend();
+    await t.mutation(internal.ingest.upsertLifters, { sightings: [sighting('10'), sighting('20')] });
+    for (const read of [...reads, itemAt(reads, 1)]) {
+      await t.mutation(internal.ingest.upsertLiftingResults, { rows: reversed ? [...read].reverse() : read });
+      await relink(t);
+    }
+    const stored = await t.run(async (ctx) => (await ctx.db.query('lifting_results').collect()).map((row) => [row.identityConflict, row.total, row.lifterId ?? 'none']));
+    expect(stored.filter(([conflict]) => conflict === 'unmatched')).toHaveLength(leftover);
+    expect(stored.filter(([conflict]) => conflict !== 'unmatched').sort()).toEqual([['collision', 143, '10'], ['collision', 251, '20']]);
+    await runAllJobsInScheduledOrder(t, 100);
+    expect(JSON.parse((await t.query(api.reference.nationalRankings, ranking)).json ?? 'null')).toEqual([{ name, total: 251, rank: 1 }, { name, total: 143, rank: 2 }]);
+  }
 });
 
 it('keeps the last complete ranking if the same division changes between pages and refreshes both ends', async () => {

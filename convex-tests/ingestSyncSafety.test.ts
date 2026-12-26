@@ -215,7 +215,7 @@ describe('intl rankings prune guard (#98)', () => {
 });
 
 describe('result upserts refuse to empty a column (#96)', () => {
-  const upsert = handlerOf<{ rows: Record<string, unknown>[]; allowShrink?: boolean }, Record<string, number>>(upsertLiftingResults);
+  const upsert = handlerOf<{ rows: Record<string, unknown>[]; allowShrink?: boolean; incomplete?: boolean }, Record<string, number>>(upsertLiftingResults);
   const athletes = Array.from({ length: 10 }, (_, i) => `Athlete ${i}`);
   const payload = (total?: number) => athletes.map((name) => ({ ...result(name), nameKey: undefined, total }));
 
@@ -224,6 +224,13 @@ describe('result upserts refuse to empty a column (#96)', () => {
     await expect(upsert({ db }, { rows: payload(undefined) })).rejects.toThrow('refusing to clear total on most of 10 stored results');
     expect(rows('lifting_results').every((r) => r.total === 200)).toBe(true);
     expect(await upsert({ db }, { rows: payload(undefined), allowShrink: true })).toMatchObject({ updated: 10 });
+  });
+
+  it('refuses it in a partial table too, rather than store the new row without its total', async () => {
+    const { db, rows } = fakeDb({ lifting_results: athletes.map((name) => result(name)) });
+    const added = { ...result('New'), nameKey: undefined, total: undefined };
+    await expect(upsert({ db }, { rows: [...payload(undefined), added], incomplete: true })).rejects.toThrow('refusing to clear total on most of 10 stored results');
+    expect(rows('lifting_results')).toHaveLength(10);
   });
 
   it('takes ordinary updates and new rows', async () => {
