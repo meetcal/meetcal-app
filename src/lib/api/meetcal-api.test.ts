@@ -1,6 +1,7 @@
+import * as Effect from 'effect/Effect';
 import { clearHttpValidatorCache } from '@/lib/api/revalidated-reads';
-import { deleteSavedSession, deleteSavedSessions, fetchSavedSessions, putSavedSession } from '@/lib/api/saved-sessions-api';
 import { NAMES_QUERY_CHUNK_SIZE, SMALL_ROWS_NAMES_CHUNK_SIZE } from '@/lib/api/results-api';
+import { savedSessionRows, savedSessionsDeleted } from '@/lib/api/saved-sessions-api';
 import { fetchUserPreferences, patchAutoUnsavePreference } from '@/lib/api/user-preferences-api';
 import { isolateApiTests } from '@/test-support/api-test-state';
 import { apiRequestsStarted, MeetCalApiError, MeetCalApiTimeoutError, request } from '@/lib/api/meetcal-api';
@@ -20,7 +21,7 @@ import { freshAnswer } from '@/test-support/fresh-answer';
 import { athleteRow, meetRow, resultRow } from '@/test-support/wire-rows';
 import { deferred } from '@/test-support/async';
 import { setConnected } from '@/test-support/network';
-import { fetchApiAdaptiveRecords, fetchApiAthletes, fetchApiAthletesWithSession, fetchApiClubMeets, fetchApiClubMeetStats, fetchApiClubNamesTagged, fetchApiIntlRankingsTagged, fetchApiMeetByName, fetchApiMeetPackageConditional, fetchApiMeets, fetchApiNationalRankingsTagged, fetchApiQualifyingTotalsTagged, fetchApiRecentResultsByNames, fetchApiRecords, fetchApiResultsByNames, fetchApiSchedule, fetchApiStandardsTagged, fetchApiWsoAgeGroups, fetchApiWsoListTagged, fetchApiWsoRecordsTagged, fetchApiYearBestsByNames, searchApi } from '@/test-support/promised';
+import { deleteSavedSession, deleteSavedSessions, fetchApiAdaptiveRecords, fetchApiAthletes, fetchApiAthletesWithSession, fetchApiClubMeets, fetchApiClubMeetStats, fetchApiClubNamesTagged, fetchApiIntlRankingsTagged, fetchApiMeetByName, fetchApiMeetPackageConditional, fetchApiMeets, fetchApiNationalRankingsTagged, fetchApiQualifyingTotalsTagged, fetchApiRecentResultsByNames, fetchApiRecords, fetchApiResultsByNames, fetchApiSchedule, fetchApiStandardsTagged, fetchApiWsoAgeGroups, fetchApiWsoListTagged, fetchApiWsoRecordsTagged, fetchApiYearBestsByNames, fetchSavedSessions, putSavedSession, searchApi } from '@/test-support/promised';
 
 beforeEach(subscribeTestUser);
 isolateApiTests();
@@ -558,6 +559,15 @@ describe('meetcal API client error and auth boundaries', () => {
     );
   });
 
+  it('fails with a typed failure, and does not crash, on saved sessions it cannot read or send', async () => {
+    installTransport(answer({ sessions: { nope: true } }));
+    const failures = Effect.all([
+      Effect.flip(savedSessionRows('clerk-token')),
+      Effect.flip(savedSessionsDeleted('clerk-token', 'Meet', { device: '', rev: 1 })),
+    ]);
+    await expect(Effect.runPromise(failures)).resolves.toMatchObject([{ _tag: 'AnswerUnreadable' }, { _tag: 'AnswerUnreadable' }]);
+  });
+
   it('rejects saved-session rows missing required fields', async () => {
     installTransport(answer({
       sessions: [{ session_id: 's1', meet: 'Meet' }],
@@ -760,6 +770,8 @@ describe('meetcal API client error and auth boundaries', () => {
       installTransport(answer({ error: 'nope' }));
       await expect(deleteSavedSessions('clerk-token', 'Meet')).rejects.toThrow('deleteSavedSessions');
       installTransport(answer({ deleted_count: '4' }));
+      await expect(deleteSavedSessions('clerk-token')).rejects.toThrow('deleteSavedSessions');
+      installTransport(answer({ deleted_count: -1 }));
       await expect(deleteSavedSessions('clerk-token')).rejects.toThrow('deleteSavedSessions');
       installTransport(answer([]));
       await expect(deleteSavedSessions('clerk-token')).rejects.toThrow('expected an object response');

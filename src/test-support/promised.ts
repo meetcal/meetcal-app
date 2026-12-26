@@ -19,6 +19,7 @@ import {
 } from '@/lib/api/reference-api';
 import { revalidated, type TaggedAnswer } from '@/lib/api/revalidated-reads';
 import { athleteLookup, athleteSearch, recentResults, resultsByNames, yearBestsOf } from '@/lib/api/results-api';
+import { savedSessionDeleted, savedSessionPut, savedSessionRows, savedSessionsDeleted } from '@/lib/api/saved-sessions-api';
 import { wrappedAnswer } from '@/lib/api/wrapped-api';
 import { meetByName, meetSchedule, meetsList, plainRoster, sessionRoster, taggedRoster } from '@/lib/api/meets-api';
 import { athleteBestsSaved, storedAthleteBests } from '@/lib/database/athlete-bests-store';
@@ -54,11 +55,7 @@ import { networkRequired } from '@/lib/database/tagged-read';
 import { promised } from '@/lib/effects';
 import { sessionsCommitted, storedSessions, storedSessionsRemoved } from '@/lib/saved-sessions-store';
 import { sessionEditsRecorded, sessionEditTimes, sessionsResetRecorded } from '@/lib/session-edit-times';
-
-const promising =
-  <Asked extends readonly unknown[], A, E>(work: (...asked: Asked) => Effect.Effect<A, E>) =>
-  (...asked: Asked): Promise<A> =>
-    promised(work(...asked));
+import { promising } from '@/test-support/promising';
 
 export const saveAthleteHistoryBatch = promising(athleteHistoriesSaved);
 export const findAthleteNamesWithoutHistory = promising(namesWithoutHistory);
@@ -171,3 +168,7 @@ export const removeStoredSessions = promising(storedSessionsRemoved);
 export const readSessionEditTimes = promising(sessionEditTimes);
 export const recordSessionEdits = promising(sessionEditsRecorded);
 export const recordSessionsReset = promising(sessionsResetRecorded);
+export const fetchSavedSessions = promising(savedSessionRows);
+export const putSavedSession = promising(savedSessionPut);
+export const deleteSavedSession = promising(savedSessionDeleted);
+export const deleteSavedSessions = promising(savedSessionsDeleted);

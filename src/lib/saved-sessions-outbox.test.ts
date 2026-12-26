@@ -1,56 +1,18 @@
 import { MAX_SAVED_SESSION_ATHLETE_NAMES } from "../../convex/lib/requestLimits";
 import AsyncStorage from "@react-native-async-storage/async-storage";
+import * as Effect from "effect/Effect";
 import * as Crypto from "expo-crypto";
+import { clearAccountDeleted, markAccountDeleted } from "@/lib/deleted-accounts";
 import type { SavedSession } from "@/lib/saved-sessions-store";
-import { deleteSavedSession, deleteSavedSessions, putSavedSession } from "@/lib/api/saved-sessions-api";
+import { mockDeleteSavedSession as mockDelete, mockDeleteSavedSessions as mockDeleteAll, mockPutSavedSession as mockPut } from "@/test-support/mocked-saved-sessions-api";
 import { MeetCalApiError } from "@/lib/api/meetcal-api";
-import {
-  adoptPreOutboxSessions,
-  capAthleteNames,
-  clearSessionPending,
-  countPendingWrites,
-  finishLocalEdit,
-  flushOutbox,
-  getSavedSessionsOutboxKey,
-  markResetPending,
-  markSessionBatch,
-  markSessionDelete,
-  markSessionPut,
-  mergeServerSessions,
-  readOutbox,
-  RESET_ALL_MEETS,
-  toSavedSessionBody,
-} from "@/lib/saved-sessions-outbox";
+import { capAthleteNames, countPendingWrites, getSavedSessionsOutboxKey, mergeServerSessions, RESET_ALL_MEETS, sessionPutQueued, toSavedSessionBody } from "@/lib/saved-sessions-outbox";
+import { adoptPreOutboxSessions, clearSessionPending, finishLocalEdit, flushOutbox, markResetPending, markSessionBatch, markSessionDelete, markSessionPut, readOutbox, requeueLostSessions } from "@/test-support/promised-outbox";
 import { newDeviceId } from "@/lib/device-id";
 import { describeTokenClaims, tokenBelongsTo } from "@/lib/token-claims";
 import { itemAt, valueAt } from "@/test-support/checked-access";
 
-jest.mock("@/lib/api/meetcal-api", () => {
-  class MeetCalApiError extends Error {
-    status: number;
-    body: string;
-    constructor(message: string, status: number, body: string) {
-      super(message);
-      this.name = "MeetCalApiError";
-      this.status = status;
-      this.body = body;
-    }
-  }
-  class MeetCalApiTimeoutError extends Error {}
-  return { MeetCalApiError, MeetCalApiTimeoutError };
-});
-jest.mock("@/lib/api/saved-sessions-api", () => ({
-  deleteSavedSession: jest.fn(async () => ({ deleted: true })),
-  deleteSavedSessions: jest.fn(async () => ({ deleted_count: 0 })),
-  putSavedSession: jest.fn(async (_t: string, id: string) => ({
-    session_id: id,
-    updated_at: 1,
-  })),
-}));
-
-const mockPut = putSavedSession as jest.MockedFunction<typeof putSavedSession>;
-const mockDelete = deleteSavedSession as jest.MockedFunction<typeof deleteSavedSession>;
-const mockDeleteAll = deleteSavedSessions as jest.MockedFunction<typeof deleteSavedSessions>;
+jest.mock("@/lib/api/saved-sessions-api", () => jest.requireActual<typeof import("@/test-support/mocked-saved-sessions-api")>("@/test-support/mocked-saved-sessions-api").mockedSavedSessionsApi);
 
 const USER = "user_1";
 
@@ -77,6 +39,7 @@ beforeEach(async () => {
 
 afterEach(() => {
   jest.restoreAllMocks();
+  clearAccountDeleted(USER);
 });
 
 const OTHER = "Other Meet";
@@ -273,6 +236,20 @@ describe("install id for the server's write ordering", () => {
     ]);
   });
 
+  it("does not report an edit as answered while an older one still waits to be sent", async () => {
+    const waiting = await markSessionPut(USER, session("a"));
+    const next = await markSessionPut(USER, session("b"));
+    mockPut.mockRejectedValueOnce(new MeetCalApiError("unavailable", 500, ""));
+
+    expect(await flushOutbox(USER, getToken)).toMatchObject({ delivered: 1, remaining: 1 });
+
+    expect(mockPut).toHaveBeenLastCalledWith(TOKEN, "b", expect.anything(), {
+      device: expect.any(String),
+      rev: next,
+      ackThrough: waiting - 1,
+    });
+  });
+
   it("holds the queue when storage will not keep the id", async () => {
     await AsyncStorage.setItem(
       getSavedSessionsOutboxKey(USER),
@@ -330,6 +307,42 @@ describe("unreadable storage", () => {
     expect(mockPut).not.toHaveBeenCalled();
     expect(result.remaining).toBeGreaterThan(0);
     expect(Object.keys((await readOutbox(USER)).sessions)).toEqual(["queued"]);
+  });
+});
+
+describe("an edit waiting for the list on this device", () => {
+  const edit = (id: string) => ({ ids: [id], at: 100 });
+
+  it("refuses a second edit until the first is finished", async () => {
+    await markSessionPut(USER, session("a"), edit("a"));
+
+    await expect(markSessionPut(USER, session("b"), edit("b"))).rejects.toThrow("local edit unavailable");
+
+    expect(await readOutbox(USER)).toMatchObject({ sessions: { a: { op: "put" } }, local: edit("a") });
+    expect(Object.keys((await readOutbox(USER)).sessions)).toEqual(["a"]);
+  });
+
+  it("is finished only by the edit that is waiting", async () => {
+    await markSessionPut(USER, session("a"), edit("a"));
+    const { nextRev } = await readOutbox(USER);
+
+    await finishLocalEdit(USER, nextRev - 1);
+    expect((await readOutbox(USER)).local).toEqual(edit("a"));
+
+    await finishLocalEdit(USER, nextRev);
+    expect((await readOutbox(USER)).local).toBeUndefined();
+  });
+
+  it("is refused for a deleted account", async () => {
+    markAccountDeleted(USER);
+
+    await expect(markSessionPut(USER, session("a"), edit("a"))).rejects.toThrow("local edit unavailable");
+  });
+});
+
+it("fails, and does not crash, on a session it cannot read", async () => {
+  await expect(Effect.runPromise(Effect.flip(sessionPutQueued(USER, session("a", { sessionNumber: 0 }))))).resolves.toMatchObject({
+    message: expect.stringContaining("unreadable session body"),
   });
 });
 
@@ -708,5 +721,137 @@ describe("flushOutbox", () => {
     const result = await flushOutbox(USER, async () => null);
     expect(mockPut).not.toHaveBeenCalled();
     expect(result.remaining).toBe(1);
+  });
+
+  it("asks for no token and sends nothing for a deleted account", async () => {
+    await markSessionPut(USER, session("a"));
+    markAccountDeleted(USER);
+    const token = jest.fn(getToken);
+
+    await flushOutbox(USER, token);
+
+    expect(token).not.toHaveBeenCalled();
+    expect(mockPut).not.toHaveBeenCalled();
+  });
+
+  it("sends nothing when the account is deleted while the token is fetched", async () => {
+    await markSessionPut(USER, session("a"));
+
+    await flushOutbox(USER, async () => {
+      markAccountDeleted(USER);
+      return TOKEN;
+    });
+
+    expect(mockPut).not.toHaveBeenCalled();
+  });
+
+  it("keeps the queue when a flush breaks on a token it cannot read", async () => {
+    await markSessionPut(USER, session("a"));
+
+    await expect(flushOutbox(USER, async () => 7 as never)).resolves.toMatchObject({ delivered: 0, remaining: 1 });
+    await expect(flushOutbox(USER, getToken)).resolves.toMatchObject({ delivered: 1, remaining: 0 });
+  });
+
+  it("sends a meet's newer reset when it was queued while the older one was sent", async () => {
+    await markResetPending(USER, "Test Meet");
+    let newer = 0;
+    mockDeleteAll.mockImplementationOnce(async () => {
+      newer = await markResetPending(USER, "Test Meet");
+      return { deleted_count: 0 };
+    });
+
+    await flushOutbox(USER, getToken);
+
+    expect(mockDeleteAll).toHaveBeenCalledTimes(2);
+    expect(mockDeleteAll).toHaveBeenLastCalledWith(TOKEN, "Test Meet", expect.objectContaining({ rev: newer }));
+  });
+
+  it("holds a meet's reset behind a reset-all the server could not take", async () => {
+    await markResetPending(USER, null);
+    await markResetPending(USER, OTHER);
+    mockDeleteAll.mockRejectedValueOnce(new MeetCalApiError("down", 503, ""));
+
+    const result = await flushOutbox(USER, getToken);
+
+    expect(mockDeleteAll).toHaveBeenCalledTimes(1);
+    expect(result.remaining).toBe(2);
+  });
+
+  it("sends the other sessions from before the outbox when the server refuses one", async () => {
+    await adoptPreOutboxSessions(USER, true, [session("refused"), session("fine")]);
+    mockPut.mockRejectedValueOnce(new MeetCalApiError("too long", 400, ""));
+
+    expect(await flushOutbox(USER, getToken)).toMatchObject({ delivered: 1, remaining: 0 });
+
+    expect(mockPut.mock.calls.map(([, id]) => id)).toEqual(["refused", "fine"]);
+    expect((await readOutbox(USER)).sessions).toEqual({ refused: expect.objectContaining({ adopted: "refused" }) });
+  });
+
+  it("keeps an edit made after the queue was lost when the older copy is queued again", async () => {
+    const rev = await markSessionPut(USER, session("a", { notes: "newer" }));
+
+    await requeueLostSessions(USER, [session("a", { notes: "older" }), session("b")]);
+
+    const { sessions } = await readOutbox(USER);
+    expect(sessions.a).toMatchObject({ rev, session: { notes: "newer" } });
+    expect(sessions.b).toMatchObject({ op: "put", adopted: "unsent" });
+  });
+
+  it("keeps a refused session from before the outbox on this device when the first write of that fails", async () => {
+    await adoptPreOutboxSessions(USER, true, [session("old")]);
+    mockPut.mockImplementationOnce(async () => {
+      jest.mocked(AsyncStorage.setItem).mockRejectedValueOnce(new Error("io"));
+      throw new MeetCalApiError("invalid", 400, "");
+    });
+
+    await flushOutbox(USER, getToken);
+
+    expect((await readOutbox(USER)).sessions.old).toMatchObject({ adopted: "refused" });
+  });
+
+  describe("asked for again while it runs", () => {
+    const flushDuringReads = (times: number) => {
+      const getItem = jest.mocked(AsyncStorage.getItem);
+      const read = getItem.getMockImplementation()!;
+      let asked = 0;
+      getItem.mockImplementation(async (key) => {
+        await Promise.resolve();
+        if (asked < times) {
+          asked += 1;
+          void flushOutbox(USER, getToken);
+        }
+        return read(key);
+      });
+      getItem.mockClear();
+      return { reads: () => getItem.mock.calls.length, restore: () => getItem.mockImplementation(read) };
+    };
+    const READS_PER_PASS = 2;
+
+    it("runs one more pass for one more request", async () => {
+      const during = flushDuringReads(1);
+      await flushOutbox(USER, getToken);
+      during.restore();
+      expect(during.reads()).toBe(2 * READS_PER_PASS);
+    });
+
+    it("stops after five passes however often it is asked", async () => {
+      const during = flushDuringReads(100);
+      await flushOutbox(USER, getToken);
+      during.restore();
+      expect(during.reads()).toBe(5 * READS_PER_PASS);
+    });
+
+    it("does not try again after the network failed", async () => {
+      await markSessionPut(USER, session("a"));
+      mockPut.mockImplementation(async () => {
+        void flushOutbox(USER, getToken);
+        throw new TypeError("Network request failed");
+      });
+
+      await flushOutbox(USER, getToken);
+
+      expect(mockPut).toHaveBeenCalledTimes(1);
+      mockPut.mockReset();
+    });
   });
 });

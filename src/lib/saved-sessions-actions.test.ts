@@ -9,7 +9,8 @@ import {
   type SavedSessionsActionDeps,
 } from "@/lib/saved-sessions-actions";
 import { createSerialQueue } from "@/lib/saved-sessions-queue";
-import { countPendingWrites, mergeServerSessions, readOutbox } from "@/lib/saved-sessions-outbox";
+import { countPendingWrites, mergeServerSessions } from "@/lib/saved-sessions-outbox";
+import { readOutbox } from "@/test-support/promised-outbox";
 import type { SavedSession } from "@/lib/saved-sessions-store";
 import { hasEditSince } from "@/lib/session-edit-times";
 import { readSessionEditTimes, recordSessionEdits } from "@/test-support/promised";

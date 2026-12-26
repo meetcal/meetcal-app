@@ -24,9 +24,10 @@ import {
   type TransportFault,
 } from '@/test-support/chaos';
 import { setNetInfoState } from '@/test-support/network';
+import { promisedOutbox, type PromisedOutbox } from '@/test-support/promised-outbox';
 import { itemAt } from '@/test-support/checked-access';
 
-export type OutboxModule = typeof import('@/lib/saved-sessions-outbox');
+export type OutboxModule = PromisedOutbox;
 
 export const OWNER = 'user_outbox_owner';
 const OTHER_USER = 'user_outbox_other';
@@ -309,7 +310,7 @@ function loadOutbox(): OutboxModule {
     jest.doMock('@/lib/api/meetcal-api', () => api);
     jest.doMock('@/lib/api/saved-sessions-api', () => savedSessionsApi);
     jest.doMock('@/lib/saved-sessions-store', () => store);
-    loaded = require('@/lib/saved-sessions-outbox');
+    loaded = promisedOutbox(require('@/lib/saved-sessions-outbox'));
   });
   return loaded;
 }

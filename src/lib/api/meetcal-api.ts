@@ -79,6 +79,8 @@ function accessPassRequired(call: ApiCall): MeetCalApiError {
   return new MeetCalApiError(`${call.kind} ${call.path} failed with 401`, 401, body);
 }
 
+export const isNotFound = (failure: unknown) => failure instanceof MeetCalApiError && failure.status === 404;
+
 export const isPassRefusal = (failure: unknown) => failure instanceof MeetCalApiError && (failure.status === 401 || failure.status === 403);
 
 const failWhenOffline = Effect.promise(() => isNetworkAvailable()).pipe(Effect.flatMap((online) => (online ? Effect.void : Effect.fail(connectionFailure()))));

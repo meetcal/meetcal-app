@@ -13,10 +13,10 @@ import { reindexAppEntities } from '@/utils/appIntents';
 import type { Schedule as ScheduleType } from '@/types/schedule';
 import {
   countPendingWrites,
-  flushOutbox,
   type FlushResult,
   isFlushing,
-  readOutbox,
+  outboxFlushed,
+  storedOutbox,
 } from '@/lib/saved-sessions-outbox';
 import { clearAccountDeleted, isAccountDeleted, onAccountDeleted } from '@/lib/deleted-accounts';
 import { promised } from '@/lib/effects';
@@ -201,7 +201,7 @@ export function useSavedSessions() {
   const refreshPendingCount = useCallback(async (syncExpected = false) => {
     if (!activeUserId) return;
     try {
-      const outbox = await readOutbox(activeUserId);
+      const outbox = await promised(storedOutbox(activeUserId));
       if (activeUserIdRef.current !== activeUserId) return;
       const unsent = countPendingWrites(outbox);
       const reloadReportsRefusal = unsent === 0 && Boolean(clerkUserIdRef.current);
@@ -242,7 +242,7 @@ export function useSavedSessions() {
       if (!maySend) await refreshPendingCount();
     }
     if (!maySend) return null;
-    const result = await flushOutbox(flushingUserId, getFlushToken);
+    const result = await promised(outboxFlushed(flushingUserId, getFlushToken));
     if (activeUserIdRef.current === clerkUserId) {
       pendingWriteCountRef.current = result.remaining;
       if (result.authExpired) setAuthExpired(true);

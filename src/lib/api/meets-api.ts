@@ -6,7 +6,7 @@ import { MeetName } from '@/data/types/meet';
 import { getTrustedNow } from '@/lib/api/server-clock';
 import { freshlyRead, freshValue, revalidated, type TaggedAnswer } from '@/lib/api/revalidated-reads';
 import { mapApiMeet, mapApiSchedule, validateApiMeetDetails, validateApiMeets, validateApiSchedule } from '@/lib/api/api-meet-mappers';
-import { MeetCalApiError, decodeJsonText, reading, requested, type ReadFailure } from '@/lib/api/meetcal-api';
+import { decodeJsonText, isNotFound, reading, requested } from '@/lib/api/meetcal-api';
 import { assertArray } from '@/lib/api/api-validators';
 import { readApiAthletes } from '@/lib/api/api-athlete-mappers';
 
@@ -22,12 +22,10 @@ export const meetsList = Effect.suspend(() =>
   ),
 );
 
-const isMeetUnknown = (failure: ReadFailure) => failure instanceof MeetCalApiError && failure.status === 404;
-
 export const meetByName = (meet: string) =>
   freshlyRead('/meets/details', 'meets:details', { meet }, validateApiMeetDetails).pipe(
     Effect.flatMap((row) => reading(() => mapApiMeet(row))),
-    Effect.catchIf(isMeetUnknown, () => Effect.succeed(null)),
+    Effect.catchIf(isNotFound, () => Effect.succeed(null)),
   );
 
 export const meetSchedule = (meet: MeetName, joinScope = 0) =>
