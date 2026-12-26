@@ -866,6 +866,20 @@ describe("server reconcile with the pending-writes outbox", () => {
     await flushEffects();
 
     expect(hook.current.savedSessions).toEqual([]);
+    expect(hook.current.isLoading).toBe(false);
+  });
+
+  it("still says the list is not synced after a later save clears an expired sign-in", async () => {
+    mockFetchSavedSessions.mockRejectedValueOnce(new MeetCalApiError("expired", 401, ""));
+    const hook = await mountHook();
+    expect(hook.current.authExpired).toBe(true);
+
+    await act(async () => { await hook.current.saveSession(makeSession("y")); });
+    expect(hook.current.authExpired).toBe(false);
+    expect(hook.current.syncFailed).toBe(true);
+
+    await act(async () => { await hook.current.loadSavedSessions(); });
+    expect(hook.current.syncFailed).toBe(false);
   });
 
   it("replays the outbox when the network comes back", async () => {

@@ -56,20 +56,23 @@ export interface LoadChain {
 }
 
 export function createLoadChain(): LoadChain {
-  let current: { key: string; promise: Promise<void>; awaitingFreshStart: boolean } | null = null;
+  let last: { key: string; promise: Promise<void> } | null = null;
+  const waiting = new Map<string, Promise<void>>();
   return {
     run(key, task, options) {
-      const running = current;
-      if (running && running.key === key && (!options?.fresh || running.awaitingFreshStart)) return running.promise;
-      const previous = running?.promise ?? Promise.resolve();
+      const queued = waiting.get(key);
+      if (queued) return queued;
+      if (last?.key === key && !options?.fresh) return last.promise;
+      const previous = last?.promise ?? Promise.resolve();
       const promise = previous.catch(() => undefined).then(() => {
-        entry.awaitingFreshStart = false;
+        waiting.delete(key);
         return task();
       });
-      const entry = { key, promise, awaitingFreshStart: Boolean(options?.fresh) };
-      current = entry;
+      const entry = { key, promise };
+      if (last) waiting.set(key, promise);
+      last = entry;
       const release = () => {
-        if (current === entry) current = null;
+        if (last === entry) last = null;
       };
       promise.then(release, release);
       return promise;
@@ -222,19 +225,17 @@ function reportLoadFailure(
   deps: Pick<LoadSavedSessionsDeps, 'setAuthExpired' | 'setSyncFailed'>,
 ): void {
   console.error('Error loading saved sessions:', error);
+  deps.setSyncFailed(true);
 
   if (error instanceof MeetCalApiTimeoutError) {
     console.error('Saved sessions request timed out, falling back to local storage');
-    deps.setSyncFailed(true);
   } else if (error instanceof MeetCalApiError) {
     console.error('Saved sessions request rejected, falling back to local storage', {
       status: error.status,
     });
     if (error.status === 401) deps.setAuthExpired(true);
-    else deps.setSyncFailed(true);
   } else {
     console.error('Network or storage failure, falling back to local storage');
-    deps.setSyncFailed(true);
   }
 }
 
@@ -246,6 +247,7 @@ export async function loadSavedSessionsFor(deps: LoadSavedSessionsDeps): Promise
     return;
   }
   const isCurrent = () => store.isActive(userId);
+  if (!isCurrent()) return;
 
   deps.setIsLoading(true);
   try {
