@@ -12,8 +12,8 @@ import { listedInSource, saysNameShared, toApiLiftingResult, unresolvedResult } 
 import { yearOf } from './dates';
 import { meetByName } from './meetData';
 import { performanceIndexes } from './performances';
-import { groupAtMeet, rankedResultOf } from './placings';
-import { bestRowOf, countMedals, creditsFor, divisionNamesItsClass, type GroupKind, inRosterOrder, rosterEntryFor, medalFor, placeLifters, type Medal, type Placing, type Placings } from './medals';
+import { groupAtMeet, performancesAtMeet, rankedResultOf } from './placings';
+import { bestRowOf, countMedals, creditsFor, divisionNamesItsClass, classEntryFor, type GroupKind, inRosterOrder, medalFor, placeLifters, type Medal, type Placing, type Placings } from './medals';
 import { athleteGenderLabel } from './normalize';
 import { compareBytes, compareCollated } from './sort';
 import { RANGE_RESERVE_FOR_MEET_READS, TIMELINE_READ_BATCH, meetResultDocs, rosterDocs } from './meetReads';
@@ -138,24 +138,19 @@ async function statsEntries(ctx: QueryCtx, meet: string, isWanted: WantsEntry, v
     }),
   );
 
-  const rowsOfPerformance = groupBy(results.keys(), (index) => performances[index]);
-  const divisionsNaming = (row: Doc<'lifting_results'>, index: number) =>
-    [index, ...(divisionNamesItsClass(row.age) ? [] : (rowsOfPerformance.get(performances[index]) ?? []))].flatMap((each) => {
-      const published = itemAt(results, each);
-      return unresolvedResult(published) || published.age === undefined ? [] : [published.age];
-    });
-
+  const published = performancesAtMeet(answers);
   const guessed = results.map((row, index) => {
     const key = normalizeName(row.name);
-    const lifter = statsLifterOf(row, sharedNames.has(key));
+    const performance = published.get(itemAt(answers, index)) ?? { divisions: [], lifter: null };
+    const lifter = statsLifterOf(row, sharedNames.has(key)) ?? performance.lifter;
     const noEntryIsTheirs = lifter === NO_KNOWN_LIFTER ? enteredByNameAlone.has(key) : lifter === null && entryIsUnclear(key);
     const named = noEntryIsTheirs ? [] : (roster.get(key) ?? []);
     const only = entryIsUnclear(key) ? null : (sole.get(key) ?? null);
     const entries = entriesOfLifter(named, lifter === NO_KNOWN_LIFTER ? null : lifter, only, lifterOfEntry, lifter !== NO_KNOWN_LIFTER);
     const isKnown = lifter !== null && lifter !== NO_KNOWN_LIFTER;
-    const credits = unresolvedResult(row) ? [] : creditsFor(entries, divisionsNaming(row, index), isKnown && entries.every((entry) => lifterOfEntry(entry) === lifter));
+    const credits = unresolvedResult(row) ? [] : creditsFor(entries, performance.divisions, isKnown && entries.every((entry) => lifterOfEntry(entry) === lifter));
     const [credit] = credits;
-    const group = groupAtMeet(row.age, roster.get(key) ?? [], rosterEntryFor(entries, row.age), { waits: unresolvedResult(row), isUnclear: sharedNames.has(key) || waitingNames.has(key), lifterOfEntry });
+    const group = groupAtMeet(row.age, roster.get(key) ?? [], classEntryFor(entries, performance.divisions), { waits: unresolvedResult(row), isUnclear: sharedNames.has(key) || waitingNames.has(key), lifterOfEntry });
     const person = unresolvedResult(row) ? `unresolved:${row._id}` : lifter === null ? `${key}\u0000${credit ? entries.indexOf(credit.athlete) : -1}` : lifter === NO_KNOWN_LIFTER ? `${key}\u0000${lifter}` : `lifter:${lifter}`;
     return { index, performance: performances[index], key, lifter, person, row, credits, group, ranked: rankedResultOf(itemAt(answers, index)) };
   });

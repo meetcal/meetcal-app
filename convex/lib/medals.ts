@@ -38,9 +38,11 @@ export const areInOneGroup = (entries: readonly RosterEntry[], kind: GroupKind):
 
 const personEntered = (entry: RosterEntry) => JSON.stringify([rosterPersonKey(entry), GROUP_KEYS.club(entry), GROUP_KEYS.wso(entry), normalizeGender(entry.gender)]);
 
-export function rosterEntryFor<T extends RosterEntry>(entries: readonly T[], age?: string): T | undefined {
-  const candidates = entriesInClasses(entries, age === undefined ? [] : [age]);
-  return areAlike(candidates, personEntered) ? candidates[0] : undefined;
+const classEntered = ({ gender, weightClass }: RosterEntry) => JSON.stringify([normalizeGender(gender), weightClass]);
+
+export function classEntryFor<T extends RosterEntry>(entries: readonly T[], divisions: readonly string[]): T | undefined {
+  const candidates = entriesInClasses(entries, divisions);
+  return areAlike(candidates, personEntered) || areAlike(candidates, classEntered) ? candidates[0] : undefined;
 }
 
 export type Credit<T> = { athlete: T; onlyCredits?: GroupKind };

@@ -19,16 +19,25 @@ const TOTALS = { L1: [300, 290], L2: [260, 250], unlinked: [220, 210] };
 
 const published = fc
   .record({
+    isLinked: fc.boolean(),
     owner: fc.constantFrom('L1' as const, 'L2' as const, 'unlinked' as const),
     sheet: fc.constantFrom(0, 1),
     age: fc.constantFrom("Open Men's 81kg", "Open Men's 89kg", "Open Men's 96kg", 'Masters', 'Open'),
   })
-  .map(({ owner, sheet, age }) => ({ age, total: TOTALS[owner][sheet] ?? 0, lifterId: owner === 'unlinked' ? undefined : owner }));
+  .map(({ owner, sheet, age, isLinked }) => ({ owner, isLinked, age, total: TOTALS[owner][sheet] ?? 0 }));
 
-const field = fc.record({
-  entries: fc.array(entry, { minLength: 1, maxLength: 4 }),
-  results: fc.uniqueArray(published, { minLength: 1, maxLength: 5, selector: ({ age, total }) => `${age}:${total}` }),
-});
+const field = fc
+  .record({
+    entries: fc.array(entry, { minLength: 1, maxLength: 4 }),
+    results: fc.uniqueArray(published, { minLength: 1, maxLength: 5, selector: ({ age, total }) => `${age}:${total}` }),
+  })
+  .map(({ entries, results }) => {
+    const twoKnownLiftersShareTheName = new Set(results.flatMap(({ owner }) => (owner === 'unlinked' ? [] : [owner]))).size > 1;
+    return {
+      entries,
+      results: results.map(({ owner, isLinked, age, total }) => ({ age, total, lifterId: owner !== 'unlinked' && (isLinked || twoKnownLiftersShareTheName) ? owner : undefined })),
+    };
+  });
 type Field = typeof field extends fc.Arbitrary<infer T> ? T : never;
 
 async function reportsOf({ entries, results }: Field) {
@@ -77,6 +86,24 @@ it("lists a linked lifter in every group that entered them in the class of their
           if (memberId === undefined || LIFTER_OF_NUMBER[memberId] !== lifterId || !age.includes(weightClass)) continue;
           expect(holdsIt(totalsIn(clubs[CLUBS.indexOf(club)] ?? { athlete_results: [] }))).toBe(true);
           if (wso !== undefined) expect(holdsIt(totalsIn(wsos[WSOS.indexOf(wso)] ?? { athlete_results: [] }))).toBe(true);
+        }
+      }
+    }),
+  ));
+
+it('keeps the results of a lifter linked by number out of every club that entered only other people', () =>
+  fc.assert(
+    fc.asyncProperty(field, async (meet) => {
+      const linked = new Set(meet.results.flatMap(({ lifterId }) => lifterId ?? []));
+      const { clubs } = await reportsOf(meet);
+      for (const lifter of ['L1', 'L2'] as const) {
+        if (linked.size !== 1 || !linked.has(lifter)) continue;
+        const entriesOf = meet.entries.filter(({ memberId }) => memberId !== undefined && LIFTER_OF_NUMBER[memberId] === lifter);
+        const settled = meet.results.filter(({ lifterId }) => lifterId === lifter).map(({ total }) => total);
+        if (entriesOf.length === 0) continue;
+        for (const [index, club] of CLUBS.entries()) {
+          if (entriesOf.some((each) => each.club === club)) continue;
+          expect(totalsIn(clubs[index] ?? { athlete_results: [] }).filter((total) => settled.includes(total))).toEqual([]);
         }
       }
     }),

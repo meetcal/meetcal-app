@@ -1,9 +1,10 @@
-import { countMedals, divisionNamesItsClass, inRosterOrder, medalGroupOf, onlyMedalGroupOf, placeLifters, rosterEntryFor, type MedalCounts, type RankedResult, type RosterEntry } from './medals';
+import { classEntryFor, countMedals, divisionNamesItsClass, inRosterOrder, medalGroupOf, onlyMedalGroupOf, placeLifters, type MedalCounts, type RankedResult, type RosterEntry } from './medals';
 import { groupBy } from './groupBy';
 import { yearOf } from './dates';
 import { countedKey, countedLifterOf, countedRowKey, soleLiftersAmong } from './lifterKeys';
 import { entriesOfLifter } from './lifterEntries';
 import { normalizeName } from './names';
+import { performanceIndexes } from './performances';
 import type { ApiLiftingResult } from './results';
 import { compareBytes } from './sort';
 
@@ -27,6 +28,26 @@ export function rankedResultOf(row: ApiLiftingResult): RankedResult {
     cjBest: row.cj_best,
     total: row.total,
   };
+}
+
+type PerformanceAtMeet = { divisions: string[]; lifter: string | null };
+
+export function performancesAtMeet(rows: readonly ApiLiftingResult[]): Map<ApiLiftingResult, PerformanceAtMeet> {
+  const indexes = performanceIndexes(rows);
+  const published = groupBy(rows.keys(), (index) => indexes[index]);
+  return new Map(
+    [...published.values()].flatMap((own) => {
+      const settled = own.flatMap((index) => rows[index] ?? []).filter((row) => !row.identity_conflict);
+      const lifter = settled.map(countedLifterOf).find((each) => each !== null) ?? null;
+      const naming = settled.flatMap(({ age }) => (age !== undefined && divisionNamesItsClass(age) ? [age] : []));
+      return own.flatMap((index) => {
+        const row = rows[index];
+        if (!row) return [];
+        const ownDivision = divisionNamesItsClass(row.age) && row.age !== undefined ? [row.age] : null;
+        return [[row, { divisions: ownDivision ?? naming, lifter: row.identity_conflict ? null : (countedLifterOf(row) ?? lifter) }] as const];
+      });
+    }),
+  );
 }
 
 type EntryAtMeet = { waits: boolean; isUnclear: boolean };
@@ -63,14 +84,16 @@ export function editionMedals(
     .sort(([a], [b]) => compareBytes(a, b))
     .map(([year, edition]) => {
       const sole = soleLiftersAmong(edition);
+      const performances = performancesAtMeet(edition);
       const unclearNames = new Set(edition.filter((row) => row.identity_conflict || row.matched_to_name).map(nameAtMeet));
       const groupOf = (row: ApiLiftingResult) => {
         const [key, title] = [normalizeName(row.name), normalizeName(row.meet)];
         const titles = [title, normalizeName(rosterMeets.get(title) ?? '')];
         const entries = (entriesOf.get(key) ?? []).filter((entry) => titles.includes(normalizeName(entry.meet)));
         const isUnclear = unclearNames.has(nameAtMeet(row));
-        const own = entriesOfLifter(entries, countedLifterOf(row), isUnclear ? null : (sole.get(key) ?? null), lifterOfEntry, !isUnclear);
-        const group = groupAtMeet(row.age, entries, rosterEntryFor(own, row.age), { waits: row.identity_conflict === true, isUnclear, lifterOfEntry });
+        const { divisions, lifter } = performances.get(row) ?? { divisions: [], lifter: null };
+        const own = entriesOfLifter(entries, lifter, isUnclear ? null : (sole.get(key) ?? null), lifterOfEntry, !isUnclear);
+        const group = groupAtMeet(row.age, entries, classEntryFor(own, divisions), { waits: row.identity_conflict === true, isUnclear, lifterOfEntry });
         return group === null ? null : JSON.stringify([title, group]);
       };
       const placed = placeLifters(edition, { groupOf, lifterOf: (row) => (row.identity_conflict ? JSON.stringify(row) : countedRowKey(row)), resultOf: rankedResultOf });

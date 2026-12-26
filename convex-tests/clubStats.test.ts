@@ -438,6 +438,32 @@ describe('club meet stats for two lifters of one name (#247)', () => {
     expect(wsoStats(rows, athletes as never, 'Ohio')).toMatchObject({ athlete_results: [{ total: 160 }], total_weight_lifted: 160 });
   });
 
+  it('gives a classless medal in the class another division of the same performance names', async () => {
+    const x = { name: 'John Smith', meet: 'Open', club: 'Club X', gender: 'M', weightClass: '89', memberId: '57' };
+    const athletes = [x, { ...x, club: 'Club Y', weightClass: '96' }, { ...x, name: 'Bob Lee', club: 'Club Z', memberId: '60' }];
+    const lifting_results = [
+      ...["Open Men's 89kg", 'Masters'].map((age) => ({ ...result('John Smith', 130, 170), age, lifterId: 'L1' })),
+      { ...result('Bob Lee', 120, 160), age: 'Masters' },
+    ];
+    const tables = { athletes, lifting_results, lifter_memberships: [{ membership: '57', athleteId: 'L1' }], lifter_names: [{ nameKey: 'john smith', athleteId: 'L1' }] };
+    const { rows } = await computeStats(fakeCtx(tables), 'Open');
+    expect(clubStats(rows, 'Club X', 1)).toMatchObject({ gold_medals: 6, silver_medals: 0 });
+    expect(clubStats(rows, 'Club Z', 1)).toMatchObject({ gold_medals: 0, silver_medals: 3 });
+  });
+
+  it('keeps a known lifter’s result from a namesake’s club when one of its divisions is not linked yet', async () => {
+    const x = { name: 'John Smith', meet: 'Open', club: 'Club X', wso: 'Ohio', gender: 'M', weightClass: '89', memberId: '57' };
+    const athletes = [x, { ...x, club: 'Club Y', wso: 'Texas', memberId: '58' }];
+    const lifting_results = [
+      { ...result('John Smith', 130, 170), age: "Open Men's 89kg", lifterId: 'L1' },
+      { ...result('John Smith', 130, 170), age: 'Masters' },
+    ];
+    const tables = { athletes, lifting_results, lifter_memberships: [{ membership: '57', athleteId: 'L1' }], lifter_names: [{ nameKey: 'john smith', athleteId: 'L1' }] };
+    const { rows } = await computeStats(fakeCtx(tables), 'Open');
+    expect(rows.map(({ club, total }) => [club, total])).toEqual([['Club X', 300]]);
+    expect(wsoStats(rows, athletes as never, 'Texas').athlete_results).toEqual([]);
+  });
+
   it('credits each linked result to the lifter its membership names, even in one class', async () => {
     const x = { name: 'John Smith', meet: 'Open', club: 'Club X', gender: 'M', weightClass: '89', memberId: 'M1' };
     const y = { ...x, club: 'Club Y', memberId: 'M2' };
