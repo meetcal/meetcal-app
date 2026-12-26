@@ -364,7 +364,12 @@ function seed() {
         cjBy: { name: 'Record Holder Three', date: '2026-01-04' },
         totalBy: { name: 'Record Holder Three', location: 'Fixture City' },
       },
-      { recordType: 'USAW', ageCategory: 'Senior', gender: 'Men', weightClass: '88+kg', snatchRecord: 158, cjRecord: 195, totalRecord: 353 },
+      {
+        recordType: 'USAW', ageCategory: 'Senior', gender: 'Men', weightClass: '88+kg',
+        snatchRecord: 158, cjRecord: 195, totalRecord: 353,
+        cjBy: { name: 'Record Holder Four', date: '2025-11-08', location: 'Fixture City' },
+        totalBy: { name: 'Record Holder Four', date: '2025-11-08' },
+      },
       { recordType: 'BWL', ageCategory: 'Senior', gender: 'Men', weightClass: '94kg', snatchRecord: 160, cjRecord: 200, totalRecord: 355, totalBy: { name: 'Standard' } },
       { recordType: 'WCH', ageCategory: 'Senior', gender: 'Men', weightClass: '94kg', snatchRecord: 170, cjRecord: 205, totalRecord: 372, totalBy: { name: 'Canadian Holder', date: '2025-05-18' } },
     ],
