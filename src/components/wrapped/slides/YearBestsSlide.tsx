@@ -6,7 +6,7 @@ import { PosterArt, SlideText } from "@/components/wrapped/SlideText";
 import { Barbell } from "@/components/wrapped/slides/TitleSlide";
 import { useReveal } from "@/components/wrapped/useReveal";
 import { WrappedPalette as ink } from "@/constants/Palette";
-import type { WrappedYear } from "@/hooks/useWrappedSearch";
+import type { WrappedYear } from "@/lib/wrapped-search";
 import { formatReferenceKg } from "@/lib/reference-values";
 
 function Lift({

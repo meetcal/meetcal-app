@@ -83,7 +83,7 @@ const resultsFromSavedMeets = Effect.fnUntraced(function* (athleteNames: readonl
 
 const RESULTS_UNREADABLE = 'Error getting cached lifting results for athlete:';
 
-const cachedResults = Effect.fnUntraced(function* (athleteNames: readonly string[]) {
+export const cachedResults = Effect.fnUntraced(function* (athleteNames: readonly string[]) {
   const byName: Record<string, AthleteMeetResult[]> = {};
   const withoutHistory: string[] = [];
   const named = Array.from(new Set(athleteNames), (name) => ({ name, key: getAthleteHistoryKey(normalizeAthleteName(name)) }));

@@ -6,7 +6,7 @@ import { promised } from '@/lib/effects';
 import type { AthleteMeetResult } from '@/data/types/athletes';
 import { ATTEMPT_HISTORY_YEARS, getHistoryCutoffDate, YEAR_BESTS_YEARS } from '@/utils/dateTime';
 import { assertArray, assertHasFields, assertStringArray } from '@/lib/api/api-validators';
-import { decodeJsonText, reading, readQuery, requested } from '@/lib/api/meetcal-api';
+import { decodeJsonText, reading, requested } from '@/lib/api/meetcal-api';
 import { readApiLiftingResult, readAthleteLookup, mapApiYearBests, parseNamedBests } from '@/lib/api/api-athlete-mappers';
 
 export const NAMES_QUERY_CHUNK_SIZE = 40;
@@ -25,35 +25,24 @@ function chunkValues<T>(values: readonly T[], size: number): T[][] {
   return chunks;
 }
 
-const BY_NAMES_PATH = '/lifting-results/by-names';
-
-export const resultsByNames = Effect.fnUntraced(function* (names: readonly string[]) {
+const resultsForNames = Effect.fnUntraced(function* (
+  path: string,
+  fn: string,
+  names: readonly string[],
+  args: Record<string, unknown> = {},
+) {
   const rows: AthleteMeetResult[] = [];
   for (const chunk of chunkValues(names, NAMES_QUERY_CHUNK_SIZE)) {
-    const answer = yield* requested({ path: BY_NAMES_PATH, fn: 'results:byNames', kind: 'query', args: { names: chunk } });
-    rows.push(...(yield* reading(() => assertArray(decodeJsonText(answer, BY_NAMES_PATH), BY_NAMES_PATH).map(readApiLiftingResult))));
+    const answer = yield* requested({ path, fn, kind: 'query', args: { names: chunk, ...args } });
+    rows.push(...(yield* reading(() => assertArray(decodeJsonText(answer, path), path).map(readApiLiftingResult))));
   }
   return rows;
 });
 
-export async function fetchApiRecentResultsByNames(
-  names: string[],
-  cutoffDate: string = getHistoryCutoffDate(ATTEMPT_HISTORY_YEARS),
-): Promise<AthleteMeetResult[]> {
-  if (names.length === 0) return [];
-  const rows: AthleteMeetResult[] = [];
-  for (const chunk of chunkValues(names, NAMES_QUERY_CHUNK_SIZE)) {
-    const part = assertArray(
-      decodeJsonText(
-        await readQuery('/lifting-results/recent', 'results:recent', { names: chunk, cutoffDate }),
-        '/lifting-results/recent',
-      ),
-      '/lifting-results/recent',
-    );
-    rows.push(...part.map(readApiLiftingResult));
-  }
-  return rows;
-}
+export const resultsByNames = (names: readonly string[]) => resultsForNames('/lifting-results/by-names', 'results:byNames', names);
+
+export const recentResults = (names: readonly string[], cutoffDate: string = getHistoryCutoffDate(ATTEMPT_HISTORY_YEARS)) =>
+  resultsForNames('/lifting-results/recent', 'results:recent', names, { cutoffDate });
 
 export type YearBestsOptions = { latestWhenEmpty?: boolean };
 
@@ -88,21 +77,22 @@ export async function fetchApiYearBestsByNames(
   return byName;
 }
 
-export async function searchApi(query: string, startDate?: string, endDate?: string) {
-  const response = assertHasFields(
-    await readQuery('/search', 'results:search', { query, startDate, endDate }),
-    '/search',
-    ['matched_name', 'suggestions', 'results'],
-  );
-  const suggestions = assertStringArray(response.suggestions, '/search.suggestions');
-  const results = assertArray(response.results, '/search.results');
-  return {
-    matchedName: typeof response.matched_name === 'string' ? response.matched_name : null,
-    suggestions,
-    results: results.map(readApiLiftingResult),
-    truncated: response.truncated === true,
-  };
-}
+const SEARCH_PATH = '/search';
+
+export const athleteSearch = Effect.fnUntraced(function* (query: string, startDate?: string, endDate?: string) {
+  const answer = yield* requested({ path: SEARCH_PATH, fn: 'results:search', kind: 'query', args: { query, startDate, endDate } });
+  return yield* reading(() => {
+    const response = assertHasFields(answer, SEARCH_PATH, ['matched_name', 'suggestions', 'results']);
+    const suggestions = assertStringArray(response.suggestions, `${SEARCH_PATH}.suggestions`);
+    const results = assertArray(response.results, `${SEARCH_PATH}.results`);
+    return {
+      matchedName: typeof response.matched_name === 'string' ? response.matched_name : null,
+      suggestions,
+      results: results.map(readApiLiftingResult),
+      truncated: response.truncated === true,
+    };
+  });
+});
 
 export type AthleteRequest = { name: string; lifter?: string; membership?: string; other?: boolean };
 

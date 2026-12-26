@@ -10,7 +10,7 @@ import { TitleSlide } from "@/components/wrapped/slides/TitleSlide";
 import { TotalWeightSlide } from "@/components/wrapped/slides/TotalWeightSlide";
 import { YearBestsSlide } from "@/components/wrapped/slides/YearBestsSlide";
 import { WrappedPalette as ink } from "@/constants/Palette";
-import type { WrappedYear } from "@/hooks/useWrappedSearch";
+import type { WrappedYear } from "@/lib/wrapped-search";
 import { usableWidth } from "@/lib/window-span";
 import { MISSING_REFERENCE_VALUE } from "@/lib/reference-values";
 import type { WrappedStats } from "@/types/wrapped";
