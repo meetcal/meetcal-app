@@ -160,7 +160,7 @@ describe('USAMW result PDFs (port of usamw_results.py)', () => {
     };
     const men40 = "Men's Masters (40-44) 88kg";
 
-    for (const heading of ['Age Group Open Weight Category Open', 'Age Group M40 Weight Category >110', 'Age Group W70', 'Age Group Open', 'Weight Category Open', 'Weight Category 94']) {
+    for (const heading of ['Age Group Open Weight Category Open', 'Age Group M40 Weight Category >110', 'Age Group W70', 'Age Group Open', 'Weight Category Open', 'Weight Category 94', "Men's Age Group Open", "Men's Weight Category Open", "Men's Age Group Open Weight Category Open", '2026 Masters Age Group Men 45 Weight Category Open']) {
       expect(read([...john, ...line(30, heading.split(' ')), ...sam])).toEqual({ ages: [men40], problems: ['the age group heading above it could not be read'] });
     }
     expect(read([...john, ...line(30, ['AGE', 'GROUP', 'M45', 'WEIGHT', 'CATEGORY', '88']), ...line(40, ['1', '8', 'ROE', 'Sam', 'USA', '86.1', '42', '90', '95', '100', '120', '125', '130', '230'])]).ages).toEqual([
@@ -172,6 +172,7 @@ describe('USAMW result PDFs (port of usamw_results.py)', () => {
       read(john, [
         ...line(20, ['2', 'CANADA', '196', '1', '4', '2', '1', '1951.348']),
         ...line(30, ['1', 'ROE', 'Sam', 'USA', 'M85', '91', '61', '59.55', '33', '47', '80', '526.402']),
+        ...line(40, ['1', '113', 'PASKIEWICZ', 'Lynn', 'W70', '66.20', '38', '52', '90', '266.665']),
       ]),
     ).toEqual({ ages: [men40], problems: [] });
   });
@@ -193,6 +194,30 @@ describe('USAMW result PDFs (port of usamw_results.py)', () => {
     expect(parsed.rows.map(({ row }) => row.name)).toEqual(['Sam Roe', 'Sam Poe']);
     expect(parsed.unread).toEqual([]);
     expect(checkUsamwRows(parsed).unplaced).toEqual(['- 8 DOE Sam USA 86.1 42 90 95 100 120 125 130 230', 'DQ 8 LEE Sam USA 86.1 42 90 95 100 120 125 130 230']);
+  });
+
+  it('keeps a class open past the column names of its table', () => {
+    const result = (y: number, place: string) => line(y, [place, '8', 'ROE', 'Sam', 'USA', '86.1', '42', '90', '95', '100', '120', '125', '130', '230']);
+    for (const columns of ['Rank Lot Name Age Group Nat Weight Category Total', 'Rank Age Group Weight Category Body Weight', 'Age Group Name', 'Weight Category Snatch']) {
+      const page = [...line(10, ['Age', 'Group', 'M40', 'Weight', 'Category', '88']), ...line(20, columns.split(' ')), ...result(30, '1')];
+      expect(parseUsamwRows([page], 'Meet', '2026-03-29')).toMatchObject({ rows: [{ row: { age: "Men's Masters (40-44) 88kg" } }], unread: [] });
+    }
+  });
+
+  it('reports a result whose place it does not know, and lists the lifters without one on a page with no heading', () => {
+    const heading = line(10, ['Age', 'Group', 'M40', 'Weight', 'Category', '88']);
+    const sam = ['8', 'ROE', 'Sam', 'USA', '86.1', '42', '90', 'DNS', 'DNS', '120', 'DNS', 'DNS', '210'];
+    const read = (...pages: PdfWord[][]) => {
+      const { unread, unplaced } = parseUsamwRows(pages, 'Meet', '2026-03-29');
+      return { problems: unread.map(({ problem }) => problem), unplaced };
+    };
+
+    for (const place of [['2='], ['2T'], ['2nd'], ['=', '2']]) {
+      expect(read([...heading, ...line(20, [...place, ...sam])])).toEqual({ problems: [`not a place: ${place[0]}`], unplaced: [] });
+      expect(read(line(20, [...place, ...sam]))).toEqual({ problems: ['no age group heading above it on its page'], unplaced: [] });
+    }
+    expect(read(line(20, ['DQ', ...sam]))).toEqual({ problems: [], unplaced: ['DQ 8 ROE Sam USA 86.1 42 90 DNS DNS 120 DNS DNS 210'] });
+    expect(read([...heading, ...line(20, ['-', '9', 'LEE', 'Ann', 'USA'])])).toEqual({ problems: [], unplaced: ['- 9 LEE Ann USA'] });
   });
 
   it('names the lines of a PDF in which it could read none', () => {

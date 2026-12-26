@@ -128,6 +128,21 @@ test("a copy refused right after a successful one takes the copied state back", 
   await expect(page.getByRole("button", { name: "Copy Homebrew install command" })).toBeVisible();
 });
 
+test("a copy starts inside the click, while Safari still allows it", async ({ page }) => {
+  await openApp(page, "/");
+  const started = await page.getByRole("button", { name: "Copy Homebrew install command" }).evaluate((button: HTMLButtonElement) => {
+    let asked = false;
+    const writeText = () => {
+      asked = true;
+      return Promise.resolve();
+    };
+    Object.defineProperty(Clipboard.prototype, "writeText", { value: writeText });
+    button.click();
+    return asked;
+  });
+  expect(started).toBe(true);
+});
+
 test("legal pages expose the declared privacy services and cross-link", async ({ page }) => {
   await page.goto("/privacy");
   await expect(page.getByText("Clerk, for authentication and account management.", { exact: true })).toBeVisible();
