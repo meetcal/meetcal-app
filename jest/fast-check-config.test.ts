@@ -1,3 +1,5 @@
+import * as fc from 'fast-check';
+
 const { fastCheckParameters, GATE_SEED, GATE_RUNS } = jest.requireActual('./fast-check-config.js') as {
   fastCheckParameters: (env: Record<string, string | undefined>) => Record<string, unknown>;
   GATE_SEED: number;
@@ -7,6 +9,7 @@ const { fastCheckParameters, GATE_SEED, GATE_RUNS } = jest.requireActual('./fast
 describe('fastCheckParameters', () => {
   it('runs the gate on one fixed seed and case count, so a rerun checks the same cases', () => {
     expect(fastCheckParameters({})).toEqual({ numRuns: GATE_RUNS, seed: GATE_SEED });
+    expect(fc.readConfigureGlobal()).toEqual(fastCheckParameters(process.env));
   });
 
   it('explores a fresh seed only when asked for a random one', () => {

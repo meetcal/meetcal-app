@@ -7,11 +7,11 @@ type Doc = Record<string, unknown> & { _id: string; _creationTime: number };
 type Predicate = (doc: Doc) => boolean;
 
 function compareValues(a: unknown, b: unknown): number {
+  if (typeof a === 'string' && typeof b === 'string') return a < b ? -1 : a > b ? 1 : 0;
   const rank = (value: unknown) =>
     value === undefined ? 0 : value === null ? 1 : typeof value === 'number' ? 3 : typeof value === 'boolean' ? 4 : typeof value === 'string' ? 5 : 6;
   if (rank(a) !== rank(b)) return rank(a) - rank(b);
   if (typeof a === 'number' || typeof a === 'boolean') return Number(a) - Number(b);
-  if (typeof a === 'string') return a < (b as string) ? -1 : a > (b as string) ? 1 : 0;
   return 0;
 }
 
@@ -62,12 +62,15 @@ export function fakeDb(seed: Record<string, Record<string, unknown>[]> = {}) {
     let fields: string[] = [];
     let descending = false;
     const keyOf = (doc: Doc) => [...fields.map((field) => doc[field]), doc._creationTime];
-    const results = () => {
-      const rows = table(name)
-        .filter((doc) => predicates.every((p) => p(doc)))
-        .sort((a, b) => compareTuples(keyOf(a), keyOf(b)));
-      return descending ? rows.reverse() : rows;
+    const matches = (doc: Doc) => predicates.every((p) => p(doc));
+    const compare = (a: Doc, b: Doc) => {
+      for (const field of fields) {
+        const order = compareValues(a[field], b[field]);
+        if (order !== 0) return descending ? -order : order;
+      }
+      return descending ? b._creationTime - a._creationTime : a._creationTime - b._creationTime;
     };
+    const results = () => table(name).filter(matches).sort(compare);
     const copy = (doc: Doc) => {
       reads.count += 1;
       return { ...doc };
@@ -107,8 +110,11 @@ export function fakeDb(seed: Record<string, Record<string, unknown>[]> = {}) {
       collect: async () => results().map(copy),
       take: async (n: number) => results().slice(0, n).map(copy),
       first: async () => {
-        const [doc] = results();
-        return doc ? copy(doc) : null;
+        let first: Doc | undefined;
+        for (const doc of table(name)) {
+          if (matches(doc) && (!first || compare(doc, first) < 0)) first = doc;
+        }
+        return first ? copy(first) : null;
       },
       unique: async () => {
         const rows = results();

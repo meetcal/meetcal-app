@@ -17,7 +17,11 @@ jest.mock("@/contexts/ThemeContext", () => ({
 }));
 
 const fastCheckParameters = require("./jest/fast-check-config").fastCheckParameters(process.env);
-require("fast-check").configureGlobal(fastCheckParameters);
+jest.doMock("fast-check", () => {
+  const fc = jest.requireActual("fast-check");
+  fc.configureGlobal(fastCheckParameters);
+  return fc;
+});
 if (fastCheckParameters.numRuns > 100) {
   jest.setTimeout(30_000 * Math.ceil(fastCheckParameters.numRuns / 100));
 }

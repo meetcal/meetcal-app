@@ -145,18 +145,18 @@ describe("DataTable", () => {
     expect(flashListCalls).toHaveLength(0);
   });
 
-  it.each([
-    ["loading", { loading: true, error: "boom" }],
-    ["error", { error: "boom", data: [] }],
-    ["empty", { data: [] }],
-    ["rows", {}],
-  ])("names its %s state in its test ID, virtualized or not", (state, props) => {
-    for (const virtualized of [false, true]) {
+  describe.each([false, true])("virtualized: %s", (virtualized) => {
+    it.each([
+      ["loading", { loading: true, error: "boom" }],
+      ["error", { error: "boom", data: [] }],
+      ["empty", { data: [] }],
+      ["rows", {}],
+    ])("names its %s state in its test ID", (state, props) => {
       const { tree } = renderTable({ ...props, virtualized });
       const ids = tree.root
         .findAll((node) => typeof node.type === "string" && node.props.testID !== undefined)
         .map((node) => node.props.testID);
       expect(ids).toEqual([`data-table-${state}`]);
-    }
+    });
   });
 });
