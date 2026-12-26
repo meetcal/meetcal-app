@@ -2,7 +2,7 @@ import { yearOf } from './dates';
 import { groupBy } from './groupBy';
 import { itemAt } from './json';
 import { beats, type Candidate, qpointsOf, rankBests, type RankedFields, sinclairOf } from './leaderboard';
-import { countedLifterOf, countedRowKey } from './lifterKeys';
+import { countedKey, countedLifterOf, countedRowKey, creditedToSoleLifter } from './lifterKeys';
 import { foldedWords } from './meetNameMatch';
 import type { MedalCounts } from './medals';
 import { normalizeName } from './names';
@@ -14,7 +14,7 @@ import { countedLifts, inDateOrder, isCounted, liftStats } from './wrapped';
 
 export const TOP_GROUP_LIFTERS = 15;
 
-export type GroupResult = { row: RankedFields; totalPr: boolean };
+export type GroupResult = { row: RankedFields; totalPr: boolean; unlinked: boolean };
 
 export type Registration = [name: string, meet: string, lifter: string | null];
 
@@ -67,10 +67,15 @@ export class GroupMembers {
 const lifterOf = ({ row }: GroupResult) => countedRowKey(row);
 
 export function withTotalPrs(history: readonly RankedFields[]): GroupResult[] {
-  return [...groupBy(history, countedRowKey).values()].flatMap((rows) => {
+  const unlinked = new Set<RankedFields>();
+  const credited = creditedToSoleLifter(history);
+  credited.forEach((row, index) => {
+    if (countedLifterOf(itemAt(history, index)) === null) unlinked.add(row);
+  });
+  return [...groupBy(credited, countedRowKey).values()].flatMap((rows) => {
     const indexes = performanceIndexes(rows);
     const prs = new Set(prMarks(rows).set.total.map((index) => itemAt(indexes, index)));
-    return rows.map((row, index) => ({ row, totalPr: prs.has(itemAt(indexes, index)) }));
+    return rows.map((row, index) => ({ row, totalPr: prs.has(itemAt(indexes, index)), unlinked: unlinked.has(row) }));
   });
 }
 
@@ -81,10 +86,11 @@ export function meetsOf(results: readonly GroupResult[]) {
     const titles = new Set<string>();
     const years = new Set<string>();
     const members = new Map<string, Participant>();
-    for (const { row } of edition) {
+    for (const { row, unlinked } of edition) {
       titles.add(row.meet);
       years.add(yearOf(row.date));
-      members.set(countedRowKey(row), { name: row.name, lifter: countedLifterOf(row) });
+      const lifter = unlinked ? null : countedLifterOf(row);
+      members.set(countedKey(lifter, normalizeName(row.name)), { name: row.name, lifter });
     }
     return { titles: [...titles].sort(compareBytes), years: [...years], members: [...members.values()] };
   });

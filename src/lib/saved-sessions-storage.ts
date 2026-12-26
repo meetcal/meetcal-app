@@ -1,7 +1,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { createKeyedWriteChain } from '@/lib/data/write-chain';
 import { isAccountDeleted } from '@/lib/deleted-accounts';
-import { parseEditTimes, parseOutbox, parseStoredSessions } from '@/lib/saved-sessions-codec';
+import { parseEditTimes, parseOutbox, parseStoredSessions, type SavedSession } from '@/lib/saved-sessions-codec';
 import { isRecord } from '@/lib/is-record';
 import { getSavedSessionsKey } from '@/utils/session';
 
@@ -61,7 +61,7 @@ async function recover(userId: string): Promise<void> {
   ready.add(userId);
 }
 
-async function setAsideIfDamaged(key: string, read: (raw: string | null) => unknown): Promise<void> {
+async function setAsideIfDamaged(key: string, read: (raw: string | null) => unknown, replace: () => Promise<void>): Promise<void> {
   const raw = await AsyncStorage.getItem(key);
   try {
     read(raw);
@@ -69,15 +69,20 @@ async function setAsideIfDamaged(key: string, read: (raw: string | null) => unkn
     if (raw === null || (await AsyncStorage.getItem(key)) !== raw) return;
     console.error('Saved sessions: setting damaged changes aside for a reset', { key, error });
     await AsyncStorage.setItem(damagedKeyOf(key), raw);
-    await AsyncStorage.removeItem(key);
+    await replace();
   }
 }
 
-export function setDamagedChangesAside(userId: string): Promise<void> {
+export function setDamagedChangesAside(userId: string, queueOf: (sessions: SavedSession[]) => string): Promise<void> {
   return enqueue(userId, async () => {
     if (isAccountDeleted(userId)) return;
-    await setAsideIfDamaged(getSessionCommitKey(userId), parseCommit);
-    await setAsideIfDamaged(getSavedSessionsOutboxKey(userId), parseOutbox);
+    const commitKey = getSessionCommitKey(userId);
+    const outboxKey = getSavedSessionsOutboxKey(userId);
+    await setAsideIfDamaged(commitKey, parseCommit, () => AsyncStorage.removeItem(commitKey));
+    await setAsideIfDamaged(outboxKey, parseOutbox, async () => {
+      const sessions = parseStoredSessions(await AsyncStorage.getItem(getSavedSessionsKey(userId)));
+      await AsyncStorage.setItem(outboxKey, queueOf(sessions));
+    });
   });
 }
 

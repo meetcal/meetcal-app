@@ -46,6 +46,15 @@ it('keeps one lifter of a shared name, and the results no lifter holds, apart fr
   expect(rowsOf(await readBrowsedAthleteResults({ name: 'Jane Lifter', other: true }))?.map((r) => r.meet)).toEqual(['Unheld Meet']);
 });
 
+it('shows the results no lifter holds when they are marked as the name’s only lifter’s, but never a linked one', async () => {
+  const request = { name: 'Jane Lifter', other: true };
+  const details = { lifter: null, prs: DETAILS.prs };
+  await saveBrowsedAthleteResults(request, [{ ...result('Jane Lifter', 'Unheld Meet'), sole_lifter_id: '20730' }], details);
+  expect(rowsOf(await readBrowsedAthleteResults(request))?.map((r) => r.meet)).toEqual(['Unheld Meet']);
+  await saveBrowsedAthleteResults(request, [{ ...result('Jane Lifter', 'Their Meet'), lifter_id: '20730' }], details);
+  await expect(readBrowsedAthleteResults(request)).resolves.toBeNull();
+});
+
 it('reads a history saved as plain rows by an older build, without PR marks', async () => {
   const stored = [{ key: 'jane lifter', data: [result('Jane Lifter', 'Meet A')], lastSynced: 1 }];
   await AsyncStorage.setItem(OFFLINE_CACHE_KEYS.athleteResultsBrowse, JSON.stringify({ data: stored, lastSynced: 1 }));

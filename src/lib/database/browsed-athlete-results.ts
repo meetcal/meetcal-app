@@ -51,8 +51,9 @@ export const browsedResults = Effect.fnUntraced(function* (request: AthleteReque
   const rows = toCachedLiftResults(saved.rows);
   if (!rows.length || hasNamesakes(rows)) return null;
   const details = readDetails(saved.details);
+  if (request.other) return rows.some((row) => row.lifter_id) ? null : { rows, details };
   const id = soleLifter(rows);
-  if (id && (request.other || (request.lifter && request.lifter !== id) || (details?.lifter && details.lifter.id !== id))) return null;
+  if (id && ((request.lifter && request.lifter !== id) || (details?.lifter && details.lifter.id !== id))) return null;
   return { rows, details };
 });
 

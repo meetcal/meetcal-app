@@ -1,7 +1,9 @@
 import { MAX_SAVED_SESSION_ATHLETE_NAMES } from '../../convex/lib/requestLimits';
 import { isRecord } from '@/lib/is-record';
 import { checkInstall, noteCreatedInstall } from '@/lib/saved-sessions-install';
-import { getSavedSessionsOutboxKey, persistSessionCommit, RESET_ALL_MEETS, withSessionStorage } from '@/lib/saved-sessions-storage';
+import {
+  getSavedSessionsOutboxKey, persistSessionCommit, RESET_ALL_MEETS, setDamagedChangesAside, withSessionStorage,
+} from '@/lib/saved-sessions-storage';
 import { editedTimesForCommit, type SessionEdit } from '@/lib/session-edit-times';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Crypto from 'expo-crypto';
@@ -45,10 +47,29 @@ export function newDeviceId(): string {
   return id;
 }
 
-function newInstall(userId: string): string {
-  const device = newDeviceId();
-  noteCreatedInstall(userId, device);
-  return device;
+async function claimInstall(userId: string, outbox: SavedSessionsOutbox): Promise<'ours' | 'unknown'> {
+  const { device } = outbox;
+  const install = device ? await checkInstall(userId, device) : 'copied';
+  if (install !== 'copied') return install;
+  const created = newDeviceId();
+  noteCreatedInstall(userId, created);
+  const claimed = (await checkInstall(userId, created)) === 'ours' ? 'ours' : 'unknown';
+  if (device && claimed === 'unknown') return claimed;
+  if (device && countPendingWrites(outbox) > 0) {
+    outbox.inherited = [...(outbox.inherited ?? []), { device, through: outbox.nextRev - 1 }];
+  }
+  outbox.device = created;
+  return claimed;
+}
+
+const inheritedDeviceOf = (outbox: SavedSessionsOutbox, rev: number): string | undefined =>
+  outbox.inherited?.find(({ through }) => rev <= through)?.device;
+
+function forgetDeliveredInheritance(outbox: SavedSessionsOutbox): void {
+  const oldest = candidatesInRevOrder(outbox)[0]?.rev ?? Infinity;
+  const waiting = outbox.inherited?.filter(({ through }) => through >= oldest);
+  if (waiting?.length) outbox.inherited = waiting;
+  else delete outbox.inherited;
 }
 
 export function getOutboxSeededKey(userId: string): string {
@@ -79,8 +100,9 @@ function updateOutbox<T>(
 ): Promise<T> {
   return withSessionStorage(userId, async () => {
     const outbox = await loadOutbox(userId);
+    await claimInstall(userId, outbox);
     const result = mutate(outbox);
-    outbox.device ??= newInstall(userId);
+    forgetDeliveredInheritance(outbox);
     if (edit) {
       await persistSessionCommit(userId, {
         list: JSON.stringify(edit.next),
@@ -96,12 +118,33 @@ function updateOutbox<T>(
   });
 }
 
+function claimPendingWrites(userId: string): Promise<{ outbox: SavedSessionsOutbox; install: 'ours' | 'unknown' }> {
+  return withSessionStorage(userId, async () => {
+    const outbox = await loadOutbox(userId);
+    if (countPendingWrites(outbox) === 0) return { outbox, install: 'unknown' };
+    const { device } = outbox;
+    const install = await claimInstall(userId, outbox);
+    if (outbox.device === device || isAccountDeleted(userId)) return { outbox, install };
+    await AsyncStorage.setItem(getSavedSessionsOutboxKey(userId), JSON.stringify(outbox));
+    const stored = await loadOutbox(userId);
+    return { outbox: stored, install: stored.device === outbox.device ? install : 'unknown' };
+  });
+}
+
 function queuePut(outbox: SavedSessionsOutbox, session: SavedSession): number {
   const body = normalizeStoredSession(session);
   if (!body) throw new Error(`Saved sessions outbox: unreadable session body for ${String(session.id)}; not queued`);
   const rev = takeRev(outbox);
   outbox.sessions[body.id] = { op: 'put', rev, meet: body.meet, session: body };
   return rev;
+}
+
+export function requeueDamagedChanges(userId: string): Promise<void> {
+  return setDamagedChangesAside(userId, (sessions) => {
+    const outbox = parseOutbox(null);
+    for (const session of sessions) queuePut(outbox, session);
+    return JSON.stringify(outbox);
+  });
 }
 
 export function markSessionPut(userId: string, session: SavedSession, next?: SavedSession[], editedAtMs?: number): Promise<number> {
@@ -459,17 +502,8 @@ async function runPass(
   flush: FlushState,
 ): Promise<'done' | 'stopped'> {
   const version = flush.version;
-  let outbox = await readOutbox(userId);
+  const { outbox, install } = await claimPendingWrites(userId);
   if (countPendingWrites(outbox) === 0) return 'done';
-  let install = outbox.device ? await checkInstall(userId, outbox.device) : 'copied';
-  if (install === 'copied') {
-    const created = newInstall(userId);
-    if (!outbox.device || (await checkInstall(userId, created)) === 'ours') {
-      await updateOutbox(userId, (stored) => { stored.device = created; }, undefined, false);
-      outbox = await readOutbox(userId);
-    }
-    install = outbox.device === created ? await checkInstall(userId, created) : 'unknown';
-  }
   const { device } = outbox;
   if (!device) return 'stopped';
   const sent: Candidate[] = [];
@@ -493,7 +527,10 @@ async function runPass(
       flush.rerun = true;
       break;
     }
-    const revision = { device, rev: next.rev, ...(install === 'ours' && { ackThrough }) };
+    const inheritedFrom = inheritedDeviceOf(outbox, next.rev);
+    const revision = inheritedFrom
+      ? { device: inheritedFrom, rev: next.rev }
+      : { device, rev: next.rev, ...(install === 'ours' && { ackThrough }) };
     const sentState = await sendCandidate(userId, token, next, revision, result);
     if (sentState === 'stopped' || (sentState === 'retry' && next.kind === 'reset' && next.key === RESET_ALL_MEETS)) {
       outcome = 'stopped';
@@ -537,9 +574,10 @@ export function flushOutbox(
       let outcome: 'done' | 'stopped';
       do {
         flush.rerun = false;
-        const delivered = result.delivered;
+        const { delivered } = result;
+        const { version } = flush;
         outcome = await runPass(userId, getToken, result, flush);
-        idlePasses = result.delivered > delivered ? 0 : idlePasses + 1;
+        idlePasses = result.delivered > delivered || flush.version !== version ? 0 : idlePasses + 1;
         result.remaining = countPendingWrites(await readOutbox(userId));
       } while (outcome === 'done' && flush.rerun && idlePasses < MAX_IDLE_PASSES);
       return result;

@@ -59,8 +59,8 @@ async function titlesOf(ctx: Reader, meets: readonly string[]) {
   return new Map(read.flat());
 }
 
-const isMarkedRow = (item: unknown): item is [unknown, boolean, boolean] =>
-  Array.isArray(item) && item.length === 3 && isBoolean(item[1]) && isBoolean(item[2]);
+const isMarkedRow = (item: unknown): item is [unknown, boolean, boolean, boolean] =>
+  Array.isArray(item) && item.length === 4 && item.slice(1).every(isBoolean);
 
 export async function readGroup(ctx: Reader, group: Group, { from, to }: { from: string; to: string }): Promise<GroupResult[]> {
   const registrations = await registrationsOf(ctx, group);
@@ -69,9 +69,9 @@ export async function readGroup(ctx: Reader, group: Group, { from, to }: { from:
   const names = [...new Set(registrations.map(([name]) => normalizeName(name)))];
   const read = await mapLimited(chunks(names, GROUP_HISTORY_BATCH), GROUP_READ_CONCURRENCY, async (batch) =>
     parsedAs(await ctx.runQuery(internal.groupResults.histories, { names: batch, from, to }), isListOf(isMarkedRow), 'a batch of histories')
-      .flatMap(([compact, totalPr, shared]): GroupResult[] => {
+      .flatMap(([compact, totalPr, shared, unlinked]): GroupResult[] => {
         const row = fromCompactRow(readCompactRow(compact));
-        return members.entered(row, shared) ? [{ row, totalPr }] : [];
+        return members.entered(row, shared) ? [{ row, totalPr, unlinked }] : [];
       }),
   );
   return read.flat();

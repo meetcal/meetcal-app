@@ -251,6 +251,63 @@ it('keeps the edits of both phones when one was restored from the other’s back
   expect((await fetchSavedSessions(token)).map((row) => row.session_number).sort()).toEqual([1, 2, 3]);
 });
 
+it('keeps the install ID out of backups that restore to another phone', async () => {
+  await forgetInstall(userId);
+  await markSessionPut(userId, sessionNumbered(1));
+  const { device: install } = await readOutbox(userId);
+  expect(jest.mocked(SecureStore.setItemAsync).mock.lastCall?.slice(1)).toEqual([
+    install, { keychainAccessible: SecureStore.AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY },
+  ]);
+});
+
+it('does not repeat an applied reset whose reply was lost before the app was updated', async () => {
+  const { getToken } = device();
+  let loseReply = true;
+  const call = installServer(undefined, () => {
+    if (loseReply) throw new Error('reply lost after server commit');
+  });
+  await markResetPending(userId, meet);
+  const { device: before } = await readOutbox(userId);
+  await flushOutbox(userId, getToken);
+  await call(putSavedSession, {
+    sessionId: 'tablet', device: 'tablet-id', rev: 1, meet, session_number: 1, platform: 'Red', date: '2099-06-20', start_time: '9:00 AM',
+  });
+
+  await forgetInstall(userId);
+  loseReply = false;
+  await markSessionPut(userId, sessionNumbered(2));
+  expect(await flushOutbox(userId, getToken)).toMatchObject({ remaining: 0 });
+  expect((await fetchSavedSessions(token)).map((row) => row.session_number).sort()).toEqual([1, 2]);
+  const after = await readOutbox(userId);
+  expect(after.device).not.toBe(before);
+  expect(after.inherited).toBeUndefined();
+});
+
+it('sends every save made while the sign-in token was slow', async () => {
+  const count = 8;
+  let next = 2;
+  await markSessionPut(userId, sessionNumbered(1));
+  const slowToken = async () => {
+    if (next <= count) await markSessionPut(userId, sessionNumbered(next++));
+    return token;
+  };
+  expect(await flushOutbox(userId, slowToken)).toMatchObject({ delivered: count, remaining: 0 });
+});
+
+it('keeps another meet’s unsent save when one meet is reset with a damaged queue', async () => {
+  const phone = device();
+  await phone.load();
+  const offline = { ...phone, syncOutbox: async () => null };
+  const other = { ...sessionNumbered(4), id: 'Other-Open-4-Red', meet: 'Other Open' };
+  await saveSession(offline, sessionNumbered(1));
+  await saveSession(offline, other);
+  await AsyncStorage.setItem(getSavedSessionsOutboxKey(userId), '{"sessions":{');
+  expect(await resetAllSessions(phone, meet)).toBe(true);
+  expect((await fetchSavedSessions(token)).map((row) => row.session_id)).toEqual([other.id]);
+  await phone.load();
+  expect(phone.list().map((row) => row.id)).toEqual([other.id]);
+});
+
 it('sends no acknowledgement boundary while the install cannot be confirmed', async () => {
   const sent: unknown[] = [];
   setApiTransportForTests(async ({ args }) => { sent.push(args); return { session_id: args.sessionId, updated_at: 1 }; });

@@ -123,6 +123,25 @@ it.each(['7', '482913', 'noid:Spring Open:3'])('shows a name’s only lifter for
   expect(calculateEstimates([entrant, { ...entrant, memberId: '111111' }], cached).map(({ bestSnatch }) => bestSnatch)).toEqual([null, 90]);
 });
 
+it('shows a name’s only lifter offline for a number the download never asked about', async () => {
+  installHistory([result('a', 90, 100)]);
+  const rows = await Effect.runPromise(resultsByNames([name], new Map([[nameKey, new Set(['111111'])]])));
+  expect(rowsForRequest(rows, { name, membership: '57' })).toHaveLength(1);
+});
+
+it('gives neither of two entrants who share a name a result that is not known to be theirs', async () => {
+  const unlinked = { ...result('a', 120, 140), lifterId: undefined, lifterMatch: undefined, snatch1: 115, snatch2: 120 };
+  const entrants = ['111111', '222222'].map((memberId) => ({
+    name, memberId, age: 25, club: '', gender: 'Women', weightClass: '63', entryTotal: 0, adaptive: false,
+  }));
+  const bests = async (results: Record<string, unknown>[]) => {
+    installHistory(results);
+    return calculateEstimates(entrants, await Effect.runPromise(resultsByNames([name], roster))).map(({ bestSnatch }) => bestSnatch);
+  };
+  expect(await bests([unlinked])).toEqual([null, null]);
+  expect(await bests([unlinked, { ...result('a', 110, 130), snatch1: 105, snatch2: 110 }])).toEqual([110, null]);
+});
+
 it('keeps a download made before membership checks readable while the name has one lifter', async () => {
   installHistory([result('a', 90, 100)]);
   const legacy = await Effect.runPromise(resultsByNames([name]));

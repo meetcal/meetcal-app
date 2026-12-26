@@ -130,7 +130,7 @@ describe('results:groupYears', () => {
   });
 
   it('counts the newest meet of a group’s only entrant of that name before it is linked', async () => {
-    const { years } = world({
+    const { years, ranked } = world({
       athletes: [entered('Ann Lee', 'Fall Open', { memberId: '111111' }), entered('Ann Lee', 'Winter Open', { memberId: '111111' })],
       lifter_names: [{ athleteId: 'a', nameKey: 'ann lee' }],
       lifter_memberships: [{ membership: '111111', athleteId: 'a' }],
@@ -139,7 +139,10 @@ describe('results:groupYears', () => {
         lifted('Ann Lee', 'Winter Open', '2026-12-01', [75, 0, 0], [95, 0, 0]),
       ],
     });
-    expect((await years({ club: CLUB, medals: true })).years).toMatchObject([{ meets: 2, results: 2, best_total: 170, medals: { gold: 2 } }]);
+    const report = await years({ club: CLUB, medals: true, topLifters: true });
+    expect(report.years).toMatchObject([{ athletes: 1, meets: 2, results: 2, best_total: 170, total_prs: 1, medals: { gold: 2 } }]);
+    expect(report.top_lifters).toMatchObject([{ name: 'Ann Lee', best_total: 170, results: 2 }]);
+    expect((await ranked({ club: CLUB })).rows.map((row) => row.value)).toEqual([170]);
   });
 
   it('reads the rosters of many small meets in one query', async () => {

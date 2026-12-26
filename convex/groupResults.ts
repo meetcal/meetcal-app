@@ -68,7 +68,7 @@ export const histories = internalQuery({
         return withTotalPrs(history)
           .reverse()
           .filter(({ row }) => row.date >= from && row.date <= to)
-          .map(({ row, totalPr }) => [toCompactRow(row), totalPr, shared]);
+          .map(({ row, totalPr, unlinked }) => [toCompactRow(row), totalPr, shared, unlinked]);
       }),
     );
   },

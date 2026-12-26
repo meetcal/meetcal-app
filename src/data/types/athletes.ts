@@ -43,7 +43,7 @@ export interface AthleteMeetResult {
   lifter_id?: string;
   sole_lifter_id?: string;
   matched_memberships?: string[];
-  unnamed_memberships?: string[];
+  other_memberships?: string[];
 }
 
 export type LifterCard = { id: string; name: string; label: string };

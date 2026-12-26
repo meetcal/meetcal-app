@@ -1,4 +1,5 @@
 import { groupBy } from '../../convex/lib/groupBy';
+import { countedLifterOf } from '../../convex/lib/lifterKeys';
 import { athleteLabel, numberedLabels } from '../../convex/lib/names';
 import { getAgeCategory } from '@/lib/start-list-utils';
 import { rowsForRequest, rowsOfMembership } from '@/lib/athlete-results-route';
@@ -212,7 +213,9 @@ function estimateProfiles(athletes: LiftResult[], results: readonly AthleteMeetR
     sharedName(name) ? athleteLabel(name, wso, getAgeCategory(age), club) : name));
   return athletes.map(({ name, memberId }, index) => {
     const history = rows.get(normalizeAthleteName(name)) ?? [];
-    const own = sharedName(name) ? rowsOfMembership(history, memberId) : rowsForRequest(history, { name, membership: memberId });
+    const own = sharedName(name)
+      ? rowsOfMembership(history, memberId).filter((row) => countedLifterOf(row) !== null)
+      : rowsForRequest(history, { name, membership: memberId });
     const id = members.get(memberId)?.length === 1 && memberId ? memberId : `entry:${index}`;
     return {
       id,

@@ -52,10 +52,10 @@ function downloadedRows(answer: unknown, byName: Matches, path: string): Athlete
     const matches = byName.get(normalizeAthleteName(row.name));
     if (!matches) continue;
     row.matched_memberships = [];
-    row.unnamed_memberships = [];
+    row.other_memberships = [];
     for (const [member, match] of matches) {
-      if (match === null) row.unnamed_memberships.push(member);
-      else if (matchesHistory(row, match)) row.matched_memberships.push(member);
+      if (match === null) continue;
+      (matchesHistory(row, match) ? row.matched_memberships : row.other_memberships).push(member);
     }
   }
   return rows;
