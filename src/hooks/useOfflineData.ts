@@ -191,7 +191,7 @@ export const useOfflineData = () => {
           console.error("Refresh all failed:", error);
           Alert.alert(
             "Refresh Failed",
-            "Please check your connection and try again. Your downloaded data has been kept.",
+            "Please try again. Your downloaded data has been kept.",
           );
         } finally {
           releaseOfflineBulk("refresh");

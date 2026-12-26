@@ -1,5 +1,5 @@
 import React from "react";
-import { Alert, Platform, Text } from "react-native";
+import { Alert, Platform, StyleSheet, Text } from "react-native";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import OfflineDataScreen from "@/app/schedule-toolbar/offline-data";
@@ -347,6 +347,7 @@ describe("OfflineDataScreen", () => {
       void labelled(tree, "Meet A, Download incomplete, Retry").props.onPress();
     });
     expect(texts()).toEqual(["Meet A", "Download incomplete", "Retry"]);
+    expect(StyleSheet.flatten(row(tree, "Meet A").findAllByType(Text).at(-1)?.props.style)).toMatchObject({ opacity: 0.5 });
     await act(async () => gate.resolve());
     await flushEffects();
 

@@ -680,7 +680,7 @@ describe("useOfflineData failure paths release their claim", () => {
 
     const [title, message] = alertSpy.mock.calls.at(-1) ?? [];
     expect(title).toBe("Refresh Failed");
-    expect(message).toContain("kept");
+    expect(message).toBe("Please try again. Your downloaded data has been kept.");
     await expect(AsyncStorage.getItem(OFFLINE_CACHE_KEYS.standards)).resolves.toBe(cacheEntry);
     expect(captured!.isRefreshingAll).toBe(false);
 
