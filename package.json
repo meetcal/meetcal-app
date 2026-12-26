@@ -9,7 +9,7 @@
     "web": "simgate run --platform web -- expo start --web",
     "test": "jest --watchAll",
     "test:ci": "jest --ci --watchman=false",
-    "test:coverage": "jest --ci --watchman=false --coverage --coverageDirectory=coverage --coverageReporters=text-summary --coverageReporters=lcov",
+    "test:coverage": "jest --ci --watchman=false --config=jest/coverage.config.js",
     "typecheck": "tsrs --noEmit",
     "verify": "bun scripts/check-lock.ts bun scripts/verify.ts",
     "verify:questions": "bun scripts/verify/ask.ts",
@@ -30,6 +30,7 @@
   "jest": {
     "preset": "jest-expo",
     "testEnvironment": "<rootDir>/jest/device-timezone-environment.js",
+    "sandboxInjectedGlobals": ["Math"],
     "setupFiles": [
       "<rootDir>/jest.setup.js"
     ],
@@ -157,7 +158,10 @@
     "eslint-plugin-react": "7.37.5",
     "eslint-plugin-react-native": "^5.0.0",
     "estraverse": "^4.3.0",
-    "fast-check": "^4.10.2",
+    "fast-check": "4.10.3",
+    "istanbul-lib-coverage": "^3.2.2",
+    "istanbul-lib-report": "^3.0.1",
+    "istanbul-reports": "^3.2.0",
     "jest": "~30.5.2",
     "jest-expo": "~58.0.14",
     "jest-worker": "^27.5.1",

@@ -42,6 +42,14 @@ const APPLIED = { federation: "USAW", gender: "Men", ageGroup: "Senior" };
 
 type Props = React.ComponentProps<typeof GenericFilterModal>;
 
+let tree: ReturnType<typeof create>;
+
+beforeEach(() => jest.useFakeTimers());
+afterEach(() => {
+  act(() => tree.unmount());
+  jest.useRealTimers();
+});
+
 function setup(overrides: Partial<Props> = {}) {
   const onApplyFilters = jest.fn();
   const onResetFilters = jest.fn();
@@ -54,7 +62,6 @@ function setup(overrides: Partial<Props> = {}) {
     onResetFilters,
     ...overrides,
   };
-  let tree!: ReturnType<typeof create>;
   act(() => {
     tree = create(<GenericFilterModal {...props} />);
   });
@@ -73,6 +80,7 @@ function setup(overrides: Partial<Props> = {}) {
     act(() => {
       defined(title(name), `the ${name} title`).props.onPress();
     });
+    act(() => jest.runOnlyPendingTimers());
     act(() => {
       tree.root.findByType(FilterModalOptions).props.onSelect(value);
     });
