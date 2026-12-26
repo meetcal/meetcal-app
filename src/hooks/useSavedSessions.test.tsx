@@ -46,7 +46,6 @@ function jwtFor(sub: string): string {
 const TOKEN = jwtFor("user_1");
 const WRITE_REVISION = { device: expect.any(String), rev: expect.any(Number), ackThrough: expect.any(Number) };
 
-jest.mock('expo-secure-store', () => jest.requireActual('@/test-support/chaos').createChaosSecureStore());
 jest.mock("@clerk/expo", () => ({
   useUser: () => ({ user: mockClerkUser, isLoaded: mockClerkLoaded }),
   useAuth: () => ({ getToken: mockGetToken }),

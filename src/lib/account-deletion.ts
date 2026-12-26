@@ -1,7 +1,6 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { markAccountDeleted } from "@/lib/deleted-accounts";
 import { getOutboxSeededKey } from "@/lib/saved-sessions-outbox";
-import { forgetInstall } from "@/lib/saved-sessions-install";
 import { damagedKeyOf, getSessionEditTimesKey, getSavedSessionsOutboxKey, getSessionCommitKey, withSessionStorage } from "@/lib/saved-sessions-storage";
 import { getSavedSessionsKey } from "@/utils/session";
 
@@ -38,5 +37,4 @@ export async function clearLocalUserData(userId: string): Promise<void> {
     getOutboxSeededKey(userId),
     getSessionEditTimesKey(userId),
   ]));
-  await forgetInstall(userId);
 }

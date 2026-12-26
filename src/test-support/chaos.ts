@@ -162,7 +162,6 @@ export function createChaosSecureStore() {
     return fault;
   };
   return {
-    AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY: 3,
     data,
     setFaults(plan: readonly StorageFault[]) {
       nextFault = planCursor<StorageFault>(plan, { kind: 'pass' });

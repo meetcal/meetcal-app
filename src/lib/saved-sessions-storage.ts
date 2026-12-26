@@ -1,7 +1,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { createKeyedWriteChain } from '@/lib/data/write-chain';
 import { isAccountDeleted } from '@/lib/deleted-accounts';
-import { parseEditTimes, parseOutbox, parseStoredSessions, type SavedSession } from '@/lib/saved-sessions-codec';
+import { parseEditTimes, parseOutbox, parseStoredSessions, type SavedSession, type SessionEditTimes } from '@/lib/saved-sessions-codec';
 import { isRecord } from '@/lib/is-record';
 import { getSavedSessionsKey } from '@/utils/session';
 
@@ -73,7 +73,19 @@ async function setAsideIfDamaged(key: string, read: (raw: string | null) => unkn
   }
 }
 
-export function setDamagedChangesAside(userId: string, queueOf: (sessions: SavedSession[]) => string): Promise<void> {
+export function isQueueDamaged(userId: string): Promise<boolean> {
+  return enqueue(userId, async () => {
+    const raw = await AsyncStorage.getItem(getSavedSessionsOutboxKey(userId));
+    try {
+      parseOutbox(raw);
+      return false;
+    } catch {
+      return true;
+    }
+  });
+}
+
+export function setDamagedChangesAside(userId: string, queueOf: (sessions: SavedSession[], edited: SessionEditTimes) => string): Promise<void> {
   return enqueue(userId, async () => {
     if (isAccountDeleted(userId)) return;
     const commitKey = getSessionCommitKey(userId);
@@ -81,7 +93,8 @@ export function setDamagedChangesAside(userId: string, queueOf: (sessions: Saved
     await setAsideIfDamaged(commitKey, parseCommit, () => AsyncStorage.removeItem(commitKey));
     await setAsideIfDamaged(outboxKey, parseOutbox, async () => {
       const sessions = parseStoredSessions(await AsyncStorage.getItem(getSavedSessionsKey(userId)));
-      await AsyncStorage.setItem(outboxKey, queueOf(sessions));
+      const edited = parseEditTimes(await AsyncStorage.getItem(getSessionEditTimesKey(userId)));
+      await AsyncStorage.setItem(outboxKey, queueOf(sessions, edited));
     });
   });
 }

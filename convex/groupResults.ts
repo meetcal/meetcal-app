@@ -59,13 +59,14 @@ export const resultTitles = internalQuery({
 });
 
 export const histories = internalQuery({
-  args: { names: v.array(v.string()), from: v.string(), to: v.string() },
-  handler: async (ctx, { names, from, to }): Promise<string> => {
-    const read = await readShownHistories(ctx, names, isShownByDefault);
+  args: { entrants: v.array(v.object({ nameKey: v.string(), entrant: v.union(v.string(), v.null()) })), from: v.string(), to: v.string() },
+  handler: async (ctx, { entrants, from, to }): Promise<string> => {
+    const read = await readShownHistories(ctx, entrants.map(({ nameKey }) => nameKey), isShownByDefault);
     return JSON.stringify(
-      [...read.values()].flatMap((history) => {
+      entrants.flatMap(({ nameKey, entrant }) => {
+        const history = read.get(nameKey) ?? [];
         const shared = hasNamesakes(history);
-        return withTotalPrs(history)
+        return withTotalPrs(history, entrant)
           .reverse()
           .filter(({ row }) => row.date >= from && row.date <= to)
           .map(({ row, totalPr, unlinked }) => [toCompactRow(row), totalPr, shared, unlinked]);

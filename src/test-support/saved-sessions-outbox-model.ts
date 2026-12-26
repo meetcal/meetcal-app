@@ -129,12 +129,8 @@ class FakeServer {
       throw new TransportRequestError(`${call.fn} unauthorized`, 401, JSON.stringify({ status: 401, error: 'unauthorized' }));
     }
     const rows = this.rowsOf(user);
-    const { sessionId, device, rev, ackThrough, ...rest } = call.args;
+    const { sessionId, device, rev, ackThrough: _ackThrough, ...rest } = call.args;
     const ordered = typeof device === 'string' && typeof rev === 'number' ? { device, rev } : null;
-    if (ordered && typeof ackThrough === 'number') {
-      const key = FakeServer.key(user, ordered.device, RESET_ALL_KEY);
-      this.resets.set(key, Math.max(this.resets.get(key) ?? 0, ackThrough));
-    }
     const id = String(sessionId);
     const remember = () => {
       if (ordered) this.revisions.set(FakeServer.key(user, id, ordered.device), ordered.rev);

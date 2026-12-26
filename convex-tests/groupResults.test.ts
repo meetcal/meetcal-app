@@ -145,6 +145,26 @@ describe('results:groupYears', () => {
     expect((await ranked({ club: CLUB })).rows.map((row) => row.value)).toEqual([170]);
   });
 
+  it.each([
+    ['names nobody', '57', 2],
+    ['names another lifter', '222222', 1],
+  ])('keeps a namesake’s unlinked result apart when their start-list number %s', async (_what, memberId, inClub) => {
+    const otherClub = inClub === 1 ? { club: OTHER_CLUB } : {};
+    const { years } = world({
+      athletes: [entered(sharedName, 'Fall Open', { memberId: '111111' }), entered(sharedName, 'Winter Open', { memberId, ...otherClub })],
+      lifter_names: ['a', 'b'].map((athleteId) => ({ athleteId, nameKey: 'alex kim' })),
+      lifter_memberships: [{ membership: '111111', athleteId: 'a' }, { membership: '222222', athleteId: 'b' }],
+      lifting_results: [
+        lifted(sharedName, 'Fall Open', '2026-10-01', [120, 0, 0], [150, 0, 0], { lifterId: 'a' }),
+        lifted(sharedName, 'Winter Open', '2026-12-01', [60, 0, 0], [80, 0, 0]),
+      ],
+    });
+    const report = await years({ club: CLUB, topLifters: true });
+    expect(report.years).toMatchObject([{ athletes: inClub, results: inClub, best_total: 270 }]);
+    expect(report.top_lifters?.map((lifter) => lifter.best_total)).toEqual([270, 140].slice(0, inClub));
+    if (inClub === 1) expect((await years({ club: OTHER_CLUB })).years).toMatchObject([{ athletes: 1, best_total: 140 }]);
+  });
+
   it('reads the rosters of many small meets in one query', async () => {
     const meets = Array.from({ length: 30 }, (_, index) => `Open ${index}`);
     const { years, calls } = world({

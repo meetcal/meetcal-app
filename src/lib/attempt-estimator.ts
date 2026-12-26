@@ -209,11 +209,13 @@ function estimateProfiles(athletes: LiftResult[], results: readonly AthleteMeetR
   const names = groupBy(athletes, ({ name }) => normalizeAthleteName(name));
   const members = groupBy(athletes, ({ memberId }) => memberId);
   const sharedName = (name: string) => (names.get(normalizeAthleteName(name))?.length ?? 0) > 1;
+  const hasNamesakeEntrant = (name: string, memberId: string) =>
+    sharedName(name) && !(memberId && names.get(normalizeAthleteName(name))?.every((entry) => entry.memberId === memberId));
   const labels = numberedLabels(athletes.map(({ name, wso, age, club }) =>
     sharedName(name) ? athleteLabel(name, wso, getAgeCategory(age), club) : name));
   return athletes.map(({ name, memberId }, index) => {
     const history = rows.get(normalizeAthleteName(name)) ?? [];
-    const own = sharedName(name)
+    const own = hasNamesakeEntrant(name, memberId)
       ? rowsOfMembership(history, memberId).filter((row) => countedLifterOf(row) !== null)
       : rowsForRequest(history, { name, membership: memberId });
     const id = members.get(memberId)?.length === 1 && memberId ? memberId : `entry:${index}`;

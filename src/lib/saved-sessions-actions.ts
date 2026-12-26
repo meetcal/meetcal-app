@@ -1,6 +1,7 @@
 import { LiftResult } from '@/data/types/athletes';
 import { MeetName } from '@/data/types/meet';
 import { readLatestSchedule } from '@/lib/database/latest-schedule';
+import { fetchSavedSessions } from '@/lib/api/saved-sessions-api';
 import { posthog } from '@/lib/posthog';
 import {
   mergeSessionBatch,
@@ -16,16 +17,19 @@ import {
   markSessionPut,
   readOutbox,
   requeueDamagedChanges,
+  tokenBelongsTo,
 } from '@/lib/saved-sessions-outbox';
 import {
   hasEditSince,
   readSessionEditTimes,
 } from '@/lib/session-edit-times';
 import type { SerialQueue } from '@/lib/saved-sessions-queue';
+import { isQueueDamaged } from '@/lib/saved-sessions-storage';
 import type { SavedSession } from '@/lib/saved-sessions-store';
 import type { Schedule as ScheduleType } from '@/types/schedule';
 
 export interface SavedSessionsActionDeps {
+  getToken: () => Promise<string | null>;
   userId: string | null;
   queue: SerialQueue;
   readStoredSessions: () => Promise<SavedSession[]>;
@@ -219,6 +223,12 @@ export function describeSaveSessionsFailure(result: SaveSessionsResult): string 
   return `Saved ${result.saved} of ${result.total} sessions. The rest could not be saved.`;
 }
 
+async function serverSaveTimes({ getToken }: SavedSessionsActionDeps, userId: string): Promise<Map<string, number>> {
+  const token = await getToken();
+  if (!token || !tokenBelongsTo(token, userId)) throw new Error('Saved sessions: sign in to rebuild a damaged queue');
+  return new Map((await fetchSavedSessions(token)).map((row) => [row.session_id, row.updated_at]));
+}
+
 export async function resetAllSessions(
   deps: SavedSessionsActionDeps,
   meet?: MeetName,
@@ -227,8 +237,9 @@ export async function resetAllSessions(
   if (!userId) return false;
   const target = meet ?? null;
   try {
+    const savedOnServer = target && (await isQueueDamaged(userId)) ? await serverSaveTimes(deps, userId) : new Map<string, number>();
     await deps.queue.run(async () => {
-      await requeueDamagedChanges(userId);
+      await requeueDamagedChanges(userId, savedOnServer);
       const currentSessions = await deps.readStoredSessions();
       const next = target ? currentSessions.filter(s => s.meet !== target) : [];
       await markResetPending(userId, target, next);

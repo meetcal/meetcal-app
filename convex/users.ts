@@ -8,6 +8,7 @@ import { requireUserId, isDeletedUser } from './lib/access';
 import { deleteMeetSubmission } from './lib/meetSubmissions';
 import { compareCollated } from './lib/sort';
 import { USER_ROWS } from './lib/userRows';
+import { DAY_MS } from './lib/dates';
 import { apiError, isValidIsoDate, requireNonEmpty } from './lib/validation';
 import { readWriteRevision, type WriteRevision } from './lib/savedSessionWrites';
 import {
@@ -21,6 +22,7 @@ import {
 } from './lib/requestLimits';
 
 export const USER_SAVED_SESSIONS_MAX = 2 * MAX_SAVED_SESSIONS_PER_USER;
+export const SAVED_SESSION_WRITE_ORDER_TTL_MS = 7 * DAY_MS;
 export const SAVED_SESSION_WRITE_ORDER_PRUNE_BATCH = 32;
 
 type RawArgs = Record<string, unknown>;
@@ -149,21 +151,17 @@ async function rememberReset(
   else await ctx.db.insert('saved_session_resets', { userId, meet, device: revision.device, rev: revision.rev, updatedAt: now });
 }
 
-async function compactWriteOrder(ctx: MutationCtx, userId: string, order: WriteRevision, now: number): Promise<void> {
-  const { device, ackThrough } = order;
+async function pruneAcknowledgedOrder(ctx: MutationCtx, userId: string, { device, ackThrough }: WriteRevision, now: number): Promise<void> {
   if (!ackThrough) return;
-  await rememberReset(ctx, userId, null, { device, rev: ackThrough }, now);
-  const revisions = await ctx.db
-    .query('saved_session_revisions')
-    .withIndex('by_userId_and_device_and_rev', (q) => q.eq('userId', userId).eq('device', device).lte('rev', ackThrough))
-    .take(SAVED_SESSION_WRITE_ORDER_PRUNE_BATCH);
-  for (const row of revisions) await ctx.db.delete(row._id);
-  const markers = await ctx.db
-    .query('saved_session_resets')
-    .withIndex('by_userId_and_device_and_rev', (q) => q.eq('userId', userId).eq('device', device).lte('rev', ackThrough))
-    .take(SAVED_SESSION_WRITE_ORDER_PRUNE_BATCH);
-  for (const row of markers) {
-    if (row.meet !== null) await ctx.db.delete(row._id);
+  const tables = ['saved_session_revisions', 'saved_session_resets'] as const;
+  for (const table of tables) {
+    const acknowledged = await ctx.db
+      .query(table)
+      .withIndex('by_userId_and_device_and_rev', (q) => q.eq('userId', userId).eq('device', device).lte('rev', ackThrough))
+      .take(SAVED_SESSION_WRITE_ORDER_PRUNE_BATCH);
+    for (const row of acknowledged) {
+      if (row.updatedAt < now - SAVED_SESSION_WRITE_ORDER_TTL_MS) await ctx.db.delete(row._id);
+    }
   }
 }
 
@@ -285,7 +283,7 @@ export const putSavedSession = mutation({
     else await ctx.db.insert('saved_sessions', row);
     if (revision) {
       await rememberSessionRevision(ctx, userId, sessionId, revision, now);
-      await compactWriteOrder(ctx, userId, revision, now);
+      await pruneAcknowledgedOrder(ctx, userId, revision, now);
     }
     return { session_id: sessionId, updated_at: row.updatedAt };
   },
@@ -306,7 +304,7 @@ export const deleteSavedSession = mutation({
     if (revision) {
       const now = Date.now();
       await rememberSessionRevision(ctx, userId, sessionId, revision, now);
-      await compactWriteOrder(ctx, userId, revision, now);
+      await pruneAcknowledgedOrder(ctx, userId, revision, now);
     }
     return { deleted: rows.length > 0 };
   },
@@ -348,7 +346,7 @@ export const deleteSavedSessions = mutation({
     if (revision) {
       const now = Date.now();
       await rememberReset(ctx, userId, meet ?? null, revision, now);
-      await compactWriteOrder(ctx, userId, revision, now);
+      await pruneAcknowledgedOrder(ctx, userId, revision, now);
     }
     return { deleted_count: rows.length, ...(inScope.length !== rows.length && { superseded: true }) };
   },

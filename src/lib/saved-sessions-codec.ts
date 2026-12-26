@@ -96,14 +96,11 @@ export interface PendingSessionEntry {
   session?: SavedSession;
 }
 
-type InheritedWrites = { device: string; through: number };
-
 export interface SavedSessionsOutbox {
   sessions: Record<string, PendingSessionEntry>;
   resets: Record<string, number>;
   nextRev: number;
   device?: string;
-  inherited?: InheritedWrites[];
 }
 
 const DEVICE_ID = /^[A-Za-z0-9_-]{8,64}$/;
@@ -130,17 +127,6 @@ function pendingEntry(id: string, entry: unknown, legacy: boolean): PendingSessi
 
 function validRevision(value: unknown, allowZero = false): value is number {
   return typeof value === 'number' && Number.isSafeInteger(value) && value >= (allowZero ? 0 : 1);
-}
-
-function inheritedWrites(value: unknown): InheritedWrites[] {
-  if (value === undefined) return [];
-  if (!Array.isArray(value)) throw new Error('Saved sessions: invalid inherited writes');
-  return value.map((writes: unknown) => {
-    if (!isRecord(writes) || !isDeviceId(writes.device) || !validRevision(writes.through)) {
-      throw new Error('Saved sessions: invalid inherited writes');
-    }
-    return { device: writes.device, through: writes.through };
-  });
 }
 
 export function parseOutbox(raw: string | null, strict = false): SavedSessionsOutbox {
@@ -175,8 +161,7 @@ export function parseOutbox(raw: string | null, strict = false): SavedSessionsOu
   }
   const nextRev = Math.max(counter ?? 1, maxRev + 1);
   if (!validRevision(nextRev) || (strict && nextRev !== counter)) throw new Error('Saved sessions: inconsistent counter');
-  const inherited = inheritedWrites(parsed.inherited);
-  return { sessions, resets, nextRev, ...(device ? { device } : {}), ...(inherited.length ? { inherited } : {}) };
+  return { sessions, resets, nextRev, ...(device ? { device } : {}) };
 }
 
 export interface SessionEditTimes {

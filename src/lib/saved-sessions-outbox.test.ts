@@ -1,7 +1,6 @@
 import { getSavedSessionsOutboxKey, RESET_ALL_MEETS } from "@/lib/saved-sessions-storage";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import * as Crypto from "expo-crypto";
-import { noteCreatedInstall } from "@/lib/saved-sessions-install";
 import type { SavedSession } from "@/lib/saved-sessions-store";
 import { deleteSavedSession, deleteSavedSessions, putSavedSession } from "@/lib/api/saved-sessions-api";
 import { MeetCalApiError } from "@/lib/api/meetcal-api";
@@ -23,7 +22,6 @@ import {
 import { MAX_SAVED_SESSION_ATHLETE_NAMES } from "../../convex/lib/requestLimits";
 import { itemAt, valueAt } from "@/test-support/checked-access";
 
-jest.mock('expo-secure-store', () => jest.requireActual('@/test-support/chaos').createChaosSecureStore());
 jest.mock("@/lib/api/meetcal-api", () => {
   class MeetCalApiError extends Error {
     status: number;
@@ -502,7 +500,6 @@ describe("flushOutbox", () => {
     await AsyncStorage.setItem(getSavedSessionsOutboxKey(USER), JSON.stringify({
       resets, sessions: {}, nextRev: 201, device: "test-phone",
     }));
-    noteCreatedInstall(USER, "test-phone");
     await markSessionPut(USER, session("later", { meet: "Meet 1" }));
     const writes = jest.mocked(AsyncStorage.setItem);
     writes.mockClear();

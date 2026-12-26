@@ -15,6 +15,7 @@ import { markMeetExplicitlyDownloaded, planAthleteHistory, runAthleteHistory, sa
 import { calculateEstimates } from '@/lib/attempt-estimator';
 import { fetchAthleteResults, fetchRecentAthleteHistoryForNames } from '@/lib/database/queries';
 import { deriveDownloadedBests, emptyBests } from '@/lib/year-bests';
+import { itemAt } from '@/test-support/checked-access';
 import { subscribeTestUser } from '@/test-support/subscriber';
 
 answerPremiumReadsWithoutAPass();
@@ -139,6 +140,8 @@ it('gives neither of two entrants who share a name a result that is not known to
     return calculateEstimates(entrants, await Effect.runPromise(resultsByNames([name], roster))).map(({ bestSnatch }) => bestSnatch);
   };
   expect(await bests([unlinked])).toEqual([null, null]);
+  const twice = [itemAt(entrants, 0), itemAt(entrants, 0)];
+  expect(calculateEstimates(twice, await Effect.runPromise(resultsByNames([name], roster))).map(({ bestSnatch }) => bestSnatch)).toEqual([120, 120]);
   expect(await bests([unlinked, { ...result('a', 110, 130), snatch1: 105, snatch2: 110 }])).toEqual([110, null]);
 });
 

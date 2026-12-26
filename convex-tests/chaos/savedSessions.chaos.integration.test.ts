@@ -83,9 +83,8 @@ it('compacts confirmed writes without reopening other devices to delayed replay'
     device: 'tablet', rev: 1, sessionId: sessionId(save), meet: first.meet, platform: 'Blue', session_number: 1, notes: 'tablet',
   });
   await deliver(backend, reset);
-  await deliver(backend, { ...save, number: 2, kind: 'delete', rev: 3 }, 2);
   await deliver(backend, save);
-  await deliver(backend, reset);
+  await deliver(backend, { ...save, number: 2, kind: 'delete', rev: 3 }, 2);
   const { sessions } = await client.query(api.users.savedSessions, {});
   expect(sessions).toMatchObject([{ session_id: sessionId(save), notes: 'tablet' }]);
 });

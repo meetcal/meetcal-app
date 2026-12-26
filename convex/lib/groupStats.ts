@@ -2,7 +2,7 @@ import { yearOf } from './dates';
 import { groupBy } from './groupBy';
 import { itemAt } from './json';
 import { beats, type Candidate, qpointsOf, rankBests, type RankedFields, sinclairOf } from './leaderboard';
-import { countedKey, countedLifterOf, countedRowKey, creditedToSoleLifter } from './lifterKeys';
+import { countedKey, countedLifterOf, countedRowKey, creditedTo } from './lifterKeys';
 import { foldedWords } from './meetNameMatch';
 import type { MedalCounts } from './medals';
 import { normalizeName } from './names';
@@ -17,6 +17,18 @@ export const TOP_GROUP_LIFTERS = 15;
 export type GroupResult = { row: RankedFields; totalPr: boolean; unlinked: boolean };
 
 export type Registration = [name: string, meet: string, lifter: string | null];
+
+export function entrantsOf(registrations: Iterable<Registration>): { nameKey: string; entrant: string | null }[] {
+  const lifters = new Map<string, Set<string | null>>();
+  for (const [name, , lifter] of registrations) {
+    const key = normalizeName(name);
+    lifters.set(key, (lifters.get(key) ?? new Set()).add(lifter));
+  }
+  return [...lifters].map(([nameKey, own]) => {
+    const [only = null, ...others] = own;
+    return { nameKey, entrant: others.length === 0 ? only : null };
+  });
+}
 
 export class GroupMembers {
   private readonly namesByTitle = new Map<string, Map<string, Set<string | null>>>();
@@ -66,9 +78,9 @@ export class GroupMembers {
 
 const lifterOf = ({ row }: GroupResult) => countedRowKey(row);
 
-export function withTotalPrs(history: readonly RankedFields[]): GroupResult[] {
+export function withTotalPrs(history: readonly RankedFields[], entrant: string | null = null): GroupResult[] {
   const unlinked = new Set<RankedFields>();
-  const credited = creditedToSoleLifter(history);
+  const credited = creditedTo(history, entrant);
   credited.forEach((row, index) => {
     if (countedLifterOf(itemAt(history, index)) === null) unlinked.add(row);
   });

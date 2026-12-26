@@ -38,10 +38,9 @@ export function soleLifter(history: Iterable<CountedRow>): string | null {
   return only !== undefined && others.length === 0 ? only : null;
 }
 
-export function creditedToSoleLifter<Row extends CountedRow>(history: readonly Row[]): Row[] {
-  const only = soleLifter(history);
-  if (only === null) return [...history];
-  return history.map((row) => (countedLifterOf(row) === null ? { ...row, sole_lifter_id: only } : row));
+export function creditedTo<Row extends CountedRow>(history: readonly Row[], entrant: string | null): Row[] {
+  if (entrant === null || soleLifter(history) !== entrant) return [...history];
+  return history.map((row) => (countedLifterOf(row) === null ? { ...row, sole_lifter_id: entrant } : row));
 }
 
 export function rowsCountedFor<Row extends CountedRow>(rows: readonly Row[], lifter: string | null): Row[] {

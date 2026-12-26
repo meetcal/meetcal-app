@@ -199,6 +199,7 @@ export function useSavedSessions() {
 
   const actionDeps = useMemo<SavedSessionsActionDeps>(() => ({
     userId: activeUserId,
+    getToken: async () => (await getTokenRef.current()) ?? null,
     queue: mutationQueue,
     readStoredSessions: () => readStoredSessions(),
     publishSessions: (userId, next) => publishStoredSessions(store, userId, next),

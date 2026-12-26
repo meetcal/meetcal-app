@@ -20,7 +20,6 @@ import {
   type Harness,
 } from '@/test-support/saved-sessions-outbox-model';
 
-jest.mock('expo-secure-store', () => jest.requireActual('@/test-support/chaos').createChaosSecureStore());
 jest.mock('expo-crypto', () => ({ randomUUID: jest.fn() }));
 
 const MAX_COMMANDS = 30;

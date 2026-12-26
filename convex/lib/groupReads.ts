@@ -2,10 +2,9 @@ import { api, internal } from '../_generated/api';
 import type { ActionCtx } from '../_generated/server';
 import { chunks, mapLimited } from './concurrency';
 import { type Group, groupLabel } from './group';
-import { GroupMembers, type GroupResult, meetsOf, type Registration } from './groupStats';
+import { entrantsOf, GroupMembers, type GroupResult, meetsOf, type Registration } from './groupStats';
 import { isBoolean, isListOf, isPairOf, isString, isStringList, isStringOrNull, parsedAs } from './json';
 import { fromCompactRow, readCompactRow } from './leaderboard';
-import { normalizeName } from './names';
 import type { EditionMedals } from './placings';
 import { apiError } from './validation';
 
@@ -66,9 +65,8 @@ export async function readGroup(ctx: Reader, group: Group, { from, to }: { from:
   const registrations = await registrationsOf(ctx, group);
   if (registrations.length === 0) throw apiError(404, `No registrations found for ${groupLabel(group)}`);
   const members = new GroupMembers(registrations, await titlesOf(ctx, [...new Set(registrations.map(([, meet]) => meet))]));
-  const names = [...new Set(registrations.map(([name]) => normalizeName(name)))];
-  const read = await mapLimited(chunks(names, GROUP_HISTORY_BATCH), GROUP_READ_CONCURRENCY, async (batch) =>
-    parsedAs(await ctx.runQuery(internal.groupResults.histories, { names: batch, from, to }), isListOf(isMarkedRow), 'a batch of histories')
+  const read = await mapLimited(chunks(entrantsOf(registrations), GROUP_HISTORY_BATCH), GROUP_READ_CONCURRENCY, async (batch) =>
+    parsedAs(await ctx.runQuery(internal.groupResults.histories, { entrants: batch, from, to }), isListOf(isMarkedRow), 'a batch of histories')
       .flatMap(([compact, totalPr, shared, unlinked]): GroupResult[] => {
         const row = fromCompactRow(readCompactRow(compact));
         return members.entered(row, shared) ? [{ row, totalPr, unlinked }] : [];

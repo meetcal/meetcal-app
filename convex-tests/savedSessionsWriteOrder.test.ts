@@ -1,4 +1,4 @@
-import { deleteSavedSession, deleteSavedSessions, putSavedSession, SAVED_SESSION_WRITE_ORDER_PRUNE_BATCH, savedSessions } from '../convex/users';
+import { deleteSavedSession, deleteSavedSessions, putSavedSession, SAVED_SESSION_WRITE_ORDER_PRUNE_BATCH, SAVED_SESSION_WRITE_ORDER_TTL_MS, savedSessions } from '../convex/users';
 import { fakeDb, handlerOf } from './support/fakeDb';
 import { statusOf } from './support/errors';
 import { MAX_SAVED_SESSIONS_PER_USER } from '../convex/lib/requestLimits';
@@ -264,22 +264,34 @@ describe('saved-session write ordering', () => {
     expect(await s.list()).toEqual(['a:tablet']);
   });
 
-  it('compacts only acknowledged revisions for this install and never replays them', async () => {
+  it('drops only this install’s acknowledged records, once a delayed copy can no longer land', async () => {
     const s = server();
-    await s.unsave('stale', at(PHONE, 1));
+    await s.unsave('old', at(PHONE, 1));
     await s.reset(OTHER_MEET, at(PHONE, 2));
-    await s.unsave('waiting', at(PHONE, 3));
+    await s.unsave('waiting', at(PHONE, 4));
     await s.unsave('tablet', at(TABLET, 1));
-    s.advance(30 * 86_400_000);
-    await s.put('a', 'v4', { ...at(PHONE, 4), ackThrough: 2 });
+    s.advance(SAVED_SESSION_WRITE_ORDER_TTL_MS + 1);
+    await s.unsave('recent', at(PHONE, 3));
+    await s.put('a', 'v5', { ...at(PHONE, 5), ackThrough: 3 });
 
-    expect(s.rows('saved_session_revisions').map((row) => row.sessionId).sort()).toEqual(['a', 'tablet', 'waiting']);
-    expect(s.rows('saved_session_resets')).toEqual([expect.objectContaining({ device: PHONE, meet: null, rev: 2 })]);
-    await s.put('stale', 'replay', at(PHONE, 1));
-    await s.put('another', 'tablet', at(TABLET, 2), OTHER_MEET);
-    await s.reset(OTHER_MEET, at(PHONE, 2));
-    await s.unsave('another', at(PHONE, 2));
-    expect((await s.list()).sort()).toEqual(['a:v4', 'another:tablet']);
+    expect(s.rows('saved_session_revisions').map((row) => row.sessionId).sort()).toEqual(['a', 'recent', 'tablet', 'waiting']);
+    expect(s.rows('saved_session_resets')).toEqual([]);
+  });
+
+  it('ignores a delayed copy of an acknowledged write that lands after a newer one', async () => {
+    const s = server();
+    await s.put('a', 'v1', at(PHONE, 1));
+    await s.unsave('a', { ...at(PHONE, 2), ackThrough: 1 });
+    await s.put('b', 'v1', { ...at(PHONE, 3), ackThrough: 2 });
+    expect(await s.put('a', 'v1', at(PHONE, 1))).toMatchObject({ superseded: true });
+    expect(await s.list()).toEqual(['b:v1']);
+  });
+
+  it('applies a write to another session below the acknowledged revision, as from a phone restored from a backup', async () => {
+    const s = server();
+    await s.put('a', 'v1', { ...at(PHONE, 9), ackThrough: 8 });
+    await s.put('restored', 'v1', at(PHONE, 5));
+    expect((await s.list()).sort()).toEqual(['a:v1', 'restored:v1']);
   });
 
   it('keeps unacknowledged revisions across long delays and independent out-of-order requests', async () => {
@@ -297,7 +309,7 @@ describe('saved-session write ordering', () => {
   });
 
   it('prunes at most a batch per write, so a write never scans a backlog', async () => {
-    const expired = T0 - 1;
+    const expired = T0 - SAVED_SESSION_WRITE_ORDER_TTL_MS - 1;
     const backlog = SAVED_SESSION_WRITE_ORDER_PRUNE_BATCH + 8;
     const s = server({
       saved_session_revisions: Array.from({ length: backlog }, (_, i) => ({

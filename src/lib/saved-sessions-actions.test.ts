@@ -70,6 +70,7 @@ describe("when a session was last edited", () => {
   let stored: SavedSession[] = [];
   const deps: SavedSessionsActionDeps = {
     userId: USER,
+    getToken: async () => null,
     queue: createSerialQueue(),
     readStoredSessions: async () => stored,
     publishSessions: (_, next) => { stored = next; },
