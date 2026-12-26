@@ -6,7 +6,7 @@ import { itemAt } from './json';
 import { mastersAges, parseDivision } from './leaderboard';
 import { soleLifter } from './lifterKeys';
 import { normalizeName } from './names';
-import { isDatedResult, matchedToName, sameResultValues, type ResultValues } from './results';
+import { isDatedResult, matchedByHandBefore, sameResultValues, type ResultValues } from './results';
 import { isShownByDefault } from './federations';
 import { federationOfSiteId, sport80FederationOf, type Sport80Federation } from './sport80Sites';
 import { groupBy } from './groupBy';
@@ -181,13 +181,13 @@ export function linkFor(row: LinkableResult, lifters: readonly LifterFacts[], hi
   return fitting.length === 1 ? { lifterId: itemAt(fitting, 0).athleteId, lifterMatch: 'fit' } : null;
 }
 
-export function sharedByHand(row: { federation?: string | null }, named: readonly Pick<Doc<'lifting_results'>, 'federation' | 'lifterId' | 'lifterMatch'>[]): boolean {
+export function sharedByHand(row: { federation?: string | null }, named: readonly Pick<Doc<'lifting_results'>, 'federation' | 'handMatched' | 'identityConflict' | 'lifterId' | 'lifterMatch'>[]): boolean {
   const federation = linkingFederation(row);
-  return named.some((other) => matchedToName(other) && linkingFederation(other) === federation);
+  return named.some((other) => matchedByHandBefore(other) && !other.lifterId && linkingFederation(other) === federation);
 }
 
 export function soleLifterIds(
-  rows: readonly Pick<Doc<'lifting_results'>, 'age' | 'date' | 'federation' | 'identityConflict' | 'lifterId' | 'lifterMatch'>[],
+  rows: readonly Pick<Doc<'lifting_results'>, 'age' | 'date' | 'federation' | 'handMatched' | 'identityConflict' | 'lifterId' | 'lifterMatch'>[],
   lifterIds: readonly (string | undefined)[],
   lifters: readonly LifterFacts[],
 ): (string | undefined)[] {

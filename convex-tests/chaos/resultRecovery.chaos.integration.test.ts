@@ -733,6 +733,56 @@ it('asks a person about a USA Masters result once its name is known to be shared
   expect(await t.action(internal.unresolvedResults.health, {})).toEqual({ unresolved: 0 });
 });
 
+it('treats a name as shared while the result a person said so about waits for them again', async () => {
+  for (const change of ['corrected', 'taken back', 'dropped']) {
+    const t = await matchedToAnother();
+    const plain = { ...first, eventId: '910009', meet: 'Lakeside Open', date: '2026-10-01', snatchBest: 140, total: 220 };
+    const masters = { ...first, eventId: 'm1', meet: 'Masters Open', date: '2026-10-02', total: 145, federation: 'USAMW' };
+    if (change === 'corrected') await t.mutation(internal.ingest.upsertLiftingResults, { rows: [first, altered] });
+    if (change === 'dropped') await t.mutation(internal.ingest.pruneEventResults, { eventId: first.eventId, keep: [{ meet, name: zoe.name, age, date: first.date }], allowShrink: true });
+    if (change === 'taken back') {
+      const decided = (await t.query(internal.unresolvedResults.ofEvent, { eventId: first.eventId })).find((row) => row.total === 251);
+      await t.mutation(internal.unresolvedResults.match, { resultId: decided!.resultId, to: 'undecided' });
+    }
+    await t.mutation(internal.ingest.upsertLiftingResults, { rows: [plain, masters] });
+    await t.mutation(internal.ingest.linkLifterResults, linkedTo('10', [first]));
+    expect((await linksOf(t)).filter(([, total]) => total === 220 || total === 145)).toEqual([['Lakeside Open', 220, 'none'], ['Masters Open', 145, 'none']]);
+    expect(await t.query(internal.unresolvedResults.ofEvent, { eventId: 'm1' })).toMatchObject([{ state: 'undecided', total: 145 }]);
+  }
+});
+
+it('keeps matches made by hand when only the date of their event moves', async () => {
+  const t = await matchedToAnother();
+  await t.mutation(internal.ingest.upsertLiftingResults, { rows: [first, heavier].map((row) => ({ ...row, date: '2026-09-13' })) });
+  expect(await t.run(async (ctx) => (await ctx.db.query('lifting_results').collect()).map((row) => [row.date, row.total, row.lifterId ?? row.lifterMatch]))).toEqual([['2026-09-13', 143, '10'], ['2026-09-13', 251, 'manual']]);
+});
+
+it('stores a new result beside one its source dropped, never over it, from a whole table and from a partial one', async () => {
+  for (const listed of [[corrected], [heavier, corrected]]) {
+    for (const incomplete of [false, true]) {
+      const t = await backend();
+      await t.mutation(internal.ingest.upsertLiftingResults, { rows: [first, heavier] });
+      await t.mutation(internal.ingest.upsertLiftingResults, { rows: [heavier] });
+      if (listed.length === 1) await t.run(async (ctx) => { for (const row of await ctx.db.query('lifting_results').collect()) if (row.total === 251) await ctx.db.delete(row._id); });
+      expect(await t.mutation(internal.ingest.upsertLiftingResults, { rows: listed, incomplete })).toMatchObject({ inserted: 1, refused: 0 });
+      expect(await t.mutation(internal.ingest.upsertLiftingResults, { rows: listed })).toMatchObject({ inserted: 0, updated: 0, unchanged: listed.length });
+      const stored = await t.run(async (ctx) => (await ctx.db.query('lifting_results').collect()).map((row) => [row.total, row.identityConflict]));
+      expect(stored.sort()).toEqual([[143, 'unmatched'], [146, 'collision'], ...listed.slice(1).map(() => [251, 'collision'])]);
+    }
+  }
+});
+
+it('asks a person about a dropped result that returns after they matched another of its name', async () => {
+  const t = await backend();
+  await t.mutation(internal.ingest.upsertLifters, { sightings: [sighting('10')] });
+  await t.mutation(internal.ingest.upsertLiftingResults, { rows: [first, heavier] });
+  for (const row of await t.query(internal.unresolvedResults.ofEvent, { eventId: first.eventId })) if (row.total === 251) await t.mutation(internal.unresolvedResults.match, { resultId: row.resultId, to: 'name' });
+  await t.mutation(internal.ingest.upsertLiftingResults, { rows: [heavier] });
+  await t.mutation(internal.ingest.upsertLiftingResults, { rows: [first] });
+  for (const row of await t.query(internal.unresolvedResults.ofEvent, { eventId: first.eventId })) if (row.state === 'left the table') await t.mutation(internal.unresolvedResults.remove, { resultId: row.resultId });
+  expect(await t.query(internal.unresolvedResults.ofEvent, { eventId: first.eventId })).toMatchObject([{ total: 143, state: 'undecided' }]);
+});
+
 it('drops a retitled meet and a name from the lists once only results their source dropped remain under them', async () => {
   const t = await backend();
   await t.run((ctx) => ctx.db.insert('meets', storedMeet(first)));
@@ -886,6 +936,9 @@ it('marks a name\'s other results with its one lifter again once the result matc
   const soles = () => t.run(async (ctx) => (await ctx.db.query('lifting_results').collect()).filter((row) => row.total === 144).map((row) => row.soleLifterId ?? 'none'));
   expect(await soles()).toEqual(['none']);
   await t.mutation(internal.ingest.pruneEventResults, { eventId: first.eventId, keep: [{ meet, name: 'Zoe Last', age, date: first.date }], allowShrink: true });
+  await t.mutation(internal.ingest.linkLifterResults, linkedTo('10', [first]));
+  expect(await soles()).toEqual(['none']);
+  for (const row of await t.query(internal.unresolvedResults.ofEvent, { eventId: first.eventId })) if (row.total === 251) await t.mutation(internal.unresolvedResults.remove, { resultId: row.resultId });
   expect(await t.query(internal.lifters.queuedRelinks, {})).toEqual(['avery vale']);
   await t.run(async (ctx) => { await ctx.db.insert('lifting_results', { ...first, nameKey: 'avery vale', lifterId: '10', lifterMatch: 'history' }); });
   await t.mutation(internal.ingest.linkLifterResults, linkedTo('10', [first]));

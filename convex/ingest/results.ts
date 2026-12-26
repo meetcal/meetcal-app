@@ -123,7 +123,6 @@ function editionWrites(incoming: IncomingResult[], stored: StoredResult[], nameM
     remaining.add(keep);
     copies.push(keep === old ? same : old);
   }
-  const conflict = distinct.length > 1 || remaining.size > 1;
   const listedFirst = (rows: StoredResult[]) => (rows.some(listedInSource) ? rows.filter(listedInSource) : rows);
   const available = distinct.map((row) => {
     const same = listedFirst([...remaining].filter((old) => sameResultEntry(old, row)));
@@ -133,7 +132,7 @@ function editionWrites(incoming: IncomingResult[], stored: StoredResult[], nameM
   });
   const changed = available.filter(({ match }) => !match);
   const sameLifts = changed.flatMap((entry) => {
-    const copies = listedFirst([...remaining].filter((old) => sameSourceResult(old, entry.row)));
+    const copies = [...remaining].filter((old) => listedInSource(old) && sameSourceResult(old, entry.row));
     const rivals = changed.filter((other) => sameSourceResult(other.row, entry.row));
     return copies.length === 1 && rivals.length === 1 ? [{ entry, old: itemAt(copies, 0) }] : [];
   });
@@ -142,14 +141,15 @@ function editionWrites(incoming: IncomingResult[], stored: StoredResult[], nameM
     remaining.delete(old);
   }
   const unmatched = available.filter(({ match }) => !match);
-  const [only, ...others] = listedFirst([...remaining]);
+  const [only, ...others] = [...remaining].filter(listedInSource);
   if (unmatched.length === 1 && only && others.length === 0) {
     itemAt(unmatched, 0).match = only;
     remaining.delete(only);
   }
+  const conflict = available.length + remaining.size > 1;
   const writes = available.map(({ row, match }) => {
     const next = match && merge ? merge(row, match) : row;
-    const unchanged = match !== undefined && sameResultEntry(match, next) && match.date === next.date;
+    const unchanged = match !== undefined && listedInSource(match) && sameResultEntry(match, next);
     const decided = match?.lifterMatch === 'manual';
     const reopened = unchanged ? !decided && matchedByHandBefore(match) : nameMatchedByHand;
     const identityConflict: StoredResult['identityConflict'] = reopened ? 'reopened' : conflict ? 'collision' : undefined;
@@ -273,7 +273,7 @@ export async function deleteResultRows(ctx: MutationCtx, rows: readonly Doc<'lif
   for (const row of rows) {
     hints.push(...resultHints(row));
     await ctx.db.delete(row._id);
-    if (matchedToName(row)) await queueRelink(ctx, normalizeName(row.name));
+    if (matchedByHandBefore(row)) await queueRelink(ctx, normalizeName(row.name));
   }
   if (hints.length > 0) {
     await writeHistories(ctx, athleteKeys(hints));
@@ -406,7 +406,6 @@ export async function queueRelink(ctx: MutationCtx, nameKey: string): Promise<vo
 async function markUnmatched(ctx: MutationCtx, row: StoredResult, hints: WriteHint[]): Promise<void> {
   await ctx.db.patch(row._id, { identityConflict: 'unmatched', handMatched: matchedByHandBefore(row) || undefined, soleLifterId: undefined, lifterId: undefined, lifterMatch: undefined });
   hints.push(...resultHints(row));
-  if (matchedToName(row)) await queueRelink(ctx, normalizeName(row.name));
 }
 
 async function clearRelink(ctx: MutationCtx, nameKey: string): Promise<void> {
