@@ -1,13 +1,13 @@
 import type { Doc } from '../_generated/dataModel';
 import type { QueryCtx } from '../_generated/server';
-import { MEMBER_REGISTRATIONS_MAX, MEMBERSHIPS_OF_LIFTER_MAX, readAll } from './boundedRead';
+import { MEMBER_REGISTRATIONS_MAX, MEMBERSHIPS_OF_LIFTER_MAX, NAMES_OF_LIFTER_MAX, readAll } from './boundedRead';
 import { markOf, readHistories } from './history';
 import { namesOfLifter } from './lifterCandidates';
-import { mapInBatches } from './concurrency';
+import { INDEX_RANGES_ONE_QUERY_MAY_READ, type DocumentBudget } from './readBudget';
 import { TIMELINE_READ_BATCH } from './meetReads';
 import { hasNoMemberId, memberIdNamesLifter } from './memberIds';
 import { MAX_NAME_LIST_LEN } from './requestLimits';
-import { requireNameList, requireTextList } from './validation';
+import { apiError, requireNameList, requireTextList } from './validation';
 import type { Histories } from './nameSearch';
 import { newestSpelling, normalizeName } from './names';
 import { withPerformanceIds } from './performances';
@@ -132,9 +132,36 @@ export async function lifterOfEntry(ctx: QueryCtx, entry: EnteredMember): Promis
   return matchedHolder(entry, await holderOfNumber(ctx, entry.memberId));
 }
 
-export async function liftersOfEntries<Entry extends EnteredMember>(ctx: QueryCtx, entries: readonly Entry[]): Promise<Map<Entry, string>> {
+const RANGES_PER_MEMBER = 2;
+const MAX_HOLDER_DOCS = 1 + NAMES_OF_LIFTER_MAX;
+
+export const membershipCapacity = (otherRanges: number): number =>
+  Math.floor((INDEX_RANGES_ONE_QUERY_MAY_READ - otherRanges) / RANGES_PER_MEMBER);
+
+type MemberRead = { otherRanges: number; documents: DocumentBudget; overflow: string };
+
+async function readHolders(ctx: QueryCtx, ids: readonly string[], budget?: MemberRead) {
+  const holders = new Map<string, NumberHolder>();
+  if (budget && ids.length > membershipCapacity(budget.otherRanges)) throw apiError(413, budget.overflow);
+  for (let start = 0; start < ids.length;) {
+    const room = budget ? Math.max(1, Math.floor(budget.documents.left / MAX_HOLDER_DOCS)) : TIMELINE_READ_BATCH;
+    const page = ids.slice(start, start + Math.min(room, TIMELINE_READ_BATCH));
+    const read = await Promise.all(page.map(async (id) => [id, await holderOfNumber(ctx, id)] as const));
+    for (const [id, holder] of read) {
+      holders.set(id, holder);
+      if (budget && holder) {
+        budget.documents.left -= 1 + holder.nameKeys.length;
+        if (budget.documents.left < 0) throw apiError(413, budget.overflow);
+      }
+    }
+    start += page.length;
+  }
+  return holders;
+}
+
+export async function liftersOfEntries<Entry extends EnteredMember>(ctx: QueryCtx, entries: readonly Entry[], budget?: MemberRead): Promise<Map<Entry, string>> {
   const ids = [...new Set(entries.map((entry) => entry.memberId).filter((id) => id && !hasNoMemberId(id)))];
-  const holders = new Map(await mapInBatches(ids, TIMELINE_READ_BATCH, async (id) => [id, await holderOfNumber(ctx, id)] as const));
+  const holders = await readHolders(ctx, ids, budget);
   const matched = new Map<Entry, string>();
   for (const entry of entries) {
     const lifter = matchedHolder(entry, holders.get(entry.memberId));

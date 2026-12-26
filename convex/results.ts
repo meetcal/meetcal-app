@@ -1,13 +1,12 @@
 import { RESULTS_VIEW_FORMAT, withPerformanceIds } from './lib/performances';
-import type { Doc } from './_generated/dataModel';
-import { meetOfResultTitle, meetResultTitles } from './lib/meetReads';
+import { meetResultTitles } from './lib/meetReads';
 import { isListOf, isPairOf, isRecord, isString, isStringList, parsedAs, itemAt } from './lib/json';
 import { STANDARDS_MAX, readAll } from './lib/boundedRead';
 import { v } from 'convex/values';
 import { checkPass, premiumQuery, premiumRead } from './lib/access';
 import { chunks, mapLimited } from './lib/concurrency';
 import { revalidated, revalidatedText } from './lib/etag';
-import { action, internalQuery, query, type QueryCtx } from './_generated/server';
+import { action, internalQuery, query } from './_generated/server';
 import { internal } from './_generated/api';
 import { canadianLifters } from './lib/wchLifters';
 import { WCH_FEDERATION, WCH_ID_PREFIX } from './lib/wch';
@@ -20,9 +19,9 @@ import { countedLifterOf, soleLifter } from './lib/lifterKeys';
 import { checkEliteArgs, type EliteAnswer, type EliteMember, type EliteRegistration, type EliteStandard, isLinkedMemberOrNull, isMemberOf, latestRegistration, type LinkedMember, type MemberResult, ownerOfResult, peopleOfNumber, rankAll, standardTables, withoutLotNumberRepeats } from './lib/elite';
 import { byNameThenNewest, computeMeetResults } from './lib/meetData';
 import { editionSummaries, newestEditionFirst, type EditionSummary } from './lib/meetSummary';
-import { editionMedals, needsRoster, type EditionMedals } from './lib/placings';
-import { divisionNamesItsClass } from './lib/medals';
-import { takeWithinBudget, tooLargeToRead, type DocumentBudget } from './lib/readBudget';
+import { editionMedals, type EditionMedals } from './lib/placings';
+import { MEET_ROWS_READ_BUDGET, medalField, resultRowsOfTitles } from './lib/meetResultReads';
+import type { DocumentBudget } from './lib/readBudget';
 import {
   athleteResults,
   choiceOf,
@@ -32,7 +31,6 @@ import {
   lifterCard,
   holderOfNumber,
   lifterOfEntry,
-  liftersOfEntries,
   requestedLifters,
   newestFirst,
   registrationsOfMember,
@@ -326,36 +324,7 @@ export const byMeet = premiumQuery('results:byMeet', {
 
 export const MAX_MEDAL_MEETS = 10;
 export const MAX_SUMMARY_MEETS = 4;
-export const MEET_ROWS_READ_BUDGET = 30000;
-
-async function rowsWithinBudget<T>(budget: DocumentBudget, meets: readonly string[], take: (limit: number) => Promise<T[]>): Promise<T[]> {
-  const rows = await takeWithinBudget(budget, take);
-  if (rows === null) throw apiError(413, tooLargeToRead(meets), { max: MEET_ROWS_READ_BUDGET });
-  return rows;
-}
-
-async function resultRowsOfTitles(ctx: QueryCtx, titles: readonly string[], budget: DocumentBudget, meets: readonly string[]): Promise<ApiLiftingResult[]> {
-  const rows: ApiLiftingResult[] = [];
-  for (const title of titles) {
-    const docs = await rowsWithinBudget(budget, meets, (limit) =>
-      ctx.db
-        .query('lifting_results')
-        .withIndex('by_meet', (q) => q.eq('meet', title))
-        .take(limit),
-    );
-    rows.push(...docs.filter((doc) => isShownByDefault(doc.federation)).map(toApiLiftingResult));
-  }
-  return rows;
-}
-
-async function titlesSpelledLike(ctx: QueryCtx, meets: readonly string[]): Promise<string[]> {
-  const titles = new Set<string>();
-  for (const meet of meets) {
-    const key = normalizeName(meet);
-    for (const title of await meetResultTitles(ctx, meet)) if (normalizeName(title) === key) titles.add(title);
-  }
-  return [...titles];
-}
+export { MEET_ROWS_READ_BUDGET };
 
 export const groupMedals = premiumQuery('results:groupMedals', {
   args: {
@@ -370,26 +339,8 @@ export const groupMedals = premiumQuery('results:groupMedals', {
     requireTextList('members', members.map((member) => typeof member === 'string' ? member : member.name), GROUP_MEDAL_MEMBERS);
     const lifterIds = members.flatMap((member) => typeof member === 'string' || member.lifter === null ? [] : [member.lifter]);
     if (lifterIds.length) requireTextList('lifters', lifterIds, GROUP_MEDAL_MEMBERS);
-    const budget: DocumentBudget = { left: MEET_ROWS_READ_BUDGET };
-    const results = await resultRowsOfTitles(ctx, await titlesSpelledLike(ctx, meets), budget, meets);
-    const roster: Doc<'athletes'>[] = [];
-    if (needsRoster(results)) {
-      const entered = await Promise.all(meets.map((meet) => meetOfResultTitle(ctx, meet)));
-      for (const meet of new Set([...meets, ...entered.filter((meet) => meet !== null)])) {
-        roster.push(
-          ...(await rowsWithinBudget(budget, meets, (limit) =>
-            ctx.db
-              .query('athletes')
-              .withIndex('by_meet', (q) => q.eq('meet', meet))
-              .take(limit),
-          )),
-        );
-      }
-    }
-    const classless = new Set(results.filter((row) => !divisionNamesItsClass(row.age)).map((row) => normalizeName(row.name)));
-    const candidates = roster.filter((row) => classless.has(normalizeName(row.name)));
-    const lifters = await liftersOfEntries(ctx, candidates);
-    return editionMedals(results, candidates.map((row) => ({ ...row, lifter: lifters.get(row) })), members, dates);
+    const { results, roster } = await medalField(ctx, meets);
+    return editionMedals(results, roster, members, dates);
   },
 });
 

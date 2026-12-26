@@ -4,15 +4,16 @@ import { isShownByDefault } from './lib/federations';
 import type { GroupPage } from './lib/groupReads';
 import { type Registration, withTotalPrs } from './lib/groupStats';
 import { toCompactRow } from './lib/leaderboard';
-import { liftersOfEntries } from './lib/lifterHistory';
+import { liftersOfEntries, membershipCapacity } from './lib/lifterHistory';
 import { countedLifterOf } from './lib/lifterKeys';
-import { INDEX_RANGES_ONE_QUERY_MAY_READ } from './lib/readBudget';
+import { DOCUMENTS_ONE_QUERY_MAY_READ } from './lib/readBudget';
+import { NAMES_OF_LIFTER_MAX } from './lib/boundedRead';
 import { meetResultTitles } from './lib/meetReads';
 import { readShownHistories } from './lib/nameSearch';
 import { clubSpellings } from './reference';
 
-const RANGES_PER_MEMBER = 2;
-export const GROUP_REGISTRATION_PAGE_SIZE = Math.floor((INDEX_RANGES_ONE_QUERY_MAY_READ - 1) / RANGES_PER_MEMBER);
+const REGISTRATION_RANGES = 1;
+export const GROUP_REGISTRATION_PAGE_SIZE = membershipCapacity(REGISTRATION_RANGES);
 
 export const spellings = internalQuery({
   args: { club: v.string() },
@@ -26,7 +27,11 @@ export const registrations = internalQuery({
       ? ctx.db.query('athletes').withIndex('by_club', (q) => q.eq('club', name))
       : ctx.db.query('athletes').withIndex('by_wso', (q) => q.eq('wso', name));
     const { page, isDone, continueCursor } = await entered.paginate({ cursor, numItems: GROUP_REGISTRATION_PAGE_SIZE });
-    const lifters = await liftersOfEntries(ctx, page);
+    const lifters = await liftersOfEntries(ctx, page, {
+      otherRanges: REGISTRATION_RANGES,
+      documents: { left: DOCUMENTS_ONE_QUERY_MAY_READ - page.length - NAMES_OF_LIFTER_MAX - 2 },
+      overflow: 'too many membership names on one page of registrations',
+    });
     const entries = page.map((row): Registration => [row.name, row.meet, lifters.get(row) ?? null]);
     return { json: JSON.stringify(entries), isDone, continueCursor };
   },

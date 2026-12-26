@@ -1,7 +1,7 @@
 import { statusOf } from './support/errors';
 import { athlete, bests, byNames, yearBests } from '../convex/results';
 import { answerPremiumReadsWithoutAPass, fakeMutationCtx, handlerOf } from './support/fakeDb';
-import { lifterLabel, type AthleteAnswer } from '../convex/lib/lifterHistory';
+import { lifterLabel, liftersOfEntries, type AthleteAnswer } from '../convex/lib/lifterHistory';
 import { prMarks } from '../convex/lib/prs';
 import type { ApiLiftingResult } from '../convex/lib/results';
 
@@ -346,4 +346,17 @@ describe('Canadian athlete choices', () => {
     expect(await ask(ctx,options)).toMatchObject({kind:'choose',other_results:0,lifters:expect.arrayContaining([expect.objectContaining({results:2,wso:'Ontario'})])});
     expect(rowsOf(await ask(ctx,{...options,membership:'123'}))).toEqual([['Kentucky Open','1234']]);
   });
+});
+
+it('charges one membership and all its names once per distinct number to the read budget', async () => {
+  const { ctx } = fakeMutationCtx({
+    lifter_memberships: [{ membership: '111111', athleteId: 'alex' }],
+    lifter_names: [{ athleteId: 'alex', nameKey: 'alex smith' }, { athleteId: 'alex', nameKey: 'alex doe' }],
+  });
+  const entries = ['Alex Smith', 'Alex Doe'].map((name) => ({ name, memberId: '111111' }));
+  const lookup = (left: number) => liftersOfEntries(ctx as never, entries, {
+    documents: { left }, otherRanges: 0, overflow: 'membership read limit',
+  });
+  expect(await lookup(3)).toEqual(new Map(entries.map((entry) => [entry, 'alex'])));
+  await expect(lookup(2)).rejects.toMatchObject({ data: { status: 413 } });
 });

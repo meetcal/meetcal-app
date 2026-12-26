@@ -72,6 +72,7 @@ import type * as lib_medals from "../lib/medals.js";
 import type * as lib_meetData from "../lib/meetData.js";
 import type * as lib_meetNameMatch from "../lib/meetNameMatch.js";
 import type * as lib_meetReads from "../lib/meetReads.js";
+import type * as lib_meetResultReads from "../lib/meetResultReads.js";
 import type * as lib_meetStatus from "../lib/meetStatus.js";
 import type * as lib_meetSubmissions from "../lib/meetSubmissions.js";
 import type * as lib_meetSummary from "../lib/meetSummary.js";
@@ -326,6 +327,7 @@ declare const fullApi: ApiFromModules<{
   "lib/meetData": typeof lib_meetData;
   "lib/meetNameMatch": typeof lib_meetNameMatch;
   "lib/meetReads": typeof lib_meetReads;
+  "lib/meetResultReads": typeof lib_meetResultReads;
   "lib/meetStatus": typeof lib_meetStatus;
   "lib/meetSubmissions": typeof lib_meetSubmissions;
   "lib/meetSummary": typeof lib_meetSummary;
