@@ -6,6 +6,7 @@ import durations from "../tests/webkit-ms.json" with { type: "json" };
 
 const playwright = fileURLToPath(import.meta.resolve("@playwright/test/cli"));
 const typicalMs = 2_000;
+const desktopProject = "desktop-webkit";
 
 export function listTests(...selection) {
   const output = execFileSync(process.execPath, [playwright, "test", "--list", "--reporter=list", ...selection], {
@@ -21,8 +22,11 @@ export function listTests(...selection) {
 export function webkitShards(tests) {
   const shards = Array.from({ length: 4 }, () => ({ ms: 0, tests: [] }));
   const weight = (test) => durations[test] ?? typicalMs;
-  const longestFirst = [...tests].sort().sort((a, b) => weight(b) - weight(a));
-  for (const test of longestFirst) {
+  const { desktop = [], mobile = [] } = Object.groupBy([...tests].sort(), (test) =>
+    test.startsWith(`[${desktopProject}] › `) ? "desktop" : "mobile",
+  );
+  shards[0] = { tests: desktop, ms: desktop.reduce((sum, test) => sum + weight(test), 0) };
+  for (const test of mobile.sort((a, b) => weight(b) - weight(a))) {
     const shard = shards.reduce((best, next) => next.ms < best.ms ? next : best);
     shard.tests.push(test);
     shard.ms += weight(test);
@@ -31,7 +35,7 @@ export function webkitShards(tests) {
 }
 
 if (import.meta.main) {
-  const tests = listTests("--project=desktop-webkit", "--project=mobile-webkit");
+  const tests = listTests(`--project=${desktopProject}`, "--project=mobile-webkit");
   for (const [index, shard] of webkitShards(tests).entries()) {
     const file = `webkit-${index + 1}.txt`;
     writeFileSync(join(process.env.RUNNER_TEMP, file), shard.tests.join("\n"));

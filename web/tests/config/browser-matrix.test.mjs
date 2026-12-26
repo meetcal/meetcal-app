@@ -16,10 +16,11 @@ test("the six CI runners select every Playwright test exactly once per project",
   execFileSync(process.execPath, ["scripts/webkit-shards.mjs"], { env: { ...process.env, RUNNER_TEMP: dir } });
 
   assert.equal(selections.length, 6);
-  const selected = selections.flatMap((args) => listTests(...args.split(" ").map((arg) => arg.replace("$RUNNER_TEMP", dir))));
+  const selected = selections.map((args) => listTests(...args.split(" ").map((arg) => arg.replace("$RUNNER_TEMP", dir))));
   const all = listTests();
   assert.equal(new Set(all).size, all.length);
-  assert.deepEqual(selected.sort(), all.sort());
+  assert.deepEqual(selected.flat().sort(), all.sort());
+  assert.equal(selected.filter((tests) => tests.some((test) => test.startsWith("[desktop-webkit]"))).length, 1);
 });
 
 test("a long WebKit test gets its own runner while new tests share the other three", () => {

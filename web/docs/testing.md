@@ -161,8 +161,10 @@ each runner and compares the combined list with the full suite, including projec
 names and duplicates. Add new projects to the Chromium matrix or the WebKit list in
 `scripts/webkit-shards.mjs`.
 
-Each WebKit runner lists the current tests in both WebKit projects. The script assigns
-the longest tests first, each to the shard with the least estimated work. Each runner
+Each WebKit runner lists the current tests in both WebKit projects. The small desktop
+project stays on one runner so the other three start only mobile workers. Counting
+that desktop work, the script assigns the longest mobile tests first, each to the
+shard with the least estimated work. Each runner
 then passes its own list to Playwright with `--test-list`. To inspect the four lists
 locally, run `RUNNER_TEMP=$(mktemp -d); RUNNER_TEMP=$RUNNER_TEMP node scripts/webkit-shards.mjs`
 and look in `$RUNNER_TEMP`.
