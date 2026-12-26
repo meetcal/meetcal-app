@@ -39,6 +39,25 @@ const CORPUS: CorpusEntry[] = [
     clean: 'export const mentionsTimeout = (toast: { message: string }) => toast.message.includes("timeout");\n',
   },
   {
+    rule: 'meetcal-effects/generators-run-by-effect',
+    file: 'src/lib/corpus/plainGenerator.ts',
+    violation: 'import * as Effect from "effect/Effect";\nfunction* steps() {\n  yield* Effect.void;\n}\nexport const run = Effect.gen(function* () {\n  yield* steps();\n});\n',
+    clean:
+      'import * as Effect from "effect/Effect";\nconst steps = Effect.fnUntraced(function* () {\n  yield* Effect.void;\n});\nexport const run = Effect.fn("run")(function* () {\n  yield* steps();\n});\n',
+  },
+  {
+    rule: 'meetcal-effects/generators-run-by-effect',
+    file: 'src/lib/corpus/generatorMethod.ts',
+    violation: 'export const steps = { *each() {\n  yield 1;\n} };\n',
+    clean: 'export const steps = { each: () => [1] };\n',
+  },
+  {
+    rule: 'meetcal-effects/generators-run-by-effect',
+    file: 'src/lib/corpus/delegatedList.ts',
+    violation: 'import * as Effect from "effect/Effect";\nexport const run = Effect.gen(function* () {\n  yield* [Effect.void];\n});\n',
+    clean: 'import * as Effect from "effect/Effect";\nexport const run = Effect.gen(function* () {\n  yield* Effect.all([Effect.void]);\n});\n',
+  },
+  {
     rule: 'meetcal-network/no-whole-request-timeout',
     file: 'src/lib/corpus/timeout.ts',
     violation: 'export const signal = AbortSignal.timeout(5000);\n',
