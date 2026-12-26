@@ -1,10 +1,10 @@
 import { isRecord } from '@/lib/is-record';
 import { createWriteChain } from '@/lib/data/write-chain';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import * as Crypto from 'expo-crypto';
 import { isAccountDeleted } from '@/lib/deleted-accounts';
 import { type LocalEdit, normalizeStoredSession, parseLocalEdit, type SavedSession, writeSessionData } from '@/lib/saved-sessions-store';
 import { deleteSavedSession, deleteSavedSessions, putSavedSession, type SavedSessionWriteRevision } from '@/lib/api/saved-sessions-api';
+import { isDeviceId, newDeviceId } from '@/lib/device-id';
 import { MeetCalApiError, MeetCalApiTimeoutError } from '@/lib/api/meetcal-api';
 import { devWarn } from '@/lib/logger';
 import { describeTokenClaims, tokenBelongsTo } from '@/lib/token-claims';
@@ -22,6 +22,7 @@ export interface PendingSessionEntry {
   rev: number;
   meet: string;
   session?: SavedSession;
+  adopted?: 'unsent' | 'refused';
 }
 
 export interface SavedSessionsOutbox {
@@ -32,6 +33,7 @@ export interface SavedSessionsOutbox {
   local?: LocalEdit;
   marksLocalEdits?: true;
   displaced?: DisplacedWrite[];
+  refusedRev?: number;
 }
 
 interface DisplacedWrite {
@@ -61,27 +63,6 @@ function takeRev(outbox: SavedSessionsOutbox): number {
   return rev;
 }
 
-const DEVICE_ID = /^[A-Za-z0-9_-]{8,64}$/;
-
-function isDeviceId(value: unknown): value is string {
-  return typeof value === 'string' && DEVICE_ID.test(value);
-}
-
-export function newDeviceId(): string {
-  try {
-    const id: unknown = Crypto.randomUUID();
-    if (isDeviceId(id)) return id;
-  } catch {
-  }
-  let id = '';
-  for (let i = 0; i < 4; i += 1) {
-    id += Math.floor(Math.random() * 0x1_0000_0000)
-      .toString(16)
-      .padStart(8, '0');
-  }
-  return id;
-}
-
 export function getSavedSessionsOutboxKey(userId: string): string {
   return `@saved_sessions_outbox_${userId}`;
 }
@@ -99,7 +80,8 @@ function parseEntry(entry: unknown): PendingSessionEntry | null {
   const body = normalizeStoredSession(entry.session);
   const entryMeet = typeof meet === 'string' ? meet : body?.meet;
   if (!entryMeet || (op === 'put' && !body)) return null;
-  return { op, rev, meet: entryMeet, ...(body ? { session: body } : {}) };
+  const adopted = entry.adopted === 'unsent' || entry.adopted === 'refused' ? entry.adopted : undefined;
+  return { op, rev, meet: entryMeet, ...(body ? { session: body } : {}), ...(adopted ? { adopted } : {}) };
 }
 
 function parseDisplaced(value: unknown): DisplacedWrite | null {
@@ -142,6 +124,7 @@ function parseOutbox(raw: string | null): SavedSessionsOutbox {
     const local = parseLocalEdit(parsed.local);
     const outbox: SavedSessionsOutbox = { sessions, resets, nextRev, ...(device ? { device } : {}), ...(local ? { local } : {}) };
     if (parsed.marksLocalEdits === true) outbox.marksLocalEdits = true;
+    if (typeof parsed.refusedRev === 'number') outbox.refusedRev = parsed.refusedRev;
     if (Array.isArray(parsed.displaced)) {
       outbox.displaced = parsed.displaced.map(parseDisplaced).filter((write) => write !== null);
     }
@@ -151,8 +134,12 @@ function parseOutbox(raw: string | null): SavedSessionsOutbox {
   }
 }
 
+function isSendable(entry: PendingSessionEntry): boolean {
+  return entry.adopted !== 'refused';
+}
+
 export function countPendingWrites(outbox: SavedSessionsOutbox): number {
-  return Object.keys(outbox.sessions).length + Object.keys(outbox.resets).length;
+  return Object.values(outbox.sessions).filter(isSendable).length + Object.keys(outbox.resets).length;
 }
 
 export async function readOutbox(userId: string): Promise<SavedSessionsOutbox> {
@@ -202,14 +189,14 @@ export function finishLocalEdit(userId: string, nextRev: number): Promise<void> 
   });
 }
 
-function queuePut(outbox: SavedSessionsOutbox, session: SavedSession): number {
+function queuePut(outbox: SavedSessionsOutbox, session: SavedSession, adopted?: 'unsent'): number {
   const body = normalizeStoredSession(session);
   if (!body) {
     throw new Error(`Saved sessions outbox: unreadable session body for ${String(session.id)}; not queued`);
   }
   const rev = takeRev(outbox);
   if (outbox.local) displaceEntry(outbox, body.id, rev);
-  outbox.sessions[body.id] = { op: 'put', rev, meet: body.meet, session: body };
+  outbox.sessions[body.id] = { op: 'put', rev, meet: body.meet, session: body, ...(adopted ? { adopted } : {}) };
   return rev;
 }
 
@@ -232,6 +219,7 @@ function displaceEntry(outbox: SavedSessionsOutbox, id: string, by: number): voi
 }
 
 function settleDisplaced(outbox: SavedSessionsOutbox, rev: number, refused: boolean): void {
+  if (refused) outbox.refusedRev = rev;
   const writes = outbox.displaced ?? [];
   const replacedBy = writes.find((write) => write.rev === rev)?.by;
   const replaced = writes.filter((write) => write.by === rev);
@@ -288,6 +276,25 @@ export function clearSessionPending(userId: string, sessionId: string, rev: numb
   });
 }
 
+function keepRefusedAdoption(userId: string, rev: number): Promise<void> {
+  return updateOutbox(userId, (outbox) => {
+    for (const entry of [...Object.values(outbox.sessions), ...(outbox.displaced ?? []).map((write) => write.entry)]) {
+      if (entry?.rev === rev) entry.adopted = 'refused';
+    }
+  });
+}
+
+export async function settleWithServerList(userId: string, outbox: SavedSessionsOutbox, serverSessions: SavedSession[]): Promise<void> {
+  const listed = serverSessions.map(({ id }) => id).filter((id) => outbox.sessions[id]?.adopted === 'refused');
+  if (outbox.refusedRev === undefined && listed.length === 0) return;
+  await updateOutbox(userId, (current) => {
+    if (current.refusedRev === outbox.refusedRev) delete current.refusedRev;
+    for (const id of listed) {
+      if (current.sessions[id]?.adopted === 'refused') delete current.sessions[id];
+    }
+  });
+}
+
 function clearResetPending(userId: string, meet: string | null, rev: number, refused: boolean): Promise<void> {
   return updateOutbox(userId, (outbox) => {
     const key = meet ?? RESET_ALL_MEETS;
@@ -333,7 +340,7 @@ export async function adoptPreOutboxSessions(
         if (eligible && !eligible.has(session.id)) continue;
         const body = normalizeStoredSession(session);
         if (!body || outbox.sessions[body.id]) continue;
-        queuePut(outbox, body);
+        queuePut(outbox, body, 'unsent');
         adopted += 1;
       }
     });
@@ -447,7 +454,7 @@ export function mergeServerSessions(
     if (entry?.op === 'delete') continue;
     if (isCoveredByReset(session.meet, entry?.rev, outbox)) continue;
     seen.add(session.id);
-    merged.push(entry?.op === 'put' && entry.session ? entry.session : session);
+    merged.push(entry?.op === 'put' && entry.session && isSendable(entry) ? entry.session : session);
   }
   const pendingPuts = Object.entries(outbox.sessions)
     .filter(([id, entry]) => entry.op === 'put' && entry.session && !seen.has(id))
@@ -493,7 +500,7 @@ function candidatesInRevOrder(outbox: SavedSessionsOutbox): Candidate[] {
     ...Object.entries(outbox.resets).map(
       ([key, rev]): Candidate => ({ kind: 'reset', key, rev }),
     ),
-    ...Object.entries(outbox.sessions).map(
+    ...Object.entries(outbox.sessions).filter(([, entry]) => isSendable(entry)).map(
       ([key, entry]): Candidate => ({ kind: 'session', key, rev: entry.rev, entry }),
     ),
   ];
@@ -574,6 +581,11 @@ async function runPass(
         );
         result.authExpired = true;
         return 'stopped';
+      }
+      if (kind === 'rejected' && next.kind === 'session' && next.entry.adopted) {
+        console.error(`Saved sessions outbox: server rejected ${next.key} from before the outbox; keeping it on this device`, error);
+        await keepRefusedAdoption(userId, next.rev).catch(() => keepRefusedAdoption(userId, next.rev));
+        continue;
       }
       if (kind === 'rejected') {
         console.error(`Saved sessions outbox: server rejected ${next.kind} ${next.key}; dropping`, error);
