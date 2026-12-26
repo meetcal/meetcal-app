@@ -145,10 +145,7 @@ export const yearBestsForgotten = inTurn(packageBestsWrites, removeStored(PACKAG
 export function packageYearBests(pkg: ApiMeetPackage): Record<string, PackageBests> {
   const yearBests: Record<string, PackageBests> = {};
   for (const [name, bests] of Object.entries(pkg.year_bests_by_name ?? {})) {
-    const row = bestWeights(bests.best_snatch, bests.best_cj, bests.best_total);
-    if (row.snatch_best !== null || row.cj_best !== null || row.total !== null) {
-      yearBests[name] = row;
-    }
+    yearBests[name] = bestWeights(bests.best_snatch, bests.best_cj, bests.best_total);
   }
   return yearBests;
 }

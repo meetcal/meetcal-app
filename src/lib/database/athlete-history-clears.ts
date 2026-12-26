@@ -3,6 +3,7 @@ import * as Effect from 'effect/Effect';
 import { inTurn } from '@/lib/data/write-chain';
 import { allStorageKeys, loggedAs, tallied, type ClearTally } from '@/lib/device-storage';
 import { promised } from '@/lib/effects';
+import { forgetBests } from './athlete-bests-store';
 import { allPackageEtagsCleared } from './package-etags';
 import { historyStateForgotten } from './history-download-state';
 import { yearBestsForgotten } from './package-bests-snapshot';
@@ -41,6 +42,7 @@ const athletesRemoved = Effect.fnUntraced(function* (storageKeys: readonly strin
     return name !== null && normalizedNames.has(name);
   });
   yield* removeAllStored(keys);
+  forgetBests(normalizedNames);
   return keys.length;
 });
 
@@ -120,6 +122,7 @@ const allHistoryRemoved = Effect.gen(function* () {
     concurrency: 'unbounded',
     mode: 'result',
   });
+  forgetBests();
   for (const removal of removals) yield* Effect.fromResult(removal);
 });
 

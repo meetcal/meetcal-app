@@ -881,7 +881,7 @@ describe("package revalidation with ETag", () => {
     expect(mockFetchApiResultsByNames).toHaveBeenCalledWith(["Ada", "Bea"]);
   });
 
-  it("stores only the package's real year bests, not its zero rows", async () => {
+  it("stores empty package answers as well as positive year bests", async () => {
     const saveBests = jest.requireMock("@/lib/database/athlete-bests-store").athleteBestsSaved as jest.Mock;
     saveBests.mockClear();
     mockFetchApiMeetPackageConditional.mockResolvedValueOnce({
@@ -900,7 +900,8 @@ describe("package revalidation with ETag", () => {
 
     expect(saveBests).toHaveBeenCalledWith({
       "Athlete A": { snatch_best: 90, cj_best: 110, total: 200 },
-    });
+      "Not Lifted Lately": { snatch_best: null, cj_best: null, total: null },
+    }, "package");
   });
 
   it("runs the history pass for the stored roster when the package's roster was refused as empty", async () => {

@@ -23,13 +23,10 @@ jest.mock("@/lib/database/athlete-history-store", () => ({
     mockGetAllCachedLiftingResultsForAthletes(...args),
 }));
 jest.mock("@/lib/database/athlete-bests-store", () => ({
+  ...jest.requireActual("@/lib/database/athlete-bests-store"),
   getStoredAthleteBestsForNames: (...args: any[]) =>
     mockGetStoredAthleteBestsForNames(...args),
   saveAthleteBestsBatch: (...args: any[]) => mockSaveAthleteBestsBatch(...args),
-  hasAnyAthleteBest: (...args: any[]) =>
-    jest.requireActual("@/lib/database/athlete-bests-store").hasAnyAthleteBest(...args),
-  isAthleteBestsFresh: (...args: any[]) =>
-    jest.requireActual("@/lib/database/athlete-bests-store").isAthleteBestsFresh(...args),
 }));
 
 function answerWindow(bests: { bestSnatch: number; bestCJ: number; bestTotal: number }) {

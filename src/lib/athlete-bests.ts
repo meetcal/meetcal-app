@@ -1,11 +1,11 @@
 import type { AthleteBests, AthleteMeetResult } from "@/data/types/athletes";
 import { fetchApiYearBestsByNames, SMALL_ROWS_NAMES_CHUNK_SIZE } from "@/lib/api/results-api";
 import { uniqueAthleteNames } from "@/lib/athletes";
-import { setWithinLimit } from "@/lib/bounded-map";
 import {
   getStoredAthleteBestsForNames,
   hasAnyAthleteBest,
-  isAthleteBestsFresh,
+  recallBests,
+  rememberBests,
   saveAthleteBestsBatch,
   type StoredAthleteBests,
 } from "@/lib/database/athlete-bests-store";
@@ -13,25 +13,14 @@ import { getAllCachedLiftingResultsForAthletes } from "@/lib/database/athlete-hi
 import { bestWeights, deriveDownloadedBests, emptyBests } from "@/lib/year-bests";
 import { getHistoryCutoffDate, YEAR_BESTS_YEARS } from "@/utils/dateTime";
 
-const ATHLETE_BESTS_MEMORY_LIMIT = 2000;
-
 const JOINABLE_LOOKUP_MAX_NAMES = SMALL_ROWS_NAMES_CHUNK_SIZE;
 
 type BestsByName = Record<string, AthleteBests>;
 
-const memory = new Map<string, { bests: AthleteBests; fetchedAt: number }>();
 const joinableLookups = new Map<string, Promise<BestsByName>>();
 
-function remember(name: string, bests: AthleteBests, fetchedAt: number): void {
-  setWithinLimit(memory, name, { bests, fetchedAt }, ATHLETE_BESTS_MEMORY_LIMIT);
-}
-
-function recall(name: string): AthleteBests | null {
-  const entry = memory.get(name);
-  if (!entry) return null;
-  if (isAthleteBestsFresh(entry.bests, entry.fetchedAt, Date.now())) return entry.bests;
-  memory.delete(name);
-  return null;
+function usableBests(entry: StoredAthleteBests | undefined) {
+  return entry?.legacy ? undefined : entry?.bests;
 }
 
 async function lookUpAthleteBests(names: string[]): Promise<BestsByName> {
@@ -44,7 +33,7 @@ async function lookUpAthleteBests(names: string[]): Promise<BestsByName> {
     const row = rows[name];
     if (!row) continue;
     answered[name] = bestWeights(row.bestSnatch, row.bestCJ, row.bestTotal);
-    remember(name, answered[name], fetchedAt);
+    rememberBests(name, answered[name], fetchedAt);
   }
   if (Object.keys(answered).length > 0) {
     try {
@@ -94,7 +83,7 @@ async function fallbackBests(
   const bests: BestsByName = {};
   const withoutStored: string[] = [];
   for (const name of names) {
-    const stale = stored[name]?.bests;
+    const stale = usableBests(stored[name]);
     if (stale && hasAnyAthleteBest(stale)) bests[name] = stale;
     else withoutStored.push(name);
   }
@@ -111,7 +100,7 @@ export async function readStoredBests(names: readonly string[]): Promise<BestsBy
   const uniqueNames = uniqueAthleteNames(names);
   if (uniqueNames.length === 0) return {};
   const stored = await getStoredAthleteBestsForNames(uniqueNames);
-  return Object.fromEntries(uniqueNames.map((name) => [name, stored[name]?.bests ?? emptyBests()]));
+  return Object.fromEntries(uniqueNames.map((name) => [name, usableBests(stored[name]) ?? emptyBests()]));
 }
 
 export async function loadBests(
@@ -120,7 +109,7 @@ export async function loadBests(
 ): Promise<BestsByName> {
   const bests: BestsByName = {};
   const keepRemembered = (name: string): boolean => {
-    const remembered = recall(name);
+    const remembered = recallBests(name);
     if (remembered) bests[name] = remembered;
     return remembered !== null;
   };
@@ -131,7 +120,7 @@ export async function loadBests(
   const stored = await getStoredAthleteBestsForNames(notRemembered);
   const needingLookup = notRemembered.filter((name) => {
     const entry = stored[name];
-    if (entry?.isFresh) remember(name, entry.bests, entry.fetchedAt);
+    if (entry?.isFresh) rememberBests(name, entry.bests, entry.fetchedAt);
     return !keepRemembered(name);
   });
   if (needingLookup.length === 0) return bests;

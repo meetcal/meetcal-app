@@ -1,6 +1,10 @@
+import * as Effect from "effect/Effect";
+import { loadBests, readStoredBests } from "@/lib/athlete-bests";
+import { meetPackageIngested } from "@/lib/database/meet-package-ingest";
+import { PACKAGE_MEET, athleteRow } from "@/test-support/wire-rows";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { clearAllAthleteHistory } from "@/lib/database/athlete-history-clears";
-import { ATHLETE_BESTS_EMPTY_TTL_MS, ATHLETE_BESTS_TTL_MS, getStoredAthleteBestsForNames, isAthleteBestsFresh, saveAthleteBestsBatch } from "@/lib/database/athlete-bests-store";
+import { ATHLETE_BESTS_EMPTY_TTL_MS, ATHLETE_BESTS_TTL_MS, getStoredAthleteBestsForNames, isAthleteBestsFresh, recallBests, saveAthleteBestsBatch } from "@/lib/database/athlete-bests-store";
 import { clearStorage, failNextWriteOf, isStored, storeItem, storedKeys } from "@/test-support/stored";
 
 let mockTrustedNow: () => Date | null = () => new Date();
@@ -80,13 +84,42 @@ describe("cached athlete bests", () => {
         bests: { snatch_best: null, cj_best: null, total: null },
         fetchedAt: 0,
         isFresh: false,
+        legacy: true,
       },
       "John Roe": {
         bests: { snatch_best: 80, cj_best: 100, total: 180 },
         fetchedAt: 0,
         isFresh: false,
+        legacy: true,
       },
     });
+  });
+
+  it("never displays a pre-upgrade aggregate that could mix athletes under the same name", async () => {
+    const mixed = { snatch_best: 120, cj_best: 155, total: 270 };
+    storeItem("meetcal_athlete_bests_unversioned", JSON.stringify(mixed));
+    storeItem("meetcal_athlete_bests_upgrade", JSON.stringify({ v: 2, fetchedAt: Date.now(), bests: mixed }));
+    expect(await getStoredAthleteBestsForNames(["Upgrade"])).toEqual({});
+    const empty = { snatch_best: null, cj_best: null, total: null };
+    expect(await readStoredBests(["Upgrade", "Unversioned"])).toEqual({ Upgrade: empty, Unversioned: empty });
+  });
+
+  it("a package zero replaces both disk and memory while leaving a latest-result lookup possible", async () => {
+    const name = "Shared Athlete";
+    const earlier = { snatch_best: 110, cj_best: 140, total: 250 };
+    await saveAthleteBestsBatch({ [name]: earlier });
+    expect(await loadBests([name])).toEqual({ [name]: earlier });
+    await Effect.runPromise(meetPackageIngested(PACKAGE_MEET.name, {
+      meet: PACKAGE_MEET, schedule: [], athletes: [{ ...athleteRow, name }], meet_results: [],
+      year_bests_by_name: { [name.toUpperCase()]: { best_snatch: 0, best_cj: 0, best_total: 0 } },
+    }));
+    expect(await getStoredAthleteBestsForNames([name])).toMatchObject({
+      [name]: { bests: { snatch_best: null, cj_best: null, total: null }, isFresh: false },
+    });
+    expect(recallBests(name)).toBeNull();
+    const fresh = { snatch_best: 75, cj_best: 95, total: 170 };
+    await saveAthleteBestsBatch({ [name]: fresh });
+    expect(await loadBests([name])).toEqual({ [name]: fresh });
   });
 
   it("treats a fetch time in the future (clock moved back) as stale", () => {
@@ -105,7 +138,7 @@ describe("cached athlete bests", () => {
 
     storeItem(
       key,
-      JSON.stringify({ v: 2, fetchedAt: NOW, bests: { snatch_best: "90", cj_best: null, total: 200 } }),
+      JSON.stringify({ v: 3, fetchedAt: NOW, bests: { snatch_best: "90", cj_best: null, total: 200 } }),
     );
     await expect(getStoredAthleteBestsForNames(["Jane Doe"], NOW)).resolves.toEqual({
       "Jane Doe": {
@@ -115,7 +148,7 @@ describe("cached athlete bests", () => {
       },
     });
 
-    storeItem(key, JSON.stringify({ v: 2, fetchedAt: "yesterday", bests: null }));
+    storeItem(key, JSON.stringify({ v: 3, fetchedAt: "yesterday", bests: null }));
     await expect(getStoredAthleteBestsForNames(["Jane Doe"], NOW)).resolves.toEqual({});
   });
 
