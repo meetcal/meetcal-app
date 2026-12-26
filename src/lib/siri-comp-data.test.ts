@@ -1,13 +1,9 @@
-import fs from "fs";
-import path from "path";
-
 import { itemAt } from "@/test-support/checked-access";
+import { capture, readIntentSource } from "@/test-support/swift-source";
 
-const INTENTS = path.join(__dirname, "..", "..", "plugins", "ios-app-intents");
-const read = (file: string) => fs.readFileSync(path.join(INTENTS, file), "utf8");
-
-const DATA_SETS = /^enum CompDataDestination\b[\s\S]*?^\}/m.exec(read("Entities.swift"))?.[0] ?? "";
+const DATA_SETS = capture(readIntentSource("Entities.swift"), /^(enum CompDataDestination\b[\s\S]*?^\})/m);
 const CASES = Array.from(DATA_SETS.matchAll(/^ {4}case (\w+)$/gm), (match) => itemAt(match, 1));
+const SHORTCUTS = readIntentSource("AppShortcuts.swift").split("AppShortcut(");
 
 const SHORTCUT_INTENTS: Readonly<Record<string, string>> = {
   qualifyingTotals: "GetQualifyingTotalsIntent",
@@ -22,7 +18,7 @@ function iconOf(dataSet: string): string | undefined {
 }
 
 function shortcutIconOf(intent: string): string | undefined {
-  const shortcut = read("AppShortcuts.swift").split("AppShortcut(").find((text) => text.includes(`intent: ${intent}()`));
+  const shortcut = SHORTCUTS.find((text) => text.includes(`intent: ${intent}()`));
   return /systemImageName: "([^"]+)"/.exec(shortcut ?? "")?.[1];
 }
 

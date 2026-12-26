@@ -1,25 +1,9 @@
-import { clearHttpValidatorCache } from '@/lib/api/revalidated-reads';
 import { formatApiTime, mapApiMeet, mapApiSchedule, readPackageSchedule } from '@/lib/api/api-meet-mappers';
 import { readApiAthlete, readApiAthletes, readApiLiftingResult, mapApiYearBests } from '@/lib/api/api-athlete-mappers';
-import { resetServerClockForTests } from '@/lib/api/server-clock';
-import { setApiTransportForTests } from './transport';
 import { UNKNOWN_PLATFORM } from '@/data/types/athletes';
 import { itemAt } from '@/test-support/checked-access';
-import { subscribeTestUser } from '@/test-support/subscriber';
-
-beforeEach(subscribeTestUser);
-
-beforeEach(() => {
-  resetServerClockForTests();
-  clearHttpValidatorCache();
-  jest.spyOn(console, 'info').mockImplementation(() => {});
-});
 
 afterEach(() => {
-  setApiTransportForTests(null);
-  resetServerClockForTests();
-  clearHttpValidatorCache();
-  jest.useRealTimers();
   jest.restoreAllMocks();
 });
 

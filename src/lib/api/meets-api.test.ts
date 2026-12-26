@@ -1,27 +1,13 @@
-import { clearHttpValidatorCache } from '@/lib/api/revalidated-reads';
 import { fetchApiMeetByName, fetchApiMeets, fetchApiSchedule } from '@/lib/api/meets-api';
-import { resetServerClockForTests } from '@/lib/api/server-clock';
 import { MeetCalApiError } from '@/lib/api/meetcal-api';
 import { HTTP_VALIDATOR_CACHE_LIMIT } from './http-cache';
 import { taggedAnswer } from '@/test-support/json-transport-stub';
 import { installTransport, queueTransport, type Reply } from '@/test-support/recording-transport';
-import { setApiTransportForTests } from './transport';
+import { isolateApiTests } from '@/test-support/api-test-state';
 import { meetRow } from '@/test-support/wire-rows';
 import { itemAt } from '@/test-support/checked-access';
 
-beforeEach(() => {
-  resetServerClockForTests();
-  clearHttpValidatorCache();
-  jest.spyOn(console, 'info').mockImplementation(() => {});
-});
-
-afterEach(() => {
-  setApiTransportForTests(null);
-  resetServerClockForTests();
-  clearHttpValidatorCache();
-  jest.useRealTimers();
-  jest.restoreAllMocks();
-});
+isolateApiTests();
 
 describe('conditional reads for meet queries', () => {
   beforeEach(() => {

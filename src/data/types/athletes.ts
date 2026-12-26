@@ -1,5 +1,4 @@
 export const KNOWN_PLATFORMS = ['Red', 'White', 'Blue', 'Stars', 'Stripes', 'Rogue'] as const;
-export type KnownPlatform = (typeof KNOWN_PLATFORMS)[number];
 
 export type Platform = string;
 

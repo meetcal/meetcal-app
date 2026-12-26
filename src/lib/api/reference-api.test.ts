@@ -1,30 +1,16 @@
-import { clearHttpValidatorCache } from '@/lib/api/revalidated-reads';
+import { isolateApiTests } from '@/test-support/api-test-state';
 import { fetchApiAdaptiveRecords, fetchApiIntlRankingsTagged, fetchApiNationalRankingsTagged, fetchApiQualifyingTotalsTagged, fetchApiRecords, fetchApiStandardsTagged, fetchApiWsoListTagged, fetchApiWsoRecordsTagged } from '@/lib/api/reference-api';
 import { fetchApiMeetByName, fetchApiMeets, fetchApiSchedule } from '@/lib/api/meets-api';
 import { fetchApiClubNamesTagged } from '@/lib/api/clubs-api';
-import { resetServerClockForTests } from '@/lib/api/server-clock';
 import { callQuery, taggedAnswer } from '@/test-support/json-transport-stub';
 import { installTransport, queueTransport } from '@/test-support/recording-transport';
-import { setApiTransportForTests, type ApiCall } from './transport';
+import type { ApiCall } from './transport';
 import { itemAt } from '@/test-support/checked-access';
 import { subscribeTestUser } from '@/test-support/subscriber';
 import { freshAnswer } from '@/test-support/fresh-answer';
 
 beforeEach(subscribeTestUser);
-
-beforeEach(() => {
-  resetServerClockForTests();
-  clearHttpValidatorCache();
-  jest.spyOn(console, 'info').mockImplementation(() => {});
-});
-
-afterEach(() => {
-  setApiTransportForTests(null);
-  resetServerClockForTests();
-  clearHttpValidatorCache();
-  jest.useRealTimers();
-  jest.restoreAllMocks();
-});
+isolateApiTests();
 
 describe('conditional reads for reference data', () => {
   const recordRow = (overrides: Record<string, unknown> = {}) => ({

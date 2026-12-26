@@ -1,22 +1,8 @@
-import { clearHttpValidatorCache } from '@/lib/api/revalidated-reads';
-import { resetServerClockForTests } from '@/lib/api/server-clock';
 import { generateMeetSubmissionUploadUrl, submitMeet } from '@/lib/api/meet-submissions-api';
-import { setApiTransportForTests } from './transport';
+import { isolateApiTests } from '@/test-support/api-test-state';
 import { installTransport } from '@/test-support/recording-transport';
 
-beforeEach(() => {
-  resetServerClockForTests();
-  clearHttpValidatorCache();
-  jest.spyOn(console, 'info').mockImplementation(() => {});
-});
-
-afterEach(() => {
-  setApiTransportForTests(null);
-  resetServerClockForTests();
-  clearHttpValidatorCache();
-  jest.useRealTimers();
-  jest.restoreAllMocks();
-});
+isolateApiTests();
 
 describe('meet submissions', () => {
   it('asks for an upload URL with the Clerk token, and checks it is https', async () => {

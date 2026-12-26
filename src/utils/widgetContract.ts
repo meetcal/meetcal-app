@@ -27,8 +27,6 @@ export const SAVED_WIDGET_ROW_FIELDS = [
   "url",
 ] as const;
 
-export type SavedWidgetRowField = (typeof SAVED_WIDGET_ROW_FIELDS)[number];
-
 export type SavedWidgetRow = {
   id: string;
   meet: string;
