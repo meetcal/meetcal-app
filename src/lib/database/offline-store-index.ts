@@ -31,7 +31,7 @@ function bumpMeetWriteGeneration(meetId: string): void {
   meetWriteGenerations.set(meetId, (meetWriteGenerations.get(meetId) ?? 0) + 1);
 }
 
-export function meetDataWrites<T>(meetId: string, task: () => Promise<T>): Promise<T> {
+function meetDataWrites<T>(meetId: string, task: () => Promise<T>): Promise<T> {
   bumpMeetWriteGeneration(meetId);
   const run = meetDataWriteChain(meetId, task);
   const settle = () => bumpMeetWriteGeneration(meetId);
@@ -64,10 +64,6 @@ export const meetEntryUpdated = Effect.fnUntraced(function* (meetId: string, cha
   return changed;
 });
 
-export function updateMeetEntry(meetId: string, change: MeetEntryChange): Promise<boolean> {
-  return promised(meetEntryUpdated(meetId, change));
-}
-
 const storeCreated = Effect.gen(function* () {
   if (yield* storedText(STORE_KEY)) return;
   const initialStore: OfflineStore = { meets: {} };
@@ -82,23 +78,6 @@ export function getMeetWriteGeneration(meetId: string): number {
   return meetWriteGenerations.get(meetId) ?? 0;
 }
 
-export async function getMeetAthletesSyncedAt(meetId: string): Promise<number> {
-  try {
-    return (await getStore()).meets[meetId]?.athletesSyncedAt ?? 0;
-  } catch {
-    return 0;
-  }
-}
-
-export async function getMeetAthletesTag(meetId: string): Promise<string | null> {
-  try {
-    const entry = (await getStore()).meets[meetId];
-    if (!entry || !entry.athletesSyncedAt) return null;
-    return decodePersistedTag(entry.athletesTag);
-  } catch {
-    return null;
-  }
-}
 
 export async function getLastSyncTime(meet: MeetName): Promise<number | null> {
   return (await getStore()).meets[meet]?.lastSyncTime || null;
@@ -150,6 +129,22 @@ function parseStore(stored: string | null): OfflineStore {
 }
 
 export const offlineStore = storedText(STORE_KEY).pipe(Effect.map(parseStore));
+
+export const meetAthletesSyncedAt = (meetId: string) =>
+  offlineStore.pipe(
+    Effect.map((store) => store.meets[meetId]?.athletesSyncedAt ?? 0),
+    Effect.catch(() => Effect.succeed(0)),
+  );
+
+export const meetAthletesTag = (meetId: string) =>
+  offlineStore.pipe(
+    Effect.map(({ meets }) => (meets[meetId]?.athletesSyncedAt ? decodePersistedTag(meets[meetId].athletesTag) : null)),
+    Effect.catch(() => Effect.succeed(null)),
+  );
+
+export function getMeetAthletesTag(meetId: string): Promise<string | null> {
+  return promised(meetAthletesTag(meetId));
+}
 
 export function getStore(): Promise<OfflineStore> {
   return promised(offlineStore);

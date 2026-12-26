@@ -96,7 +96,7 @@ const mockFetchRosterTagged = jest.fn(async (meet: string, _knownTag: string | n
 }));
 
 jest.mock("@/lib/database/queries", () => ({
-  fetchRosterTagged: (meet: string, knownTag: string | null) => mockFetchRosterTagged(meet, knownTag),
+  latestRoster: (meet: string, knownTag: string | null) => mockAttempted(() => mockFetchRosterTagged(meet, knownTag)),
 }));
 
 jest.mock("@/lib/database/schedule-resource", () => ({
@@ -140,16 +140,15 @@ jest.mock("@/lib/database/meet-data-reads", () => ({
 }));
 
 jest.mock("@/lib/database/meet-downloads-registry", () => ({
-  isMeetExplicitlyDownloaded: async (meet: string) =>
-    mockIsExplicitlyDownloaded(meet),
+  explicitlyDownloaded: (meet: string) => mockAttempted(() => mockIsExplicitlyDownloaded(meet)),
   readableDownloadedMeetIds: jest.requireActual<typeof import("effect/Effect")>("effect/Effect").succeed({
     has: (meet: string) => mockIsExplicitlyDownloaded(meet),
   }),
 }));
 
 jest.mock("@/lib/database/offline-store-index", () => ({
-  getMeetAthletesSyncedAt: (meet: string) => mockGetMeetAthletesSyncedAt(meet),
-  getMeetAthletesTag: (meet: string) => mockGetMeetAthletesTag(meet),
+  meetAthletesSyncedAt: (meet: string) => mockAttempted(() => mockGetMeetAthletesSyncedAt(meet)),
+  meetAthletesTag: (meet: string) => mockAttempted(() => mockGetMeetAthletesTag(meet)),
 }));
 
 jest.mock("@/lib/database/athlete-history-store", () => ({
@@ -163,11 +162,9 @@ jest.mock("@/lib/database/athlete-bests-store", () => ({
 }));
 
 jest.mock("@/lib/database/meet-data-saves", () => ({
-  saveMeetAthletes: (...args: unknown[]) =>
-    mockSaveMeetAthletes.apply(null, args),
   meetAthletesSaved: (...args: unknown[]) => mockAttempted(() => mockSaveMeetAthletes.apply(null, args as [])),
   meetLiftingResultsSaved: jest.fn(() => mockAttempted(() => undefined)),
-  markMeetAthletesCurrent: (meet: string) => mockMarkMeetAthletesCurrent(meet),
+  storedRosterCurrent: (meet: string) => mockAttempted(() => mockMarkMeetAthletesCurrent(meet)),
 }));
 
 beforeEach(() => {

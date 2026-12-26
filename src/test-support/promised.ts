@@ -2,13 +2,16 @@ import * as Effect from 'effect/Effect';
 
 import { freshMeetPackage, meetPackageUnlessUnchanged } from '@/lib/api/meet-package-api';
 import { resultsByNames } from '@/lib/api/results-api';
+import { taggedRoster } from '@/lib/api/meets-api';
 import { orphanedHistoryPruned } from '@/lib/database/athlete-history-clears';
 import { athleteHistoryDownloaded, athleteHistoryPlanned, type HistoryPass } from '@/lib/database/athlete-history-download';
 import { athleteHistoriesSaved, namesWithoutHistory } from '@/lib/database/athlete-history-store';
 import { historyDownloadPlanned, historySynced, historySyncedAt, pendingHistory, pendingHistorySaved, pendingNamesSaved } from '@/lib/database/history-download-state';
+import { meetAccessTouched, oldMeetDataCleanedUp } from '@/lib/database/meet-cache-eviction';
 import { implicitMeetDataCleared } from '@/lib/database/meet-data-clears';
 import { storedMeetResults } from '@/lib/database/meet-data-reads';
 import { meetLiftingResultsSaved } from '@/lib/database/meet-data-saves';
+import { meetAthletesSyncedAt, meetEntryUpdated } from '@/lib/database/offline-store-index';
 import { storedYearBests, yearBestsSaved } from '@/lib/database/package-bests-snapshot';
 import { packageEtagCleared, packageEtagSaved, storedPackageEtag } from '@/lib/database/package-etags';
 import { promised } from '@/lib/effects';
@@ -24,6 +27,11 @@ export const saveMeetLiftingResults = promising(meetLiftingResultsSaved);
 export const getMeetLiftingResults = promising(storedMeetResults);
 export const clearImplicitMeetData = promising(implicitMeetDataCleared);
 export const pruneOrphanedAthleteHistory = promising(orphanedHistoryPruned);
+
+export const touchMeetAccess = promising(meetAccessTouched);
+export const cleanupOldMeetData = promising(() => oldMeetDataCleanedUp);
+export const updateMeetEntry = promising(meetEntryUpdated);
+export const getMeetAthletesSyncedAt = promising(meetAthletesSyncedAt);
 
 export const savePackageEtag = promising(packageEtagSaved);
 export const getStoredPackageEtag = promising(storedPackageEtag);
@@ -44,6 +52,7 @@ type HistoryPlanInput = Omit<Parameters<typeof historyDownloadPlanned<never>>[0]
 export const planHistoryDownload = ({ findMissing, ...input }: HistoryPlanInput & { findMissing: () => Promise<string[]> }) =>
   promised(historyDownloadPlanned({ ...input, missingNames: Effect.promise(findMissing) }));
 
+export const fetchApiRosterTagged = promising(taggedRoster);
 export const fetchApiResultsByNames = promising(resultsByNames);
 
 const freshAnswer = (meet: string, historyCutoffDate: string) =>

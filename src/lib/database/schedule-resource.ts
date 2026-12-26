@@ -1,13 +1,16 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
+import * as Effect from "effect/Effect";
 
 import { getMockSchedule, isMockedMeet } from "@/config/dev-mock-meet";
 import type { MeetName } from "@/data/types/meet";
 import { fetchApiSchedule } from "@/lib/api/meets-api";
 import { createMutableResource, defaultIsEqual, type ResourceRevalidation } from "@/lib/data/mutable-resource";
 import { getMeetSchedule } from "@/lib/database/meet-data-reads";
-import { markMeetScheduleVerified } from "@/lib/database/meet-data-saves";
+import { markMeetScheduleVerified, meetSaveRecorded } from "@/lib/database/meet-data-saves";
 import { scheduleStorageKey } from "@/lib/database/offline-storage-keys";
-import { getMeetWriteGeneration, meetDataWrites, updateMeetEntry } from "@/lib/database/offline-store-index";
+import { getMeetWriteGeneration, inMeetTurn } from "@/lib/database/offline-store-index";
+import { storage, storedText } from "@/lib/device-storage";
+import { promised } from "@/lib/effects";
 import { devLog } from "@/lib/logger";
 import { isSchedule, scheduleShapeProblem } from "@/lib/schedule-shape";
 import type { Schedule } from "@/types/schedule";
@@ -74,25 +77,21 @@ function moveCalendarEvents(meet: string, previousRaw: string | null, next: Sche
   });
 }
 
+const scheduleStored = Effect.fnUntraced(function* (meet: string, schedule: Schedule) {
+  const scheduleKey = scheduleStorageKey(meet);
+  const next = JSON.stringify(schedule);
+  const previous = yield* storedText(scheduleKey);
+  if (previous !== next) {
+    yield* storage(() => AsyncStorage.setItem(scheduleKey, next));
+    moveCalendarEvents(meet, previous, schedule);
+  }
+  yield* meetSaveRecorded(meet, "schedule", () => ({ lastSyncTime: Date.now() }));
+});
+
 async function saveMeetSchedule(meet: string, schedule: Schedule): Promise<void> {
   const problem = scheduleShapeProblem(schedule);
   if (problem) throw new Error(problem);
-
-  await meetDataWrites(meet, async () => {
-    const scheduleKey = scheduleStorageKey(meet);
-    const next = JSON.stringify(schedule);
-    const previous = await AsyncStorage.getItem(scheduleKey);
-    if (previous !== next) {
-      await AsyncStorage.setItem(scheduleKey, next);
-      moveCalendarEvents(meet, previous, schedule);
-    }
-
-    try {
-      await updateMeetEntry(meet, () => ({ lastSyncTime: Date.now() }));
-    } catch (metadataError) {
-      console.warn("Saved schedule payload but failed to update store metadata:", metadataError);
-    }
-  });
+  await promised(inMeetTurn(meet, scheduleStored(meet, schedule)));
 }
 
 export const scheduleResource = createMutableResource<Schedule, [MeetName]>({

@@ -1,10 +1,11 @@
 import { itemAt } from '@/test-support/checked-access';
 import { clearHttpValidatorCache } from './revalidated-reads';
-import { fetchApiAthletesWithSession, fetchApiRosterTagged } from './meets-api';
+import { fetchApiAthletesWithSession } from './meets-api';
 import { fetchApiYearBestsByNames } from './results-api';
 import { setApiTransportForTests, type ApiCall } from './transport';
 import type { MeetName } from '@/data/types/meet';
 import { subscribeTestUser } from '@/test-support/subscriber';
+import { fetchApiRosterTagged } from '@/test-support/promised';
 
 beforeEach(subscribeTestUser);
 
