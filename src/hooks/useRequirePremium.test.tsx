@@ -20,6 +20,9 @@ jest.mock("@/contexts/SubscriptionContext", () => ({
   useSubscription: () => mockSubscription,
 }));
 
+let mockIsOffline = false;
+jest.mock("@/hooks/useIsOffline", () => ({ useIsOffline: () => ({ isOffline: mockIsOffline, hasChecked: true }) }));
+
 jest.mock("@/lib/toast", () => ({ showToast: jest.fn() }));
 const mockShowToast = showToast as jest.MockedFunction<typeof showToast>;
 
@@ -74,11 +77,13 @@ describe("useRequirePremium", () => {
   });
 
   it.each([
-    [true, /checking/i],
-    [false, /connect to the internet/i],
+    [true, false, /checking/i],
+    [false, false, /couldn't check your subscription/i],
+    [false, true, /connect to the internet/i],
   ])(
-    "with an unknown entitlement (loading %p), toasts and never opens the paywall",
-    (isLoading, message) => {
+    "with an unknown entitlement (loading %p, offline %p), toasts and never opens the paywall",
+    (isLoading, isOffline, message) => {
+      mockIsOffline = isOffline;
       mockSubscription = { isSubscribed: null, isLoading };
       expect(run()).toBe(false);
       expect(mockPush).not.toHaveBeenCalled();

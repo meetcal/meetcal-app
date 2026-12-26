@@ -5,11 +5,12 @@ import React from "react";
 type LoadFailureStateProps = Omit<EmptyStateProps, "title" | "message" | "actionLabel" | "onActionPress"> & {
   subject: string;
   isOffline: boolean;
+  error?: string | null;
   onRetry: () => void;
 };
 
-export function LoadFailureState({ subject, isOffline, onRetry, ...appearance }: LoadFailureStateProps) {
-  const { title, message } = loadFailureCopy(subject, isOffline);
+export function LoadFailureState({ subject, isOffline, error, onRetry, ...appearance }: LoadFailureStateProps) {
+  const { title, message } = loadFailureCopy(subject, isOffline, error);
   return (
     <EmptyState
       {...appearance}

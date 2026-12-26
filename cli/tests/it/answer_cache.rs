@@ -1,4 +1,4 @@
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use crate::support::answers::pass_until;
 use crate::support::login::{FAR_FUTURE, saved_login};
@@ -108,8 +108,7 @@ async fn the_pass_is_kept_until_it_rotates_with_the_premium_answers_read_with_it
         reply(OK, None, tagged("\"e1\"", "[1]")),
         reply(OK, None, unchanged("\"e1\"")),
     ]);
-    let login = saved_login(&dir.join("config"), &base_url, FAR_FUTURE);
-    let run = || Access::from_file(login.clone()).with_cache(Cache::at(dir.join("cache")));
+    let (_, run) = saved_runs(&dir, &base_url);
 
     assert_eq!(records(&base_url, &run()).await, json!([1]));
     assert_eq!(records(&base_url, &run()).await, json!([1]));
@@ -126,6 +125,32 @@ async fn the_pass_is_kept_until_it_rotates_with_the_premium_answers_read_with_it
 }
 
 #[tokio::test]
+async fn switching_logins_discards_premium_answers_even_when_the_daily_pass_is_the_same() {
+    let dir = scratch("answer-cache-switch");
+    let (base_url, requests) = serve(vec![
+        pass_until("shared", in_an_hour()),
+        reply(OK, None, tagged("\"first\"", "[1]")),
+        pass_until("shared", in_an_hour()),
+        reply(OK, None, tagged("\"second\"", "[2]")),
+    ]);
+    let (login, run) = saved_runs(&dir, &base_url);
+    assert_eq!(records(&base_url, &run()).await, json!([1]));
+    let other = Credentials {
+        token: "jwt-2".to_string(),
+        token_id: "tid-2".to_string(),
+        expires_at: FAR_FUTURE,
+        deployment: base_url.clone(),
+    };
+    credentials::save(&login, &other).unwrap();
+    assert_eq!(records(&base_url, &run()).await, json!([2]));
+    assert_eq!(
+        request_bodies(&requests)[3]["args"],
+        json!({"pass": "shared"})
+    );
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[tokio::test]
 async fn a_rotated_pass_drops_the_premium_answers_read_with_the_old_one() {
     let dir = scratch("answer-cache-rotated");
     let (base_url, requests) = serve(vec![
@@ -134,8 +159,7 @@ async fn a_rotated_pass_drops_the_premium_answers_read_with_the_old_one() {
         pass_until("p2", in_an_hour()),
         reply(OK, None, tagged("\"e1\"", "[1]")),
     ]);
-    let login = saved_login(&dir.join("config"), &base_url, FAR_FUTURE);
-    let run = || Access::from_file(login.clone()).with_cache(Cache::at(dir.join("cache")));
+    let (_, run) = saved_runs(&dir, &base_url);
 
     records(&base_url, &run()).await;
     hold_expires(&dir.join("cache"));
@@ -145,6 +169,15 @@ async fn a_rotated_pass_drops_the_premium_answers_read_with_the_old_one() {
     assert_eq!(bodies[2]["path"], "accessPass:pass");
     assert_eq!(bodies[3]["args"], json!({"pass": "p2"}));
     std::fs::remove_dir_all(dir).unwrap();
+}
+
+fn saved_runs(dir: &Path, base_url: &str) -> (PathBuf, impl Fn() -> Access + use<>) {
+    let login = saved_login(&dir.join("config"), base_url, FAR_FUTURE);
+    let cache = dir.join("cache");
+    let saved = login.clone();
+    (login, move || {
+        Access::from_file(saved.clone()).with_cache(Cache::at(cache.clone()))
+    })
 }
 
 fn hold_expires(cache: &Path) {
@@ -162,8 +195,7 @@ async fn a_pass_whose_rotation_is_already_past_is_held_for_the_minimum() {
         reply(OK, None, tagged("\"e1\"", "[1]")),
         reply(OK, None, unchanged("\"e1\"")),
     ]);
-    let login = saved_login(&dir.join("config"), &base_url, FAR_FUTURE);
-    let run = || Access::from_file(login.clone()).with_cache(Cache::at(dir.join("cache")));
+    let (_, run) = saved_runs(&dir, &base_url);
 
     records(&base_url, &run()).await;
     records(&base_url, &run()).await;

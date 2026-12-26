@@ -236,9 +236,10 @@ describe("PaywallScreen", () => {
     );
   });
 
-  it("routed: returns to the origin after a purchase", async () => {
+  it.each(["onPurchaseCompleted", "onRestoreCompleted"] as const)("routed: rechecks the current account before returning after %s", async (event) => {
     await mount();
-    act(() => lastPaywall().onPurchaseCompleted({ customerInfo: customerInfo(true) }));
+    act(() => lastPaywall()[event]({ customerInfo: customerInfo(true) }));
+    expect(mockRecheck).toHaveBeenCalledTimes(1);
     expect(mockRouter.dismissTo).toHaveBeenCalledWith("/shared-screens/schedule-details");
   });
 

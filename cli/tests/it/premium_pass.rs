@@ -212,6 +212,33 @@ async fn a_subscription_convex_has_not_heard_of_is_refreshed_and_gets_the_pass()
 }
 
 #[tokio::test]
+async fn an_unfinished_refresh_is_retryable_and_the_next_read_gets_a_confirmed_pass() {
+    let (base_url, requests) = serve(vec![
+        failed(403, "subscription required"),
+        failed(503, "subscription verification pending"),
+        failed(401, "access pass required"),
+        failed(503, "provider unavailable"),
+        pass("confirmed"),
+        reply(OK, None, ROWS),
+    ]);
+    let login = saved_login(&scratch("premium-pending"), &base_url, FAR_FUTURE);
+    let error = read_club(&base_url, &Access::from_file(login.clone()))
+        .await
+        .unwrap_err();
+    assert!(
+        error
+            .to_string()
+            .contains("Could not get MeetCal's access pass"),
+        "{error}"
+    );
+    let rows = read_club(&base_url, &Access::from_file(login))
+        .await
+        .unwrap();
+    assert_eq!(rows, json!([{"meet": "Test Meet"}]));
+    assert_eq!(request_bodies(&requests)[5]["args"]["pass"], "confirmed");
+}
+
+#[tokio::test]
 async fn a_failed_refresh_leaves_the_read_without_a_pass() {
     let (base_url, requests) = serve(vec![
         failed(403, "subscription required"),

@@ -14,6 +14,7 @@ import { meetAthletesSaved, storedRosterCurrent } from '@/lib/database/meet-data
 import { isNetworkAvailable } from '@/lib/networkUtils';
 import { freshMeetPackage } from '@/lib/api/meet-package-api';
 import { attempting, bugsReported, promised, thrownError } from '@/lib/effects';
+import { SubscriptionUnchecked } from '@/lib/subscription-unchecked';
 import { latestRoster } from './queries';
 import { requireStored, scheduleResource } from './schedule-resource';
 import { ATTEMPT_HISTORY_YEARS, getHistoryCutoffDate } from '@/utils/dateTime';
@@ -23,7 +24,7 @@ import { captureClearEpoch, isClearRunning, waitForClears, wasClearedSince, type
 import { PrefetchCancelledError, criticalPrefetchRequests, fullPrefetchRequests, isMeetBeingOpened, isNotCancelled, unlessClearedSince, type FullPrefetchRequest, type StillWanted } from './prefetch-requests';
 import { meetAccessTouched, oldMeetDataCleanedUp } from './meet-cache-eviction';
 import { meetPackageIngested, packageAthletes, packageForPrefetch } from './meet-package-ingest';
-import { athleteHistoryDownloaded, athleteHistoryPlanned } from './athlete-history-download';
+import { athleteHistoryDownloaded, athleteHistoryPlanned, failedOutcome, type DownloadOutcome } from './athlete-history-download';
 
 const FULL_PREFETCH_DELAY_MS = 5000;
 
@@ -86,12 +87,14 @@ type PackagePass = {
   changedNames: string[] | null;
   packageChanged: boolean;
   etag?: string | null;
+  outcome?: DownloadOutcome;
 };
 
 const packageFailed = (meet: MeetName, message: string, etag?: null) => (failure: unknown) =>
   Effect.sync((): PackagePass => {
-    console.error(message, { meet, error: thrownError(failure) });
-    return { rosterNames: null, changedNames: null, packageChanged: false, etag };
+    const error = thrownError(failure);
+    console.error(message, { meet, error });
+    return { rosterNames: null, changedNames: null, packageChanged: false, etag, outcome: failedOutcome(error) };
   });
 
 const packageStoredAfterCleanup = Effect.fnUntraced(function* (meet: MeetName, historyCutoffDate: string, stillWanted: StillWanted) {
@@ -135,7 +138,7 @@ const planFailed = (meet: MeetName) => (failure: unknown) =>
 const meetPrefetched = Effect.fnUntraced(function* (meet: MeetName, options: PrefetchMeetOptions, stillWanted: StillWanted) {
   yield* meetAccessTouched(meet);
   const historyCutoffDate = getHistoryCutoffDate(ATTEMPT_HISTORY_YEARS);
-  const { rosterNames, changedNames, packageChanged, etag }: PackagePass = yield* packageStored(meet, historyCutoffDate, stillWanted);
+  const { rosterNames, changedNames, packageChanged, etag, outcome: packageOutcome = 'failed' }: PackagePass = yield* packageStored(meet, historyCutoffDate, stillWanted);
   yield* stillWanted;
 
   const force = options.forceHistoryRefresh === true;
@@ -143,13 +146,14 @@ const meetPrefetched = Effect.fnUntraced(function* (meet: MeetName, options: Pre
     ? yield* athleteHistoryPlanned(meet, rosterNames, { packageChanged, changedNames, force }).pipe(Effect.catch(planFailed(meet)))
     : null;
   if (etag !== undefined) yield* packageEtagSaved(meet, history?.recorded ? etag : null);
-  const historyComplete = history !== null && (yield* athleteHistoryDownloaded(meet, history, stillWanted));
+  const outcome = history === null ? packageOutcome : yield* athleteHistoryDownloaded(meet, history, stillWanted);
 
   yield* meetAccessTouched(meet);
   yield* oldMeetDataCleanedUp;
 
+  if (outcome === 'unchecked') yield* Effect.fail(new SubscriptionUnchecked());
   const missing = rosterNames ? 'athlete_history' : 'meet_package';
-  if (!historyComplete) yield* Effect.fail(new PrefetchIncomplete({ message: `Offline prefetch incomplete (${meet}): ${missing}` }));
+  if (outcome === 'failed') yield* Effect.fail(new PrefetchIncomplete({ message: `Offline prefetch incomplete (${meet}): ${missing}` }));
 });
 
 const rosterSynced = Effect.fnUntraced(function* (meet: MeetName, startedAt: ClearEpoch) {
