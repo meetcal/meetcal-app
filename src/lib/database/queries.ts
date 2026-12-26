@@ -1,7 +1,7 @@
 import * as Effect from 'effect/Effect';
 import type * as Result from 'effect/Result';
 
-import type { AthleteLookup, AthleteMeetResult, LiftResult } from '@/data/types/athletes';
+import type { AthleteMeetResult, LiftResult } from '@/data/types/athletes';
 import { MeetName } from '@/data/types/meet';
 import {
   getMockAthletesWithSession,
@@ -10,7 +10,7 @@ import {
 import type { ReadFailure } from '@/lib/api/meetcal-api';
 import { fetchApiAthletes, fetchApiAthletesWithSession, plainRoster, taggedRoster } from '@/lib/api/meets-api';
 import type { TaggedAnswer } from '@/lib/api/revalidated-reads';
-import { fetchApiRecentResultsByNames, fetchAthlete, searchApi, type AthleteRequest } from '@/lib/api/results-api';
+import { fetchApiRecentResultsByNames, searchApi } from '@/lib/api/results-api';
 import { thrownError } from '@/lib/effects';
 
 const athletesWithSessionInFlight = new Map<string, Promise<LiftResult[]>>();
@@ -87,10 +87,6 @@ export async function searchAthletesByName(query: string): Promise<string[]> {
     console.error('Error in searchAthletesByName:', error);
     throw error;
   }
-}
-
-export async function fetchAthleteResults(request: AthleteRequest): Promise<AthleteLookup> {
-  return fetchAthlete(request);
 }
 
 export async function fetchRecentAthleteHistoryForNames(

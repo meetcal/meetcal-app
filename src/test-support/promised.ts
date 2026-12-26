@@ -1,11 +1,12 @@
 import * as Effect from 'effect/Effect';
 
 import { freshMeetPackage, meetPackageUnlessUnchanged } from '@/lib/api/meet-package-api';
-import { resultsByNames } from '@/lib/api/results-api';
+import { athleteLookup, resultsByNames } from '@/lib/api/results-api';
 import { taggedRoster } from '@/lib/api/meets-api';
 import { orphanedHistoryPruned } from '@/lib/database/athlete-history-clears';
 import { athleteHistoryDownloaded, athleteHistoryPlanned, type HistoryPass } from '@/lib/database/athlete-history-download';
-import { athleteHistoriesSaved, namesWithoutHistory } from '@/lib/database/athlete-history-store';
+import { athleteHistoriesSaved, cachedAthleteResults, namesWithoutHistory } from '@/lib/database/athlete-history-store';
+import { browsedResults, browsedResultsSaved } from '@/lib/database/browsed-athlete-results';
 import { historyDownloadPlanned, historySynced, historySyncedAt, pendingHistory, pendingHistorySaved, pendingNamesSaved } from '@/lib/database/history-download-state';
 import { cachedMeetsListCleared, meetAccessTouched, oldMeetDataCleanedUp } from '@/lib/database/meet-cache-eviction';
 import { implicitMeetDataCleared } from '@/lib/database/meet-data-clears';
@@ -25,6 +26,9 @@ const promising =
 
 export const saveAthleteHistoryBatch = promising(athleteHistoriesSaved);
 export const findAthleteNamesWithoutHistory = promising(namesWithoutHistory);
+export const getAllCachedLiftingResultsForAthlete = promising(cachedAthleteResults);
+export const readBrowsedAthleteResults = promising(browsedResults);
+export const saveBrowsedAthleteResults = promising(browsedResultsSaved);
 export const getMeetData = promising(storedMeetData);
 export const saveMeetAthletes = promising(meetAthletesSaved);
 export const markMeetAthletesCurrent = promising(storedRosterCurrent);
@@ -64,6 +68,7 @@ export const planHistoryDownload = ({ findMissing, ...input }: HistoryPlanInput 
   promised(historyDownloadPlanned({ ...input, missingNames: Effect.promise(findMissing) }));
 
 export const fetchApiRosterTagged = promising(taggedRoster);
+export const fetchAthlete = promising(athleteLookup);
 export const fetchApiResultsByNames = promising(resultsByNames);
 
 const freshAnswer = (meet: string, historyCutoffDate: string) =>
