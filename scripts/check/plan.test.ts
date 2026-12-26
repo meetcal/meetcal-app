@@ -100,6 +100,7 @@ describe('planChecks', () => {
     expect(suites(['web/src/utils/api/catalog.rs'])).toEqual(['app', 'web']);
     expect(suites(['cli/src/utils/access.rs'])).toEqual(['app', 'cli']);
     expect(suites(['fixtures/weight-classes.json'])).toEqual(['app', 'wire']);
+    expect(suites(['fixtures/performances.json'])).toEqual(['app', 'cli']);
     expect(suites(['web/vercel.json'])).toEqual(['app', 'web']);
     expect(suites(['cli/README.md'])).toEqual(['web', 'cli']);
     expect(suites(['cli/AGENTS.md'])).toEqual([]);

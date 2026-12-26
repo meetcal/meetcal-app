@@ -147,6 +147,7 @@ jest.mock("@/lib/database/meet-data-reads", () => ({
 }));
 
 jest.mock("@/lib/database/meet-downloads-registry", () => ({
+  downloadedMeetIds: jest.requireActual<typeof import("effect/Effect")>("effect/Effect").succeed(new Set<string>()),
   explicitlyDownloaded: (meet: string) => mockAttempted(() => mockIsExplicitlyDownloaded(meet)),
   readableDownloadedMeetIds: jest.requireActual<typeof import("effect/Effect")>("effect/Effect").succeed({
     has: (meet: string) => mockIsExplicitlyDownloaded(meet),

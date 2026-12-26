@@ -33,6 +33,7 @@ export const SUITE_INPUTS: Readonly<Record<Suite, readonly string[]>> = {
     'fixtures/atlas-links.json',
     'fixtures/title-case.json',
     'fixtures/weight-classes.json',
+    'fixtures/performances.json',
     'package.json',
     'bun.lock',
     'bunfig.toml',
@@ -59,7 +60,7 @@ export const SUITE_INPUTS: Readonly<Record<Suite, readonly string[]>> = {
   ],
   wire: [THE_SHARED_CRATE, ...RUST_TESTS_READ_FROM_THE_APP, 'fixtures/weight-classes.json'],
   web: ['web/**', THE_SHARED_CRATE, ...RUST_TESTS_READ_FROM_THE_APP, 'fixtures/atlas-links.json', 'fixtures/title-case.json', 'src/lib/meet-submission.ts', 'cli/README.md', 'cli/src/title_case.rs'],
-  cli: ['cli/**', THE_SHARED_CRATE, 'fixtures/title-case.json', ...RUST_TESTS_READ_FROM_THE_APP, ...THE_CLI_CHANGELOG_CHECK],
+  cli: ['cli/**', THE_SHARED_CRATE, 'fixtures/title-case.json', 'fixtures/performances.json', ...RUST_TESTS_READ_FROM_THE_APP, ...THE_CLI_CHANGELOG_CHECK],
 };
 
 export const escapeGlobLiteral = (text: string) => text.replace(/[.+?^${}()|[\]\\]/g, '\\$&');
