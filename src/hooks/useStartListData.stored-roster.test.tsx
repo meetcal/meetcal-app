@@ -8,11 +8,12 @@ import { useStartListData } from "@/hooks/useStartListData";
 import { clearHttpValidatorCache } from "@/lib/api/revalidated-reads";
 import { setApiTransportForTests } from "@/lib/api/transport";
 import { saveMeetAthletes } from "@/lib/database/meet-data-saves";
-import { fetchApiRosterTagged, fetchApiSchedule } from "@/lib/api/meets-api";
+import { fetchApiSchedule } from "@/lib/api/meets-api";
 import { getSessionAthletesFromMeetCache } from "@/lib/database/session-roster-cache";
 import { isNetworkAvailable } from "@/lib/networkUtils";
 import { sessionsFromAthletes } from "@/lib/saved-sessions-list";
 import { storeSchedule } from "@/test-support/stored-schedule";
+import { fetchApiRosterTagged } from "@/test-support/promised";
 
 jest.mock("@/lib/networkUtils", () => ({
   isNetworkAvailable: jest.fn(async () => true),

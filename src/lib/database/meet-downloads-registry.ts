@@ -92,13 +92,14 @@ const endDatesUpdated = Effect.fnUntraced(function* (endDates: ReadonlyMap<strin
 export const downloadEndDatesUpdated = (endDates: ReadonlyMap<string, string>) =>
   inTurn(explicitDownloadsWrites, endDatesUpdated(endDates));
 
-export function isMeetExplicitlyDownloaded(meetId: MeetName): Promise<boolean> {
-  return promised(
-    storedDownloads.pipe(
-      Effect.map((downloads) => Boolean(downloads[meetId])),
-      Effect.catch(loggedAs(false, 'Could not read whether the meet was downloaded:', 'warn')),
-    ),
+export const explicitlyDownloaded = (meetId: MeetName) =>
+  storedDownloads.pipe(
+    Effect.map((downloads) => Boolean(downloads[meetId])),
+    Effect.catch(loggedAs(false, 'Could not read whether the meet was downloaded:', 'warn')),
   );
+
+export function isMeetExplicitlyDownloaded(meetId: MeetName): Promise<boolean> {
+  return promised(explicitlyDownloaded(meetId));
 }
 
 const meetIdsOf = (downloads: ExplicitMeetDownloads) => new Set(Object.keys(downloads));
