@@ -3,13 +3,14 @@ import { clearAllAthleteHistory } from "@/lib/database/athlete-history-clears";
 import { clearAllMeetData, clearMeetData, storedMeets } from "@/lib/database/meet-data-clears";
 import { promised } from "@/lib/effects";
 import { clearExpiredDownloadedMeets } from "@/lib/database/downloaded-meet-expiry";
+import { meetYearBestsForgotten } from "@/lib/database/package-bests-snapshot";
 import { PACKAGE_ETAG_STORAGE_KEY } from "@/lib/database/package-etags";
 import { getExplicitlyDownloadedMeetIds } from "@/lib/database/meet-downloads-registry";
 import { getMeetData } from "@/lib/database/meet-data-reads";
 import { initStore } from "@/lib/database/offline-store-index";
 import { saveMeetAthletes } from "@/lib/database/meet-data-saves";
 import { captureClearEpoch, registerInFlightPrefetchSettler, resetOfflineClearsForTests, wasClearedSince } from "@/lib/database/offline-clears";
-import { clearStorage, isStored, removeStoredItem, storeItem, storedItem, storedKeys } from "@/test-support/stored";
+import { clearStorage, failNextWriteOf, isStored, removeStoredItem, storeItem, storedItem, storedKeys, whileFirstReads } from "@/test-support/stored";
 import { clearImplicitMeetData, markMeetExplicitlyDownloaded, readPackageBestsSnapshot, savePackageEtag, writePackageBestsSnapshot } from "@/test-support/promised";
 
 let mockTrustedNow: () => Date | null = () => new Date();
@@ -228,6 +229,27 @@ describe("clearMeetData and the package ETag", () => {
       await writePackageBestsSnapshot(meet, bests);
     }
     await clearMeetData("Meet A");
+    await expect(readPackageBestsSnapshot("Meet A")).resolves.toBeNull();
+    await expect(readPackageBestsSnapshot("Meet B")).resolves.not.toBeNull();
+  });
+
+  it("still removes the meet when its year bests cannot be rewritten", async () => {
+    const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
+    await saveMeetAthletes("Meet A", []);
+    await writePackageBestsSnapshot("Meet A", { "Jane Doe": { snatch_best: 90, cj_best: 110, total: 200 } });
+    failNextWriteOf("@meet_package_year_bests_v1");
+    await clearMeetData("Meet A");
+    expect(isStored("meetcal_athletes_Meet A")).toBe(false);
+    expect(warn).toHaveBeenCalledWith("Could not forget a meet's year bests:", expect.any(Error));
+    warn.mockRestore();
+  });
+
+  it("keeps the year bests saved for another meet while one meet's are dropped", async () => {
+    const bests = { "Jane Doe": { snatch_best: 90, cj_best: 110, total: 200 } };
+    await savePackageEtag("Meet A", '"a"');
+    await savePackageEtag("Meet B", '"b"');
+    await writePackageBestsSnapshot("Meet A", bests);
+    await whileFirstReads(() => promised(meetYearBestsForgotten("Meet A")), () => writePackageBestsSnapshot("Meet B", bests));
     await expect(readPackageBestsSnapshot("Meet A")).resolves.toBeNull();
     await expect(readPackageBestsSnapshot("Meet B")).resolves.not.toBeNull();
   });
