@@ -9,7 +9,8 @@ import { downloadWSORecordsForOffline } from '@/lib/database/fetch-wso-records';
 import { downloadIntlRankingsForOffline } from '@/lib/database/fetchIntlRankings';
 import { downloadRecorded } from '@/lib/database/meet-downloads-registry';
 import { prefetchMeetData } from '@/lib/database/meet-manager';
-import { clearOfflineCache, getOfflineCacheSyncedAt, OFFLINE_CACHE_KEYS } from '@/lib/database/offline-cache';
+import { cacheCleared, getOfflineCacheSyncedAt, OFFLINE_CACHE_KEYS } from '@/lib/database/offline-cache';
+import { totalTally, type ClearTally } from '@/lib/device-storage';
 import { attempting, promised } from '@/lib/effects';
 import type { DownloadStatus } from '@/utils/offline';
 
@@ -59,8 +60,8 @@ export async function offlineDatasetStatuses(): Promise<DatasetStatuses> {
   return statuses;
 }
 
-export async function clearOfflineDatasets(): Promise<void> {
-  await Promise.all(OFFLINE_DATASETS.map(({ cacheKey }) => clearOfflineCache(cacheKey)));
+export function clearOfflineDatasets(): Promise<ClearTally> {
+  return promised(Effect.forEach(OFFLINE_DATASETS, ({ cacheKey }) => cacheCleared(cacheKey)).pipe(Effect.map(totalTally)));
 }
 
 export const meetDownloaded = (meet: { name: MeetName; endDate?: string | null }, options?: { forceHistoryRefresh?: boolean }) =>

@@ -2,7 +2,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Effect from 'effect/Effect';
 
 import { inTurn } from '@/lib/data/write-chain';
-import { decoding, logged, loggedAs, removeStored, storage } from '@/lib/device-storage';
+import { decoding, logged, loggedAs, removeStored, storage, tallied, totalTally, type ClearTally } from '@/lib/device-storage';
 import { promised } from '@/lib/effects';
 import { MeetName } from '@/data/types/meet';
 import { packageEtagCleared } from './package-etags';
@@ -104,19 +104,17 @@ const allMeetDataCleared = Effect.gen(function* () {
   const { meetIds, storageKeys } = yield* storedMeets(downloaded);
   yield* allDownloadsForgotten;
 
-  let failed = 0;
-  for (const meetId of meetIds) {
-    failed += yield* meetDataCleared(meetId, { storageKeys, pruneHistory: false, downloadsForgotten: true }).pipe(
-      Effect.as(0),
-      Effect.catch(loggedAs(1, 'Error clearing meet data during clear-all:')),
-    );
-  }
-  return { failed };
+  const tallies = yield* Effect.forEach(meetIds, (meetId) =>
+    meetDataCleared(meetId, { storageKeys, pruneHistory: false, downloadsForgotten: true }).pipe(
+      tallied('Error clearing meet data during clear-all:'),
+    ),
+  );
+  return totalTally(tallies);
 });
 
 export const everyMeetCleared = allMeetDataCleared.pipe(Effect.catch(loggedAs({ failed: 1 }, 'Error clearing all meet data:')));
 
-export function clearAllMeetData(): Promise<{ failed: number }> {
+export function clearAllMeetData(): Promise<ClearTally> {
   return promised(everyMeetCleared);
 }
 

@@ -62,6 +62,20 @@ export function failNextWriteOf(keyPrefix: string, message = "SQLITE_FULL"): voi
   });
 }
 
+export async function whileRemovalsFail(keys: readonly string[], work: () => Promise<void>): Promise<void> {
+  const removeItem = jest.mocked(AsyncStorage.removeItem);
+  const removeOne = removeItem.getMockImplementation()!;
+  removeItem.mockImplementation(async (key) => {
+    if (keys.includes(key)) throw new Error("disk");
+    return removeOne(key);
+  });
+  try {
+    await work();
+  } finally {
+    removeItem.mockImplementation(removeOne);
+  }
+}
+
 export function holdNextRead(): () => void {
   const gate = deferred<void>();
   jest.mocked(AsyncStorage.getItem).mockImplementationOnce(async (key) => {

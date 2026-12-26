@@ -26,3 +26,14 @@ export const logged = (message: string, level: 'error' | 'warn' = 'error') => (f
 
 export const loggedAs = <A>(fallback: A, message: string, level?: 'error' | 'warn') => (failure: unknown) =>
   logged(message, level)(failure).pipe(Effect.as(fallback));
+
+export type ClearTally = { failed: number };
+
+export const tallied =
+  (message: string) =>
+  <A, E>(clear: Effect.Effect<A, E>): Effect.Effect<ClearTally> =>
+    clear.pipe(Effect.as({ failed: 0 }), Effect.catch(loggedAs({ failed: 1 }, message)));
+
+export const totalTally = (tallies: readonly ClearTally[]): ClearTally => ({
+  failed: tallies.reduce((failed, tally) => failed + tally.failed, 0),
+});

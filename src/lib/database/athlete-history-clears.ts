@@ -2,7 +2,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Effect from 'effect/Effect';
 
 import { inTurn } from '@/lib/data/write-chain';
-import { logged, loggedAs, storage } from '@/lib/device-storage';
+import { loggedAs, storage, tallied, type ClearTally } from '@/lib/device-storage';
 import { promised } from '@/lib/effects';
 import { allPackageEtagsCleared } from './package-etags';
 import { historyStateForgotten } from './history-download-state';
@@ -123,10 +123,8 @@ const allHistoryRemoved = Effect.gen(function* () {
   for (const removal of removals) yield* Effect.fromResult(removal);
 });
 
-export const allAthleteHistoryCleared = inTurn(runHistoryClear, allHistoryRemoved).pipe(
-  Effect.catch(logged('Error clearing athlete history:')),
-);
+export const allAthleteHistoryCleared = inTurn(runHistoryClear, allHistoryRemoved).pipe(tallied('Error clearing athlete history:'));
 
-export function clearAllAthleteHistory(): Promise<void> {
+export function clearAllAthleteHistory(): Promise<ClearTally> {
   return promised(allAthleteHistoryCleared);
 }

@@ -98,7 +98,7 @@ const mockMarkMeetExplicitlyDownloaded = jest.fn(
   },
 );
 jest.mock("@/lib/database/athlete-history-clears", () => ({
-  clearAllAthleteHistory: jest.fn(async () => {}),
+  clearAllAthleteHistory: jest.fn(async () => ({ failed: 0 })),
 }));
 jest.mock("@/lib/database/meet-data-clears", () => ({
   clearMeetData: (meet: string, options?: unknown) => mockClearMeetData(meet, options),

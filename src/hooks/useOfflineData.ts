@@ -16,6 +16,7 @@ import { clearAllAthleteHistory } from "@/lib/database/athlete-history-clears";
 import { clearAllMeetData } from "@/lib/database/meet-data-clears";
 import { getExplicitlyDownloadedMeetIds } from "@/lib/database/meet-downloads-registry";
 import { getLastSyncTime } from "@/lib/database/offline-store-index";
+import { totalTally } from "@/lib/device-storage";
 import {
   getAnywhereOnEarthDate,
 } from "@/utils/dateTime";
@@ -197,15 +198,14 @@ export const useOfflineData = () => {
       const deleteAllOfflineData = async () => {
         if (!claimBulkAction("delete")) return;
         try {
-          await Promise.all([
-            clearOfflineDatasets(),
-            clearBrowseCaches(),
+          const { failed } = totalTally([
+            await clearOfflineDatasets(),
+            await clearBrowseCaches(),
+            await clearAllMeetData(),
+            await clearAllAthleteHistory(),
           ]);
-    
-          const { failed } = await clearAllMeetData();
-          await clearAllAthleteHistory();
           if (failed > 0) {
-            throw new Error(`Could not clear ${failed} offline meet(s)`);
+            throw new Error(`Could not clear ${failed} part(s) of the offline data`);
           }
 
           Alert.alert(

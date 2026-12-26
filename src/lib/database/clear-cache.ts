@@ -11,6 +11,7 @@ import { recordedDownloads } from '@/lib/database/meet-downloads-registry';
 import { hasMeetEnded } from '@/lib/database/downloaded-meet-expiry';
 import { awaitServerClock, getTrustedNow } from '@/lib/api/server-clock';
 import { attempting, promised, thrownError } from '@/lib/effects';
+import { totalTally } from '@/lib/device-storage';
 import { isNetworkAvailable } from '@/lib/networkUtils';
 
 export type ClearCacheOutcome =
@@ -45,10 +46,9 @@ const screenRefreshed = (refresh: () => Promise<void>) => Effect.result(attempti
 
 const cacheClearedAndRefilled = Effect.fnUntraced(function* (deps: ClearCacheDeps) {
   const downloads = yield* downloadsToKeep;
-  const { failed: notCleared } = yield* everyMeetCleared;
-  yield* allAthleteHistoryCleared;
-  yield* cachedMeetsListCleared;
-  yield* browseCachesCleared;
+  const { failed: notCleared } = totalTally(
+    yield* Effect.all([everyMeetCleared, allAthleteHistoryCleared, cachedMeetsListCleared, browseCachesCleared]),
+  );
 
   const availableMeets = yield* screenRefreshed(deps.refreshAvailableMeets);
   const failedDownloads = yield* downloadedAgain(downloads);

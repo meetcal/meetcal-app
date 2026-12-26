@@ -6,7 +6,7 @@ import { meetDataCleared } from '@/lib/database/meet-data-clears';
 import { readableDownloadedMeetIds } from '@/lib/database/meet-downloads-registry';
 import { MEETS_LIST_CACHE_KEY } from './meets-list-cache';
 import { createWriteChain, inTurn } from '@/lib/data/write-chain';
-import { decoding, logged, loggedAs, removeStored, storedText, storeJson } from '@/lib/device-storage';
+import { decoding, logged, loggedAs, removeStored, storedText, storeJson, tallied } from '@/lib/device-storage';
 import { packageEtagCleared } from './package-etags';
 import { fullPrefetchRequests, isMeetBeingOpened } from './prefetch-requests';
 
@@ -27,7 +27,7 @@ interface CacheInfo {
 const cacheInfoWrites = createWriteChain();
 
 export const cachedMeetsListCleared = inTurn(cacheInfoWrites, removeStored(MEETS_LIST_CACHE_KEY, MEET_CACHE_KEY)).pipe(
-  Effect.catch(logged('Error clearing cached meets list:')),
+  tallied('Error clearing cached meets list:'),
 );
 
 const isSizeOrTime = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value) && value >= 0;

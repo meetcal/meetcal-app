@@ -50,12 +50,14 @@ const meetsWithStoredPackages = storedPackageEtags.pipe(
   }),
 );
 
+const downloadsRebuiltIfDamaged = readableDownloads.pipe(
+  Effect.catchTag('StoredUnreadable', (failure) =>
+    Effect.andThen(logged('Rebuilding the damaged list of downloads from the stored packages:')(failure), meetsWithStoredPackages),
+  ),
+);
+
 const downloadAdded = Effect.fnUntraced(function* (meetId: MeetName, endDate: string | undefined) {
-  const downloads = yield* readableDownloads.pipe(
-    Effect.catchTag('StoredUnreadable', (failure) =>
-      Effect.andThen(logged('Rebuilding the damaged list of downloads from the stored packages:')(failure), meetsWithStoredPackages),
-    ),
-  );
+  const downloads = yield* downloadsRebuiltIfDamaged;
   downloads[meetId] = { markedAt: Date.now(), ...(endDate ? { endDate } : {}) };
   yield* storeJson(EXPLICIT_MEET_DOWNLOADS_KEY, downloads);
 });
@@ -111,6 +113,6 @@ export function getExplicitlyDownloadedMeetIds(): Promise<Set<string>> {
   return promised(downloadedMeetIds);
 }
 
-export const recordedDownloads = storedDownloads.pipe(
+export const recordedDownloads = downloadsRebuiltIfDamaged.pipe(
   Effect.map((downloads) => Object.entries(downloads).map(([meet, { endDate }]) => ({ meet: meet as MeetName, endDate }))),
 );
