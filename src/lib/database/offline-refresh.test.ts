@@ -66,6 +66,16 @@ describe("refreshOfflineDownloads", () => {
     expect(mockMark.mock.calls).toEqual([["Meet A", "2099-06-22"]]);
   });
 
+  it("logs what went wrong with a download", async () => {
+    const error = new Error("down");
+    await refreshOfflineDownloads([{ id: "a", title: "A", download: () => Promise.reject(error) }], []);
+
+    const [message, details] = jest.mocked(console.error).mock.calls[0]!;
+    expect(message).toBe("Offline refresh item failed; previous copy kept:");
+    expect(details.item).toBe("A");
+    expect(details.error).toBe(error);
+  });
+
   it("does nothing offline", async () => {
     mockIsNetworkAvailable.mockResolvedValue(false);
     const download = jest.fn(async () => {});

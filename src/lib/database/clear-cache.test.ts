@@ -225,6 +225,39 @@ describe("clearCachedMeetData", () => {
     expect(getOfflineActivity().bulk).toBeNull();
   });
 
+  it("counts every download as failed when the connection drops before they are downloaded again", async () => {
+    await markMeetExplicitlyDownloaded("Meet A" as never, true);
+    mockIsNetworkAvailable.mockResolvedValueOnce(true).mockResolvedValue(false);
+
+    await expect(clearCachedMeetData(deps())).resolves.toEqual({ status: "downloads-failed", failed: ["Meet A"] });
+    expect(mockPrefetchMeetData).not.toHaveBeenCalled();
+  });
+
+  it("checks the connection only once when nothing was downloaded", async () => {
+    await clearCachedMeetData(deps());
+    expect(mockIsNetworkAvailable).toHaveBeenCalledTimes(1);
+  });
+
+  it("reports the meets list's error when both refreshes fail", async () => {
+    const error = new Error("list");
+    const outcome = await clearCachedMeetData({
+      refreshAvailableMeets: () => Promise.reject(error),
+      refreshSelectedMeet: () => Promise.reject(new Error("selected")),
+    });
+    expect(outcome).toEqual({ status: "refresh-failed", error: expect.anything() });
+    expect((outcome as { error: unknown }).error).toBe(error);
+  });
+
+  it("releases the lock and clears nothing when the list of downloads cannot be read", async () => {
+    await seedDownloads();
+    jest.mocked(AsyncStorage.getItem).mockRejectedValueOnce(new Error("disk"));
+
+    await expect(clearCachedMeetData(deps())).rejects.toThrow("disk");
+
+    expect(getOfflineActivity().bulk).toBeNull();
+    await expect(AsyncStorage.getItem(HISTORY_KEY)).resolves.toBe("blob");
+  });
+
   it.each(["refreshAvailableMeets", "refreshSelectedMeet"] as const)(
     "reports a failed %s instead of success and releases the lock",
     async (step) => {

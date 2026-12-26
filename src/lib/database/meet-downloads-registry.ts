@@ -112,7 +112,5 @@ export function getExplicitlyDownloadedMeetIds(): Promise<Set<string>> {
 }
 
 export const recordedDownloads = storedDownloads.pipe(
-  Effect.map((downloads) =>
-    Object.entries(downloads).map(([meet, { endDate }]) => ({ meet: meet as MeetName, ...(endDate ? { endDate } : {}) })),
-  ),
+  Effect.map((downloads) => Object.entries(downloads).map(([meet, { endDate }]) => ({ meet: meet as MeetName, endDate }))),
 );

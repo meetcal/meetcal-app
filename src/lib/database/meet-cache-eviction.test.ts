@@ -240,6 +240,12 @@ describe("eviction during a full prefetch", () => {
     expect(Object.keys(storedCacheInfo().meets).sort()).toEqual(["A", "B"]);
   });
 
+  it("stays cleared when a meet was being opened as the list was cleared", async () => {
+    openedLongAgo({ A: 1 });
+    await whileFirstReads(() => touchMeetAccess("B"), () => clearCachedMeetsList());
+    await expect(AsyncStorage.getItem(MEET_CACHE_KEY)).resolves.toBeNull();
+  });
+
   it("does not reject when the cached list cannot be removed", async () => {
     const error = jest.spyOn(console, "error").mockImplementation(() => {});
     const disk = new Error("disk");
