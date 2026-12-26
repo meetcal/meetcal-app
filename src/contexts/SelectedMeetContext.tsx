@@ -14,6 +14,7 @@ import { meetByName } from '@/lib/api/meets-api';
 import { logged } from '@/lib/device-storage';
 import { attempting, bugsAsFailures, promised } from '@/lib/effects';
 import { chooseLaunchMeet } from '@/lib/launch-meet';
+import { meetsListState, type MeetsListState } from '@/lib/meets-list-state';
 import { listedMeetStored, storedMeetForgotten, unlistedMeetStored } from '@/lib/selected-meet-store';
 import { startupTiming } from '@/lib/startup-timing';
 import { reindexAppEntities } from '@/utils/appIntents';
@@ -22,7 +23,7 @@ type SelectedMeetContextType = {
   selectedMeet: MeetName | null;
   meetDetails: Meet | null;
   availableMeets: Meet[];
-  meetsLoadFailed: boolean;
+  meetsState: MeetsListState;
   setSelectedMeet: (meet: MeetName) => Promise<void>;
   isLoading: boolean;
   isResolvingStoredMeet: boolean;
@@ -38,8 +39,7 @@ function warmMeet(meet: MeetName, options?: { rosterAfter: Promise<void> }): voi
   Effect.runFork(attempting(() => warmMeetData(meet, options)).pipe(Effect.catch(logged('Error preloading meet data:'))));
 }
 
-const refreshAvailableMeets = (): Promise<void> =>
-  promised(meetsListResource.revalidate().pipe(Effect.ensuring(expiredDownloadsCleared), Effect.asVoid));
+class MeetsListNotRefreshed extends Data.TaggedError('MeetsListNotRefreshed')<{ message: string }> {}
 
 class SelectedMeetNotFound extends Data.TaggedError('SelectedMeetNotFound')<{ message: string }> {}
 
@@ -53,7 +53,8 @@ export function SelectedMeetProvider({ children }: { children: React.ReactNode }
   const shownMeet = useRef<Meet | null>(null);
   const list = useMutableResource({ resource: meetsListResource, params: NO_PARAMS, initialData: NO_MEETS });
   const { data: availableMeets, refresh: refreshList } = list;
-  const meetsLoadFailed = availableMeets.length === 0 && list.error !== null;
+  const meetsState = meetsListState(list);
+  const hasMeets = availableMeets.length > 0;
 
   const showDetails = useCallback((meet: Meet | null) => {
     shownMeet.current = meet;
@@ -76,6 +77,14 @@ export function SelectedMeetProvider({ children }: { children: React.ReactNode }
     openMeet: openLaunchMeet,
     updateShownDetails: showDetails,
   });
+
+  const refreshAvailableMeets = useCallback(() => {
+    const shownListRefreshed = attempting(refreshList).pipe(
+      Effect.filterOrFail(Boolean, () => new MeetsListNotRefreshed({ message: 'The meets list could not be refreshed' })),
+    );
+    const refreshed = hasMeets ? meetsListResource.revalidate().pipe(Effect.asVoid) : shownListRefreshed.pipe(Effect.asVoid);
+    return promised(refreshed.pipe(Effect.ensuring(expiredDownloadsCleared)));
+  }, [hasMeets, refreshList]);
 
   useEffect(() => {
     const refreshInterval = setInterval(() => void refreshList(), MEET_LIST_REFRESH_INTERVAL_MS);
@@ -159,7 +168,7 @@ export function SelectedMeetProvider({ children }: { children: React.ReactNode }
       selectedMeet,
       meetDetails,
       availableMeets,
-      meetsLoadFailed,
+      meetsState,
       setSelectedMeet,
       isLoading,
       isResolvingStoredMeet,
@@ -170,11 +179,12 @@ export function SelectedMeetProvider({ children }: { children: React.ReactNode }
       selectedMeet,
       meetDetails,
       availableMeets,
-      meetsLoadFailed,
+      meetsState,
       setSelectedMeet,
       isLoading,
       isResolvingStoredMeet,
       forceSync,
+      refreshAvailableMeets,
     ],
   );
 

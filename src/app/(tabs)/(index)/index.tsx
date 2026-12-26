@@ -31,6 +31,7 @@ import { useSelectedMeet } from "@/contexts/SelectedMeetContext";
 import { useAppColors } from "@/hooks/useAppColors";
 import { useIsOffline } from "@/hooks/useIsOffline";
 import { usePullToRefresh } from "@/hooks/usePullToRefresh";
+import { useRefreshMeets } from "@/hooks/useRefreshMeets";
 import { useOnboardingStatus } from "@/hooks/useOnboardingStatus";
 import { usePaginatedSchedule } from "@/hooks/usePaginatedSchedule";
 import { useScheduleData } from "@/hooks/useScheduleData";
@@ -39,7 +40,7 @@ import { useInitialScheduleScroll, useMeetStartDateTitle } from "@/hooks/useSche
 import { useStartupScreenReport } from "@/hooks/useStartupScreenReport";
 import { useUpcomingMeets } from "@/hooks/useUpcomingMeets";
 import { initStore } from "@/lib/database/offline-store-index";
-import { MEETS_LOAD_FAILED_MESSAGE } from "@/lib/load-failure";
+import { MEETS_LOADING_LABEL } from "@/lib/meets-list-state";
 import { noMeetState } from "@/lib/schedule-empty-state";
 import { DaySchedule } from "@/types/schedule";
 import { formatDayTitle } from "@/utils/dateTime";
@@ -63,8 +64,7 @@ export default function ScheduleScreen() {
     isResolvingStoredMeet,
     setSelectedMeet,
     availableMeets,
-    meetsLoadFailed,
-    refreshAvailableMeets,
+    meetsState,
   } = useSelectedMeet();
   const colors = useAppColors();
   const { isOffline } = useIsOffline();
@@ -92,7 +92,7 @@ export default function ScheduleScreen() {
       scheduleLoading: isLoading,
       changingMeet: isChangingMeet,
       scheduleDays: schedule.length,
-      loadFailed: meetsLoadFailed || loadError !== null,
+      loadFailed: selectedMeet ? loadError !== null : meetsState === "failed",
     },
     scheduleSource,
   );
@@ -150,19 +150,7 @@ export default function ScheduleScreen() {
     setHeaderTitle,
   });
 
-  const refreshMeetsOrWarn = useCallback(async () => {
-    try {
-      await refreshAvailableMeets();
-    } catch (error) {
-      console.error("Error refreshing meets:", error);
-      showToast({
-        type: "error",
-        message: MEETS_LOAD_FAILED_MESSAGE,
-      });
-    }
-  }, [refreshAvailableMeets]);
-  const { refreshing: isRefreshingMeets, onRefresh: handleRefreshMeets } =
-    usePullToRefresh(refreshMeetsOrWarn);
+  const { refreshing: isRefreshingMeets, onRefresh: handleRefreshMeets } = useRefreshMeets();
 
   const handleSelectMeet = useCallback(
     async (meetName: string) => {
@@ -209,7 +197,7 @@ export default function ScheduleScreen() {
   );
 
   if (isMeetLoading) {
-    return withOnboarding(<ScheduleSkeleton label="Loading meets..." />);
+    return withOnboarding(<ScheduleSkeleton label={MEETS_LOADING_LABEL} />);
   }
 
   const meetSelectionModal = (
@@ -221,12 +209,13 @@ export default function ScheduleScreen() {
       onSelectMeet={handleSelectMeet}
       onRefresh={handleRefreshMeets}
       isRefreshing={isRefreshingMeets}
-      loadFailed={meetsLoadFailed}
+      meetsState={meetsState}
     />
   );
 
   if (!selectedMeet || !meetDetails) {
     const emptyState = noMeetState({ hasMeets: upcomingMeets.length > 0 });
+    const isListMissing = meetsState === "failed" || (isOffline && availableMeets.length === 0);
     return withOnboarding(
       <ThemedView
         testID="schedule-no-meet"
@@ -242,7 +231,7 @@ export default function ScheduleScreen() {
             />
           }
         >
-          {meetsLoadFailed ? (
+          {isListMissing ? (
             <LoadFailureState
               subject="Meets List"
               isOffline={isOffline}

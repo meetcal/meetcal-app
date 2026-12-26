@@ -50,7 +50,7 @@ import {
 } from "@/utils/offline";
 
 export const useOfflineData = () => {
-  const { availableMeets, meetsLoadFailed, isLoading: isMeetLoading } = useSelectedMeet();
+  const { availableMeets, meetsState, isLoading: isMeetLoading } = useSelectedMeet();
   const [downloadStatuses, setDownloadStatuses] = useState<
     Record<string, DownloadStatus>
   >({});
@@ -252,7 +252,7 @@ export const useOfflineData = () => {
 
   return {
     isMeetLoading,
-    meetsLoadFailed,
+    meetsState,
     filteredMeets,
     downloadingItems,
     downloadStatuses,

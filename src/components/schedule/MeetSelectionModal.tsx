@@ -5,7 +5,7 @@ import { useAppColors } from "@/hooks/useAppColors";
 import { UPCOMING_MEETS_MONTHS_RANGE } from "@/hooks/useUpcomingMeets";
 import { MeetSelectionModalProps } from "@/types/schedule";
 import { lightImpact } from "@/lib/haptics";
-import { MEETS_LOAD_FAILED_MESSAGE } from "@/lib/load-failure";
+import { noMeetsMessage } from "@/lib/meets-list-state";
 import { useState } from "react";
 import {
   Pressable,
@@ -22,7 +22,7 @@ export function MeetSelectionModal({
   onSelectMeet,
   onRefresh,
   isRefreshing,
-  loadFailed,
+  meetsState,
 }: MeetSelectionModalProps) {
   const colors = useAppColors();
   const [isSelecting, setIsSelecting] = useState(false);
@@ -118,7 +118,7 @@ export function MeetSelectionModal({
       {meets.length === 0 && (
         <View style={styles.emptyContainer}>
           <ThemedText style={[styles.emptyText, { color: colors.secondaryText }]}>
-            {loadFailed ? MEETS_LOAD_FAILED_MESSAGE : `No meets within ${UPCOMING_MEETS_MONTHS_RANGE} months of today`}
+            {noMeetsMessage(meetsState, `No meets within ${UPCOMING_MEETS_MONTHS_RANGE} months of today`)}
           </ThemedText>
         </View>
       )}

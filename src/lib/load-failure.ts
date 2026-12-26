@@ -12,8 +12,6 @@ export function emptyLoadFailure(input: {
   return input.requestFailed ? 'error' : null;
 }
 
-export const MEETS_LOAD_FAILED_MESSAGE = "Couldn't load meets. Check your connection and try again.";
-
 export type LoadFailureCopy = { title: string; message: string };
 
 function midSentence(name: string): string {

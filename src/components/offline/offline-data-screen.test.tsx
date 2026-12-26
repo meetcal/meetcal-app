@@ -7,6 +7,7 @@ import DownloadRow from "@/components/offline/DownloadRow";
 import { OFFLINE_CACHE_KEYS } from "@/lib/database/offline-cache";
 import { resetOfflineActivityForTests } from "@/lib/database/offline-activity";
 import { itemAt } from "@/test-support/checked-access";
+import type { MeetsListState } from "@/lib/meets-list-state";
 import { deferred, flushEffects } from "@/test-support/async";
 import { renderTree } from "@/test-support/render";
 
@@ -56,9 +57,17 @@ const MEETS = [
   { name: "Meet Far", dates: { start: "2099-09-01", end: "2099-09-02" } },
 ];
 let mockMeets = MEETS;
-let mockMeetsLoadFailed = false;
+let mockMeetsState: MeetsListState = "ready";
+const mockRefreshAvailableMeets = jest.fn(async () => {});
+const mockShowToast = jest.fn();
+jest.mock("@/lib/toast", () => ({ showToast: (toast: unknown) => mockShowToast(toast) }));
 jest.mock("@/contexts/SelectedMeetContext", () => ({
-  useSelectedMeet: () => ({ availableMeets: mockMeets, meetsLoadFailed: mockMeetsLoadFailed, isLoading: false }),
+  useSelectedMeet: () => ({
+    availableMeets: mockMeets,
+    meetsState: mockMeetsState,
+    refreshAvailableMeets: mockRefreshAvailableMeets,
+    isLoading: false,
+  }),
 }));
 
 jest.mock("@/lib/networkUtils", () => ({ isNetworkAvailable: async () => true, watchNetworkStatus: () => () => undefined }));
@@ -168,7 +177,8 @@ beforeEach(async () => {
   mockScreenOptions = {};
   mockDownloadedMeets = new Set(["Meet A"]);
   mockMeets = MEETS;
-  mockMeetsLoadFailed = false;
+  mockMeetsState = "ready";
+  mockRefreshAvailableMeets.mockImplementation(async () => {});
   mockGetExplicitlyDownloadedMeetIds.mockImplementation(async () => new Set(mockDownloadedMeets));
   mockPrefetchMeetData.mockImplementation(async () => {});
   jest.spyOn(console, "error").mockImplementation(() => {});
@@ -185,14 +195,45 @@ afterEach(() => {
 });
 
 describe("OfflineDataScreen", () => {
-  it.each([
-    [false, "No meets available right now."],
-    [true, "Couldn't load meets. Check your connection and try again."],
-  ])("tells no meets apart from a list that could not be loaded (failed: %s)", async (failed, message) => {
+  const shows = (tree: ReactTestRenderer, text: string) =>
+    tree.root.findAll((node) => node.props.children === text).length > 0;
+  const retryButton = (tree: ReactTestRenderer) =>
+    tree.root.findAll(
+      (node) => typeof node.props.onPress === "function" && node.findAll((child) => child.props.children === "Retry").length > 0,
+    ).at(-1);
+
+  it.each<[MeetsListState, string, boolean]>([
+    ["ready", "No meets available right now.", false],
+    ["loading", "Loading meets...", false],
+    ["failed", "Couldn't load meets. Check your connection and try again.", true],
+  ])("with no meets and the list %s, says %s", async (state, message, offersRetry) => {
     mockMeets = [];
-    mockMeetsLoadFailed = failed;
+    mockMeetsState = state;
     const tree = await mount();
-    expect(tree.root.findAll((node) => node.props.children === message)).not.toHaveLength(0);
+    expect(shows(tree, message)).toBe(true);
+    expect(retryButton(tree) !== undefined).toBe(offersRetry);
+  });
+
+  it("asks for the meets again on Retry, and says when that fails too", async () => {
+    mockMeets = [];
+    mockMeetsState = "failed";
+    const answer = deferred<void>();
+    mockRefreshAvailableMeets.mockImplementation(() => answer.promise);
+    const tree = await mount();
+    act(() => {
+      retryButton(tree)?.props.onPress();
+    });
+    expect(mockRefreshAvailableMeets).toHaveBeenCalledTimes(1);
+    expect(shows(tree, "Loading meets...")).toBe(true);
+    expect(retryButton(tree)).toBeUndefined();
+
+    await act(async () => answer.reject(new Error("Network request failed")));
+    await flushEffects();
+    expect(mockShowToast).toHaveBeenCalledWith({
+      type: "error",
+      message: "Couldn't load meets. Check your connection and try again.",
+    });
+    expect(retryButton(tree)).toBeDefined();
   });
 
   it("holds a row the meets list added until its status is read", async () => {
