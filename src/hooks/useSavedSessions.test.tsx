@@ -1633,6 +1633,52 @@ describe("destructive writes: resets, removals and batch saves", () => {
     expect(hook.current.savedSessions.map(({ id }) => id).sort()).toEqual(["a", "b"]);
   });
 
+  it("still prunes on a refresh that arrives while the list reloads after a refusal", async () => {
+    const server = answerFromStoredRows();
+    server.set("expired", { ...apiRow("expired"), date: "2000-01-01" });
+    const hook = await mountHook();
+    expect(hook.current.isSessionSaved("expired")).toBe(true);
+    mockFetchUserPreferences.mockResolvedValue({ auto_unsave_started_sessions: true });
+    let release = () => {};
+    mockFetchSavedSessions.mockImplementationOnce(() => new Promise((resolve) => {
+      release = () => resolve([...server.values()]);
+    }));
+    mockPutSavedSession.mockRejectedValueOnce(new MeetCalApiError("invalid", 400, ""));
+    await act(async () => { expect(await hook.current.saveSession(makeSession("n"))).toBe(false); });
+    await act(async () => {
+      const refresh = hook.current.loadSavedSessions();
+      release();
+      await refresh;
+    });
+    await flushEffects();
+    expect(hook.current.savedSessions).toEqual([]);
+    expect([...server.keys()]).toEqual([]);
+  });
+
+  it("says the list is not synced when a refusal cannot reload it for want of a token", async () => {
+    const server = answerFromStoredRows();
+    await AsyncStorage.setItem(SESSION_KEY, JSON.stringify([makeSession("x")]));
+    await markSessionPut("user_1", makeSession("x"));
+    mockPutSavedSession.mockRejectedValueOnce(new MeetCalApiError("down", 503, ""));
+    const hook = await mountHook();
+    mockPutSavedSession.mockRejectedValueOnce(new MeetCalApiError("invalid", 400, ""));
+    mockPutSavedSession.mockImplementationOnce(async () => {
+      server.set("y", apiRow("y"));
+      mockGetToken.mockResolvedValue(null);
+      return { session_id: "y", updated_at: 1 };
+    });
+    await act(async () => { await hook.current.saveSession(makeSession("y")); });
+    await flushEffects();
+    expect(countPendingWrites(await readOutbox("user_1"))).toBe(0);
+    expect(hook.current.savedSessions.map(({ id }) => id).sort()).toEqual(["x", "y"]);
+    expect([...server.keys()]).toEqual(["y"]);
+    expect(hook.current.syncFailed).toBe(true);
+    mockGetToken.mockResolvedValue(TOKEN);
+    await act(async () => { await hook.current.loadSavedSessions(); });
+    expect(hook.current.savedSessions.map(({ id }) => id)).toEqual(["y"]);
+    expect(hook.current.syncFailed).toBe(false);
+  });
+
   it("takes a refused save off the list when the refusal arrives while pruning", async () => {
     mockFetchUserPreferences.mockResolvedValue({ auto_unsave_started_sessions: true });
     const expired = { ...apiRow("expired"), date: "2000-01-01" };

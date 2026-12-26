@@ -314,7 +314,7 @@ export function useSavedSessions() {
   }, [activeUserId, clerkUserId, loadChain, refreshThrottle, runLoad, trackLoad]);
 
   reloadWithoutPruningRef.current = () => {
-    const key = savedSessionsLoadKey(activeUserId, Boolean(clerkUserId));
+    const key = `${savedSessionsLoadKey(activeUserId, Boolean(clerkUserId))}:without-pruning`;
     void trackLoad(loadChain.run(key, () => runLoad(false), { fresh: true }));
   };
 

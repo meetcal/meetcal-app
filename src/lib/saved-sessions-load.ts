@@ -148,7 +148,6 @@ async function reconcileWithServer(
       'Saved sessions: Clerk getToken() failed; keeping local sessions',
       tokenError,
     );
-    deps.setSyncFailed(true);
     return false;
   }
   if (!isCurrent()) return false;
@@ -260,6 +259,7 @@ export async function loadSavedSessionsFor(deps: LoadSavedSessionsDeps): Promise
     await deps.refreshPendingCount(deps.verified);
 
     if (deps.verified && !(await reconcileWithServer(deps, userId))) {
+      if (isCurrent()) deps.setSyncFailed(true);
       await deps.refreshPendingCount();
       return;
     }
