@@ -1,48 +1,16 @@
 import { MISSING_REFERENCE_VALUE } from "@/lib/reference-values";
 
-type FunFact = { kgEach: number; one: string; many: string };
+export const RED_PLATE_KG = 25;
 
-const ADULT_HUMANS: FunFact = { kgEach: 180, one: "adult human", many: "adult humans" };
-
-const FUN_FACTS: readonly FunFact[] = [
-  { kgEach: 1500, one: "grand piano", many: "grand pianos" },
-  ADULT_HUMANS,
-  { kgEach: 5000, one: "Toyota Camry", many: "Toyota Camrys" },
-  { kgEach: 6000, one: "African elephant", many: "African elephants" },
-  { kgEach: 0.45, one: "stick of butter", many: "sticks of butter" },
-  { kgEach: 4.5, one: "bowling ball", many: "bowling balls" },
-  { kgEach: 30, one: "golden retriever", many: "golden retrievers" },
-  { kgEach: 900, one: "grizzly bear", many: "grizzly bears" },
-  { kgEach: 0.05, one: "chicken nugget", many: "chicken nuggets" },
-  { kgEach: 320, one: "vending machine", many: "vending machines" },
-  { kgEach: 635, one: "concert grand piano", many: "concert grand pianos" },
-  { kgEach: 0.028, one: "AA battery", many: "AA batteries" },
-  { kgEach: 2000, one: "SmartCar", many: "SmartCars" },
-  { kgEach: 0.5, one: "baseball", many: "baseballs" },
-  { kgEach: 150, one: "refrigerator", many: "refrigerators" },
-  { kgEach: 0.2, one: "banana", many: "bananas" },
-  { kgEach: 80, one: "Labrador Retriever", many: "Labrador Retrievers" },
-  { kgEach: 5.5, one: "house cat", many: "house cats" },
-  { kgEach: 113, one: "keg of beer", many: "kegs of beer" },
-  { kgEach: 0.007, one: "paperclip", many: "paperclips" },
-  { kgEach: 20, one: "car tire", many: "car tires" },
-  { kgEach: 45000, one: "school bus", many: "school buses" },
-  { kgEach: 0.14, one: "iPhone", many: "iPhones" },
-];
-
-function factCount(fact: FunFact, kg: number): number {
-  return Math.round(kg / fact.kgEach);
+export function plateComparison(kg: number): string {
+  const plates = Math.floor(kg / RED_PLATE_KG);
+  if (!plates) return "Every successful attempt adds to your tally.";
+  const rest = kg % RED_PLATE_KG;
+  return `That’s ${plates} red ${plates === 1 ? "plate" : "plates"}${rest ? ` plus ${rest}kg` : ""}.`;
 }
 
-function factSentence(fact: FunFact, kg: number): string {
-  const count = factCount(fact, kg);
-  return `That's ${count.toLocaleString()} ${count === 1 ? fact.one : fact.many}`;
-}
-
-export function pickFunFact(totalWeightLifted: number, random: () => number = Math.random): string {
-  const fitting = FUN_FACTS.filter((fact) => factCount(fact, totalWeightLifted) >= 1);
-  const pick = fitting[Math.floor(random() * fitting.length)] ?? ADULT_HUMANS;
-  return factSentence(pick, totalWeightLifted);
+export function meetCount(count: number): string {
+  return `${count} ${count === 1 ? "meet" : "meets"}`;
 }
 
 export type AccuracyTier = "ELITE" | "SOLID" | "GROWING";

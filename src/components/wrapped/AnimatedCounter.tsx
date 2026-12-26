@@ -31,7 +31,7 @@ export function AnimatedCounter({
         return;
       }
       const progress = Math.min((now - startTime) / duration, 1);
-      setDisplay(easedCounterValue(progress, value, decimals));
+      setDisplay(progress === 1 ? value : Math.min(value, easedCounterValue(progress, value, decimals)));
       pendingFrame = progress < 1 ? requestAnimationFrame(tick) : null;
     };
     pendingFrame = requestAnimationFrame(tick);

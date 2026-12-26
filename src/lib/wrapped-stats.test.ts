@@ -30,6 +30,7 @@ describe('toWrappedStats', () => {
     expect(toWrappedStats(serverStats())).toEqual({
       totalWeightLifted: 1200,
       totalMeets: 3,
+      attemptsTaken: 8,
       makePercentage: 75,
       bestSnatch: 100,
       bestCleanJerk: 125,
@@ -46,7 +47,7 @@ describe('toWrappedStats', () => {
   it('words a year with no made attempt, no total and fewer than two meets', () => {
     const stats = toWrappedStats(serverStats({ favoriteAttempt: null, topMeet: null, improvementFromFirst: null }));
     expect(stats.favoriteAttempt).toBe('—');
-    expect(stats.topMeet).toBe('N/A');
+    expect(stats.topMeet).toBeNull();
     expect(stats.improvementFromFirst).toBeNull();
   });
 });
