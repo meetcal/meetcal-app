@@ -1,23 +1,25 @@
 import { formatRate } from '@/lib/athlete-result-display';
-import { MISSING_REFERENCE_VALUE } from '@/lib/reference-values';
+import { formatReferenceKg, MISSING_REFERENCE_VALUE } from '@/lib/reference-values';
+import { meetCount } from '@/lib/wrapped-slide-copy';
 import type { ApiWrappedStats } from '@/lib/api/wrapped-api';
 import type { WrappedStats } from '@/types/wrapped';
 
-const ORDINALS = { 1: '1st', 2: '2nd', 3: '3rd' } as const;
+export const ATTEMPT_ORDINALS = { 1: '1st', 2: '2nd', 3: '3rd' } as const;
 
 export function toWrappedStats(stats: ApiWrappedStats): WrappedStats {
   return {
     totalWeightLifted: stats.totalWeightLifted,
     totalMeets: stats.totalMeets,
+    attemptsTaken: stats.attemptsTaken,
     makePercentage: stats.attemptsTaken === 0 ? null : stats.makePercentage,
     bestSnatch: stats.bestSnatch,
     bestCleanJerk: stats.bestCleanJerk,
     bestTotal: stats.bestTotal,
     averageTotal: stats.averageTotal,
-    topMeet: stats.topMeet ?? 'N/A',
+    topMeet: stats.topMeet,
     improvementFromFirst: stats.improvementFromFirst,
     consecutiveMakes: stats.longestMakeStreak,
-    favoriteAttempt: stats.favoriteAttempt === null ? MISSING_REFERENCE_VALUE : ORDINALS[stats.favoriteAttempt],
+    favoriteAttempt: stats.favoriteAttempt === null ? MISSING_REFERENCE_VALUE : ATTEMPT_ORDINALS[stats.favoriteAttempt],
     yearRank: stats.yearRank,
   };
 }
@@ -33,12 +35,12 @@ export function buildWrappedShareText(stats: WrappedStats, year: number): string
   return [
     `My ${year} Weightlifting Wrapped!`,
     '',
-    `Total Weight Lifted: ${stats.totalWeightLifted.toLocaleString()}kg`,
+    `Total Weight Lifted: ${stats.attemptsTaken ? `${stats.totalWeightLifted.toLocaleString()}kg` : MISSING_REFERENCE_VALUE}`,
     `Make Percentage: ${formatRate(stats.makePercentage)}`,
-    `Best Total of ${year}: ${stats.bestTotal}kg`,
-    `Best Snatch of ${year}: ${stats.bestSnatch}kg`,
-    `Best Clean & Jerk of ${year}: ${stats.bestCleanJerk}kg`,
-    `Competed in ${stats.totalMeets} meets`,
+    `Best Total of ${year}: ${formatReferenceKg(stats.bestTotal)}`,
+    `Best Snatch of ${year}: ${formatReferenceKg(stats.bestSnatch)}`,
+    `Best Clean & Jerk of ${year}: ${formatReferenceKg(stats.bestCleanJerk)}`,
+    `Competed in ${meetCount(stats.totalMeets)}`,
     `Status: ${stats.yearRank}`,
     '',
     '#WeightliftingWrapped',

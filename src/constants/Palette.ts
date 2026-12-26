@@ -98,10 +98,13 @@ export const BlackAlpha = {
 } as const;
 
 export const WrappedPalette = {
-  green: "#1DB954",
-  greenLight: "#1ed760",
-  midnight: "#1B1B2F",
-  navy: "#162447",
+  midnight: "#131747",
+  blue: "#344BDB",
+  pool: "#60E4D9",
+  flame: "#FF593F",
+  peach: "#FFB9A3",
+  gold: "#FFCD40",
+  paper: "#FFF7E2",
   offlineBannerBackground: "rgba(255,165,0,0.2)",
   offlineBannerBorder: "rgba(255,165,0,0.4)",
 } as const;
@@ -111,20 +114,6 @@ export const RecapCardPalette = {
   goldMedalBorder: "rgba(255,215,0,0.35)",
   silverMedalBorder: "rgba(192,192,192,0.2)",
   bronzeMedalBorder: "rgba(205,127,50,0.2)",
-} as const;
-
-export const WrappedGradients = {
-  slides: [
-    ["#4A0E8F", "#9C27B0", "#C2185B"],
-    ["#004D40", "#0D7377", "#14FFEC"],
-    ["#B71C1C", "#D91A60", "#FF6F00"],
-    ["#0D47A1", "#1565C0", "#00BCD4"],
-    ["#BF360C", "#E65100", "#FF8F00"],
-    ["#311B92", "#4527A0", "#7C4DFF"],
-    [WrappedPalette.midnight, WrappedPalette.navy, WrappedPalette.green],
-  ],
-  searchBackground: [WrappedPalette.midnight, WrappedPalette.navy, "#0F3460"],
-  greenButton: [WrappedPalette.green, WrappedPalette.greenLight],
 } as const;
 
 export const ShareSchedulePalette = {

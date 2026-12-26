@@ -3,21 +3,13 @@ import {
   attemptIdentity,
   easedCounterValue,
   formatCounterValue,
-  pickFunFact,
+  plateComparison,
 } from "@/lib/wrapped-slide-copy";
 
-describe("pickFunFact", () => {
-  it("picks among the comparisons that count at least one of the thing", () => {
-    expect(pickFunFact(1000, () => 0)).toBe("That's 1 grand piano");
-  });
-
-  it("falls back to adult humans when no comparison counts one", () => {
-    expect(pickFunFact(0, () => 0)).toBe("That's 0 adult humans");
-  });
-
-  it("can pick the last fitting comparison", () => {
-    expect(pickFunFact(100, () => 0.999)).toBe("That's 714 iPhones");
-  });
+it("compares made weight to whole red plates without rounding up", () => {
+  expect(plateComparison(24)).not.toContain("plate");
+  expect(plateComparison(25)).toBe("That’s 1 red plate.");
+  expect(plateComparison(249)).toBe("That’s 9 red plates plus 24kg.");
 });
 
 describe("accuracyTier", () => {
@@ -68,12 +60,5 @@ describe("formatCounterValue", () => {
 
   it("shows fixed decimals without grouping", () => {
     expect(formatCounterValue(1234.5, 1)).toBe("1234.5");
-  });
-});
-
-describe("pickFunFact's wording", () => {
-  it("names one of a thing in the singular", () => {
-    expect(pickFunFact(1500, () => 0)).toBe("That's 1 grand piano");
-    expect(pickFunFact(3000, () => 0)).toBe("That's 2 grand pianos");
   });
 });

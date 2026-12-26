@@ -9,6 +9,10 @@ for (const setting of ["duration", "delay", "springify", "easing"]) transition[s
 module.exports = {
   __esModule: true,
   default: { View },
+  createAnimatedComponent: passThrough,
+  ReduceMotion: { Never: "never" },
+  useReducedMotion: () => false,
+  useAnimatedProps: () => ({}),
   Easing: { cubic: passThrough, out: passThrough },
   FadeIn: transition,
   FadeInDown: transition,
