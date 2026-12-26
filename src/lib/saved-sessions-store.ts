@@ -138,7 +138,7 @@ export const storedSessions = Effect.fnUntraced(function* (store: SavedSessionsS
 
 export class UnconfirmedSessionWrite extends Error {}
 
-export class SessionWriteUnconfirmed extends Data.TaggedError('SessionWriteUnconfirmed')<Caught> {}
+class SessionWriteUnconfirmed extends Data.TaggedError('SessionWriteUnconfirmed')<Caught> {}
 
 const MAX_WRITE_CONFIRMATION_READS = 3;
 
