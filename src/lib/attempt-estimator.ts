@@ -1,5 +1,5 @@
 import { groupBy } from '../../convex/lib/groupBy';
-import { countedLifterOf, rowsCountedFor, soleLifter } from '../../convex/lib/lifterKeys';
+import { countedLifterOf, soleLifter } from '../../convex/lib/lifterKeys';
 import { athleteLabel, numberedLabels } from '../../convex/lib/names';
 import { getAgeCategory } from '@/lib/start-list-utils';
 import { rowsForRequest, rowsOfMembership } from '@/lib/athlete-results-route';
@@ -207,8 +207,8 @@ function recentRowsByAthlete(rows: readonly AthleteMeetResult[]): Map<string, At
 function countedResults(history: AthleteMeetResult[], request: { name: string; membership: string }, hasNamesakeEntrant: boolean) {
   const matched = hasNamesakeEntrant ? rowsOfMembership(history, request.membership) : rowsForRequest(history, request);
   const lifter = soleLifter(matched);
-  if (hasNamesakeEntrant) return lifter === null ? [] : history.filter((row) => countedLifterOf(row) === lifter);
-  return lifter === null ? matched : rowsCountedFor(history, lifter);
+  if (lifter !== null) return history.filter((row) => countedLifterOf(row) === lifter);
+  return hasNamesakeEntrant ? [] : matched;
 }
 
 function estimateProfiles(athletes: LiftResult[], results: readonly AthleteMeetResult[]) {

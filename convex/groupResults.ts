@@ -4,7 +4,7 @@ import { isShownByDefault } from './lib/federations';
 import { GROUP_TITLE_BATCH, type GroupPage } from './lib/groupReads';
 import { hasUnlinkedResultsFor, type Registration, withTotalPrs } from './lib/groupStats';
 import { toCompactRow } from './lib/leaderboard';
-import { liftersOfEntries, membershipCapacity } from './lib/lifterHistory';
+import { lifterById, liftersOfEntries, membershipCapacity } from './lib/lifterHistory';
 import { hasNamesakes } from './lib/lifterKeys';
 import { DOCUMENTS_ONE_QUERY_MAY_READ } from './lib/readBudget';
 import { NAMES_OF_LIFTER_MAX } from './lib/boundedRead';
@@ -62,17 +62,15 @@ export const histories = internalQuery({
   args: { entrants: v.array(v.object({ nameKey: v.string(), entrant: v.union(v.string(), v.null()) })), from: v.string(), to: v.string() },
   handler: async (ctx, { entrants, from, to }): Promise<string> => {
     const read = await readShownHistories(ctx, entrants.map(({ nameKey }) => nameKey), isShownByDefault);
-    const answer: [unknown, boolean, boolean, boolean][] = [];
-    for (const { nameKey, entrant } of entrants) {
+    const answers = await Promise.all(entrants.map(async ({ nameKey, entrant }) => {
       const history = read.get(nameKey) ?? [];
       const shared = hasNamesakes(history);
-      const facts = entrant !== null && hasUnlinkedResultsFor(history, entrant)
-        ? await ctx.db.query('lifters').withIndex('by_athleteId', (q) => q.eq('athleteId', entrant)).first()
-        : null;
-      for (const { row, totalPr, unlinked } of withTotalPrs(history, facts).reverse()) {
-        if (row.date >= from && row.date <= to) answer.push([toCompactRow(row), totalPr, shared, unlinked]);
-      }
-    }
-    return JSON.stringify(answer);
+      const lifter = entrant !== null && hasUnlinkedResultsFor(history, entrant) ? await lifterById(ctx, entrant) : null;
+      return withTotalPrs(history, lifter)
+        .reverse()
+        .filter(({ row }) => row.date >= from && row.date <= to)
+        .map(({ row, totalPr, unlinked }) => [toCompactRow(row), totalPr, shared, unlinked]);
+    }));
+    return JSON.stringify(answers.flat());
   },
 });

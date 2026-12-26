@@ -135,14 +135,15 @@ it('shows a name’s only lifter offline for a number the download never asked a
 });
 
 it.each([
-  ['unlinked', {}, 120], ['marked as theirs', { soleLifterId: 'a' }, null],
-])('estimates from a lifter’s newest result while it is %s, and lends a member with no results only an unclaimed one', async (_what, mark, lent) => {
+  ['a result marked as theirs', { soleLifterId: 'a' }, 120],
+  ['no unclaimed result, which may be a namesake’s in another session', {}, 110],
+  ['no unclaimed result of another division', { age: "Open Men's 94kg" }, 110],
+])('estimates a linked lifter from %s', async (_what, newest, best) => {
   installHistory([{ ...result('a', 110, 130), snatch1: 105, snatch2: 110 },
-    { ...result('a', 120, 140), lifterId: undefined, lifterMatch: undefined, snatch1: 115, snatch2: 120, meet: 'Newest Open', ...mark }]);
+    { ...result('a', 120, 140), lifterId: undefined, lifterMatch: undefined, snatch1: 115, snatch2: 120, meet: 'Newest Open', ...newest }]);
   const entrant = { name, memberId: '111111', age: 25, club: '', gender: 'Women', weightClass: '63', entryTotal: 0, adaptive: false };
   const rows = await Effect.runPromise(resultsByNames([name], roster));
-  expect(calculateEstimates([entrant], rows)).toMatchObject([{ bestSnatch: 120 }]);
-  expect(calculateEstimates([{ ...entrant, memberId: '222222' }], rows)).toMatchObject([{ bestSnatch: lent }]);
+  expect(calculateEstimates([entrant], rows)).toMatchObject([{ bestSnatch: best }]);
 });
 
 it('gives neither of two entrants who share a name a result that is not known to be theirs', async () => {
