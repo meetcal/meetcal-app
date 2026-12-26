@@ -10,7 +10,7 @@ import { markMeetScheduleVerified, meetSaveRecorded } from "@/lib/database/meet-
 import { scheduleStorageKey } from "@/lib/database/offline-storage-keys";
 import { getMeetWriteGeneration, inMeetTurn } from "@/lib/database/offline-store-index";
 import { storage, storedText } from "@/lib/device-storage";
-import { promised } from "@/lib/effects";
+import { attempting, promised } from "@/lib/effects";
 import { devLog } from "@/lib/logger";
 import { isSchedule, scheduleShapeProblem } from "@/lib/schedule-shape";
 import type { Schedule } from "@/types/schedule";
@@ -94,37 +94,28 @@ async function saveMeetSchedule(meet: string, schedule: Schedule): Promise<void>
   await promised(inMeetTurn(meet, scheduleStored(meet, schedule)));
 }
 
+async function readStoredSchedule(meet: MeetName) {
+  const prime = currentPrime(meet, Date.now());
+  const schedule = (prime && (await readPrime(prime))) || (await getMeetSchedule(meet));
+  return schedule.length === 0 ? null : { data: schedule, lastUpdatedAt: null };
+}
+
 export const scheduleResource = createMutableResource<Schedule, [MeetName]>({
   publicRead: true,
   getKey: (meet) => `schedule:${meet}`,
-  loadCached: async (meet) => {
-    const prime = currentPrime(meet, Date.now());
-    const schedule =
-      (prime && (await readPrime(prime))) || (await getMeetSchedule(meet));
-    if (schedule.length === 0) {
-      return null;
-    }
-    return {
-      data: schedule,
-      lastUpdatedAt: null,
-    };
-  },
+  loadCached: (meet) => attempting(() => readStoredSchedule(meet)),
   source: {
     kind: "plain",
-    fetch: fetchSchedule,
-    persist: async (data, meet) => {
-      if (data.length === 0) {
-        return null;
-      }
-
-      await saveMeetSchedule(meet, data);
-      return { data, lastUpdatedAt: Date.now() };
-    },
+    fetch: (meet) => attempting(() => fetchSchedule(meet)),
+    persist: (data, meet) =>
+      data.length === 0
+        ? Effect.succeed(null)
+        : attempting(() => saveMeetSchedule(meet, data)).pipe(Effect.map(() => ({ data, lastUpdatedAt: Date.now() }))),
   },
   isEqual: defaultIsEqual,
   isPublishable: (data) => data.length > 0,
   keepCached: (_cached, fresh) => fresh.length === 0,
-  markVerified: (meet) => markMeetScheduleVerified(meet),
+  markVerified: (meet) => attempting(() => markMeetScheduleVerified(meet)),
 });
 
 export function requireStored(result: ResourceRevalidation<Schedule>): void {

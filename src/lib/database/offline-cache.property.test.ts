@@ -2,14 +2,9 @@ import { readUnknown } from '@/lib/database/cached-shapes';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as fc from 'fast-check';
 
-import {
-  getOfflineCache,
-  readBoundedCacheEntry,
-  setOfflineCache,
-  writeBoundedCacheEntry,
-} from '@/lib/database/offline-cache';
 import { corruptedArb, hostileStringArb } from '@/test-support/arbitraries';
 import { faultPlanArb, installStorageChaos, storageFaultArb } from '@/test-support/chaos';
+import { getOfflineCache, readBoundedCacheEntry, setOfflineCache, writeBoundedCacheEntry } from '@/test-support/promised';
 
 const KEY = '@offline_cache/property';
 

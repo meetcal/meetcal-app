@@ -2,7 +2,8 @@ import React, { useLayoutEffect } from "react";
 import { act, create } from "react-test-renderer";
 
 import { useMutableResource, type MutableResourceState } from "@/hooks/useMutableResource";
-import { createMutableResource, type ResourceCacheEntry } from "@/lib/data/mutable-resource";
+import { type ResourceCacheEntry } from "@/lib/data/mutable-resource";
+import { createPromisedResource } from "@/test-support/promised-resource";
 import { flushEffects } from "@/test-support/async";
 
 const mockReconnects = new Set<() => void>();
@@ -26,7 +27,7 @@ function heldResource() {
   const fetches: Pending<Rows>[] = [];
   const knownTags: (string | null)[] = [];
   const held = <T,>(queue: Pending<T>[]) => new Promise<T>((settle, fail) => void queue.push({ settle, fail }));
-  const resource = createMutableResource<Rows, [string]>({
+  const resource = createPromisedResource<Rows, [string]>({
     getKey: (name) => name,
     loadCached: () => held(loads),
     source: {

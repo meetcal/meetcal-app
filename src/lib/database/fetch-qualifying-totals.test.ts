@@ -1,22 +1,17 @@
 import { jsonTransportStub } from "@/test-support/json-transport-stub";
 import { setApiTransportForTests } from "@/lib/api/transport";
 import { qualifyingTotalsResource } from "@/lib/database/fetch-qualifying-totals";
+import { readCopy, saveCopy } from "@/test-support/offline-cache";
 import { subscribeTestUser } from "@/test-support/subscriber";
 
 beforeEach(subscribeTestUser);
 
 const mockGetJsonArray = jest.fn();
-const mockGetOfflineCache = jest.fn();
-const mockSetOfflineCache = jest.fn();
 
 jest.mock("@/lib/networkUtils", () => ({
   isNetworkAvailable: jest.fn(async () => true),
 }));
-jest.mock("@/lib/database/offline-cache", () => ({
-  OFFLINE_CACHE_KEYS: { qualifyingTotals: "@offline_cache/qualifying_totals" },
-  getOfflineCache: (...args: unknown[]) => mockGetOfflineCache(...args),
-  setOfflineCache: (...args: unknown[]) => mockSetOfflineCache(...args),
-}));
+jest.mock("@/lib/database/offline-cache", () => jest.requireActual("@/test-support/offline-cache"));
 
 beforeAll(() => {
   setApiTransportForTests(jsonTransportStub((path, query) => mockGetJsonArray(path, query)));
@@ -39,11 +34,11 @@ const row = (overrides: Record<string, unknown>) => ({
 describe("qualifyingTotalsResource", () => {
   beforeEach(() => {
     jest.clearAllMocks();
-    mockSetOfflineCache.mockImplementation(async (_key: string, data: unknown) => ({
+    saveCopy.mockImplementation(async (_key: string, data: unknown) => ({
       data,
       lastSynced: 1,
     }));
-    mockGetOfflineCache.mockResolvedValue(null);
+    readCopy.mockResolvedValue(null);
   });
 
   it("drops malformed rows instead of failing the whole payload", async () => {
@@ -67,7 +62,7 @@ describe("qualifyingTotalsResource", () => {
         Senior: { Men: { "89kg": 300 }, Women: { "71kg": 210 } },
       },
     });
-    expect(mockSetOfflineCache).toHaveBeenCalledWith(
+    expect(saveCopy).toHaveBeenCalledWith(
       "@offline_cache/qualifying_totals",
       totals,
       null,
@@ -77,14 +72,14 @@ describe("qualifyingTotalsResource", () => {
   it("rejects when the API fails, leaving the cached copy to the screen", async () => {
     mockGetJsonArray.mockRejectedValue(new Error("down"));
     await expect(fetchQualifyingTotals()).rejects.toThrow("down");
-    expect(mockSetOfflineCache).not.toHaveBeenCalled();
+    expect(saveCopy).not.toHaveBeenCalled();
   });
 
   it("shows an empty fresh answer but leaves the stored download untouched", async () => {
-    mockGetOfflineCache.mockResolvedValue({ data: { Nationals: { Senior: { Men: { "89kg": 300 }, Women: {} } } }, lastSynced: 5 });
+    readCopy.mockResolvedValue({ data: { Nationals: { Senior: { Men: { "89kg": 300 }, Women: {} } } }, lastSynced: 5 });
     mockGetJsonArray.mockResolvedValue([]);
 
     await expect(fetchQualifyingTotals()).resolves.toEqual({});
-    expect(mockSetOfflineCache).not.toHaveBeenCalled();
+    expect(saveCopy).not.toHaveBeenCalled();
   });
 });

@@ -2,21 +2,9 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import { readUnknown } from "@/lib/database/cached-shapes";
-import {
-  boundedCacheEntry,
-  BROWSE_CACHE_KEYS,
-  clearBrowseCaches,
-  clearOfflineCache,
-  getOfflineCache,
-  getOfflineCacheSyncedAt,
-  OFFLINE_CACHE_KEYS,
-  readBoundedCacheEntry,
-  readBoundedCacheKeys,
-  removeBoundedCacheEntry,
-  setOfflineCache,
-  writeBoundedCacheEntry,
-} from "@/lib/database/offline-cache";
+import { boundedCacheEntry, BROWSE_CACHE_KEYS, clearBrowseCaches, clearOfflineCache, getOfflineCacheSyncedAt, OFFLINE_CACHE_KEYS } from "@/lib/database/offline-cache";
 import { clearStorage, holdNextRead, isStored, storeItem, storedKeys } from "@/test-support/stored";
+import { getOfflineCache, readBoundedCacheEntry, readBoundedCacheKeys, removeBoundedCacheEntry, setOfflineCache, writeBoundedCacheEntry } from "@/test-support/promised";
 
 describe("offline cache", () => {
   beforeEach(() => {
@@ -26,6 +14,11 @@ describe("offline cache", () => {
 
   afterEach(() => {
     jest.restoreAllMocks();
+  });
+
+  it("treats a copy its reader cannot use as missing", async () => {
+    storeItem("k", JSON.stringify({ data: { rows: "damaged" }, lastSynced: 1 }));
+    await expect(getOfflineCache("k", () => undefined)).resolves.toBeNull();
   });
 
   it("returns null when lastSynced is missing", async () => {

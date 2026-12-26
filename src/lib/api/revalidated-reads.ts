@@ -70,10 +70,6 @@ export const revalidated = <T>(
     );
   });
 
-export function revalidateTagged<T>(...asked: Parameters<typeof revalidated<T>>): Promise<TaggedAnswer<T>> {
-  return promised(revalidated(...asked));
-}
-
 function validatedShare<T>(shared: SharedAnswer, validate: (json: unknown) => T): Effect.Effect<TaggedAnswer<T>, ReadFailure> {
   if (shared.status === 'unchanged') return Effect.succeed(shared);
   return reading(() => ({ status: 'fresh', value: validate(shared.body), tag: shared.tag }));
@@ -147,12 +143,14 @@ export function copiedList(answer: TaggedAnswer<readonly string[]>): TaggedAnswe
   return answer.status === 'fresh' ? { ...answer, value: [...answer.value] } : answer;
 }
 
-export async function getRevalidated<T>(
+export const freshlyRead = <T>(
   path: string,
   fn: string,
   args: Record<string, unknown>,
   validate: (json: unknown) => T,
   keyArgs: Record<string, unknown> = args,
-): Promise<T> {
-  return freshValue(await revalidateTagged(path, fn, args, validate, { keyArgs }), path);
+) => revalidated(path, fn, args, validate, { keyArgs }).pipe(Effect.flatMap((answer) => reading(() => freshValue(answer, path))));
+
+export function getRevalidated<T>(...asked: Parameters<typeof freshlyRead<T>>): Promise<T> {
+  return promised(freshlyRead(...asked));
 }

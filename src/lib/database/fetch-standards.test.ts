@@ -3,22 +3,17 @@ import { setApiTransportForTests } from "@/lib/api/transport";
 import { standardsResource } from "@/lib/database/fetch-standards";
 import { setAccessPassSource } from "@/lib/api/premium-queries";
 import { deferred } from "@/test-support/async";
+import { readCopy, saveCopy } from "@/test-support/offline-cache";
 import { subscribeTestUser } from "@/test-support/subscriber";
 
 beforeEach(subscribeTestUser);
 
 const mockGetJsonArray = jest.fn();
-const mockGetOfflineCache = jest.fn();
-const mockSetOfflineCache = jest.fn();
 
 jest.mock("@/lib/networkUtils", () => ({
   isNetworkAvailable: jest.fn(async () => true),
 }));
-jest.mock("@/lib/database/offline-cache", () => ({
-  OFFLINE_CACHE_KEYS: { standards: "@offline_cache/standards" },
-  getOfflineCache: (...args: unknown[]) => mockGetOfflineCache(...args),
-  setOfflineCache: (...args: unknown[]) => mockSetOfflineCache(...args),
-}));
+jest.mock("@/lib/database/offline-cache", () => jest.requireActual("@/test-support/offline-cache"));
 
 beforeAll(() => {
   setApiTransportForTests(jsonTransportStub((path, query) => mockGetJsonArray(path, query)));
@@ -41,17 +36,17 @@ const row = (overrides: Record<string, unknown>) => ({
 describe("standardsResource", () => {
   beforeEach(() => {
     jest.clearAllMocks();
-    mockSetOfflineCache.mockImplementation(async (_key: string, data: unknown) => ({
+    saveCopy.mockImplementation(async (_key: string, data: unknown) => ({
       data,
       lastSynced: 1,
     }));
-    mockGetOfflineCache.mockResolvedValue(null);
+    readCopy.mockResolvedValue(null);
   });
 
   it.each(["load", "persist"])("rejects a read that switches accounts during cache %s", async (stage) => {
     const started = deferred<void>();
     const pending = deferred<null>();
-    const cache = stage === "load" ? mockGetOfflineCache : mockSetOfflineCache;
+    const cache = stage === "load" ? readCopy : saveCopy;
     cache.mockImplementationOnce(() => {
       started.resolve();
       return pending.promise;
@@ -75,7 +70,7 @@ describe("standardsResource", () => {
   it("finishes a read that a purchase opened before the subscriber's pass source arrived", async () => {
     setAccessPassSource(null);
     const pending = deferred<null>();
-    mockGetOfflineCache.mockReturnValueOnce(pending.promise);
+    readCopy.mockReturnValueOnce(pending.promise);
     mockGetJsonArray.mockResolvedValue([row({})]);
     const read = fetchStandards();
     setAccessPassSource(null);
@@ -121,7 +116,7 @@ describe("standardsResource", () => {
     ]);
     expect(standards.senior?.women).toEqual([]);
     expect(Object.keys(standards).sort()).toEqual(["junior", "senior", "u15", "youth"]);
-    expect(mockSetOfflineCache).toHaveBeenCalledWith("@offline_cache/standards", standards, null);
+    expect(saveCopy).toHaveBeenCalledWith("@offline_cache/standards", standards, null);
   });
 
   it("keeps a U15 row whose B standard is 0", async () => {
@@ -137,14 +132,14 @@ describe("standardsResource", () => {
   it("rejects when the API fails, leaving the cached copy to the screen", async () => {
     mockGetJsonArray.mockRejectedValue(new Error("down"));
     await expect(fetchStandards()).rejects.toThrow("down");
-    expect(mockSetOfflineCache).not.toHaveBeenCalled();
+    expect(saveCopy).not.toHaveBeenCalled();
   });
 
   it("shows an empty fresh answer but leaves the stored download untouched", async () => {
-    mockGetOfflineCache.mockResolvedValue({ data: { u15: { men: [], women: [] }, youth: { men: [], women: [] }, junior: { men: [], women: [] }, senior: { men: [{ weightClass: "89kg", a: 300, b: 280 }], women: [] } }, lastSynced: 5 });
+    readCopy.mockResolvedValue({ data: { u15: { men: [], women: [] }, youth: { men: [], women: [] }, junior: { men: [], women: [] }, senior: { men: [{ weightClass: "89kg", a: 300, b: 280 }], women: [] } }, lastSynced: 5 });
     mockGetJsonArray.mockResolvedValue([row({ age_category: "Masters" })]);
 
     await expect(fetchStandards()).resolves.toEqual({ u15: { men: [], women: [] }, youth: { men: [], women: [] }, junior: { men: [], women: [] }, senior: { men: [], women: [] } });
-    expect(mockSetOfflineCache).not.toHaveBeenCalled();
+    expect(saveCopy).not.toHaveBeenCalled();
   });
 });
