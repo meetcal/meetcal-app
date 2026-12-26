@@ -5,6 +5,57 @@
     {
       "args": {
         "names": [
+          "Avery Vale"
+        ]
+      },
+      "body": [
+        {
+          "id": 0,
+          "event_id": "910001",
+          "federation": "USAW",
+          "meet": "Riverbend Open",
+          "date": "2026-09-12",
+          "name": "Avery Vale",
+          "age": "Open",
+          "body_weight": 58.2,
+          "snatch1": 58,
+          "snatch2": 60,
+          "snatch3": 63,
+          "snatch_best": 63,
+          "cj1": 75,
+          "cj2": 80,
+          "cj3": -82,
+          "cj_best": 80,
+          "total": 143,
+          "adaptive": false,
+          "identity_conflict": true
+        },
+        {
+          "id": 0,
+          "event_id": "910001",
+          "federation": "USAW",
+          "meet": "Riverbend Open",
+          "date": "2026-09-12",
+          "name": "Avery Vale",
+          "age": "Open",
+          "body_weight": 93.1,
+          "snatch1": 105,
+          "snatch2": 111,
+          "snatch3": -116,
+          "snatch_best": 111,
+          "cj1": 130,
+          "cj2": 140,
+          "cj3": -145,
+          "cj_best": 140,
+          "total": 251,
+          "adaptive": false,
+          "identity_conflict": true
+        }
+      ]
+    },
+    {
+      "args": {
+        "names": [
           "Avery Fixture",
           "Blake Fixture"
         ]

@@ -12,7 +12,8 @@ use crate::utils::filters;
 use crate::utils::format::{NO_VALUE, number, us_date};
 use crate::utils::output::{self, Report, Rows, column};
 use crate::utils::stats::{
-    Division, Gender, Lift, PLAUSIBLE_BODY_WEIGHT, chronological, valid_lift, valid_total,
+    Division, Gender, Lift, PLAUSIBLE_BODY_WEIGHT, chronological, only_unresolved, valid_lift,
+    valid_total,
 };
 use meetcal_wire::answers::LiftingResult;
 use meetcal_wire::answers::{QualifyingTotal, Standard};
@@ -143,7 +144,7 @@ fn class_for(body_weight: f64, classes: &[WeightClass]) -> Option<WeightClass> {
 
 pub(crate) fn bests_within(rows: &[LiftingResult], cutoff: &str, limit: f64) -> (f64, f64, f64) {
     rows.iter()
-        .filter(|row| !is_hidden_federation(&row.federation))
+        .filter(|row| !row.identity_conflict && !is_hidden_federation(&row.federation))
         .filter(|row| row.date.as_str() >= cutoff)
         .filter(|row| {
             limit.is_infinite()
@@ -180,6 +181,9 @@ pub async fn run(args: QualifyArgs) -> Result<()> {
     )?;
     let rows = usa_results(athlete.rows);
     let Some(latest) = chronological(&rows).last().copied() else {
+        if !rows.is_empty() {
+            bail!(only_unresolved(&args.name));
+        }
         bail!(
             "\"{}\" has no USA Weightlifting results: qualify checks USAW standards and qualifying totals",
             args.name
@@ -529,6 +533,17 @@ mod tests {
 
     fn target_for(division: &str, body_weight: f64) -> Target {
         target(&Division::parse(division), body_weight, None, None).unwrap()
+    }
+
+    #[test]
+    fn a_result_with_an_unresolved_identity_does_not_count() {
+        let mut row = crate::utils::stats::tests::raw_row([105.0, 111.0, 0.0], [130.0, 140.0, 0.0]);
+        assert_eq!(
+            bests_within(std::slice::from_ref(&row), "2000-01-01", f64::INFINITY).2,
+            251.0
+        );
+        row.identity_conflict = true;
+        assert_eq!(bests_within(&[row], "2000-01-01", f64::INFINITY).2, 0.0);
     }
 
     #[test]

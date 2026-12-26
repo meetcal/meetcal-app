@@ -334,14 +334,25 @@ fn oldest_first(a: &LiftingResult, b: &LiftingResult) -> std::cmp::Ordering {
     a.date.cmp(&b.date).then_with(|| a.meet.cmp(&b.meet))
 }
 
+pub(crate) fn only_unresolved(name: &str) -> String {
+    format!(
+        "{name} has results, but none is matched to one lifter yet: see them with meetcal search"
+    )
+}
+
 pub(crate) fn chronological(rows: &[LiftingResult]) -> Vec<&LiftingResult> {
-    let mut sorted: Vec<&LiftingResult> = rows.iter().collect();
+    let mut sorted: Vec<&LiftingResult> =
+        rows.iter().filter(|row| !row.identity_conflict).collect();
     sorted.sort_by(|a, b| oldest_first(a, b));
     sorted
 }
 
 pub(crate) fn chronological_indexes(rows: &[LiftingResult]) -> Vec<(usize, &LiftingResult)> {
-    let mut indexed: Vec<(usize, &LiftingResult)> = rows.iter().enumerate().collect();
+    let mut indexed: Vec<(usize, &LiftingResult)> = rows
+        .iter()
+        .enumerate()
+        .filter(|(_, row)| !row.identity_conflict)
+        .collect();
     indexed.sort_by(|(a, row_a), (b, row_b)| oldest_first(row_a, row_b).then_with(|| b.cmp(a)));
     indexed
 }
@@ -371,6 +382,7 @@ pub(crate) mod tests {
         let (sb, cb) = (best(snatch), best(cj));
         LiftingResult {
             lifter_id: None,
+            identity_conflict: false,
             federation: "USAW".into(),
             meet: meet.into(),
             date: date.into(),
@@ -594,6 +606,15 @@ pub(crate) mod tests {
             snatch,
             cj,
         )
+    }
+
+    #[test]
+    fn conflicting_performances_are_left_out_of_an_athletes_own_results() {
+        let mut row = raw_row([105.0, 111.0, -116.0], [130.0, 140.0, -145.0]);
+        row.identity_conflict = true;
+        let rows = [row, raw_row([60.0, 63.0, -65.0], [75.0, 80.0, -82.0])];
+        assert_eq!(chronological(&rows), [&rows[1]]);
+        assert_eq!(chronological_indexes(&rows), [(1, &rows[1])]);
     }
 
     #[test]

@@ -516,6 +516,14 @@ pub(crate) fn report(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_result_with_an_unresolved_identity_still_counts_in_the_meets_own_tables() {
+        let mut row = crate::utils::stats::tests::raw_row([105.0, 111.0, 0.0], [130.0, 140.0, 0.0]);
+        row.identity_conflict = true;
+        let json = Report::single("lifts", heaviest_lifts(&[row])).to_json();
+        assert_eq!(json[2]["weight"], 251);
+    }
     use crate::types::editions::MeetSummary;
     use crate::utils::stats::tests::row;
 

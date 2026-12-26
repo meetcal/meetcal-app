@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- Results with an unresolved athlete identity no longer count toward personal bests, make rates or progress.
+
 ## 4.2.0
 
 ### Changed

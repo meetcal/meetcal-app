@@ -1,4 +1,4 @@
-import { countMedals, divisionNamesItsClass, inRosterOrder, medalGroupOf, placeLifters, type MedalCounts, type RankedResult, type RosterEntry } from './medals';
+import { countMedals, divisionNamesItsClass, inRosterOrder, medalGroupOf, onlyMedalGroupOf, placeLifters, type MedalCounts, type RankedResult, type RosterEntry } from './medals';
 import { groupBy } from './groupBy';
 import { yearOf } from './dates';
 import { countedRowKey } from './lifterKeys';
@@ -28,27 +28,24 @@ export function rankedResultOf(row: ApiLiftingResult): RankedResult {
   };
 }
 
-function firstEntryOfEachName(roster: readonly RosterEntry[]): Map<string, RosterEntry> {
-  const entries = new Map<string, RosterEntry>();
-  for (const entry of [...roster].sort(inRosterOrder)) {
-    const key = normalizeName(entry.name);
-    if (!entries.has(key)) entries.set(key, entry);
-  }
-  return entries;
-}
+type MeetEntry = RosterEntry & { meet: string };
 
-export function editionMedals(rows: readonly ApiLiftingResult[], roster: readonly RosterEntry[], members: readonly string[]): EditionMedals[] {
+export function editionMedals(rows: readonly ApiLiftingResult[], roster: readonly MeetEntry[], members: readonly string[], rosterMeets: ReadonlyMap<string, string> = new Map()): EditionMedals[] {
   const memberKeys = new Set(members.map(normalizeName));
-  const entries = firstEntryOfEachName(roster);
+  const entriesOf = groupBy([...roster].sort(inRosterOrder), (entry) => normalizeName(entry.name));
   const groupOf = (row: ApiLiftingResult) => {
-    const group = medalGroupOf(row.age, entries.get(normalizeName(row.name)));
+    const named = entriesOf.get(normalizeName(row.name)) ?? [];
+    const title = normalizeName(row.meet);
+    const own = named.filter((entry) => [title, normalizeName(rosterMeets.get(title) ?? '')].includes(normalizeName(entry.meet)));
+    const entries = own.length > 0 ? own : named;
+    const group = row.identity_conflict ? onlyMedalGroupOf(row.age, entries) : medalGroupOf(row.age, entries[0]);
     return group === null ? null : JSON.stringify([normalizeName(row.meet), group]);
   };
   return [...groupBy(rows, (row) => yearOf(row.date))]
     .sort(([a], [b]) => compareBytes(a, b))
     .map(([year, edition]) => {
-      const placed = placeLifters(edition, { groupOf, lifterOf: countedRowKey, resultOf: rankedResultOf });
-      const ofMembers = placed.filter(({ row }) => memberKeys.has(normalizeName(row.name)));
+      const placed = placeLifters(edition, { groupOf, lifterOf: (row) => (row.identity_conflict ? JSON.stringify(row) : countedRowKey(row)), resultOf: rankedResultOf });
+      const ofMembers = placed.filter(({ row }) => !row.identity_conflict && memberKeys.has(normalizeName(row.name)));
       return { year, ...countMedals(ofMembers.map(({ placings }) => placings[2])) };
     });
 }

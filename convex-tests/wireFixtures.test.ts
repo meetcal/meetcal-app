@@ -275,6 +275,8 @@ function seed() {
       { nameKey: BRITISH_LIFTER.toLowerCase(), athleteId: BRITISH_LIFTER_ID },
     ],
     lifting_results: [
+      result('Avery Vale', '2026-09-12', 'Riverbend Open', { eventId: '910001', identityConflict: 'collision', age: 'Open', bodyWeight: 58.2, snatch1: 58, snatch2: 60, snatch3: 63, snatchBest: 63, cj1: 75, cj2: 80, cj3: -82, cjBest: 80, total: 143 }),
+      result('Avery Vale', '2026-09-12', 'Riverbend Open', { eventId: '910001', identityConflict: 'collision', age: 'Open', bodyWeight: 93.1, snatch1: 105, snatch2: 111, snatch3: -116, snatchBest: 111, cj1: 130, cj2: 140, cj3: -145, cjBest: 140, total: 251 }),
       result(TWIN, '2025-06-01', 'Masters Twin Open', { age: "Men's Masters (65-69) 88kg", lifterId: '30002', lifterMatch: 'history' }),
       result(TWIN, '2026-02-01', 'Youth Twin Open', { age: "Men's 16-17 Age Group 79kg", total: 150, snatch1: 60, snatch2: -64, snatch3: 66, snatchBest: 66, cj1: 80, cj2: 84, cj3: -88, cjBest: 84, lifterId: '30003', lifterMatch: 'history' }),
       result(TWIN, '2024-01-01', 'Unclaimed Twin Open'),

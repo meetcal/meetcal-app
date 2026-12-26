@@ -105,12 +105,12 @@ function sameLiftDay(row: Pick<LinkableResult, 'date' | 'meet'>, source: Pick<So
   return apart <= SAME_MEET_TOLERANCE_DAYS && meet !== '' && meet === normalizeName(source.meet);
 }
 
-export function sameSourceResult(row: LinkableResult, source: SourceResult): boolean {
+export function sameSourceResult(row: LinkableResult, source: LinkableResult): boolean {
   return (
     foldDivision(row.age) === foldDivision(source.age) &&
-    (row.total ?? 0) === source.total &&
-    (row.snatchBest ?? 0) === source.snatchBest &&
-    (row.cjBest ?? 0) === source.cjBest &&
+    (row.total ?? 0) === (source.total ?? 0) &&
+    (row.snatchBest ?? 0) === (source.snatchBest ?? 0) &&
+    (row.cjBest ?? 0) === (source.cjBest ?? 0) &&
     sameLiftDay(row, source)
   );
 }
@@ -176,12 +176,12 @@ export function linkFor(row: LinkableResult, lifters: readonly LifterFacts[], hi
 }
 
 export function soleLifterIds(
-  rows: readonly Pick<LinkableResult, 'age' | 'date' | 'federation'>[],
+  rows: readonly Pick<Doc<'lifting_results'>, 'age' | 'date' | 'federation' | 'identityConflict'>[],
   lifterIds: readonly (string | undefined)[],
   lifters: readonly LifterFacts[],
 ): (string | undefined)[] {
   return rows.map((row, index) => {
-    if (lifterIds[index] !== undefined) return undefined;
+    if (lifterIds[index] !== undefined || row.identityConflict) return undefined;
     const federation = linkingFederation(row);
     const sole = soleLifter(lifterIds.flatMap((lifter_id) => (lifter_id !== undefined && federationOfSiteId(lifter_id) === federation ? [{ lifter_id }] : [])));
     const facts = liftersOfFederation(lifters, federation).find((lifter) => lifter.athleteId === sole);

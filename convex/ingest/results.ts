@@ -1,6 +1,6 @@
 import { eventResultDocs } from '../lib/meetReads';
 import { candidateLifters, namesOfLifter, recordLifterName, rowsOfName } from '../lib/lifterCandidates';
-import { isSport80Result, linkFor, mergeSighting, needsSourceHistories, sameLifterFields, sameLink, soleLifterIds, type LifterFields, type SourceHistories } from '../lib/lifters';
+import { isSport80Result, linkFor, mergeSighting, needsSourceHistories, sameLifterFields, sameLink, sameSourceResult, soleLifterIds, type LifterFields, type SourceHistories } from '../lib/lifters';
 import { v, type Infer } from 'convex/values';
 import { itemAt } from '../lib/json';
 import { internalMutation, type MutationCtx } from '../_generated/server';
@@ -11,6 +11,9 @@ import { normalizeFederation } from '../lib/normalize';
 import { sourceIdOf, sport80FederationArg } from '../lib/sport80Sites';
 import { sameEditionDates } from '../lib/dates';
 import { normalizeName } from '../lib/names';
+import { ambiguousResults, resultKey, unresolvedResult } from '../lib/results';
+import { compareBytes } from '../lib/sort';
+import { natHintKey } from '../lib/viewKeys';
 import { clearedColumns, exceedsShrink, RESULT_COLUMNS } from '../lib/shrinkGuard';
 import { liftingResultsFields } from '../schema';
 import { type WriteHint, recordWrite } from './hints';
@@ -25,7 +28,7 @@ export function resultHints(row: ResultFields): WriteHint[] {
     { kind: 'name', key: row.name },
   ];
   if (row.federation !== undefined && row.age !== undefined) {
-    hints.push({ kind: 'nat', key: JSON.stringify([row.federation, row.age]) });
+    hints.push({ kind: 'nat', key: natHintKey(row.federation, row.age) });
   }
   if (row.adaptive) hints.push({ kind: 'adaptive', key: '1' });
   return hints;
@@ -37,9 +40,7 @@ export function athleteKeys(hints: WriteHint[]): string[] {
 
 const liftingResult = v.object(liftingResultsFields);
 
-export type ResultIdentity = { meet: string; name: string; age?: string | null };
-
-export const resultKey = (row: ResultIdentity) => JSON.stringify([row.meet, normalizeName(row.name), row.age ?? null]);
+export { resultKey };
 
 type ResultValues = Pick<Doc<'lifting_results'>, (typeof RESULT_COLUMNS)[number]>;
 
@@ -55,10 +56,6 @@ export const sameResultEntry = (a: ResultEntry, b: ResultEntry) =>
   a.wchBirthYear === b.wchBirthYear &&
   a.wchAffiliationConflict === b.wchAffiliationConflict;
 
-export function sameEditionRows(stored: readonly Doc<'lifting_results'>[], incoming: { date: string }): Doc<'lifting_results'>[] {
-  return stored.filter((row) => sameEditionDates(row.date, incoming.date));
-}
-
 export async function eventResultsByKey(ctx: MutationCtx, eventId: string): Promise<Map<string, Doc<'lifting_results'>[]>> {
   const byKey = new Map<string, Doc<'lifting_results'>[]>();
   const rows = await eventResultDocs(ctx, eventId);
@@ -71,14 +68,22 @@ export async function eventResultsByKey(ctx: MutationCtx, eventId: string): Prom
   return byKey;
 }
 
+export function mostLinked(rows: readonly Doc<'lifting_results'>[]): readonly Doc<'lifting_results'>[] {
+  const confirmed = rows.filter((row) => row.lifterId !== undefined);
+  if (confirmed.length) return confirmed;
+  const marked = rows.filter((row) => row.soleLifterId !== undefined);
+  return marked.length ? marked : rows;
+}
+
 function pickStored(rows: readonly Doc<'lifting_results'>[], name: string): Doc<'lifting_results'> {
-  return rows.find((row) => row.name === name) ?? itemAt(rows, 0);
+  const linked = mostLinked(rows);
+  return linked.find((row) => row.name === name) ?? itemAt(linked, 0);
 }
 
 export const upsertLiftingResults = internalMutation({
-  args: { rows: v.array(liftingResult), allowShrink: v.optional(v.boolean()) },
-  handler: async (ctx, { rows, allowShrink }) => {
-    return await writeResults(ctx, rows, { allowShrink });
+  args: { rows: v.array(liftingResult), allowShrink: v.optional(v.boolean()), incomplete: v.optional(v.boolean()) },
+  handler: async (ctx, { rows, ...options }) => {
+    return await writeResults(ctx, rows, options);
   },
 });
 
@@ -86,38 +91,90 @@ type IncomingResult = Infer<typeof liftingResult>;
 
 type StoredResult = Doc<'lifting_results'>;
 
+export function sameStoredPerformance(a: StoredResult, b: StoredResult) {
+  const [lifter, other] = [a, b].map((row) => row.lifterId ?? row.soleLifterId);
+  const maySharePerson = lifter === undefined || other === undefined || lifter === other;
+  return !a.identityConflict && !b.identityConflict && maySharePerson && sameResultEntry(a, b);
+}
+
 type WriteOptions = {
   allowShrink?: boolean;
+  incomplete?: boolean;
   hints?: WriteHint[];
   storedMatches?: (matches: StoredResult[]) => StoredResult[];
   merge?: (incoming: IncomingResult, stored: StoredResult) => IncomingResult;
 };
 
-export async function writeResults(ctx: MutationCtx, rows: IncomingResult[], { allowShrink = false, hints = [], storedMatches, merge }: WriteOptions = {}) {
-  const events = new Map<string, Map<string, StoredResult[]>>();
-  const storedUnder = async (row: (typeof rows)[number]) => {
-    let byKey = events.get(row.eventId);
-    if (!byKey) {
-      byKey = await eventResultsByKey(ctx, row.eventId);
-      events.set(row.eventId, byKey);
-    }
-    const key = resultKey(row);
-    const matches = sameEditionRows(byKey.get(key) ?? [], row);
-    return { byKey, key, matches: storedMatches ? storedMatches(matches) : matches };
-  };
-  const prepared = [];
-  const updates = [];
-  for (const row of rows) {
-    if (allowShrink && !merge) {
-      prepared.push(row);
+function editionWrites(incoming: IncomingResult[], stored: StoredResult[], merge: WriteOptions['merge']) {
+  const distinct: IncomingResult[] = [];
+  for (const row of incoming.sort((a, b) => compareBytes(a.name, b.name))) {
+    if (!distinct.some((other) => sameResultEntry(other, row))) distinct.push(row);
+  }
+  const remaining = new Set<StoredResult>();
+  const copies: StoredResult[] = [];
+  for (const old of stored) {
+    const same = [...remaining].find((r) => sameStoredPerformance(old, r));
+    if (!same) {
+      remaining.add(old);
       continue;
     }
-    const { matches } = await storedUnder(row);
-    const stored = matches.length ? pickStored(matches, row.name) : null;
-    const next = stored && merge ? merge(row, stored) : row;
-    if (stored && !allowShrink) updates.push({ stored, next });
-    prepared.push(next);
+    const preferred = distinct.find((row) => sameResultEntry(row, old)) ?? itemAt(distinct, 0);
+    const keep = pickStored([same, old], preferred.name);
+    remaining.delete(same);
+    remaining.add(keep);
+    copies.push(keep === old ? same : old);
   }
+  const conflict = distinct.length > 1 || remaining.size > 1;
+  const available = distinct.map((row) => {
+    const same = [...remaining].filter((old) => sameResultEntry(old, row));
+    const match = same.length ? pickStored(same, row.name) : undefined;
+    if (match) remaining.delete(match);
+    return { row, match };
+  });
+  const unmatched = available.filter(({ match }) => !match);
+  if (unmatched.length === 1 && remaining.size === 1) {
+    const [only] = remaining;
+    itemAt(unmatched, 0).match = only;
+    remaining.clear();
+  }
+  const siblings = [...distinct, ...remaining];
+  const writes = available.map(({ row, match }) => {
+    const next = match && merge ? merge(row, match) : row;
+    const keepLink = !conflict || (match?.identityConflict && sameResultEntry(match, next) && match.date === next.date &&
+      !siblings.some((other) => other !== row && sameSourceResult(next, other)));
+    return { next, stored: match, conflict, keepLink };
+  });
+  return { writes, copies, retained: [...remaining] };
+}
+
+export async function writeResults(ctx: MutationCtx, rows: IncomingResult[], { allowShrink = false, incomplete, hints = [], storedMatches, merge }: WriteOptions = {}) {
+  const prepared = [];
+  const duplicates: StoredResult[] = [];
+  const retained: StoredResult[] = [];
+  const normalized = rows.map((row) => row.federation === undefined ? row : { ...row, federation: normalizeFederation(row.federation) });
+  for (const [eventId, eventRows] of groupBy(normalized, (r) => r.eventId)) {
+    const byKey = await eventResultsByKey(ctx, eventId);
+    for (const [key, group] of groupBy(eventRows, resultKey)) {
+      const editions = groupBy(group, (r) => r.date);
+      const stored = groupBy(byKey.get(key) ?? [], (old) => {
+        if (editions.has(old.date)) return old.date;
+        const dates = [...editions.keys()].filter((date) => sameEditionDates(old.date, date));
+        if (dates.length > 1) throw new Error(`ambiguous edition in event ${eventId} for ${key} on ${old.date}`);
+        return dates[0];
+      });
+      for (const [date, incoming] of editions) {
+        const matches = stored.get(date) ?? [];
+        const plan = editionWrites(incoming, storedMatches ? storedMatches(matches) : matches, merge);
+        if (incomplete && (plan.retained.some((old) => old.identityConflict !== 'unmatched') || plan.copies.length || plan.writes.some(({ stored, next }) => stored && (stored.date !== date || !sameResultEntry(stored, next))))) {
+          throw new Error(`incomplete source for event ${eventId}: refusing to replace stored results for ${key}`);
+        }
+        prepared.push(...plan.writes);
+        duplicates.push(...plan.copies);
+        retained.push(...plan.retained);
+      }
+    }
+  }
+  const updates = allowShrink ? [] : prepared.flatMap(({ stored, next }) => stored ? [{ stored, next }] : []);
   const emptied = clearedColumns(updates);
   if (emptied.length) {
     throw new Error(
@@ -127,47 +184,56 @@ export async function writeResults(ctx: MutationCtx, rows: IncomingResult[], { a
   }
   let inserted = 0;
   let updated = 0;
-  let unchanged = 0;
-  let duplicates = 0;
-  for (const row of prepared) {
+  let unchanged = rows.length - prepared.length;
+  let ambiguous = retained.length;
+  const relink = new Set<string>();
+  for (const copy of duplicates) {
+    hints.push(...resultHints(copy));
+    await ctx.db.delete(copy._id);
+  }
+  for (const old of retained) {
+    if (old.identityConflict === 'unmatched') continue;
+    await ctx.db.patch(old._id, { identityConflict: 'unmatched', soleLifterId: undefined, lifterId: undefined, lifterMatch: undefined });
+    hints.push(...resultHints(old));
+    relink.add(normalizeName(old.name));
+  }
+  for (const { next: row, stored: existing, conflict, keepLink } of prepared) {
     const { legacyId: _legacy, nameKey: _key, ...fields } = row;
-    const doc = {
+    const doc: Omit<StoredResult, '_id' | '_creationTime'> = {
       ...fields,
-      federation: fields.federation === undefined ? undefined : normalizeFederation(fields.federation),
       nameKey: normalizeName(row.name),
+      identityConflict: conflict ? 'collision' : undefined,
+      lifterId: keepLink ? existing?.lifterId : undefined,
+      lifterMatch: keepLink ? existing?.lifterMatch : undefined,
+      soleLifterId: conflict ? undefined : existing?.soleLifterId,
+      legacyId: existing?.legacyId,
     };
-    const { byKey, key, matches } = await storedUnder(row);
-    const otherEditions = (byKey.get(key) ?? []).filter((stored) => !matches.includes(stored));
-    if (matches.length === 0) {
-      const _id = await ctx.db.insert('lifting_results', doc);
-      byKey.set(key, [...otherEditions, { ...doc, _id, _creationTime: Date.now() }]);
+    if (unresolvedResult(doc)) {
+      ambiguous += 1;
+      relink.add(normalizeName(row.name));
+    }
+    if (!existing) {
+      await ctx.db.insert('lifting_results', doc);
       inserted += 1;
-      hints.push(...resultHints(doc));
-      continue;
+    } else {
+      const { _id, _creationTime, ...sourceValues } = existing;
+      if (sameValues(sourceValues, doc)) {
+        unchanged += 1;
+        continue;
+      }
+      hints.push(...resultHints(existing));
+      await ctx.db.replace(_id, doc);
+      updated += 1;
     }
-    const existing = pickStored(matches, row.name);
-    for (const copy of matches) {
-      if (copy === existing) continue;
-      hints.push(...resultHints(copy));
-      await ctx.db.delete(copy._id);
-      duplicates += 1;
-    }
-    const { _id, _creationTime, legacyId, lifterId, lifterMatch, soleLifterId, ...sourceValues } = existing;
-    byKey.set(key, [...otherEditions, { ...doc, legacyId, lifterId, lifterMatch, soleLifterId, _id, _creationTime }]);
-    if (sameValues(sourceValues, doc)) {
-      unchanged += 1;
-      continue;
-    }
-    hints.push(...resultHints(existing));
-    await ctx.db.replace(_id, { ...doc, legacyId, lifterId, lifterMatch, soleLifterId });
-    updated += 1;
+    if (conflict || existing?.identityConflict) relink.add(normalizeName(row.name));
     hints.push(...resultHints(doc));
   }
+  for (const key of relink) await queueRelink(ctx, key);
   if (hints.length > 0) {
     await writeHistories(ctx, athleteKeys(hints));
     await recordWrite(ctx, 'lifting_results', hints);
   }
-  return { inserted, updated, unchanged, duplicates };
+  return { inserted, updated, unchanged, duplicates: duplicates.length, ambiguous };
 }
 
 function sameValues(a: Record<string, unknown>, b: Record<string, unknown>): boolean {
@@ -235,6 +301,8 @@ export const pruneEventResults = internalMutation({
       await eventResultDocs(ctx, eventId)
     ).filter((row) => row.federation === federation && !row.adaptive && dates.some((date) => sameEditionDates(row.date, date)));
     const stale = stored.filter((row) => !kept.has(resultKey(row)));
+    const unresolved = stored.filter(unresolvedResult);
+    if (unresolved.length) throw new Error(`event ${eventId}: ${ambiguousResults(unresolved.length)}`);
     const dropped = stale.filter((row) => !names.has(normalizeName(row.name)));
     const retitled = stale.filter((row) => names.has(normalizeName(row.name)));
     if (!allowShrink && exceedsShrink(dropped.length, stored.length - retitled.length, RESULT_PRUNE_LIMIT)) {
@@ -386,7 +454,15 @@ export const linkLifterResults = internalMutation({
         sources = given;
       }
       const hints: WriteHint[] = [];
-      const links = rows.map((row) => linkFor(row, lifters, sources));
+      const proposed = rows.map((row) => linkFor(row, lifters, sources));
+      const links = proposed.map((link, index) => {
+        const row = itemAt(rows, index);
+        if (!row.identityConflict || !link) return link;
+        if (row.identityConflict === 'unmatched' || link.lifterMatch !== 'history') return null;
+        const shared = rows.some((other, i) => i !== index && other.eventId === row.eventId && resultKey(other) === resultKey(row) &&
+          sameEditionDates(other.date, row.date) && proposed[i]?.lifterId === link.lifterId);
+        return shared ? null : link;
+      });
       const soles = soleLifterIds(rows, links.map((link) => link?.lifterId), lifters);
       rows.forEach((row, index) => {
         const link = links[index] ?? null;

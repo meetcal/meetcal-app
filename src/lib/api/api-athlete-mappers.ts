@@ -52,6 +52,7 @@ export type ApiLiftingResult = {
   cj_best?: number | null;
   total?: number | null;
   adaptive?: boolean | null;
+  identity_conflict?: true;
 };
 
 export type ApiYearBests = {
@@ -117,6 +118,7 @@ function fallbackEventId(meet: string, date: string, name: string): string {
 
 export function readApiLiftingResult(row: unknown): AthleteMeetResult {
   assertObject(row, 'lifting result');
+  if (row.identity_conflict !== undefined && row.identity_conflict !== true) throw new Error('Invalid lifting result identity conflict');
   const meet = nullableString(row.meet) ?? '';
   const date = nullableString(row.date) ?? '';
   const name = nullableString(row.name) ?? '';
@@ -136,6 +138,7 @@ export function readApiLiftingResult(row: unknown): AthleteMeetResult {
     cj3: nullableNumber(row.cj3),
     cj_best: nullableNumber(row.cj_best),
     total: nullableNumber(row.total),
+    ...(row.identity_conflict ? { identity_conflict: true } : {}),
     ...(typeof row.lifter_id === 'string' && row.lifter_id !== '' ? { lifter_id: row.lifter_id } : {}),
   };
 }

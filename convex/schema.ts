@@ -89,6 +89,7 @@ export const wchResultFileFields = {
 export const lifterMatch = v.union(v.literal('history'), v.literal('fit'));
 
 export const lifterLinkFields = {
+    identityConflict: v.optional(v.union(v.literal('collision'), v.literal('unmatched'))),
     lifterId: v.optional(v.string()),
     lifterMatch: v.optional(lifterMatch),
     soleLifterId: v.optional(v.string()),

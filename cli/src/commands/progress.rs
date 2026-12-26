@@ -8,7 +8,7 @@ use crate::utils::cell::Cell;
 use crate::utils::output::{self, Report, Rows, column};
 use crate::utils::stats::{
     Lift, QPOINTS_LABEL, SINCLAIR_LABEL, attempt_habits, bombed_out, chronological_indexes,
-    pr_flags_at, row_qpoints, row_sinclair, valid_total,
+    only_unresolved, pr_flags_at, row_qpoints, row_sinclair, valid_total,
 };
 use meetcal_wire::answers::LiftingResult;
 use meetcal_wire::answers::PrMarks;
@@ -55,6 +55,11 @@ pub(crate) fn report(
     prs: &PrMarks,
     since: Option<i32>,
 ) -> Report {
+    let when_empty = if !rows.is_empty() && rows.iter().all(|row| row.identity_conflict) {
+        only_unresolved(name)
+    } else {
+        format!("No results for {name} in that range.")
+    };
     let from = since.map(|year| format!("{year:04}-01-01"));
     let shown: Vec<(&LiftingResult, _)> = chronological_indexes(rows)
         .into_iter()
@@ -95,7 +100,7 @@ pub(crate) fn report(
         .table("results", Rows::new(columns, results))
         .headed("trend", "TREND", trend(&rows))
         .headed("attempts", "ATTEMPT HABITS", attempts(&rows))
-        .when_empty(format!("No results for {name} in that range."))
+        .when_empty(when_empty)
 }
 
 fn trend(rows: &[&LiftingResult]) -> Rows {
@@ -275,6 +280,14 @@ mod tests {
         assert_eq!(json["results"], serde_json::json!([]));
         assert_eq!(json["trend"], serde_json::json!([]));
         assert_eq!(json["attempts"], serde_json::json!([]));
+    }
+
+    #[test]
+    fn an_athlete_with_only_unresolved_results_is_not_said_to_have_none() {
+        let mut row = crate::utils::stats::tests::raw_row([60.0, 63.0, 0.0], [75.0, 80.0, 0.0]);
+        row.identity_conflict = true;
+        let shown = report("Ada", &[row], &PrMarks::default(), None).to_text();
+        assert_eq!(shown, only_unresolved("Ada"));
     }
 
     #[test]

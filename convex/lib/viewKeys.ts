@@ -8,6 +8,8 @@ export const unescapeKeyPart = (escaped: string) => escaped.replace(/%7C|%25/g, 
 export const natKey = (federation: string, ageCategory: string) =>
   `nat|${escapeKeyPart(federation)}|${escapeKeyPart(ageCategory)}`;
 
+export const natHintKey = (federation: string, ageCategory: string) => JSON.stringify([federation, ageCategory]);
+
 export type MeetViewPart =
   | 'package_static'
   | 'schedule'
@@ -164,7 +166,7 @@ export function viewDependencies(key: string): ViewDependencies | null {
       return part === 'timelines' || part === 'stats' ? { hints, roster: { meet, part } } : { hints };
     }
     case 'nat':
-      return { hints: [{ kind: 'nat', key: JSON.stringify([parsed.federation, parsed.ageCategory]) }] };
+      return { hints: [{ kind: 'nat', key: natHintKey(parsed.federation, parsed.ageCategory) }] };
     case 'adaptive':
       return { hints: [{ kind: 'adaptive', key: '1' }] };
     case 'wso':

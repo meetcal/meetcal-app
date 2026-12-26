@@ -58,15 +58,16 @@ const storedHistory = Effect.fnUntraced(function* (athleteName: string) {
   return yield* storedLiftingResults(getAthleteHistoryKey(legacyName));
 });
 
-type MeetRowsMatch = { rows: AthleteMeetResult[]; seen: Set<string> };
+type MeetRowsMatch = { rows: AthleteMeetResult[]; meetOfEvent: Map<string, string> };
 
-function addMatchingRows(matchesByName: ReadonlyMap<string, MeetRowsMatch>, meetResults: readonly AthleteMeetResult[]): void {
+function addMatchingRows(matchesByName: ReadonlyMap<string, MeetRowsMatch>, meetId: string, meetResults: readonly AthleteMeetResult[]): void {
   for (const result of meetResults) {
     const match = matchesByName.get(normalizeAthleteName(result.name));
     if (!match) continue;
-    const dedupeKey = `${result.event_id || result.meet}-${result.date}-${result.name}`;
-    if (match.seen.has(dedupeKey)) continue;
-    match.seen.add(dedupeKey);
+    const event = JSON.stringify([`${result.event_id}`, result.meet, result.date]);
+    const newestCopy = match.meetOfEvent.get(event) ?? meetId;
+    if (newestCopy !== meetId) continue;
+    match.meetOfEvent.set(event, meetId);
     match.rows.push(result);
   }
 }
@@ -75,12 +76,13 @@ const newestFirst = (rows: readonly AthleteMeetResult[]) => [...rows].sort((a, b
 
 const resultsFromSavedMeets = Effect.fnUntraced(function* (athleteNames: readonly string[]) {
   const matchesByName = new Map<string, MeetRowsMatch>();
-  for (const name of athleteNames) matchesByName.set(normalizeAthleteName(name), { rows: [], seen: new Set() });
+  for (const name of athleteNames) matchesByName.set(normalizeAthleteName(name), { rows: [], meetOfEvent: new Map() });
 
   const store = yield* offlineStore;
-  for (const meetId of Object.keys(store.meets)) {
+  const newestResultsFirst = Object.entries(store.meets).sort(([, a], [, b]) => (b.resultsSavedAt ?? 0) - (a.resultsSavedAt ?? 0) || b.lastSyncTime - a.lastSyncTime);
+  for (const [meetId] of newestResultsFirst) {
     const meetResults = yield* storedLiftingResults(liftingResultsStorageKey(meetId));
-    yield* decoding(() => addMatchingRows(matchesByName, meetResults));
+    yield* decoding(() => addMatchingRows(matchesByName, meetId, meetResults));
   }
   return yield* decoding(() =>
     athleteNames.map((name) => [name, newestFirst(matchesByName.get(normalizeAthleteName(name))?.rows ?? [])] as const),

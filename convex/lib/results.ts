@@ -1,8 +1,34 @@
 import { isListOf, isRecord } from './json';
 import type { Doc } from '../_generated/dataModel';
+import { groupBy } from './groupBy';
 import { normalizeName } from './names';
 import { compareBytes } from './sort';
 import { isValidIsoDate } from './validation';
+
+type ResultIdentity = { meet: string; name: string; age?: string | null };
+
+export const resultKey = (row: ResultIdentity) => JSON.stringify([row.meet, normalizeName(row.name), row.age ?? null]);
+
+export function resultBatches<T extends ResultIdentity & { eventId: string }>(rows: T[], limit: number): T[][] {
+  const batches: T[][] = [];
+  let batch: T[] = [];
+  for (const group of groupBy(rows, (row) => JSON.stringify([row.eventId, resultKey(row)])).values()) {
+    if (group.length > limit) throw new Error(`ambiguous result group exceeds ${limit} rows for event ${group[0]?.eventId}`);
+    if (batch.length + group.length > limit) {
+      batches.push(batch);
+      batch = [];
+    }
+    batch.push(...group);
+  }
+  if (batch.length) batches.push(batch);
+  return batches;
+}
+
+export const unresolvedResult = (row: Pick<Doc<'lifting_results'>, 'identityConflict' | 'lifterId'>) => row.identityConflict !== undefined && !row.lifterId;
+
+export const listedInSource = (row: Pick<Doc<'lifting_results'>, 'identityConflict'>) => row.identityConflict !== 'unmatched';
+
+export const ambiguousResults = (count: number) => `${count} ambiguous results preserved; resolve them with the steps in docs/backend.md (Ambiguous Results)`;
 
 export const UNDATED_RESULT_DATE = '1970-01-01';
 
@@ -32,6 +58,7 @@ export type ApiLiftingResult = {
   adaptive: boolean;
   lifter_id?: string;
   sole_lifter_id?: string;
+  identity_conflict?: true;
   province?: string;
 };
 
@@ -55,6 +82,7 @@ export function toApiLiftingResult(row: Doc<'lifting_results'>): ApiLiftingResul
     cj_best: row.cjBest ?? 0,
     total: row.total ?? 0,
     adaptive: row.adaptive,
+    ...(unresolvedResult(row) ? { identity_conflict: true } : {}),
     ...(row.lifterId === undefined ? {} : { lifter_id: row.lifterId }),
     ...(row.soleLifterId === undefined ? {} : { sole_lifter_id: row.soleLifterId }),
   };
@@ -108,5 +136,11 @@ export function accumulateBests(bests: YearBests, row: Doc<'lifting_results'>): 
 
 export function compareNewestFirst(a: Doc<'lifting_results'>, b: Doc<'lifting_results'>): number {
   if (a.date !== b.date) return a.date < b.date ? 1 : -1;
+  if (a.age !== b.age) return compareBytes(a.age ?? '', b.age ?? '');
+  if (a.identityConflict || b.identityConflict) {
+    if (!a.identityConflict) return -1;
+    if (!b.identityConflict) return 1;
+    return compareBytes(JSON.stringify(toApiLiftingResult(a)), JSON.stringify(toApiLiftingResult(b)));
+  }
   return b._creationTime - a._creationTime;
 }

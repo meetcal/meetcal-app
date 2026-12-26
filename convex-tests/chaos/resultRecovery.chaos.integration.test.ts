@@ -1,0 +1,342 @@
+import { afterEach, expect, it, vi } from 'vitest';
+import { api, internal } from '../../convex/_generated/api';
+import { chunks } from '../../convex/lib/concurrency';
+import { MAX_NAME_LIST_LEN } from '../../convex/lib/requestLimits';
+import { natKey } from '../../convex/lib/viewKeys';
+import { storedViews } from './viewOracle';
+import { advanceClock, chaosBackend, injectedFailure, installChaosClock, interruptBeforeSteps, runAllJobsInScheduledOrder, withActionSteps } from './world';
+
+installChaosClock(Date.parse('2026-10-15T12:00:00Z'));
+afterEach(() => { vi.unstubAllGlobals(); });
+
+const pass = 'fixture';
+const meet = 'Riverbend Open';
+const age = "Open Women's 63kg";
+const name = 'Avery Vale';
+const first = { eventId: '910001', date: '2026-09-12', meet, name, age, bodyWeight: 58.2, snatchBest: 63, cjBest: 80, total: 143, federation: 'USAW', adaptive: false };
+const corrected = { ...first, snatchBest: 64, cjBest: 82, total: 146 };
+const ranking = { pass, federation: 'USAW', ageCategory: age };
+
+async function backend() {
+  const t = chaosBackend();
+  await t.run(async (ctx) => { await ctx.db.insert('access_passes', { current: pass, previous: null, rotatedAt: Date.now() }); });
+  return t;
+}
+
+it('keeps every distinct performance independent of source order and ranks namesakes only after history confirmation', async () => {
+  const a = { ...first, age: 'Open' };
+  const b = { ...a, bodyWeight: 93.1, snatchBest: 111, cjBest: 140, total: 251 };
+  const prior = { ...a, date: '2025-09-13', snatchBest: 60, total: 140 };
+  const open = { ...ranking, ageCategory: 'Open' };
+  const answers = new Set<string>();
+  for (const rows of [[a, b, prior], [prior, b, a], [a, prior, b], [b, prior, a], [prior, a, b], [b, a, prior]]) {
+    const t = await backend();
+    expect(await t.mutation(internal.ingest.upsertLiftingResults, { rows })).toMatchObject({ inserted: 3, ambiguous: 2 });
+    await t.mutation(internal.views.markHistoriesReady, {});
+    const history = await t.query(api.results.byNames, { names: [name], pass });
+    const results = await t.query(api.results.byMeet, { meet, pass });
+    const ranked = await t.query(api.reference.nationalRankings, open);
+    answers.add(JSON.stringify([history, results, ranked]));
+    for (const json of [results.json, history.json]) {
+      expect(JSON.parse(json ?? 'null')).toMatchObject([
+        { date: '2026-09-12', body_weight: 58.2, total: 143, identity_conflict: true },
+        { date: '2026-09-12', body_weight: 93.1, total: 251, identity_conflict: true },
+        { date: '2025-09-13', total: 140 },
+      ]);
+    }
+    expect(JSON.parse(ranked.json ?? 'null')).toEqual([{ name, total: 140, rank: 1 }]);
+    expect(await t.query(api.results.yearBests, { pass, name, cutoffDate: '2026-01-01' })).toEqual({ best_snatch: 0, best_cj: 0, best_total: 0 });
+    const replay = await t.mutation(internal.ingest.upsertLiftingResults, { rows: [...rows].reverse() });
+    expect(replay).toMatchObject({ inserted: 0, updated: 0, duplicates: 0, unchanged: 3, ambiguous: 2 });
+    const sightings = ['10', '20'].map((athleteId) => ({ athleteId, name, membership: null, date: a.date, gender: null, birthYear: null, club: null, wso: null }));
+    await t.mutation(internal.ingest.upsertLifters, { sightings });
+    const source = ({ date, meet, age, total, snatchBest, cjBest }: typeof a) => ({ date, meet, age, total, snatchBest, cjBest });
+    const histories = [{ athleteId: '10', results: [source(prior), source(a)] }, { athleteId: '20', results: [source(b)] }];
+    await t.mutation(internal.ingest.linkLifterResults, { names: [{ nameKey: 'avery vale', histories }] });
+    expect(await t.mutation(internal.ingest.upsertLiftingResults, { rows })).toMatchObject({ unchanged: 3, ambiguous: 0 });
+    const choice = await t.query(api.results.athlete, { name, pass });
+    expect(choice).toMatchObject({ kind: 'choose', other_results: 0, lifters: [{ id: '10', results: 2 }, { id: '20', results: 1 }] });
+    expect(JSON.parse((await t.query(api.reference.nationalRankings, open)).json ?? 'null')).toEqual([{ name, total: 251, rank: 1 }, { name, total: 143, rank: 2 }]);
+    const correction = { ...corrected, age: 'Open' };
+    const revised = rows.map((row) => row === a ? correction : row);
+    expect(await t.mutation(internal.ingest.upsertLiftingResults, { rows: revised })).toMatchObject({ updated: 1, unchanged: 2, ambiguous: 1 });
+    expect(JSON.parse((await t.query(api.results.byNames, { names: [name], pass })).json)).toMatchObject([
+      { total: 146, identity_conflict: true }, { total: 251, lifter_id: '20' }, { total: 140, lifter_id: '10' },
+    ]);
+    const confirmed = [{ athleteId: '10', results: [source(prior), source(correction)] }, { athleteId: '20', results: [source(b)] }];
+    await t.mutation(internal.ingest.linkLifterResults, { names: [{ nameKey: 'avery vale', histories: confirmed }] });
+    expect(await t.mutation(internal.ingest.upsertLiftingResults, { rows: revised.reverse() })).toMatchObject({ inserted: 0, updated: 0, unchanged: 3, ambiguous: 0 });
+    expect(JSON.parse((await t.query(api.reference.nationalRankings, open)).json ?? 'null')).toEqual([{ name, total: 251, rank: 1 }, { name, total: 146, rank: 2 }]);
+  }
+  expect(answers.size).toBe(1);
+});
+
+const sighting = (athleteId: string) => ({ athleteId, name, membership: null, date: first.date, gender: null, birthYear: null, club: null, wso: null });
+const sourceOf = ({ date, meet, age, total, snatchBest, cjBest }: typeof first) => ({ date, meet, age, total, snatchBest, cjBest });
+const heavier = { ...first, bodyWeight: 60.1, snatchBest: 111, cjBest: 140, total: 251 };
+
+it('places unresolved lifters without crediting them, and counts what the meet lists in its own figures', async () => {
+  const t = await backend();
+  const zoe = { ...first, name: 'Zoe Last', snatchBest: 60, total: 140 };
+  await t.mutation(internal.ingest.upsertLiftingResults, { rows: [first, heavier, zoe] });
+  const medals = (members: string[]) => t.query(api.results.groupMedals, { meets: [meet], members, pass });
+  expect(await medals(['Zoe Last'])).toEqual([{ year: '2026', gold: 0, silver: 0, bronze: 1 }]);
+  expect(await medals([name])).toEqual([{ year: '2026', gold: 0, silver: 0, bronze: 0 }]);
+  expect(await t.query(api.results.meetSummaries, { meets: [meet], pass })).toMatchObject([{ athletes: 3, average_total: 178 }]);
+  expect(JSON.parse((await t.query(api.meets.attendance, { meets: [meet] })).json)).toMatchObject([{ lifters: 2 }]);
+  await t.run(async (ctx) => {
+    for (const name of [first.name, zoe.name]) {
+      await ctx.db.insert('athletes', { meet, name, memberId: '', age: 25, club: `${name} Club`, wso: 'Fixture', gender: 'Women', weightClass: '63kg', entryTotal: 0, adaptive: false });
+    }
+  });
+  expect(await t.query(api.reference.clubMeetStats, { meet, club: 'Zoe Last Club', pass })).toMatchObject({
+    athlete_results: [{ name: 'Zoe Last', snatch_medal: 'bronze', cj_medal: 'silver', total_medal: 'bronze' }],
+  });
+  expect(await t.query(api.reference.clubMeetStats, { meet, club: `${name} Club`, pass })).toMatchObject({ total_athletes: 1, athlete_results: [], total_weight_lifted: 0 });
+});
+
+it('merges copies of one performance stored under nearby dates and keeps the confirmed link', async () => {
+  for (const linkedDate of ['2026-09-12', '2026-09-14']) {
+    const t = await backend();
+    await t.run(async (ctx) => {
+      for (const date of ['2026-09-12', '2026-09-14']) {
+        await ctx.db.insert('lifting_results', { ...first, date, nameKey: 'avery vale', ...(date === linkedDate ? { lifterId: '10', lifterMatch: 'history' as const } : {}) });
+      }
+    });
+    expect(await t.mutation(internal.ingest.upsertLiftingResults, { rows: [first] })).toMatchObject({ duplicates: 1, ambiguous: 0 });
+    expect(await t.run(async (ctx) => (await ctx.db.query('lifting_results').collect()).map((row) => [row.date, row.lifterId, row.identityConflict ?? 'none']))).toEqual([[first.date, '10', 'none']]);
+  }
+});
+
+it('stores new rows of a partial table beside an old unmatched row, which deleting the group and replaying resolves', async () => {
+  const t = await backend();
+  await t.mutation(internal.ingest.upsertLiftingResults, { rows: [first] });
+  const pair = [corrected, heavier];
+  expect(await t.mutation(internal.ingest.upsertLiftingResults, { rows: pair })).toMatchObject({ ambiguous: 3 });
+  const rows = [...pair, { ...first, name: 'Zoe Last' }];
+  expect(await t.mutation(internal.ingest.upsertLiftingResults, { rows, incomplete: true })).toMatchObject({ inserted: 1, updated: 0, unchanged: 2 });
+  await t.mutation(internal.ingest.deleteLiftingResults, { keys: [{ eventId: first.eventId, meet, name, age }] });
+  expect(await t.mutation(internal.ingest.upsertLiftingResults, { rows })).toMatchObject({ inserted: 2, unchanged: 1, ambiguous: 2 });
+  await t.mutation(internal.ingest.upsertLifters, { sightings: [sighting('10'), sighting('20')] });
+  const histories = [{ athleteId: '10', results: [sourceOf(corrected)] }, { athleteId: '20', results: [sourceOf(heavier)] }];
+  await t.mutation(internal.ingest.linkLifterResults, { names: [{ nameKey: 'avery vale', histories }] });
+  expect(await t.mutation(internal.ingest.upsertLiftingResults, { rows })).toMatchObject({ unchanged: 3, ambiguous: 0 });
+});
+
+it('relinks the remaining row once its conflict is cleared', async () => {
+  const t = await backend();
+  await t.mutation(internal.ingest.upsertLifters, { sightings: [sighting('10')] });
+  await t.mutation(internal.ingest.upsertLiftingResults, { rows: [first, heavier] });
+  await t.mutation(internal.ingest.linkLifterResults, { names: [{ nameKey: 'avery vale', histories: [{ athleteId: '10', results: [] }] }] });
+  const queued = () => t.run(async (ctx) => (await ctx.db.query('lifter_relinks').collect()).map((row) => row.nameKey));
+  expect(await queued()).toEqual([]);
+  await t.run(async (ctx) => {
+    for (const row of await ctx.db.query('lifting_results').collect()) if (row.total === 251) await ctx.db.delete(row._id);
+  });
+  expect(await t.mutation(internal.ingest.upsertLiftingResults, { rows: [first] })).toMatchObject({ updated: 1, ambiguous: 0 });
+  expect(await queued()).toEqual(['avery vale']);
+  await t.mutation(internal.ingest.linkLifterResults, { names: [{ nameKey: 'avery vale', histories: [{ athleteId: '10', results: [sourceOf(first)] }] }] });
+  expect(await t.run(async (ctx) => (await ctx.db.query('lifting_results').collect()).map((row) => row.lifterId))).toEqual(['10']);
+});
+
+it('falls back to the latest confirmed meet when the newest results are unresolved', async () => {
+  const t = await backend();
+  const prior = { ...first, eventId: '900000', meet: 'Earlier Open', date: '2024-09-13', snatchBest: 60, total: 140 };
+  await t.mutation(internal.ingest.upsertLiftingResults, { rows: [prior, first, heavier] });
+  await t.mutation(internal.views.markHistoriesReady, {});
+  const bests = await t.query(api.results.bests, { pass, names: [name], cutoffDate: '2025-10-15', latestWhenEmpty: true });
+  expect(JSON.stringify(bests)).toContain('"best_total":140');
+  const newest = async (t: Awaited<ReturnType<typeof backend>>) => JSON.parse((await t.query(api.results.byNames, { names: [name], latestOnly: true, pass })).json);
+  expect(await newest(t)).toMatchObject([{ total: 140 }]);
+});
+
+it('queues an unchanged unresolved row on every read, so a history that lags the table still links it', async () => {
+  const t = await backend();
+  await t.mutation(internal.ingest.upsertLifters, { sightings: [sighting('10'), sighting('20')] });
+  const rows = [corrected, heavier];
+  await t.mutation(internal.ingest.upsertLiftingResults, { rows });
+  const relink = (own: typeof first) => t.mutation(internal.ingest.linkLifterResults, {
+    names: [{ nameKey: 'avery vale', histories: [{ athleteId: '10', results: [sourceOf(own)] }, { athleteId: '20', results: [sourceOf(heavier)] }] }],
+  });
+  await relink(first);
+  expect(await t.mutation(internal.ingest.upsertLiftingResults, { rows })).toMatchObject({ unchanged: 2, ambiguous: 1 });
+  expect(await t.run(async (ctx) => (await ctx.db.query('lifter_relinks').collect()).map((row) => row.nameKey))).toEqual(['avery vale']);
+  await relink(corrected);
+  expect(await t.mutation(internal.ingest.upsertLiftingResults, { rows })).toMatchObject({ unchanged: 2, ambiguous: 0 });
+  expect(await t.run(async (ctx) => (await ctx.db.query('lifter_relinks').collect()).length)).toBe(0);
+});
+
+it('gives an unresolved row no place when its division and entries leave the weight class open', async () => {
+  const t = await backend();
+  const open = (row: typeof first) => ({ ...row, age: 'Open' });
+  const zoe = { ...first, name: 'Zoe Last', snatchBest: 70, total: 150 };
+  await t.run(async (ctx) => {
+    for (const [name, weightClass] of [[first.name, '58kg'], [first.name, '94kg'], [zoe.name, '58kg']] as const) {
+      await ctx.db.insert('athletes', { meet, name, memberId: '', age: 25, club: 'Fixture Club', wso: 'Fixture', gender: 'Women', weightClass, entryTotal: 0, adaptive: false });
+    }
+  });
+  await t.mutation(internal.ingest.upsertLiftingResults, { rows: [first, heavier, zoe].map(open) });
+  expect(await t.query(api.results.groupMedals, { meets: [meet], members: [zoe.name], pass })).toMatchObject([{ gold: 1 }]);
+  expect(await t.query(api.reference.clubMeetStats, { meet, club: 'Fixture Club', pass })).toMatchObject({ athlete_results: [{ name: zoe.name, total_medal: 'gold' }] });
+});
+
+it('places each meet by its own roster when one call asks for several', async () => {
+  const t = await backend();
+  const other = { eventId: '910002', meet: 'Lakeside Open' };
+  const zoe = { ...first, name: 'Zoe Last', age: 'Open', snatchBest: 60, total: 140 };
+  const cy = { ...zoe, ...other, name: 'Cy Fixture' };
+  await t.run(async (ctx) => {
+    for (const [at, name, weightClass] of [[meet, first.name, '63kg'], [meet, zoe.name, '63kg'], [other.meet, first.name, '58kg'], [other.meet, zoe.name, '58kg'], [other.meet, cy.name, '58kg']] as const) {
+      await ctx.db.insert('athletes', { meet: at, name, memberId: '', age: 25, club: 'Fixture Club', wso: 'Fixture', gender: 'Women', weightClass, entryTotal: 0, adaptive: false });
+    }
+  });
+  await t.mutation(internal.ingest.upsertLiftingResults, { rows: [{ ...first, age: 'Open' }, { ...heavier, age: 'Open' }, zoe, { ...zoe, ...other, total: 150, snatchBest: 70 }, cy] });
+  const medals = (meets: string[], member: string) => t.query(api.results.groupMedals, { meets, members: [member], pass });
+  expect(await medals([meet], zoe.name)).toEqual([{ year: '2026', gold: 0, silver: 0, bronze: 1 }]);
+  for (const meets of [[meet, other.meet], [other.meet, meet]]) {
+    expect(await medals(meets, zoe.name)).toEqual([{ year: '2026', gold: 1, silver: 0, bronze: 1 }]);
+    expect(await medals(meets, cy.name)).toEqual([{ year: '2026', gold: 0, silver: 1, bronze: 0 }]);
+  }
+});
+
+const filler = Array.from({ length: 199 }, (_, i) => `Fixture ${String(i).padStart(3, '0')}`);
+
+function mockMeet(source: typeof first[], complete = true) {
+  const event = { meet, start_date: first.date, action: [{ route: '/events/910001' }] };
+  const table = source.map((row) => ({ lifter: row.name, age_category: row.age, body_weight_kg: row.bodyWeight, best_snatch: row.snatchBest, best_cj: row.cjBest, total: row.total }));
+  vi.stubGlobal('fetch', async (url: string) => {
+    if (url.endsWith('/public/rankings/')) return new Response('<script>window.env = {"RANKINGS_DOMAIN_URL":"https://example.test","SERVICES_API_PUBLIC_KEY":"fixture"};</script>');
+    if (new URL(url).pathname === '/api/events/table/data') return Response.json({ data: [event], total: 1 });
+    return Response.json({ data: table, total: complete ? table.length : undefined });
+  });
+}
+
+it('never replaces a stored performance from a partial table, then accepts the complete correction', async () => {
+  const t = await backend();
+  const sync = () => t.action(internal.scrapers.sport80.run, { only: ['910001'], years: [2026] });
+  await t.mutation(internal.ingest.upsertLiftingResults, { rows: [first] });
+  mockMeet([corrected], false);
+  await expect(sync()).rejects.toThrow('Riverbend Open');
+  expect(JSON.parse((await t.query(api.results.byNames, { names: [name], pass })).json)).toMatchObject([{ total: 143 }]);
+  mockMeet([corrected, heavier], false);
+  await expect(sync()).rejects.toThrow('refusing to replace stored results');
+  mockMeet([first, heavier], false);
+  const both = await sync().then(() => '', String);
+  expect(both).toContain('2 ambiguous results preserved');
+  expect(both).toContain('stale results not deleted');
+  await t.run(async (ctx) => {
+    for (const row of await ctx.db.query('lifting_results').collect()) if (row.total === 251) await ctx.db.delete(row._id);
+  });
+  mockMeet([corrected]);
+  expect((await sync()).outcomes).toMatchObject([{ updated: 1, inserted: 0 }]);
+  expect(JSON.parse((await t.query(api.results.byNames, { names: [name], pass })).json)).toMatchObject([{ total: 146 }]);
+});
+
+it('keeps separate divisions in stable order without treating them as namesake conflicts', async () => {
+  const junior = { ...first, age: "Junior Women's 63kg" };
+  const answers = new Set<string>();
+  for (const rows of [[first, junior], [junior, first]]) {
+    const t = await backend();
+    expect(await t.mutation(internal.ingest.upsertLiftingResults, { rows })).toMatchObject({ inserted: 2, ambiguous: 0 });
+    answers.add((await t.query(api.results.byNames, { names: [name], pass })).json);
+  }
+  expect(answers.size).toBe(1);
+});
+
+it('alerts before pruning when the first and last source rows collide across the batch boundary', async () => {
+  const t = await backend();
+  await t.mutation(internal.ingest.upsertLiftingResults, { rows: [{ ...first, name: 'Still stored' }] });
+  const source = [first, ...filler.map((name) => ({ ...first, name })), corrected];
+  for (const rows of [source, [...source].reverse()]) {
+    mockMeet(rows);
+    await expect(t.action(internal.scrapers.sport80.run, { only: ['910001'], years: [2026] })).rejects.toThrow('2 ambiguous results preserved');
+    const history = await t.query(api.results.byNames, { names: [name], pass });
+    expect(JSON.parse(history.json)).toMatchObject([{ total: 143, identity_conflict: true }, { total: 146, identity_conflict: true }]);
+    expect(await t.run(async (ctx) => (await ctx.db.query('lifting_results').collect()).length)).toBe(202);
+  }
+  const other = { ...first, name: 'Still stored' };
+  for (const rows of [[other], [other, { ...first, age: 'Junior' }]]) {
+    mockMeet(rows);
+    await expect(t.action(internal.scrapers.sport80.run, { only: ['910001'], years: [2026], allowShrink: true })).rejects.toThrow('2 ambiguous results preserved');
+    const history = await t.query(api.results.byNames, { names: [name], pass });
+    expect(JSON.parse(history.json)).toEqual(expect.arrayContaining([
+      expect.objectContaining({ total: 143, identity_conflict: true }), expect.objectContaining({ total: 146, identity_conflict: true }),
+    ]));
+  }
+  await runAllJobsInScheduledOrder(t, 100);
+});
+
+it('keeps the last complete ranking if the same division changes between pages and refreshes both ends', async () => {
+  const t = await backend();
+  const division = { federation: 'USAW', ageCategory: age };
+  const last = { ...first, name: 'Zoe Last', date: '2026-09-13', snatchBest: 65, total: 145 };
+  const names = Array.from({ length: 999 }, (_, i) => `Name ${String(i).padStart(3, '0')}`);
+  await t.run(async (ctx) => {
+    for (const name of names) await ctx.db.insert('lifting_results', { ...first, name, snatchBest: 60, total: 140 });
+  });
+  const early = { ...first, date: '2026-09-11' };
+  await t.mutation(internal.ingest.upsertLiftingResults, { rows: [early, last] });
+  await t.action(internal.views.buildNat, division);
+  const before = await t.query(api.reference.nationalRankings, ranking);
+  let pages = 0;
+  await expect(withActionSteps(async (step) => {
+    if (step.name !== 'views:natPage' || ++pages !== 2) return;
+    await t.mutation(internal.ingest.upsertLiftingResults, { rows: [{ ...corrected, date: early.date }, { ...last, snatchBest: 62, total: 142 }] });
+  }, () => t.action(internal.views.buildNat, division))).rejects.toThrow('Results changed');
+  expect(await t.query(api.reference.nationalRankings, ranking)).toEqual(before);
+  await runAllJobsInScheduledOrder(t, 100);
+  const after = await t.query(api.reference.nationalRankings, { ...ranking, ifNoneMatch: before.etag });
+  expect(JSON.parse(after.json ?? 'null')).toEqual([{ name, total: 146, rank: 1 }, { name: 'Zoe Last', total: 142, rank: 2 }, ...names.map((name) => ({ name, total: 140, rank: 3 }))]);
+});
+
+it('recovers row 201 and a correction during a rebuild, then serves the exact source set and the new ranks', async () => {
+  const t = await backend();
+  mockMeet([corrected, ...filler.map((name) => ({ ...first, name, snatchBest: 65, total: 145 })), { ...first, name: 'Zoe Last', snatchBest: 70, total: 150 }]);
+  const sync = () => t.action(internal.scrapers.sport80.run, { only: ['910001'], years: [2026] });
+  await t.mutation(internal.ingest.upsertLiftingResults, { rows: [first, { ...first, name: 'Withdrawn' }] });
+  await t.action(internal.views.rebuildAll, {});
+  await runAllJobsInScheduledOrder(t, 100);
+  const before = await t.query(api.reference.nationalRankings, ranking);
+  expect(JSON.parse(before.json ?? 'null')).toEqual([{ name, total: 143, rank: 1 }, { name: 'Withdrawn', total: 143, rank: 1 }]);
+  const division = { federation: 'USAW', ageCategory: age };
+  const delayed = await t.action(internal.views.computeNat, division);
+  advanceClock(1000);
+  await t.action(internal.views.rebuildAll, {});
+  const stop = interruptBeforeSteps([{ before: 'ingest:upsertLiftingResults', occurrence: 1, what: 'stop' }], async (_, step) => { throw injectedFailure(step); });
+  await expect(withActionSteps(stop, sync)).rejects.toThrow('injected failure');
+  const names = () => t.run(async (ctx) => (await ctx.db.query('lifting_results').collect()).map((row) => row.name).sort());
+  expect(await names()).toEqual([name, ...filler, 'Withdrawn']);
+  expect(JSON.parse((await t.query(api.results.byNames, { names: [name], pass })).json)).toMatchObject([{ name, total: 146 }]);
+  let resumed: Awaited<ReturnType<typeof sync>>['outcomes'] | undefined;
+  await withActionSteps(async (step) => {
+    if (step.name !== 'views:storeNat' || resumed) return;
+    advanceClock(1000);
+    resumed = (await sync()).outcomes;
+  }, () => runAllJobsInScheduledOrder(t, 100));
+  expect(resumed).toMatchObject([{ inserted: 1, unchanged: 200, updated: 0, deleted: 1 }]);
+  expect(await names()).toEqual([name, ...filler, 'Zoe Last']);
+  await t.mutation(internal.views.storeNat, { ...division, ...delayed, count: 2 });
+  const expected = [{ name: 'Zoe Last', total: 150, rank: 1 }, { name, total: 146, rank: 2 }, ...filler.map((name) => ({ name, total: 145, rank: 3 }))];
+  for (const rebuild of [false, true]) {
+    if (rebuild) {
+      advanceClock(1000);
+      await t.action(internal.views.rebuildAll, {});
+      await runAllJobsInScheduledOrder(t, 100);
+    }
+    expect((await storedViews(t)).get(natKey('USAW', age))?.fresh).toBe(true);
+    const answer = await t.query(api.reference.nationalRankings, { ...ranking, ifNoneMatch: before.etag });
+    expect(JSON.parse(answer.json ?? 'null')).toEqual(expected);
+    const annual = await t.query(api.reference.nationalRankingsByYear, { ...ranking, year: '2026' });
+    expect(JSON.parse(annual.json ?? 'null')).toEqual(expected.map((row) => ({ ...row, date: '2026-09-12' })));
+    const results = await t.query(api.results.byMeet, { meet, pass });
+    const labels = [{ name, total: 146 }, ...filler.map((name) => ({ name, total: 145 })), { name: 'Zoe Last', total: 150 }];
+    expect(JSON.parse(results.json ?? 'null')).toMatchObject(labels);
+    for (const batch of chunks(labels, MAX_NAME_LIST_LEN)) {
+      const histories = await t.query(api.results.byNames, { names: batch.map((row) => row.name), pass });
+      expect(JSON.parse(histories.json)).toMatchObject(batch);
+    }
+    expect((await t.query(api.results.byNames, { names: ['Withdrawn'], pass })).json).toBe('[]');
+  }
+  expect((await sync()).outcomes).toMatchObject([{ inserted: 0, updated: 0, deleted: 0, unchanged: 201 }]);
+  expect(await t.query(internal.views.refreshHealth, {})).toMatchObject({ oldestHintAt: null, rebuildFailures: 0 });
+});

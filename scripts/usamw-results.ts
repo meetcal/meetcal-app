@@ -5,6 +5,7 @@ import * as Effect from 'effect/Effect';
 import * as Schema from 'effect/Schema';
 import * as mupdf from 'mupdf';
 import { errorMessage } from '../convex/lib/errors';
+import { ambiguousResults, resultBatches } from '../convex/lib/results';
 import { checkUsamwRows, parseUsamwRows, type PdfWord, type UsamwCheck, type UsamwResult } from '../convex/scrapers/parse/usamwResults';
 import { runScript } from './effects/run-script';
 import { attempt, UsageError } from './effects/script-error';
@@ -16,7 +17,7 @@ class PdfDownloadError extends Data.TaggedError('PdfDownloadError')<{ message: s
 class ResultsRefused extends Data.TaggedError('ResultsRefused')<{ message: string }> {}
 class IngestError extends Data.TaggedError('IngestError')<{ message: string }> {}
 
-const IngestCounts = Schema.Struct({ inserted: Schema.Finite, updated: Schema.Finite, unchanged: Schema.Finite });
+const IngestCounts = Schema.Struct({ inserted: Schema.Finite, updated: Schema.Finite, unchanged: Schema.Finite, ambiguous: Schema.Finite });
 const decodeIngestCounts = Schema.decodeUnknownEffect(Schema.fromJsonString(IngestCounts));
 
 function driveFileId(url: string): string | null {
@@ -138,8 +139,8 @@ function reportFailures({ rejected, unread, unplaced }: ScrapeResult) {
   for (const { line, problem } of unread) console.error(`  ${problem}\n    ${line}`);
 }
 
-const ingestBatch = Effect.fnUntraced(function* (rows: UsamwResult[], prod: boolean) {
-  const args = ['convex', 'run', 'ingest:upsertLiftingResults', JSON.stringify({ rows }), ...(prod ? ['--prod'] : [])];
+const ingestBatch = Effect.fnUntraced(function* (rows: UsamwResult[], incomplete: boolean, prod: boolean) {
+  const args = ['convex', 'run', 'ingest:upsertLiftingResults', JSON.stringify({ rows, incomplete }), ...(prod ? ['--prod'] : [])];
   const run = yield* attempt(() => spawnSync('bunx', args, { encoding: 'utf8' }));
   if (run.status !== 0) return yield* new IngestError({ message: `convex run failed:\n${run.stderr || run.stdout}` });
   return yield* decodeIngestCounts(run.stdout.slice(run.stdout.indexOf('{'))).pipe(
@@ -147,14 +148,18 @@ const ingestBatch = Effect.fnUntraced(function* (rows: UsamwResult[], prod: bool
   );
 });
 
-const ingest = Effect.fnUntraced(function* (rows: UsamwResult[], prod: boolean) {
+const ingest = Effect.fnUntraced(function* (rows: UsamwResult[], incomplete: boolean, prod: boolean) {
   const totals = { inserted: 0, updated: 0, unchanged: 0 };
-  for (let start = 0; start < rows.length; start += INGEST_BATCH_ROWS) {
-    const counts = yield* ingestBatch(rows.slice(start, start + INGEST_BATCH_ROWS), prod);
+  let ambiguous = 0;
+  const batches = yield* attempt(() => resultBatches(rows, INGEST_BATCH_ROWS));
+  for (const batch of batches) {
+    const counts = yield* ingestBatch(batch, incomplete, prod);
+    ambiguous += counts.ambiguous;
     totals.inserted += counts.inserted;
     totals.updated += counts.updated;
     totals.unchanged += counts.unchanged;
   }
+  if (ambiguous) return yield* new IngestError({ message: `every row was sent, but ${ambiguousResults(ambiguous)}` });
   return totals;
 });
 
@@ -190,7 +195,7 @@ const main = Effect.gen(function* () {
   if (!meet || !values.date || !values.pdf?.length) return yield* new UsageError({ message: USAGE });
   if (!/^\d{4}-\d{2}-\d{2}$/.test(values.date)) return yield* new UsageError({ message: '--date must be YYYY-MM-DD' });
   const scraped = yield* scrape(meet, values.date, values.pdf, values.adaptive ?? false);
-  const { rows, rejected } = scraped;
+  const { rows, rejected, unread } = scraped;
   reportFailures(scraped);
   if (!rows.length && !rejected.length) return yield* new ResultsRefused({ message: `Parsed 0 lifting result rows for ${meet}` });
   const refusal = refusalOf(scraped, values['skip-invalid'] ?? false);
@@ -202,7 +207,7 @@ const main = Effect.gen(function* () {
   }
   if (refusal) return yield* new ResultsRefused({ message: refusal });
   if (!rows.length) return yield* new ResultsRefused({ message: `No row of ${meet} passes the checks; nothing written` });
-  const totals = yield* ingest(rows, values.prod ?? false);
+  const totals = yield* ingest(rows, rejected.length + unread.length > 0, values.prod ?? false);
   console.log(`USAMW results for ${meet}: ${rows.length} parsed, ${totals.inserted} inserted, ${totals.updated} updated, ${totals.unchanged} unchanged`);
   return 0;
 });

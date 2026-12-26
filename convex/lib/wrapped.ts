@@ -36,7 +36,7 @@ const wasTaken = (attempt: number | null | undefined): attempt is number => type
 
 export type LiftedRow = Pick<
   ApiLiftingResult,
-  'meet' | 'date' | 'snatch1' | 'snatch2' | 'snatch3' | 'snatch_best' | 'cj1' | 'cj2' | 'cj3' | 'cj_best' | 'total'
+  'meet' | 'date' | 'snatch1' | 'snatch2' | 'snatch3' | 'snatch_best' | 'cj1' | 'cj2' | 'cj3' | 'cj_best' | 'total' | 'identity_conflict'
 >;
 
 const meetKey = (meet: string) => meet.trim().toLowerCase();
@@ -65,7 +65,7 @@ export function distinctLifts<Row extends LiftedRow>(rows: readonly Row[]): Row[
 }
 
 export function isCounted(row: LiftedRow): boolean {
-  return isPlausibleResult({
+  return !row.identity_conflict && isPlausibleResult({
     snatch1: row.snatch1,
     snatch2: row.snatch2,
     snatch3: row.snatch3,

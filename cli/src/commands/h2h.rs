@@ -162,22 +162,27 @@ pub(crate) fn report(first: &[LiftingResult], second: &[LiftingResult], cutoff: 
         (&first_name, first, first_wins),
         (&second_name, second, second_wins),
     ] {
-        let max =
-            |f: fn(&LiftingResult) -> Option<f64>| rows.iter().filter_map(f).fold(0.0, f64::max);
+        let rows = chronological(rows);
+        let max = |f: fn(&LiftingResult) -> Option<f64>| {
+            rows.iter().copied().filter_map(f).fold(0.0, f64::max)
+        };
         let best_sinclair = rows
             .iter()
+            .copied()
             .filter_map(row_sinclair)
             .fold(None, |best: Option<f64>, s| {
                 Some(best.map_or(s, |b| b.max(s)))
             });
         let best_qpoints = rows
             .iter()
+            .copied()
             .filter_map(row_qpoints)
             .fold(None, |best: Option<f64>, q| {
                 Some(best.map_or(q, |b| b.max(q)))
             });
         let recent = rows
             .iter()
+            .copied()
             .filter(|row| row.date.as_str() >= cutoff)
             .filter_map(valid_total)
             .fold(0.0, f64::max);
@@ -217,6 +222,23 @@ pub(crate) fn report(first: &[LiftingResult], second: &[LiftingResult], cutoff: 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_result_with_an_unresolved_identity_is_neither_a_meeting_nor_a_best() {
+        let raw_row = crate::utils::stats::tests::raw_row;
+        let own = raw_row([60.0, 63.0, 0.0], [75.0, 80.0, 0.0]);
+        let mut unresolved = raw_row([105.0, 111.0, 0.0], [130.0, 140.0, 0.0]);
+        unresolved.identity_conflict = true;
+        let json = report(
+            &[own.clone(), unresolved.clone()],
+            &[unresolved],
+            "2000-01-01",
+        )
+        .to_json();
+        assert_eq!(json["meetings"].as_array().map(Vec::len), Some(0));
+        assert_eq!(json["summary"][0]["best_total"], 143);
+        assert_eq!(json["summary"][1]["best_total"], 0);
+    }
     use crate::utils::stats::tests::row;
 
     #[test]
