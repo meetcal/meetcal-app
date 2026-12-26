@@ -5,7 +5,8 @@ import { useSavedSessions } from '@/contexts/SavedSessionsContext';
 import { useSelectedMeet } from '@/contexts/SelectedMeetContext';
 import { createWriteChain } from '@/lib/data/write-chain';
 import { readLatestSchedule } from '@/lib/database/latest-schedule';
-import { readSessionEditTimes } from '@/lib/session-edit-times';
+import { promised } from '@/lib/effects';
+import { sessionEditTimes } from '@/lib/session-edit-times';
 import { applyWatchChanges, parseWatchChanges } from '@/lib/watch-changes';
 import { buildWatchSnapshotContent } from '@/lib/watch-snapshot';
 import { resolvedMeetTimeZone } from '@/utils/timezone';
@@ -42,7 +43,7 @@ export function useWatchSync(): void {
     const handled = await applyWatchChanges(changes, {
       userId,
       savedSessions,
-      readEditTimes: readSessionEditTimes,
+      readEditTimes: (owner) => promised(sessionEditTimes(owner)),
       readSchedule: readLatestSchedule,
       saveSession,
       removeSession,

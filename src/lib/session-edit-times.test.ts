@@ -1,14 +1,8 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 
 import { clearAccountDeleted, markAccountDeleted } from "@/lib/deleted-accounts";
-import {
-  getSessionEditTimesKey,
-  hasEditSince,
-  MAX_SESSION_EDIT_TIMES,
-  readSessionEditTimes,
-  recordSessionEdits,
-  recordSessionsReset,
-} from "@/lib/session-edit-times";
+import { getSessionEditTimesKey, hasEditSince, MAX_SESSION_EDIT_TIMES } from "@/lib/session-edit-times";
+import { readSessionEditTimes, recordSessionEdits, recordSessionsReset } from "@/test-support/promised";
 
 let mockHasWatch = true;
 jest.mock("@/utils/watchBridge", () => ({ hasWatchBridge: () => mockHasWatch }));
@@ -40,7 +34,27 @@ describe("session edit times", () => {
   it("keeps the later time when an older edit is recorded after it", async () => {
     await recordSessionEdits(USER, ["a"], 200);
     await recordSessionEdits(USER, ["a"], 100);
-    expect((await readSessionEditTimes(USER)).sessions).toEqual({ a: 200 });
+    await recordSessionsReset(USER, "Meet", 200);
+    await recordSessionsReset(USER, "Meet", 100);
+    expect(await readSessionEditTimes(USER)).toEqual({ sessions: { a: 200 }, resets: { Meet: 200 } });
+  });
+
+  it("keeps both of two edits recorded at once, however long the second one waits for its read", async () => {
+    const getItem = jest.mocked(AsyncStorage.getItem);
+    const readItem = getItem.getMockImplementation()!;
+    let first = Promise.resolve();
+    let reads = 0;
+    getItem.mockImplementation(async (key) => {
+      reads += 1;
+      const readsBeforeTheFirstEditIsStored = reads === 2 && (await readItem(key)) === null;
+      const stored = await readItem(key);
+      if (readsBeforeTheFirstEditIsStored) await first;
+      return stored;
+    });
+    first = recordSessionEdits(USER, ["a"], 100);
+    await Promise.all([first, recordSessionEdits(USER, ["b"], 200)]);
+    getItem.mockImplementation(readItem);
+    expect((await readSessionEditTimes(USER)).sessions).toEqual({ a: 100, b: 200 });
   });
 
   it("stores nothing for a deleted account", async () => {
@@ -48,6 +62,7 @@ describe("session edit times", () => {
     await recordSessionEdits("user_gone", ["a"], 100);
     await expect(AsyncStorage.getItem(getSessionEditTimesKey("user_gone"))).resolves.toBeNull();
     clearAccountDeleted("user_gone");
+    expect(await readSessionEditTimes("user_gone")).toEqual({ sessions: {}, resets: {} });
   });
 
   it("keeps the newest edits once there are too many", async () => {
@@ -57,6 +72,11 @@ describe("session edit times", () => {
     const { sessions } = await readSessionEditTimes(USER);
     expect(Object.keys(sessions)).toHaveLength(MAX_SESSION_EDIT_TIMES);
     expect(sessions.new).toBe(200);
+
+    for (const meet of [...ids, "new"]) await recordSessionsReset(USER, meet, meet === "new" ? 200 : 100);
+    const { resets } = await readSessionEditTimes(USER);
+    expect(Object.keys(resets)).toHaveLength(MAX_SESSION_EDIT_TIMES);
+    expect(resets.new).toBe(200);
   });
 
   it("reads damaged storage as no edits", async () => {

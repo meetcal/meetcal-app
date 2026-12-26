@@ -11,7 +11,8 @@ import {
 import { createSerialQueue } from "@/lib/saved-sessions-queue";
 import { countPendingWrites, mergeServerSessions, readOutbox } from "@/lib/saved-sessions-outbox";
 import type { SavedSession } from "@/lib/saved-sessions-store";
-import { hasEditSince, readSessionEditTimes, recordSessionEdits } from "@/lib/session-edit-times";
+import { hasEditSince } from "@/lib/session-edit-times";
+import { readSessionEditTimes, recordSessionEdits } from "@/test-support/promised";
 import type { Schedule } from "@/types/schedule";
 
 jest.mock("@/lib/posthog", () => ({ posthog: { capture: jest.fn() } }));
@@ -118,6 +119,13 @@ describe("when a session was last edited", () => {
     await saveSession(deps, session);
     await removeSession(deps, session.id);
     expect((await editTimes())[session.id]).toBeGreaterThanOrEqual(before);
+  });
+
+  it("keeps a session removed that this phone does not hold when an older save of it arrives", async () => {
+    await expect(removeSession(deps, session.id, { editedAtMs: 200 })).resolves.toBe(true);
+    expect(await editTimes()).toEqual({ [session.id]: 200 });
+    await expect(saveSession(deps, session, { editedAtMs: 100 })).resolves.toBe(false);
+    expect(stored).toEqual([]);
   });
 
   it("is recorded for every session saved with a list of athletes, and for a reset", async () => {

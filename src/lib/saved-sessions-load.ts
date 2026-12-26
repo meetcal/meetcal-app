@@ -1,6 +1,7 @@
 import { MeetName } from '@/data/types/meet';
 import { type ApiSavedSession, fetchSavedSessions } from '@/lib/api/saved-sessions-api';
 import { MeetCalApiError, MeetCalApiTimeoutError } from '@/lib/api/meetcal-api';
+import { attempting, promised } from '@/lib/effects';
 import { devLog, devWarn } from '@/lib/logger';
 import { readOldFormat } from '@/lib/old-formats';
 import {
@@ -17,10 +18,10 @@ import {
 } from '@/lib/saved-sessions-outbox';
 import { recoverSessions, type SavedSessionsActionDeps } from '@/lib/saved-sessions-actions';
 import {
-  reloadStoredSessionsFallback,
-  removeStoredSessions,
   type SavedSession,
   type SavedSessionsStore,
+  storedSessionsRemoved,
+  storedSessionsShown,
 } from '@/lib/saved-sessions-store';
 import { describeTokenClaims, tokenBelongsTo } from '@/lib/token-claims';
 import { resolveWeighInTime } from '@/utils/time';
@@ -240,7 +241,7 @@ async function mergeFetchedList(
     );
     if (!isCurrent()) return stale;
     if (merged.length === 0) {
-      await removeStoredSessions(deps.store, userId);
+      await promised(storedSessionsRemoved(deps.store, userId));
     } else {
       await deps.commitSessions(merged);
     }
@@ -299,12 +300,14 @@ export async function loadSavedSessionsFor(deps: LoadSavedSessionsDeps): Promise
   } catch (error) {
     if (!isCurrent()) return;
     reportLoadFailure(error, deps);
-    await deps.queue.run(() => reloadStoredSessionsFallback(store, userId, () =>
+    const recovered = attempting(() =>
       recoverSessions(deps, userId, true).catch((recoverError: unknown) => {
         const isListed = store.cache.owner === userId;
         if (isListed || !deps.unconfirmedEdits.has(userId)) throw recoverError;
         return deps.readStoredSessions(true);
-      })));
+      }),
+    );
+    await deps.queue.run(() => promised(storedSessionsShown(store, userId, recovered)));
   } finally {
     if (isCurrent()) deps.setIsLoading(false);
   }

@@ -28,7 +28,8 @@ import {
   readOutbox,
 } from "@/lib/saved-sessions-outbox";
 import { MAX_RECONCILE_FETCHES } from "@/lib/saved-sessions-load";
-import { getSessionEditTimesKey, hasEditSince, readSessionEditTimes } from "@/lib/session-edit-times";
+import { getSessionEditTimesKey, hasEditSince } from "@/lib/session-edit-times";
+import { readSessionEditTimes } from "@/test-support/promised";
 import type { LiftResult } from "@/data/types/athletes";
 import type { Schedule } from "@/types/schedule";
 import { itemAt } from "@/test-support/checked-access";

@@ -10,11 +10,10 @@ import { removeSession, saveAllFromAthletes, saveSession } from '@/lib/saved-ses
 import { loadSavedSessionsFor } from '@/lib/saved-sessions-load';
 import { flushOutbox, getSavedSessionsOutboxKey, markResetPending, markSessionDelete, markSessionPut, readOutbox } from '@/lib/saved-sessions-outbox';
 import { createSerialQueue } from '@/lib/saved-sessions-queue';
-import {
-  commitStoredSessions, createSavedSessionsCache, readStoredSessions, type SavedSession,
-} from '@/lib/saved-sessions-store';
+import { createSavedSessionsCache, type SavedSession } from '@/lib/saved-sessions-store';
 import { deferred } from '@/test-support/async';
 import { itemAt } from '@/test-support/checked-access';
+import { commitStoredSessions, readStoredSessions } from '@/test-support/promised';
 import { apiFailure } from '@/test-support/recording-transport';
 
 jest.mock('@/lib/posthog', () => ({ posthog: { capture: jest.fn() } }));

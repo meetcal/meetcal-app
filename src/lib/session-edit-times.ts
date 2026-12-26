@@ -1,11 +1,12 @@
-import AsyncStorage from '@react-native-async-storage/async-storage';
+import * as Effect from 'effect/Effect';
 
 import type { MeetName } from '@/data/types/meet';
-import { createWriteChain } from '@/lib/data/write-chain';
+import { createWriteChain, inTurn } from '@/lib/data/write-chain';
 import { isAccountDeleted, onAccountDeleted } from '@/lib/deleted-accounts';
+import { storedText } from '@/lib/device-storage';
 import { isRecord } from '@/lib/is-record';
 import { RESET_ALL_MEETS } from '@/lib/saved-sessions-outbox';
-import { writeSessionData } from '@/lib/saved-sessions-store';
+import { sessionDataWritten } from '@/lib/saved-sessions-store';
 import { hasWatchBridge } from '@/utils/watchBridge';
 
 export const MAX_SESSION_EDIT_TIMES = 500;
@@ -54,42 +55,37 @@ function newest(times: Record<string, number>): Record<string, number> {
   );
 }
 
-export async function readSessionEditTimes(userId: string): Promise<SessionEditTimes> {
-  const stored = parseEditTimes(await AsyncStorage.getItem(getSessionEditTimesKey(userId)));
-  return (unstoredUpdates.get(userId) ?? []).reduce((times, update) => update(times), stored);
-}
+export const sessionEditTimes = (userId: string) =>
+  storedText(getSessionEditTimesKey(userId)).pipe(
+    Effect.map((raw) => (unstoredUpdates.get(userId) ?? []).reduce((times, update) => update(times), parseEditTimes(raw))),
+  );
 
-async function updateEditTimes(userId: string, update: EditTimesUpdate): Promise<void> {
-  if (!hasWatchBridge()) return;
-  await enqueue(async () => {
-    if (isAccountDeleted(userId)) return;
-    unstoredUpdates.set(userId, [...(unstoredUpdates.get(userId) ?? []), update]);
-    const next = await readSessionEditTimes(userId);
-    if (isAccountDeleted(userId)) return;
-    const key = getSessionEditTimesKey(userId);
-    await writeSessionData(userId, key, JSON.stringify({ sessions: newest(next.sessions), resets: newest(next.resets) }));
-    unstoredUpdates.delete(userId);
-  });
-}
+const updateStored = Effect.fnUntraced(function* (userId: string, update: EditTimesUpdate) {
+  if (isAccountDeleted(userId)) return;
+  unstoredUpdates.set(userId, [...(unstoredUpdates.get(userId) ?? []), update]);
+  const next = yield* sessionEditTimes(userId);
+  if (isAccountDeleted(userId)) return;
+  const key = getSessionEditTimesKey(userId);
+  yield* sessionDataWritten(userId, key, JSON.stringify({ sessions: newest(next.sessions), resets: newest(next.resets) }));
+  unstoredUpdates.delete(userId);
+});
 
-export function recordSessionEdits(
-  userId: string,
-  sessionIds: readonly string[],
-  editedAtMs: number = Date.now(),
-): Promise<void> {
-  return updateEditTimes(userId, ({ sessions, resets }) => ({
+const editTimesUpdated = (userId: string, update: EditTimesUpdate) =>
+  Effect.suspend(() => (hasWatchBridge() ? inTurn(enqueue, updateStored(userId, update)) : Effect.void));
+
+export const sessionEditsRecorded = (userId: string, sessionIds: readonly string[], editedAtMs: number = Date.now()) =>
+  editTimesUpdated(userId, ({ sessions, resets }) => ({
     sessions: { ...sessions, ...Object.fromEntries(sessionIds.map((id) => [id, Math.max(sessions[id] ?? 0, editedAtMs)])) },
     resets,
   }));
-}
 
-export function recordSessionsReset(userId: string, meet: MeetName | null, at = Date.now()): Promise<void> {
+export const sessionsResetRecorded = (userId: string, meet: MeetName | null, at: number = Date.now()) => {
   const key = meet ?? RESET_ALL_MEETS;
-  return updateEditTimes(userId, ({ sessions, resets }) => ({
+  return editTimesUpdated(userId, ({ sessions, resets }) => ({
     sessions,
     resets: { ...resets, [key]: Math.max(resets[key] ?? 0, at) },
   }));
-}
+};
 
 export function hasEditSince(
   times: SessionEditTimes,

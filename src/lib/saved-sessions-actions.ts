@@ -1,6 +1,7 @@
 import { LiftResult } from '@/data/types/athletes';
 import { MeetName } from '@/data/types/meet';
 import { readLatestSchedule } from '@/lib/database/latest-schedule';
+import { promised } from '@/lib/effects';
 import { posthog } from '@/lib/posthog';
 import {
   mergeSessionBatch,
@@ -25,9 +26,9 @@ import {
 } from '@/lib/saved-sessions-outbox';
 import {
   hasEditSince,
-  readSessionEditTimes,
-  recordSessionEdits,
-  recordSessionsReset,
+  sessionEditsRecorded,
+  sessionEditTimes,
+  sessionsResetRecorded,
 } from '@/lib/session-edit-times';
 import type { SerialQueue } from '@/lib/saved-sessions-queue';
 import { type LocalEdit, type SavedSession, UnconfirmedSessionWrite } from '@/lib/saved-sessions-store';
@@ -58,8 +59,8 @@ async function projectEdit(
     await deps.commitSessions(sessions);
     if (!deps.isActive(userId)) return false;
     try {
-      if ('ids' in edit) await recordSessionEdits(userId, edit.ids, edit.at);
-      else await recordSessionsReset(userId, edit.reset, edit.at);
+      if ('ids' in edit) await promised(sessionEditsRecorded(userId, edit.ids, edit.at));
+      else await promised(sessionsResetRecorded(userId, edit.reset, edit.at));
     } catch (error) {
       if (!isRetry) throw error;
       console.error('Saved sessions: could not record when an edit happened; sending it anyway', error);
@@ -179,7 +180,7 @@ async function wasEditedLater(
   options: SessionEditOptions | undefined,
 ): Promise<boolean> {
   if (options?.editedAtMs === undefined) return false;
-  return hasEditSince(await readSessionEditTimes(userId), sessionId, meet, options.editedAtMs);
+  return hasEditSince(await promised(sessionEditTimes(userId)), sessionId, meet, options.editedAtMs);
 }
 
 async function syncSaves(
@@ -288,7 +289,7 @@ export async function removeSession(
       const found = currentSessions.find(session => session.id === sessionId);
       const meet = found?.meet ?? (await readOutbox(userId)).sessions[sessionId]?.meet;
       if (!meet) {
-        await recordSessionEdits(userId, [sessionId], options?.editedAtMs);
+        await promised(sessionEditsRecorded(userId, [sessionId], options?.editedAtMs));
         return null;
       }
       if (await wasEditedLater(userId, sessionId, meet, options)) return false;

@@ -52,6 +52,8 @@ import { latestRoster, latestSessionRoster } from '@/lib/database/queries';
 import { sessionRosterSaved, storedSessionRoster } from '@/lib/database/session-roster-cache';
 import { networkRequired } from '@/lib/database/tagged-read';
 import { promised } from '@/lib/effects';
+import { sessionsCommitted, storedSessions, storedSessionsRemoved } from '@/lib/saved-sessions-store';
+import { sessionEditsRecorded, sessionEditTimes, sessionsResetRecorded } from '@/lib/session-edit-times';
 
 const promising =
   <Asked extends readonly unknown[], A, E>(work: (...asked: Asked) => Effect.Effect<A, E>) =>
@@ -162,3 +164,10 @@ export const requireNetwork = promising(() => networkRequired);
 export const fetchAthletesWithSession = promising(latestSessionRoster);
 export const getSessionAthletesFromMeetCache = promising(storedSessionRoster);
 export const saveSessionAthletes = promising(sessionRosterSaved);
+
+export const readStoredSessions = promising(storedSessions);
+export const commitStoredSessions = promising(sessionsCommitted);
+export const removeStoredSessions = promising(storedSessionsRemoved);
+export const readSessionEditTimes = promising(sessionEditTimes);
+export const recordSessionEdits = promising(sessionEditsRecorded);
+export const recordSessionsReset = promising(sessionsResetRecorded);
