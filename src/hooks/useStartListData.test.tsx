@@ -80,10 +80,12 @@ function store(athletes: LiftResult[], schedule: Schedule, athletesSyncedAt: num
 const cache = (athletesSyncedAt: number) => store(CACHED.athletes, CACHED.schedule, athletesSyncedAt);
 
 let hook!: ReturnType<typeof useStartListData>;
+let loadingShown: boolean[] = [];
 function Harness({ meet }: { meet: string | null }) {
   const value = useStartListData(meet);
   React.useEffect(() => {
     hook = value;
+    loadingShown.push(value.loading);
   });
   return null;
 }
@@ -98,6 +100,7 @@ async function mount(meet: string | null = "Meet A") {
 
 beforeEach(async () => {
   jest.clearAllMocks();
+  loadingShown = [];
   await AsyncStorage.clear();
   jest.spyOn(console, "info").mockImplementation(() => {});
   jest.mocked(isNetworkAvailable).mockResolvedValue(true);
@@ -131,6 +134,7 @@ describe("useStartListData", () => {
     await mount();
     expect(hook.athletes).toEqual([]);
     expect(hook.loadFailure).toBe("offline");
+    expect(hook.loading).toBe(false);
     expect(onReconnect).toHaveBeenCalled();
   });
 
@@ -143,7 +147,7 @@ describe("useStartListData", () => {
       }),
     );
     await mount();
-    expect(hook.loading).toBe(true);
+    expect(loadingShown).not.toContain(false);
     await act(async () => answer(FRESH.athletes));
     await flushEffects();
     expect(hook.loading).toBe(false);
@@ -293,6 +297,19 @@ describe("useStartListData", () => {
     expect(hook.athletes).toEqual([lifter("B")]);
   });
 
+  it("asks for a schedule that was never stored beside a just-written roster", async () => {
+    store(CACHED.athletes, [], Date.now());
+    await mount();
+    expect(hook.schedule).toEqual(FRESH.schedule);
+  });
+
+  it("asks the server when nothing stored can be read", async () => {
+    jest.mocked(storedMeetData).mockReturnValue(Effect.fail(new StorageFailed({ message: "damaged", cause: new Error("damaged") })));
+    await mount();
+    expect(latestRoster).toHaveBeenCalledWith("Meet A", null);
+    expect(hook.athletes).toEqual(FRESH.athletes);
+  });
+
   it("shows the saved roster when the stored schedule cannot be read", async () => {
     cache(0);
     const warned = jest.spyOn(console, "warn").mockImplementation(() => {});
@@ -356,6 +373,8 @@ describe("useStartListData", () => {
     await flushEffects();
     expect(hook.refreshing).toBe(true);
     act(() => reconnected?.());
+    expect(hook.loading).toBe(true);
+    expect(hook.loadFailure).toBeNull();
     await flushEffects();
     expect(hook.refreshing).toBe(false);
     await act(async () => pulled.resolve([lifter("Late")]));
