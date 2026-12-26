@@ -1,32 +1,33 @@
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
+import { execFileSync } from "node:child_process";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import test from "node:test";
+import { listTests, webkitShards } from "../../scripts/webkit-shards.mjs";
+import durations from "../webkit-ms.json" with { type: "json" };
 
-const read = (path) => readFile(new URL(path, import.meta.url), "utf8");
-const playwright = await read("../../playwright.config.ts");
-const workflow = await read("../../../.github/workflows/web.yml");
-
-const projects = [...playwright.matchAll(/^ {6}name: "([\w-]+)"/gm)].map((match) => match[1]);
+const workflow = await readFile(new URL("../../../.github/workflows/web.yml", import.meta.url), "utf8");
 const selections = [...workflow.matchAll(/^ +select: (.+)$/gm)].map((match) => match[1]);
 
-function shardsOf(project) {
-  return selections
-    .filter((selection) => selection.split(" ").includes(`--project=${project}`))
-    .map((selection) => selection.match(/--shard=(\S+)/)?.[1] ?? "1/1");
-}
+test("the six CI runners select every Playwright test exactly once per project", async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), "webkit-shards-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  execFileSync(process.execPath, ["scripts/webkit-shards.mjs"], { env: { ...process.env, RUNNER_TEMP: dir } });
 
-test("CI runs every Playwright project once, in full", () => {
-  assert.ok(projects.length >= 5, `read only ${projects.length} projects from playwright.config.ts`);
-  for (const project of projects) {
-    const shards = shardsOf(project);
-    const total = shards.length;
-    const expected = Array.from({ length: total }, (_, index) => `${index + 1}/${total}`);
-    assert.ok(total > 0, `web.yml runs no browser test for ${project}`);
-    assert.deepEqual(shards.sort(), expected, `web.yml does not run every shard of ${project}`);
-  }
+  assert.equal(selections.length, 6);
+  const selected = selections.map((args) => listTests(...args.split(" ").map((arg) => arg.replace("$RUNNER_TEMP", dir))));
+  const all = listTests();
+  assert.equal(new Set(all).size, all.length);
+  assert.deepEqual(selected.flat().sort(), all.sort());
+  assert.equal(selected.filter((tests) => tests.some((test) => test.startsWith("[desktop-webkit]"))).length, 1);
 });
 
-test("CI names no Playwright project that does not exist", () => {
-  const selected = selections.flatMap((selection) => [...selection.matchAll(/--project=(\S+)/g)].map((match) => match[1]));
-  assert.deepEqual(selected.filter((project) => !projects.includes(project)), []);
+test("a long WebKit test gets its own runner while new tests share the other three", () => {
+  const longest = Object.keys(durations).sort((a, b) => durations[b] - durations[a])[0];
+  const tests = [...Array.from({ length: 12 }, (_, i) => `new test ${i}`), longest];
+  const shards = webkitShards(tests);
+  assert.deepEqual(shards[0].tests, [longest]);
+  assert.deepEqual(shards.slice(1).map((shard) => shard.tests.length), [4, 4, 4]);
+  assert.deepEqual(webkitShards(tests.reverse()), shards);
 });
