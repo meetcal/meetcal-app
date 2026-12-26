@@ -109,13 +109,13 @@ function pdfWords(bytes: Uint8Array): PdfWord[][] {
   return pages;
 }
 
-type ScrapeResult = Pick<UsamwCheck, 'rows' | 'rejected' | 'unread'> & { undetectedMisses: string[] };
+type ScrapeResult = Pick<UsamwCheck, 'rows' | 'rejected' | 'unread' | 'unplaced'> & { undetectedMisses: string[] };
 
 const countsOf = ({ rows, rejected, unread }: Pick<UsamwCheck, 'rows' | 'rejected' | 'unread'>) =>
   `${rows.length} row(s) pass the checks, ${rejected.length} do not, ${unread.length} could not be read`;
 
 const scrape = Effect.fnUntraced(function* (meet: string, date: string, urls: string[], adaptive: boolean) {
-  const out: ScrapeResult = { rows: [], rejected: [], unread: [], undetectedMisses: [] };
+  const out: ScrapeResult = { rows: [], rejected: [], unread: [], unplaced: [], undetectedMisses: [] };
   for (const url of urls) {
     const bytes = yield* fetchPdf(url);
     const checked = yield* attempt(() => checkUsamwRows(parseUsamwRows(pdfWords(bytes), meet, date, adaptive)));
@@ -124,11 +124,14 @@ const scrape = Effect.fnUntraced(function* (meet: string, date: string, urls: st
     out.rows.push(...checked.rows);
     out.rejected.push(...checked.rejected);
     out.unread.push(...checked.unread);
+    out.unplaced.push(...checked.unplaced);
   }
   return out;
 });
 
-function reportFailures({ rejected, unread }: ScrapeResult) {
+function reportFailures({ rejected, unread, unplaced }: ScrapeResult) {
+  if (unplaced.length) console.log(`${unplaced.length} lifter(s) without a place are not stored:`);
+  for (const line of unplaced) console.log(`  ${line}`);
   if (rejected.length) console.error(`${rejected.length} row(s) fail the checks:`);
   for (const { name, line, problems } of rejected) console.error(`  ${name}: ${problems.join('; ')}\n    ${line}`);
   if (unread.length) console.error(`${unread.length} line(s) could not be read:`);

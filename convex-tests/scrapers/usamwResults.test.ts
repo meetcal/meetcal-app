@@ -160,7 +160,7 @@ describe('USAMW result PDFs (port of usamw_results.py)', () => {
     };
     const men40 = "Men's Masters (40-44) 88kg";
 
-    for (const heading of ['Age Group Open Weight Category Open', 'Age Group M40 Weight Category >110', 'Age Group W70', 'Weight Category 94']) {
+    for (const heading of ['Age Group Open Weight Category Open', 'Age Group M40 Weight Category >110', 'Age Group W70', 'Age Group Open', 'Weight Category Open', 'Weight Category 94']) {
       expect(read([...john, ...line(30, heading.split(' ')), ...sam])).toEqual({ ages: [men40], problems: ['the age group heading above it could not be read'] });
     }
     expect(read([...john, ...line(30, ['AGE', 'GROUP', 'M45', 'WEIGHT', 'CATEGORY', '88']), ...line(40, ['1', '8', 'ROE', 'Sam', 'USA', '86.1', '42', '90', '95', '100', '120', '125', '130', '230'])]).ages).toEqual([
@@ -176,9 +176,28 @@ describe('USAMW result PDFs (port of usamw_results.py)', () => {
     ).toEqual({ ages: [men40], problems: [] });
   });
 
+  it('ends a QMasters group at a heading it cannot read, and says why it could read no line', () => {
+    const second = line(40, ['2', '8', 'ROE', 'Sam', 'Unattached', '66.20', '70', '38', '40', '41', '48', '50', '52', '93', '266.6'], Q_MASTERS_COLUMNS);
+    for (const heading of ['Age Group Open', 'Age Group Men 40', 'Age Group M 40']) {
+      const { rows, unread } = parseUsamwRows([[...Q_MASTERS_WITH_ONE_LIFTER, ...line(30, heading.split(' ')), ...second]], 'Meet', '2026-07-09');
+      expect([rows.length, unread.map(({ problem }) => problem)]).toEqual([1, ['the age group heading above it could not be read']]);
+    }
+    const wholeWeight = line(20, ['1', '8', 'ROE', 'Sam', 'Unattached', '66', '70', '38', '40', '41', '48', '50', '52', '93', '266'], Q_MASTERS_COLUMNS);
+    expect(parseUsamwRows([[...line(10, ['Age', 'Group', 'W70']), ...wholeWeight]], 'Meet', '2026-07-09').unread.map(({ problem }) => problem)).toEqual(['no body weight in its column']);
+  });
+
+  it('reads a tied place, and lists the lifters without one', () => {
+    const result = (y: number, place: string, name: string) => line(y, [place, '8', name, 'Sam', 'USA', '86.1', '42', '90', '95', '100', '120', '125', '130', '230']);
+    const page = [...line(10, ['Age', 'Group', 'M40', 'Weight', 'Category', '88']), ...result(20, '=2', 'ROE'), ...result(30, 'T2', 'POE'), ...result(40, '-', 'DOE'), ...result(50, 'DQ', 'LEE')];
+    const parsed = parseUsamwRows([page], 'Meet', '2026-03-29');
+    expect(parsed.rows.map(({ row }) => row.name)).toEqual(['Sam Roe', 'Sam Poe']);
+    expect(parsed.unread).toEqual([]);
+    expect(checkUsamwRows(parsed).unplaced).toEqual(['- 8 DOE Sam USA 86.1 42 90 95 100 120 125 130 230', 'DQ 8 LEE Sam USA 86.1 42 90 95 100 120 125 130 230']);
+  });
+
   it('names the lines of a PDF in which it could read none', () => {
     const page = [...line(10, ['Age', 'Group', 'M40', 'Weight', 'Category', '88']), ...line(20, ['1', '7', 'SMITH', 'John', 'USA', '87.5'])];
-    expect(parseUsamwRows([page], 'Meet', '2026-03-29')).toEqual({ rows: [], unread: [{ line: '1 7 SMITH John USA 87.5', problem: 'columns after the name: 1, not 9' }] });
+    expect(parseUsamwRows([page], 'Meet', '2026-03-29')).toEqual({ rows: [], unread: [{ line: '1 7 SMITH John USA 87.5', problem: 'columns after the name: 1, not 9' }], unplaced: [] });
   });
 
   it('finds body weights out of range and attempts that go down', () => {

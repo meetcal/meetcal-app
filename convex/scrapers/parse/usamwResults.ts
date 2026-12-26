@@ -92,7 +92,7 @@ export type ParsedRow = { row: UsamwResult; line: string };
 
 export type UnreadLine = { line: string; problem: string };
 
-export type ParsedResults = { rows: ParsedRow[]; unread: UnreadLine[] };
+export type ParsedResults = { rows: ParsedRow[]; unread: UnreadLine[]; unplaced: string[] };
 
 const wordsText = (words: readonly PdfWord[]) => words.map((word) => (word.isRed ? `${word.text}*` : word.text)).join(' ');
 
@@ -125,16 +125,16 @@ function result(ctx: Context, age: string, name: string, bodyWeight: number, lif
   };
 }
 
-const PLACE = /^\d{1,4}\.?$/;
+const PLACE = /^[=T#]?\d{1,4}\.?$/;
 const LOT = /^\d+$/;
 const NUMBER_CELL = /^(?:\d+\.?\d*|-)$/;
-const NUMBERS_OF_A_PLACED_LINE = 5;
-const NUMBERS_OF_A_RESULT = 8;
+const NATIONALITY = /^[A-Z]{3}$/;
+const NUMBERS_OF_A_RESULT = 5;
 
 const numberCells = (texts: readonly string[]) => texts.filter((text) => NUMBER_CELL.test(text)).length;
 
 const isPlaced = ([place = '', lot = '', ...others]: readonly string[]) =>
-  PLACE.test(place) && [lot, ...others].some((text) => /[A-Za-z]{2}/.test(text)) && (LOT.test(lot) || numberCells(others) >= NUMBERS_OF_A_PLACED_LINE);
+  PLACE.test(place) && [lot, ...others].some((text) => /[A-Za-z]{2}/.test(text)) && (LOT.test(lot) || numberCells(others) >= NUMBERS_OF_A_RESULT);
 
 const NO_HEADING = 'no age group heading above it on its page';
 const UNREADABLE_HEADING = 'the age group heading above it could not be read';
@@ -146,7 +146,7 @@ function requireLot(texts: readonly string[]): void {
 type ReadLine<Heading> = (heading: Heading, line: readonly PdfWord[]) => UsamwResult;
 
 function looksLikeAResult([, lot = '', ...others]: readonly string[]): boolean {
-  return LOT.test(lot) && others.some((text) => BODY_WEIGHT.test(text)) && numberCells(others) >= NUMBERS_OF_A_RESULT;
+  return LOT.test(lot) && others.some((text) => BODY_WEIGHT.test(text) || NATIONALITY.test(text)) && numberCells(others) >= NUMBERS_OF_A_RESULT;
 }
 
 function readPage<Heading>(into: ParsedResults, words: readonly PdfWord[], headingAt: (text: string) => Heading | null | undefined, read: ReadLine<Heading>): void {
@@ -159,7 +159,10 @@ function readPage<Heading>(into: ParsedResults, words: readonly PdfWord[], headi
       heading = next;
       continue;
     }
-    if (!isPlaced(texts)) continue;
+    if (!isPlaced(texts)) {
+      if (heading !== undefined && looksLikeAResult(texts)) into.unplaced.push(wordsText(line));
+      continue;
+    }
     if (heading === undefined) headless.push(line);
     else if (heading === null) into.unread.push({ line: wordsText(line), problem: UNREADABLE_HEADING });
     else readLine(into, line, heading, read);
@@ -196,8 +199,8 @@ function tableResult(ctx: Context, age: string, name: string | null, data: reado
   return result(ctx, age, name, Number(bodyWeight), data.slice(2, 8).map(attemptWord), whole(itemAt(data, 8).text));
 }
 
-const AGE_HEADING = /\bage group\W*(?:[mw]?\d|(?!weight\b)\w+\W+weight category\W*\w)/i;
-const CLASS_HEADING = /\bweight category\W*\d/i;
+const AGE_HEADING = /\bage group\W*[mw]?\d|^age group\W+(?!(?:weight|name|lot|rank|place|nat|nation|team|club|total)\b)\w/i;
+const CLASS_HEADING = /\bweight category\W*\d|^weight category\W+(?!(?:name|lot|rank|place|nat|nation|team|club|total)\b)\w/i;
 
 function classOfHeading(text: string): string | null | undefined {
   if (!AGE_HEADING.test(text) && !CLASS_HEADING.test(text)) return undefined;
@@ -206,7 +209,7 @@ function classOfHeading(text: string): string | null | undefined {
 }
 
 function parseClassTables(pages: readonly PdfWord[][], ctx: Context): ParsedResults {
-  const parsed: ParsedResults = { rows: [], unread: [] };
+  const parsed: ParsedResults = { rows: [], unread: [], unplaced: [] };
   for (const words of pages) readPage(parsed, words, classOfHeading, (age, line) => classTableResult(ctx, age, line));
   return parsed;
 }
@@ -239,17 +242,20 @@ function ageGroupOfHeading(text: string): AgeGroup | null | undefined {
 }
 
 function parseQMasters(pages: readonly PdfWord[][], ctx: Context): ParsedResults {
-  const parsed: ParsedResults = { rows: [], unread: [] };
+  const parsed: ParsedResults = { rows: [], unread: [], unplaced: [] };
   for (const words of pages) readPage(parsed, words, ageGroupOfHeading, ({ ageCode, age }, line) => qMastersResult(ctx, ageCode, age, line));
   return parsed;
 }
+
+const isAboutTheLineItself = ({ problem }: UnreadLine) => problem !== NO_HEADING && problem !== UNREADABLE_HEADING;
 
 export function parseUsamwRows(pages: readonly PdfWord[][], meet: string, date: string, adaptive = false): ParsedResults {
   const ctx = { meet, date, adaptive };
   const tables = parseClassTables(pages, ctx);
   if (tables.rows.length) return tables;
   const qmasters = parseQMasters(pages, ctx);
-  return qmasters.rows.length || !tables.unread.length ? qmasters : tables;
+  if (qmasters.rows.length) return qmasters;
+  return [tables, qmasters].find(({ unread }) => unread.some(isAboutTheLineItself)) ?? (tables.unread.length ? tables : qmasters);
 }
 
 export const BODY_WEIGHT_RANGE = { min: 20, max: 250 } as const;
@@ -271,10 +277,11 @@ export type UsamwCheck = {
   rows: UsamwResult[];
   rejected: { line: string; name: string; problems: string[] }[];
   unread: UnreadLine[];
+  unplaced: string[];
   missesUndetected: boolean;
 };
 
-export function checkUsamwRows({ rows: parsed, unread }: ParsedResults): UsamwCheck {
+export function checkUsamwRows({ rows: parsed, unread, unplaced }: ParsedResults): UsamwCheck {
   const rows: UsamwResult[] = [];
   const rejected: UsamwCheck['rejected'] = [];
   let totalMismatches = 0;
@@ -287,5 +294,5 @@ export function checkUsamwRows({ rows: parsed, unread }: ParsedResults): UsamwCh
     if (problems.length) rejected.push({ line, name: row.name, problems });
     else rows.push(row);
   }
-  return { rows, rejected, unread, missesUndetected: parsed.length > 0 && misses === 0 && totalMismatches * 2 > parsed.length };
+  return { rows, rejected, unread, unplaced, missesUndetected: parsed.length > 0 && misses === 0 && totalMismatches * 2 > parsed.length };
 }

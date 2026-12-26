@@ -99,11 +99,11 @@ pub fn InteractionSection() -> impl IntoView {
 const HOMEBREW_INSTALL: &str = "brew tap meetcal/tap && brew install meetcal";
 const CARGO_INSTALL: &str = "cargo install --locked --git https://github.com/meetcal/meetcal-app.git --tag cli-v4.1.0 meetcal";
 
-async fn copy_text(text: &str) -> Result<(), JsValue> {
+fn start_copy(text: &str) -> Result<js_sys::Promise, JsValue> {
     let window = web_sys::window().ok_or(JsValue::NULL)?;
     let clipboard = js_sys::Reflect::get(&window.navigator(), &"clipboard".into())?
         .dyn_into::<web_sys::Clipboard>()?;
-    JsFuture::from(clipboard.write_text(text)).await.map(drop)
+    Ok(clipboard.write_text(text))
 }
 
 fn select_text(element: &web_sys::Element) {
@@ -118,11 +118,15 @@ fn CopyCommand(label: &'static str, command: &'static str) -> impl IntoView {
     let shown_command = NodeRef::<html::Code>::new();
     let copies = StoredValue::new(0_u32);
     let copy = Send::new(
-        move |()| async move {
+        move |copy: Option<js_sys::Promise>| async move {
             set_copied.set(false);
             copies.update_value(|count| *count += 1);
             let this_copy = copies.get_value();
-            if copy_text(command).await.is_err() {
+            let is_copied = match copy {
+                Some(copy) => JsFuture::from(copy).await.is_ok(),
+                None => false,
+            };
+            if !is_copied {
                 if let Some(shown) = shown_command.get_untracked() {
                     select_text(&shown);
                 }
@@ -155,7 +159,7 @@ fn CopyCommand(label: &'static str, command: &'static str) -> impl IntoView {
                     } else {
                         format!("Copy {label} install command")
                     }
-                    on:click=move |_| copy.ask(())
+                    on:click=move |_| copy.ask(start_copy(command).ok())
                 >
                     <svg
                         class=move || if copied.get() { "copy-icon is-hidden" } else { "copy-icon" }
