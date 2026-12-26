@@ -88,7 +88,7 @@ export class SyncManager {
         });
       } else if (isSavedTogether) isRefreshed = await prefetchCriticalMeetData(this.meetId);
       else await scheduleResource.revalidate(this.meetId);
-      if (!isRefreshed) this.lastSyncStartedAt = null;
+      if (!isRefreshed || cleared()) this.lastSyncStartedAt = null;
     } catch (error) {
       this.lastSyncStartedAt = null;
       console.error('Sync failed:', error);

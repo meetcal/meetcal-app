@@ -860,3 +860,49 @@ it('stays synced when the package has a year best without a name', async () => {
   await prefetchMeetData(meet);
   expect(await getDownloadSyncTime(meet)).toBeGreaterThan(0);
 });
+
+it.each([
+  ['downloaded', async () => {}],
+  ['browsed', async () => {
+    await clearMeetData(meet);
+    installMeetServer({ schedule: () => publicSchedule(143) });
+    await scheduleResource.revalidate(meet);
+  }],
+])('does not write back the schedule on screen when its %s meet is removed during a refresh, until it is refreshed again', async (_case, prepare) => {
+  await prepare();
+  installMeetServer({ schedule: () => publicSchedule(143), roster: () => publicRoster(143) });
+  const scheduleTab = renderHook(() => useScheduleData(meet));
+  await flushEffects();
+  const early = deferred<ReturnType<typeof publicSchedule>>();
+  const answers = [early.promise];
+  installMeetServer({ schedule: () => answers.shift() ?? publicSchedule(143), roster: () => publicRoster(143) });
+  act(() => void scheduleTab.current.refreshSchedule());
+  await flushEffects();
+  await clearMeetData(meet);
+  early.resolve(publicSchedule(143));
+  await flushEffects();
+  await flushEffects();
+  expect(scheduleTab.current.schedule).toHaveLength(1);
+  expect(await snapshot()).toEqual([undefined, undefined, undefined]);
+  await act(() => scheduleTab.current.refreshSchedule());
+  expect((await snapshot())[0]).toBe('9:00 AM');
+});
+
+it('syncs again on the next reconnect when a clear overtook the sync of a browsed meet', async () => {
+  const { early, server } = await scheduleTabStillLoading('Browsed Open');
+  const manager = new SyncManager('Browsed Open');
+  manager.start();
+  try {
+    const syncing = manager.syncIfNeeded();
+    await flushEffects();
+    await clearMeetData('Browsed Open');
+    early.resolve(publicSchedule(143));
+    await syncing;
+    const asked = server.asked().length;
+    jest.mocked(onReconnect).mock.calls.at(-1)?.[0]();
+    await until(() => storedItem(scheduleStorageKey('Browsed Open')) !== undefined);
+    expect(server.asked().length).toBeGreaterThan(asked);
+  } finally {
+    manager.stopSync();
+  }
+});

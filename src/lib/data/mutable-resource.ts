@@ -215,7 +215,7 @@ export function createMutableResource<T, TParams extends readonly unknown[]>(
         if (changed) outcome = failed;
       }
     } else if (origin === "screen") {
-      outcome = yield* storedAgainIfMissing(cacheEntry, params);
+      outcome = yield* storedAgainIfMissing({ data: fresh, tag, lastUpdatedAt: null }, params);
     }
     if (!changed) yield* markedVerified(key, params);
 
