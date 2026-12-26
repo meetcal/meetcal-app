@@ -13,6 +13,14 @@ Expo / React Native app for USA Weightlifting meet schedules, start lists, resul
 - Never commit a plan file: no plans, proposals, audits, roadmaps, review rounds, task lists or handoff notes, in `docs/` or anywhere else. A plan lives in the thread, the pull request body or a GitHub issue, where it cannot go stale in a file the next agent loads. Docs describe what `master` does now; when a change lands, the doc it changes says what it does, not what was planned.
 - Work in the session's dedicated worktree. If the session starts in a primary checkout, create a worktree before editing. Preserve unrelated user changes. Never push directly to `master`; changes land through pull requests.
 
+## Agent workstations
+
+- When `agent-station` v1 is installed, session hooks report tooling, load and setup readiness. In clients without hooks run `agent-station brief` and `agent-station prepare`. If dependencies or hooks are missing in a trusted checkout, run `agent-station prepare --apply` from its root. Use the usual setup task when Station is absent.
+- MeetCal checks acquire the repository lock before the machine lease. Run `bun run verify` and the normal mise tasks directly. Git checks and web browser suites budget themselves. Avoid an outer Station lease. Follow the routing rules below. Use `agent-station routes` before discretionary offloads, `queue` to inspect contention and `failures` to distinguish infrastructure failures from test failures. Exit 75 can indicate a busy machine. Preserve the command's exit status and wait or use an eligible host. Never copy credentials or environment files.
+- For other local work use `agent-station run --profile test -- <command>` with the matching profile (quick, test, typecheck, build or browser-test). Only use `--cache` for deterministic checks with complete inputs. Report reuse and keep required verification fresh. Retry confirmed memory exhaustion only for idempotent work.
+- Check `simgate status` before native work. On a Mac, `agent-station devices` also reports device health. Additional iOS sessions wait for CPU, memory and a free approved device. Each owns its device and assigned Metro port. Keep a compatible install for JS changes. Stop only your servers, preserve evidence outside temporary leases and leave other sessions intact.
+- Session end records linked worktrees for retirement review. Verify completion and merge before `agent-station retire PATH --dry-run`. Preserve busy, dirty or unmerged worktrees and leave shared Git maintenance to the host.
+
 ## Workflow
 
 1. **Settle what kind of message it is.**
@@ -179,9 +187,9 @@ A change that affects app behavior is done when it has run on a device and, for 
 
 [simgate](https://github.com/memohnsen/simgate), a standalone tool installed on each machine (`~/.local/bin/simgate`, built from `~/dev/simgate`), gates every simulator, emulator and Metro port on that machine; its README is the reference. The package scripts run through it, and Atlas and t3code use the same gate, so agents in every repository take turns:
 
-- Two sessions per machine, each on its own device: slot 1 runs Metro on 8081, slot 2 on 8082 (passed to Expo as `RCT_METRO_PORT`). Android and web take slot 1 only, so Android runs one at a time; a second iOS session runs on a different simulator.
+- Slot 1 retains Metro on 8081 for Android and web. iOS sessions take the first available slot on 8081 or above and use `RCT_METRO_PORT`.
 - An iOS session claims one simulator and boots it, preferring one that already has a current build: a booted simulator with one, then a shut-down one with one, then another booted one, then a fresh boot and build. A build is current when the installed app is the one a `bun run ios` recorded and its native fingerprint (the `runtimeVersion` hash) matches your checkout's, so JavaScript-only changes run with `bun run start` instead of a rebuild. Name a device with `bun run ios --device <name or UDID>` or `SIMGATE_DEVICE`.
-- Both slots busy: the command prints who holds them, on which simulator, and when their leases end, every 30 seconds, then starts by itself. Run Metro in the background and wait; leave other worktrees' Metro running, and do not ask the user to pick which agent gets the simulator.
+- If capacity or devices are busy, wait for automatic admission. Keep other worktrees’ sessions running.
 - Your own worktree's session is still running: the command exits. Stop that Metro first; `maestro:test` starts its own.
 - The slot's port is taken by a process outside the gate: the command exits, naming it and its directory.
 - A session is stopped after a 30-minute lease; set `SIMGATE_LEASE_MIN=60` before starting for a longer one. However a session ends, its whole process tree stops (freeing the port) and the simulators it booted are shut down.

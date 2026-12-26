@@ -1,3 +1,4 @@
+import { stationCommand } from './agent-station';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 
@@ -14,7 +15,7 @@ import {
 export type RunLockedOptions = { lockPath: string; label: string };
 
 export async function runLocked(command: string[], { lockPath, label }: RunLockedOptions): Promise<never> {
-  const [program, ...args] = command;
+  const [program, ...args] = stationCommand(command);
   if (program === undefined) {
     console.error(`${label}: no command to run`);
     process.exit(2);
