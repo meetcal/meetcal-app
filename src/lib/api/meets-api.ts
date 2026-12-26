@@ -2,14 +2,13 @@ import * as Effect from 'effect/Effect';
 
 import { filterSessionAthletes } from '@/lib/athletes';
 import { LiftResult } from '@/data/types/athletes';
-import { Meet, MeetName } from '@/data/types/meet';
+import { MeetName } from '@/data/types/meet';
 import { getTrustedNow } from '@/lib/api/server-clock';
 import { freshlyRead, freshValue, revalidated, type TaggedAnswer } from '@/lib/api/revalidated-reads';
 import { mapApiMeet, mapApiSchedule, validateApiMeetDetails, validateApiMeets, validateApiSchedule } from '@/lib/api/api-meet-mappers';
 import { MeetCalApiError, decodeJsonText, reading, requested, type ReadFailure } from '@/lib/api/meetcal-api';
 import { assertArray } from '@/lib/api/api-validators';
 import { readApiAthletes } from '@/lib/api/api-athlete-mappers';
-import { promised } from '@/lib/effects';
 
 function meetsWindowNow(): number {
   const hourMs = 60 * 60 * 1000;
@@ -30,10 +29,6 @@ export const meetByName = (meet: string) =>
     Effect.flatMap((row) => reading(() => mapApiMeet(row))),
     Effect.catchIf(isMeetUnknown, () => Effect.succeed(null)),
   );
-
-export function fetchApiMeetByName(meet: string): Promise<Meet | null> {
-  return promised(meetByName(meet));
-}
 
 export const meetSchedule = (meet: MeetName) =>
   freshlyRead('/meets/schedule', 'meets:schedule', { meet }, validateApiSchedule).pipe(

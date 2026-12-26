@@ -21,8 +21,7 @@ let mockTrustedNow: Date | null = null;
 const mockAwaitServerClock = jest.fn(async (): Promise<unknown> => null);
 jest.mock("@/lib/api/server-clock", () => ({
   ...jest.requireActual("@/lib/api/server-clock"),
-  getTrustedNow: () => mockTrustedNow,
-  awaitServerClock: () => mockAwaitServerClock(),
+  ...jest.requireActual<typeof import("@/test-support/mocked-clock")>("@/test-support/mocked-clock").mockedServerClock(() => mockTrustedNow, () => mockAwaitServerClock()),
 }));
 jest.mock("@/lib/database/meet-manager", () => ({
   ...jest.requireActual("@/lib/database/meet-manager"),

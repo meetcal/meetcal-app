@@ -8,5 +8,5 @@ export const mockedMeetsStorage = (stored: () => Promise<Meet[]>) => ({
 
 export const mockedMeetsRequests = (listed: () => Promise<Meet[]>, named: (name: string) => Promise<Meet | null>) => ({
   meetsList: attempting(listed),
-  fetchApiMeetByName: named,
+  meetByName: (name: string) => attempting(() => named(name)),
 });
