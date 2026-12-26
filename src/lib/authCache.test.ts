@@ -1,3 +1,4 @@
+import { deferred } from "@/test-support/async";
 import {
   cacheAuthState,
   clearAuthCache,
@@ -189,6 +190,54 @@ describe("auth cache", () => {
 
     await refreshAuthCacheForVerifiedUser("user-1", async () => true);
     expect(JSON.parse(mockStore.get("auth_state_cache")!).timestamp).toBeGreaterThan(stale);
+  });
+
+  it.each(["clear", "signed-out", "switch", "deduplicated", "failed-clear"])(
+    "discards a delayed connectivity answer after a later %s decision",
+    async (change) => {
+      await cacheAuthState(true, "current");
+      const connectivity = deferred<boolean>();
+      const refresh = refreshAuthCacheForVerifiedUser("old", () => connectivity.promise);
+      if (change === "failed-clear") jest.requireMock("expo-secure-store").deleteItemAsync.mockRejectedValueOnce(new Error("busy"));
+      if (change === "clear" || change === "failed-clear") await clearAuthCache();
+      if (change === "signed-out") await cacheAuthState(false);
+      if (change === "switch") await cacheAuthState(true, "next");
+      if (change === "deduplicated") await cacheAuthState(true, "current");
+      connectivity.resolve(true);
+      await refresh;
+      const expected = change === "switch" ? "next" : "current";
+      if (change === "clear" || change === "failed-clear") expect(await getCachedAuthState()).toBeNull();
+      else if (change === "signed-out") expect(await getCachedAuthState()).toMatchObject({ isSignedIn: false });
+      else expect(await getCachedAuthState()).toMatchObject({ isSignedIn: true, userId: expected });
+    },
+  );
+
+  it("keeps a newer verified user when two network checks finish in reverse order", async () => {
+    const first = deferred<boolean>();
+    const old = refreshAuthCacheForVerifiedUser("old", () => first.promise);
+    await refreshAuthCacheForVerifiedUser("new", async () => true);
+    first.resolve(true);
+    await old;
+    expect(await getCachedAuthState()).toMatchObject({ userId: "new" });
+  });
+
+  it("does not restore an old user when a new user has no network", async () => {
+    const first = deferred<boolean>();
+    const old = refreshAuthCacheForVerifiedUser("old", () => first.promise);
+    await refreshAuthCacheForVerifiedUser("new", async () => false);
+    first.resolve(true);
+    await old;
+    expect(await getCachedAuthState()).toBeNull();
+  });
+
+  it("shares verification across screens even if the latest screen unmounts", async () => {
+    const first = deferred<boolean>();
+    const guard = refreshAuthCacheForVerifiedUser("same", () => first.promise);
+    await refreshAuthCacheForVerifiedUser("same", async () => true, () => false);
+    expect(await getCachedAuthState()).toBeNull();
+    first.resolve(true);
+    await guard;
+    expect(await getCachedAuthState()).toMatchObject({ userId: "same" });
   });
 
   it("discards a read that resolves after sign-out clears the cache", async () => {

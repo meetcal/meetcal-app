@@ -12,6 +12,7 @@ let inFlightRead: Promise<AuthCacheData | null> | null = null;
 let lastPersistedSignature: string | null = null;
 let lastPersistedAt = 0;
 let mutationRevision = 0;
+let pendingVerification: { userId: string | null } | undefined;
 const writesAndClearsInOrder = createWriteChain();
 let clearFailed = false;
 
@@ -51,6 +52,7 @@ export async function cacheAuthState(
   isSignedIn: boolean,
   userId?: string
 ) {
+  pendingVerification = undefined;
   const signature = getAuthSignature(isSignedIn, userId);
   await writesAndClearsInOrder(async () => {
     const age = Date.now() - lastPersistedAt;
@@ -76,13 +78,17 @@ export async function cacheAuthState(
 }
 
 export async function refreshAuthCacheForVerifiedUser(
-  userId: string,
+  userId: string | null,
   isOnline: () => Promise<boolean>,
+  isCurrent: () => boolean = () => true,
 ): Promise<void> {
-  if (!userId) return;
+  if (userId === '') return;
+  if (pendingVerification?.userId !== userId) pendingVerification = { userId };
+  const verification = pendingVerification;
   const online = await isOnline().catch(() => false);
-  if (!online) return;
-  await cacheAuthState(true, userId);
+  if (!online || verification !== pendingVerification || !isCurrent()) return;
+  if (userId === null) await cacheAuthState(false);
+  else await cacheAuthState(true, userId);
 }
 
 export async function getCachedAuthState(): Promise<AuthCacheData | null> {
@@ -140,6 +146,7 @@ export async function getCachedAuthState(): Promise<AuthCacheData | null> {
 }
 
 export async function clearAuthCache() {
+  pendingVerification = undefined;
   await writesAndClearsInOrder(async () => {
     mutationRevision += 1;
     lastPersistedSignature = null;

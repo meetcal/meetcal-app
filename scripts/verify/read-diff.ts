@@ -34,7 +34,7 @@ export const whatWasChecked = (): string => {
   return uncommitted === 0 ? `Checked commit ${commit}.` : `Checked ${commit} with ${uncommitted} uncommitted files: commit them and run again before you push.`;
 };
 
-const READ_AS_TEXT = /\.(?:rs|swift|kt)$|^(?:web|cli|fixtures|scripts)\/.*\.json$|\/fixtures\/|\.mjs$/;
+const READ_AS_TEXT = /\.(?:rs|swift|kt|m|mm|mjs)$|^(?:web|cli|fixtures|scripts)\/.*\.json$|\/fixtures\/|^(?:plugins|targets)\/.*\.js$|^app\.config\.js$|^widget\/res\/.*\.xml$/;
 
 const testsNaming = (text: string, ...within: readonly string[]): string[] =>
   spawnSync('git', ['grep', '-lwF', '--untracked', '-e', text, '--', ...within], { encoding: 'utf8' }).stdout.split('\n').filter(Boolean);
