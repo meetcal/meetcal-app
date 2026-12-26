@@ -13,12 +13,13 @@ import { yearOf } from './dates';
 import { meetByName } from './meetData';
 import { performanceIndexes } from './performances';
 import { groupAtMeet, rankedResultOf } from './placings';
-import { bestRowOf, countMedals, creditedEntryFor, divisionNamesItsClass, GROUP_KINDS, groupKeyOf, type GroupKind, inRosterOrder, rosterEntryFor, medalFor, placeLifters, type Medal, type Placing, type Placings } from './medals';
+import { bestRowOf, countMedals, creditsFor, divisionNamesItsClass, type GroupKind, inRosterOrder, rosterEntryFor, medalFor, placeLifters, type Medal, type Placing, type Placings } from './medals';
 import { athleteGenderLabel } from './normalize';
 import { compareBytes, compareCollated } from './sort';
 import { RANGE_RESERVE_FOR_MEET_READS, TIMELINE_READ_BATCH, meetResultDocs, rosterDocs } from './meetReads';
 import { isShownByDefault } from './federations';
 import { groupBy } from './groupBy';
+import { statsListings } from './statsListings';
 import { hasNoMemberId } from './memberIds';
 import { DOCUMENTS_ONE_QUERY_MAY_READ, INDEX_RANGES_ONE_QUERY_MAY_READ } from './readBudget';
 import { apiError } from './validation';
@@ -28,6 +29,7 @@ export type StatsRow = {
   key: string;
   memberId?: string;
   only_credits?: GroupKind;
+  names_its_entry?: true;
   name: string;
   club: string;
   weight_class: string;
@@ -41,7 +43,7 @@ export type StatsRow = {
   previous_best: number | null;
 };
 
-type StatsEntry = { key: string; lifter: string | null; row: Doc<'lifting_results'>; athlete: Doc<'athletes'>; onlyCredits: GroupKind | undefined; placings: Placings; otherDivisions: Placings[] };
+type StatsEntry = { key: string; lifter: string | null; row: Doc<'lifting_results'>; athlete: Doc<'athletes'>; onlyCredits?: GroupKind; namesItsEntry: boolean; placings: Placings; otherDivisions: Placings[] };
 
 export type PreviousBestWanted = { key: string; before: string; lifter?: string | null };
 
@@ -142,10 +144,12 @@ async function statsEntries(ctx: QueryCtx, meet: string, isWanted: WantsEntry, v
     const named = noEntryIsTheirs ? [] : (roster.get(key) ?? []);
     const only = entryIsUnclear(key) ? null : (sole.get(key) ?? null);
     const entries = entriesOfLifter(named, lifter === NO_KNOWN_LIFTER ? null : lifter, only, lifterOfEntry, lifter !== NO_KNOWN_LIFTER);
-    const { athlete, onlyCredits } = creditedEntryFor(entries, row.age);
+    const isKnown = lifter !== null && lifter !== NO_KNOWN_LIFTER;
+    const credits = unresolvedResult(row) ? [] : creditsFor(entries, row.age, isKnown && entries.every((entry) => lifterOfEntry(entry) === lifter));
+    const [credit] = credits;
     const group = groupAtMeet(row.age, roster.get(key) ?? [], rosterEntryFor(entries, row.age), { waits: unresolvedResult(row), isUnclear: sharedNames.has(key) || waitingNames.has(key), lifterOfEntry });
-    const person = unresolvedResult(row) ? `unresolved:${row._id}` : lifter === null ? `${key}\u0000${athlete ? entries.indexOf(athlete) : -1}` : lifter === NO_KNOWN_LIFTER ? `${key}\u0000${lifter}` : `lifter:${lifter}`;
-    return { index, performance: performances[index], key, lifter, person, row, athlete, onlyCredits, group, ranked: rankedResultOf(itemAt(answers, index)) };
+    const person = unresolvedResult(row) ? `unresolved:${row._id}` : lifter === null ? `${key}\u0000${credit ? entries.indexOf(credit.athlete) : -1}` : lifter === NO_KNOWN_LIFTER ? `${key}\u0000${lifter}` : `lifter:${lifter}`;
+    return { index, performance: performances[index], key, lifter, person, row, credits, group, ranked: rankedResultOf(itemAt(answers, index)) };
   });
   const known = guessed.filter(({ row }) => !unresolvedResult(row));
   const personOf = new Map(
@@ -160,27 +164,15 @@ async function statsEntries(ctx: QueryCtx, meet: string, isWanted: WantsEntry, v
   const placed = placeLifters(entered, { groupOf: ({ group }) => group, lifterOf: ({ person }) => person, resultOf });
   const placingsOf = new Map(placed.map(({ row, placings }) => [row, placings]));
 
-  const joined: StatsEntry[] = [];
-  const list = (own: readonly Entered[], onlyCredits?: GroupKind) => {
-    const best = bestRowOf(own, resultOf);
-    if (!best.athlete) return;
-    joined.push({
-      key: best.key,
-      lifter: best.lifter,
-      row: best.row,
-      athlete: best.athlete,
-      onlyCredits,
-      placings: placingsOf.get(best) ?? [null, null, null],
-      otherDivisions: own.map((entry) => (entry === best ? undefined : placingsOf.get(entry))).filter((placings) => placings !== undefined),
-    });
-  };
-  const listedOnceIn = (kind: GroupKind) => ({ person, row, athlete, onlyCredits }: Entered) =>
-    athlete && !unresolvedResult(row) && (onlyCredits ?? kind) === kind ? `${person}\u0000${groupKeyOf(athlete, kind)}` : null;
-  const listings = GROUP_KINDS.flatMap((kind) => [...groupBy(entered, listedOnceIn(kind))].flatMap(([listing, own]) => (listing === null ? [] : [{ kind, own }])));
-  for (const [first, ...others] of groupBy(listings, ({ own }) => own.map(({ index }) => index).join()).values()) {
-    if (first) list(first.own, others.length === 0 ? first.kind : undefined);
-  }
-  return joined;
+  const credited = entered.flatMap((result) => result.credits.map((credit) => ({ ...credit, result })));
+  return statsListings(credited, (own) => bestRowOf(own, resultOf)).map(({ best, others, ...listing }) => ({
+    ...listing,
+    key: best.key,
+    lifter: best.lifter,
+    row: best.row,
+    placings: placingsOf.get(best) ?? [null, null, null],
+    otherDivisions: others.map((entry) => placingsOf.get(entry)).filter((placings) => placings !== undefined),
+  }));
 }
 
 const wantedOf = ({ key, lifter, row }: StatsEntry): PreviousBestWanted => ({ key, before: row.date, lifter });
@@ -276,13 +268,14 @@ export function readStatsViewItems(items: readonly unknown[]): { rows: StatsRow[
   throw new Error('malformed stats view');
 }
 
-function statsRow({ key, row, athlete, onlyCredits, placings, otherDivisions }: StatsEntry, previousBest: number | null): StatsRow {
+function statsRow({ key, row, athlete, onlyCredits, namesItsEntry, placings, otherDivisions }: StatsEntry, previousBest: number | null): StatsRow {
   return {
     key,
     name: row.name,
     memberId: athlete.memberId,
     club: athlete.club,
     ...(onlyCredits ? { only_credits: onlyCredits } : {}),
+    ...(onlyCredits === 'club' && namesItsEntry ? { names_its_entry: true } : {}),
     weight_class: athlete.weightClass,
     body_weight: row.bodyWeight ?? 0,
     attempts: [row.snatch1 ?? 0, row.snatch2 ?? 0, row.snatch3 ?? 0, row.cj1 ?? 0, row.cj2 ?? 0, row.cj3 ?? 0],
@@ -430,12 +423,14 @@ function wsoMember(entry: WsoRosterEntry, row: StatsRow | undefined): WsoMember 
 export function wsoStats(rows: readonly StatsRow[], roster: readonly WsoRosterEntry[], wso: string) {
   const members = roster.filter((entry) => registeredWithWso(entry, wso)).sort(inRosterOrder);
   const joined = entryEachStatsRowWasJoinedTo(roster);
-  const memberRows = rows.filter((row) => {
+  const entriesRows = rows.filter((row) => {
     const entry = joined.get(idOfStatsRow(row));
-    return row.only_credits !== 'club' && entry !== undefined && registeredWithWso(entry, wso);
+    return entry !== undefined && registeredWithWso(entry, wso);
   });
+  const memberRows = entriesRows.filter((row) => row.only_credits !== 'club');
   const resultOfEntry = new Map<string, StatsRow>();
-  for (const row of memberRows) {
+  for (const row of entriesRows) {
+    if (row.only_credits === 'club' && !row.names_its_entry) continue;
     const id = idOfStatsRow(row);
     const kept = resultOfEntry.get(id);
     if (kept === undefined || row.total > kept.total) resultOfEntry.set(id, row);

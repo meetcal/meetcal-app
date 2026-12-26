@@ -111,6 +111,7 @@ import type * as lib_sort from "../lib/sort.js";
 import type * as lib_sport80Meets from "../lib/sport80Meets.js";
 import type * as lib_sport80Sites from "../lib/sport80Sites.js";
 import type * as lib_startList from "../lib/startList.js";
+import type * as lib_statsListings from "../lib/statsListings.js";
 import type * as lib_tokens from "../lib/tokens.js";
 import type * as lib_upcomingEntry from "../lib/upcomingEntry.js";
 import type * as lib_userRows from "../lib/userRows.js";
@@ -371,6 +372,7 @@ declare const fullApi: ApiFromModules<{
   "lib/sport80Meets": typeof lib_sport80Meets;
   "lib/sport80Sites": typeof lib_sport80Sites;
   "lib/startList": typeof lib_startList;
+  "lib/statsListings": typeof lib_statsListings;
   "lib/tokens": typeof lib_tokens;
   "lib/upcomingEntry": typeof lib_upcomingEntry;
   "lib/userRows": typeof lib_userRows;

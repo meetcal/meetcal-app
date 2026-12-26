@@ -7,6 +7,7 @@ import { isPlausibleResult } from './plausible';
 import { compareCollated } from './sort';
 import { clubKey } from './clubs';
 import { rosterPersonKey } from './lifterEntries';
+import { hasNoMemberId } from './memberIds';
 import { bareWeightClass, classNamedIn } from './weightClass';
 
 export type RankedResult = Pick<
@@ -22,16 +23,14 @@ function entriesInClass<T extends RosterEntry>(entries: readonly T[], age: strin
   return inClass.length > 0 ? inClass : entries;
 }
 
-export const GROUP_KINDS = ['club', 'wso'] as const;
-
-export type GroupKind = (typeof GROUP_KINDS)[number];
+export type GroupKind = 'club' | 'wso';
 
 const GROUP_KEYS: Record<GroupKind, (entry: RosterEntry) => string> = {
   club: (entry) => clubKey(entry.club),
   wso: (entry) => normalizeName(entry.wso ?? ''),
 };
 
-export const groupKeyOf = (entry: RosterEntry, kind: GroupKind): string => GROUP_KEYS[kind](entry) || JSON.stringify(['no group', GROUP_KEYS.club(entry)]);
+export const groupKeyOf = (entry: RosterEntry, kind: GroupKind): string => GROUP_KEYS[kind](entry);
 
 const areAlike = <T>(entries: readonly T[], identityOf: (entry: T) => string): boolean => new Set(entries.map(identityOf)).size === 1;
 
@@ -44,14 +43,20 @@ export function rosterEntryFor<T extends RosterEntry>(entries: readonly T[], age
   return areAlike(candidates, personEntered) ? candidates[0] : undefined;
 }
 
-export function creditedEntryFor<T extends RosterEntry>(entries: readonly T[], age?: string): { athlete?: T; onlyCredits?: GroupKind } {
+export type Credit<T> = { athlete: T; onlyCredits?: GroupKind };
+
+const isOneMember = (entries: readonly RosterEntry[]): boolean => entries.every(({ memberId }) => memberId && !hasNoMemberId(memberId)) && areAlike(entries, rosterPersonKey);
+
+export function creditsFor<T extends RosterEntry>(entries: readonly T[], age: string | undefined, areOfOneLifter: boolean): Credit<T>[] {
   const candidates = entriesInClass(entries, age);
+  if (areOfOneLifter || isOneMember(candidates)) {
+    return [...groupBy(candidates, (entry) => JSON.stringify([GROUP_KEYS.club(entry), GROUP_KEYS.wso(entry)])).values()].flatMap(([athlete]) => (athlete ? [{ athlete }] : []));
+  }
+  const [athlete] = candidates;
+  if (!athlete) return [];
   const isInOne = { club: areInOneGroup(candidates, 'club'), wso: areInOneGroup(candidates, 'wso') };
-  if (isInOne.club && isInOne.wso) return { athlete: candidates[0] };
-  if (isInOne.club) return { athlete: candidates[0], onlyCredits: 'club' };
-  const [first] = candidates;
-  const namesAWso = first !== undefined && GROUP_KEYS.wso(first) !== '';
-  return isInOne.wso && namesAWso ? { athlete: first, onlyCredits: 'wso' } : {};
+  if (isInOne.club) return [isInOne.wso ? { athlete } : { athlete, onlyCredits: 'club' }];
+  return isInOne.wso && GROUP_KEYS.wso(athlete) !== '' ? [{ athlete, onlyCredits: 'wso' }] : [];
 }
 
 type RankedLift = 'snatch' | 'cj' | 'total';
