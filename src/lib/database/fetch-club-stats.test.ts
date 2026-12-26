@@ -7,6 +7,7 @@ import {
 } from "@/lib/database/fetch-club-stats";
 import { OFFLINE_CACHE_KEYS } from "@/lib/database/offline-cache";
 import { failNextWriteOf, storeItem } from "@/test-support/stored";
+import { promised } from "@/lib/effects";
 const { attempting: mockAttempting } = jest.requireActual<typeof import("@/lib/effects")>("@/lib/effects");
 const mockFetchApiClubMeets = jest.fn();
 const mockFetchApiClubMeetStats = jest.fn();
@@ -41,10 +42,10 @@ it("says a club's meets the phone refused to store are not stored, so the next r
   mockFetchApiClubMeets.mockResolvedValue([{ meet: "Nationals", date: "2026-06-20" }]);
   jest.spyOn(AsyncStorage, "setItem").mockRejectedValueOnce(diskFull);
 
-  await expect(clubMeetsResource.revalidate("Club")).resolves.toMatchObject({ stored: false, storeError: diskFull });
-  await expect(clubMeetsResource.revalidate("Club")).resolves.toMatchObject({ stored: true });
+  await expect(promised(clubMeetsResource.revalidate("Club"))).resolves.toMatchObject({ stored: false, storeError: diskFull });
+  await expect(promised(clubMeetsResource.revalidate("Club"))).resolves.toMatchObject({ stored: true });
 
-  await expect(clubMeetsResource.loadCached("Club")).resolves.toMatchObject({ data: [{ meet: "Nationals" }] });
+  await expect(promised(clubMeetsResource.loadCached("Club"))).resolves.toMatchObject({ data: [{ meet: "Nationals" }] });
   warned.mockRestore();
 });
 
@@ -65,7 +66,7 @@ describe("club stats mappers", () => {
   it("maps meet stats and tolerates a missing athlete_results section", async () => {
     mockFetchApiClubMeetStats.mockResolvedValue(STATS_ROW);
 
-    const result = await clubMeetStatsResource.revalidate("Club", "Meet");
+    const result = await promised(clubMeetStatsResource.revalidate("Club", "Meet"));
 
     expect(result.data).toEqual({
       totalAthletes: 3,
@@ -79,7 +80,7 @@ describe("club stats mappers", () => {
       cjMakeRate: null,
       combinedMakeRate: null,
     });
-    await expect(clubMeetStatsResource.loadCached("Club", "Meet")).resolves.toEqual({
+    await expect(promised(clubMeetStatsResource.loadCached("Club", "Meet"))).resolves.toEqual({
       data: result.data,
       lastUpdatedAt: result.lastUpdatedAt,
     });
@@ -110,7 +111,7 @@ describe("club stats mappers", () => {
       ],
     });
 
-    const result = await clubMeetStatsResource.revalidate("Club", "Meet");
+    const result = await promised(clubMeetStatsResource.revalidate("Club", "Meet"));
     expect(result.data.snatchMakeRate).toBe(0.5);
     expect(result.data).not.toHaveProperty("athleteResults");
     expect(await AsyncStorage.getItem(OFFLINE_CACHE_KEYS.clubMeetStats)).not.toContain("Athlete A");
@@ -126,7 +127,7 @@ describe("a club's meets (#209)", () => {
       { meet: "Typo Open", date: "2026-02-30" },
     ]);
 
-    const meets = await clubMeetsResource.revalidate("Club");
+    const meets = await promised(clubMeetsResource.revalidate("Club"));
 
     expect(mockFetchApiClubMeets).toHaveBeenCalledWith("Club");
     expect(meets.data).toEqual([
@@ -135,7 +136,7 @@ describe("a club's meets (#209)", () => {
       { meet: "Arnold", date: null },
       { meet: "Typo Open", date: null },
     ]);
-    await expect(clubMeetsResource.loadCached("Club")).resolves.toEqual({
+    await expect(promised(clubMeetsResource.loadCached("Club"))).resolves.toEqual({
       data: meets.data,
       lastUpdatedAt: meets.lastUpdatedAt,
     });
@@ -162,18 +163,18 @@ describe("a club's meets (#209)", () => {
       }),
     );
 
-    await expect(clubMeetsResource.loadCached("Club")).resolves.toEqual({
+    await expect(promised(clubMeetsResource.loadCached("Club"))).resolves.toEqual({
       data: [
         { meet: "New Meet", date: "2026-01-04" },
         { meet: "Old Meet", date: "2025-01-04" },
       ],
       lastUpdatedAt: 7,
     });
-    await expect(clubMeetsResource.loadCached("Other Club")).resolves.toBeNull();
+    await expect(promised(clubMeetsResource.loadCached("Other Club"))).resolves.toBeNull();
 
     mockFetchApiClubMeets.mockResolvedValue([{ meet: "Fresh Meet", date: "2026-10-03" }]);
-    await clubMeetsResource.revalidate("Club");
-    await expect(clubMeetsResource.loadCached("Club")).resolves.toMatchObject({
+    await promised(clubMeetsResource.revalidate("Club"));
+    await expect(promised(clubMeetsResource.loadCached("Club"))).resolves.toMatchObject({
       data: [{ meet: "Fresh Meet", date: "2026-10-03" }],
     });
     await expect(AsyncStorage.getItem(OFFLINE_CACHE_KEYS.clubAthletes)).resolves.toBeNull();
@@ -191,7 +192,7 @@ describe("a club's meets (#209)", () => {
     });
     mockFetchApiClubMeets.mockResolvedValue([{ meet: "Fresh Meet", date: "2026-10-03" }]);
 
-    await clubMeetsResource.revalidate("Club");
+    await promised(clubMeetsResource.revalidate("Club"));
     getItem.mockImplementation(read);
     await expect(AsyncStorage.getItem(OFFLINE_CACHE_KEYS.clubAthletes)).resolves.toBe(earlier);
   });
@@ -208,12 +209,12 @@ describe("a club's meets (#209)", () => {
     mockFetchApiClubMeets.mockResolvedValue([{ meet: "Fresh Meet", date: "2026-10-03" }]);
     failNextWriteOf(OFFLINE_CACHE_KEYS.clubAthletes);
 
-    const result = await clubMeetsResource.revalidate("Club");
+    const result = await promised(clubMeetsResource.revalidate("Club"));
 
     expect(result.stored).not.toBe(false);
     expect(result.lastUpdatedAt).not.toBeNull();
     expect(warn).toHaveBeenCalled();
-    await expect(clubMeetsResource.loadCached("Club")).resolves.toMatchObject({
+    await expect(promised(clubMeetsResource.loadCached("Club"))).resolves.toMatchObject({
       data: [{ meet: "Fresh Meet", date: "2026-10-03" }],
     });
     warn.mockRestore();
@@ -222,7 +223,7 @@ describe("a club's meets (#209)", () => {
   it("are not fetched offline", async () => {
     const { isNetworkAvailable } = jest.requireMock("@/lib/networkUtils") as { isNetworkAvailable: jest.Mock };
     isNetworkAvailable.mockResolvedValueOnce(false);
-    await expect(clubMeetsResource.revalidate("Club")).rejects.toThrow("Offline");
+    await expect(promised(clubMeetsResource.revalidate("Club"))).rejects.toThrow("Offline");
     expect(mockFetchApiClubMeets).not.toHaveBeenCalled();
   });
 });
@@ -231,19 +232,19 @@ describe("club browse caches are bounded", () => {
   it(`keeps the ${MAX_CACHED_CLUB_MEET_LISTS} most recently viewed clubs' meets`, async () => {
     mockFetchApiClubMeets.mockResolvedValue([{ meet: "Meet", date: null }]);
     for (let i = 0; i <= MAX_CACHED_CLUB_MEET_LISTS; i += 1) {
-      await clubMeetsResource.revalidate(`Club ${i}`);
+      await promised(clubMeetsResource.revalidate(`Club ${i}`));
     }
-    await expect(clubMeetsResource.loadCached("Club 0")).resolves.toBeNull();
-    await expect(clubMeetsResource.loadCached("Club 1")).resolves.not.toBeNull();
+    await expect(promised(clubMeetsResource.loadCached("Club 0"))).resolves.toBeNull();
+    await expect(promised(clubMeetsResource.loadCached("Club 1"))).resolves.not.toBeNull();
   });
 
   it(`keeps the ${MAX_CACHED_CLUB_MEET_STATS} most recently viewed meet stats`, async () => {
     mockFetchApiClubMeetStats.mockResolvedValue(STATS_ROW);
     for (let i = 0; i <= MAX_CACHED_CLUB_MEET_STATS; i += 1) {
-      await clubMeetStatsResource.revalidate("Club", `Meet ${i}`);
+      await promised(clubMeetStatsResource.revalidate("Club", `Meet ${i}`));
     }
-    await expect(clubMeetStatsResource.loadCached("Club", "Meet 0")).resolves.toBeNull();
-    await expect(clubMeetStatsResource.loadCached("Club", "Meet 1")).resolves.not.toBeNull();
+    await expect(promised(clubMeetStatsResource.loadCached("Club", "Meet 0"))).resolves.toBeNull();
+    await expect(promised(clubMeetStatsResource.loadCached("Club", "Meet 1"))).resolves.not.toBeNull();
   });
 
   it("reads a stats entry stored before the athlete list was dropped, without it", async () => {
@@ -254,7 +255,7 @@ describe("club browse caches are bounded", () => {
         lastSynced: 7,
       }),
     );
-    await expect(clubMeetStatsResource.loadCached("Club", "Meet")).resolves.toEqual({
+    await expect(promised(clubMeetStatsResource.loadCached("Club", "Meet"))).resolves.toEqual({
       data: STORED_STATS,
       lastUpdatedAt: 7,
     });
@@ -266,7 +267,7 @@ describe("club browse caches are bounded", () => {
       OFFLINE_CACHE_KEYS.clubMeetStats,
       JSON.stringify({ data: { "Club::Meet": partial }, lastSynced: 7 }),
     );
-    await expect(clubMeetStatsResource.loadCached("Club", "Meet")).resolves.toBeNull();
+    await expect(promised(clubMeetStatsResource.loadCached("Club", "Meet"))).resolves.toBeNull();
   });
 });
 
@@ -283,29 +284,29 @@ describe("club endpoint boundary validation", () => {
     const { total_athletes: _missing, ...withoutTotal } = STATS_ROW;
     mockFetchApiClubMeetStats.mockResolvedValue(withoutTotal);
 
-    await expect(clubMeetStatsResource.revalidate("Club", "Meet")).rejects.toThrow(
+    await expect(promised(clubMeetStatsResource.revalidate("Club", "Meet"))).rejects.toThrow(
       /total_athletes/,
     );
-    await expect(clubMeetStatsResource.loadCached("Club", "Meet")).resolves.toBeNull();
+    await expect(promised(clubMeetStatsResource.loadCached("Club", "Meet"))).resolves.toBeNull();
   });
 
   it("rejects a non-numeric make rate", async () => {
     mockFetchApiClubMeetStats.mockResolvedValue({ ...STATS_ROW, snatch_make_rate: "78%" });
 
-    await expect(clubMeetStatsResource.revalidate("Club", "Meet")).rejects.toThrow(
+    await expect(promised(clubMeetStatsResource.revalidate("Club", "Meet"))).rejects.toThrow(
       /snatch_make_rate/,
     );
   });
 
   it("rejects NaN and null counts, and accepts a null make rate as absent", async () => {
     mockFetchApiClubMeetStats.mockResolvedValue({ ...STATS_ROW, gold_medals: null });
-    await expect(clubMeetStatsResource.revalidate("Club", "Meet")).rejects.toThrow(/gold_medals/);
+    await expect(promised(clubMeetStatsResource.revalidate("Club", "Meet"))).rejects.toThrow(/gold_medals/);
 
     mockFetchApiClubMeetStats.mockResolvedValue({ ...STATS_ROW, total_prs: Number.NaN });
-    await expect(clubMeetStatsResource.revalidate("Club", "Meet")).rejects.toThrow(/total_prs/);
+    await expect(promised(clubMeetStatsResource.revalidate("Club", "Meet"))).rejects.toThrow(/total_prs/);
 
     mockFetchApiClubMeetStats.mockResolvedValue({ ...STATS_ROW, cj_make_rate: null });
-    const result = await clubMeetStatsResource.revalidate("Club", "Meet");
+    const result = await promised(clubMeetStatsResource.revalidate("Club", "Meet"));
     expect(result.data.cjMakeRate).toBeNull();
   });
 
@@ -320,10 +321,10 @@ describe("club endpoint boundary validation", () => {
     });
     const rates = { snatchMakeRate: 0, cjMakeRate: null, combinedMakeRate: 0 };
 
-    expect((await clubMeetStatsResource.revalidate("Club", "Meet")).data).toMatchObject(rates);
-    expect((await clubMeetStatsResource.loadCached("Club", "Meet"))?.data).toMatchObject(rates);
+    expect((await promised(clubMeetStatsResource.revalidate("Club", "Meet"))).data).toMatchObject(rates);
+    expect((await promised(clubMeetStatsResource.loadCached("Club", "Meet")))?.data).toMatchObject(rates);
 
     mockFetchApiClubMeetStats.mockResolvedValue({ ...STATS_ROW, snatch_attempts: 0, cj_attempts: 0 });
-    expect((await clubMeetStatsResource.revalidate("Club", "Meet")).data.combinedMakeRate).toBeNull();
+    expect((await promised(clubMeetStatsResource.revalidate("Club", "Meet"))).data.combinedMakeRate).toBeNull();
   });
 });

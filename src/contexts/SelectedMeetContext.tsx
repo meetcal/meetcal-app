@@ -9,6 +9,7 @@ import { isMeetExplicitlyDownloaded } from '@/lib/database/meet-downloads-regist
 import { prefetchCriticalMeetData, prefetchMeetData, warmMeetData } from '@/lib/database/meet-manager';
 import { meetsListResource } from '@/lib/database/meets-list-resource';
 import { fetchApiMeetByName } from '@/lib/api/meets-api';
+import { promised } from '@/lib/effects';
 import { chooseLaunchMeet } from '@/lib/launch-meet';
 import { forgetStoredMeet, storeListedMeet, storeUnlistedMeet } from '@/lib/selected-meet-store';
 import { startupTiming } from '@/lib/startup-timing';
@@ -37,7 +38,7 @@ function warmMeet(meet: MeetName, options?: { rosterAfter: Promise<void> }): voi
 
 async function refreshAvailableMeets(): Promise<void> {
   try {
-    await meetsListResource.revalidate();
+    await promised(meetsListResource.revalidate());
   } finally {
     await clearExpiredDownloadedMeets();
   }

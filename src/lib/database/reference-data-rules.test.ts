@@ -19,6 +19,7 @@ import { isolateApiTests } from '@/test-support/api-test-state';
 import { answer, installTransport } from '@/test-support/recording-transport';
 import { clearStorage, storedKeys, storeItem } from '@/test-support/stored';
 import { subscribeTestUser } from '@/test-support/subscriber';
+import { promised } from '@/lib/effects';
 
 jest.mock('@/lib/networkUtils', () => ({ ...jest.requireActual('@/lib/networkUtils'), isNetworkAvailable: jest.fn() }));
 
@@ -34,18 +35,18 @@ beforeEach(() => {
 const EVENT = 'Nationals';
 
 const refreshes = {
-  records: () => federationRecordsResource.revalidate('USAW'),
-  standards: () => standardsResource.revalidate(),
-  'WSO records': () => wsoRecordsResource.revalidate('Ohio', 'Senior', 'Men'),
-  'WSO list': () => wsoListResource.revalidate(),
-  'adaptive records': () => adaptiveRecordsResource.revalidate(),
-  'international rankings': () => intlRankingsResource.revalidate(),
-  'qualifying totals': () => qualifyingTotalsResource.revalidate(),
-  "an event's qualifying totals": () => qualifyingTotalsForEventResource.revalidate(EVENT),
-  'qualifying total categories': () => qualifyingTotalCategoriesResource.revalidate(),
-  clubs: () => clubsResource.revalidate(),
-  "a club's meets": () => clubMeetsResource.revalidate('Club A'),
-  "a club's meet stats": () => clubMeetStatsResource.revalidate('Club A', 'Meet A'),
+  records: () => promised(federationRecordsResource.revalidate('USAW')),
+  standards: () => promised(standardsResource.revalidate()),
+  'WSO records': () => promised(wsoRecordsResource.revalidate('Ohio', 'Senior', 'Men')),
+  'WSO list': () => promised(wsoListResource.revalidate()),
+  'adaptive records': () => promised(adaptiveRecordsResource.revalidate()),
+  'international rankings': () => promised(intlRankingsResource.revalidate()),
+  'qualifying totals': () => promised(qualifyingTotalsResource.revalidate()),
+  "an event's qualifying totals": () => promised(qualifyingTotalsForEventResource.revalidate(EVENT)),
+  'qualifying total categories': () => promised(qualifyingTotalCategoriesResource.revalidate()),
+  clubs: () => promised(clubsResource.revalidate()),
+  "a club's meets": () => promised(clubMeetsResource.revalidate('Club A')),
+  "a club's meet stats": () => promised(clubMeetStatsResource.revalidate('Club A', 'Meet A')),
 };
 
 const downloads = {
@@ -74,7 +75,7 @@ describe('without a connection', () => {
 
 describe('a read that asks without checking the connection first', () => {
   it.each<[string, () => Promise<unknown>, unknown]>([
-    ['national rankings', () => nationalRankingsResource.revalidate("Open Men's 89kg"), []],
+    ['national rankings', () => promised(nationalRankingsResource.revalidate("Open Men's 89kg")), []],
     ["a WSO's age groups", () => fetchWSOAgeGroups('Ohio'), ['Senior']],
   ])('is %s', async (_name, read, body) => {
     jest.mocked(isNetworkAvailable).mockResolvedValue(false);
@@ -116,12 +117,12 @@ describe('an empty stored copy counts as nothing stored', () => {
   const list = (data: unknown) => JSON.stringify({ data, lastSynced: 5 });
 
   it.each([
-    ['the browsed WSO list', OFFLINE_CACHE_KEYS.wsoList, [], wsoListResource],
-    ['the downloaded WSO records', OFFLINE_CACHE_KEYS.wsoRecords, {}, wsoListResource],
-    ['the downloaded qualifying totals', OFFLINE_CACHE_KEYS.qualifyingTotals, {}, qualifyingTotalCategoriesResource],
-  ])('for %s', async (_name, key, data, resource) => {
+    ['the browsed WSO list', OFFLINE_CACHE_KEYS.wsoList, [], () => promised(wsoListResource.loadCached())],
+    ['the downloaded WSO records', OFFLINE_CACHE_KEYS.wsoRecords, {}, () => promised(wsoListResource.loadCached())],
+    ['the downloaded qualifying totals', OFFLINE_CACHE_KEYS.qualifyingTotals, {}, () => promised(qualifyingTotalCategoriesResource.loadCached())],
+  ])('for %s', async (_name, key, data, readStored: () => Promise<unknown>) => {
     storeItem(key, list(data));
-    await expect(resource.loadCached()).resolves.toBeNull();
+    await expect(readStored()).resolves.toBeNull();
   });
 });
 
@@ -129,7 +130,7 @@ it('offers the events and age groups of downloaded qualifying totals that were n
   const data = { [EVENT]: { Senior: { Men: { '89kg': 300 }, Women: {} } } };
   storeItem(OFFLINE_CACHE_KEYS.qualifyingTotals, JSON.stringify({ data, lastSynced: 5 }));
 
-  await expect(qualifyingTotalCategoriesResource.loadCached()).resolves.toEqual({
+  await expect(promised(qualifyingTotalCategoriesResource.loadCached())).resolves.toEqual({
     data: { events: [EVENT], ageGroupsByEvent: { [EVENT]: ['Senior'] } },
     lastUpdatedAt: 5,
   });
@@ -164,7 +165,7 @@ describe('the version tag of a stored copy', () => {
     ['international rankings', refreshes['international rankings'], [row]],
     ['qualifying totals', refreshes['qualifying totals'], [row]],
     ["an event's qualifying totals", refreshes["an event's qualifying totals"], [row]],
-    ['national rankings', () => nationalRankingsResource.revalidate("Open Men's 89kg"), [row]],
+    ['national rankings', () => promised(nationalRankingsResource.revalidate("Open Men's 89kg")), [row]],
     ['clubs', refreshes.clubs, ['Club A']],
   ])('is sent with the next request for %s after a restart', async (_name, refresh, body) => {
     const { lastCall } = installTransport(answer(body, '"v1"'));

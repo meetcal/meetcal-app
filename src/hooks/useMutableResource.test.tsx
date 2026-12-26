@@ -5,6 +5,7 @@ import { ResourceCacheEntry } from "@/lib/data/mutable-resource";
 import { createPromisedResource } from "@/test-support/promised-resource";
 import { itemAt } from "@/test-support/checked-access";
 import { flushEffects } from "@/test-support/async";
+import { promised } from "@/lib/effects";
 
 jest.mock("@/lib/networkUtils", () => ({
   onReconnect: jest.fn(() => () => {}),
@@ -184,7 +185,7 @@ describe("useMutableResource", () => {
     expect(persist).not.toHaveBeenCalled();
 
     await act(async () => {
-      await resource.revalidate("a");
+      await promised(resource.revalidate("a"));
     });
     expect(captured!.data).toEqual([{ id: "new" }]);
     expect(persist).toHaveBeenCalledTimes(1);
@@ -242,19 +243,19 @@ describe("useMutableResource", () => {
 
     fresh = [{ id: "v1" }];
     await act(async () => {
-      await resource.revalidate("a");
+      await promised(resource.revalidate("a"));
     });
     expect(captured!.data).toBe(first);
 
     fresh = [{ id: "v2" }];
     await act(async () => {
-      await resource.revalidate("a");
+      await promised(resource.revalidate("a"));
     });
     expect(captured!.data).toEqual([{ id: "v2" }]);
 
     fresh = [{ id: "other" }];
     await act(async () => {
-      await resource.revalidate("b");
+      await promised(resource.revalidate("b"));
     });
     expect(captured!.data).toEqual([{ id: "v2" }]);
   });
@@ -284,7 +285,7 @@ describe("useMutableResource", () => {
     harness(resource, "a");
     await flushEffects();
     await act(async () => {
-      await resource.revalidate("a");
+      await promised(resource.revalidate("a"));
     });
     expect(captured!.data).toEqual([{ id: "fresh" }]);
 

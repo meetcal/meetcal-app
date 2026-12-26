@@ -1,28 +1,19 @@
-import { jsonTransportStub } from "@/test-support/json-transport-stub";
-import { setApiTransportForTests } from "@/lib/api/transport";
 import { standardsResource } from "@/lib/database/fetch-standards";
 import { setAccessPassSource } from "@/lib/api/premium-queries";
 import { deferred } from "@/test-support/async";
 import { readCopy, saveCopy } from "@/test-support/offline-cache";
 import { subscribeTestUser } from "@/test-support/subscriber";
-
-beforeEach(subscribeTestUser);
-
-const mockGetJsonArray = jest.fn();
+import { answerReferenceReads, mockGetJsonArray } from "@/test-support/reference-reads";
+import { promised } from "@/lib/effects";
 
 jest.mock("@/lib/networkUtils", () => ({
   isNetworkAvailable: jest.fn(async () => true),
 }));
 jest.mock("@/lib/database/offline-cache", () => jest.requireActual("@/test-support/offline-cache"));
 
-beforeAll(() => {
-  setApiTransportForTests(jsonTransportStub((path, query) => mockGetJsonArray(path, query)));
-});
-afterAll(() => {
-  setApiTransportForTests(null);
-});
+answerReferenceReads();
 
-const fetchStandards = async () => (await standardsResource.revalidate()).data;
+const fetchStandards = async () => (await promised(standardsResource.revalidate())).data;
 
 const row = (overrides: Record<string, unknown>) => ({
   age_category: "Senior",
@@ -34,15 +25,6 @@ const row = (overrides: Record<string, unknown>) => ({
 });
 
 describe("standardsResource", () => {
-  beforeEach(() => {
-    jest.clearAllMocks();
-    saveCopy.mockImplementation(async (_key: string, data: unknown) => ({
-      data,
-      lastSynced: 1,
-    }));
-    readCopy.mockResolvedValue(null);
-  });
-
   it.each(["load", "persist"])("rejects a read that switches accounts during cache %s", async (stage) => {
     const started = deferred<void>();
     const pending = deferred<null>();
@@ -65,6 +47,15 @@ describe("standardsResource", () => {
     } finally {
       unsubscribe();
     }
+  });
+
+  it("does not show the stored copy to an account that signed in while it was read", async () => {
+    const pending = deferred<null>();
+    readCopy.mockReturnValueOnce(pending.promise);
+    const stored = promised(standardsResource.loadCached());
+    subscribeTestUser();
+    pending.resolve(null);
+    await expect(stored).rejects.toThrow("Account changed");
   });
 
   it("finishes a read that a purchase opened before the subscriber's pass source arrived", async () => {

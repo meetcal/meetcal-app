@@ -192,10 +192,24 @@ describe("SyncManager", () => {
     mockFetchSchedule.mockRejectedValueOnce(new Error("boom"));
     const manager = new SyncManager("Test Meet");
     await expect(manager.syncIfNeeded()).rejects.toThrow("boom");
+    expect(jest.mocked(console.error).mock.calls).toEqual([["Sync failed:", expect.objectContaining({ message: "boom" })]]);
 
     mockFetchSchedule.mockResolvedValueOnce([]);
     await expect(manager.syncIfNeeded()).resolves.toBeUndefined();
     expect(mockFetchSchedule).toHaveBeenCalledTimes(2);
+  });
+
+  it("reports a connection check that breaks, and can sync again after it", async () => {
+    const broken = new Error("no network module");
+    mockIsNetworkAvailable.mockRejectedValueOnce(broken);
+    const manager = new SyncManager("Test Meet");
+
+    await expect(manager.syncIfNeeded()).rejects.toBe(broken);
+    expect(jest.mocked(console.error).mock.calls).toEqual([["Sync failed:", broken]]);
+
+    mockFetchSchedule.mockResolvedValueOnce([]);
+    await manager.syncIfNeeded();
+    expect(mockFetchSchedule).toHaveBeenCalledTimes(1);
   });
 
   it("skips a sync while one is still running", async () => {
