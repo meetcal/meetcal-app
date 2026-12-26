@@ -29,7 +29,7 @@ export async function setRemindersEnabled(enabled: boolean): Promise<void> {
 
 export type ReminderPermission = 'granted' | 'declined' | 'blocked';
 
-async function isPermissionGranted(): Promise<boolean> {
+export async function isPermissionGranted(): Promise<boolean> {
   return (await Notifications.getPermissionsAsync()).status === 'granted';
 }
 
@@ -45,6 +45,7 @@ export async function requestReminderPermission(): Promise<ReminderPermission> {
   }
   const granted = await askForPermission();
   await AsyncStorage.setItem(NOTIFICATION_PROMPT_SHOWN_KEY, 'true');
+  if (granted) for (const listener of [...listeners]) listener();
   return granted ? 'granted' : 'declined';
 }
 

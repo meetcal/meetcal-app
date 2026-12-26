@@ -115,6 +115,17 @@ describe('saved-session write ordering', () => {
     expect(await s.list()).toEqual(['a:tablet']);
   });
 
+  it('keeps the second device’s changes when the phone retries an unanswered save and delete', async () => {
+    const s = server();
+    await s.put('a', 'phone', at(PHONE, 8));
+    await s.unsave('b', at(PHONE, 9));
+    await s.unsave('a', at(TABLET, 1));
+    await s.put('b', 'tablet', at(TABLET, 2));
+    await s.unsave('b', at(PHONE, 9));
+    await s.put('a', 'phone', at(PHONE, 8));
+    expect(await s.list()).toEqual(['b:tablet']);
+  });
+
   it('does not let a reset land after a newer reset of its meet, or of every meet, from the same install', async () => {
     const s = server();
     await s.reset(MEET, at(PHONE, 7));

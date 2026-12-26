@@ -8,10 +8,11 @@ import {
   capAthleteNames,
   clearSessionPending,
   countPendingWrites,
-  describeTokenClaims,
+  finishLocalEdit,
   flushOutbox,
   getSavedSessionsOutboxKey,
   markResetPending,
+  markSessionBatch,
   markSessionDelete,
   markSessionPut,
   MAX_SAVED_SESSION_ATHLETE_NAMES,
@@ -19,9 +20,9 @@ import {
   newDeviceId,
   readOutbox,
   RESET_ALL_MEETS,
-  tokenBelongsTo,
   toSavedSessionBody,
 } from "@/lib/saved-sessions-outbox";
+import { describeTokenClaims, tokenBelongsTo } from "@/lib/token-claims";
 import { itemAt, valueAt } from "@/test-support/checked-access";
 
 jest.mock("@/lib/api/meetcal-api", () => {
@@ -422,6 +423,61 @@ describe("mergeServerSessions", () => {
     expect(ids(merged)).toEqual(["dup", "pending-twice"]);
     expect(itemAt(merged, 0).notes).toBe("first");
     expect(itemAt(merged, 1).notes).toBe("local");
+  });
+});
+
+describe("refused writes and the unsent ones they replaced", () => {
+  afterEach(() => {
+    mockPut.mockImplementation(async (_token, id) => ({ session_id: id, updated_at: 1 }));
+    mockDeleteAll.mockImplementation(async () => ({ deleted_count: 0 }));
+  });
+
+  const save = (notes: string) => async () => {
+    const row = session("a", { notes });
+    return { target: "a", rev: await markSessionPut(USER, row, { ids: ["a"], at: 1 }) };
+  };
+  const reset = (meet: string | null) => async () => ({ target: meet ?? "*", rev: await markResetPending(USER, meet, { reset: meet, at: 1 }) });
+
+  async function sendAll(edits: (() => Promise<{ target: string; rev: number }>)[], accepted: number[]) {
+    const revs: number[] = [];
+    for (const edit of edits) {
+      revs.push((await edit()).rev);
+      await finishLocalEdit(USER, (await readOutbox(USER)).nextRev);
+    }
+    const sent: number[] = [];
+    const answer = (rev: number | undefined) => {
+      const index = revs.indexOf(rev ?? -1);
+      sent.push(index);
+      return accepted.includes(index) ? Promise.resolve({} as never) : Promise.reject(new MeetCalApiError("invalid", 400, ""));
+    };
+    mockPut.mockImplementation((_token, _id, _body, revision) => answer(revision?.rev));
+    mockDeleteAll.mockImplementation((_token, _meet, revision) => answer(revision?.rev));
+    await flushOutbox(USER, async () => TOKEN);
+    return sent;
+  }
+
+  it("does not send a save again after a newer reset of its meet was accepted", async () => {
+    expect(await sendAll([save("v1"), reset(null), reset("Test Meet"), save("v2")], [2])).toEqual([1, 2, 3]);
+    expect(countPendingWrites(await readOutbox(USER))).toBe(0);
+  });
+
+  it("falls back to the first save when everything after it is refused", async () => {
+    const sent = await sendAll([save("v1"), reset(null), save("v2"), reset("Test Meet"), save("v3")], [0]);
+    expect(sent.at(-1)).toBe(0);
+    expect([...sent].sort()).toEqual([0, 1, 2, 3, 4]);
+    expect(countPendingWrites(await readOutbox(USER))).toBe(0);
+  });
+
+  it("restores as many saves as an account can hold when a reset of them is refused", async () => {
+    const rows = Array.from({ length: 500 }, (_, index) => session(`s${index}`));
+    await markSessionBatch(USER, rows, { ids: [], at: 1 });
+    await finishLocalEdit(USER, (await readOutbox(USER)).nextRev);
+    const rev = await markResetPending(USER, null, { reset: null, at: 1 });
+    await finishLocalEdit(USER, rev + 1);
+    mockDeleteAll.mockRejectedValue(new MeetCalApiError("invalid", 400, ""));
+    mockPut.mockRejectedValue(new MeetCalApiError("down", 503, ""));
+    await flushOutbox(USER, async () => TOKEN);
+    expect(countPendingWrites(await readOutbox(USER))).toBe(500);
   });
 });
 

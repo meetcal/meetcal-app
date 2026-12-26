@@ -197,7 +197,7 @@ describe("outbox replay over the real API client", () => {
 
     const result = await flushOutbox(USER, async () => TOKEN);
 
-    expect(result.rejected.get("a")).toBe(rev);
+    expect([...result.rejected]).toEqual([rev]);
     expect(countPendingWrites(await readOutbox(USER))).toBe(0);
   });
 
