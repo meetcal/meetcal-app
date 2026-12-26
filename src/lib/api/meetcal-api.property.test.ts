@@ -26,7 +26,7 @@ import { calendarDateParts, MS_PER_HOUR, readWallClock, wallClockExists } from '
 import { itemAt } from '@/test-support/checked-access';
 import { subscribeTestUser } from '@/test-support/subscriber';
 import { freshAnswer } from '@/test-support/fresh-answer';
-import { fetchApiAthletes, fetchApiAthletesWithSession, fetchApiMeetPackageConditional, fetchApiRecentResultsByNames, fetchApiResultsByNames, searchApi } from '@/test-support/promised';
+import { fetchApiAthletes, fetchApiMeetPackageConditional, fetchApiRecentResultsByNames, fetchApiResultsByNames, fetchApiRosterTagged, searchApi } from '@/test-support/promised';
 
 beforeEach(subscribeTestUser);
 
@@ -457,7 +457,7 @@ describe('meetcal API boundary under corrupted payloads (properties)', () => {
         fc.boolean(),
         async (payload, withSession) => {
           serve(() => payload);
-          const invoke = withSession ? () => fetchApiAthletesWithSession('Meet', 1, 'Red') : () => fetchApiAthletes('Meet');
+          const invoke = withSession ? () => freshAnswer(fetchApiRosterTagged('Meet', null)) : () => fetchApiAthletes('Meet');
           await rejectsOrSatisfies(invoke, (athletes) => athletes.forEach((athlete) => expect(isLiftResult(athlete)).toBe(true)));
         },
       ),
