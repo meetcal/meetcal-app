@@ -49,7 +49,8 @@ const batchDownloaded = Effect.fnUntraced(function* (meet: MeetName, batch: read
   if (Result.isSuccess(saved)) return 'saved';
   yield* batchFailureLogged(meet, batch, saved.failure);
   return 'failed';
-});
+}, (work, meet, batch) =>
+  work.pipe(Effect.catchDefect((bug) => batchFailureLogged(meet, batch, bug).pipe(Effect.as('failed' as const)))));
 
 const namesNotDownloaded = Effect.fnUntraced(function* (meet: MeetName, athleteNames: readonly string[], stillWanted: StillWanted) {
   const failed: string[] = [];

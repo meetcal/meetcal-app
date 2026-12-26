@@ -383,7 +383,39 @@ describe("useStartListData", () => {
     expect(meetAthletesSaved).toHaveBeenCalledTimes(1);
   });
 
-  it("reports a bug met during a pull-to-refresh and stops the spinner", async () => {
+  it("says the load failed, and offers the retry, when asking for the roster hits a bug", async () => {
+    store([], [], 0);
+    const reported = jest.spyOn(console, "error").mockImplementation(() => {});
+    const bug = new TypeError("not a function");
+    jest.mocked(latestRoster).mockReturnValue(Effect.die(bug));
+    await mount();
+    expect(hook.loading).toBe(false);
+    expect(hook.loadFailure).toBe("error");
+    expect(hook.schedule).toEqual(FRESH.schedule);
+    expect(reported).toHaveBeenCalledWith("Asking for the roster hit a bug", bug);
+    expect(onReconnect).toHaveBeenCalled();
+  });
+
+  it.each([
+    ["store the roster", () => jest.mocked(meetAthletesSaved).mockReturnValue(Effect.die(new TypeError("bug"))), "Could not store the roster"],
+    [
+      "mark it current",
+      () => {
+        jest.mocked(latestRoster).mockReturnValue(Effect.succeed({ status: "unchanged", tag: "t" }));
+        jest.mocked(storedRosterCurrent).mockReturnValue(Effect.die(new TypeError("bug")));
+      },
+      "Could not mark the stored roster current",
+    ],
+  ])("reports a bug met while trying to %s in the background", async (_what, breakIt, message) => {
+    cache(0);
+    const warned = jest.spyOn(console, "warn").mockImplementation(() => {});
+    breakIt();
+    await mount();
+    expect(hook.loading).toBe(false);
+    expect(warned).toHaveBeenCalledWith(message, new TypeError("bug"));
+  });
+
+  it("tells the user, and stops the spinner, when a pull-to-refresh hits a bug", async () => {
     cache(Date.now());
     await mount();
     const reported = jest.spyOn(console, "error").mockImplementation(() => {});
@@ -392,7 +424,9 @@ describe("useStartListData", () => {
     await act(async () => {
       await hook.refresh();
     });
-    expect(reported).toHaveBeenCalledWith("Pull to refresh failed:", bug);
+    expect(reported).toHaveBeenCalledWith("Asking for the roster hit a bug", bug);
+    expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: "error" }));
+    expect(hook.athletes).toEqual(CACHED.athletes);
     expect(hook.refreshing).toBe(false);
   });
 

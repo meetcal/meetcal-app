@@ -13,7 +13,7 @@ import { orphanedHistoryPruned } from '@/lib/database/athlete-history-clears';
 import { meetAthletesSaved, storedRosterCurrent } from '@/lib/database/meet-data-saves';
 import { isNetworkAvailable } from '@/lib/networkUtils';
 import { freshMeetPackage } from '@/lib/api/meet-package-api';
-import { attempting, promised, thrownError } from '@/lib/effects';
+import { attempting, bugsAsFailures, promised, thrownError } from '@/lib/effects';
 import { latestRoster } from './queries';
 import { requireStored, scheduleResource } from './schedule-resource';
 import { ATTEMPT_HISTORY_YEARS, getHistoryCutoffDate } from '@/utils/dateTime';
@@ -174,7 +174,7 @@ const criticalMeetPrefetched = Effect.fnUntraced(function* (meet: MeetName, rost
   const [schedule, roster] = yield* Effect.all(
     [
       Effect.result(attempting(() => scheduleResource.revalidate(meet).then(requireStored))),
-      Effect.result(turn ? rosterSyncedInTurn(meet, startedAt, turn) : rosterSynced(meet, startedAt)),
+      Effect.result(bugsAsFailures(turn ? rosterSyncedInTurn(meet, startedAt, turn) : rosterSynced(meet, startedAt))),
     ],
     { concurrency: 'unbounded' },
   );

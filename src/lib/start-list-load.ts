@@ -13,7 +13,7 @@ import { meetAthletesTag } from "@/lib/database/offline-store-index";
 import { latestRoster, type RosterAnswer } from "@/lib/database/queries";
 import { scheduleResource } from "@/lib/database/schedule-resource";
 import { logged, loggedAs } from "@/lib/device-storage";
-import { attempting } from "@/lib/effects";
+import { attempting, bugsAsFailures } from "@/lib/effects";
 import { emptyLoadFailure, type LoadFailure } from "@/lib/load-failure";
 import { isNetworkAvailable } from "@/lib/networkUtils";
 import { showToast } from "@/lib/toast";
@@ -58,6 +58,7 @@ const storedCopy = Effect.fnUntraced(function* (meet: MeetName) {
 const rosterKept = Effect.fnUntraced(function* (meet: MeetName, answer: RosterAnswer, shown: LiftResult[]) {
   if (answer.status === "unchanged") {
     yield* storedRosterCurrent(meet).pipe(
+      bugsAsFailures,
       Effect.catch(logged("Could not mark the stored roster current", "warn")),
       Effect.forkDetach,
     );
@@ -65,11 +66,15 @@ const rosterKept = Effect.fnUntraced(function* (meet: MeetName, answer: RosterAn
   }
   if (!freshRosterReplacesShown(answer.value.length, shown.length)) return shown;
   yield* meetAthletesSaved(meet, answer.value, answer.tag).pipe(
+    bugsAsFailures,
     Effect.catch(logged("Could not store the roster", "warn")),
     Effect.forkDetach,
   );
   return answer.value;
 });
+
+const rosterAsked = (meet: MeetName, tag: string | null) =>
+  latestRoster(meet, tag).pipe(Effect.tapDefect(logged("Asking for the roster hit a bug")), bugsAsFailures);
 
 const refreshFailed = Effect.sync(() => showToast({ type: "error", message: REFRESH_FAILED_MESSAGE }));
 
@@ -89,7 +94,7 @@ export function startListOf(meet: MeetName): StartList {
 
     const tag = athletes.length > 0 ? yield* meetAthletesTag(meet) : null;
     const [roster, latestSchedule] = yield* Effect.all(
-      [Effect.result(latestRoster(meet, tag)), Effect.result(attempting(() => scheduleResource.revalidate(meet)))],
+      [Effect.result(rosterAsked(meet, tag)), Effect.result(attempting(() => scheduleResource.revalidate(meet)))],
       { concurrency: "unbounded" },
     );
     const requestFailed = Result.isFailure(roster);
