@@ -6,7 +6,7 @@ import { itemAt } from './json';
 import { mastersAges, parseDivision } from './leaderboard';
 import { soleLifter } from './lifterKeys';
 import { normalizeName } from './names';
-import { isDatedResult, sameResultValues, type ResultValues } from './results';
+import { isDatedResult, matchedToName, sameResultValues, type ResultValues } from './results';
 import { isShownByDefault } from './federations';
 import { federationOfSiteId, sport80FederationOf, type Sport80Federation } from './sport80Sites';
 import { groupBy } from './groupBy';
@@ -182,13 +182,14 @@ export function linkFor(row: LinkableResult, lifters: readonly LifterFacts[], hi
 }
 
 export function soleLifterIds(
-  rows: readonly Pick<Doc<'lifting_results'>, 'age' | 'date' | 'federation' | 'identityConflict'>[],
+  rows: readonly Pick<Doc<'lifting_results'>, 'age' | 'date' | 'federation' | 'identityConflict' | 'lifterId' | 'lifterMatch'>[],
   lifterIds: readonly (string | undefined)[],
   lifters: readonly LifterFacts[],
 ): (string | undefined)[] {
   return rows.map((row, index) => {
     if (lifterIds[index] !== undefined || row.identityConflict) return undefined;
     const federation = linkingFederation(row);
+    if (rows.some((other) => matchedToName(other) && linkingFederation(other) === federation)) return undefined;
     const sole = soleLifter(lifterIds.flatMap((lifter_id) => (lifter_id !== undefined && federationOfSiteId(lifter_id) === federation ? [{ lifter_id }] : [])));
     const facts = liftersOfFederation(lifters, federation).find((lifter) => lifter.athleteId === sole);
     return facts !== undefined && fitsDivision(row, facts) ? facts.athleteId : undefined;

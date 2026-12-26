@@ -7,7 +7,7 @@ import { isShownByDefault } from './federations';
 import { genderNamedByWords } from './gender';
 import { sharedAffiliation, WCH_FEDERATION } from './wch';
 import { isRecordProvince } from './wsoSources';
-import { bestsSince, compareNewestFirst, listedInSource, toApiLiftingResult, type ApiLiftingResult, isApiLiftingResults, type YearBests } from './results';
+import { bestsSince, compareNewestFirst, toApiLiftingResult, unresolvedResult, type ApiLiftingResult, isApiLiftingResults, type YearBests } from './results';
 
 export const HISTORY_READY = 'athlete_history_ready';
 
@@ -27,7 +27,7 @@ export async function historyRows(ctx: QueryCtx, key: string): Promise<Doc<'lift
     ATHLETE_RESULTS_MAX,
     'results of one athlete',
   );
-  return stored.filter(listedInSource);
+  return stored.filter((row) => !unresolvedResult(row));
 }
 
 export async function computeHistory(ctx: QueryCtx, key: string): Promise<ApiLiftingResult[]> {
@@ -55,16 +55,12 @@ const isMark = (mark: unknown): mark is Mark =>
 
 export type Summary = { latest: ApiLiftingResult[]; marks: Mark[] };
 
-export function latestRows(newestFirst: readonly ApiLiftingResult[]): ApiLiftingResult[] {
-  const latest = newestFirst.find((row) => !row.identity_conflict) ?? newestFirst[0];
-  return newestFirst.filter((row) => row.date === latest?.date);
-}
-
 export function summaryOf(rows: readonly ApiLiftingResult[]): { latest: string; marks: string } {
   const shown = rows.filter((row) => isShownByDefault(row.federation));
+  const latestDate = shown[0]?.date;
   return {
-    latest: JSON.stringify(latestRows(shown)),
-    marks: JSON.stringify(shown.filter((row) => !row.identity_conflict).map(markOf)),
+    latest: JSON.stringify(shown.filter((row) => row.date === latestDate)),
+    marks: JSON.stringify(shown.map(markOf)),
   };
 }
 
@@ -73,9 +69,9 @@ export function markOf(row: ApiLiftingResult): Mark {
 }
 
 export function latestMeetBests(latest: readonly ApiLiftingResult[]): YearBests | null {
-  const newest = latest.find((row) => !row.identity_conflict);
+  const [newest] = latest;
   if (newest === undefined) return null;
-  const meetRows = latest.filter((row) => !row.identity_conflict && row.date === newest.date && row.meet === newest.meet);
+  const meetRows = latest.filter((row) => row.date === newest.date && row.meet === newest.meet);
   return bestsSince(meetRows.map(markOf), newest.date);
 }
 

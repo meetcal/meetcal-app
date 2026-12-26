@@ -3,7 +3,6 @@ import { getAllCachedLiftingResultsForAthletes } from "@/lib/database/athlete-hi
 import { markMeetScheduleVerified } from "@/lib/database/meet-data-saves";
 import { initStore } from "@/lib/database/offline-store-index";
 import type { AthleteMeetResult } from "@/data/types/athletes";
-import { deriveDownloadedBests } from "@/lib/year-bests";
 import { clearStorage, failNextWriteOf, storeItem } from "@/test-support/stored";
 import { findAthleteNamesWithoutHistory, getAllCachedLiftingResultsForAthlete, saveAthleteHistoryBatch, saveMeetLiftingResults } from "@/test-support/promised";
 
@@ -82,13 +81,12 @@ describe("getAllCachedLiftingResultsForAthletes", () => {
     expect(byName["Jane Doe"]).toHaveLength(2);
   });
 
-  it("preserves conflicting rows across saved meets without counting them as bests", async () => {
-    const pair = [row({ identity_conflict: true, total: 143 }), row({ identity_conflict: true, total: 251 })];
+  it("lists both results of one event once when two saved meets hold them", async () => {
+    const pair = [row({ total: 143 }), row({ total: 251 })];
     await saveMeetLiftingResults("Meet A", pair);
     await saveMeetLiftingResults("Meet B", pair);
     const history = await getAllCachedLiftingResultsForAthlete("Jane Doe");
-    expect(history).toMatchObject([{ total: 143, identity_conflict: true }, { total: 251, identity_conflict: true }]);
-    expect(deriveDownloadedBests(history, "2025-01-01")).toEqual({ snatch_best: null, cj_best: null, total: null });
+    expect(history).toMatchObject([{ total: 143 }, { total: 251 }]);
   });
 
   it("takes an event's rows from the meet whose results were saved last, so an older copy never joins a linked or corrected one", async () => {
@@ -97,7 +95,7 @@ describe("getAllCachedLiftingResultsForAthletes", () => {
       await saveMeetLiftingResults(meet, rows);
     };
     const totals = async () => (await getAllCachedLiftingResultsForAthlete("Jane Doe")).map((r) => [r.total, r.lifter_id]);
-    await saveAt("Meet A", 1, [row({ identity_conflict: true, total: 143 }), row({ identity_conflict: true, total: 251 })]);
+    await saveAt("Meet A", 1, [row({ total: 143 }), row({ total: 251 })]);
     await saveAt("Meet B", 2, [row({ lifter_id: "10", total: 143 }), row({ lifter_id: "20", total: 251 })]);
     await markMeetScheduleVerified("Meet A", Date.UTC(2026, 8, 3));
     expect(await totals()).toEqual([[143, "10"], [251, "20"]]);

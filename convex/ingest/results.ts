@@ -146,7 +146,8 @@ function editionWrites(incoming: IncomingResult[], stored: StoredResult[], merge
   const writes = available.map(({ row, match }) => {
     const next = match && merge ? merge(row, match) : row;
     const decided = match?.lifterMatch === 'manual';
-    const keepLink = (!conflict && !decided) || ((match?.identityConflict || decided) && match && sameResultEntry(match, next) && match.date === next.date);
+    const confirmed = match?.identityConflict || match?.lifterMatch === 'history';
+    const keepLink = (!conflict && !decided) || ((confirmed || decided) && match && sameResultEntry(match, next) && match.date === next.date);
     return { next, stored: match, conflict, keepLink };
   });
   return { writes, copies, retained: [...remaining] };
@@ -495,9 +496,9 @@ export const linkLifterResults = internalMutation({
       if (dryRun) continue;
       await writeHistories(ctx, [nameKey]);
       if (hints.length > 0) await recordWrite(ctx, 'lifting_results', hints);
+      await clearRelink(ctx, nameKey);
       const listed = (row: StoredResult) => row.identityConflict === 'collision' && isSport80Result(row);
-      if (rows.some((row, index) => !links[index] && (row.lifterMatch === 'history' || listed(row)))) await queueRelink(ctx, nameKey);
-      else await clearRelink(ctx, nameKey);
+      if (rows.some((row, index) => !links[index] && (row.lifterMatch === 'history' || listed(row)))) await ctx.db.insert('lifter_relinks', { nameKey });
     }
     return { ...counts, stale };
   },

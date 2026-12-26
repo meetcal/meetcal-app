@@ -11,8 +11,6 @@ pub struct LiftingResult {
     pub name: String,
     #[serde(default)]
     pub lifter_id: Option<String>,
-    #[serde(default)]
-    pub identity_conflict: bool,
     pub age: String,
     pub body_weight: f64,
     pub snatch1: f64,

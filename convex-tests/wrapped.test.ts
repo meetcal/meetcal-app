@@ -324,12 +324,6 @@ describe('selectWrapped', () => {
     expect(answer.kind === 'athlete' && answer.stats.improvementFromFirst).toBe(20);
   });
 
-  it('answers no Wrapped, not one of zeros, when every row is unresolved', () => {
-    const unresolved = { ...searchRow('John Smith', '2025-06-01', 220), identity_conflict: true as const };
-    expect(search({ matched_name: 'John Smith', results: [unresolved] })).toEqual({ kind: 'none', suggestions: [] });
-    expect(search({ matched_name: 'John Smith', results: [unresolved, searchRow('John Smith', '2025-02-01', 200)] })).toMatchObject({ kind: 'athlete', stats: { bestTotal: 200 } });
-  });
-
   it('does not merge several athletes from the name-contains fallback, and offers each by their newest spelling', () => {
     const rows = [
       searchRow('JOHN  SMITH', '2025-03-01', 300),

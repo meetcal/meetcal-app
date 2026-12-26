@@ -7,7 +7,7 @@ import { clubKey, sameClub } from './clubs';
 import { lifterOfEntry } from './lifterHistory';
 import { apiRowOf, countedLifterOf, entriesOfLifter, rosterPersonKey, soleLiftersAmong } from './lifterKeys';
 import { normalizeName } from './names';
-import { listedInSource, toApiLiftingResult, unresolvedResult } from './results';
+import { listedInSource, matchedToName, toApiLiftingResult, unresolvedResult } from './results';
 import { yearOf } from './dates';
 import { meetByName } from './meetData';
 import { rankedResultOf } from './placings';
@@ -52,20 +52,26 @@ async function ownEditionResults(ctx: QueryCtx, meet: string): Promise<Doc<'lift
   return results.filter((row) => years.has(yearOf(row.date)) && listedInSource(row));
 }
 
+type CountedDoc = Pick<Doc<'lifting_results'>, 'name' | 'lifterId' | 'soleLifterId' | 'lifterMatch'>;
+
+const NO_KNOWN_LIFTER = 'no known lifter';
+
+const statsLifterOf = (row: CountedDoc): string | null => (matchedToName(row) ? NO_KNOWN_LIFTER : countedLifterOf(apiRowOf(row)));
+
 async function statsEntries(ctx: QueryCtx, meet: string): Promise<StatsEntry[]> {
   const [athletes, results] = await Promise.all([rosterDocs(ctx, meet), ownEditionResults(ctx, meet)]);
   const resultNames = new Set(results.map((row) => normalizeName(row.name)));
   const entryLifters = await liftersOfEntries(ctx, athletes.filter((athlete) => resultNames.has(normalizeName(athlete.name))));
-  const sole = soleLiftersAmong(results.map(apiRowOf));
+  const sole = soleLiftersAmong(results.map(toApiLiftingResult));
   const lifterOfEntry = (entry: Doc<'athletes'>) => entryLifters.get(entry._id) ?? null;
   const roster = groupBy([...athletes].sort(inRosterOrder), (athlete) => normalizeName(athlete.name));
 
   const entered = results.map((row) => {
     const key = normalizeName(row.name);
-    const lifter = countedLifterOf(apiRowOf(row));
-    const entries = entriesOfLifter(roster.get(key) ?? [], lifter, sole.get(key) ?? null, lifterOfEntry, true);
+    const lifter = statsLifterOf(row);
+    const entries = entriesOfLifter(roster.get(key) ?? [], matchedToName(row) ? null : lifter, sole.get(key) ?? null, lifterOfEntry, !matchedToName(row));
     const athlete = rosterEntryFor(entries, row.age);
-    const person = unresolvedResult(row) ? `unresolved:${row._id}` : lifter === null ? `${key}\u0000${athlete ? entries.indexOf(athlete) : -1}` : `lifter:${lifter}`;
+    const person = unresolvedResult(row) ? `unresolved:${row._id}` : lifter === null ? `${key}\u0000${athlete ? entries.indexOf(athlete) : -1}` : `${key}\u0000lifter:${lifter}`;
     return { key, lifter, person, row, athlete, group: unresolvedResult(row) ? onlyMedalGroupOf(row.age, roster.get(key) ?? []) : medalGroupOf(row.age, athlete), ranked: rankedResultOf(toApiLiftingResult(row)) };
   });
   type Entered = (typeof entered)[number];
@@ -120,11 +126,10 @@ export async function previousBests(ctx: QueryCtx, wanted: readonly PreviousBest
   return out;
 }
 
-export function sameLifterRows<Row extends Parameters<typeof apiRowOf>[0]>(rows: readonly Row[], lifter: string | null): Row[] {
-  const lifterOf = (row: Row) => countedLifterOf(apiRowOf(row));
-  const lifters = new Set([lifter, ...rows.map(lifterOf)].filter((id) => id !== null));
+export function sameLifterRows<Row extends CountedDoc>(rows: readonly Row[], lifter: string | null): Row[] {
+  const lifters = new Set([lifter, ...rows.map(statsLifterOf)].filter((id) => id !== null));
   if (lifters.size <= 1) return [...rows];
-  return rows.filter((row) => lifterOf(row) === lifter);
+  return rows.filter((row) => statsLifterOf(row) === lifter);
 }
 
 async function previousBest(ctx: QueryCtx, key: string, before: string, lifter: string | null): Promise<number | null> {

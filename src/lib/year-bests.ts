@@ -8,7 +8,7 @@ import {
 
 type ResultRowLifts = Pick<
   AthleteMeetResult,
-  "snatch_best" | "cj_best" | "total" | "snatch1" | "snatch2" | "snatch3" | "cj1" | "cj2" | "cj3" | "identity_conflict"
+  "snatch_best" | "cj_best" | "total" | "snatch1" | "snatch2" | "snatch3" | "cj1" | "cj2" | "cj3"
 >;
 
 export function emptyBests(): AthleteBests {
@@ -16,7 +16,6 @@ export function emptyBests(): AthleteBests {
 }
 
 export function deriveRowBests(row: Partial<ResultRowLifts>): AthleteBests {
-  if (row.identity_conflict) return emptyBests();
   const snatch = maxSuccessfulAttempt([row.snatch_best, ...attemptsOf(row, "snatch")]);
   const cj = maxSuccessfulAttempt([row.cj_best, ...attemptsOf(row, "cj")]);
   let total: number | null;
@@ -48,11 +47,10 @@ export function deriveBestsFromResults(rows: readonly Partial<ResultRowLifts>[])
 }
 
 export function deriveMostRecentMeetBests(rows: readonly AthleteMeetResult[]): AthleteBests {
-  const own = rows.filter((row) => !row.identity_conflict);
-  if (own.length === 0) return emptyBests();
-  const latest = own.reduce((newest, r) => ((r.date ?? "") > (newest.date ?? "") ? r : newest));
+  if (rows.length === 0) return emptyBests();
+  const latest = rows.reduce((newest, r) => ((r.date ?? "") > (newest.date ?? "") ? r : newest));
   return deriveBestsFromResults(
-    own.filter((r) => r.date === latest.date && r.meet === latest.meet),
+    rows.filter((r) => r.date === latest.date && r.meet === latest.meet),
   );
 }
 
@@ -61,7 +59,6 @@ export function deriveDownloadedBests(
   cutoffDate: string = getHistoryCutoffDate(YEAR_BESTS_YEARS),
 ): AthleteBests {
   const recent = rows.filter((r) => {
-    if (r.identity_conflict) return false;
     const day = toMeetCalendarDate(r.date);
     return !day || day >= cutoffDate;
   });

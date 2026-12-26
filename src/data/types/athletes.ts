@@ -41,7 +41,6 @@ export interface AthleteMeetResult {
   cj_best: number | null;
   total: number | null;
   lifter_id?: string;
-  identity_conflict?: true;
 }
 
 export type LifterCard = { id: string; name: string; label: string };

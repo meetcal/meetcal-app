@@ -53,12 +53,6 @@ const result = (overrides: Partial<AthleteMeetResult>): AthleteMeetResult => ({
 });
 
 describe("calculateEstimates", () => {
-  it("ignores unassigned namesake attempts, including jumps and opener misses", () => {
-    const athletes = [athlete({ entryTotal: 150 })];
-    const history = [result({ identity_conflict: true, snatch1: -101, snatch2: 111, cj1: 140, total: 251 })];
-    expect(onlyEstimate(athletes, history)).toEqual(onlyEstimate(athletes, []));
-  });
-
   it("derives estimates from historical bests (93% opener + jumps)", () => {
     const history = [
       result({

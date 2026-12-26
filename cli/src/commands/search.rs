@@ -3,7 +3,6 @@ use crate::utils::{
     cell::Cell,
     make_rate::make_rate_tables,
     output::{self, Report, Rows, column},
-    stats::chronological,
 };
 use anyhow::Result;
 use clap::Parser;
@@ -70,7 +69,7 @@ pub(crate) fn report(results: &[LiftingResult], prs: &PrMarks) -> Report {
         [prs.snatch_best, prs.cj_best, prs.total_best].map(|best| Cell::if_lifted(best, "0")),
     );
 
-    let (by_attempt, by_lift) = make_rate_tables(&chronological(results));
+    let (by_attempt, by_lift) = make_rate_tables(&results.iter().collect::<Vec<_>>());
     Report::new()
         .table("results", Rows::new(columns, meets))
         .table("prs", prs)
@@ -117,16 +116,6 @@ mod tests {
         assert_eq!(prs["total_pr"], serde_json::Value::Null);
         assert_eq!(prs["cj_pr"], 85);
         assert!(report.to_text().contains("| 0 "));
-    }
-
-    #[test]
-    fn a_result_with_an_unresolved_identity_is_listed_but_not_in_the_make_rates() {
-        let own = raw_row([60.0, -63.0, -65.0], [85.0, 90.0, 95.0]);
-        let mut unresolved = raw_row([105.0, 111.0, 116.0], [140.0, 0.0, 0.0]);
-        unresolved.identity_conflict = true;
-        let json = report(&[own, unresolved], &PrMarks::default()).to_json();
-        assert_eq!(json["results"].as_array().map(Vec::len), Some(2));
-        assert_eq!(json["make_rate"][0]["snatch_make_rate"], 100.0 / 3.0);
     }
 
     #[test]

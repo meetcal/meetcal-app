@@ -138,7 +138,6 @@ export type RankedFields = Pick<
   | 'adaptive'
   | 'lifter_id'
   | 'sole_lifter_id'
-  | 'identity_conflict'
 >;
 
 export const plausible = (row: RankedFields): boolean =>

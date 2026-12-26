@@ -59,9 +59,8 @@ function rateLift(attemptsPerResult: readonly AttemptWeights[]): {
 export function calculateAthleteMakeRates(
   results: readonly AthleteMeetResult[],
 ): AthleteMakeRates {
-  const own = results.filter((row) => !row.identity_conflict);
-  const snatch = rateLift(own.map((row) => attemptsOf(row, 'snatch')));
-  const cj = rateLift(own.map((row) => attemptsOf(row, 'cj')));
+  const snatch = rateLift(results.map((row) => attemptsOf(row, 'snatch')));
+  const cj = rateLift(results.map((row) => attemptsOf(row, 'cj')));
   return {
     snatchMakeRate: snatch.overall.rate,
     cjMakeRate: cj.overall.rate,

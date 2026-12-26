@@ -187,7 +187,7 @@ function recentRowsByAthlete(rows: readonly AthleteMeetResult[]): Map<string, At
   const cutoffDate = getHistoryCutoffDate(ATTEMPT_HISTORY_YEARS);
   const byName = new Map<string, AthleteMeetResult[]>();
   for (const row of rows) {
-    if (row.identity_conflict || normalizeDate(row.date) < cutoffDate) continue;
+    if (normalizeDate(row.date) < cutoffDate) continue;
     const key = normalizeAthleteName(row.name);
     const stored = byName.get(key);
     if (stored) stored.push(row);

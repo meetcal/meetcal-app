@@ -36,7 +36,7 @@ const wasTaken = (attempt: number | null | undefined): attempt is number => type
 
 export type LiftedRow = Pick<
   ApiLiftingResult,
-  'meet' | 'date' | 'snatch1' | 'snatch2' | 'snatch3' | 'snatch_best' | 'cj1' | 'cj2' | 'cj3' | 'cj_best' | 'total' | 'identity_conflict'
+  'meet' | 'date' | 'snatch1' | 'snatch2' | 'snatch3' | 'snatch_best' | 'cj1' | 'cj2' | 'cj3' | 'cj_best' | 'total'
 >;
 
 const meetKey = (meet: string) => meet.trim().toLowerCase();
@@ -65,7 +65,7 @@ export function distinctLifts<Row extends LiftedRow>(rows: readonly Row[]): Row[
 }
 
 export function isCounted(row: LiftedRow): boolean {
-  return !row.identity_conflict && isPlausibleResult({
+  return isPlausibleResult({
     snatch1: row.snatch1,
     snatch2: row.snatch2,
     snatch3: row.snatch3,
@@ -191,7 +191,6 @@ export function selectWrapped(search: SearchAnswer): WrappedAnswer {
       return choice;
     case 'athlete':
       if (search.truncated) return { kind: 'tooManyResults', name: choice.name };
-      if (choice.rows.length > 0 && choice.rows.every((row) => row.identity_conflict)) return { kind: 'none', suggestions: [] };
       return { kind: 'athlete', name: choice.name, stats: wrappedStats(inDateOrder(choice.rows)) };
   }
 }

@@ -1,5 +1,5 @@
 import { meetOfResultTitle, meetResultTitles } from './lib/meetReads';
-import { isListOf, isPairOf, isRecord, isString, isStringList, parsedAs } from './lib/json';
+import { isListOf, isPairOf, isRecord, isString, isStringList, parsedAs, itemAt } from './lib/json';
 import { STANDARDS_MAX, readAll } from './lib/boundedRead';
 import { v } from 'convex/values';
 import { checkPass, premiumQuery, premiumRead } from './lib/access';
@@ -10,7 +10,7 @@ import { action, internalQuery, query, type QueryCtx } from './_generated/server
 import { internal } from './_generated/api';
 import { canadianLifters } from './lib/wchLifters';
 import { WCH_FEDERATION, WCH_ID_PREFIX } from './lib/wch';
-import { historyRows, latestMeetBests, latestRows, readSummaries, type Mark, type Summary } from './lib/history';
+import { historyRows, latestMeetBests, readSummaries, type Mark, type Summary } from './lib/history';
 import { addBests, type Candidate, checkLeaderboardArgs, fromCompactRow, isAskedFederation, type LeaderboardRow, leaderboardRow, monthSlices, parseCompactRows, pruneBests, rankBests, type RankedFields, toCompactRow, readCompactRow } from './lib/leaderboard';
 import { askedGroup } from './lib/group';
 import { ALL_TIME, readGroup, readGroupMedals } from './lib/groupReads';
@@ -230,8 +230,8 @@ export const eliteResults = internalQuery({
       key,
       {
         sole: soleLifter(rows),
-        linked: rows.some((row) => row.lifter_id !== undefined),
-        rows: rows.filter((row) => !row.identity_conflict && row.federation === 'USAW' && row.date >= from && row.date <= to).map(toCompactRow),
+        linked: rows.some((row) => row.lifter_id !== undefined || row.matched_to_name),
+        rows: rows.filter((row) => row.federation === 'USAW' && row.date >= from && row.date <= to).map(toCompactRow),
       },
     ]);
     return JSON.stringify(pairs);
@@ -413,7 +413,7 @@ export function answerByNames(histories: Histories, latestOnly: boolean, limit: 
   const rows: ApiLiftingResult[] = [];
   for (const history of histories.values()) {
     let kept = history;
-    if (latestOnly) kept = latestRows(kept);
+    if (latestOnly && kept.length > 0) kept = kept.filter((row) => row.date === itemAt(history, 0).date);
     if (limit !== undefined) kept = kept.slice(0, limit);
     rows.push(...kept);
   }
@@ -422,7 +422,7 @@ export function answerByNames(histories: Histories, latestOnly: boolean, limit: 
 
 export function answerRecent(histories: Histories, cutoff: string): string {
   const rows: ApiLiftingResult[] = [];
-  for (const history of histories.values()) rows.push(...since(history, cutoff).filter((row) => !row.identity_conflict));
+  for (const history of histories.values()) rows.push(...since(history, cutoff));
   return JSON.stringify(newestFirst(rows));
 }
 
@@ -551,7 +551,7 @@ export const athlete = premiumQuery('results:athlete', {
     const history = canada ? newestFirst([...cached.filter((row) => row.federation !== WCH_FEDERATION), ...canada.results]) : cached;
     if (memberWithoutResults !== null) {
       const { id, answer } = memberWithoutResults;
-      const unclaimed = history.filter((row) => !row.identity_conflict && (countedLifterOf(row) ?? id) === id);
+      const unclaimed = history.filter((row) => !row.matched_to_name && (countedLifterOf(row) ?? id) === id);
       return unclaimed.length > 0 ? athleteResults(null, unclaimed, args.cutoffDate) : answer;
     }
     if (args.other === true && args.lifter === undefined) return athleteResults(null, history.filter(unlinked), args.cutoffDate);

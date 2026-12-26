@@ -13,11 +13,12 @@ import { candidateLifters, rowsOfName } from './lib/lifterCandidates';
 import { fitsDivision, liftersForResult } from './lib/lifters';
 import { eventResultDocs } from './lib/meetReads';
 import { normalizeName } from './lib/names';
-import { ambiguousResults, sameResultValues, unresolvedResult, type ResultValues } from './lib/results';
+import { AMBIGUOUS_RESULTS_STEPS, sameResultValues, unresolvedResult, type ResultValues } from './lib/results';
 import { RESULT_COLUMNS } from './lib/shrinkGuard';
 
 export const UNRESOLVED_PAGE_ROWS = 1000;
 const NEAREST_RESULTS = 3;
+export const ALERT_MEETS = 30;
 
 type StoredResult = Doc<'lifting_results'>;
 
@@ -138,8 +139,12 @@ const countUnresolved = Effect.fnUntraced(function* (ctx: Pick<ActionCtx, 'runQu
     cursor = read.cursor;
   }
   if (events.size === 0) return { unresolved: 0 };
-  const failures = [...events.values()].map(({ eventId, meet, count }) => ({ source: `Unresolved results of ${meet} (event ${eventId})`, error: ambiguousResults(count) }));
-  return yield* Effect.fail(sourcesFailed(`unresolved-results: ${events.size} meet(s) have results no one is matched to`, failures));
+  const meets = [...events.values()];
+  const total = (listed: typeof meets) => listed.reduce((sum, { count }) => sum + count, 0);
+  const failures = meets.slice(0, ALERT_MEETS).map(({ eventId, meet, count }) => ({ source: `${meet} (event ${eventId}), ${count} unresolved`, error: 'no lifter matched' }));
+  const rest = meets.slice(ALERT_MEETS);
+  if (rest.length > 0) failures.push({ source: `${rest.length} more meet(s), ${total(rest)} unresolved`, error: 'left out of this list' });
+  return yield* Effect.fail(sourcesFailed(`unresolved-results: ${total(meets)} result(s) of ${meets.length} meet(s) have no lifter matched; ${AMBIGUOUS_RESULTS_STEPS}`, failures));
 });
 
 export const health = internalAction({

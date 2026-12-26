@@ -38,7 +38,7 @@ export const histories = internalQuery({
     const read = await readShownHistories(ctx, names, isShownByDefault);
     return JSON.stringify(
       [...read.values()].flatMap((history) =>
-        withTotalPrs(history.filter((row) => !row.identity_conflict))
+        withTotalPrs(history)
           .reverse()
           .filter(({ row }) => row.date >= from && row.date <= to)
           .map(({ row, totalPr }) => [toCompactRow(row), totalPr]),

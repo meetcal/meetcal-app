@@ -32,7 +32,7 @@ export function prMarks(rows: readonly RankedFields[]): PrMarks {
   let marksSet = false;
   for (const index of oldestFirst(rows)) {
     const row = itemAt(rows, index);
-    if (row.identity_conflict || !plausible(row)) continue;
+    if (!plausible(row)) continue;
     for (const [lift, field] of LIFT_FIELDS) {
       if (row[field] <= heaviest[lift]) continue;
       if (marksSet) set[lift].push(index);

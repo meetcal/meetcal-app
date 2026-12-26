@@ -17,7 +17,8 @@ export const resultKey = (row: ResultIdentity) => JSON.stringify([row.meet, norm
 export function resultBatches<T extends ResultIdentity & { eventId: string }>(rows: T[], limit: number): T[][] {
   const batches: T[][] = [];
   let batch: T[] = [];
-  for (const group of groupBy(rows, (row) => JSON.stringify([row.eventId, resultKey(row)])).values()) {
+  for (const listed of groupBy(rows, (row) => JSON.stringify([row.eventId, resultKey(row)])).values()) {
+    const group = [...new Map(listed.map((row) => [JSON.stringify(row), row])).values()];
     if (group.length > limit) throw new Error(`ambiguous result group exceeds ${limit} rows for event ${group[0]?.eventId}`);
     if (batch.length + group.length > limit) {
       batches.push(batch);
@@ -31,9 +32,13 @@ export function resultBatches<T extends ResultIdentity & { eventId: string }>(ro
 
 export const unresolvedResult = (row: Pick<Doc<'lifting_results'>, 'identityConflict' | 'lifterId' | 'lifterMatch'>) => row.identityConflict !== undefined && !row.lifterId && row.lifterMatch !== 'manual';
 
+export const matchedToName = (row: Pick<Doc<'lifting_results'>, 'lifterId' | 'lifterMatch'>) => row.lifterMatch === 'manual' && !row.lifterId;
+
 export const listedInSource = (row: Pick<Doc<'lifting_results'>, 'identityConflict'>) => row.identityConflict !== 'unmatched';
 
-export const ambiguousResults = (count: number) => `${count} ambiguous results preserved; resolve them with the steps in docs/backend.md (Ambiguous Results)`;
+export const AMBIGUOUS_RESULTS_STEPS = 'resolve them with the steps in docs/backend.md (Ambiguous Results)';
+
+export const ambiguousResults = (count: number) => `${count} ambiguous results preserved; ${AMBIGUOUS_RESULTS_STEPS}`;
 
 export const refusedResults = (count: number) => `${count} results held back: they differ from the stored ones, and the table did not read whole. docs/backend.md (How data changes) says how to store them anyway`;
 
@@ -66,6 +71,7 @@ export type ApiLiftingResult = {
   lifter_id?: string;
   sole_lifter_id?: string;
   identity_conflict?: true;
+  matched_to_name?: true;
   province?: string;
 };
 
@@ -90,6 +96,7 @@ export function toApiLiftingResult(row: Doc<'lifting_results'>): ApiLiftingResul
     total: row.total ?? 0,
     adaptive: row.adaptive,
     ...(unresolvedResult(row) ? { identity_conflict: true } : {}),
+    ...(matchedToName(row) ? { matched_to_name: true } : {}),
     ...(row.lifterId === undefined ? {} : { lifter_id: row.lifterId }),
     ...(row.soleLifterId === undefined ? {} : { sole_lifter_id: row.soleLifterId }),
   };

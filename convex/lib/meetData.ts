@@ -488,6 +488,6 @@ export function packageStaticText(
 ): string {
   return (
     `{"meet":${JSON.stringify(meet)},"schedule":${JSON.stringify(packageSchedule(schedule))},` +
-    `"athletes":${JSON.stringify(athletes)},"meet_results":${JSON.stringify(results)}`
+    `"athletes":${JSON.stringify(athletes)},"meet_results":${JSON.stringify(results.filter((row) => !row.identity_conflict))}`
   );
 }

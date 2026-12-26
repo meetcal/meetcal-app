@@ -73,7 +73,7 @@ export function athleteResults(lifter: LifterCard | null, rows: readonly ApiLift
     ...(province ? { province } : {}),
     json: JSON.stringify(rows),
     prs: prMarks(rows),
-    year_bests: cutoff === undefined ? null : (bestsSince(rows.filter((row) => !row.identity_conflict).map(markOf), cutoff) ?? ZERO_BESTS),
+    year_bests: cutoff === undefined ? null : (bestsSince(rows.map(markOf), cutoff) ?? ZERO_BESTS),
   };
 }
 

@@ -42,17 +42,6 @@ describe('calculateAthleteMakeRates', () => {
     expect(rates.cjAttemptRates.attempt3).toEqual({ makes: 0, total: 2, rate: 0 });
   });
 
-  it('leaves results with an unresolved identity out of every denominator', () => {
-    const rates = calculateAthleteMakeRates([
-      row({ snatch1: 60, snatch2: -63, cj1: 80 }),
-      row({ identity_conflict: true, snatch1: 105, snatch2: 111, snatch3: -116, cj1: -140 }),
-    ]);
-
-    expect(rates.snatchAttemptRates.attempt1).toEqual({ makes: 1, total: 1, rate: 100 });
-    expect(rates.totalSnatchAttempts).toBe(2);
-    expect(rates.cjMakeRate).toBe(100);
-  });
-
   it('leaves untaken attempts out of every denominator', () => {
     const rates = calculateAthleteMakeRates([
       row({
