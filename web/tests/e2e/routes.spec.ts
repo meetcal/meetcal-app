@@ -153,7 +153,8 @@ test("legal pages expose the declared privacy services and cross-link", async ({
   await expect(page.getByText(/asks for permission to send notifications/i)).toBeVisible();
   await expect(page.getByText(/open My Profile, then Delete Your Account/i)).toBeVisible();
   await expect(page.getByText(/only through the MeetCal mobile app/i)).toBeVisible();
-  await expect(page.getByText(/does not currently provide a separate analytics preference control/i)).toBeVisible();
+  await expect(page.getByText(/Website analytics are off by default\. If you select Accept/i)).toBeVisible();
+  await expect(page.getByText(/open Cookie Preferences in the website footer\. Select Decline to stop future analytics requests/i)).toBeVisible();
   await expect(page.getByText(/manage analytics through available browser or device controls/i)).toHaveCount(0);
   await page.goto("/terms");
   await page.getByRole("link", { name: "Privacy Policy" }).first().click();
