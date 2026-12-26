@@ -35,10 +35,16 @@ function leftoverMeetKeys(meet: MeetName, storageKeys: readonly string[]): strin
   return storageKeys.filter((key) => key.startsWith(sessionAthletesPrefix) || key.startsWith(chunkPrefix));
 }
 
+const rosterNamesToPrune = (meet: MeetName) =>
+  storedAthletes(meet).pipe(
+    Effect.map((athletes) => athletes.map(({ name }) => name)),
+    Effect.catch(loggedAs<string[]>([], "Kept a cleared meet's athlete histories; its roster could not be read:")),
+  );
+
 const meetDataRemoved = Effect.fnUntraced(function* (meet: MeetName, options: MeetClearOptions) {
   yield* packageEtagCleared(meet);
   yield* meetYearBestsForgotten(meet);
-  const rosterNames = options.pruneHistory === false ? [] : (yield* storedAthletes(meet)).map((athlete) => athlete.name);
+  const rosterNames = options.pruneHistory === false ? [] : yield* rosterNamesToPrune(meet);
   if (!options.downloadsForgotten) yield* downloadForgotten(meet);
   yield* removeStored(scheduleStorageKey(meet));
   yield* removeStored(athletesStorageKey(meet));

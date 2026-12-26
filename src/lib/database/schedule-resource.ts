@@ -9,7 +9,7 @@ import { getMeetSchedule } from "@/lib/database/meet-data-reads";
 import { markMeetScheduleVerified, meetSaveRecorded } from "@/lib/database/meet-data-saves";
 import { scheduleStorageKey } from "@/lib/database/offline-storage-keys";
 import { getMeetWriteGeneration, inMeetTurn } from "@/lib/database/offline-store-index";
-import { captureClearEpoch, isClearRunning, wasClearedSince } from "./offline-clears";
+import { captureClearEpoch, isClearRunning, waitForClears, wasClearedSince } from "./offline-clears";
 import { isOfflineCopy } from "./meet-package-health";
 import { packageRevision } from "./meet-package-store";
 import { storage, storedText } from "@/lib/device-storage";
@@ -57,14 +57,23 @@ async function readPrime(prime: SchedulePrime): Promise<Schedule | null> {
   return schedule;
 }
 
+const shownWithoutStoring = new WeakSet<Schedule>();
+
 export async function fetchSchedule(meet: MeetName): Promise<Schedule> {
-  const epoch = captureClearEpoch();
-  if (isClearRunning(meet)) throw new Error("Meet is being cleared");
   if (__DEV__ && (await isMockedMeet(meet))) return getMockSchedule(meet);
-  const revision = packageRevision(meet);
-  const schedule = await fetchApiSchedule(meet, revision);
-  if (wasClearedSince(meet, epoch)) throw new Error("Meet was cleared");
-  return packageRevision(meet) === revision ? schedule : getMeetSchedule(meet);
+  let isOvertakenByClear = false;
+  for (;;) {
+    await waitForClears(meet);
+    const epoch = captureClearEpoch();
+    const revision = packageRevision(meet);
+    const schedule = await fetchApiSchedule(meet, revision);
+    const isCleared = wasClearedSince(meet, epoch);
+    if (!isCleared && packageRevision(meet) === revision) {
+      if (isOvertakenByClear) shownWithoutStoring.add(schedule);
+      return schedule;
+    }
+    isOvertakenByClear ||= isCleared;
+  }
 }
 
 function storedSchedule(raw: string | null): Schedule | null {
@@ -125,7 +134,7 @@ export const scheduleResource = createMutableResource<Schedule, [MeetName]>({
         return null;
       }
 
-      await saveMeetSchedule(meet, data);
+      if (!shownWithoutStoring.has(data)) await saveMeetSchedule(meet, data);
       return { data, lastUpdatedAt: Date.now() };
     },
   },

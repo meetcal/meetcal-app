@@ -73,6 +73,17 @@ async function expectNoMixWithDamagedDownloads() {
   expect(await snapshot()).toEqual(['9:00 AM', 143, 143]);
 }
 
+async function whileUnreadable(unreadable: string, work: () => Promise<unknown>) {
+  const getItem = jest.mocked(AsyncStorage.getItem);
+  const read = getItem.getMockImplementation()!;
+  getItem.mockImplementation((key) => (key === unreadable ? Promise.reject(new Error('disk')) : read(key)));
+  try {
+    await work();
+  } finally {
+    getItem.mockImplementation(read);
+  }
+}
+
 const refused = () => Promise.reject(new Error('refused'));
 const withoutPass = () => Promise.reject(apiFailure(403));
 
@@ -390,7 +401,7 @@ it('answers a schedule read made after a clear even while a cancelled one is sti
   await flushEffects();
   early.resolve(publicSchedule(146));
   expect((await wanted).data[0]?.sessions[0]?.startTime).toBe('11:00 AM');
-  expect(await cancelled).toBeInstanceOf(Error);
+  expect(await cancelled).toMatchObject({ data: [{ sessions: [{ startTime: '11:00 AM' }] }] });
 });
 
 it('loads the Start List once a clear that was running when it opened has finished', async () => {
@@ -701,14 +712,7 @@ it.each([
     schedule: () => publicSchedule(146),
     roster: () => [],
   });
-  const getItem = jest.mocked(AsyncStorage.getItem);
-  const read = getItem.getMockImplementation()!;
-  getItem.mockImplementation((key) => (key === athletesStorageKey(meet) ? Promise.reject(new Error('disk')) : read(key)));
-  try {
-    await refreshed().catch(() => undefined);
-  } finally {
-    getItem.mockImplementation(read);
-  }
+  await whileUnreadable(athletesStorageKey(meet), () => refreshed().catch(() => undefined));
   expect(storedItem(athletesStorageKey(meet))).toBe(roster);
   expect(await snapshot()).toEqual(['9:00 AM', 143, 143]);
 });
@@ -774,11 +778,88 @@ it('does not call a shipped download synced after checking only its schedule', a
 
 it('leaves the newer schedule on the Schedule tab when an older answer lands after a sync', async () => {
   const early = deferred<ReturnType<typeof publicSchedule>>();
-  installMeetServer({ packageForMeet: () => fixture(146), history: () => [result(146)], schedule: () => early.promise }, { retryReads: false });
+  const answers = [early.promise];
+  installMeetServer({ packageForMeet: () => fixture(146), history: () => [result(146)], schedule: () => answers.shift() ?? publicSchedule(146) }, { retryReads: false });
   const scheduleTab = renderHook(() => useScheduleData(meet));
   await flushEffects();
   await act(() => prefetchMeetData(meet));
   early.resolve(publicSchedule(143));
   await flushEffects();
   expect(scheduleTab.current.schedule[0]?.sessions[0]?.startTime).toBe('11:00 AM');
+});
+
+it.each([
+  ['shipped roster', storeAsShippedBuild, () => athletesStorageKey(meet)],
+  ['package', async () => {}, () => packageStorageKey(meet)],
+])('removes a download whose %s storage cannot read', async (_case, prepare, unreadable) => {
+  await prepare();
+  await whileUnreadable(unreadable(), () => clearMeetData(meet));
+  expect(await isMeetExplicitlyDownloaded(meet)).toBe(false);
+  expect(await snapshot()).toEqual([undefined, undefined, undefined]);
+  expect(await getAllCachedLiftingResultsForAthlete(name)).toMatchObject([{ total: 143 }]);
+});
+
+it('loads the Schedule tab once a clear that overlapped its first request has finished', async () => {
+  const picked = 'Picked Open';
+  const early = deferred<ReturnType<typeof publicSchedule>>();
+  const answers = [early.promise];
+  const server = installMeetServer({ schedule: () => answers.shift() ?? publicSchedule(146) }, { retryReads: false });
+  const scheduleTab = renderHook(() => useScheduleData(picked));
+  await flushEffects();
+  const held = deferred<void>();
+  const clearing = runMeetClear(picked, () => held.promise);
+  early.resolve(publicSchedule(143));
+  await flushEffects();
+  expect(server.asked()).toEqual(['meets:schedule']);
+  held.resolve();
+  await clearing;
+  await flushEffects();
+  expect(scheduleTab.current).toMatchObject({ loadError: null, schedule: [{ sessions: [{ startTime: '11:00 AM' }] }] });
+  expect(storedItem(scheduleStorageKey(picked))).toBeUndefined();
+});
+
+it('shows a schedule that arrives while a first download fails to be written', async () => {
+  const browsed = 'Browsed Open';
+  const early = deferred<ReturnType<typeof publicSchedule>>();
+  const answers = [early.promise];
+  installMeetServer({ packageForMeet: () => fixture(146), history: () => [result(146)], schedule: () => answers.shift() ?? publicSchedule(146) }, { retryReads: false });
+  const scheduleTab = renderHook(() => useScheduleData(browsed));
+  await flushEffects();
+  failNextWriteOf(packageStorageKey(browsed), 'disk');
+  await expect(downloadMeetForOffline({ name: browsed })).rejects.toThrow('meet_package');
+  early.resolve(publicSchedule(146));
+  await flushEffects();
+  await flushEffects();
+  expect(scheduleTab.current.schedule).toHaveLength(1);
+});
+
+it('syncs on a reconnect after a failed sync that the timer started a little early', async () => {
+  const now = Date.now();
+  const clock = jest.spyOn(Date, 'now').mockReturnValue(now);
+  const manager = new SyncManager(meet);
+  installMeetServer({ packageForMeet: () => fixture(143), history: () => [result(143)] });
+  manager.start();
+  try {
+    await manager.syncIfNeeded();
+    clock.mockReturnValue(now + 280_000);
+    installMeetServer({ packageForMeet: refused, schedule: refused, roster: refused, plainRoster: refused }, { retryReads: false });
+    await expect(manager.syncIfNeeded()).rejects.toThrow();
+    const server = installMeetServer({ packageForMeet: () => fixture(146), history: () => [result(146)] });
+    jest.mocked(onReconnect).mock.calls.at(-1)?.[0]();
+    await until(() => server.packageTags().length === 1);
+  } finally {
+    manager.stopSync();
+  }
+});
+
+it('stays synced when the package has a year best without a name', async () => {
+  const best = { best_snatch: 60, best_cj: 80, best_total: 140 };
+  installMeetServer({
+    packageForMeet: () => taggedPackage([name], '"blank"', {
+      athletes: [{ ...athleteRow, name, session_number: 1 }], schedule: packagedSchedule(143), meet_results: [], year_bests: [{ name: ' ', ...best }, { name, ...best }],
+    }),
+    history: () => [result(143)],
+  });
+  await prefetchMeetData(meet);
+  expect(await getDownloadSyncTime(meet)).toBeGreaterThan(0);
 });

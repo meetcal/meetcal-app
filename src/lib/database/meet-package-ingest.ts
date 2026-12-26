@@ -113,7 +113,7 @@ export const meetPackageIngested = Effect.fnUntraced(function* (
   const keptResults = keepsStored && results.length === 0 ? yield* resultsToKeep(meet) : 0;
   const changedNames = findChanges ? yield* changedNamesRecorded(meet, rows) : null;
 
-  yield* packageSnapshotSaved(meet, { schedule, athletes, etag: fresh.etag, resultCount: keptResults || results.length, bestNames: Object.keys(yearBests) }, revision);
+  yield* packageSnapshotSaved(meet, { schedule, athletes, etag: fresh.etag, resultCount: keptResults || results.length, bestNames: Object.keys(yearBests).filter(normalizeAthleteName) }, revision);
   if (previous && !scheduleResource.isEqual(previous, schedule)) moveCalendarEvents(meet, previous, schedule);
   yield* storage(async () => requireStored(await scheduleResource.publishFresh(schedule, meet)));
 

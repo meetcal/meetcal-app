@@ -67,7 +67,6 @@ export class SyncManager {
       return;
     }
 
-    const previousSyncStartedAt = this.lastSyncStartedAt;
     const epoch = captureClearEpoch();
     try {
       this.isSyncing = true;
@@ -89,9 +88,9 @@ export class SyncManager {
         });
       } else if (isSavedTogether) isRefreshed = await prefetchCriticalMeetData(this.meetId);
       else await scheduleResource.revalidate(this.meetId);
-      if (!isRefreshed) this.lastSyncStartedAt = previousSyncStartedAt;
+      if (!isRefreshed) this.lastSyncStartedAt = null;
     } catch (error) {
-      this.lastSyncStartedAt = previousSyncStartedAt;
+      this.lastSyncStartedAt = null;
       console.error('Sync failed:', error);
       throw error;
     } finally {
