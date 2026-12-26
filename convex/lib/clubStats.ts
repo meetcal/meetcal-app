@@ -70,6 +70,8 @@ async function statsEntries(ctx: QueryCtx, meet: string): Promise<StatsEntry[]> 
   const sharedNames = new Set(results.filter(saysNameShared).map((row) => normalizeName(row.name)));
   const waitingNames = new Set(results.filter(unresolvedResult).map((row) => normalizeName(row.name)));
   const entryIsUnclear = (key: string) => sharedNames.has(key) || (waitingNames.has(key) && new Set((roster.get(key) ?? []).map((entry) => clubKey(entry.club))).size > 1);
+  const freeEntries = (key: string) => (roster.get(key) ?? []).filter((entry) => lifterOfEntry(entry) === null);
+  const sharedClass = (key: string, age: string | undefined) => onlyMedalGroupOf(age, freeEntries(key).length > 0 ? freeEntries(key) : (roster.get(key) ?? []));
   const isEntered = (key: string, lifter: string) => (roster.get(key) ?? []).some((entry) => lifterOfEntry(entry) === lifter);
   const enteredByNameAlone = new Set(
     results.flatMap((row) => {
@@ -81,13 +83,14 @@ async function statsEntries(ctx: QueryCtx, meet: string): Promise<StatsEntry[]> 
   const entered = results.map((row) => {
     const key = normalizeName(row.name);
     const lifter = statsLifterOf(row, sharedNames.has(key));
-    const named = lifter === NO_KNOWN_LIFTER && enteredByNameAlone.has(key) ? [] : (roster.get(key) ?? []);
+    const noEntryIsTheirs = lifter === NO_KNOWN_LIFTER ? enteredByNameAlone.has(key) : lifter === null && entryIsUnclear(key);
+    const named = noEntryIsTheirs ? [] : (roster.get(key) ?? []);
     const only = entryIsUnclear(key) ? null : (sole.get(key) ?? null);
     const entries = entriesOfLifter(named, lifter === NO_KNOWN_LIFTER ? null : lifter, only, lifterOfEntry, lifter !== NO_KNOWN_LIFTER);
     const athlete = rosterEntryFor(entries, row.age);
-    const placedBy = athlete ?? (entryIsUnclear(key) ? rosterEntryFor((roster.get(key) ?? []).filter((entry) => lifterOfEntry(entry) === null), row.age) : undefined);
+    const classIsKnown = athlete && (lifterOfEntry(athlete) !== null || !(sharedNames.has(key) || waitingNames.has(key)));
     const person = unresolvedResult(row) ? `unresolved:${row._id}` : lifter === null ? `${key}\u0000${athlete ? entries.indexOf(athlete) : -1}` : lifter === NO_KNOWN_LIFTER ? `${key}\u0000${lifter}` : `lifter:${lifter}`;
-    return { key, lifter, person, row, athlete, group: unresolvedResult(row) ? onlyMedalGroupOf(row.age, roster.get(key) ?? []) : medalGroupOf(row.age, placedBy), ranked: rankedResultOf(toApiLiftingResult(row)) };
+    return { key, lifter, person, row, athlete, group: unresolvedResult(row) ? onlyMedalGroupOf(row.age, roster.get(key) ?? []) : classIsKnown ? medalGroupOf(row.age, athlete) : sharedClass(key, row.age), ranked: rankedResultOf(toApiLiftingResult(row)) };
   });
   type Entered = (typeof entered)[number];
   const resultOf = ({ ranked }: Entered) => ranked;

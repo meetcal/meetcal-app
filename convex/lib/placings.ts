@@ -33,11 +33,13 @@ type MeetEntry = RosterEntry & { meet: string };
 export function editionMedals(rows: readonly ApiLiftingResult[], roster: readonly MeetEntry[], members: readonly string[], rosterMeets: ReadonlyMap<string, string> = new Map()): EditionMedals[] {
   const memberKeys = new Set(members.map(normalizeName));
   const entriesOf = groupBy([...roster].sort(inRosterOrder), (entry) => normalizeName(entry.name));
+  const nameAtMeet = (row: ApiLiftingResult) => JSON.stringify([normalizeName(row.meet), yearOf(row.date), normalizeName(row.name)]);
+  const unclearNames = new Set(rows.filter((row) => row.identity_conflict || row.matched_to_name).map(nameAtMeet));
   const groupOf = (row: ApiLiftingResult) => {
     const named = entriesOf.get(normalizeName(row.name)) ?? [];
     const title = normalizeName(row.meet);
     const entries = named.filter((entry) => [title, normalizeName(rosterMeets.get(title) ?? '')].includes(normalizeName(entry.meet)));
-    const group = row.identity_conflict ? onlyMedalGroupOf(row.age, entries) : medalGroupOf(row.age, entries[0]);
+    const group = unclearNames.has(nameAtMeet(row)) ? onlyMedalGroupOf(row.age, entries) : medalGroupOf(row.age, entries[0]);
     return group === null ? null : JSON.stringify([normalizeName(row.meet), group]);
   };
   return [...groupBy(rows, (row) => yearOf(row.date))]

@@ -132,8 +132,9 @@ function editionWrites(incoming: IncomingResult[], stored: StoredResult[], named
     return { row, match };
   });
   const changed = available.filter(({ match }) => !match);
+  const takesOverAnswer = (old: StoredResult, row: IncomingResult) => saysNameShared(old) && named.some((other) => other._id !== old._id && sameResultValues(other, row));
   const sameLifts = changed.flatMap((entry) => {
-    const copies = [...remaining].filter((old) => listedInSource(old) && sameSourceResult(old, entry.row));
+    const copies = [...remaining].filter((old) => listedInSource(old) && sameSourceResult(old, entry.row) && !takesOverAnswer(old, entry.row));
     const rivals = changed.filter((other) => sameSourceResult(other.row, entry.row));
     return copies.length === 1 && rivals.length === 1 ? [{ entry, old: itemAt(copies, 0) }] : [];
   });
@@ -143,8 +144,9 @@ function editionWrites(incoming: IncomingResult[], stored: StoredResult[], named
   }
   const unmatched = available.filter(({ match }) => !match);
   const [only, ...others] = [...remaining].filter(listedInSource);
-  if (unmatched.length === 1 && only && others.length === 0) {
-    itemAt(unmatched, 0).match = only;
+  const [added] = unmatched;
+  if (unmatched.length === 1 && added && only && others.length === 0 && !takesOverAnswer(only, added.row)) {
+    added.match = only;
     remaining.delete(only);
   }
   const conflict = available.length + remaining.size > 1;
@@ -154,9 +156,8 @@ function editionWrites(incoming: IncomingResult[], stored: StoredResult[], named
     const decided = match?.lifterMatch === 'manual';
     const reopened = unchanged ? !decided && matchedByHandBefore(match) : matchedByHand.length > 0;
     const sameNumbers = named.filter((old) => sameResultValues(old, next));
-    const replaced = match ? [match] : matchedByHand;
-    const carriesSharedName = (sameNumbers.length > 0 ? sameNumbers : replaced).some(saysNameShared);
-    const nameShared = reopened && (unchanged ? match.nameShared : carriesSharedName) ? true : undefined;
+    const answeredAs = match ? [match, ...sameNumbers] : sameNumbers.length > 0 ? sameNumbers : matchedByHand;
+    const nameShared = reopened && (unchanged ? match.nameShared : answeredAs.some(saysNameShared)) ? true : undefined;
     const waits = match?.identityConflict === 'waiting' || (!conflict && match?.identityConflict === 'unmatched');
     const identityConflict: StoredResult['identityConflict'] = reopened ? 'reopened' : waits ? 'waiting' : conflict ? 'collision' : undefined;
     const confirmed = decided || match?.identityConflict || match?.lifterMatch === 'history';
