@@ -123,6 +123,7 @@ jobs:
         env:
           NO_COLOR: ""
           CLERK_PUBLISHABLE_KEY: pk_test_ci_placeholder
+          POSTHOG_API_KEY: phc_test_placeholder
         run: env -u NO_COLOR trunk build --release --locked
 
       - uses: actions/upload-artifact@v7

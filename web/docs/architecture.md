@@ -459,9 +459,20 @@ this folder (the project's root directory is `web/`): link the checkout once wit
 `--prod`. Vercel's dashboard (Deployments, then Create Deployment on `master`) deploys too. `vercel.json` also sets the security headers,
 including the CSP, for every response.
 
-Page addresses can include athlete names, membership numbers and sign-in codes. Neither the
-site nor the Schedule Builder loads PostHog. The production content security policy also blocks
-PostHog scripts and event requests. Mobile analytics are separate.
+Set `POSTHOG_API_KEY` to the US project's public `phc_` token for the local Trunk build to
+include the **Allow Website Analytics?** banner in both apps. Without a token the bootstrap
+omits analytics. Analytics stay off until a visitor selects **Accept**. Both **Accept** and
+**Decline** persist in local storage across tabs. Closing the banner leaves the choice unchanged.
+The footer’s **Cookie Preferences** button reopens it to review or change that choice.
+
+`scripts/generate-bootstrap.sh` takes the static paths from `shells/routes.txt` except `/link`
+and `/submit-meet`. `scripts/analytics.js` checks the path and the saved choice before each
+`$pageview`, `ios_store_clicked` or `android_store_clicked`. Each event gets a fresh random
+ID, so use event counts, not unique visitors or funnels. Route metadata updates signal
+navigation, but only the allowlisted pathname leaves the page. Neither app loads the PostHog
+SDK. The CSP permits only the US capture endpoint for PostHog. Requests omit credentials and
+referrers and disable profile creation and GeoIP enrichment. PostHog still receives the
+network IP address and browser headers. Mobile analytics are separate.
 
 Caching (`vercel.json`): every content-hashed file (both apps' glue and Wasm, which
 `/meetcal-web-(.*)` covers, the stylesheet, the bootstraps and everything under `/snippets/`) is `immutable` for a year, and a config test checks

@@ -66,18 +66,35 @@ function showLoadError() {
   shell.appendChild(retry);
 }
 
-try {
-  const bindings = await import("/${javascript_file}");
-  const wasm = await bindings.default({ module_or_path: "/${wasm_file}" });
-  window.wasmBindings = bindings;
-  prerendered?.remove();
-  shell?.remove();
-  dispatchEvent(new CustomEvent("TrunkApplicationStarted", { detail: { wasm } }));
-} catch (error) {
-  console.error("MeetCal failed to load", error);
-  showLoadError();
+async function startApp() {
+  try {
+    const bindings = await import("/${javascript_file}");
+    const wasm = await bindings.default({ module_or_path: "/${wasm_file}" });
+    window.wasmBindings = bindings;
+    prerendered?.remove();
+    shell?.remove();
+    dispatchEvent(new CustomEvent("TrunkApplicationStarted", { detail: { wasm } }));
+  } catch (error) {
+    console.error("MeetCal failed to load", error);
+    showLoadError();
+  }
 }
+
+startApp();
 EOF
+
+if [[ -n "${POSTHOG_API_KEY:-}" ]]; then
+  if [[ ! "${POSTHOG_API_KEY}" =~ ^phc_[A-Za-z0-9_-]+$ ]]; then
+    echo "POSTHOG_API_KEY must be a public PostHog project token" >&2
+    exit 1
+  fi
+  {
+    cat "${web_dir}/scripts/analytics.js"
+    printf '\nconfigureAnalytics("%s", new Set([\n' "${POSTHOG_API_KEY}"
+    awk -F'|' '$2 ~ /^\/[a-z-]*$/ && $2 != "/link" && $2 != "/submit-meet" { printf "  \"%s\",\n", $2 }' "${shells_dir}/routes.txt"
+    printf ']));\n'
+  } >> "${dist_dir}/app-bootstrap.js"
+fi
 
 bootstrap_hash="$(sha256sum "${dist_dir}/app-bootstrap.js" | cut -c1-16)"
 bootstrap_file="app-bootstrap-${bootstrap_hash}.js"

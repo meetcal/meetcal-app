@@ -6,6 +6,8 @@ import { mockAuth, routeNarrowedTable, routeQuery } from "./support/api";
 import { measureFor } from "./support/timing";
 import { wireRow } from "./support/wire";
 
+test.use({ storageState: { cookies: [], origins: [] } });
+
 const SLOW_4G = {
   offline: false,
   latency: 150,
