@@ -276,7 +276,7 @@ export async function writeResults(ctx: MutationCtx, rows: IncomingResult[], { a
       }
       hints.push(...resultHints(existing));
       await ctx.db.replace(_id, doc);
-      if (!sameResultValues(existing, row)) rewritten.add(_id);
+      if (unresolvedResult(existing) || !sameResultValues(existing, row)) rewritten.add(_id);
       updated += 1;
     }
     const otherLifts = existing && isSport80Result(row) && !(sameSourceResult(existing, row) && sameResultValues(existing, row));

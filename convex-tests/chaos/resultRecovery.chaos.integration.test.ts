@@ -1496,6 +1496,23 @@ it.each([['Junior first', "Junior Women's 63kg"], ['Open first', age]])('counts 
   expect(JSON.parse((await t.query(api.results.byNames, { names: [name], pass })).json)).toMatchObject([{ age: "Junior Women's 63kg", total: 251 }]);
 });
 
+it('keeps a result listed in two divisions waiting through a table that did not read whole, once its dropped twins are removed', async () => {
+  const t = await backend();
+  const listed = [heavier, { ...heavier, age: "Junior Women's 63kg" }];
+  const known = { ...first, eventId: '910009', meet: 'Lakeside Open', date: '2026-10-01' };
+  await t.mutation(internal.ingest.upsertLifters, { sightings: [sighting('10')] });
+  await t.mutation(internal.ingest.upsertLiftingResults, { rows: [known] });
+  await t.mutation(internal.ingest.linkLifterResults, linkedTo('10', [known]));
+  await t.mutation(internal.ingest.upsertLiftingResults, { rows: listed.flatMap((row) => [row, { ...first, age: row.age }]) });
+  await t.mutation(internal.ingest.upsertLiftingResults, { rows: listed });
+  const asked = () => t.query(internal.unresolvedResults.ofEvent, { eventId: first.eventId });
+  for (const row of await asked()) if (row.state === 'left the table') await t.mutation(internal.unresolvedResults.remove, { resultId: row.resultId });
+  expect(await t.mutation(internal.ingest.upsertLiftingResults, { rows: listed, incomplete: true })).toMatchObject({ inserted: 0, ambiguous: 2 });
+  await t.mutation(internal.ingest.linkLifterResults, linkedTo('10', [known]));
+  expect((await asked()).map((row) => [row.total, row.state])).toEqual([[251, 'undecided'], [251, 'undecided']]);
+  expect(JSON.parse((await t.query(api.results.byNames, { names: [name], pass })).json)).toMatchObject([{ meet: 'Lakeside Open' }]);
+});
+
 it('sends a name that stays unresolved to the back of the relink queue', async () => {
   const t = await backend();
   await t.mutation(internal.ingest.upsertLifters, { sightings: [sighting('10')] });

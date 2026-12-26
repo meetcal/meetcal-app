@@ -132,7 +132,7 @@ export const remove = internalMutation({
     const deleted = await deleteResultRows(ctx, [row]);
     const named = (await eventResultDocs(ctx, row.eventId)).filter((other) => normalizeName(other.name) === nameKey);
     const edition = named.filter((other) => sameEditionDates(other.date, row.date));
-    const alone = edition.filter((other) => !edition.some((twin) => twin !== other && resultKey(twin) === resultKey(other)));
+    const alone = edition.filter((other) => !named.some((twin) => twin !== other && resultKey(twin) === resultKey(other) && sameEditionDates(twin.date, other.date)));
     const released = alone.filter((only) => only.identityConflict === 'collision' && !repeatsWaitingResult(only, named));
     if (released.length > 0) await queueRelink(ctx, nameKey);
     for (const only of released) {
