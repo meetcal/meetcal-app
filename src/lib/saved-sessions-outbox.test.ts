@@ -17,11 +17,11 @@ import {
   markSessionPut,
   MAX_SAVED_SESSION_ATHLETE_NAMES,
   mergeServerSessions,
-  newDeviceId,
   readOutbox,
   RESET_ALL_MEETS,
   toSavedSessionBody,
 } from "@/lib/saved-sessions-outbox";
+import { newDeviceId } from "@/lib/device-id";
 import { describeTokenClaims, tokenBelongsTo } from "@/lib/token-claims";
 import { itemAt, valueAt } from "@/test-support/checked-access";
 

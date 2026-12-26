@@ -98,6 +98,7 @@ export function useSavedSessions() {
   const confirmedIsSubscribedRef = useRef(confirmedIsSubscribed);
   confirmedIsSubscribedRef.current = confirmedIsSubscribed;
   const mutationQueue = useRef(createSerialQueue()).current;
+  const unconfirmedEdits = useRef<SavedSessionsActionDeps['unconfirmedEdits']>(new Map()).current;
   const isUserConfirmed = (activeUserId !== null && storedSessions !== null) || isSignedOut;
   useEffect(() => {
     setLoadFailed(false);
@@ -111,13 +112,14 @@ export function useSavedSessions() {
   }, [changedOwner]);
   const activeUserIdRef = useRef(activeUserId);
   activeUserIdRef.current = activeUserId;
+  const clerkUserIdRef = useRef(clerkUserId);
+  clerkUserIdRef.current = clerkUserId;
   const storeRef = useRef<SavedSessionsStore | null>(null);
   if (storeRef.current === null) {
     storeRef.current = {
       cache: createSavedSessionsCache(),
       isActive: (userId) => activeUserIdRef.current === userId && !isAccountDeleted(userId),
       publish: (sessions) => {
-        if (showsUnconfirmedEditRef.current && pendingWriteCountRef.current === 0) setHasUnsentWrites(false);
         showsUnconfirmedEditRef.current = false;
         setPublished({ owner: activeUserIdRef.current, sessions });
       },
@@ -128,6 +130,7 @@ export function useSavedSessions() {
   useEffect(
     () =>
       onAccountDeleted((userId) => {
+        unconfirmedEdits.delete(userId);
         if (activeUserIdRef.current !== userId) return;
         store.publish([]);
         setIsLoading(false);
@@ -136,7 +139,7 @@ export function useSavedSessions() {
         clearWidgetAndReindex();
         clearSavedSessionsCache(store.cache);
       }),
-    [store],
+    [store, unconfirmedEdits],
   );
 
   useEffect(() => {
@@ -199,9 +202,11 @@ export function useSavedSessions() {
     try {
       const outbox = await readOutbox(activeUserId);
       if (activeUserIdRef.current !== activeUserId) return;
-      pendingWriteCountRef.current = countPendingWrites(outbox);
+      const unsent = countPendingWrites(outbox);
+      const reloadReportsRefusal = unsent === 0 && Boolean(clerkUserIdRef.current);
+      pendingWriteCountRef.current = unsent + (outbox.refusedRev === undefined ? 0 : 1);
       if (pendingWriteCountRef.current === 0) setHasUnsentWrites(showsUnconfirmedEditRef.current);
-      else if (!syncExpected && !isAwaitingSignInRef.current && !outbox.local && !isFlushing(activeUserId)) setHasUnsentWrites(true);
+      else if (!syncExpected && !reloadReportsRefusal && !isAwaitingSignInRef.current && !outbox.local && !isFlushing(activeUserId)) setHasUnsentWrites(true);
     } catch (error) {
       console.error('Saved sessions: could not read the outbox', error);
       if (activeUserIdRef.current === activeUserId) setHasUnsentWrites(pendingWriteCountRef.current > 0 || showsUnconfirmedEditRef.current);
@@ -260,7 +265,8 @@ export function useSavedSessions() {
     commitSessions,
     syncOutbox,
     reloadWithoutPruning: () => reloadWithoutPruningRef.current(),
-  }), [activeUserId, commitSessions, mutationQueue, readStoredSessions, store, syncOutbox]);
+    unconfirmedEdits,
+  }), [activeUserId, commitSessions, mutationQueue, readStoredSessions, store, syncOutbox, unconfirmedEdits]);
 
   const removeSession = useCallback(
     (sessionId: string, options?: SessionEditOptions) => removeSessionFor(actionDeps, sessionId, options),
