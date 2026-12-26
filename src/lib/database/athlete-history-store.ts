@@ -3,7 +3,6 @@ import * as Effect from 'effect/Effect';
 import type { AthleteMeetResult } from '@/data/types/athletes';
 import { normalizeAthleteName, uniqueAthleteNames } from '@/lib/athletes';
 import { decoding, logged, loggedAs } from '@/lib/device-storage';
-import { promised } from '@/lib/effects';
 import { liftingResultsStored, storedHistories, storedLiftingResults, storedResultKeys, type LiftingResultsWrite } from './lifting-results-blob';
 import { getAthleteHistoryKey, legacyAthleteKeyName, liftingResultsStorageKey } from './offline-storage-keys';
 import { STORAGE_READ_BATCH_SIZE } from './storage-batches';
@@ -94,10 +93,6 @@ export const cachedResults = Effect.fnUntraced(function* (athleteNames: readonly
   for (const [athleteName, results] of fromMeets) byName[athleteName] = results;
   return byName;
 });
-
-export function getAllCachedLiftingResultsForAthletes(athleteNames: string[]): Promise<Record<string, AthleteMeetResult[]>> {
-  return promised(cachedResults(athleteNames));
-}
 
 export const cachedAthleteResults = (athleteName: string) =>
   cachedResults([athleteName]).pipe(Effect.map((byName) => byName[athleteName] ?? []));

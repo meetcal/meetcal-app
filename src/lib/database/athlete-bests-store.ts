@@ -1,7 +1,6 @@
 import * as Effect from 'effect/Effect';
 
 import { logged, loggedAs } from '@/lib/device-storage';
-import { promised } from '@/lib/effects';
 import { isRecord } from '@/lib/is-record';
 import type { AthleteBests } from '@/data/types/athletes';
 import { normalizeAthleteName, uniqueAthleteNames } from '@/lib/athletes';
@@ -80,10 +79,6 @@ export function athleteBestsSaved(bestsByName: Record<string, AthleteBests>, fet
   return storeTexts(entries).pipe(Effect.tapError(logged('Error saving athlete bests:')));
 }
 
-export function saveAthleteBestsBatch(...asked: Parameters<typeof athleteBestsSaved>): Promise<void> {
-  return promised(athleteBestsSaved(...asked));
-}
-
 export const storedBests = Effect.fnUntraced(function* (athleteNames: readonly string[], now: number) {
   const keysByName = uniqueAthleteNames(athleteNames)
     .map((name) => ({ name, normalized: normalizeAthleteName(name) }))
@@ -112,13 +107,7 @@ export const storedBests = Effect.fnUntraced(function* (athleteNames: readonly s
   return byName;
 });
 
-export function getStoredAthleteBestsForNames(
-  athleteNames: readonly string[],
-  now: number = Date.now(),
-): Promise<Record<string, StoredAthleteBests>> {
-  return promised(
-    storedBests(athleteNames, now).pipe(
-      Effect.catch(loggedAs({}, 'Error getting cached athlete bests:')),
-    ),
+export const storedAthleteBests = (athleteNames: readonly string[], now: number = Date.now()) =>
+  storedBests(athleteNames, now).pipe(
+    Effect.catch(loggedAs<Record<string, StoredAthleteBests>>({}, 'Error getting cached athlete bests:')),
   );
-}

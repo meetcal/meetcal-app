@@ -1,12 +1,13 @@
 import * as Effect from 'effect/Effect';
 
 import { freshMeetPackage, meetPackageUnlessUnchanged } from '@/lib/api/meet-package-api';
-import { athleteLookup, athleteSearch, recentResults, resultsByNames } from '@/lib/api/results-api';
+import { athleteLookup, athleteSearch, recentResults, resultsByNames, yearBestsByNames } from '@/lib/api/results-api';
 import { wrappedAnswer } from '@/lib/api/wrapped-api';
 import { plainRoster, sessionRoster, taggedRoster } from '@/lib/api/meets-api';
+import { athleteBestsSaved, storedAthleteBests } from '@/lib/database/athlete-bests-store';
 import { orphanedHistoryPruned } from '@/lib/database/athlete-history-clears';
 import { athleteHistoryDownloaded, athleteHistoryPlanned, type HistoryPass } from '@/lib/database/athlete-history-download';
-import { athleteHistoriesSaved, cachedAthleteResults, namesWithoutHistory } from '@/lib/database/athlete-history-store';
+import { athleteHistoriesSaved, cachedAthleteResults, cachedResults, namesWithoutHistory } from '@/lib/database/athlete-history-store';
 import { browsedResults, browsedResultsSaved } from '@/lib/database/browsed-athlete-results';
 import { historyDownloadPlanned, historySynced, historySyncedAt, pendingHistory, pendingHistorySaved, pendingNamesSaved } from '@/lib/database/history-download-state';
 import { cachedMeetsListCleared, meetAccessTouched, oldMeetDataCleanedUp } from '@/lib/database/meet-cache-eviction';
@@ -29,6 +30,9 @@ const promising =
 export const saveAthleteHistoryBatch = promising(athleteHistoriesSaved);
 export const findAthleteNamesWithoutHistory = promising(namesWithoutHistory);
 export const getAllCachedLiftingResultsForAthlete = promising(cachedAthleteResults);
+export const getAllCachedLiftingResultsForAthletes = promising(cachedResults);
+export const saveAthleteBestsBatch = promising(athleteBestsSaved);
+export const getStoredAthleteBestsForNames = promising(storedAthleteBests);
 export const readBrowsedAthleteResults = promising(browsedResults);
 export const saveBrowsedAthleteResults = promising(browsedResultsSaved);
 export const getMeetData = promising(storedMeetData);
@@ -74,6 +78,7 @@ export const fetchApiRosterTagged = promising(taggedRoster);
 export const fetchAthlete = promising(athleteLookup);
 export const fetchApiResultsByNames = promising(resultsByNames);
 export const fetchApiRecentResultsByNames = promising(recentResults);
+export const fetchApiYearBestsByNames = promising(yearBestsByNames);
 export const fetchApiAthletes = promising(plainRoster);
 export const fetchApiAthletesWithSession = promising(sessionRoster);
 export const searchApi = promising(athleteSearch);

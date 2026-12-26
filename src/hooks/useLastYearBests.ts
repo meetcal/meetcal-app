@@ -1,43 +1,25 @@
-import type { AthleteBests } from "@/data/types/athletes";
-import { useRetryOnReconnect } from "@/hooks/useRetryOnReconnect";
-import { loadBests } from "@/lib/athlete-bests";
-import { loadFailureTitle } from "@/lib/load-failure";
-import { emptyBests } from "@/lib/year-bests";
+import { useAtomValue } from "@effect/atom-react/Hooks";
 import { useEffect, useState } from "react";
 
-const IDLE_TIMEOUT_MS = 500;
+import { useLatestRun } from "@/hooks/useLatestRun";
+import { useRetryOnReconnect } from "@/hooks/useRetryOnReconnect";
+import { lastYearBests, type LastYearBests } from "@/lib/last-year-bests";
+import { loadFailureTitle } from "@/lib/load-failure";
 
 export const LAST_YEAR_BESTS_FAILED_TEXT = loadFailureTitle("Bests");
 
-export type LastYearBests = AthleteBests | "failed" | null;
-
 export function useLastYearBests(name: string, enabled: boolean): LastYearBests {
-  const [loaded, setLoaded] = useState<{ name: string; bests: AthleteBests | "failed" } | null>(null);
-  const [retryCount, setRetryCount] = useState(0);
+  const [lastYear] = useState(lastYearBests);
+  const loaded = useAtomValue(lastYear.view);
+  const { run, stop } = useLatestRun();
 
   useEffect(() => {
     if (!enabled) return;
-    let cancelled = false;
-    const show = (bests: AthleteBests | "failed") => {
-      if (!cancelled) setLoaded({ name, bests });
-    };
-    const handle = requestIdleCallback(
-      () => {
-        if (cancelled) return;
-        loadBests([name]).then((byName) => show(byName[name] ?? emptyBests()), (error: unknown) => {
-          if (__DEV__ && !cancelled) console.warn("Could not load last-year bests", error);
-          show("failed");
-        });
-      },
-      { timeout: IDLE_TIMEOUT_MS },
-    );
-    return () => {
-      cancelled = true;
-      cancelIdleCallback(handle);
-    };
-  }, [enabled, name, retryCount]);
+    void run(lastYear.loaded(name));
+    return stop;
+  }, [enabled, lastYear, name, run, stop]);
 
-  const bests = loaded?.name === name ? loaded.bests : null;
-  useRetryOnReconnect(enabled && bests === "failed", () => setRetryCount((count) => count + 1));
+  const bests = loaded.name === name ? loaded.bests : null;
+  useRetryOnReconnect(enabled && bests === "failed", () => void run(lastYear.loaded(name)));
   return bests;
 }
