@@ -37,18 +37,18 @@ function runQueuedFrames() {
 }
 
 describe("AnimatedCounter", () => {
-  it("counts up to the value with its suffix", () => {
+  it.each([[1500, "1,500kg"], [77.5, "77.5kg"]] as const)("counts up to %p with its suffix", (value, expected) => {
     const now = jest.spyOn(Date, "now").mockReturnValue(0);
     let tree!: ReactTestRenderer;
     act(() => {
       tree = create(<AnimatedCounter
-        value={1500} delay={0} duration={100}
+        value={value} delay={0} duration={100}
         suffix="kg"
       />);
     });
     now.mockReturnValue(100);
     runQueuedFrames();
-    expect(shownText(tree)).toBe("1,500kg");
+    expect(shownText(tree)).toBe(expected);
     expect(queued.size).toBe(0);
   });
 

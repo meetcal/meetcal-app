@@ -13,10 +13,9 @@ import {
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useStoryReducedMotion } from "@/components/wrapped/useReveal";
-import type ViewShot from "react-native-view-shot";
 import { IconSymbol } from "@/components/ui/IconSymbol";
 import { showToast } from "@/lib/toast";
-import { postersFor, WrappedSlide } from "@/components/wrapped/WrappedSlide";
+import { postersFor, WrappedSharePoster, WrappedSlide } from "@/components/wrapped/WrappedSlide";
 import { SlideText } from "@/components/wrapped/SlideText";
 import { wrappedStyles } from "@/components/wrapped/wrapped-styles";
 import { BlackAlpha, Palette, WrappedPalette } from "@/constants/Palette";
@@ -56,7 +55,9 @@ export function WrappedStory({ wrapped, onClose }: { wrapped: WrappedYear; onClo
   const reduced = useStoryReducedMotion();
   const posters = useMemo(() => postersFor(wrapped.stats), [wrapped.stats]);
   const flatListRef = useRef<FlatList>(null);
-  const viewShotRef = useRef<React.ComponentRef<typeof ViewShot>>(null);
+  const viewShotRef = useRef<React.ComponentRef<typeof View>>(null);
+  const [sharing, setSharing] = useState<(typeof posters)[number]>();
+  const isRecap = currentSlide === posters.length - 1;
 
   useKeepSlideAnchoredOnResize(flatListRef, screenWidth, currentSlide);
 
@@ -85,11 +86,15 @@ export function WrappedStory({ wrapped, onClose }: { wrapped: WrappedYear; onClo
 
   const shareWrapped = async () => {
     try {
-      if (!viewShotRef.current) return shareWrappedAsTextOrWarn(wrapped);
       const uri = await captureViewAsPng(viewShotRef);
+      if (!viewShotRef.current) return;
       await shareImageFile(uri, `My ${wrapped.yearSearched} Weightlifting Wrapped!`);
     } catch {
-      await shareWrappedAsTextOrWarn(wrapped);
+      if (!viewShotRef.current) return;
+      if (sharing === posters.at(-1)) await shareWrappedAsTextOrWarn(wrapped);
+      else showToast({ type: "error", message: "Couldn't share this page. Please try again." });
+    } finally {
+      setSharing(undefined);
     }
   };
 
@@ -108,7 +113,6 @@ export function WrappedStory({ wrapped, onClose }: { wrapped: WrappedYear; onClo
         active={currentSlide === index}
         reduced={reduced}
         wrapped={wrapped}
-        capture={viewShotRef}
         width={screenWidth}
         height={slideHeight}
         insets={insets}
@@ -170,19 +174,39 @@ export function WrappedStory({ wrapped, onClose }: { wrapped: WrappedYear; onClo
         ))}
       </View>
 
-      <Pressable
-        style={[styles.closeButton, { top: insets.top + 8, right: insets.right + 16 }]}
-        onPress={onClose}
-        hitSlop={16}
-        accessibilityRole="button"
-        accessibilityLabel="Close Wrapped"
-      >
-        <View style={styles.closeButtonBg}>
+      <View style={[styles.actions, { top: insets.top + 8, right: insets.right + 16 }]}>
+        {!isRecap && (
+          <Pressable
+            style={({ pressed }) => [styles.action, pressed && { opacity: 0.7 }]}
+            onPress={() => setSharing(posters[currentSlide])}
+            disabled={!!sharing}
+            hitSlop={4}
+            accessibilityRole="button"
+            accessibilityLabel="Share this page"
+          >
+            <IconSymbol name="square.and.arrow.up" size={18} color={Palette.white} />
+          </Pressable>
+        )}
+        <Pressable
+          style={styles.action}
+          onPress={onClose}
+          hitSlop={4}
+          accessibilityRole="button"
+          accessibilityLabel="Close Wrapped"
+        >
           <IconSymbol name="xmark" size={18} color={Palette.white} />
-        </View>
-      </Pressable>
+        </Pressable>
+      </View>
 
-      {currentSlide === posters.length - 1 && (
+      {sharing && (
+        <WrappedSharePoster
+          poster={sharing}
+          wrapped={wrapped}
+          capture={viewShotRef}
+          onReady={shareWrapped}
+        />
+      )}
+      {isRecap && (
         <View
           style={[
             styles.shareOverlay,
@@ -198,7 +222,8 @@ export function WrappedStory({ wrapped, onClose }: { wrapped: WrappedYear; onClo
               styles.shareActionButton,
               pressed && { opacity: 0.85, transform: [{ scale: 0.97 }] },
             ]}
-            onPress={shareWrapped}
+            onPress={() => setSharing(posters[currentSlide])}
+            disabled={!!sharing}
             accessibilityRole="button"
             accessibilityLabel="Share your Wrapped"
           >
@@ -219,12 +244,13 @@ export function WrappedStory({ wrapped, onClose }: { wrapped: WrappedYear; onClo
 }
 
 const styles = StyleSheet.create({
-  closeButton: {
+  actions: {
     position: "absolute",
-    right: 16,
+    flexDirection: "row",
+    gap: 10,
     zIndex: 10,
   },
-  closeButtonBg: {
+  action: {
     width: 36,
     height: 36,
     borderRadius: 18,
