@@ -66,7 +66,7 @@ describe('the roster read against a tag held on disk', () => {
     expect(answer.status).toBe('fresh');
     if (answer.status !== 'fresh') return;
     expect(answer.tag).toBe('"r2"');
-    expect(answer.value.map((athlete) => athlete.name)).toEqual(['A Lifter']);
+    expect(answer.value).toEqual([expect.objectContaining({ name: 'A Lifter', entryTotal: expect.any(Number) })]);
   });
 
   it('asks again without a tag when a bodiless answer names another tag', async () => {

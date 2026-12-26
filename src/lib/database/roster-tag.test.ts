@@ -47,6 +47,14 @@ describe("the roster's tag", () => {
     await expect(getMeetAthletesTag(MEET)).resolves.toBeNull();
   });
 
+  it("is ignored in an entry that never recorded when its roster was stored", async () => {
+    await saveMeetAthletes(MEET, [athlete("A Lifter")], '"r1"');
+    const { meets } = JSON.parse((await AsyncStorage.getItem("meetcal_offline_store"))!);
+    delete meets[MEET].athletesSyncedAt;
+    await AsyncStorage.setItem("meetcal_offline_store", JSON.stringify({ meets }));
+    await expect(getMeetAthletesTag(MEET)).resolves.toBeNull();
+  });
+
   it("is not stored for an empty answer the store refuses over a saved roster", async () => {
     await saveMeetAthletes(MEET, [athlete("A Lifter")], '"r1"');
     await expect(saveMeetAthletes(MEET, [], '"empty"')).resolves.toBe(false);
