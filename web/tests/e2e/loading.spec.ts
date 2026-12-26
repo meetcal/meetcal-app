@@ -2,10 +2,95 @@ import { expect, test, type Locator, type Page } from "@playwright/test";
 import { clubMeets, meetRow, nameSuggestions, recordRow, resultRow, resultsOf, scheduleRow } from "./support/answers";
 import { errorAnswer, mockSubscribedUser, routeQuery, unreadableAnswer } from "./support/api";
 import { openApp } from "./support/app";
-import { expectStays, heldAnswer } from "./support/timing";
+import { expectStays, heldAnswer, measureFor } from "./support/timing";
 import { type Fields, wireRow } from "./support/wire";
 
+const SECTION_LOADS_WITHIN_MS = 200;
 const ABORTED_REQUEST = /ERR_ABORTED|cancel|NS_BINDING_ABORTED/i;
+
+test("a meet loads only visited sections and reuses them until the meet changes", async ({ page }) => {
+  await mockSubscribedUser(page);
+  await routeQuery(page, "meets:list", () => []);
+  await routeQuery(page, "meets:completed", () => [meetRow("Meet Alpha"), meetRow("Meet Bravo")]);
+  const requests: string[] = [];
+  for (const path of ["meets:schedule", "meets:athletes", "results:byMeet"]) {
+    await routeQuery(page, path, ({ meet }) => {
+      requests.push(`${meet}: ${path}`);
+      return [];
+    });
+  }
+  await openApp(page, "/meet-center?meet=Meet%20Alpha&section=start-list");
+  await expect(page.getByText("No start list has been published for this meet.")).toBeVisible();
+  expect(requests).toEqual(["Meet Alpha: meets:athletes"]);
+  await page.getByRole("button", { name: "Schedule", exact: true }).click();
+  await expect(page.getByText("No schedule has been published for this meet.")).toBeVisible();
+  await page.getByRole("button", { name: "Start List", exact: true }).click();
+  await expect(page.getByText("No start list has been published for this meet.")).toBeVisible();
+  await page.locator("#meet-search-input").fill("Meet Bravo");
+  await page.getByRole("option", { name: "Meet Bravo" }).click();
+  await expect.poll(() => requests).toEqual(["Meet Alpha: meets:athletes", "Meet Alpha: meets:schedule", "Meet Bravo: meets:athletes"]);
+});
+
+test("a section starts loading on hover, focus or press, and not under a pointer that is resting, passing or was on an earlier meet's tab", async ({ page }) => {
+  await mockSubscribedUser(page);
+  await routeQuery(page, "meets:list", () => []);
+  await routeQuery(page, "meets:completed", () => Array.from({ length: 8 }, (_, index) => meetRow(`Meet Alpha ${index}`)));
+  const requests: string[] = [];
+  for (const path of ["meets:schedule", "meets:athletes", "results:byMeet"]) {
+    await routeQuery(page, path, ({ meet }) => {
+      requests.push(`${meet}: ${path}`);
+      return [];
+    });
+  }
+  const startList = page.getByRole("button", { name: "Start List", exact: true });
+  const fullResults = page.getByRole("button", { name: "Full Results", exact: true });
+  const boxOf = async (target: Locator) => {
+    const box = await target.boundingBox();
+    if (!box) throw new Error("the target is not on the page");
+    return box;
+  };
+  await openApp(page, "/meet-center?meet=Meet%20Alpha%200");
+  await expect.poll(() => requests).toEqual(["Meet Alpha 0: meets:schedule"]);
+  const { x, y, width, height } = await boxOf(startList);
+  const tab = { x: x + width / 2, y: y + height / 2 };
+
+  await page.locator("#meet-search-input").fill("Meet Alpha");
+  await expect(page.getByRole("option")).toHaveCount(8);
+  const boxes = await Promise.all((await page.getByRole("option").all()).map(boxOf));
+  const chosen = boxes.findIndex((box) => box.y < tab.y && tab.y < box.y + box.height);
+  await page.mouse.click(tab.x, tab.y);
+  await expect(startList).toBeVisible();
+  const opened = ["Meet Alpha 0: meets:schedule", `Meet Alpha ${chosen}: meets:schedule`];
+  await measureFor(page, SECTION_LOADS_WITHIN_MS);
+  expect(requests).toEqual(opened);
+
+  await page.mouse.move(0, 0);
+  await startList.evaluate((button) => {
+    button.dispatchEvent(new PointerEvent("pointermove", { bubbles: true }));
+    button.dispatchEvent(new PointerEvent("pointerleave"));
+  });
+  await measureFor(page, SECTION_LOADS_WITHIN_MS);
+  expect(requests).toEqual(opened);
+
+  await page.mouse.move(tab.x, tab.y);
+  await expect.poll(() => requests.slice(2)).toEqual([`Meet Alpha ${chosen}: meets:athletes`]);
+  await fullResults.focus();
+  await expect.poll(() => requests.slice(3)).toEqual([`Meet Alpha ${chosen}: results:byMeet`]);
+
+  requests.length = 0;
+  await page.goBack();
+  await expect(startList).toBeHidden();
+  await page.goForward();
+  const reopened = [`Meet Alpha ${chosen}: meets:schedule`];
+  await expect.poll(() => requests).toEqual(reopened);
+  await measureFor(page, SECTION_LOADS_WITHIN_MS);
+  expect(requests).toEqual(reopened);
+
+  await openApp(page, "/meet-center?meet=Meet%20Alpha%200");
+  await fullResults.dispatchEvent("pointerdown");
+  await expect.poll(() => requests.slice(reopened.length)).toEqual(["Meet Alpha 0: meets:schedule", "Meet Alpha 0: results:byMeet"]);
+  await expect(page.getByRole("button", { name: "Schedule", exact: true })).toHaveAttribute("aria-pressed", "true");
+});
 
 test("a new meet loads at once and never shows the previous meet's answer or a false 'not published'", async ({ page }) => {
   await mockSubscribedUser(page);

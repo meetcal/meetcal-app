@@ -144,6 +144,10 @@ const answerBeforeSilence = (call: ApiCall, timeoutMs: number) =>
         (value) => resume(Effect.succeed(value)),
         (error: unknown) => resume(Effect.fail(apiFailure(error))),
       );
+    return Effect.sync(() => {
+      watchdog.stop();
+      abort?.abort();
+    });
   });
 
 function logWhenSlow(call: ApiCall, startedAt: number): void {

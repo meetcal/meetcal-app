@@ -1,17 +1,18 @@
-import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Data from 'effect/Data';
 import * as Effect from 'effect/Effect';
 
 import type { AthleteMeetResult } from '@/data/types/athletes';
-import { allStorageKeys, decoding, logged, loggedAs, removeStored, storage, storedText } from '@/lib/device-storage';
+import { normalizeAthleteName } from '@/lib/athletes';
+import { allStorageKeys, decoding, logged, loggedAs, removeStored, storedText } from '@/lib/device-storage';
 import { caught, type Caught } from '@/lib/effects';
 import { readOldFormat } from '@/lib/old-formats';
 import { Buffer } from 'buffer';
 import { deflate, inflate } from 'pako';
 import { removeAllStored, storedTexts, storeTexts } from './storage-batches';
-import { LIFTING_RESULTS_CHUNK_MARKER } from './offline-storage-keys';
+import { LIFTING_RESULTS_CHUNK_MARKER, LIFTING_RESULTS_KEY_PREFIX } from './offline-storage-keys';
 
 const LIFTING_RESULTS_CHUNK_SIZE = 180_000;
+const HISTORY_READ_BATCH = 8;
 
 const MAX_LIFTING_RESULTS_CHUNKS = 256;
 
@@ -27,6 +28,7 @@ interface LiftingResultsManifest {
   format: typeof LIFTING_RESULTS_FORMAT;
   chunks: number;
   generation?: number;
+  meetNames?: string[];
 }
 
 function getLiftingResultsChunkKey(
@@ -129,6 +131,10 @@ function decodeLiftingResults(encoded: string): AthleteMeetResult[] {
   return toCachedLiftResults(parsed);
 }
 
+function meetLacks(wanted: ReadonlySet<string>, meetNames: unknown): boolean {
+  return Array.isArray(meetNames) && meetNames.length > 0 && meetNames.every((name) => typeof name === 'string' && !wanted.has(name));
+}
+
 export const liftingResultsCleared = Effect.fnUntraced(function* (liftingResultsKey: string) {
   const current = yield* storedText(liftingResultsKey);
   if (!current) return;
@@ -137,14 +143,22 @@ export const liftingResultsCleared = Effect.fnUntraced(function* (liftingResults
   else yield* removeStored(liftingResultsKey);
 });
 
-const payloadRead = Effect.fnUntraced(function* (liftingResultsKey: string, payload: string) {
+type HistoryBatch = { payloads: ReadonlyMap<string, string | null>; chunks: ReadonlyMap<string, string | null> };
+
+const payloadRead = Effect.fnUntraced(function* (
+  liftingResultsKey: string,
+  payload: string,
+  wanted?: ReadonlySet<string>,
+  prefetched?: HistoryBatch['chunks'],
+) {
   const parsed = yield* decoding((): unknown => JSON.parse(payload));
   if (Array.isArray(parsed)) return yield* decoding(() => toCachedLiftResults(parsed));
   if (!isLiftingResultsManifest(parsed) || parsed.chunks <= 0) return [];
+  if (wanted && meetLacks(wanted, parsed.meetNames)) return [];
 
   const chunkKeys = getManifestChunkKeys(liftingResultsKey, parsed);
-  const chunkEntries = yield* storage(() => AsyncStorage.getMany(chunkKeys));
-  const chunkValues = chunkKeys.map((key) => chunkEntries[key] ?? '');
+  const chunkEntries = prefetched && parsed.chunks === 1 ? prefetched : yield* storedTexts(chunkKeys);
+  const chunkValues = chunkKeys.map((key) => chunkEntries.get(key) ?? '');
   return yield* decoding(() => {
     if (chunkValues.some((value) => value.length === 0)) throw new Error('Stored lifting results have lost a chunk');
     return decodeLiftingResults(chunkValues.join(''));
@@ -156,12 +170,35 @@ export const readableLiftingResults = Effect.fnUntraced(function* (liftingResult
   return payload ? yield* payloadRead(liftingResultsKey, payload) : [];
 });
 
-export const storedLiftingResults = Effect.fnUntraced(function* (liftingResultsKey: string) {
-  const payload = yield* storedText(liftingResultsKey);
+export const storedLiftingResults = Effect.fnUntraced(function* (liftingResultsKey: string, wanted?: ReadonlySet<string>, batch?: HistoryBatch) {
+  const payload = batch ? batch.payloads.get(liftingResultsKey) : yield* storedText(liftingResultsKey);
   if (!payload) return [];
-  return yield* payloadRead(liftingResultsKey, payload).pipe(
+  return yield* payloadRead(liftingResultsKey, payload, wanted, batch?.chunks).pipe(
     Effect.catch(loggedAs<AthleteMeetResult[]>([], 'Error reading stored lifting results:')),
   );
+});
+
+const historyBatch = Effect.fnUntraced(function* (keys: string[]) {
+  const payloads = yield* storedTexts(keys);
+  const chunkKeys = keys.flatMap((key) => {
+    const manifest = parseLiftingResultsManifest(payloads.get(key) ?? null);
+    return manifest?.chunks === 1 ? getManifestChunkKeys(key, manifest) : [];
+  });
+  return { payloads, chunks: yield* storedTexts(chunkKeys) };
+});
+
+export const storedHistories = Effect.fnUntraced(function* (keys: string[], message: string) {
+  const histories = new Map<string, AthleteMeetResult[] | null>();
+  for (let start = 0; start < keys.length; start += HISTORY_READ_BATCH) {
+    const slice = keys.slice(start, start + HISTORY_READ_BATCH);
+    const batch = slice.length > 1 ? yield* historyBatch(slice).pipe(Effect.catch(loggedAs(undefined, message))) : undefined;
+    for (const key of slice) {
+      const rows = yield* storedLiftingResults(key, undefined, batch).pipe(Effect.catch(loggedAs(null, message)));
+      histories.set(key, rows);
+    }
+    if (start + slice.length < keys.length) yield* Effect.yieldNow;
+  }
+  return histories;
 });
 
 export type LiftingResultsWrite = {
@@ -267,6 +304,11 @@ function nextChunkGeneration(taken: ReadonlySet<number>): number {
 const encoded = (results: AthleteMeetResult[]) =>
   Effect.try({ try: () => encodeLiftingResults(results), catch: (cause) => new ResultsUnencodable(caught(cause)) });
 
+function meetNamesIn({ key, results }: LiftingResultsWrite): string[] | undefined {
+  if (!key.startsWith(LIFTING_RESULTS_KEY_PREFIX) || !results.every(isCachedLiftResult)) return undefined;
+  return [...new Set(results.map((row) => normalizeAthleteName(row.name)))];
+}
+
 export const liftingResultsStored = Effect.fnUntraced(function* (writes: readonly LiftingResultsWrite[]) {
   if (writes.length === 0) return 0;
   const keys = writes.map((write) => write.key);
@@ -302,7 +344,8 @@ export const liftingResultsStored = Effect.fnUntraced(function* (writes: readonl
     const oldChunkKeys = previous
       ? getManifestChunkKeys(write.key, previous)
       : (listed?.chunkKeys ?? []).filter((chunkKey) => isStoredChunk(previousChunks.get(chunkKey)));
-    if (previous) {
+    const meetNames = meetNamesIn(write);
+    if (previous && (!meetNames || previous.meetNames)) {
       const oldChunks = oldChunkKeys.map((chunkKey) => previousChunks.get(chunkKey));
       if (oldChunks.every((chunk) => typeof chunk === 'string') && oldChunks.join('') === payload) {
         continue;
@@ -321,6 +364,7 @@ export const liftingResultsStored = Effect.fnUntraced(function* (writes: readonl
       format: LIFTING_RESULTS_FORMAT,
       chunks: chunks.length,
       ...(generation > 0 ? { generation } : {}),
+      ...(meetNames ? { meetNames } : {}),
     };
     planned.push({
       key: write.key,
