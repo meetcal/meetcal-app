@@ -824,6 +824,28 @@ it('syncs once more when the connection came back during a sync that then failed
   }
 });
 
+it.each([
+  ['once, and not again when that sync fails too', () => {}, 2],
+  ['not at all once the sync was stopped', (manager: SyncManager) => manager.stopSync(), 1],
+])('answers a reconnect during a failing sync %s', async (_case, afterReconnect, syncs) => {
+  const answer = deferred<ReturnType<typeof fixture>>();
+  const server = installMeetServer({ packageForMeet: () => answer.promise, schedule: refused, roster: refused, plainRoster: refused }, { retryReads: false });
+  const manager = new SyncManager(meet);
+  manager.start();
+  try {
+    const syncing = manager.syncIfNeeded().catch((error: unknown) => error);
+    await until(() => server.packageTags().length === 1);
+    jest.mocked(onReconnect).mock.calls.at(-1)?.[0]();
+    afterReconnect(manager);
+    answer.reject(new TypeError('Network request failed'));
+    expect(await syncing).toBeInstanceOf(Error);
+    for (let turn = 0; turn < 5; turn += 1) await flushEffects();
+    expect(server.packageTags()).toHaveLength(syncs);
+  } finally {
+    manager.stopSync();
+  }
+});
+
 it('calls a browsed roster current again after a first download stopped before its package was written', async () => {
   const browsed = 'Browsed Open';
   installMeetServer({ schedule: () => publicSchedule(143), roster: () => publicRoster(143), packageForMeet: () => fixture(143), history: () => [result(143)] });
