@@ -451,12 +451,17 @@ describe("AthleteItem year bests", () => {
   });
 
   it("does not request bests for a row that closes before it has finished opening", async () => {
-    const tree = mountRow(makeProps({ isSubscribed: true }));
-    await toggleRow(tree);
-    await toggleRow(tree);
-    await settle();
-    expect(loadBests).not.toHaveBeenCalled();
-    act(() => tree.unmount());
+    jest.useFakeTimers();
+    try {
+      const tree = mountRow(makeProps({ isSubscribed: true }));
+      await toggleRow(tree);
+      await toggleRow(tree);
+      await act(() => jest.runAllTimersAsync());
+      expect(loadBests).not.toHaveBeenCalled();
+      act(() => tree.unmount());
+    } finally {
+      jest.useRealTimers();
+    }
   });
 
   it("does not request bests for a non-subscriber, who is not shown them", async () => {
