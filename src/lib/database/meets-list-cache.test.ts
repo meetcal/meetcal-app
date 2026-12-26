@@ -1,11 +1,7 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import type { Meet } from "@/data/types/meet";
-import {
-  getCachedMeetByName,
-  getCachedMeets,
-  MEETS_LIST_CACHE_KEY,
-  setCachedMeets,
-} from "@/lib/database/meets-list-cache";
+import { MEETS_LIST_CACHE_KEY } from "@/lib/database/meets-list-cache";
+import { getCachedMeetByName, getCachedMeets, setCachedMeets } from "@/test-support/promised";
 
 const meet = (name: string): Meet =>
   ({

@@ -38,15 +38,8 @@ jest.mock("@/data/meets/config", () => ({
 const mockGetCachedMeets = jest.fn<Promise<Meet[]>, []>();
 const mockFetchApiMeets = jest.fn<Promise<Meet[]>, []>();
 const mockFetchApiMeetByName = jest.fn<Promise<Meet | null>, [string]>();
-jest.mock("@/lib/database/meets-list-cache", () => ({
-  getCachedMeets: () => mockGetCachedMeets(),
-  setCachedMeets: async () => {},
-  getCachedMeetByName: async () => null,
-}));
-jest.mock("@/lib/api/meets-api", () => ({
-  fetchApiMeets: () => mockFetchApiMeets(),
-  fetchApiMeetByName: (name: string) => mockFetchApiMeetByName(name),
-}));
+jest.mock("@/lib/database/meets-list-cache", () => jest.requireActual<typeof import("@/test-support/mocked-meets")>("@/test-support/mocked-meets").mockedMeetsStorage(() => mockGetCachedMeets()));
+jest.mock("@/lib/api/meets-api", () => jest.requireActual<typeof import("@/test-support/mocked-meets")>("@/test-support/mocked-meets").mockedMeetsRequests(() => mockFetchApiMeets(), (name) => mockFetchApiMeetByName(name)));
 jest.mock("@/lib/api/server-clock", () => ({
   getTrustedNow: () => null,
   awaitServerClock: async () => null,

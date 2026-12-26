@@ -127,7 +127,7 @@ jest.mock("@/lib/api/results-api", () => ({
 
 jest.mock("@/lib/api/meets-api", () => ({
   ...jest.requireActual("@/lib/api/meets-api"),
-  fetchApiMeets: () => mockFetchApiMeets(),
+  meetsList: jest.requireActual<typeof import("@/lib/effects")>("@/lib/effects").attempting(() => mockFetchApiMeets()),
 }));
 
 jest.mock("@/lib/database/meet-data-clears", () => ({
