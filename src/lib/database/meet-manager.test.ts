@@ -226,6 +226,16 @@ describe("prefetchCriticalMeetData", () => {
     expect(mockMarkMeetAthletesCurrent).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ["could not be stored", async () => ({ stored: false, storeError: new Error("disk") }) as never],
+    ["could not be fetched", async () => Promise.reject(new Error("down"))],
+  ])("fails when the roster fails and the schedule %s", async (_title, revalidate) => {
+    mockScheduleResource.revalidate.mockImplementationOnce(revalidate);
+    mockFetchRosterTagged.mockRejectedValueOnce(new Error("down"));
+
+    await expect(prefetchCriticalMeetData("Unreachable Meet" as any)).rejects.toThrow("Critical meet prefetch failed for Unreachable Meet");
+  });
+
   it("defers full meet package prefetch for explicitly downloaded meets", async () => {
     jest.useFakeTimers();
     setExplicitlyDownloaded(() => true);
@@ -315,6 +325,15 @@ describe("prefetchCriticalMeetData", () => {
       await warming;
       expect(mockFetchAthletesWithSession).toHaveBeenCalledWith("Stuck Meet");
       expect(jest.getTimerCount()).toBe(0);
+    });
+
+    it("fetches the roster after the settle delay when the first screen fails", async () => {
+      const warming = warmMeetData("Broken Screen Meet" as any, { rosterAfter: Promise.reject(new Error("render failed")) });
+      await jest.advanceTimersByTimeAsync(ROSTER_PREFETCH_AFTER_FIRST_SCREEN_MS - 1);
+      expect(mockFetchAthletesWithSession).not.toHaveBeenCalled();
+      await jest.advanceTimersByTimeAsync(1);
+      await warming;
+      expect(mockFetchAthletesWithSession).toHaveBeenCalledWith("Broken Screen Meet");
     });
 
     it("waits only the settle delay once the first screen is already up (a later automatic switch)", async () => {
