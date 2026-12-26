@@ -9,7 +9,7 @@ export type CheckStep = { name: string; command: string[]; cwd?: string };
 
 const allChecks = (reason: string): CheckPlan => ({ suites: [...CHECK_SUITES], audits: [...AUDITS], comments: true, reason });
 
-const GATE_FILES = /^(?:scripts\/check(?:-lock)?\.ts|scripts\/check\/.*|mise\.toml)$/;
+const GATE_FILES = /^(?:scripts\/check(?:-lock)?\.ts|scripts\/check\/.*|mise\.toml|\.agents\/setup|scripts\/cloud-setup\.sh)$/;
 
 export const APP_TESTS_READ_FROM_THE_WEBSITE_AND_CLI = [
   'web/src/utils/api/catalog.rs',
