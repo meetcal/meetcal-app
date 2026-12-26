@@ -75,6 +75,41 @@
           }
         ]
       }
+    },
+    {
+      "args": {
+        "wso": "Carolina",
+        "meet": "2026 Wire Fixture Open"
+      },
+      "body": {
+        "total_athletes": 1,
+        "gold_medals": 0,
+        "silver_medals": 0,
+        "bronze_medals": 0,
+        "total_prs": 0,
+        "perfect_6_for_6": 0,
+        "total_weight_lifted": 0,
+        "snatch_make_rate": 0,
+        "cj_make_rate": 0,
+        "combined_make_rate": 0,
+        "snatch_attempts": 0,
+        "cj_attempts": 0,
+        "athlete_results": [],
+        "meet_athletes": 3,
+        "wso_coverage": "partial",
+        "members": [
+          {
+            "name": "Avery Fixture",
+            "gender": "Female",
+            "weight_class": "63",
+            "club": "Wire Fixture Barbell",
+            "entry_total": 180,
+            "snatch_best": null,
+            "cj_best": null,
+            "total": null
+          }
+        ]
+      }
     }
   ]
 }

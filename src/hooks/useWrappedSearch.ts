@@ -17,25 +17,30 @@ export function useWrappedSearch() {
   const { status, names, onQueryChange, cancelSearch } = useNameSearch({ limit: MAX_NAME_SUGGESTIONS });
   const { isOffline } = useIsOffline();
   const searchInFlightRef = useRef(false);
-  const pickedNameRef = useRef<string | null>(null);
+  const pickedYear = useRef<number | undefined>(undefined);
 
   useEffect(() => stop, [stop]);
 
   const forgetPossibleNames = useCallback(() => change((shown) => ({ ...shown, possibleNames: null })), [change]);
 
+  const dropSearch = useCallback(() => {
+    stop();
+    change((shown) => ({ ...shown, loading: false, possibleNames: null }));
+  }, [change, stop]);
+
   const onSearchTextChange = useCallback((text: string) => {
     setSearchQuery(text);
-    forgetPossibleNames();
-    pickedNameRef.current = null;
+    dropSearch();
+    pickedYear.current = undefined;
     onQueryChange(text);
-  }, [forgetPossibleNames, onQueryChange]);
+  }, [dropSearch, onQueryChange]);
 
   const selectSuggestion = useCallback((name: string) => {
     setSearchQuery(name);
-    forgetPossibleNames();
-    pickedNameRef.current = name;
+    dropSearch();
+    pickedYear.current = possibleNames?.year ?? selectedYear;
     cancelSearch();
-  }, [cancelSearch, forgetPossibleNames]);
+  }, [cancelSearch, dropSearch, possibleNames, selectedYear]);
 
   const closeSuggestions = useCallback(() => {
     forgetPossibleNames();
@@ -52,7 +57,7 @@ export function useWrappedSearch() {
     searchInFlightRef.current = true;
     cancelSearch();
     try {
-      await run(search.searched({ typed: searchQuery, year: selectedYear, pickedName: pickedNameRef.current }));
+      await run(search.searched({ typed: searchQuery, year: selectedYear, pickedYear: pickedYear.current }));
     } finally {
       searchInFlightRef.current = false;
     }
@@ -67,7 +72,7 @@ export function useWrappedSearch() {
     setSelectedYear,
     loading,
     isOffline,
-    suggestions: possibleNames ?? names,
+    suggestions: possibleNames?.names ?? names,
     loadingSuggestions: status === "loading",
     didYouMean: possibleNames !== null,
     selectSuggestion,

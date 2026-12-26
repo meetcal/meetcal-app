@@ -10,6 +10,10 @@ import { live } from '../convex/parity';
 import { jsonChunks, readViewJsonAnyAge, readViewTextAnyAge, textChunks, writeView } from '../convex/lib/views';
 import { fakeDb, handlerOf } from './support/fakeDb';
 import { runHandler } from '../convex/lib/effects';
+import { computeStats, currentStats } from '../convex/lib/clubStats';
+import { INDEX_RANGES_ONE_QUERY_MAY_READ } from '../convex/lib/readBudget';
+import { INLINE_TIMELINES, readTimelinesView } from '../convex/lib/meetData';
+import { TIMELINE_READ_BATCH } from '../convex/lib/meetReads';
 import { itemAt } from '../convex/lib/json';
 import { normalizeName } from '../convex/lib/names';
 import { entrant, result } from './support/timelineWorld';
@@ -48,7 +52,7 @@ const builders = (overrides: Record<string, Stub> = {}): Record<string, Stub> =>
   buildNat: () => 1,
   buildMeet: () => ({}),
   buildMeetTimelines: () => 0,
-  statsBuildPlan: () => ({ sources: STAMP, wanted: [] }),
+  statsBuildPlan: () => ({ sources: STAMP, wanted: [], members: [] }),
   buildMeetStats: () => 0,
   buildReferenceTables: () => null,
   buildClubs: () => null,
@@ -685,7 +689,8 @@ describe('full rebuild', () => {
     await handlerOf(views.rebuildStage)(h.ctx, { stage: 'nat', offset: 0, again: false, startedAt: 5 });
     error.mockRestore();
     expect(itemAt(h.fake.rows('view_state'), 0).rebuildFailures).toBe(2);
-    expect(h.fake.rows('view_hints').every((row) => row.retry === true)).toBe(true);
+    expect(h.hints()).toEqual(['Open', 'Youth'].map((age) => `nat:${nat(age)}`));
+    expect(h.fake.rows('view_hints')).toMatchObject([{ retry: true }, { retry: true }]);
   });
 
   it('sweeps large orphans a few at a time, within a transaction’s read limit', async () => {
@@ -753,6 +758,17 @@ describe('search suggestions for a caller that asks for one hidden federation', 
     const expected = await bests(['Ann Lee']);
     expect(expected).toContain('"name":"Ann Lee"');
     expect(await bests([' Ann Lee ', '   ', 'Ann Lee'])).toEqual(expected);
+  });
+
+  it('answers from only the rarest bigram when neither the first shard nor the full directory is available', async () => {
+    const h = harness(RESULTS, builders());
+    const sizes = [['an', 100], ['nn', 43], ['n ', 29], [' l', 3], ['le', 54]];
+    await writeView(h.ctx as never, SEARCH_SHARD_SIZES_VIEW, jsonChunks(sizes), []);
+    await writeView(h.ctx as never, searchShardKey(' l'), textChunks('Ann Lee\nAnn Leeds\nAnn Leeming'), [], { text: true });
+    expect(await handlerOf(search)(h.ctx, { query: 'Ann Le' })).toMatchObject({ suggestions: ['Ann Lee'] });
+    expect(await handlerOf(search)(h.ctx, { query: 'Ann Le', includeFederations: ['WCH'] })).toMatchObject({
+      suggestions: ['Ann Lee', 'Ann Leeming'],
+    });
   });
 
   it('checks search shards against the full directory with the same federation selection', async () => {
@@ -923,10 +939,122 @@ describe('each step a refresh and a rebuild rely on', () => {
   });
 
   it('hands the stats build every previous best it asked for, read 200 at a time', async () => {
-    const wanted = Array.from({ length: 201 }, (_, i) => ({ key: `lifter ${i}`, before: '2026-06-20' }));
-    const h = harness({}, builders({ statsBuildPlan: () => ({ sources: STAMP, wanted }), statsPreviousBests: (args) => (args.wanted as typeof wanted).map((one) => ({ ...one, best: 100 })) }));
-    await runHandler(rebuildMeet(h.ctx as never, 'June Open'));
+    const meet = 'June Open';
+    const names = Array.from({ length: 201 }, (_, i) => `Lifter ${i}`);
+    const overrides = builders();
+    delete overrides.statsBuildPlan;
+    delete overrides.buildMeetStats;
+    const h = harness({
+      athletes: names.map((name) => entrant(name, meet)),
+      lifting_results: names.flatMap((name) => [result(name, '2026-06-20', 150, { meet }), result(name, '2025-06-21', 100)]),
+    }, overrides);
+    await runHandler(rebuildMeet(h.ctx as never, meet));
     expect(h.called('statsPreviousBests').map((args) => (args.wanted as unknown[]).length)).toEqual([200, 1]);
-    expect(h.called('buildMeetStats')).toEqual([{ meet: 'June Open', sources: STAMP, known: wanted.map((one) => ({ ...one, best: 100 })) }]);
+    const view = await storedStats(h, meet);
+    expect(view.rows.map((entry) => entry.previous_best)).toEqual(names.map(() => 100));
+  });
+});
+
+describe('large roster timeline views', () => {
+  const meet = 'Full Open';
+  const names = (size: number) => Array.from({ length: size }, (_, i) => `Lifter ${i}`);
+
+  it('assembles the whole roster across bounded queries, folding duplicate spellings once', async () => {
+    const people = names(INDEX_RANGES_ONE_QUERY_MAY_READ + 1);
+    const all = [...people, ' LIFTER   1 '];
+    const date = new Date().toISOString().slice(0, 10);
+    const h = harness({
+      athletes: all.map((name) => entrant(name, meet)),
+      lifting_results: [result('Lifter 1', date, 180)],
+    });
+    await runHandler(views.buildTimelines(h.ctx as never, meet));
+    const calls = h.called('timelineBatch');
+    expect(calls).toHaveLength(Math.ceil(people.length / TIMELINE_READ_BATCH));
+    expect(calls.every(({ names }) => Array.isArray(names) && names.length <= TIMELINE_READ_BATCH)).toBe(true);
+    const text = await readViewJsonAnyAge(h.ctx as never, meetKey(meet, 'timelines'));
+    const items: unknown = JSON.parse(text ?? 'null');
+    if (!Array.isArray(items)) throw new Error('Missing timeline view');
+    const view = readTimelinesView(items);
+    expect(view.names).toHaveLength(all.length);
+    expect(view.timelines).toHaveLength(people.length);
+    expect(new Map(view.timelines).get('lifter 1')).toEqual([[date, 80, 100, 180]]);
+  });
+
+  it.each([
+    ['keeps the old view when an entrant joins this roster', meet, false],
+    ['publishes through a write to another roster', 'Another Open', true],
+  ])('%s in between timeline pages', async (_what, changedMeet, publishes) => {
+    const overrides: Record<string, Stub> = {};
+    const h = harness({ athletes: names(INLINE_TIMELINES + 1).map((name) => entrant(name, meet)) }, overrides);
+    const key = meetKey(meet, 'timelines');
+    await writeView(h.ctx as never, key, jsonChunks(['previous']), STAMP);
+    overrides.timelineBatch = async (args) => {
+      if (h.called('timelineBatch').length === 2) {
+        await h.fake.db.insert('athletes', entrant('Late Entry', changedMeet));
+        await h.fake.db.insert('data_versions', { table: 'athletes', version: 2 });
+      }
+      return handlerOf(views.timelineBatch)(h.ctx, args);
+    };
+    const build = runHandler(views.buildTimelines(h.ctx as never, meet));
+    if (publishes) await expect(build).resolves.toBeUndefined();
+    else await expect(build).rejects.toThrow(/changed while building/);
+    const stored = await readViewJsonAnyAge(h.ctx as never, key);
+    expect(stored === '["previous"]').toBe(!publishes);
+  });
+});
+
+async function storedStats(h: ReturnType<typeof harness>, meet: string) {
+  const text = await readViewJsonAnyAge(h.ctx as never, meetKey(meet, 'stats'));
+  const items: unknown = JSON.parse(text ?? 'null');
+  const stats = Array.isArray(items) ? currentStats(items) : null;
+  if (!stats) throw new Error('Missing meet statistics');
+  return stats;
+}
+
+describe('membership reads for meet statistics', () => {
+  const meet = 'Nationals';
+  const date = '2026-06-01';
+  const size = 2050;
+  const entries = Array.from({ length: size }, (_, i) => ({
+    name: i < 2 ? 'Same Name' : `Person ${i}`, memberId: String(100000 + i), lifter: `athlete:${i}`, club: `Club ${i}`,
+  }));
+  const field = {
+    athletes: entries.map(({ name, memberId, club }) => ({ ...entrant(name, meet), memberId, club })),
+    lifting_results: entries.map(({ name, lifter }, i) => result(name, date, i === 1 ? 190 : 180, { meet, lifterId: lifter, age: "Open Women's 64kg" })),
+    lifter_memberships: entries.map(({ memberId, lifter }) => ({ membership: memberId, athleteId: lifter })),
+    lifter_names: entries.map(({ name, lifter }) => ({ nameKey: normalizeName(name), athleteId: lifter })),
+  };
+
+  it('looks up only the relevant named-class competitors live and builds the full field in bounded reads', async () => {
+    const h = harness(field);
+    const reads = jest.spyOn(h.ctx.db, 'query');
+    const live = await computeStats(h.ctx as never, meet, ({ club }) => club === 'Club 1');
+    expect(live.rows.map(({ total }) => total)).toEqual([190]);
+    expect(reads.mock.calls.filter(([table]) => table === 'lifter_memberships')).toHaveLength(2);
+    await expect(computeStats(h.ctx as never, meet)).rejects.toThrow(/refreshed meet statistics/);
+    reads.mockClear();
+    await runHandler(views.buildStats(h.ctx as never, meet));
+    expect(reads.mock.calls.filter(([table]) => table === 'lifter_memberships')).toHaveLength(size);
+    reads.mockRestore();
+    const sizes = h.called('statsMembers').map(({ entries }) => Array.isArray(entries) ? entries.length : 0);
+    expect(sizes.reduce((a, b) => a + b, 0)).toBe(size);
+    expect(Math.max(...sizes) * 2).toBeLessThan(INDEX_RANGES_ONE_QUERY_MAY_READ);
+    const { rows } = await storedStats(h, meet);
+    expect(rows).toHaveLength(size);
+    expect(rows.filter(({ club }) => club === 'Club 1')).toEqual(live.rows);
+    expect(rows.find(({ club }) => club === 'Club 0')?.total).toBe(180);
+  });
+
+  it('leaves existing stats intact after a roster change between membership and previous best reads', async () => {
+    const overrides: Record<string, Stub> = {};
+    const h = harness({ athletes: field.athletes.slice(0, 2), lifting_results: field.lifting_results.slice(0, 2) }, overrides);
+    const key = meetKey(meet, 'stats');
+    await writeView(h.ctx as never, key, jsonChunks(['previous']), STAMP);
+    overrides.statsMembers = async () => {
+      await h.fake.db.insert('athletes', entrant('Late Entry', meet));
+      return [];
+    };
+    await expect(runHandler(views.buildStats(h.ctx as never, meet))).rejects.toThrow(/changed while building/);
+    expect(await readViewJsonAnyAge(h.ctx as never, key)).toBe('["previous"]');
   });
 });

@@ -1,4 +1,6 @@
-import { newestSpellingByAthlete, normalizeName } from './names';
+import { hasNamesakes } from './lifterKeys';
+import { normalizeName } from './names';
+import { newestSpellingByAthlete } from './nameSpelling';
 import type { SearchAnswer } from './nameSearch';
 import type { ApiLiftingResult } from './results';
 
@@ -27,5 +29,7 @@ export function selectAthlete({ matched_name, results, truncated }: SearchAnswer
 
 export function athleteChoice(search: SearchAnswer): AthleteChoice {
   const selected = selectAthlete(search);
-  return selected.kind === 'athlete' ? { kind: 'athlete', name: selected.name } : selected;
+  if (selected.kind !== 'athlete') return selected;
+  if (hasNamesakes(selected.rows)) return { kind: 'ambiguous', names: [selected.name], truncated: search.truncated };
+  return { kind: 'athlete', name: selected.name };
 }

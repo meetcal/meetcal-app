@@ -1,7 +1,9 @@
+use crate::support::answers::value;
 use crate::support::login::{FAR_FUTURE, saved_login};
 use crate::support::requests::{authorizations, request_bodies, request_paths};
-use crate::support::run::scratch;
-use crate::support::server::{OK, reply, serve};
+use crate::support::run::{meetcal, scratch};
+use crate::support::server::{OK, reply, serve, serve_with};
+use chrono::{Datelike, Local};
 use clap::Parser;
 use meetcal::commands::wrapped::athlete_year;
 use meetcal::parser::{Cli, Commands};
@@ -42,7 +44,7 @@ async fn wrapped_is_a_public_read_of_the_exact_name() {
         panic!("expected wrapped command");
     };
     let year = args.year.unwrap();
-    let answer = get_wrapped_from(&base_url, &access, &args.name, year)
+    let answer = get_wrapped_from(&base_url, &access, &args.name, year, year)
         .await
         .unwrap();
     let (name, stats) = athlete_year(&args.name, year, answer).unwrap();
@@ -72,7 +74,7 @@ async fn wrapped_reads_an_answer_without_results() {
         r#"{"status":"success","value":{"kind":"none","suggestions":["Jane Doe"]}}"#,
     )]);
 
-    let answer = get_wrapped_from(&base_url, &Access::anonymous(), "Janet Doe", 2025)
+    let answer = get_wrapped_from(&base_url, &Access::anonymous(), "Janet Doe", 2025, 2025)
         .await
         .unwrap();
 
@@ -82,4 +84,60 @@ async fn wrapped_reads_an_answer_without_results() {
             suggestions: vec!["Jane Doe".to_string()]
         }
     );
+}
+
+#[test]
+fn compare_uses_the_same_age_category_for_both_years() {
+    let name = "Jordan Twin · Florida · Junior";
+    let (base_url, requests) = serve(vec![reply(OK, None, ATHLETE), reply(OK, None, ATHLETE)]);
+    let output = meetcal(&base_url, &["compare", name]);
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let current = Local::now().year();
+    let mut bodies = request_bodies(&requests);
+    bodies.sort_by_key(|body| body["args"]["year"].as_i64());
+    assert_eq!(bodies.len(), 2);
+    assert_eq!(
+        bodies[0]["args"],
+        json!({ "query": name, "year": current - 1, "picked": true, "pickedYear": current })
+    );
+    assert_eq!(
+        bodies[1]["args"],
+        json!({ "query": name, "year": current, "picked": true })
+    );
+}
+
+#[test]
+fn a_previous_year_only_match_shows_the_labels_compare_will_accept() {
+    let current = Local::now().year();
+    let (base_url, requests) = serve_with(move |request| {
+        let choice = |age: &str| {
+            value(
+                json!({ "kind": "ambiguous", "names": [format!("Jordan Twin · Florida · {age}"), "Jordan Twin · Texas · Senior"], "truncated": false }),
+            )
+        };
+        Some(if request.contains("pickedYear") {
+            choice("Junior")
+        } else if request.contains(&format!("\"year\":{current}")) {
+            value(json!({ "kind": "none", "suggestions": [] }))
+        } else {
+            choice("Youth")
+        })
+    });
+    let output = meetcal(&base_url, &["compare", "Jordan Twin"]);
+    assert!(!output.status.success());
+    let error = String::from_utf8_lossy(&output.stderr);
+    assert!(error.contains("Florida · Junior"), "{error}");
+    assert!(!error.contains("Youth"), "{error}");
+    let bodies = request_bodies(&requests);
+    assert_eq!(bodies.len(), 3);
+    assert!(
+        bodies[..2]
+            .iter()
+            .all(|body| body["args"].get("pickedYear").is_none())
+    );
+    assert_eq!(bodies[2]["args"]["pickedYear"], current);
 }

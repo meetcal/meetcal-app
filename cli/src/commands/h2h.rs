@@ -2,7 +2,7 @@ use anyhow::{Result, bail};
 use chrono::Utc;
 use clap::Parser;
 
-use crate::utils::athletes::{LifterPick, history};
+use crate::utils::athletes::{LifterFlag, LifterPick, history_for};
 use crate::utils::bests::{YEAR_BESTS_YEARS, cutoff_date};
 use crate::utils::cell::Cell;
 use crate::utils::format::number;
@@ -33,11 +33,11 @@ pub struct H2hArgs {
     pub second: String,
 
     #[arg(help = "The first athlete's lifter id, when their name is shared")]
-    #[arg(long, value_name = "ID")]
+    #[arg(long = LifterFlag::First.long(), value_name = "ID")]
     pub first_lifter: Option<String>,
 
     #[arg(help = "The second athlete's lifter id, when their name is shared")]
-    #[arg(long, value_name = "ID")]
+    #[arg(long = LifterFlag::Second.long(), value_name = "ID")]
     pub second_lifter: Option<String>,
 }
 
@@ -51,12 +51,17 @@ pub async fn run(args: H2hArgs) -> Result<()> {
     };
     let (first_pick, second_pick) = (pick(&args.first_lifter), pick(&args.second_lifter));
     let (first, second) = tokio::join!(
-        history(&args.first, &first_pick),
-        history(&args.second, &second_pick)
+        history_for(&args.first, &first_pick, LifterFlag::First),
+        history_for(&args.second, &second_pick, LifterFlag::Second)
     );
-    let (first, second) = (first?.rows, second?.rows);
+    let (first, second) = (first?, second?);
+    if let (Some(a), Some(b)) = (&first.lifter, &second.lifter)
+        && a.id == b.id
+    {
+        bail!("Pick two different athletes");
+    }
     let cutoff = cutoff_date(Utc::now().date_naive(), YEAR_BESTS_YEARS);
-    output::emit(report(&first, &second, &cutoff));
+    output::emit(report(&first.rows, &second.rows, &cutoff));
     Ok(())
 }
 

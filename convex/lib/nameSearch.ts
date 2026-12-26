@@ -3,7 +3,8 @@ import type { QueryCtx } from '../_generated/server';
 import { nameMatcher, queryBigrams, searchDirectory } from './directory';
 import { everyFederation, isShownByDefault, type FederationFilter } from './federations';
 import { readHistories, readSummaries } from './history';
-import { distinctNameKeys, newestSpelling, normalizeName } from './names';
+import { distinctNameKeys, normalizeName } from './names';
+import { newestSpelling } from './nameSpelling';
 import type { ApiLiftingResult } from './results';
 import { compareBytes } from './sort';
 import { apiError } from './validation';
@@ -97,7 +98,7 @@ export function fallbackSearchAnswer(
 
 async function hasShownResults(ctx: QueryCtx, names: readonly string[], shown: FederationFilter): Promise<Set<string>> {
   if (shown === isShownByDefault) {
-    const summaries = await readSummaries(ctx, names.map(normalizeName));
+    const summaries = await readSummaries(ctx, names.map(normalizeName), 'latest');
     return new Set(names.filter((name) => (summaries.get(normalizeName(name))?.latest.length ?? 0) > 0));
   }
   const histories = await readShownHistories(ctx, names.map(normalizeName), shown);
@@ -149,18 +150,20 @@ export async function datedSearch(
     fallbackForKnownName = true,
     shown = isShownByDefault,
   }: { exactOnly?: boolean; fallbackNames?: number; fallbackForKnownName?: boolean; shown?: FederationFilter } = {},
-): Promise<SearchAnswer> {
+): Promise<{ answer: SearchAnswer; histories: Histories }> {
   const exactKey = normalizeName(query);
-  const history = (await readShownHistories(ctx, [exactKey], shown)).get(exactKey) ?? [];
+  const histories = await readShownHistories(ctx, [exactKey], shown);
+  const history = histories.get(exactKey) ?? [];
   const exact = exactSearchAnswer(history, start, end);
-  if (exact) return exact;
+  if (exact) return { answer: exact, histories };
   if (exactOnly || (!fallbackForKnownName && history.length > 0)) {
-    return { matched_name: null, suggestions: await suggestedNames(ctx, query, shown), results: [], truncated: false };
+    return { answer: { matched_name: null, suggestions: await suggestedNames(ctx, query, shown), results: [], truncated: false }, histories };
   }
   const { names, truncated } = await shownMatches(ctx, await searchText(ctx, query), query, fallbackNames, shown);
   if (fallbackNames < MAX_FALLBACK_NAMES && truncated) {
-    return { matched_name: null, suggestions: [], results: [], truncated: true };
+    return { answer: { matched_name: null, suggestions: [], results: [], truncated: true }, histories };
   }
-  const answer = fallbackSearchAnswer(query, names, await readShownHistories(ctx, distinctNameKeys(names), shown), start, end);
-  return { ...answer, truncated: answer.truncated || truncated };
+  const matches = await readShownHistories(ctx, distinctNameKeys(names), shown);
+  const answer = fallbackSearchAnswer(query, names, matches, start, end);
+  return { answer: { ...answer, truncated: answer.truncated || truncated }, histories: matches };
 }

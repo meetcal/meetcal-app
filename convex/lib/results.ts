@@ -1,12 +1,14 @@
 import type { NamedTableInfo, OrderedQuery } from 'convex/server';
+import { sameEditionDates, UNDATED_RESULT_DATE } from './dates';
 import { isListOf, isRecord } from './json';
 import type { DataModel, Doc } from '../_generated/dataModel';
-import { sameEditionDates } from './dates';
 import { groupBy } from './groupBy';
 import { normalizeName } from './names';
 import { RESULT_COLUMNS } from './shrinkGuard';
 import { compareBytes } from './sort';
 import { isValidIsoDate } from './validation';
+
+export { UNDATED_RESULT_DATE };
 
 export type ResultValues = Pick<Doc<'lifting_results'>, (typeof RESULT_COLUMNS)[number]>;
 
@@ -63,8 +65,6 @@ export const ambiguousResults = (count: number) => `${count} ambiguous results p
 
 export const refusedResults = (count: number) => `${count} results held back: they differ from the stored ones, and the table did not read whole. docs/backend.md (How data changes) says how to store them anyway`;
 
-export const UNDATED_RESULT_DATE = '1970-01-01';
-
 export const isDatedResult = (date: string) => date !== UNDATED_RESULT_DATE && isValidIsoDate(date);
 
 export const isApiLiftingResults = (value: unknown): value is ApiLiftingResult[] =>
@@ -90,6 +90,7 @@ export type ApiLiftingResult = {
   total: number;
   adaptive: boolean;
   lifter_id?: string;
+  performance_id?: number;
   sole_lifter_id?: string;
   identity_conflict?: true;
   matched_to_name?: true;

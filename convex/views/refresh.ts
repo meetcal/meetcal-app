@@ -10,7 +10,7 @@ import { internal } from '../_generated/api';
 import { compareBytes } from '../lib/sort';
 import { athleteChangeAffects, earliestSince, meetKey, natKey, SEARCH_SHARD_SIZES_VIEW } from '../lib/viewKeys';
 import { readViewJsonAnyAge, viewHeader } from '../lib/views';
-import { buildStats } from './builders';
+import { buildStats, buildTimelines } from './builders';
 import { loadMeetIndex } from './meetIndex';
 import { rebuildMeet, startRebuild } from './rebuild';
 import { applyPendingShardChanges } from './searchDirectory';
@@ -352,7 +352,7 @@ const refreshTargets = Effect.fnUntraced(function* (ctx: ActionCtx, hints: reado
           continue;
         }
         const stats = listing.keys.some((key) => athleteChangeAffects('stats', since.get(key), listing.statsMeta ?? undefined));
-        const timelines = attempting(() => ctx.runMutation(internal.views.buildMeetTimelines, { meet: listing.meet, changed: listing.keys }));
+        const timelines = buildTimelines(ctx, listing.meet, listing.keys);
         const ok = yield* build(
           `${stats ? 'timelines and stats' : 'timelines'} of ${listing.meet}`,
           stats ? Effect.andThen(timelines, buildStats(ctx, listing.meet)) : timelines,

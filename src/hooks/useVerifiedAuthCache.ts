@@ -11,12 +11,15 @@ export function useVerifiedAuthCache(): void {
 
   useEffect(() => {
     if (!userId) return;
-    void refreshAuthCacheForVerifiedUser(userId, isNetworkAvailable);
+    let cancelled = false;
+    const refresh = () => refreshAuthCacheForVerifiedUser(userId, isNetworkAvailable, () => !cancelled);
+    void refresh();
     const subscription = AppState.addEventListener("change", (state) => {
-      if (state === "active") {
-        void refreshAuthCacheForVerifiedUser(userId, isNetworkAvailable);
-      }
+      if (state === "active") void refresh();
     });
-    return () => subscription.remove();
+    return () => {
+      cancelled = true;
+      subscription.remove();
+    };
   }, [userId]);
 }

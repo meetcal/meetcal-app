@@ -24,6 +24,46 @@
           "best_total": 0
         }
       ]
+    },
+    {
+      "args": {
+        "names": [
+          "Jordan Twin"
+        ],
+        "memberships": [
+          {
+            "name": "Jordan Twin",
+            "memberId": "100005"
+          },
+          {
+            "name": "Jordan Twin",
+            "memberId": "100006"
+          }
+        ],
+        "cutoffDate": "2026-01-01"
+      },
+      "body": [
+        {
+          "name": "Jordan Twin",
+          "best_snatch": 0,
+          "best_cj": 0,
+          "best_total": 0,
+          "entrants": [
+            {
+              "member_id": "100005",
+              "best_snatch": 0,
+              "best_cj": 0,
+              "best_total": 0
+            },
+            {
+              "member_id": "100006",
+              "best_snatch": 66,
+              "best_cj": 84,
+              "best_total": 150
+            }
+          ]
+        }
+      ]
     }
   ]
 }

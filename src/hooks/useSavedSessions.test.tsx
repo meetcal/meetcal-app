@@ -1,3 +1,4 @@
+import { MAX_SAVED_SESSION_ATHLETE_NAMES } from "../../convex/lib/requestLimits";
 import React from "react";
 import { act, create } from "react-test-renderer";
 import AsyncStorage from "@react-native-async-storage/async-storage";
@@ -19,7 +20,7 @@ import { clearMeetConfigCache } from "@/data/meets/config";
 import { fetchMeetByName } from "@/lib/database/meets-fetch";
 import { clearSavedWidget, syncSavedWidget } from "@/utils/savedWidget";
 import { reindexAppEntities } from "@/utils/appIntents";
-import { countPendingWrites, getSavedSessionsOutboxKey, MAX_SAVED_SESSION_ATHLETE_NAMES } from "@/lib/saved-sessions-outbox";
+import { countPendingWrites, getSavedSessionsOutboxKey } from "@/lib/saved-sessions-outbox";
 import { flushOutbox, markSessionPut, readOutbox } from "@/test-support/promised-outbox";
 import { MAX_RECONCILE_FETCHES } from "@/lib/saved-sessions-load";
 import { getSessionEditTimesKey, hasEditSince } from "@/lib/session-edit-times";
@@ -41,7 +42,7 @@ function jwtFor(sub: string): string {
   return `${part({ alg: "RS256" })}.${part({ sub })}.sig`;
 }
 const TOKEN = jwtFor("user_1");
-const WRITE_REVISION = { device: expect.any(String), rev: expect.any(Number) };
+const WRITE_REVISION = { device: expect.any(String), rev: expect.any(Number), ackThrough: expect.any(Number) };
 
 jest.mock("@clerk/expo", () => ({
   useUser: () => ({ user: mockClerkUser, isLoaded: mockClerkLoaded }),

@@ -4,8 +4,8 @@ import * as Atom from "effect/reactivity/Atom";
 import * as Result from "effect/Result";
 
 import type { LiftResult } from "@/data/types/athletes";
-import { bestsLoaded, type BestsByName } from "@/lib/athlete-bests";
-import { uniqueAthleteNames } from "@/lib/athletes";
+import { bestsLoaded, type BestsByAthlete } from "@/lib/athlete-bests";
+import { bestsKey, type BestsOwner, uniqueBestsOwners } from "@/lib/athletes";
 import { viewAtom } from "@/lib/data/view-atom";
 import { logged } from "@/lib/device-storage";
 
@@ -17,46 +17,46 @@ const firstNameStartsWithA = ({ name }: LiftResult) =>
   ((name || "").trim().split(/\s+/)[0] || "").toUpperCase().startsWith("A");
 
 export function firstBestsPreloaded(athletes: readonly LiftResult[]) {
-  const names = athletes.filter(firstNameStartsWithA).map(({ name }) => name);
-  if (names.length === 0) return Effect.void;
+  const first = athletes.filter(firstNameStartsWithA);
+  if (first.length === 0) return Effect.void;
   return Effect.sleep(YEAR_BESTS_PREFETCH_DELAY_MS).pipe(
-    Effect.andThen(bestsLoaded(names.slice(0, YEAR_BESTS_PREFETCH_NAME_CAP))),
+    Effect.andThen(bestsLoaded(first.slice(0, YEAR_BESTS_PREFETCH_NAME_CAP))),
     Effect.ignore,
   );
 }
 
-type SortResult = { rows: ReadonlySet<LiftResult>; bests: BestsByName };
+type SortResult = { rows: ReadonlySet<LiftResult>; bests: BestsByAthlete };
 type LoadedSort = SortResult & { selection: readonly LiftResult[] };
 type SortLookup = {
   rows: ReadonlySet<LiftResult>;
-  result: Fiber.Fiber<BestsByName, Effect.Error<ReturnType<typeof bestsLoaded>>>;
+  result: Fiber.Fiber<BestsByAthlete, Effect.Error<ReturnType<typeof bestsLoaded>>>;
 };
 
 function hasAllBests(result: SortResult, athletes: readonly LiftResult[]) {
   return athletes.every(
-    (athlete) => result.rows.has(athlete) && Object.hasOwn(result.bests, athlete.name),
+    (athlete) => result.rows.has(athlete) && Object.hasOwn(result.bests, bestsKey(athlete)),
   );
 }
 
-export function bestsForSelection(loaded: LoadedSort | null, athletes: readonly LiftResult[]): BestsByName | null {
+export function bestsForSelection(loaded: LoadedSort | null, athletes: readonly LiftResult[]): BestsByAthlete | null {
   if (!loaded) return null;
   return loaded.selection === athletes || hasAllBests(loaded, athletes) ? loaded.bests : null;
 }
 
-function sharedBests(rows: ReadonlySet<LiftResult>, previous: readonly SortResult[]): BestsByName {
-  const shared: BestsByName = {};
+function sharedBests(rows: ReadonlySet<LiftResult>, previous: readonly SortResult[]): BestsByAthlete {
+  const shared: BestsByAthlete = {};
   for (const source of previous) {
     for (const athlete of source.rows) {
-      const bests = source.bests[athlete.name];
-      if (rows.has(athlete) && bests) shared[athlete.name] = bests;
+      const bests = source.bests[bestsKey(athlete)];
+      if (rows.has(athlete) && bests) shared[bestsKey(athlete)] = bests;
     }
   }
   return shared;
 }
 
-function missingBestsLoaded(names: readonly string[], shared: BestsByName) {
-  const missing = names.filter((name) => !Object.hasOwn(shared, name));
-  if (missing.length === names.length) return bestsLoaded(names);
+function missingBestsLoaded(athletes: readonly BestsOwner[], shared: BestsByAthlete) {
+  const missing = athletes.filter((athlete) => !Object.hasOwn(shared, bestsKey(athlete)));
+  if (missing.length === athletes.length) return bestsLoaded(athletes);
   return bestsLoaded(missing).pipe(
     Effect.map((loaded) => ({ ...shared, ...loaded })),
     Effect.catch(() => Effect.succeed(shared)),
@@ -69,7 +69,7 @@ export function startListBests() {
 
   const lookupStarted = Effect.fnUntraced(function* (athletes: readonly LiftResult[], previous: readonly SortResult[]) {
     const rows = new Set(athletes);
-    const result = yield* missingBestsLoaded(uniqueAthleteNames(athletes), sharedBests(rows, previous)).pipe(
+    const result = yield* missingBestsLoaded(uniqueBestsOwners(athletes), sharedBests(rows, previous)).pipe(
       Effect.forkDetach({ startImmediately: true }),
     );
     const lookup: SortLookup = { rows, result };

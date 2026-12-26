@@ -21,16 +21,15 @@ final class WatchStore: NSObject, ObservableObject {
 
     func toggle(_ session: ScheduledSession) {
         update { $0.toggle(session.savedRow, meet: session.meet, at: Date()) }
-        sendPendingChanges()
+        sendPendingChanges(prioritizingLatest: true)
     }
 
-    private func receive(_ message: String?) {
-        guard let message,
-              let snapshot = try? JSONDecoder().decode(WatchSnapshot.self, from: Data(message.utf8))
-        else { return }
-        let hadPending = !state.pending.isEmpty
-        update { $0.apply(snapshot, at: Date()) }
-        if hadPending { sendPendingChanges() }
+    private func receive(_ message: String?, activating: Bool = false) {
+        let previous = state
+        if let message, let snapshot = try? JSONDecoder().decode(WatchSnapshot.self, from: Data(message.utf8)) {
+            update { $0.apply(snapshot, at: Date()) }
+        }
+        if activating || (!previous.pending.isEmpty && state != previous) { sendPendingChanges() }
     }
 
     private func update(_ change: (inout WatchState) -> Void) {
@@ -42,12 +41,17 @@ final class WatchStore: NSObject, ObservableObject {
         WidgetCenter.shared.reloadAllTimelines()
     }
 
-    private func sendPendingChanges() {
-        guard WCSession.default.activationState == .activated,
-              let data = try? JSONEncoder().encode(state.pendingChanges)
-        else { return }
+    private func sendPendingChanges(prioritizingLatest: Bool = false) {
+        guard WCSession.default.activationState == .activated else { return }
+        var next = state
+        let changes = next.nextBatch(prioritizingLatest: prioritizingLatest)
+        guard let data = try? JSONEncoder().encode(changes) else { return }
         do {
             try WCSession.default.updateApplicationContext([Self.changesKey: String(decoding: data, as: UTF8.self)])
+            if next != state {
+                next.store()
+                state = next
+            }
         } catch {
             NSLog("[WatchStore] Could not send changes: %@", error.localizedDescription)
         }
@@ -62,9 +66,15 @@ extension WatchStore: WCSessionDelegate {
     ) {
         let message = session.receivedApplicationContext[Self.snapshotKey] as? String
         Task { @MainActor in
-            self.receive(message)
-            self.sendPendingChanges()
+            self.receive(message, activating: true)
             self.onActivated?()
+        }
+    }
+
+    nonisolated func sessionReachabilityDidChange(_ session: WCSession) {
+        guard session.isReachable else { return }
+        Task { @MainActor in
+            if !self.state.pending.isEmpty { self.sendPendingChanges() }
         }
     }
 

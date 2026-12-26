@@ -20,4 +20,4 @@ pub use results::{
     AthleteAnswer, AthleteChoice, AthleteSearchResponse, ByLift, LifterCard, LifterChoice,
     LiftingResult, PrMarks,
 };
-pub use wrapped::{WrappedAnswer, WrappedStats};
+pub use wrapped::{WrappedAnswer, WrappedRequest, WrappedStats};

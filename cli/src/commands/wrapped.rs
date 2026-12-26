@@ -29,7 +29,7 @@ pub struct WrappedArgs {
 
 pub async fn run(args: WrappedArgs) -> Result<()> {
     let year = args.year.unwrap_or_else(current_year);
-    let answer = get_wrapped(&args.name, year).await?;
+    let answer = get_wrapped(&args.name, year, year).await?;
     let (display_name, stats) = athlete_year(&args.name, year, answer)?;
     output::emit(wrapped_report(&display_name, year, &stats));
     Ok(())

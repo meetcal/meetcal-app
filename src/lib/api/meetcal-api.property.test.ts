@@ -4,6 +4,8 @@
 import * as fc from 'fast-check';
 
 import { clearHttpValidatorCache } from '@/lib/api/revalidated-reads';
+import { sessionsFromApi } from '@/lib/saved-sessions-load';
+import { parseStoredSessions } from '@/lib/saved-sessions-store';
 import { formatApiTime, mapApiMeet, mapApiSchedule, normalizePlatform, readApiMeet, validateApiSchedule, type ApiMeet, type ApiScheduleRow } from '@/lib/api/api-meet-mappers';
 import { readApiAthlete, readApiAthletes, readApiLiftingResult, mapApiYearBests, type ApiAthleteWithSession, type ApiLiftingResult, type ApiYearBests } from '@/lib/api/api-athlete-mappers';
 import { MeetCalApiTimeoutError } from '@/lib/api/meetcal-api';
@@ -575,6 +577,8 @@ describe('meetcal API boundary under corrupted payloads (properties)', () => {
             () => fetchSavedSessions('token'),
             (rows) =>
               rows.forEach((row) => {
+                const stored = sessionsFromApi([row]);
+                expect(parseStoredSessions(JSON.stringify(stored))).toEqual(stored);
                 expect(isString(row.session_id) && row.session_id.length > 0).toBe(true);
                 expect(isString(row.meet) && row.meet.length > 0).toBe(true);
                 expect(isFiniteNumber(row.session_number) && isFiniteNumber(row.updated_at)).toBe(true);

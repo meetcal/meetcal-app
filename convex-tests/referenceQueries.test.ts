@@ -134,16 +134,14 @@ describe('club and WSO athlete lists', () => {
     ] as const) {
       const seen: { name: string; club: string; wso?: string }[] = [];
       let cursor: string | null = null;
-      for (let pages = 1; ; pages += 1) {
+      const expectedPages = 3;
+      for (let pageNumber = 1; pageNumber <= expectedPages; pageNumber += 1) {
         const page = (await query(fn, fake.db, { ...args, cursor })) as { json: string; cursor: string; isDone: boolean };
         const rows = JSON.parse(page.json) as { name: string; club: string; wso?: string }[];
         expect(rows.length).toBeLessThanOrEqual(2000);
         expect(rows.map((r) => r.name)).toEqual([...rows.map((r) => r.name)].sort().reverse());
         seen.push(...rows);
-        if (page.isDone) {
-          expect(pages).toBe(3);
-          break;
-        }
+        expect(page.isDone).toBe(pageNumber === expectedPages);
         cursor = page.cursor;
       }
       expect(new Set(seen.map((r) => r.name)).size).toBe(4500);

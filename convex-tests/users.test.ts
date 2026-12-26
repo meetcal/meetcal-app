@@ -78,7 +78,19 @@ describe('users.ts scoping (#220)', () => {
     ]);
     await a(putSavedSession, put('s4'));
     expect(await a(deleteSavedSessions)).toEqual({ deleted_count: 1 });
-    expect(store.rows('saved_sessions').every((r) => r.userId === B)).toBe(true);
+    expect(store.rows('saved_sessions').map((r) => [r.userId, r.sessionId])).toEqual([
+      [B, 's1'],
+      [B, 's3'],
+    ]);
+  });
+
+  it('clears every legacy duplicate even above the current per-user cap', async () => {
+    const old = Array.from({ length: MAX_SAVED_SESSIONS_PER_USER + 1 }, () => saved(A, 's1'));
+    const store = server({ saved_sessions: [...old, saved(B, 's1')] });
+    const request = { sessionId: 's1', device: 'phone', rev: 1 };
+    await store.as(A)(deleteSavedSession, request);
+    await store.as(A)(deleteSavedSession, request);
+    expect(store.rows('saved_sessions')).toEqual([expect.objectContaining({ userId: B, sessionId: 's1' })]);
   });
 
   it("replaces the caller's row, deletes stray duplicates and leaves the other user's alone", async () => {

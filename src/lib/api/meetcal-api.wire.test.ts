@@ -1,7 +1,11 @@
+import * as Effect from 'effect/Effect';
+
+import { bestsKey } from '@/lib/athletes';
 import { readWireFixture, wireAnswer, type WireAnswer } from '../../../convex-tests/wireFixture';
 import { clubMeetStatsFromApi } from '@/lib/database/fetch-club-stats';
 import { fetchAccessPass, refreshServerEntitlement } from './entitlement-api';
 import { generateMeetSubmissionUploadUrl, submitMeet } from './meet-submissions-api';
+import { yearBestsOf } from './results-api';
 import { clearHttpValidatorCache } from './revalidated-reads';
 import type { SavedSessionWriteRevision } from './saved-sessions-api';
 import { resetServerClockForTests } from './server-clock';
@@ -11,7 +15,7 @@ import { isClockCall } from '@/test-support/json-transport-stub';
 import { setApiTransportForTests, type ApiCall } from './transport';
 import { subscribeTestUser } from '@/test-support/subscriber';
 import { freshAnswer } from '@/test-support/fresh-answer';
-import { deleteSavedSession, deleteSavedSessions, fetchApiAdaptiveRecords, fetchApiAthletes, fetchApiAthletesWithSession, fetchApiClubMeets, fetchApiClubMeetStats, fetchApiClubNamesTagged, fetchApiIntlRankingsTagged, fetchApiMeetByName, fetchApiMeetPackageConditional, fetchApiMeets, fetchApiNationalRankingsTagged, fetchApiQualifyingTotalCategories, fetchApiQualifyingTotalsTagged, fetchApiRecentResultsByNames, fetchApiRecordCategories, fetchApiRecords, fetchApiResultsByNames, fetchApiRosterTagged, fetchApiSchedule, fetchApiStandardsTagged, fetchApiWsoAgeGroups, fetchApiWsoListTagged, fetchApiWsoRecordsTagged, fetchApiYearBestsByNames, fetchAthlete, fetchSavedSessions, fetchWrapped, putSavedSession, searchApi } from '@/test-support/promised';
+import { deleteSavedSession, deleteSavedSessions, fetchApiAdaptiveRecords, fetchApiAthletes, fetchApiAthletesWithSession, fetchApiClubMeets, fetchApiClubMeetStats, fetchApiClubNamesTagged, fetchApiIntlRankingsTagged, fetchApiMeetByName, fetchApiMeetPackageConditional, fetchApiMeets, fetchApiNationalRankingsTagged, fetchApiQualifyingTotalCategories, fetchApiQualifyingTotalsTagged, fetchApiRecentResultsByNames, fetchApiRecordCategories, fetchApiRecords, fetchApiResultsByNames, fetchApiRosterTagged, fetchApiSchedule, fetchApiStandardsTagged, fetchApiWsoAgeGroups, fetchApiWsoListTagged, fetchApiWsoRecordsTagged, fetchAthlete, fetchSavedSessions, fetchWrapped, putSavedSession, searchApi } from '@/test-support/promised';
 
 beforeEach(subscribeTestUser);
 
@@ -212,9 +216,15 @@ const CHECKS: Record<string, Check> = {
     expect(results).toEqual(rows(body).map((sent) => omit(sent, RESULT_FIELDS_THE_APP_DROPS)));
   },
   'results:bests': async (args, body) => {
-    const bests = await fetchApiYearBestsByNames(names(args), text(args, 'cutoffDate'));
+    const weights = (sent: Record<string, unknown>) => ({ bestSnatch: sent.best_snatch, bestCJ: sent.best_cj, bestTotal: sent.best_total });
+    const entered = rows(args.memberships ?? []).map((entry) => ({ name: text(entry, 'name'), memberId: text(entry, 'memberId') }));
+    const asked = entered.length > 0 ? entered : names(args).map((name) => ({ name }));
+    const bests = await Effect.runPromise(yearBestsOf(asked, text(args, 'cutoffDate')));
     expect(bests).toEqual(
-      Object.fromEntries(rows(body).map((sent) => [sent.name, { bestSnatch: sent.best_snatch, bestCJ: sent.best_cj, bestTotal: sent.best_total }])),
+      Object.fromEntries(rows(body).flatMap((sent) =>
+        entered.length > 0
+          ? rows(sent.entrants).map((own) => [bestsKey({ name: String(sent.name), memberId: text(own, 'member_id') }), { ...weights(own), own: true }])
+          : [[sent.name, weights(sent)]])),
     );
   },
   'results:search': async (args, body) => {
@@ -229,7 +239,8 @@ const CHECKS: Record<string, Check> = {
   'results:wrapped': async (args, body) => {
     const year = optionalNumber(args, 'year');
     if (year === undefined) throw new Error('argument year is missing');
-    expect(await fetchWrapped(text(args, 'query'), year, args.picked === true)).toEqual(body);
+    const pickedYear = args.picked === true ? optionalNumber(args, 'pickedYear') ?? year : undefined;
+    expect(await fetchWrapped(text(args, 'query'), year, pickedYear)).toEqual(body);
   },
   'reference:records': async (_args, body) => expectSameRowsOnTheirKeys(await fetchApiRecords(), body),
   'reference:standards': async (_args, body) => expectSameRowsOnTheirKeys(await freshAnswer(fetchApiStandardsTagged(null)), body),

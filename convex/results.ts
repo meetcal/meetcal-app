@@ -1,35 +1,39 @@
-import { meetOfResultTitle, meetResultTitles } from './lib/meetReads';
+import { RESULTS_VIEW_FORMAT, withPerformanceIds } from './lib/performanceIds';
+import { meetResultTitles } from './lib/meetReads';
 import { isListOf, isPairOf, isRecord, isString, isStringList, parsedAs, itemAt } from './lib/json';
 import { STANDARDS_MAX, readAll } from './lib/boundedRead';
 import { v } from 'convex/values';
 import { checkPass, premiumQuery, premiumRead } from './lib/access';
 import { chunks, mapLimited } from './lib/concurrency';
 import { revalidated, revalidatedText } from './lib/etag';
-import type { Doc } from './_generated/dataModel';
-import { action, internalQuery, query, type QueryCtx } from './_generated/server';
+import { action, internalQuery, query } from './_generated/server';
 import { internal } from './_generated/api';
 import { canadianLifters } from './lib/wchLifters';
 import { WCH_FEDERATION, WCH_ID_PREFIX } from './lib/wch';
-import { historyRows, latestMeetBests, readSummaries, type Mark, type Summary } from './lib/history';
+import { historyRows, latestMeetBests, markOf, readSummaries, type Mark, type Summary } from './lib/history';
 import { addBests, type Candidate, checkLeaderboardArgs, fromCompactRow, isAskedFederation, type LeaderboardRow, leaderboardRow, monthSlices, parseCompactRows, pruneBests, rankBests, type RankedFields, toCompactRow, readCompactRow } from './lib/leaderboard';
-import { askedGroup } from './lib/group';
-import { ALL_TIME, readGroup, readGroupMedals } from './lib/groupReads';
+import { askedGroup, checkGroupDates } from './lib/group';
+import { ALL_TIME, GROUP_MEDAL_MEMBERS, readGroup, readGroupMedals } from './lib/groupReads';
 import { type GroupLifter, type GroupYear, groupYears as yearsOfGroup, medalsByYear, topLifters } from './lib/groupStats';
-import { countedLifterOf, soleLifter } from './lib/lifterKeys';
+import { matchesHistory, soleLifter } from './lib/lifterKeys';
+import { rowsCountedFor } from './lib/lifterEntries';
 import { checkEliteArgs, type EliteAnswer, type EliteMember, type EliteRegistration, type EliteStandard, isLinkedMemberOrNull, isMemberOf, latestRegistration, type LinkedMember, type MemberResult, ownerOfResult, peopleOfNumber, rankAll, standardTables, withoutLotNumberRepeats } from './lib/elite';
 import { byNameThenNewest, computeMeetResults } from './lib/meetData';
 import { editionSummaries, newestEditionFirst, type EditionSummary } from './lib/meetSummary';
-import { editionMedals, needsRoster, type EditionMedals } from './lib/placings';
-import { takeWithinBudget, tooLargeToRead, type DocumentBudget } from './lib/readBudget';
+import { editionMedals, type EditionMedals } from './lib/placings';
+import { MEET_ROWS_READ_BUDGET, medalField, resultRowsOfTitles } from './lib/meetResultReads';
+import type { DocumentBudget } from './lib/readBudget';
 import {
   athleteResults,
   choiceOf,
   choicesInOrder,
+  entrantHistories,
   hasResults,
   lifterById,
   lifterCard,
   holderOfNumber,
   lifterOfEntry,
+  requestedLifters,
   newestFirst,
   registrationsOfMember,
   rowsByLifter,
@@ -37,12 +41,14 @@ import {
   unlinked,
   type AthleteAnswer,
   type AthleteResults,
+  type EntrantHistory,
 } from './lib/lifterHistory';
-import { cleanNameList, distinctNameKeys, newestSpelling, normalizeName } from './lib/names';
+import { cleanNameList, distinctNameKeys, normalizeName } from './lib/names';
+import { newestSpelling } from './lib/nameSpelling';
 import {
   bestsSince,
   hasAnyBest,
-  listedInSource,
+  isApiLiftingResults,
   namedBests,
   toApiLiftingResult,
   unresolvedResult,
@@ -52,16 +58,15 @@ import {
   type YearBests,
 } from './lib/results';
 import { compareBytes } from './lib/sort';
-import { datedSearch, readShownHistories, suggestedNames, type Histories, type SearchAnswer } from './lib/nameSearch';
+import { datedSearch, exactSearchAnswer, readShownHistories, suggestedNames, type Histories, type SearchAnswer } from './lib/nameSearch';
 import { DEFAULT_FEDERATION, federationFilter, federationOfRow, filterFor, includeFederationsArg, isShownByDefault } from './lib/federations';
 import { federationOfSiteId } from './lib/sport80Sites';
-import { athleteChoice, type AthleteChoice } from './lib/athleteChoice';
-import { selectWrapped, type WrappedAnswer } from './lib/wrapped';
+import { athleteChoice, selectAthlete, type AthleteChoice } from './lib/athleteChoice';
+import { selectWrapped, wrappedChoices, wrappedPeople, wrappedRequest, type WrappedAnswer } from './lib/wrapped';
 import { meetKey } from './lib/viewKeys';
 import { readFreshView } from './lib/views';
 import { apiError, requireIsoDate, requireNameList, requireNonEmpty, requirePresentIsoDate, requireTextList } from './lib/validation';
 import { groupBy } from './lib/groupBy';
-import { FIRST_WRAPPED_YEAR, LAST_WRAPPED_YEAR } from './lib/requestLimits';
 
 export const MAX_LIMIT_PER_NAME = 200;
 
@@ -129,7 +134,7 @@ export const leaderboard = action({
       throw apiError(500, `results from ${start} to ${end} did not finish within ${LEADERBOARD_MAX_PAGES} pages`);
     };
     if (group === null) await mapLimited(monthSlices(from, to), LEADERBOARD_CONCURRENCY, readSlice);
-    else rank((await readGroup(ctx, group, { from, to })).results.map(({ row }) => row));
+    else rank((await readGroup(ctx, group, { from, to })).map(({ row }) => row));
     const rows = rankBests(best.values(), limit).map(leaderboardRow);
     const shown = [...federations].filter((federation) => federation.trim() !== '' && (isShownByDefault(federation) || isAskedFederation(filters, federation))).sort(compareBytes);
     return group === null ? { rows, federations: shown } : { rows: JSON.stringify(rows), federations: shown };
@@ -152,10 +157,9 @@ export const groupYears = action({
     checkPass('results:groupYears', pass, await ctx.runQuery(internal.accessPass.passes, {}));
     const group = askedGroup(args);
     if (group === null) throw apiError(400, 'club or wso is required');
-    requireIsoDate('from', args.from);
-    requireIsoDate('to', args.to);
-    const { members, results } = await readGroup(ctx, group, { from: args.from ?? ALL_TIME.from, to: args.to ?? ALL_TIME.to });
-    const won = medals === true ? medalsByYear(await readGroupMedals(ctx, members, results, pass)) : null;
+    checkGroupDates(args);
+    const results = await readGroup(ctx, group, { from: args.from ?? ALL_TIME.from, to: args.to ?? ALL_TIME.to });
+    const won = medals === true ? medalsByYear(await readGroupMedals(ctx, results, pass, { from: args.from, to: args.to })) : null;
     return { years: yearsOfGroup(results, won), top_lifters: withTopLifters === true ? topLifters(results) : null };
   },
 });
@@ -317,71 +321,31 @@ export const byMeet = premiumQuery('results:byMeet', {
   handler: async (ctx, { meet, ifNoneMatch }) => {
     requireNonEmpty('meet', meet);
     const view = await readFreshView(ctx, meetKey(meet, 'results'));
-    if (view) return await revalidatedText(view.etag, view.json, ifNoneMatch);
+    if (view?.meta === RESULTS_VIEW_FORMAT) return await revalidatedText(view.etag, view.json, ifNoneMatch);
+    if (view) return revalidated(withPerformanceIds(parsedAs(await view.json(), isApiLiftingResults, 'meet results')), ifNoneMatch);
     return revalidated(await computeMeetResults(ctx, meet), ifNoneMatch);
   },
 });
 
 export const MAX_MEDAL_MEETS = 10;
-export const MAX_MEDAL_MEMBERS = 2000;
 export const MAX_SUMMARY_MEETS = 4;
-export const MEET_ROWS_READ_BUDGET = 30000;
-
-async function rowsWithinBudget<T>(budget: DocumentBudget, meets: readonly string[], take: (limit: number) => Promise<T[]>): Promise<T[]> {
-  const rows = await takeWithinBudget(budget, take);
-  if (rows === null) throw apiError(413, tooLargeToRead(meets), { max: MEET_ROWS_READ_BUDGET });
-  return rows;
-}
-
-async function resultDocsOfTitles(ctx: QueryCtx, titles: readonly string[], budget: DocumentBudget, meets: readonly string[]): Promise<Doc<'lifting_results'>[]> {
-  const rows: Doc<'lifting_results'>[] = [];
-  for (const title of titles) {
-    const docs = await rowsWithinBudget(budget, meets, (limit) =>
-      ctx.db
-        .query('lifting_results')
-        .withIndex('by_meet', (q) => q.eq('meet', title))
-        .take(limit),
-    );
-    rows.push(...docs.filter((doc) => isShownByDefault(doc.federation)));
-  }
-  return rows;
-}
-
-async function titlesSpelledLike(ctx: QueryCtx, meets: readonly string[]): Promise<string[]> {
-  const titles = new Set<string>();
-  for (const meet of meets) {
-    const key = normalizeName(meet);
-    for (const title of await meetResultTitles(ctx, meet)) if (normalizeName(title) === key) titles.add(title);
-  }
-  return [...titles];
-}
+export { MEET_ROWS_READ_BUDGET };
 
 export const groupMedals = premiumQuery('results:groupMedals', {
-  args: { meets: v.array(v.string()), members: v.array(v.string()) },
-  handler: async (ctx, { meets, members }): Promise<EditionMedals[]> => {
+  args: {
+    meets: v.array(v.string()),
+    members: v.array(v.union(v.string(), v.object({ name: v.string(), lifter: v.union(v.string(), v.null()) }))),
+    from: v.optional(v.string()),
+    to: v.optional(v.string()),
+  },
+  handler: async (ctx, { meets, members, ...dates }): Promise<EditionMedals[]> => {
+    checkGroupDates(dates);
     requireTextList('meets', meets, MAX_MEDAL_MEETS);
-    requireTextList('members', members, MAX_MEDAL_MEMBERS);
-    const budget: DocumentBudget = { left: MEET_ROWS_READ_BUDGET };
-    const docs = await resultDocsOfTitles(ctx, await titlesSpelledLike(ctx, meets), budget, meets);
-    const results = docs.filter(listedInSource).map(toApiLiftingResult);
-    const roster: Doc<'athletes'>[] = [];
-    const rosterMeets = new Map<string, string>();
-    if (needsRoster(results)) {
-      for (const [title, entered] of await Promise.all(meets.map(async (meet) => [meet, await meetOfResultTitle(ctx, meet)] as const))) {
-        if (entered !== null) rosterMeets.set(normalizeName(title), entered);
-      }
-      for (const meet of new Set([...meets, ...rosterMeets.values()])) {
-        roster.push(
-          ...(await rowsWithinBudget(budget, meets, (limit) =>
-            ctx.db
-              .query('athletes')
-              .withIndex('by_meet', (q) => q.eq('meet', meet))
-              .take(limit),
-          )),
-        );
-      }
-    }
-    return editionMedals(results, roster, members, rosterMeets);
+    requireTextList('members', members.map((member) => typeof member === 'string' ? member : member.name), GROUP_MEDAL_MEMBERS);
+    const lifterIds = members.flatMap((member) => typeof member === 'string' || member.lifter === null ? [] : [member.lifter]);
+    if (lifterIds.length) requireTextList('lifters', lifterIds, GROUP_MEDAL_MEMBERS);
+    const { results, roster, rosterMeets } = await medalField(ctx, meets);
+    return editionMedals(results, roster, members, dates, rosterMeets);
   },
 });
 
@@ -392,7 +356,7 @@ export const meetSummaries = premiumQuery('results:meetSummaries', {
     const budget: DocumentBudget = { left: MEET_ROWS_READ_BUDGET };
     const summaries: EditionSummary[] = [];
     for (const meet of new Set(meets)) {
-      const rows = (await resultDocsOfTitles(ctx, await meetResultTitles(ctx, meet), budget, [meet])).filter(listedInSource).map(toApiLiftingResult);
+      const rows = await resultRowsOfTitles(ctx, await meetResultTitles(ctx, meet), budget, [meet]);
       rows.sort(byNameThenNewest);
       summaries.push(...editionSummaries(meet, rows));
     }
@@ -435,13 +399,32 @@ export function answerBests(summaries: Map<string, Summary>, names: readonly str
   return namedBests(names, bestByKey);
 }
 
-export type NamedBestsOrLatest = NamedBests & { latest?: true };
+type OrLatest<Bests extends YearBests> = Bests & { latest?: true };
+
+export type NamedBestsOrLatest = OrLatest<NamedBests>;
+
+const orLatest = <Bests extends YearBests>(bests: Bests, newest: readonly ApiLiftingResult[]): OrLatest<Bests> =>
+  hasAnyBest(bests) ? bests : { ...bests, ...(latestMeetBests(newest) ?? ZERO_BESTS), latest: true };
 
 export function answerBestsOrLatest(summaries: Map<string, Summary>, names: readonly string[], cutoff: string): NamedBestsOrLatest[] {
   return answerBests(summaries, names, cutoff).map((row) => {
-    if (hasAnyBest(row)) return row;
-    const latest = summaries.get(normalizeName(row.name))?.latest ?? [];
-    return { ...row, ...(latestMeetBests(latest) ?? ZERO_BESTS), latest: true };
+    const summary = summaries.get(normalizeName(row.name));
+    return summary?.sharedName ? row : orLatest(row, summary?.latest ?? []);
+  });
+}
+
+type EntrantBests = OrLatest<{ member_id: string } & YearBests>;
+
+export type BestsAnswer = NamedBestsOrLatest & { entrants?: EntrantBests[] };
+
+function withEntrants(answer: readonly NamedBestsOrLatest[], entrants: readonly EntrantHistory[], cutoff: string, latestWhenEmpty: boolean): BestsAnswer[] {
+  const byName = groupBy(entrants, ({ entry }) => normalizeName(entry.name));
+  return answer.map((row) => {
+    const own = byName.get(normalizeName(row.name))?.map(({ entry, rows }): EntrantBests => {
+      const best = { member_id: entry.memberId, ...answerYearBests(rows.map(markOf), cutoff) };
+      return latestWhenEmpty ? orLatest(best, rows) : best;
+    });
+    return own ? { ...row, entrants: own } : row;
   });
 }
 
@@ -461,9 +444,16 @@ function checkLimit(limit: number | undefined): void {
   }
 }
 
+const LIFTER_CARD_CONCURRENCY = 8;
+
+const historyNames = {
+  names: v.array(v.string()),
+  memberships: v.optional(v.array(v.object({ name: v.string(), memberId: v.string() }))),
+};
+
 export const byNames = premiumQuery('results:byNames', {
   args: {
-    names: v.array(v.string()),
+    ...historyNames,
     latestOnly: v.optional(v.boolean()),
     limitPerName: v.optional(v.number()),
   },
@@ -472,18 +462,24 @@ export const byNames = premiumQuery('results:byNames', {
     requireNameList(names);
     checkLimit(args.limitPerName);
     const keys = distinctNameKeys(names);
-    if (args.latestOnly) return { json: answerLatest(await readSummaries(ctx, keys), args.limitPerName) };
-    return { json: answerByNames(await readShownHistories(ctx, keys, isShownByDefault), false, args.limitPerName) };
+    if (args.latestOnly) return { json: answerLatest(await readSummaries(ctx, keys, 'latest'), args.limitPerName) };
+    const histories = await readShownHistories(ctx, keys, isShownByDefault);
+    const json = answerByNames(histories, false, args.limitPerName);
+    if (!args.memberships?.length) return { json };
+    return { json, lifter_matches: await requestedLifters(ctx, histories, args.memberships) };
   },
 });
 
 export const recent = premiumQuery('results:recent', {
-  args: { names: v.array(v.string()), cutoffDate: v.optional(v.string()) },
+  args: { ...historyNames, cutoffDate: v.optional(v.string()) },
   handler: async (ctx, args) => {
     const names = cleanNameList(args.names);
     requireNameList(names);
     const cutoff = requirePresentIsoDate('cutoff_date', args.cutoffDate);
-    return { json: answerRecent(await readShownHistories(ctx, distinctNameKeys(names), isShownByDefault), cutoff) };
+    const histories = await readShownHistories(ctx, distinctNameKeys(names), isShownByDefault);
+    const json = answerRecent(histories, cutoff);
+    if (!args.memberships?.length) return { json };
+    return { json, lifter_matches: await requestedLifters(ctx, histories, args.memberships) };
   },
 });
 
@@ -498,18 +494,17 @@ export const yearBests = premiumQuery('results:yearBests', {
 });
 
 export const bests = premiumQuery('results:bests', {
-  args: { names: v.array(v.string()), cutoffDate: v.optional(v.string()), latestWhenEmpty: v.optional(v.boolean()) },
-  handler: async (ctx, args): Promise<NamedBests[] | NamedBestsOrLatest[]> => {
+  args: { ...historyNames, cutoffDate: v.optional(v.string()), latestWhenEmpty: v.optional(v.boolean()) },
+  handler: async (ctx, args): Promise<BestsAnswer[]> => {
     const names = cleanNameList(args.names);
     requireNameList(names);
     const cutoff = requirePresentIsoDate('cutoff_date', args.cutoffDate);
     const summaries = await readSummaries(ctx, distinctNameKeys(names));
-    if (args.latestWhenEmpty) return answerBestsOrLatest(summaries, names, cutoff);
-    return answerBests(summaries, names, cutoff);
+    const answer = args.latestWhenEmpty ? answerBestsOrLatest(summaries, names, cutoff) : answerBests(summaries, names, cutoff);
+    if (!args.memberships?.length) return answer;
+    return withEntrants(answer, await entrantHistories(ctx, summaries, args.memberships), cutoff, args.latestWhenEmpty === true);
   },
 });
-
-const LIFTER_CARD_CONCURRENCY = 8;
 
 export const athlete = premiumQuery('results:athlete', {
   args: {
@@ -551,7 +546,7 @@ export const athlete = premiumQuery('results:athlete', {
     const history = canada ? newestFirst([...cached.filter((row) => row.federation !== WCH_FEDERATION), ...canada.results]) : cached;
     if (memberWithoutResults !== null) {
       const { id, answer } = memberWithoutResults;
-      const unclaimed = history.filter((row) => !row.matched_to_name && (countedLifterOf(row) ?? id) === id);
+      const unclaimed = history.filter((row) => matchesHistory(row, { unclaimedFor: id }));
       return unclaimed.length > 0 ? athleteResults(null, unclaimed, args.cutoffDate) : answer;
     }
     if (args.other === true && args.lifter === undefined) return athleteResults(null, history.filter(unlinked), args.cutoffDate);
@@ -595,7 +590,7 @@ export const search = query({
     }
     await premiumRead(ctx, 'results:search', args.pass);
     if (args.endDate < args.startDate) throw apiError(400, 'end_date must not be before start_date');
-    const answer = await datedSearch(ctx, args.query, args.startDate, args.endDate, { shown });
+    const { answer } = await datedSearch(ctx, args.query, args.startDate, args.endDate, { shown });
     return { ...answer, choice: athleteChoice(answer) };
   },
 });
@@ -603,17 +598,29 @@ export const search = query({
 export const WRAPPED_FALLBACK_NAMES = 100;
 
 export const wrapped = query({
-  args: { query: v.string(), year: v.number(), picked: v.optional(v.boolean()) },
+  args: { query: v.string(), year: v.number(), picked: v.optional(v.boolean()), pickedYear: v.optional(v.number()) },
   handler: async (ctx, args): Promise<WrappedAnswer> => {
-    requireNonEmpty('query', args.query);
-    if (!Number.isInteger(args.year) || args.year < FIRST_WRAPPED_YEAR || args.year > LAST_WRAPPED_YEAR) {
-      throw apiError(400, 'year must be a four-digit year');
-    }
-    const answer = await datedSearch(ctx, args.query, `${args.year}-01-01`, `${args.year}-12-31`, {
+    const request = wrappedRequest(args);
+    const start = `${args.year}-01-01`;
+    const end = `${args.year}-12-31`;
+    const { answer, histories } = await datedSearch(ctx, request.name, start, end, {
       exactOnly: args.picked === true,
       fallbackNames: WRAPPED_FALLBACK_NAMES,
       fallbackForKnownName: false,
     });
-    return selectWrapped(answer);
+    const match = selectAthlete(answer);
+    if (match.kind !== 'athlete') return selectWrapped(answer);
+    const nameKey = normalizeName(match.name);
+    const history = histories.get(nameKey) ?? match.rows;
+    const { ids, truncated } = wrappedPeople(history);
+    if (ids.length < 2 && request.selection === null) return selectWrapped(answer);
+    const profiles = await mapLimited(ids, LIFTER_CARD_CONCURRENCY, async (id) =>
+      [id, id === undefined ? null : await lifterById(ctx, id)] as const);
+    const choices = wrappedChoices(newestSpelling(history) ?? match.name, request.labelYear, new Map(profiles));
+    const selected = choices.find((choice) => choice.label === request.selection);
+    if (!selected) return { kind: 'ambiguous', names: choices.map((choice) => choice.label), truncated };
+    const rows = rowsCountedFor(history, selected.id ?? null);
+    const score = exactSearchAnswer(rows, start, end);
+    return score ? selectWrapped(score) : { kind: 'none', suggestions: [] };
   },
 });

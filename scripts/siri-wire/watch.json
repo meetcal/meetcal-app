@@ -1,0 +1,19 @@
+{
+  "sent_at_ms": 1000,
+  "user_id": "user_1",
+  "selected_meet": "Test Meet",
+  "time_zone": "America/Denver",
+  "saved_sessions": [
+    {
+      "platform": "Red",
+      "session_number": 3,
+      "start_time": "9:00 AM",
+      "weigh_in_time": "7:00 AM",
+      "weight_class": "89kg",
+      "date": "2026-06-20",
+      "day_label": "Sat, Jun 20",
+      "start_at_ms": 1781967600000
+    }
+  ],
+  "handled_changes": ["c1"]
+}

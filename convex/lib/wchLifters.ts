@@ -3,7 +3,7 @@ import { genderNamedByWords, type Gender } from './gender';
 import { unambiguousProvince } from './history';
 import { itemAt } from './json';
 import type { LifterCard } from './lifterHistory';
-import { newestSpelling } from './names';
+import { newestSpelling } from './nameSpelling';
 import { compareNewestFirst, isDatedResult, toApiLiftingResult, type ApiLiftingResult } from './results';
 import { AGE_RANGE } from './roster';
 import { RESULT_COLUMNS } from './shrinkGuard';

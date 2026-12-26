@@ -40,7 +40,7 @@ export const localRosterNames = Effect.fnUntraced(function* (meet: MeetName, eta
   if (!entry?.packageSyncedAt && !(yield* pendingNameCount(meet))) return null;
   if ((yield* countOfResults(meet)) !== pkg.resultCount) return null;
   const names = pkg.bestNames;
-  const saved = yield* storedBests(names, Date.now());
+  const saved = yield* storedBests(names.map((name) => ({ name })), Date.now());
   if (names.some((name) => !saved[name])) return null;
   return uniqueAthleteNames(pkg.athletes);
 });

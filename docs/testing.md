@@ -44,6 +44,8 @@ Put tests next to the module they cover (`src/lib/api/meetcal-api.test.ts`, not 
 
 `mise run check`, `mise run app:test` and `mise run app:test:coverage` run Jest with a 20s default timeout (`LOCAL_GATE_TEST_TIMEOUT_MS` in `scripts/check/plan.ts`, and the same flag in `mise.toml`), because they run on a machine many agents share and a load average of 40 or more pushes ordinary tests past 5s. CI keeps Jest's 5s, so it stays the check that a test is fast; a test that hangs still fails locally. A file's own `jest.setTimeout` replaces that default, so a file that sets one sets at least 20s.
 
+Saved Sessions tests interrupt individual storage writes, restart with the persisted keys and compare the visible list with the pending writes. `src/lib/saved-sessions-server.test.ts` runs the phone's queue and list load against the real handlers in `convex/users.ts`, with a tablet writing in between. The auth hook tests use the real cache to distinguish an expired offline hint from sign-out during a network check. The verification script also selects tests that read native bridge, widget and fixture files as text.
+
 ### Property and chaos tests
 
 Property tests ([fast-check](https://fast-check.dev)) check a rule over generated inputs instead of a few examples: a mapper either rejects a payload or returns a valid app type, a meet-local time survives a round trip through UTC, a deep link never leaves the app. Chaos tests run a flow under a generated plan of failures and assert how it degrades: it falls back to an expiring cache, reports a typed error, keeps a write queued. Neither asserts that a flow succeeds under failure.
@@ -74,6 +76,8 @@ A model-based test (`fc.commands`, as in `src/lib/saved-sessions-outbox.chaos.te
 ### Convex simulation
 
 `convex-tests/chaos/` runs real Convex functions in convex-test's in-memory backend under Vitest (edge-runtime) with a fake clock: `bun run test:simulation`. Each suite has fast-check choose the order in which writes, scheduled jobs, clock jumps, injected failures and a second concurrent action happen, including between the steps of a running action (`withActionSteps` in `world.ts`), and checks invariants after every step. `viewsRefresh.chaos.integration.test.ts` checks that every view `readFreshView` would serve equals what `views:rebuildAll` builds from the same rows, that histories and summaries match `lifting_results` after every step, and that everything converges once jobs drain. `entitlements.chaos.integration.test.ts` checks that a stored entitlement is RevenueCat's answer at its newest completed ask and that a deleted user is never brought back. The gate runs 30 cases on the fixed seed; `mise run chaos` runs 200 on a random one, and `.github/workflows/chaos-nightly.yml` runs 300 every night and opens an issue labeled `chaos` with the seed and path to replay (`FC_SEED=<seed> FC_PATH=<path> bun run test:simulation <suite>`). Jest ignores the folder.
+
+`convex-tests/chaos/savedSessions.chaos.integration.test.ts` exercises ordered saves, deletes and resets against the in-memory backend. It retries prior requests across devices and checks the surviving sessions.
 
 `scripts/chaos-coverage.ts` fails when a Convex mutation is neither driven by a simulation suite nor listed in `scripts/chaos-coverage-exemptions.json` with a reason, or when an entry there is stale. Cover a mutation by driving it from a suite and deleting its entry; never add one to get green.
 
@@ -148,6 +152,10 @@ The check runs for every change, documentation alone included (a rename in code 
 - `src/lib/api/meetcal-api.wire.test.ts` answers the app's real fetchers from the fixtures and checks the mapped values and the arguments the app sends.
 - On a Mac with Xcode, run `./scripts/test-siri-wire.sh` from the repository root. It compiles `scripts/siri-wire/main.swift` with the production Siri client and decodes each visible fixture body as the corresponding `MeetCalAPI` method's return type. Both encodings store the body after unwrapping. The runner skips `hiddenFederations` answers, exercises nested lifting results and checks missing fields and malformed data in memory. It needs no network, simulator or JavaScript dependencies. Run it separately from Jest and app CI. When adding a Siri query, add a `check` for its path and method or the coverage check will fail.
 - One Rust reader, `fixture` in `crates/meetcal-wire/src/testing/fixture.rs`, reads them for the shared crate, the website (`web/src/utils/api/wire.rs`) and the CLI (`cli/src/utils/backend/wire_fixtures.rs`). It parses each fixture into the type its query carries, through the same decoding as a live answer, with value answers' numbers written as floats as Convex's HTTP API writes them. The crate's tests cover every query both projects read, and each project's tests the functions it alone reads. A function in either catalog with no fixture fails its suite. The device login's codes and token are replaced with `fixture-…` text before they are recorded.
+
+The same Swift command compiles the Watch sync model with `scripts/siri-wire/watch.swift`. It exercises 101 saved sessions and pending edits, partial acknowledgements, retransmission after restart, stale snapshots and account changes. The harness does not test delivery over a paired Watch connection.
+
+`fixtures/performances.json` covers repeated divisions and undated meets for TypeScript and Rust. The browser's response checks use the wire fixtures to validate answer variants and nested JSON before rendering a mock.
 
 When a change to a Convex function changes its answer, regenerate the fixtures from the handlers and commit them with the change:
 

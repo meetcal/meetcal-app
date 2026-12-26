@@ -30,7 +30,7 @@ function indexFields(table: string, index: string): string[] {
 
 export function fakeDb(seed: Record<string, Record<string, unknown>[]> = {}) {
   const tables = new Map<string, Doc[]>();
-  const reads = { count: 0 };
+  const reads = { count: 0, queries: new Map<string, number>() };
   let next = 0;
   const table = (name: string) => {
     if (!tables.has(name)) tables.set(name, []);
@@ -58,6 +58,7 @@ export function fakeDb(seed: Record<string, Record<string, unknown>[]> = {}) {
   for (const [name, docs] of Object.entries(seed)) for (const doc of docs) void insert(name, doc);
 
   function query(name: string) {
+    reads.queries.set(name, (reads.queries.get(name) ?? 0) + 1);
     const predicates: Predicate[] = [];
     let fields: string[] = [];
     let descending = false;

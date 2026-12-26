@@ -10,7 +10,7 @@ const PHONE = 'phone-install-1';
 const TABLET = 'tablet-install-2';
 const T0 = Date.UTC(2026, 9, 12, 12);
 
-type Revision = { device?: unknown; rev?: unknown };
+type Revision = { device?: unknown; rev?: unknown; ackThrough?: unknown };
 type Args = Record<string, unknown>;
 
 function server(seed: Record<string, Record<string, unknown>[]> = {}) {
@@ -65,9 +65,10 @@ describe('saved-session write ordering', () => {
   it('ignores a resent copy of a write it already applied', async () => {
     const s = server();
     await s.put('a', 'v1', at(PHONE, 1));
-    await s.put('a', 'v1', at(PHONE, 1));
-    expect(await s.list()).toEqual(['a:v1']);
-    expect(s.rows('saved_session_revisions')).toHaveLength(1);
+    await s.put('a', 'v2', at(TABLET, 1));
+    expect(await s.put('a', 'v1', at(PHONE, 1))).toMatchObject({ superseded: true });
+    expect(await s.list()).toEqual(['a:v2']);
+    expect(s.rows('saved_session_revisions')).toHaveLength(2);
   });
 
   it('ignores a save from before a reset of its meet, or of every meet, that lands after it', async () => {
@@ -90,11 +91,11 @@ describe('saved-session write ordering', () => {
     expect(await s.list()).toEqual(['a:from the tablet']);
   });
 
-  it('compares a write with a reset strictly: revs are unique, so only an older write is stale', async () => {
+  it('treats a revision already consumed by a reset as stale, including an exact replay', async () => {
     const s = server();
     await s.reset(MEET, at(PHONE, 5));
-    await s.put('a', 'same rev', at(PHONE, 5));
-    expect(await s.list()).toEqual(['a:same rev']);
+    expect(await s.put('a', 'same rev', at(PHONE, 5))).toMatchObject({ superseded: true });
+    expect(await s.list()).toEqual([]);
   });
 
   it('records an unsave of a session a reset already removed, so an older save stays out', async () => {
@@ -111,8 +112,24 @@ describe('saved-session write ordering', () => {
     const s = server();
     await s.reset(MEET, at(PHONE, 5));
     await s.put('a', 'tablet', at(TABLET, 1));
-    expect(await s.reset(MEET, at(PHONE, 5))).toEqual({ deleted_count: 0 });
+    expect(await s.reset(MEET, at(PHONE, 5))).toEqual({ deleted_count: 0, superseded: true });
     expect(await s.list()).toEqual(['a:tablet']);
+  });
+
+  it.each([MEET, undefined])('protects a newer tablet save from a stale reset of %s after many other resets', async (scope) => {
+    const s = server({
+      saved_session_resets: Array.from({ length: MAX_SAVED_SESSIONS_PER_USER }, (_, i) => ({
+        userId: USER, device: PHONE, meet: `Earlier ${i}`, rev: i + 1, updatedAt: T0,
+      })),
+    });
+    const revision = MAX_SAVED_SESSIONS_PER_USER + 2;
+    await s.reset(MEET, at(PHONE, revision));
+    await s.put('a', 'tablet', at(TABLET, 1));
+    await s.put('b', 'another meet', at(TABLET, 2), OTHER_MEET);
+
+    await s.reset(scope, at(PHONE, scope ? revision : revision - 1));
+
+    expect((await s.list()).sort()).toEqual(scope ? ['a:tablet', 'b:another meet'] : ['a:tablet']);
   });
 
   it('keeps the second device’s changes when the phone retries an unanswered save and delete', async () => {
@@ -130,13 +147,13 @@ describe('saved-session write ordering', () => {
     const s = server();
     await s.reset(MEET, at(PHONE, 7));
     await s.put('a', 'tablet', at(TABLET, 1));
-    expect(await s.reset(MEET, at(PHONE, 4))).toEqual({ deleted_count: 0 });
+    expect(await s.reset(MEET, at(PHONE, 4))).toEqual({ deleted_count: 0, superseded: true });
 
     expect(await s.list()).toEqual(['a:tablet']);
 
     await s.reset(undefined, at(PHONE, 9));
     await s.put('b', 'tablet', at(TABLET, 2), OTHER_MEET);
-    expect(await s.reset(OTHER_MEET, at(PHONE, 8))).toEqual({ deleted_count: 0 });
+    expect(await s.reset(OTHER_MEET, at(PHONE, 8))).toEqual({ deleted_count: 0, superseded: true });
     expect(await s.list()).toEqual(['b:tablet']);
   });
 
@@ -145,7 +162,7 @@ describe('saved-session write ordering', () => {
     await s.reset(MEET, at(PHONE, 6));
     await s.put('a', 'tablet', at(TABLET, 1));
     await s.put('b', 'tablet', at(TABLET, 2), OTHER_MEET);
-    expect(await s.reset(undefined, at(PHONE, 3))).toEqual({ deleted_count: 1 });
+    expect(await s.reset(undefined, at(PHONE, 3))).toEqual({ deleted_count: 1, superseded: true });
     expect(await s.list()).toEqual(['a:tablet']);
   });
 
@@ -171,7 +188,7 @@ describe('saved-session write ordering', () => {
 
     const result = await s.reset(MEET, at(PHONE, 6));
 
-    expect(result).toEqual({ deleted_count: 3 });
+    expect(result).toEqual({ deleted_count: 3, superseded: true });
     expect(await s.list()).toEqual(['new:v1']);
   });
 
@@ -249,20 +266,57 @@ describe('saved-session write ordering', () => {
     expect(await statusOf(s.put('over', 'v1', at(PHONE, 11)))).toBe(400);
   });
 
-  it('prunes revisions and markers older than the retention, a batch per write, newest kept', async () => {
+  it.each([MEET, undefined])('still ignores a replayed %s reset after a week offline', async (scope) => {
     const s = server();
-    await s.unsave('stale', at(PHONE, 1));
+    await s.reset(scope, at(PHONE, 1));
+    s.advance(7 * 86_400_000 + 1);
+    await s.put('a', 'tablet', at(TABLET, 1));
+    expect(await s.reset(scope, at(PHONE, 1))).toEqual({ deleted_count: 0, superseded: true });
+    expect(await s.list()).toEqual(['a:tablet']);
+  });
+
+  it('drops only this install’s acknowledged records, once a delayed copy can no longer land', async () => {
+    const s = server();
+    await s.unsave('old', at(PHONE, 1));
     await s.reset(OTHER_MEET, at(PHONE, 2));
-    s.advance(SAVED_SESSION_WRITE_ORDER_TTL_MS - 1000);
+    await s.unsave('waiting', at(PHONE, 4));
+    await s.unsave('tablet', at(TABLET, 1));
+    s.advance(SAVED_SESSION_WRITE_ORDER_TTL_MS + 1);
     await s.unsave('recent', at(PHONE, 3));
-    s.advance(2000);
+    await s.put('a', 'v5', { ...at(PHONE, 5), ackThrough: 3 });
 
-    await s.put('a', 'v4', at(PHONE, 4));
-
-    expect(s.rows('saved_session_revisions').map((row) => row.sessionId).sort()).toEqual(['a', 'recent']);
+    expect(s.rows('saved_session_revisions').map((row) => row.sessionId).sort()).toEqual(['a', 'recent', 'tablet', 'waiting']);
     expect(s.rows('saved_session_resets')).toEqual([]);
-    await s.put('stale', 'resurrected after a week', at(PHONE, 1));
-    expect(await s.list()).toContain('stale:resurrected after a week');
+  });
+
+  it('ignores a delayed copy of an acknowledged write that lands after a newer one', async () => {
+    const s = server();
+    await s.put('a', 'v1', at(PHONE, 1));
+    await s.unsave('a', { ...at(PHONE, 2), ackThrough: 1 });
+    await s.put('b', 'v1', { ...at(PHONE, 3), ackThrough: 2 });
+    expect(await s.put('a', 'v1', at(PHONE, 1))).toMatchObject({ superseded: true });
+    expect(await s.list()).toEqual(['b:v1']);
+  });
+
+  it('applies a write to another session below the acknowledged revision, as from a phone restored from a backup', async () => {
+    const s = server();
+    await s.put('a', 'v1', { ...at(PHONE, 9), ackThrough: 8 });
+    await s.put('restored', 'v1', at(PHONE, 5));
+    expect((await s.list()).sort()).toEqual(['a:v1', 'restored:v1']);
+  });
+
+  it('keeps unacknowledged revisions across long delays and independent out-of-order requests', async () => {
+    const s = server();
+    await s.put('a', 'phone', at(PHONE, 1));
+    await s.unsave('b', at(PHONE, 2));
+    s.advance(30 * 86_400_000);
+    await s.put('a', 'tablet', at(TABLET, 1));
+    await s.put('b', 'tablet', at(TABLET, 2));
+    await s.put('four', 'later', { ...at(PHONE, 4), ackThrough: 0 });
+    await s.put('three', 'earlier', { ...at(PHONE, 3), ackThrough: 0 });
+    await s.put('a', 'phone', at(PHONE, 1));
+    await s.unsave('b', at(PHONE, 2));
+    expect((await s.list()).sort()).toEqual(['a:tablet', 'b:tablet', 'four:later', 'three:earlier']);
   });
 
   it('prunes at most a batch per write, so a write never scans a backlog', async () => {
@@ -278,9 +332,9 @@ describe('saved-session write ordering', () => {
       })),
     });
 
-    await s.put('a', 'v1', at(PHONE, 1000));
+    await s.put('a', 'v1', { ...at(PHONE, 1000), ackThrough: 999 });
     expect(s.rows('saved_session_revisions')).toHaveLength(backlog - SAVED_SESSION_WRITE_ORDER_PRUNE_BATCH + 1);
-    await s.put('a', 'v2', at(PHONE, 1001));
+    await s.put('a', 'v2', { ...at(PHONE, 1001), ackThrough: 1000 });
     expect(s.rows('saved_session_revisions')).toEqual([expect.objectContaining({ sessionId: 'a', rev: 1001 })]);
   });
 
@@ -296,6 +350,10 @@ describe('saved-session write ordering', () => {
   });
 
   it.each<[string, Revision]>([
+    ['an acknowledgement without a device', { ackThrough: 1 }],
+    ['a negative acknowledgement', { device: PHONE, rev: 4, ackThrough: -1 }],
+    ['an acknowledgement of this write', { device: PHONE, rev: 4, ackThrough: 4 }],
+    ['a fractional acknowledgement', { device: PHONE, rev: 4, ackThrough: 1.5 }],
     ['a device without a rev', { device: PHONE }],
     ['a rev without a device', { rev: 1 }],
     ['a blank device', { device: '  ', rev: 1 }],

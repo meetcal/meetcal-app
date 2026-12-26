@@ -154,9 +154,9 @@ describe('outbox defects the model found', () => {
         expect(h.outbox.countPendingWrites(outbox)).toBe(0);
         expect(h.server.wires(OWNER).get(id)).toBe(saved);
         expect(h.outbox.mergeServerSessions(stale, outbox, h.outbox.deliveriesSince(OWNER, marker))).toEqual([]);
-        expect(h.outbox.refusedSince(OWNER, marker)).toBe(true);
+        expect(h.outbox.mustRefetchSince(OWNER, marker)).toBe(true);
         const refetch = h.outbox.currentDeliverySeq();
-        expect(h.outbox.refusedSince(OWNER, refetch)).toBe(false);
+        expect(h.outbox.mustRefetchSince(OWNER, refetch)).toBe(false);
         const merged = h.outbox.mergeServerSessions(h.server.sessions(OWNER), outbox, h.outbox.deliveriesSince(OWNER, refetch));
         expect(merged.map((session) => wireOf(h.outbox, session))).toEqual([saved]);
       }),
@@ -192,7 +192,7 @@ describe('outbox defects the model found', () => {
         expect(h.outbox.countPendingWrites(outbox)).toBe(0);
         expect(h.server.wires(OWNER).get(id)).toBe(landed);
         expect(h.outbox.mergeServerSessions(stale, outbox, h.outbox.deliveriesSince(OWNER, marker))).toEqual([]);
-        expect(h.outbox.refusedSince(OWNER, marker)).toBe(true);
+        expect(h.outbox.mustRefetchSince(OWNER, marker)).toBe(true);
         const refetch = h.outbox.currentDeliverySeq();
         const merged = h.outbox.mergeServerSessions(h.server.sessions(OWNER), outbox, h.outbox.deliveriesSince(OWNER, refetch));
         expect(merged.map((session) => wireOf(h.outbox, session))).toEqual([landed]);

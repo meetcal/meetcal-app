@@ -2,11 +2,11 @@ use anyhow::Result;
 
 use crate::utils::access::Access;
 use crate::utils::backend::{convex_url, default_access, queries, query_from};
-use meetcal_wire::answers::WrappedAnswer;
+use meetcal_wire::answers::{WrappedAnswer, WrappedRequest};
 use meetcal_wire::names::fold;
 
-pub(crate) async fn get_wrapped(name: &str, year: i32) -> Result<WrappedAnswer> {
-    get_wrapped_from(&convex_url(), default_access(), name, year).await
+pub(crate) async fn get_wrapped(name: &str, year: i32, picked_year: i32) -> Result<WrappedAnswer> {
+    get_wrapped_from(&convex_url(), default_access(), name, year, picked_year).await
 }
 
 pub async fn get_wrapped_from(
@@ -14,8 +14,9 @@ pub async fn get_wrapped_from(
     access: &Access,
     name: &str,
     year: i32,
+    picked_year: i32,
 ) -> Result<WrappedAnswer> {
-    let args = serde_json::json!({ "query": name, "year": year, "picked": true });
+    let args = WrappedRequest::new(name, year, Some(picked_year));
     query_from(base_url, access, queries::WRAPPED, &args).await
 }
 

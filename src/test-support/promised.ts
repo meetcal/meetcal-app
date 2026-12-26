@@ -1,5 +1,6 @@
 import * as Effect from 'effect/Effect';
 
+import type { AthleteBests } from '@/data/types/athletes';
 import { clubMeets, clubMeetStats, clubNamesTagged } from '@/lib/api/clubs-api';
 import { freshMeetPackage, meetPackageUnlessUnchanged } from '@/lib/api/meet-package-api';
 import {
@@ -17,7 +18,7 @@ import {
   wsoRecordsTagged,
 } from '@/lib/api/reference-api';
 import { revalidated, type TaggedAnswer } from '@/lib/api/revalidated-reads';
-import { athleteLookup, athleteSearch, recentResults, resultsByNames, yearBestsByNames } from '@/lib/api/results-api';
+import { athleteLookup, athleteSearch, recentResults, resultsByNames, yearBestsOf } from '@/lib/api/results-api';
 import { savedSessionDeleted, savedSessionPut, savedSessionRows, savedSessionsDeleted } from '@/lib/api/saved-sessions-api';
 import { wrappedAnswer } from '@/lib/api/wrapped-api';
 import { meetByName, meetSchedule, meetsList, plainRoster, sessionRoster, taggedRoster } from '@/lib/api/meets-api';
@@ -64,8 +65,9 @@ export const saveAthleteHistoryBatch = promising(athleteHistoriesSaved);
 export const findAthleteNamesWithoutHistory = promising(namesWithoutHistory);
 export const getAllCachedLiftingResultsForAthlete = promising(cachedAthleteResults);
 export const getAllCachedLiftingResultsForAthletes = promising(cachedResults);
-export const saveAthleteBestsBatch = promising(athleteBestsSaved);
-export const getStoredAthleteBestsForNames = promising(storedAthleteBests);
+export const saveAthleteBestsBatch = promising((bests: Record<string, AthleteBests>, fetchedAt?: number) =>
+  athleteBestsSaved(Object.entries(bests).map(([name, saved]) => ({ owner: { name }, bests: saved })), 'lookup', fetchedAt));
+export const getStoredAthleteBestsForNames = promising((names: readonly string[], now?: number) => storedAthleteBests(names.map((name) => ({ name })), now));
 export const readBrowsedAthleteResults = promising(browsedResults);
 export const saveBrowsedAthleteResults = promising(browsedResultsSaved);
 export const getMeetData = promising(storedMeetData);
@@ -121,7 +123,8 @@ export const fetchApiRosterTagged = promising(taggedRoster);
 export const fetchAthlete = promising(athleteLookup);
 export const fetchApiResultsByNames = promising(resultsByNames);
 export const fetchApiRecentResultsByNames = promising(recentResults);
-export const fetchApiYearBestsByNames = promising(yearBestsByNames);
+export const fetchApiYearBestsByNames = promising((names: readonly string[], ...asked: Parameters<typeof yearBestsOf> extends [unknown, ...infer Rest] ? Rest : never) =>
+  yearBestsOf(names.map((name) => ({ name })), ...asked));
 export const fetchApiAthletes = promising(plainRoster);
 export const fetchApiAthletesWithSession = promising(sessionRoster);
 export const searchApi = promising(athleteSearch);

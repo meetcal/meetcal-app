@@ -10,13 +10,13 @@
         "organizer": false,
         "publications": [
           {
-            "id": "schedule_publications:21",
+            "id": "schedule_publications:25",
             "status": "pending",
             "createdAt": 1790855940000,
             "decidedAt": null
           },
           {
-            "id": "schedule_publications:20",
+            "id": "schedule_publications:24",
             "status": "live",
             "createdAt": 1790855820000,
             "decidedAt": 1790855820000

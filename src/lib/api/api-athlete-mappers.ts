@@ -1,3 +1,4 @@
+import { bestWeights } from '@/lib/year-bests';
 import { isRecord } from '@/lib/is-record';
 import { isLiftResult } from '@/lib/athletes';
 import { LiftResult, AthleteMeetResult, type AthleteLookup, type LifterCard, type LifterChoice, type PRIndexes } from '@/data/types/athletes';
@@ -136,6 +137,8 @@ export function readApiLiftingResult(row: unknown): AthleteMeetResult {
     cj3: nullableNumber(row.cj3),
     cj_best: nullableNumber(row.cj_best),
     total: nullableNumber(row.total),
+    ...(typeof row.sole_lifter_id === 'string' && row.sole_lifter_id !== '' ? { sole_lifter_id: row.sole_lifter_id } : {}),
+    ...(row.matched_to_name === true ? { matched_to_name: true } : {}),
     ...(typeof row.lifter_id === 'string' && row.lifter_id !== '' ? { lifter_id: row.lifter_id } : {}),
   };
 }
@@ -166,6 +169,16 @@ function readCurrentBests(prs: unknown, rowCount: number, label: string): PRInde
   return { snatch: prIndex(current.snatch, rowCount), cj: prIndex(current.cj, rowCount), total: prIndex(current.total, rowCount) };
 }
 
+function readYearBests(value: unknown, label: string) {
+  const fields = assertHasFields(value, label, ['best_snatch', 'best_cj', 'best_total']);
+  const weight = (key: string) => {
+    const kg = nullableNumber(fields[key]);
+    if (kg === null || kg < 0) throw new Error(`${label}.${key} expected a nonnegative weight`);
+    return kg;
+  };
+  return bestWeights(weight('best_snatch'), weight('best_cj'), weight('best_total'));
+}
+
 export function readAthleteLookup(value: unknown, label: string, decodeRows: (json: unknown) => unknown): AthleteLookup {
   const answer = assertHasFields(value, label, ['kind']);
   if (answer.kind === 'choose') {
@@ -185,6 +198,7 @@ export function readAthleteLookup(value: unknown, label: string, decodeRows: (js
     lifter: results.lifter === null ? null : readLifterCard(results.lifter, `${label}.lifter`),
     rows,
     prs: readCurrentBests(results.prs, rows.length, `${label}.prs`),
+    ...(results.year_bests == null ? {} : { yearBests: readYearBests(results.year_bests, `${label}.year_bests`) }),
   };
 }
 
@@ -196,17 +210,30 @@ export function mapApiYearBests(row: ApiYearBests) {
   };
 }
 
-export function parseNamedBests(rows: unknown[], label: string): { name: string; bests: ApiYearBests }[] {
+const BESTS_FIELDS = ['best_snatch', 'best_cj', 'best_total'];
+
+const readBestWeights = (fields: Record<string, unknown>): ApiYearBests => ({
+  best_snatch: toFiniteNumber(fields.best_snatch),
+  best_cj: toFiniteNumber(fields.best_cj),
+  best_total: toFiniteNumber(fields.best_total),
+});
+
+function readEntrantBests(value: unknown, label: string): { memberId: string; bests: ApiYearBests } {
+  const fields = assertHasFields(value, label, ['member_id', ...BESTS_FIELDS]);
+  if (typeof fields.member_id !== 'string') throw new Error(`${label} has invalid member_id`);
+  return { memberId: fields.member_id, bests: readBestWeights(fields) };
+}
+
+export function parseNamedBests(rows: unknown[], label: string) {
   return rows.map((row, index) => {
-    const fields = assertHasFields(row, `${label}[${index}]`, ['name', 'best_snatch', 'best_cj', 'best_total']);
-    if (typeof fields.name !== 'string') throw new Error(`${label}[${index}] has invalid name`);
+    const at = `${label}[${index}]`;
+    const fields = assertHasFields(row, at, ['name', ...BESTS_FIELDS]);
+    if (typeof fields.name !== 'string') throw new Error(`${at} has invalid name`);
+    const entrants = fields.entrants === undefined ? [] : assertArray(fields.entrants, `${at}.entrants`);
     return {
       name: fields.name,
-      bests: {
-        best_snatch: toFiniteNumber(fields.best_snatch),
-        best_cj: toFiniteNumber(fields.best_cj),
-        best_total: toFiniteNumber(fields.best_total),
-      },
+      bests: readBestWeights(fields),
+      entrants: entrants.map((entrant, position) => readEntrantBests(entrant, `${at}.entrants[${position}]`)),
     };
   });
 }

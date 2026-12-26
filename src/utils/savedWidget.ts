@@ -4,7 +4,7 @@ import type { SavedSession } from '@/lib/saved-sessions-store';
 import { MeetName } from '@/data/types/meet';
 import { createSessionDetailsDeepLink } from '@/utils/deepLinks';
 import { clockMinutes, parseMeetCalendarDay, sessionStartMs } from '@/utils/timezone';
-import type { SavedWidgetRow } from '@/utils/widgetContract';
+import type { SavedSessionRow, SavedWidgetRow } from '@/utils/widgetContract';
 import { devLog } from '@/lib/logger';
 
 let hasLoggedMissingWidgetModule = false;
@@ -61,23 +61,38 @@ export function formatWidgetDayLabel(date: string | undefined): string | undefin
   return DAY_LABEL_FORMATTER.format(Date.UTC(calendarDay.year, calendarDay.month - 1, calendarDay.day));
 }
 
-export function buildSavedWidgetRows(
-  sessions: SavedSession[],
-  eventTimezone: string | null,
-): SavedWidgetRow[] {
+export function savedSessionRows(eventTimezone: string | null) {
   const tz = resolveWidgetTimeZone(eventTimezone);
   const startZone = tz ?? LATEST_ZONE_ON_EARTH;
-  return capWidgetSessions(sessions).map(session => {
-    const row: SavedWidgetRow = {
-      id: session.id,
-      meet: session.meet,
+  function rowFor(session: SavedSession): SavedSessionRow {
+    const row: SavedSessionRow = {
       platform: session.platform,
-      platformColor: platformColor(session.platform),
       session_number: session.sessionNumber,
       start_time: session.startTime,
       weigh_in_time: session.weighInTime,
       weight_class: session.weightClass,
       date: session.date,
+    };
+    const startAtMs = sessionStartMs(session, startZone);
+    if (startAtMs !== null) row.start_at_ms = startAtMs;
+    const dayLabel = formatWidgetDayLabel(session.date);
+    if (dayLabel) row.day_label = dayLabel;
+    return row;
+  }
+  return { tz, rowFor };
+}
+
+export function buildSavedWidgetRows(
+  sessions: SavedSession[],
+  eventTimezone: string | null,
+): SavedWidgetRow[] {
+  const { tz, rowFor } = savedSessionRows(eventTimezone);
+  return capWidgetSessions(sessions).map(session => {
+    const row: SavedWidgetRow = {
+      ...rowFor(session),
+      id: session.id,
+      meet: session.meet,
+      platformColor: platformColor(session.platform),
       url: createSessionDetailsDeepLink({
         id: session.id,
         meet: session.meet,
@@ -89,10 +104,6 @@ export function buildSavedWidgetRows(
         date: session.date,
       }),
     };
-    const startAtMs = sessionStartMs(session, startZone);
-    if (startAtMs !== null) row.start_at_ms = startAtMs;
-    const dayLabel = formatWidgetDayLabel(session.date);
-    if (dayLabel) row.day_label = dayLabel;
     if (tz) row.time_zone = tz;
     return row;
   });

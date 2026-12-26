@@ -1,3 +1,4 @@
+import { membershipCapacity } from '../convex/lib/lifterHistory';
 import { editionMedals, needsRoster } from '../convex/lib/placings';
 import { summarizeEdition } from '../convex/lib/meetSummary';
 import { meetNameMatches, meetNameWords, matchingMeetNames } from '../convex/lib/meetNameMatch';
@@ -186,6 +187,15 @@ describe('results:groupMedals', () => {
       { year: '2024', gold: 0, silver: 1, bronze: 0 },
       { year: '2025', gold: 0, silver: 1, bronze: 0 },
     ]);
+  });
+
+  it('refuses a classless roster beyond the index budget before looking up a single membership', async () => {
+    const athletes = Array.from({ length: membershipCapacity(0) }, (_, i) => ({
+      ...rostered('Alex', '63'), meet: 'Meet', memberId: String(100000 + i),
+    }));
+    const fake = fakeDb({ athletes, lifting_results: [{ ...doc(result('Alex', 'Open', 85, 105)), lifterId: 'alex' }] });
+    await expect(ask(groupMedals, fake.db, { meets: ['Meet'], members: ['Alex'] })).rejects.toMatchObject({ data: { status: 413 } });
+    expect(fake.reads.queries.has('lifter_memberships')).toBe(false);
   });
 
   it('refuses empty, blank or oversized lists', async () => {

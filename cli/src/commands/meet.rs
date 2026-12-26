@@ -2,10 +2,10 @@ use crate::utils::cell::Cell;
 use crate::utils::output::{self, Report, Rows, column, export_only};
 use crate::utils::progress;
 use crate::{
-    types::{athletes::SeatedAthlete, meets::NamedBests},
+    types::{athletes::SeatedAthlete, meets::Bests},
     utils::{
         backend::{PassRefused, queries, query},
-        bests::{bests_shown, year_bests},
+        bests::{Entrant, bests_shown, year_bests},
         filters::gender_as_matched,
         names::{NameKind, not_found},
     },
@@ -79,11 +79,11 @@ pub async fn run(args: MeetArgs) -> Result<()> {
     let bests = if args.no_bests {
         None
     } else {
-        let names: Vec<String> = response
+        let entrants: Vec<Entrant> = response
             .iter()
-            .map(|entry| entry.athlete.name.clone())
+            .map(|entry| Entrant::of(&entry.athlete))
             .collect();
-        match year_bests(&names).await {
+        match year_bests(&entrants).await {
             Ok(bests) => Some(bests),
             Err(error) if PassRefused::is(&error) => {
                 progress::note(format!(
@@ -114,7 +114,7 @@ pub(crate) fn session_platform(platform: Option<&str>) -> Result<Option<String>>
 
 pub(crate) fn report(
     athletes: &[SeatedAthlete],
-    bests: Option<&HashMap<String, NamedBests>>,
+    bests: Option<&HashMap<Entrant, Bests>>,
 ) -> Report {
     let columns = [
         column("name", "Name"),
@@ -140,8 +140,8 @@ pub(crate) fn report(
     let rows = athletes.iter().map(|entry| {
         let athlete = &entry.athlete;
         let platform = athlete.session_platform.as_deref();
-        let best = bests.and_then(|bests| bests.get(&athlete.name));
-        let lift = |of: fn(&NamedBests) -> f64| Cell::if_lifted(best.map_or(0.0, of), "");
+        let best = bests.and_then(|bests| bests.get(&Entrant::of(athlete)));
+        let lift = |of: fn(&Bests) -> f64| Cell::if_lifted(best.map_or(0.0, of), "");
         [
             Cell::text(&athlete.name),
             Cell::number(athlete.age),
@@ -281,9 +281,8 @@ mod tests {
         let athletes = [ada, bo];
         let mut bests = HashMap::new();
         bests.insert(
-            "Ada Lift".to_string(),
-            NamedBests {
-                name: "Ada Lift".to_string(),
+            Entrant::of(&athletes[0].athlete),
+            Bests {
                 best_snatch: 80.0,
                 best_cj: 100.0,
                 best_total: 180.0,

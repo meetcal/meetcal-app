@@ -1,6 +1,7 @@
-import { athlete } from '../convex/results';
+import { statusOf } from './support/errors';
+import { athlete, bests, byNames, yearBests } from '../convex/results';
 import { answerPremiumReadsWithoutAPass, fakeMutationCtx, handlerOf } from './support/fakeDb';
-import { lifterLabel, type AthleteAnswer } from '../convex/lib/lifterHistory';
+import { lifterLabel, liftersOfEntries, type AthleteAnswer } from '../convex/lib/lifterHistory';
 import { prMarks } from '../convex/lib/prs';
 import type { ApiLiftingResult } from '../convex/lib/results';
 
@@ -104,7 +105,10 @@ describe('one athlete’s results', () => {
     const ctx = fakeMutationCtx({ lifting_results: [canadian, another] });
     const answer = await ask(ctx, { name, includeFederations: ['WCH'] });
     expect(answer).toMatchObject({ kind: 'results', lifter: null, province: 'Ontario' });
-    expect(JSON.stringify(answer)).not.toContain('1996');
+    const unlinked = fakeMutationCtx({ lifting_results: [{ ...canadian, age: 'Open', wchBirthYear: 1996 }] });
+    const withoutYear = await ask(unlinked.ctx, { name, includeFederations: ['WCH'] });
+    expect(withoutYear).toMatchObject({ kind: 'results', lifter: null, province: 'Ontario' });
+    expect(JSON.stringify(withoutYear)).not.toMatch(/1996|wchBirthYear/);
     expect(await ask(ctx, { name })).toMatchObject({ kind: 'results', lifter: null, json: '[]' });
     expect(await ask(ctx, { name })).not.toHaveProperty('province');
     for (const change of [
@@ -256,11 +260,102 @@ describe('one athlete’s results', () => {
     });
   });
 
+  it('declines to merge shared-name bests even when the latest meet would be a fallback', async () => {
+    const { ctx } = twoLifters();
+    const name = 'Taylor Johnson';
+    const none = { best_snatch: 0, best_cj: 0, best_total: 0 };
+    for (const cutoffDate of ['2010-01-01', '2030-01-01']) {
+      expect(await handlerOf(yearBests)(ctx, { name, cutoffDate })).toEqual(none);
+      expect(await handlerOf(bests)(ctx, { names: [name], cutoffDate, latestWhenEmpty: true })).toEqual([{ name, ...none }]);
+    }
+    const latest = await handlerOf<Row, { json: string }>(byNames)(ctx, { names: [name], latestOnly: true });
+    expect(JSON.parse(latest.json)).toMatchObject([{ lifter_id: '24655', meet: 'Youth Nationals' }]);
+  });
+
+  it('answers each entrant of a shared name with their own bests, and an unknown number with none', async () => {
+    const own = { lifterId: '20730', lifterMatch: 'history' };
+    const { ctx } = twoLifters([
+      result({ eventId: '600', meet: 'Winter Open', date: '2025-07-01', ...own, snatchBest: 80, cjBest: 100, total: 180 }),
+    ]);
+    await ctx.db.insert('lifter_memberships', { membership: '777', athleteId: '20730' });
+    const name = 'Taylor Johnson';
+    const memberships = ['555', '777', '1'].map((memberId) => ({ name, memberId }));
+    const none = { best_snatch: 0, best_cj: 0, best_total: 0 };
+    const askBests = (args: Row) => handlerOf<Row, unknown>(bests)(ctx, { names: [name], memberships, ...args });
+    expect(await askBests({ cutoffDate: '2025-06-15' })).toEqual([
+      { name, ...none, entrants: [
+        { member_id: '555', ...none },
+        { member_id: '777', best_snatch: 80, best_cj: 100, best_total: 180 },
+        { member_id: '1', ...none },
+      ] },
+    ]);
+    expect(await askBests({ cutoffDate: '2025-06-15', latestWhenEmpty: true })).toMatchObject([
+      { entrants: [
+        { member_id: '555', best_snatch: 70, best_cj: 93, best_total: 163, latest: true },
+        { member_id: '777', best_total: 180 },
+        { member_id: '1', ...none, latest: true },
+      ] },
+    ]);
+  });
+
+  const lifterWithANamesake = (...newer: Row[]) => fakeMutationCtx({
+    lifter_memberships: [{ membership: '555', athleteId: '24655' }, { membership: '777', athleteId: '20730' }],
+    lifter_names: ['20730', '24655'].map((athleteId) => ({ nameKey: 'taylor johnson', athleteId })),
+    lifting_results: [result({ date: '2025-07-01', lifterId: '20730', lifterMatch: 'history' }), ...newer],
+  }).ctx;
+
+  it('keeps a lifter’s bests from a namesake with no results, and answers by name when nobody disputes them', async () => {
+    const name = 'Taylor Johnson';
+    const ctx = lifterWithANamesake();
+    const best = { best_snatch: 70, best_cj: 93, best_total: 163 };
+    const askBests = (...memberIds: string[]) =>
+      handlerOf<Row, unknown>(bests)(ctx, { names: [name], memberships: memberIds.map((memberId) => ({ name, memberId })), cutoffDate: '2025-06-15' });
+    expect(await askBests('777', '1')).toEqual([{ name, ...best }]);
+    expect(await askBests('777', '555')).toEqual([{ name, ...best, entrants: [{ member_id: '555', best_snatch: 0, best_cj: 0, best_total: 0 }] }]);
+  });
+
+  it.each([
+    ['marked as theirs', { soleLifterId: '20730' }, { best_snatch: 0, best_cj: 0, best_total: 0 }],
+    ['not linked yet, which a namesake without linked results also reads', {}, { best_snatch: 80, best_cj: 100, best_total: 180 }],
+  ])('counts a name’s only lifter’s newest result while it is %s', async (_kind, link, ofNamesake) => {
+    const name = 'Taylor Johnson';
+    const newest = { eventId: '601', meet: 'Newest Open', date: '2025-08-01', snatchBest: 80, cjBest: 100, total: 180 };
+    const ctx = lifterWithANamesake(result({ ...newest, ...link }));
+    const memberships = ['777', '1', '555'].map((memberId) => ({ name, memberId }));
+    expect(await handlerOf<Row, unknown>(bests)(ctx, { names: [name], memberships, cutoffDate: '2025-06-15' })).toEqual([
+      { name, best_snatch: 80, best_cj: 100, best_total: 180, entrants: [{ member_id: '555', ...ofNamesake }] },
+    ]);
+  });
+
+  it('counts a result a person matched to someone else of the name for neither known lifter', async () => {
+    const name = 'Taylor Johnson';
+    const ctx = lifterWithANamesake(result({ eventId: '602', meet: 'Stranger Open', date: '2025-08-01', snatchBest: 100, cjBest: 120, total: 220, lifterMatch: 'manual' }));
+    const memberships = ['777', '555', '1'].map((memberId) => ({ name, memberId }));
+    const none = { best_snatch: 0, best_cj: 0, best_total: 0 };
+    expect(await handlerOf<Row, unknown>(bests)(ctx, { names: [name], memberships, cutoffDate: '2025-06-15' })).toEqual([
+      { name, ...none, entrants: [
+        { member_id: '777', best_snatch: 70, best_cj: 93, best_total: 163 },
+        { member_id: '555', ...none },
+        { member_id: '1', ...none },
+      ] },
+    ]);
+  });
+
+  it('checks the size and contents of membership requests', async () => {
+    const { ctx } = twoLifters();
+    const name = 'Taylor Johnson';
+    const entry = { name, memberId: '555' };
+    for (const memberships of [[{ name, memberId: ' ' }], Array.from({ length: 101 }, () => entry)]) {
+      expect(await statusOf(handlerOf(byNames)(ctx, { names: [name], memberships }))).toBe(400);
+      expect(await statusOf(handlerOf(bests)(ctx, { names: [name], memberships, cutoffDate: '2025-01-01' }))).toBe(400);
+    }
+  });
+
   it('refuses an empty name, an empty lifter and a malformed date', async () => {
     const { ctx } = twoLifters();
-    await expect(ask(ctx, { name: ' ' })).rejects.toThrow();
-    await expect(ask(ctx, { name: 'Taylor Johnson', lifter: '' })).rejects.toThrow();
-    await expect(ask(ctx, { name: 'Taylor Johnson', cutoffDate: '2025-13-01' })).rejects.toThrow();
+    expect(await statusOf(ask(ctx, { name: ' ' }))).toBe(400);
+    expect(await statusOf(ask(ctx, { name: 'Taylor Johnson', lifter: '' }))).toBe(400);
+    expect(await statusOf(ask(ctx, { name: 'Taylor Johnson', cutoffDate: '2025-13-01' }))).toBe(400);
   });
 });
 
@@ -321,4 +416,17 @@ describe('Canadian athlete choices', () => {
     expect(await ask(ctx,options)).toMatchObject({kind:'choose',other_results:0,lifters:expect.arrayContaining([expect.objectContaining({results:2,wso:'Ontario'})])});
     expect(rowsOf(await ask(ctx,{...options,membership:'123'}))).toEqual([['Kentucky Open','1234']]);
   });
+});
+
+it('charges one membership and all its names once per distinct number to the read budget', async () => {
+  const { ctx } = fakeMutationCtx({
+    lifter_memberships: [{ membership: '111111', athleteId: 'alex' }],
+    lifter_names: [{ athleteId: 'alex', nameKey: 'alex smith' }, { athleteId: 'alex', nameKey: 'alex doe' }],
+  });
+  const entries = ['Alex Smith', 'Alex Doe'].map((name) => ({ name, memberId: '111111' }));
+  const lookup = (left: number) => liftersOfEntries(ctx as never, entries, {
+    documents: { left }, otherRanges: 0, overflow: 'membership read limit',
+  });
+  expect(await lookup(3)).toEqual(new Map(entries.map((entry) => [entry, 'alex'])));
+  await expect(lookup(2)).rejects.toMatchObject({ data: { status: 413 } });
 });

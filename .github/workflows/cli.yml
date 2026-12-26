@@ -3,9 +3,9 @@ name: CLI CI
 on:
   push:
     branches: [main, master]
-    paths: ["cli/**", "crates/**", "convex/**", "fixtures/wire/**", "fixtures/title-case.json", "jest/fast-check-config.js", ".github/workflows/cli.yml", "scripts/check-cli-changelog.ts", "scripts/check/cli-changelog.ts", "scripts/check/repository-files.ts"]
+    paths: ["cli/**", "crates/**", "convex/**", "fixtures/wire/**", "fixtures/title-case.json", "fixtures/performances.json", "jest/fast-check-config.js", ".github/workflows/cli.yml", "scripts/check-cli-changelog.ts", "scripts/check/cli-changelog.ts", "scripts/check/repository-files.ts"]
   pull_request:
-    paths: ["cli/**", "crates/**", "convex/**", "fixtures/wire/**", "fixtures/title-case.json", "jest/fast-check-config.js", ".github/workflows/cli.yml", "scripts/check-cli-changelog.ts", "scripts/check/cli-changelog.ts", "scripts/check/repository-files.ts"]
+    paths: ["cli/**", "crates/**", "convex/**", "fixtures/wire/**", "fixtures/title-case.json", "fixtures/performances.json", "jest/fast-check-config.js", ".github/workflows/cli.yml", "scripts/check-cli-changelog.ts", "scripts/check/cli-changelog.ts", "scripts/check/repository-files.ts"]
   workflow_dispatch:
 
 permissions:

@@ -8,17 +8,7 @@ use crate::shared::{
 };
 use crate::utils::api::{queries, query_with};
 use leptos::prelude::*;
-use meetcal_wire::answers::{WrappedAnswer, WrappedStats};
-use serde::Serialize;
-
-#[derive(Clone, Debug, PartialEq, Serialize)]
-#[serde(rename_all = "camelCase")]
-struct WrappedRequest {
-    query: String,
-    year: i32,
-    #[serde(skip_serializing_if = "std::ops::Not::not")]
-    picked: bool,
-}
+use meetcal_wire::answers::{WrappedAnswer, WrappedRequest, WrappedStats};
 
 const WRAPPED_YEARS: std::ops::RangeInclusive<i32> = 1900..=2100;
 
@@ -49,21 +39,27 @@ fn wrapped_request(
     } else {
         wrapped_year(year).ok()?
     };
-    Some(WrappedRequest {
-        query: athlete.to_owned(),
-        year,
-        picked: picked == PICKED_FROM_THE_MATCHES,
-    })
+    let selection_year = match picked {
+        PICKED_FROM_THE_MATCHES => Some(year),
+        _ => wrapped_year(picked).ok(),
+    };
+    Some(WrappedRequest::new(athlete, year, selection_year))
 }
 
 struct WrappedFields {
     athlete: String,
     year: String,
     year_problem: Option<String>,
+    selection_year: Option<i32>,
 }
 
 impl WrappedFields {
-    fn of(athlete: String, year_in_address: String, current_year: i32) -> Self {
+    fn of(
+        athlete: String,
+        year_in_address: String,
+        current_year: i32,
+        selection_year: Option<i32>,
+    ) -> Self {
         let year = if year_in_address.is_empty() {
             current_year.to_string()
         } else {
@@ -71,6 +67,7 @@ impl WrappedFields {
         };
         Self {
             athlete,
+            selection_year,
             year_problem: wrapped_year(&year).err(),
             year,
         }
@@ -97,6 +94,7 @@ pub fn Wrapped() -> impl IntoView {
             athlete_in_address.get(),
             year_in_address.get(),
             current_year,
+            request.with(|current| current.as_ref().and_then(WrappedRequest::selection_year)),
         )
     });
     let wrapped = Load::new(
@@ -108,8 +106,12 @@ pub fn Wrapped() -> impl IntoView {
         },
     );
     let build = move || {
-        let (athlete, year) = fields.with_untracked(|fields| {
-            (fields.athlete.trim().to_owned(), wrapped_year(&fields.year))
+        let (athlete, year, selected) = fields.with_untracked(|fields| {
+            (
+                fields.athlete.trim().to_owned(),
+                wrapped_year(&fields.year),
+                fields.selection_year,
+            )
         });
         if athlete.is_empty() {
             return;
@@ -118,16 +120,26 @@ pub fn Wrapped() -> impl IntoView {
         let Ok(year) = year else {
             return;
         };
-        let asked = WrappedRequest {
-            query: athlete.clone(),
-            year,
-            picked: false,
-        };
-        page.ask(
-            wrapped,
-            &asked,
-            &[("athlete", &athlete), ("year", &year.to_string())],
-        );
+        let selected = selected.map(|original| {
+            if WrappedRequest::is_choice(&athlete) {
+                original
+            } else {
+                year
+            }
+        });
+        let asked = WrappedRequest::new(&athlete, year, selected);
+        let year_text = year.to_string();
+        let mut params = vec![("athlete", athlete.as_str()), ("year", &year_text)];
+        let picked;
+        if let Some(original) = selected {
+            picked = if original == year {
+                PICKED_FROM_THE_MATCHES.to_owned()
+            } else {
+                original.to_string()
+            };
+            params.push(("picked", &picked));
+        }
+        page.ask(wrapped, &asked, &params);
     };
     let pick = Callback::new(move |(athlete, year): (String, i32)| {
         page.show(
@@ -143,7 +155,7 @@ pub fn Wrapped() -> impl IntoView {
         <form class="data-query-form" on:submit=move |event| { event.prevent_default(); build(); }>
             <AthleteAutocomplete
                 value=Signal::derive(move || fields.with(|fields| fields.athlete.clone()))
-                on_change=move |athlete| fields.update(|fields| fields.athlete = athlete)
+                on_change=move |athlete| fields.update(|fields| { fields.athlete = athlete; fields.selection_year = None; })
                 input_id="wrapped-athlete"
                 wrapper_class="data-query-grow"
             />
@@ -268,18 +280,14 @@ mod tests {
     }
 
     fn request(query: &str) -> WrappedRequest {
-        WrappedRequest {
-            query: query.to_owned(),
-            year: 2026,
-            picked: false,
-        }
+        WrappedRequest::new(query, 2026, None)
     }
 
     #[test]
     fn the_form_starts_from_the_address_and_says_when_its_year_cannot_be_built() {
-        let blank = WrappedFields::of(String::new(), String::new(), 2027);
+        let blank = WrappedFields::of(String::new(), String::new(), 2027, None);
         assert_eq!((blank.year.as_str(), blank.year_problem), ("2027", None));
-        let bad = WrappedFields::of("Ann Lee".to_owned(), "1066".to_owned(), 2027);
+        let bad = WrappedFields::of("Ann Lee".to_owned(), "1066".to_owned(), 2027, None);
         assert_eq!(
             (bad.athlete.as_str(), bad.year.as_str()),
             ("Ann Lee", "1066")
@@ -292,19 +300,16 @@ mod tests {
         assert_eq!(wrapped_request("", "2026", "", 2027), None);
         assert_eq!(
             wrapped_request("Ann Lee", "2026", "", 2027),
-            Some(WrappedRequest {
-                query: "Ann Lee".to_owned(),
-                year: 2026,
-                picked: false
-            })
+            Some(request("Ann Lee"))
         );
         assert_eq!(
             wrapped_request("Ann Lee", "", "", 2027).map(|request| request.year),
             Some(2027)
         );
         assert_eq!(
-            wrapped_request("Ann Lee", "2026", "1", 2027).map(|request| request.picked),
-            Some(true)
+            wrapped_request("Ann Lee", "2026", "1", 2027)
+                .and_then(|request| request.selection_year()),
+            Some(2026)
         );
         assert_eq!(wrapped_request("Ann Lee", "20x6", "", 2027), None);
         assert_eq!(wrapped_request("Ann Lee", "1066", "", 2027), None);
@@ -316,13 +321,15 @@ mod tests {
             serde_json::to_value(request("Test Athlete")).unwrap(),
             json!({"query": "Test Athlete", "year": 2026})
         );
-        let picked = WrappedRequest {
-            picked: true,
-            ..request("Ann Smith")
-        };
+        let picked = WrappedRequest::new("Ann Smith", 2026, Some(2026));
         assert_eq!(
             serde_json::to_value(picked).unwrap(),
             json!({"query": "Ann Smith", "year": 2026, "picked": true})
+        );
+        let previous = wrapped_request("Ann Smith", "2025", "2026", 2027).unwrap();
+        assert_eq!(
+            serde_json::to_value(previous).unwrap(),
+            json!({"query": "Ann Smith", "year": 2025, "picked": true, "pickedYear": 2026})
         );
     }
 

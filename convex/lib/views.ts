@@ -158,7 +158,7 @@ function freshView(ctx: QueryCtx, key: string, header: { etag: string; meta?: st
   };
 }
 
-const ROSTER_KEYS_LOOKED_UP = 1500;
+export const ROSTER_KEYS_LOOKED_UP = 1500;
 const ROSTER_LOOKUP_BATCH = 250;
 const MAX_ATHLETE_HINTS_CHECKED = 200;
 

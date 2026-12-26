@@ -3,6 +3,7 @@ import * as Atom from "effect/reactivity/Atom";
 
 import type { AthleteBests } from "@/data/types/athletes";
 import { bestsLoaded } from "@/lib/athlete-bests";
+import { bestsKey, type BestsOwner } from "@/lib/athletes";
 import { viewAtom } from "@/lib/data/view-atom";
 import { thrownError } from "@/lib/effects";
 import { devWarn } from "@/lib/logger";
@@ -18,17 +19,17 @@ const untilIdle = Effect.callback<void>((resume) => {
 });
 
 export function lastYearBests() {
-  const view = viewAtom<{ name: string | null; bests: LastYearBests }>({ name: null, bests: null });
+  const view = viewAtom<{ key: string | null; bests: LastYearBests }>({ key: null, bests: null });
 
   return {
     view,
-    loaded: (name: string) =>
+    loaded: (athlete: BestsOwner) =>
       untilIdle.pipe(
-        Effect.andThen(bestsLoaded([name])),
-        Effect.map((byName): LastYearBests => byName[name] ?? emptyBests()),
+        Effect.andThen(bestsLoaded([athlete])),
+        Effect.map((bests): LastYearBests => bests[bestsKey(athlete)] ?? emptyBests()),
         Effect.tapError((failure) => Effect.sync(() => devWarn("Could not load last-year bests", thrownError(failure)))),
         Effect.catch(() => Effect.succeed<LastYearBests>("failed")),
-        Effect.flatMap((bests) => Atom.set(view, { name, bests })),
+        Effect.flatMap((bests) => Atom.set(view, { key: bestsKey(athlete), bests })),
       ),
   };
 }

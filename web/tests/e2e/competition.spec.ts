@@ -213,7 +213,24 @@ test("meet center joins details, schedule, start list, and full results", async 
   ]);
   await routeQuery(page, "meets:athletes", () => [entrantRow("Test Meet", "Test Athlete", { member_id: "1", weight_class: "+69" })]);
   await routeQuery(page, "results:byMeet", () => [completeResult, { ...completeResult, name: "Unweighed Athlete", total: 200, body_weight: 0 }]);
-  await routeQuery(page, "results:search", () => resultsOf("Test Athlete", [completeResult]));
+  const requests: Fields[] = [];
+  await routeQuery(page, "results:athlete", ({ name, membership, lifter }) => {
+    requests.push({ name, membership, lifter });
+    const registration = membership === "1";
+    const id = registration ? "30003" : completeResult.lifter_id;
+    const label = registration ? "Age 16 · Florida" : "Age 37 · Carolina";
+    const meet = registration ? "Junior Open" : "Senior Open";
+    const picked = { name: "jordan twin", lifter: "30003" };
+    return wireRow("results:athlete", {
+      lifter: wireRow("results:athlete", { id, name: "Test Athlete", label }, "lifter", picked),
+      json: JSON.stringify([{ ...completeResult, lifter_id: id, meet }]),
+    }, "", picked);
+  });
+  const searches: Fields[] = [];
+  await routeQuery(page, "results:search", (args) => {
+    searches.push(args);
+    return nameSuggestions([]);
+  });
   await openApp(page, "/meet-center");
   const meetHook = page.locator(".atlas-hook").getByRole("link", { name: "Start Free" });
   await expect(meetHook).toHaveCount(0);
@@ -249,7 +266,13 @@ test("meet center joins details, schedule, start list, and full results", async 
   await expect(page.locator("tbody")).toContainText("69+kg");
   await expect(page.locator("tbody")).toContainText("Women");
   await expect(page.locator("tbody")).not.toContainText("Female");
-  await expect(page.locator("tbody").getByRole("link", { name: "Test Athlete" })).toHaveAttribute("href", "/results?athlete=Test%20Athlete&membership=1");
+  const registration = page.locator("tbody").getByRole("link", { name: "Test Athlete" });
+  await expect(registration).toHaveAttribute("href", "/results?athlete=Test%20Athlete&membership=1");
+  await registration.click();
+  await expect(page.getByText("Results for Test Athlete · Age 16 · Florida")).toBeVisible();
+  await expect(page.getByRole("cell", { name: "Junior Open" })).toBeVisible();
+  await expect(page.getByRole("cell", { name: "Senior Open" })).toHaveCount(0);
+  await page.goBack();
 
   await page.getByRole("button", { name: "Full Results", exact: true }).click();
   await expect(page).toHaveURL(/section=results$/);
@@ -262,7 +285,14 @@ test("meet center joins details, schedule, start list, and full results", async 
   await expect(meetHook).toBeVisible();
   await page.getByRole("link", { name: "Test Athlete" }).click();
   await expect(page).toHaveURL(new RegExp(`/results\\?athlete=Test%20Athlete&lifter=${completeResult.lifter_id}$`));
-  await expect(page.getByText("Results for")).toBeVisible();
+  await expect(page.getByText("Results for Test Athlete · Age 37 · Carolina")).toBeVisible();
+  await expect(page.getByRole("cell", { name: "Senior Open" })).toBeVisible();
+  await expect(page.getByRole("cell", { name: "Junior Open" })).toHaveCount(0);
+  expect(requests).toEqual([
+    { name: "Test Athlete", membership: "1" },
+    { name: "Test Athlete", lifter: completeResult.lifter_id },
+  ]);
+  expect(searches).toEqual([]);
 });
 
 test("club and WSO dashboards expose meet performance metrics", async ({ page }) => {

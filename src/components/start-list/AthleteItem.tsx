@@ -51,7 +51,7 @@ export const AthleteItem = React.memo(function AthleteItem({
       setTimeout(() => onExpand(expandKey), 50);
     }
   }, [toggle, onExpand, expandKey]);
-  const yearBests = useLastYearBests(athlete.name, isExpanded && isSubscribed === true);
+  const yearBests = useLastYearBests(athlete, isExpanded && isSubscribed === true);
 
   const colors = Colors[currentTheme];
   const facts = athleteEntryFacts(athlete);

@@ -49,6 +49,7 @@ function addMatchingRows(matchesByName: ReadonlyMap<string, MeetRowsMatch>, meet
   for (const result of meetResults) {
     const match = matchesByName.get(normalizeAthleteName(result.name));
     if (!match) continue;
+    if (typeof result.event_id !== 'string' || typeof result.date !== 'string') throw new TypeError('Unreadable saved meet result');
     const event = JSON.stringify([`${result.event_id || result.meet}`, result.date]);
     const newestCopy = match.meetOfEvent.get(event) ?? meetId;
     if (newestCopy !== meetId) continue;

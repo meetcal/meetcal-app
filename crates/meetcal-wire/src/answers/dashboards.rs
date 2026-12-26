@@ -112,6 +112,12 @@ mod tests {
                 )
             })
             .collect();
-        assert_eq!(shapes, [(2, 2, Some(3), WsoCoverage::Partial, 2)]);
+        assert_eq!(
+            shapes,
+            [
+                (2, 2, Some(3), WsoCoverage::Partial, 2),
+                (1, 0, Some(3), WsoCoverage::Partial, 1),
+            ]
+        );
     }
 }

@@ -1,8 +1,10 @@
 import * as Effect from 'effect/Effect';
 
+import { readWriteRevision, type WriteRevision as SavedSessionWriteRevision } from '../../../convex/lib/savedSessionWrites';
 import { assertArray, assertHasFields, assertObject } from '@/lib/api/api-validators';
 import { reading, requested, requireToken } from '@/lib/api/meetcal-api';
 import type { ApiCall } from '@/lib/api/transport';
+import { isRecord } from '@/lib/is-record';
 
 export type ApiSavedSession = {
   session_id: string;
@@ -17,6 +19,8 @@ export type ApiSavedSession = {
   updated_at: number;
 };
 
+const isUnusableNumber = (value: unknown): boolean => typeof value === 'number' && (!Number.isInteger(value) || value < 1);
+
 function readApiSavedSession(row: unknown, index: number): ApiSavedSession {
   const obj = assertHasFields(row, `/users/me/saved-sessions[${index}]`, [
     'session_id',
@@ -26,16 +30,16 @@ function readApiSavedSession(row: unknown, index: number): ApiSavedSession {
     'athlete_names',
     'updated_at',
   ]);
-  if (typeof obj.session_id !== 'string' || obj.session_id.length === 0) {
+  if (typeof obj.session_id !== 'string' || obj.session_id.trim().length === 0) {
     throw new Error(`/users/me/saved-sessions[${index}] has invalid session_id`);
   }
-  if (typeof obj.meet !== 'string' || obj.meet.length === 0) {
+  if (typeof obj.meet !== 'string' || obj.meet.trim().length === 0) {
     throw new Error(`/users/me/saved-sessions[${index}] has invalid meet`);
   }
-  if (typeof obj.session_number !== 'number' || !Number.isFinite(obj.session_number)) {
+  if (typeof obj.session_number !== 'number') {
     throw new Error(`/users/me/saved-sessions[${index}] has invalid session_number`);
   }
-  if (typeof obj.platform !== 'string') {
+  if (typeof obj.platform !== 'string' || obj.platform.trim().length === 0) {
     throw new Error(`/users/me/saved-sessions[${index}] has invalid platform`);
   }
   if (!Array.isArray(obj.athlete_names) || !obj.athlete_names.every((name) => typeof name === 'string')) {
@@ -58,26 +62,25 @@ function readApiSavedSession(row: unknown, index: number): ApiSavedSession {
   };
 }
 
-export interface SavedSessionWriteRevision {
-  device: string;
-  rev: number;
-}
+export type { SavedSessionWriteRevision };
 
-export const MAX_SAVED_SESSION_DEVICE_LEN = 64;
+export type WriteReceipt = { superseded?: boolean };
+
+function readOrder({ superseded }: Record<string, unknown>): WriteReceipt {
+  if (superseded !== undefined && typeof superseded !== 'boolean') {
+    throw new Error('Invalid saved session acknowledgement');
+  }
+  return superseded ? { superseded } : {};
+}
 
 function writeRevisionArgs(
   revision: SavedSessionWriteRevision | undefined,
   label: string,
 ): Partial<SavedSessionWriteRevision> {
   if (revision === undefined) return {};
-  const { device, rev } = revision;
-  if (typeof device !== 'string' || device.trim() === '' || Array.from(device).length > MAX_SAVED_SESSION_DEVICE_LEN) {
-    throw new Error(`${label} requires a device id of 1 to ${MAX_SAVED_SESSION_DEVICE_LEN} characters`);
-  }
-  if (typeof rev !== 'number' || !Number.isSafeInteger(rev) || rev < 1) {
-    throw new Error(`${label} requires a rev that is a whole number from 1`);
-  }
-  return { device, rev };
+  const order = readWriteRevision(revision);
+  if (typeof order === 'string' || !order) throw new Error(`${label} requires a valid write revision (${order})`);
+  return order;
 }
 
 type SavedSessionsCall = Pick<ApiCall, 'path' | 'fn' | 'args'>;
@@ -97,7 +100,13 @@ const LIST_PATH = '/users/me/saved-sessions';
 
 function readSavedSessionRows(response: unknown): ApiSavedSession[] {
   assertObject(response, LIST_PATH);
-  return assertArray(response.sessions, `${LIST_PATH}.sessions`).map(readApiSavedSession);
+  return assertArray(response.sessions, `${LIST_PATH}.sessions`).flatMap((row, index) => {
+    if (isRecord(row) && isUnusableNumber(row.session_number)) {
+      console.error(`${LIST_PATH}[${index}] has no usable session number; leaving it out`);
+      return [];
+    }
+    return [readApiSavedSession(row, index)];
+  });
 }
 
 export const savedSessionRows = Effect.fnUntraced(function* (token: string) {
@@ -106,12 +115,12 @@ export const savedSessionRows = Effect.fnUntraced(function* (token: string) {
   return yield* reading(() => readSavedSessionRows(response));
 });
 
-function readPutReceipt(response: unknown): { session_id: string; updated_at: number } {
+function readPutReceipt(response: unknown, sessionId: string): WriteReceipt & { session_id: string; updated_at: number } {
   const row = assertHasFields(response, 'putSavedSession', ['session_id', 'updated_at']);
-  if (typeof row.session_id !== 'string' || typeof row.updated_at !== 'number') {
+  if (row.session_id !== sessionId || typeof row.updated_at !== 'number' || !Number.isFinite(row.updated_at)) {
     throw new Error('putSavedSession returned an invalid payload');
   }
-  return { session_id: row.session_id, updated_at: row.updated_at };
+  return { session_id: row.session_id, updated_at: row.updated_at, ...readOrder(row) };
 }
 
 export const savedSessionPut = (
@@ -134,12 +143,12 @@ export const savedSessionPut = (
     token,
     { path: `${LIST_PATH}/${sessionId}`, fn: 'users:putSavedSession', args: { sessionId, ...body } },
     revision,
-  ).pipe(Effect.flatMap((response) => reading(() => readPutReceipt(response))));
+  ).pipe(Effect.flatMap((response) => reading(() => readPutReceipt(response, sessionId))));
 
-function readDeleteReceipt(response: unknown): { deleted: boolean } {
-  const { deleted } = assertHasFields(response, 'deleteSavedSession', ['deleted']);
-  if (typeof deleted !== 'boolean') throw new Error('deleteSavedSession returned an invalid payload');
-  return { deleted };
+function readDeleteReceipt(response: unknown): WriteReceipt & { deleted: boolean } {
+  const receipt = assertHasFields(response, 'deleteSavedSession', ['deleted']);
+  if (typeof receipt.deleted !== 'boolean') throw new Error('deleteSavedSession returned an invalid payload');
+  return { deleted: receipt.deleted, ...readOrder(receipt) };
 }
 
 export const savedSessionDeleted = (token: string, sessionId: string, revision?: SavedSessionWriteRevision) =>
@@ -150,12 +159,13 @@ export const savedSessionDeleted = (token: string, sessionId: string, revision?:
     revision,
   ).pipe(Effect.flatMap((response) => reading(() => readDeleteReceipt(response))));
 
-function readDeleteAllReceipt(response: unknown): { deleted_count: number } {
-  const { deleted_count: count } = assertHasFields(response, 'deleteSavedSessions', ['deleted_count']);
-  if (typeof count !== 'number' || !Number.isFinite(count)) {
+function readDeleteAllReceipt(response: unknown): WriteReceipt & { deleted_count: number } {
+  const receipt = assertHasFields(response, 'deleteSavedSessions', ['deleted_count']);
+  const count = receipt.deleted_count;
+  if (typeof count !== 'number' || !Number.isSafeInteger(count) || count < 0) {
     throw new Error('deleteSavedSessions returned an invalid payload');
   }
-  return { deleted_count: count };
+  return { deleted_count: count, ...readOrder(receipt) };
 }
 
 export const savedSessionsDeleted = (token: string, meet?: string, revision?: SavedSessionWriteRevision) =>
