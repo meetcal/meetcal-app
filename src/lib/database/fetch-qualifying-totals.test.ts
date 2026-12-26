@@ -1,25 +1,14 @@
-import { jsonTransportStub } from "@/test-support/json-transport-stub";
-import { setApiTransportForTests } from "@/lib/api/transport";
 import { qualifyingTotalsResource } from "@/lib/database/fetch-qualifying-totals";
 import { readCopy, saveCopy } from "@/test-support/offline-cache";
-import { subscribeTestUser } from "@/test-support/subscriber";
+import { answerReferenceReads, mockGetJsonArray } from "@/test-support/reference-reads";
 import { promised } from "@/lib/effects";
-
-beforeEach(subscribeTestUser);
-
-const mockGetJsonArray = jest.fn();
 
 jest.mock("@/lib/networkUtils", () => ({
   isNetworkAvailable: jest.fn(async () => true),
 }));
 jest.mock("@/lib/database/offline-cache", () => jest.requireActual("@/test-support/offline-cache"));
 
-beforeAll(() => {
-  setApiTransportForTests(jsonTransportStub((path, query) => mockGetJsonArray(path, query)));
-});
-afterAll(() => {
-  setApiTransportForTests(null);
-});
+answerReferenceReads();
 
 const fetchQualifyingTotals = async () => (await promised(qualifyingTotalsResource.revalidate())).data;
 
@@ -33,15 +22,6 @@ const row = (overrides: Record<string, unknown>) => ({
 });
 
 describe("qualifyingTotalsResource", () => {
-  beforeEach(() => {
-    jest.clearAllMocks();
-    saveCopy.mockImplementation(async (_key: string, data: unknown) => ({
-      data,
-      lastSynced: 1,
-    }));
-    readCopy.mockResolvedValue(null);
-  });
-
   it("drops malformed rows instead of failing the whole payload", async () => {
     mockGetJsonArray.mockResolvedValue([
       row({}),

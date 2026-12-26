@@ -1,38 +1,18 @@
-import { jsonTransportStub } from "@/test-support/json-transport-stub";
-import { setApiTransportForTests } from "@/lib/api/transport";
 import { adaptiveRecordsFor, adaptiveRecordsResource } from "@/lib/database/fetch-adaptive-records";
 import { readCopy, saveCopy } from "@/test-support/offline-cache";
-import { subscribeTestUser } from "@/test-support/subscriber";
+import { answerReferenceReads, mockGetJsonArray } from "@/test-support/reference-reads";
 import { promised } from "@/lib/effects";
-
-beforeEach(subscribeTestUser);
-
-const mockGetJsonArray = jest.fn();
 
 jest.mock("@/lib/networkUtils", () => ({
   isNetworkAvailable: jest.fn(async () => true),
 }));
 jest.mock("@/lib/database/offline-cache", () => jest.requireActual("@/test-support/offline-cache"));
 
-beforeAll(() => {
-  setApiTransportForTests(jsonTransportStub((path, query) => mockGetJsonArray(path, query)));
-});
-afterAll(() => {
-  setApiTransportForTests(null);
-});
+answerReferenceReads();
 
 const fetchAdaptiveRecords = async () => (await promised(adaptiveRecordsResource.revalidate())).data;
 
 describe("adaptiveRecordsResource", () => {
-  beforeEach(() => {
-    jest.clearAllMocks();
-    saveCopy.mockImplementation(async (_key: string, data: unknown) => ({
-      data,
-      lastSynced: 1,
-    }));
-    readCopy.mockResolvedValue(null);
-  });
-
   it("drops rows without a weight class, normalizes the unit and nulls, and keeps the server's order", async () => {
     mockGetJsonArray.mockImplementation(async (_path: string, query: { gender: string }) =>
       query.gender === "Men"
