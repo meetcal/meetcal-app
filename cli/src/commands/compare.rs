@@ -5,7 +5,7 @@ use crate::utils::comparison::{ComparedYear, comparison_rows, comparisons};
 use crate::utils::filters::current_year;
 use crate::utils::output::{self, Report};
 use crate::utils::wrapped::{get_wrapped, other_names, unscored};
-use meetcal_wire::answers::{WrappedAnswer, WrappedStats};
+use meetcal_wire::answers::{WrappedAnswer, WrappedRequest, WrappedStats};
 
 #[derive(Parser)]
 #[command(
@@ -30,10 +30,18 @@ pub(crate) struct ComparedYears {
 pub async fn run(args: CompareArgs) -> Result<()> {
     let current = current_year();
     let previous = current - 1;
-    let (current_answer, previous_answer) = tokio::try_join!(
-        get_wrapped(&args.name, current),
-        get_wrapped(&args.name, previous),
+    let picked = WrappedRequest::is_choice(&args.name);
+    let previous_label_year = if picked { current } else { previous };
+    let (current_answer, mut previous_answer) = tokio::try_join!(
+        get_wrapped(&args.name, current, current),
+        get_wrapped(&args.name, previous, previous_label_year),
     )?;
+    if !picked
+        && matches!(previous_answer, WrappedAnswer::Ambiguous { .. })
+        && matches!(current_answer, WrappedAnswer::NoResults { .. })
+    {
+        previous_answer = get_wrapped(&args.name, previous, current).await?;
+    }
     let years = compared_years(
         &args.name,
         (previous, previous_answer),
@@ -68,8 +76,8 @@ pub(crate) fn compared_years(
             | WrappedAnswer::TooManyResults { .. }) => Err(unscored(name, year, other)),
         }
     };
-    let previous_year = read(previous, previous_answer)?;
     let current_year = read(current, current_answer)?;
+    let previous_year = read(previous, previous_answer)?;
 
     let display_name = match (&current_year, &previous_year) {
         (Some((athlete, _)), _) | (None, Some((athlete, _))) => athlete.clone(),

@@ -4,7 +4,7 @@ import { FIRST_WRAPPED_YEAR, LAST_WRAPPED_YEAR } from './requestLimits';
 import { apiError, requireNonEmpty } from './validation';
 import type { ApiLiftingResult } from './results';
 import { distinctLifts, type LiftedRow, withinOneEdition } from './performances';
-import { normalizeName } from './names';
+import { normalizeName, WRAPPED_CHOICE_SEPARATOR } from './names';
 import { hasNamesakes } from './lifterKeys';
 import { selectAthlete } from './athleteChoice';
 import { LIFTERS_OF_NAME_MAX } from './boundedRead';
@@ -172,8 +172,6 @@ export function selectWrapped(search: SearchAnswer): WrappedAnswer {
   }
 }
 
-const PICK_SEPARATOR = ' · ';
-
 function wrappedYear(year: number) {
   if (!Number.isInteger(year) || year < FIRST_WRAPPED_YEAR || year > LAST_WRAPPED_YEAR) {
     throw apiError(400, 'year must be a four-digit year');
@@ -186,7 +184,7 @@ export function wrappedRequest(args: { query: string; year: number; picked?: boo
   const year = wrappedYear(args.year);
   const labelYear = args.pickedYear === undefined ? year : wrappedYear(args.pickedYear);
   const selection = args.picked ? args.query.trim() : '';
-  const separator = selection.indexOf(PICK_SEPARATOR);
+  const separator = selection.indexOf(WRAPPED_CHOICE_SEPARATOR);
   const name = separator > 0 ? selection.slice(0, separator) : args.query;
   return { name, labelYear, selection: separator > 0 ? selection : null };
 }
@@ -199,13 +197,13 @@ export function wrappedChoices(name: string, year: number, profiles: ReadonlyMap
     const age = profile?.birthYear === undefined ? null : groupOfAge(year - profile.birthYear);
     const wso = profile?.wso?.trim() || 'Unknown WSO';
     const category = age === null ? 'Unknown Age Category' : titleCase(age);
-    labels.set(id, id === undefined ? 'Other Results' : [wso, category].join(PICK_SEPARATOR));
+    labels.set(id, id === undefined ? 'Other Results' : [wso, category].join(WRAPPED_CHOICE_SEPARATOR));
   }
   const sameLabel = groupBy(labels.keys(), (id) => labels.get(id));
   return [...labels].map(([id, label]) => {
     const same = sameLabel.get(label) ?? [];
     const ordinal = same.length > 1 ? ' #' + (same.indexOf(id) + 1) : '';
-    return { id, label: `${name}${PICK_SEPARATOR}${label}${ordinal}` };
+    return { id, label: `${name}${WRAPPED_CHOICE_SEPARATOR}${label}${ordinal}` };
   }).sort((a, b) => compareBytes(a.label, b.label));
 }
 

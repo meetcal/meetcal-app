@@ -1,6 +1,36 @@
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 use crate::envelope::sent_or_null;
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WrappedRequest {
+    pub query: String,
+    pub year: i32,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    picked: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    picked_year: Option<i32>,
+}
+
+impl WrappedRequest {
+    pub fn new(query: &str, year: i32, selected: Option<i32>) -> Self {
+        Self {
+            query: query.to_owned(),
+            year,
+            picked: selected.is_some(),
+            picked_year: selected.filter(|original| *original != year),
+        }
+    }
+
+    pub fn is_choice(query: &str) -> bool {
+        query.contains(" · ")
+    }
+
+    pub fn selection_year(&self) -> Option<i32> {
+        self.picked.then_some(self.picked_year.unwrap_or(self.year))
+    }
+}
 
 #[derive(Clone, Debug, Default, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
@@ -78,6 +108,7 @@ mod tests {
                 "none",
                 "tooManyResults",
                 "narrow",
+                "none",
                 "ambiguous",
                 "athlete",
             ]
@@ -90,10 +121,12 @@ mod tests {
         else {
             panic!("Missing shared name and selection");
         };
+        assert!(names.iter().all(|label| WrappedRequest::is_choice(label)));
+        assert!(!WrappedRequest::is_choice(name));
         assert!(
             names
                 .iter()
-                .any(|label| label == "Jordan Twin · Carolina · Masters (2026)")
+                .any(|label| label == "Jordan Twin · Carolina · Masters")
         );
         assert_eq!(name, "Jordan Twin");
         assert_eq!(stats.total_meets, 2);

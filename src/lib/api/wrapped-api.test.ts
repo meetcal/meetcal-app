@@ -32,6 +32,8 @@ describe('fetchWrapped', () => {
     expect(lastCall().token).toBeUndefined();
     await fetchWrapped('Ada', 2026, 2026);
     expect(lastCall().args).toEqual({ query: 'Ada', year: 2026, picked: true });
+    await fetchWrapped('Ada', 2025, 2026);
+    expect(lastCall().args).toEqual({ query: 'Ada', year: 2025, picked: true });
     await fetchWrapped('Ada · Florida · Junior', 2025, 2026);
     expect(lastCall().args).toEqual({ query: 'Ada · Florida · Junior', year: 2025, picked: true, pickedYear: 2026 });
   });

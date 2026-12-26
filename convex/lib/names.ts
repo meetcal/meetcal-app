@@ -1,3 +1,5 @@
+export const WRAPPED_CHOICE_SEPARATOR = ' · ';
+
 export function normalizeName(name: string): string {
   return name.normalize('NFC').split(/\s+/).filter(Boolean).join(' ').toLowerCase();
 }
