@@ -11,6 +11,7 @@ import {
 } from "@/lib/database/queries";
 import { isNetworkAvailable } from "@/lib/networkUtils";
 import { historyForNames, startEarlyHistory } from "@/lib/session-history";
+import { SubscriptionUnchecked } from "@/lib/subscription-unchecked";
 import { ATTEMPT_HISTORY_YEARS, getHistoryCutoffDate } from "@/utils/dateTime";
 import { useCallback, useEffect, useRef, useState } from "react";
 
@@ -138,7 +139,7 @@ export function useAttemptEstimates({
     } catch (error) {
       if (isStale()) return;
       console.error("Error loading data:", error);
-      setLoadIssue("failed");
+      setLoadIssue(error instanceof SubscriptionUnchecked ? "unchecked" : "failed");
     } finally {
       if (!isStale()) {
         setLoading(false);

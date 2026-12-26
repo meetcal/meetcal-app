@@ -331,7 +331,7 @@ describe('loading athlete results', () => {
     };
     const screen = openScreen(makeLoad({ answered: first.load.answered, fetchFull }));
     await expect(screen.settled()).resolves.toBe('failed');
-    expect(screen.current().loadFailed).toBe(true);
+    expect(screen.current().loadError).toBe('offline');
   });
 
   it('forgets the last failure as soon as it tries again', async () => {
@@ -342,12 +342,12 @@ describe('loading athlete results', () => {
     });
     const screen = openScreen({ load, painted });
     await screen.settled();
-    expect(screen.current()).toMatchObject({ loading: false, loadFailed: true, loadOutcome: 'failed' });
+    expect(screen.current()).toMatchObject({ loading: false, loadError: 'offline', loadOutcome: 'failed' });
 
     const retry = deferred<AthleteLookup>();
     load.fetchFull = () => retry.promise;
     screen.again();
-    expect(screen.current()).toMatchObject({ loading: true, loadFailed: false, loadOutcome: null });
+    expect(screen.current()).toMatchObject({ loading: true, loadError: null, loadOutcome: null });
     screen.leave();
   });
 
@@ -511,7 +511,7 @@ describe('loading athlete results with a browsed copy', () => {
     mockBug = bug;
     const screen = openScreen({ load, painted });
     await expect(screen.settled()).resolves.toBe(outcome);
-    expect(screen.current()).toMatchObject({ loading: false, loadFailed: outcome === 'failed' });
+    expect(screen.current()).toMatchObject({ loading: false, loadError: outcome === 'failed' ? bug.message : null });
     expect(console.error).toHaveBeenCalledWith(message, bug);
   });
 

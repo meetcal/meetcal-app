@@ -9,6 +9,7 @@ import { isolateApiTests } from '@/test-support/api-test-state';
 import { apiRequestsStarted, MeetCalApiError, MeetCalApiTimeoutError, request } from '@/lib/api/meetcal-api';
 import { refreshServerEntitlement, fetchAccessPass } from '@/lib/api/entitlement-api';
 import { loadAccessPass } from '@/lib/access-pass';
+import { SubscriptionUnchecked } from '@/lib/subscription-unchecked';
 import { issueSiriToken, revokeApiToken } from '@/lib/api/siri-tokens-api';
 import { callQuery, taggedAnswer } from '@/test-support/json-transport-stub';
 import { answer, apiFailure, installTransport, queueTransport } from '@/test-support/recording-transport';
@@ -1015,7 +1016,7 @@ describe('premium reads and the access pass', () => {
       }
       return answer([])(call);
     });
-    await expect(fetchApiRecords()).rejects.toEqual(new TypeError('Network request failed'));
+    await expect(fetchApiRecords()).rejects.toThrow("MeetCal couldn't check your subscription right now");
     state = 'confirmed';
     await expect(fetchApiRecords()).resolves.toEqual([]);
     expect(dataCalls().filter((call) => call.fn === 'reference:records').map((call) => call.args.pass)).toEqual(['old', 'confirmed']);
@@ -1106,6 +1107,29 @@ describe('premium reads and the access pass', () => {
     await jest.advanceTimersByTimeAsync(ACCESS_PASS_TIMEOUT_MS + ACCESS_PASS_LAST_WAIT_MS);
     await read;
     expect(dataCalls()).toEqual([]);
+  });
+
+  it.each<[string, (fn: string) => Promise<unknown>]>([
+    ['the pass query keeps answering 503 slowly', () => new Promise((_, reject) => setTimeout(() => reject(apiFailure(503)), 400))],
+    ['the subscription check never answers', (fn) => (fn === 'accessPass:pass' ? Promise.reject(apiFailure(403)) : never())],
+  ])('says the subscription could not be checked when a held pass is refused and %s', async (_how, check) => {
+    jest.useFakeTimers();
+    let holdsPass = false;
+    installTransport(
+      (call) => {
+        if (call.fn !== 'reference:records') return holdsPass ? check(call.fn) : { pass: 'held', rotatesAt: Date.now() + 86_400_000 };
+        if (holdsPass) throw apiFailure(403);
+        return { etag: '"r1"', json: '[]' };
+      },
+      undefined,
+      { retryReads: true },
+    );
+    setAccessPassSource(() => loadAccessPass(async () => 'clerk-token'));
+    await fetchApiRecords();
+    holdsPass = true;
+    const read = expect(fetchApiRecords()).rejects.toBeInstanceOf(SubscriptionUnchecked);
+    await jest.advanceTimersByTimeAsync(ACCESS_PASS_LAST_WAIT_MS);
+    await read;
   });
 
   it('never sends a read the server gives no pass for, and fails it as the server would have', async () => {

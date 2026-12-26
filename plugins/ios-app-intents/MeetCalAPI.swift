@@ -343,6 +343,7 @@ enum PassRefusal: Error {
     case notSubscribed
     case unconfirmed
     case needsApp
+    case unchecked
     case unreachable
 }
 
@@ -562,7 +563,7 @@ actor MeetCalAPI {
         }
         let result = await sharedPassFetch(with: token)
         guard currentToken()?.tokenId == token.tokenId else { return .failure(.needsApp) }
-        if case .failure(.unreachable) = result, let held = heldPass, held.tokenId == token.tokenId {
+        if case .failure(let refusal) = result, refusal == .unreachable || refusal == .unchecked, let held = heldPass, held.tokenId == token.tokenId {
             return .success(held.pass)
         }
         return result.map(\.pass)
@@ -583,7 +584,7 @@ actor MeetCalAPI {
             heldPass = pass
             Self.persist(pass)
             UserDefaults.standard.removeObject(forKey: Self.refusedTokenKey)
-        case .failure(.unreachable): break
+        case .failure(.unreachable), .failure(.unchecked): break
         case .failure(.notSubscribed):
             forgetPass()
             UserDefaults.standard.set(token.tokenId, forKey: Self.refusedTokenKey)
@@ -614,7 +615,7 @@ actor MeetCalAPI {
                 return .failure(Self.refusal(from: error))
             }
         } catch {
-            return .failure(.unreachable)
+            return .failure(Self.refusal(from: error))
         }
     }
 
@@ -622,6 +623,7 @@ actor MeetCalAPI {
         switch error {
         case MeetCalAPIError.functionFailed(status: 401), MeetCalAPIError.badStatus(401): return .needsApp
         case MeetCalAPIError.functionFailed(status: 403): return .notSubscribed
+        case MeetCalAPIError.functionFailed: return .unchecked
         default: return .unreachable
         }
     }

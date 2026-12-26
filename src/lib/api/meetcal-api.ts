@@ -4,7 +4,8 @@ import * as Result from 'effect/Result';
 
 import { caught, promised, type Caught } from '@/lib/effects';
 import { isRecord } from '@/lib/is-record';
-import { accessPass, accessPassGeneration, awaitsAccessPassSource, isPremiumCall } from '@/lib/api/premium-queries';
+import { accessPass, accessPassGeneration, awaitsAccessPassSource, isPremiumCall, type PassProblem } from '@/lib/api/premium-queries';
+import { SubscriptionUnchecked } from '@/lib/subscription-unchecked';
 import {
   REQUEST_INACTIVITY_TIMEOUT_MS,
   startInactivityTimer,
@@ -78,13 +79,18 @@ function accessPassRequired(call: ApiCall): MeetCalApiError {
   return new MeetCalApiError(`${call.kind} ${call.path} failed with 401`, 401, body);
 }
 
+const withoutPass = (refusal: ApiFailure) => Effect.mapError(({ problem }: { problem: PassProblem }): ApiFailure => {
+  if (problem === 'refused') return refusal;
+  return problem === 'unchecked' ? requestDropped(new SubscriptionUnchecked()) : connectionFailure();
+});
+
 const isPassRefusal = (failure: ApiFailure) => failure instanceof MeetCalApiError && (failure.status === 401 || failure.status === 403);
 
 const failWhenOffline = Effect.promise(() => isNetworkAvailable()).pipe(Effect.flatMap((online) => (online ? Effect.void : Effect.fail(connectionFailure()))));
 
 const passAfterWaiting = (call: ApiCall) =>
   failWhenOffline.pipe(
-    Effect.andThen(accessPass({ retry: true }).pipe(Effect.mapError(({ entitled }) => (entitled ? connectionFailure() : accessPassRequired(call))))),
+    Effect.andThen(accessPass({ retry: true }).pipe(withoutPass(accessPassRequired(call)))),
   );
 
 export const requested = Effect.fnUntraced(function* (call: ApiCall, timeoutMs: number = REQUEST_INACTIVITY_TIMEOUT_MS) {
@@ -103,7 +109,7 @@ export const requested = Effect.fnUntraced(function* (call: ApiCall, timeoutMs: 
   return yield* sentWith(pass).pipe(
     Effect.catchIf((failure) => generation === accessPassGeneration() && isPassRefusal(failure), (refusal) =>
       accessPass({ refused: pass, retry: true }).pipe(
-        Effect.mapError(({ entitled }) => (entitled ? connectionFailure() : refusal)),
+        withoutPass(refusal),
         Effect.flatMap((fresh) => (fresh === pass ? Effect.fail(refusal) : sentWith(fresh))),
       ),
     ),
@@ -191,6 +197,7 @@ export function userCall(
   kind: ApiCall['kind'],
   token: string,
   args: Record<string, unknown> = {},
+  timeoutMs?: number,
 ): Promise<unknown> {
-  return request({ path, fn, kind, args, token });
+  return request({ path, fn, kind, args, token }, timeoutMs);
 }

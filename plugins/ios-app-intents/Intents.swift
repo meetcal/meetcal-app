@@ -72,6 +72,10 @@ enum PremiumGate {
         return ("\(message)", view)
     }
 
+    private static func messageAnswer(_ message: String, title: String, feature: PremiumFeature) -> (IntentDialog, SnippetListView) {
+        ("\(message)", SnippetListView(title: title, subtitle: nil, rows: [], emptyMessage: message, systemImage: feature.systemImage))
+    }
+
     static func refusedAnswer(_ feature: PremiumFeature) async -> (IntentDialog, SnippetListView) {
         failedAnswer(await MeetCalAPI.shared.lockedReason(), for: feature)
     }
@@ -84,15 +88,9 @@ enum PremiumGate {
         case .unconfirmed:
             return subscribeAnswer(feature, message: "Open MeetCal to subscribe or confirm your subscription, then ask again to see \(feature.noun).", subtitle: nil)
         case .needsApp:
-            let message = "Open MeetCal, then ask again to see \(feature.noun)."
-            let view = SnippetListView(
-                title: title,
-                subtitle: nil,
-                rows: [],
-                emptyMessage: message,
-                systemImage: feature.systemImage
-            )
-            return ("\(message)", view)
+            return messageAnswer("Open MeetCal, then ask again to see \(feature.noun).", title: title, feature: feature)
+        case .unchecked:
+            return messageAnswer("MeetCal couldn't check your subscription right now; please try again.", title: title, feature: feature)
         case .unreachable, nil:
             return (IntentFailure.dialog(), IntentFailure.view(title: title, systemImage: feature.systemImage))
         }

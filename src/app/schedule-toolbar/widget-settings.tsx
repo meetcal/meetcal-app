@@ -297,6 +297,7 @@ function WidgetSettingsContent() {
             <LoadFailureState
               subject={settingsFailed ? "Widget Settings" : "Widget Data"}
               isOffline={isOffline && !settingsFailed}
+              error={settingsFailed ? null : error}
               onRetry={retryFailed}
               style={styles.failure}
             />

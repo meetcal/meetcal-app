@@ -1,4 +1,6 @@
-export type EstimatesLoadIssue = "offline" | "failed" | null;
+import { SUBSCRIPTION_UNCHECKED_MESSAGE, SUBSCRIPTION_UNCHECKED_TITLE } from "@/lib/subscription-unchecked";
+
+export type EstimatesLoadIssue = "offline" | "unchecked" | "failed" | null;
 
 export type NoEstimatesCopy = { title: string; message: string };
 
@@ -9,6 +11,7 @@ export function noEstimatesCopy(loadIssue: EstimatesLoadIssue): NoEstimatesCopy 
       message: "This session isn't downloaded. Connect to the internet and try again.",
     };
   }
+  if (loadIssue === "unchecked") return { title: SUBSCRIPTION_UNCHECKED_TITLE, message: SUBSCRIPTION_UNCHECKED_MESSAGE };
   if (loadIssue === "failed") {
     return {
       title: "Couldn't Load Estimates",

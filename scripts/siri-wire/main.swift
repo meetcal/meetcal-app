@@ -186,7 +186,7 @@ func checkPremiumReads() async throws {
     do {
         _ = try await api.standards()
         throw Failure(description: "Pending verification unlocked a Siri read")
-    } catch PassRefusal.unreachable {}
+    } catch PassRefusal.unchecked {}
     try require(try await api.standards().first?.standard_a == 210, "First retry after rotation did not recover")
     SubscriptionServer.token = SiriToken(token: "other", tokenId: UUID().uuidString, expiresAt: .greatestFiniteMagnitude)
     do {
@@ -204,7 +204,7 @@ func checkPremiumReads() async throws {
     try require(!MeetCalAPI.canReadSavedData(offline: true, token: nil), "A signed-out reader read saved data")
     let signedOut = MeetCalAPI(config: config, currentToken: { nil })
     let reasons = [await api.lockedReason(), await api.lockedReason(), await api.lockedReason(), await signedOut.lockedReason()]
-    try require(reasons == [.unreachable, .notSubscribed, .needsApp, .unconfirmed], "Wrong locked reasons: \(reasons)")
+    try require(reasons == [.unchecked, .notSubscribed, .needsApp, .unconfirmed], "Wrong locked reasons: \(reasons)")
     try require(savedOffline(), "A confirmed account lost its saved data offline")
     SubscriptionServer.replies = [
         ("accessPass:pass", nil, denied),

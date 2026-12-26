@@ -193,6 +193,7 @@ describe("SubscriptionGate", () => {
     mockGetCustomerInfo.mockRejectedValueOnce(new Error("store unavailable"));
     const renderer = await mountGate();
     expect(texts(renderer)).toContain("Can't Confirm Your Subscription");
+    expect(texts(renderer).join(" ")).not.toContain("Connect to the internet");
     expect(texts(renderer)).not.toContain("Paywall");
     expect(mounts).toBe(0);
     mockGetCustomerInfo.mockResolvedValueOnce(customerInfo("meetcal_lifetime"));
