@@ -1,6 +1,7 @@
 import type { NamedTableInfo, OrderedQuery } from 'convex/server';
 import { isListOf, isRecord } from './json';
 import type { DataModel, Doc } from '../_generated/dataModel';
+import { sameEditionDates } from './dates';
 import { groupBy } from './groupBy';
 import { normalizeName } from './names';
 import { RESULT_COLUMNS } from './shrinkGuard';
@@ -32,6 +33,17 @@ export function resultBatches<T extends ResultIdentity & { eventId: string }>(ro
 }
 
 export const unresolvedResult = (row: Pick<Doc<'lifting_results'>, 'identityConflict' | 'lifterId' | 'lifterMatch'>) => row.identityConflict !== undefined && !row.lifterId && row.lifterMatch !== 'manual';
+
+const ATTEMPT_COLUMNS = ['snatch1', 'snatch2', 'snatch3', 'cj1', 'cj2', 'cj3'] as const;
+const LEAST_ATTEMPTS_TO_TELL_A_REPEAT = 2;
+
+const hasTellingNumbers = (row: ResultValues) =>
+  (row.bodyWeight ?? 0) > 0 && (row.total ?? 0) > 0 && ATTEMPT_COLUMNS.filter((column) => (row[column] ?? 0) !== 0).length >= LEAST_ATTEMPTS_TO_TELL_A_REPEAT;
+
+type EditionResult = ResultValues & Pick<Doc<'lifting_results'>, 'date' | 'eventId' | 'lifterMatch'>;
+
+export const editionItRepeats = <T extends EditionResult>(row: EditionResult, named: readonly T[]): T | undefined =>
+  hasTellingNumbers(row) ? named.find((other) => other.lifterMatch === 'history' && other.eventId !== row.eventId && !sameEditionDates(other.date, row.date) && sameResultValues(other, row)) : undefined;
 
 export const matchedToName = (row: Pick<Doc<'lifting_results'>, 'lifterId' | 'lifterMatch'>) => row.lifterMatch === 'manual' && !row.lifterId;
 

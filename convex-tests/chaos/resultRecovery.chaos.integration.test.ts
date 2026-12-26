@@ -872,6 +872,27 @@ it('removes by hand only what the source dropped, and refuses to rematch what a 
   expect(await t.action(internal.unresolvedResults.health, {})).toEqual({ unresolved: 0 });
 });
 
+it('never lets a result its source repeated from another edition count twice, and lets a person remove the copy', async () => {
+  const t = await backend();
+  const attempts = { snatch1: 108, snatch2: 111, cj1: 140 };
+  const nearby = ['2026-08-01', '2026-08-08', '2026-08-15'].map((date, i) => ({ ...first, eventId: `92000${i}`, meet: `Nearby ${i}`, date, total: 130 + i }));
+  const later = { ...heavier, ...attempts, eventId: '930000', date: '2027-09-11' };
+  const copy = { ...heavier, ...attempts };
+  await t.mutation(internal.ingest.upsertLifters, { sightings: [sighting('10')] });
+  await t.mutation(internal.ingest.upsertLiftingResults, { rows: [...nearby, later, first, copy] });
+  const asked = async (eventId: string) => (await t.query(internal.unresolvedResults.ofEvent, { eventId })).filter((row) => row.total === 251);
+  expect(await asked(first.eventId)).toMatchObject([{ state: 'undecided' }]);
+  await t.mutation(internal.ingest.linkLifterResults, linkedTo('10', [...nearby, later, first]));
+  const [repeated] = await asked(first.eventId);
+  expect(repeated).toMatchObject({ state: 'repeats Riverbend Open of 2027-09-11', candidates: [{ athleteId: '10', nearest: [{ date: later.date, sameValues: true }, { date: first.date }, {}] }] });
+  for (const to of ['10', 'name']) await expect(t.mutation(internal.unresolvedResults.match, { resultId: repeated!.resultId, to })).rejects.toThrow('would count it twice');
+  expect(await t.mutation(internal.unresolvedResults.remove, { resultId: repeated!.resultId })).toEqual({ deleted: 1 });
+  expect(await asked(first.eventId)).toEqual([]);
+  expect((await linksOf(t)).filter(([title, total]) => title === meet && total !== 251)).toEqual([[meet, 143, '10']]);
+  await t.mutation(internal.ingest.upsertLiftingResults, { rows: [first, copy] });
+  expect(await asked(first.eventId)).toMatchObject([{ state: 'repeats Riverbend Open of 2027-09-11' }]);
+});
+
 const linkedTo = (athleteId: string, results: typeof first[]) => ({ names: [{ nameKey: 'avery vale', histories: [{ athleteId, results: results.map(sourceOf) }] }] });
 
 async function besideWaitingNamesake() {

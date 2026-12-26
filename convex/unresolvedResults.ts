@@ -13,7 +13,7 @@ import { candidateLifters, rowsOfName } from './lib/lifterCandidates';
 import { fitsDivision, liftersForResult } from './lib/lifters';
 import { eventResultDocs } from './lib/meetReads';
 import { normalizeName } from './lib/names';
-import { AMBIGUOUS_RESULTS_STEPS, resultKey, sameResultValues, saysNameShared, unresolvedResult, type ResultValues } from './lib/results';
+import { AMBIGUOUS_RESULTS_STEPS, editionItRepeats, resultKey, sameResultValues, saysNameShared, unresolvedResult, type ResultValues } from './lib/results';
 import { RESULT_COLUMNS } from './lib/shrinkGuard';
 
 export const UNRESOLVED_PAGE_ROWS = 1000;
@@ -29,7 +29,7 @@ const valuesOf = (row: StoredResult): ResultValues => Object.fromEntries(RESULT_
 function nearestResults(row: StoredResult, held: readonly StoredResult[]) {
   const daysApart = (other: StoredResult) => Math.abs(Date.parse(other.date) - Date.parse(row.date)) / DAY_MS;
   return [...held]
-    .sort((a, b) => daysApart(a) - daysApart(b))
+    .sort((a, b) => Number(sameResultValues(b, row)) - Number(sameResultValues(a, row)) || daysApart(a) - daysApart(b))
     .slice(0, NEAREST_RESULTS)
     .map((other) => ({ meet: other.meet, date: other.date, division: other.age ?? null, sameValues: sameResultValues(other, row), ...valuesOf(other) }));
 }
@@ -54,6 +54,7 @@ export const ofEvent = internalQuery({
       const nameKey = normalizeName(row.name);
       const named = await rowsOfName(ctx, nameKey);
       const lifters = liftersForResult(row, await candidateLifters(ctx, nameKey));
+      const original = editionItRepeats(row, named);
       evidence.push({
         resultId: row._id,
         meet: row.meet,
@@ -62,7 +63,7 @@ export const ofEvent = internalQuery({
         division: row.age ?? null,
         federation: row.federation ?? null,
         ...valuesOf(row),
-        state: decidedByHand(row) ? `matched to ${row.lifterId ?? 'name'}` : row.identityConflict === 'unmatched' ? 'left the table' : 'undecided',
+        state: decidedByHand(row) ? `matched to ${row.lifterId ?? 'name'}` : row.identityConflict === 'unmatched' ? 'left the table' : original ? `repeats ${original.meet} of ${original.date}` : 'undecided',
         candidates: lifters.map((lifter) => {
           const held = named.filter((other) => other._id !== row._id && other.lifterId === lifter.athleteId);
           return {
@@ -106,6 +107,8 @@ export const match = internalMutation({
       await refresh(ctx, row);
       return { matched: null };
     }
+    const original = editionItRepeats(row, await rowsOfName(ctx, normalizeName(row.name)));
+    if (original) throw new Error(`result ${resultId} repeats the one stored for ${original.meet} of ${original.date}, so a match would count it twice: remove it with unresolvedResults:remove`);
     const candidates = liftersForResult(row, await candidateLifters(ctx, normalizeName(row.name))).map((lifter) => lifter.athleteId);
     if (to !== 'name' && !candidates.includes(to)) {
       throw new Error(`${to} is no lifter of this result's name and federation: pass ${[...candidates, '"name"', '"undecided"'].join(', ')}`);
@@ -120,7 +123,8 @@ export const remove = internalMutation({
   args: { resultId: v.id('lifting_results') },
   handler: async (ctx, { resultId }): Promise<{ deleted: number }> => {
     const row = await resultToSettle(ctx, resultId);
-    if (row.identityConflict !== 'unmatched') throw new Error(`the source still lists result ${resultId}, so its next read would store it again: match it instead`);
+    const repeats = unresolvedResult(row) && editionItRepeats(row, await rowsOfName(ctx, normalizeName(row.name))) !== undefined;
+    if (row.identityConflict !== 'unmatched' && !repeats) throw new Error(`the source still lists result ${resultId}, so its next read would store it again: match it instead`);
     const deleted = await deleteResultRows(ctx, [row]);
     const stored = await eventResultDocs(ctx, row.eventId);
     const left = stored.filter((other) => resultKey(other) === resultKey(row) && sameEditionDates(other.date, row.date));
