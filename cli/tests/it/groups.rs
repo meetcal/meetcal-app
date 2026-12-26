@@ -1,3 +1,4 @@
+use chrono::{Datelike, Local};
 use serde_json::{Value, json};
 
 use crate::support::answers::{failed, text, value};
@@ -15,6 +16,9 @@ fn year(label: &str, athletes: usize) -> Value {
 
 #[test]
 fn every_group_report_is_one_finished_answer_from_the_server() {
+    let current = Local::now().year();
+    let previous = current - 1;
+    let current_label = current.to_string();
     for (command, group, expected) in [
         ("club-wrapped", "club", "1234.5kg"),
         ("wso-wrapped", "wso", "1234.5kg"),
@@ -24,19 +28,21 @@ fn every_group_report_is_one_finished_answer_from_the_server() {
         ("wso-trends", "wso", "TOP LIFTERS"),
     ] {
         let (base_url, requests) = serve(vec![value(json!({
-            "years": [year("2025", 1), year("2026", 2)],
+            "years": [year(&previous.to_string(), 1), year(&current_label, 2)],
             "top_lifters": [{
-                "name": "Ada", "best_total": 180, "age": "Open Women's 63kg", "date": "2026-03-01",
+                "name": "Ada", "best_total": 180, "age": "Open Women's 63kg", "date": format!("{current}-03-01"),
                 "best_sinclair": 240.5, "best_qpoints": null, "results": 3,
-                "first": "2025-03-01", "latest": "2026-03-01",
+                "first": format!("{previous}-03-01"), "latest": format!("{current}-03-01"),
             }],
         }))]);
-        let year_flag: &[&str] = if command.ends_with("wrapped") {
-            &["--year", "2026"]
+        let flags: &[&str] = if command.ends_with("wrapped") {
+            &["--year", &current_label]
+        } else if command.ends_with("compare") {
+            &["--format", "json"]
         } else {
             &[]
         };
-        let output = meetcal(&base_url, &[&[command, "Test Group"], year_flag].concat());
+        let output = meetcal(&base_url, &[&[command, "Test Group"], flags].concat());
         assert!(output.status.success(), "{command}: {output:?}");
         let printed = String::from_utf8(output.stdout).unwrap();
         assert!(printed.contains(expected), "{command}: {printed}");
@@ -44,7 +50,21 @@ fn every_group_report_is_one_finished_answer_from_the_server() {
         assert_eq!(request_paths(&requests), ["/api/action"], "{command}");
         let bodies = request_bodies(&requests);
         assert_eq!(bodies[0]["path"], "results:groupYears", "{command}");
-        assert_eq!(bodies[0]["args"][group], "Test Group", "{command}");
+        let args = &bodies[0]["args"];
+        assert_eq!(args[group], "Test Group", "{command}");
+        if command.ends_with("compare") {
+            assert_eq!(args["from"], format!("{previous}-01-01"));
+            assert_eq!(args["to"], format!("{current}-12-31"));
+            let rows: Vec<Value> = serde_json::from_str(&printed).unwrap();
+            let athletes = rows.iter().find(|row| row["metric"] == "Athletes").unwrap();
+            assert_eq!(
+                athletes,
+                &json!({
+                    "metric": "Athletes", "previous_year": previous, "current_year": current,
+                    "previous": 1, "current": 2, "difference": 100,
+                })
+            );
+        }
     }
 }
 

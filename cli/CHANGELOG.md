@@ -5,6 +5,7 @@
 ### Fixed
 
 - Search, progress and meet reports count a performance once when a lifter appears in multiple divisions. Each division still appears in the results.
+- Head-to-head comparisons suggest the correct lifter flag for each shared name and reject two names for the same lifter.
 
 ## 4.2.0
 
