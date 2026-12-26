@@ -920,6 +920,22 @@ it('keeps asking about a repeated result once it is the last one of its name and
   }
 });
 
+it.each([
+  ['at another event within 180 days', { eventId: '920000', meet: 'Lakeside Open', date: '2026-12-01' }],
+  ['in another edition under the same event', { date: '2027-09-11' }],
+])('does not call a result a repeat of one with the same numbers %s', async (_label, place) => {
+  const t = await backend();
+  const other = { ...first, ...attempted, total: 170, ...place };
+  await t.mutation(internal.ingest.upsertLifters, { sightings: [sighting('10')] });
+  await t.mutation(internal.ingest.upsertLiftingResults, { rows: [other] });
+  await t.mutation(internal.ingest.upsertLiftingResults, { rows: [first, listedAgain(other)] });
+  await t.mutation(internal.ingest.linkLifterResults, linkedTo('10', [first, other]));
+  expect((await linksOf(t)).filter(([, total]) => total === 170).map(([, , lifter]) => lifter).sort()).toEqual(['10', 'none']);
+  const asked = (await t.query(internal.unresolvedResults.ofEvent, { eventId: first.eventId })).filter((row) => row.date === first.date && row.total === 170);
+  expect(asked).toMatchObject([{ state: 'undecided' }]);
+  expect(await t.mutation(internal.unresolvedResults.match, { resultId: itemAt(asked, 0).resultId, to: '10' })).toEqual({ matched: '10' });
+});
+
 it('shows a result matched by hand as a repeat once its original is stored, and lets a person remove it', async () => {
   const t = await backend();
   const original = atLater(2027, 170);
@@ -1113,7 +1129,7 @@ async function answeredShared(rows: Read, held: Read = [first]) {
     for (const row of await evidence()) if (row.state === 'left the table') await t.mutation(internal.unresolvedResults.remove, { resultId: row.resultId });
   };
   const lakeside = async () => (await linksOf(t)).filter(([title]) => title === plain.meet).map(([, , lifter]) => lifter);
-  return { store, answer, relink, leftovers, removeLeftovers, lakeside };
+  return { t, store, answer, relink, leftovers, removeLeftovers, lakeside };
 }
 
 it('keeps the answer that a name is shared when the known lifter is corrected in the read that lists them in the answered place', async () => {
@@ -1137,6 +1153,37 @@ it('moves the answer that a name is shared to the new title when a person gave i
   await store(renamed);
   await relink(retitled([first]));
   expect(await lakeside()).toEqual(['none']);
+});
+
+it('keeps the answer that a name is shared when the known lifter takes the answered place while their other row still waits for a late history', async () => {
+  const { store, answer, relink, leftovers, removeLeftovers, lakeside } = await answeredShared([first, heavier]);
+  await answer();
+  await store([juniorCorrected, heavier, zoe]);
+  await relink([first]);
+  await removeLeftovers();
+  await store([corrected, juniorCorrected, zoe]);
+  await relink([corrected, juniorCorrected]);
+  expect(await leftovers()).toEqual([251]);
+  expect(await lakeside()).toEqual(['none']);
+});
+
+it('leaves nothing to remove when both divisions are corrected in one read and a person had answered only one', async () => {
+  const { store, answer, leftovers } = await answeredShared([first, heavier]);
+  await answer();
+  await store([first, heavier, juniorHeavier, zoe]);
+  await store([first, altered, juniorAltered, zoe]);
+  expect(await leftovers()).toEqual([]);
+});
+
+it('keeps the lifter a history gave the row under its new title when the old title, matched to someone else, is pruned', async () => {
+  const { t, store, answer, relink } = await answeredShared([first, heavier], []);
+  await answer(143);
+  const renamed = retitled([first, heavier, zoe]);
+  await store(renamed, true);
+  await answer();
+  await relink(retitled([first, heavier]));
+  await store(renamed);
+  expect((await linksOf(t)).filter(([, total]) => total === 251)).toEqual([['Riverbend Classic', 251, '10']]);
 });
 
 it('leaves nothing to remove when a person listed in two divisions is corrected in one read or in two', async () => {
