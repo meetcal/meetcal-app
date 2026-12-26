@@ -191,7 +191,7 @@ describe("describeDownloadStatus", () => {
       describeDownloadStatus("loaded", { isDownloaded: true, lastSynced: Date.now() - 60_000 }),
     ).toMatch(/^Last synced /);
     expect(describeDownloadStatus("loaded", { isDownloaded: true, lastSynced: null })).toBe(
-      "Download incomplete. Use Refresh All Offline Data to retry.",
+      "Download incomplete",
     );
     expect(describeDownloadStatus("loaded", undefined)).toBe("Checking…");
     expect(isRowStatusKnown("loaded", undefined)).toBe(false);

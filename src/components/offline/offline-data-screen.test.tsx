@@ -1,5 +1,5 @@
 import React from "react";
-import { Alert } from "react-native";
+import { Alert, Text } from "react-native";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import OfflineDataScreen from "@/app/schedule-toolbar/offline-data";
@@ -106,8 +106,10 @@ jest.mock("@/lib/database/meet-data-clears", () => ({
 jest.mock("@/lib/database/meet-downloads-registry", () =>
   jest.requireActual<typeof import("@/test-support/mocked-downloads")>("@/test-support/mocked-downloads").mockedDownloads(() => ({ ids: mockGetExplicitlyDownloadedMeetIds, record: mockMarkMeetExplicitlyDownloaded })),
 );
+const SYNCED_AT = Date.UTC(2099, 5, 1);
+let mockSyncTime: number | null = SYNCED_AT;
 jest.mock("@/lib/database/meet-package-health", () => ({
-  getDownloadSyncTime: async () => Date.UTC(2099, 5, 1),
+  getDownloadSyncTime: async () => mockSyncTime,
 }));
 
 type AlertButton = { text: string; onPress?: () => unknown };
@@ -149,6 +151,15 @@ async function pressRow(tree: ReactTestRenderer, title: string) {
   await flushEffects();
 }
 
+async function pressLabelled(tree: ReactTestRenderer, label: string) {
+  const [pressable] = tree.root.findAll((node) => node.props.accessibilityLabel === label && typeof node.props.onPress === "function");
+  if (!pressable) throw new Error(`nothing to press is labelled ${label}`);
+  await act(async () => {
+    await pressable.props.onPress();
+  });
+  await flushEffects();
+}
+
 function headerItem(label: string): HeaderItem {
   const item = mockScreenOptions.unstable_headerRightItems?.().find((i) => i.label === label);
   if (!item) throw new Error(`no header item ${label}`);
@@ -165,6 +176,7 @@ beforeEach(async () => {
   mockIsSubscribed = true;
   mockIsSubscriptionLoading = false;
   mockScreenOptions = {};
+  mockSyncTime = SYNCED_AT;
   mockDownloadedMeets = new Set(["Meet A"]);
   mockMeets = MEETS;
   mockGetExplicitlyDownloadedMeetIds.mockImplementation(async () => new Set(mockDownloadedMeets));
@@ -294,6 +306,39 @@ describe("OfflineDataScreen", () => {
     expect(mockPrefetchMeetData.mock.calls).toEqual([["Meet B", undefined]]);
     expect(row(tree, "Meet B").props.isDownloaded).toBe(true);
     expect(row(tree, "Meet B").props.isDownloading).toBe(false);
+    act(() => tree.unmount());
+  });
+
+  it("an incomplete download shows Retry, which finishes it without asking to remove it", async () => {
+    mockSyncTime = null;
+    mockPrefetchMeetData.mockImplementation(async () => {
+      mockSyncTime = SYNCED_AT;
+    });
+    const tree = await mount();
+    const texts = () => row(tree, "Meet A").findAllByType(Text).map((text) => text.props.children);
+    expect(texts()).toEqual(["Meet A", "Download incomplete", "Retry"]);
+
+    await pressLabelled(tree, "Meet A, Download incomplete, Retry");
+
+    expect(mockPrefetchMeetData.mock.calls).toEqual([["Meet A", undefined]]);
+    expect(alertSpy).not.toHaveBeenCalled();
+    expect(texts()).toEqual(["Meet A", expect.stringMatching(/^Last synced /)]);
+    act(() => tree.unmount());
+  });
+
+  it("an incomplete download can still be removed", async () => {
+    mockSyncTime = null;
+    const tree = await mount();
+
+    await pressLabelled(tree, "Remove Meet A");
+    expect(alertSpy.mock.calls.at(-1)?.[1]).toBe("Remove Meet A from this device?");
+    await act(async () => {
+      await lastAlertButtons().find((b) => b.text === "Remove")?.onPress?.();
+    });
+    await flushEffects();
+
+    expect(mockClearMeetData.mock.calls.map(([meet]) => meet)).toEqual(["Meet A"]);
+    expect(mockPrefetchMeetData).not.toHaveBeenCalled();
     act(() => tree.unmount());
   });
 
