@@ -20,6 +20,17 @@ jest.mock("expo-secure-store", () => ({
   }),
 }));
 
+type Auth = { isLoaded: boolean; userId: string | null };
+let mockAuth: Auth;
+let mockSetAuth: (next: Auth) => void;
+jest.mock("@clerk/expo", () => ({
+  useAuth: () => {
+    const [auth, setAuth] = jest.requireActual<typeof React>("react").useState(mockAuth);
+    mockSetAuth = setAuth;
+    return auth;
+  },
+}));
+
 jest.mock("react-native-purchases", () => ({
   __esModule: true,
   default: {
@@ -28,6 +39,9 @@ jest.mock("react-native-purchases", () => ({
     removeCustomerInfoUpdateListener: jest.fn(),
     getAppUserID: jest.fn(async () => "rc_user"),
     restorePurchases: jest.fn(),
+    isAnonymous: jest.fn(),
+    logIn: jest.fn(),
+    logOut: jest.fn(),
   },
 }));
 
@@ -105,6 +119,7 @@ describe("SubscriptionProvider", () => {
     jest.spyOn(console, "error").mockImplementation(() => {});
     jest.spyOn(console, "warn").mockImplementation(() => {});
     jest.spyOn(console, "log").mockImplementation(() => {});
+    mockAuth = { isLoaded: false, userId: null };
     mockSecureStore.clear();
     await AsyncStorage.clear();
     setConnected(true);
@@ -754,5 +769,95 @@ describe("SubscriptionProvider", () => {
     expect(restored).toBe(false);
     expect(value.current.isSubscribed).toBeNull();
     expect(mockSecureStore.has(SECURE_KEY)).toBe(false);
+  });
+
+  describe("account changes", () => {
+    const ANONYMOUS = "$RCAnonymousID:1";
+    const plans = new Map([["user_a", "meetcal_quarterly"], ["user_b", "meetcal_lifetime"]]);
+    let store: { user: string; isDown: boolean; cachedFor?: string };
+
+    beforeEach(() => {
+      store = { user: "user_a", isDown: false };
+      mockAuth = { isLoaded: true, userId: "user_a" };
+      const answer = () => {
+        if (store.isDown && store.cachedFor !== store.user) throw new Error("store down");
+        store.cachedFor = store.user;
+        return customerInfo(plans.get(store.user) ?? null);
+      };
+      jest.mocked(Purchases.getAppUserID).mockImplementation(async () => store.user);
+      jest.mocked(Purchases.isAnonymous).mockImplementation(async () => store.user === ANONYMOUS);
+      jest.mocked(Purchases.logOut).mockImplementation(async () => {
+        store.user = ANONYMOUS;
+        return answer();
+      });
+      jest.mocked(Purchases.logIn).mockImplementation(async (user) => {
+        if (store.isDown) throw new Error("store down");
+        store.user = user;
+        return { customerInfo: answer(), created: false };
+      });
+      mockGetCustomerInfo.mockImplementation(async () => answer());
+    });
+
+    afterEach(() => {
+      jest.mocked(Purchases.getAppUserID).mockImplementation(async () => "rc_user");
+    });
+
+    async function switchTo(userId: string | null): Promise<void> {
+      await act(async () => mockSetAuth({ isLoaded: false, userId: null }));
+      await flushEffects();
+      await act(async () => mockSetAuth({ isLoaded: true, userId }));
+      await flushEffects();
+    }
+
+    it("forgets the last user's subscription on sign-out while the store is down", async () => {
+      const value = await mountProvider();
+      expect(value.current.isSubscribed).toBe(true);
+
+      store.isDown = true;
+      await switchTo(null);
+
+      expect(value.current).toMatchObject({ isSubscribed: null, isLoading: false, confirmedEntitlement: null });
+    });
+
+    it("never calls a subscriber who signed in during an outage free, and finds the subscription on the first healthy retry", async () => {
+      store.user = ANONYMOUS;
+      mockAuth = { isLoaded: true, userId: null };
+      const value = await mountProvider();
+      expect(value.current.isSubscribed).toBe(false);
+
+      store.isDown = true;
+      await switchTo("user_b");
+      expect(value.current).toMatchObject({ isSubscribed: null, isLoading: false });
+
+      store.isDown = false;
+      await act(async () => value.current.recheckSubscription());
+      await flushEffects();
+      expect(value.current).toMatchObject({ isSubscribed: true, subscriptionType: "lifetime" });
+      expect(value.current.confirmedEntitlement).toEqual({ appUserId: "user_b", isSubscribed: true });
+    });
+
+    it("does not sign the store back in to an account the user left during its check", async () => {
+      const value = await mountProvider();
+      const slow = deferred<ReturnType<typeof customerInfo>>();
+      mockGetCustomerInfo.mockReturnValueOnce(slow.promise);
+      await act(async () => value.current.recheckSubscription());
+      await switchTo("user_b");
+      jest.mocked(Purchases.logIn).mockClear();
+
+      await act(async () => slow.resolve(customerInfo("meetcal_quarterly")));
+      await flushEffects();
+
+      expect(Purchases.logIn).not.toHaveBeenCalled();
+      expect(value.current.confirmedEntitlement).toEqual({ appUserId: "user_b", isSubscribed: true });
+    });
+
+    it("checks the signed-in account when sign-in loads after the store answered for someone else", async () => {
+      store.user = ANONYMOUS;
+      mockAuth = { isLoaded: false, userId: null };
+      const value = await mountProvider();
+      expect(value.current.isSubscribed).toBe(false);
+      await switchTo("user_b");
+      expect(value.current).toMatchObject({ isSubscribed: true, subscriptionType: "lifetime" });
+    });
   });
 });

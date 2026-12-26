@@ -25,6 +25,8 @@ jest.mock("expo-secure-store", () => ({
   }),
 }));
 
+jest.mock("@clerk/expo", () => ({ useAuth: () => ({ isLoaded: true, userId: "rc_user" }) }));
+
 jest.mock("react-native-purchases", () => ({
   __esModule: true,
   default: {
