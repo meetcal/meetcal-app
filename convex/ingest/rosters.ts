@@ -7,14 +7,14 @@ import { normalizeGender } from '../lib/normalize';
 import { hasNoMemberId, ONE_OFF_MEMBER_ID, placeholderMemberId } from '../lib/memberIds';
 import { normalizeName } from '../lib/names';
 import { exceedsShrink } from '../lib/shrinkGuard';
-import { acceptedEntries, foldedNameAndGender, halfSession, hasSession, rosterProblems, sameUnnumberedLifter } from '../lib/roster';
+import { acceptedEntries, foldedNameAndGender, halfSession, hasSession, rosterFieldsOf, rosterProblems, sameUnnumberedLifter } from '../lib/roster';
 import { athletesFields, sessionScheduleFields, sport80EntrantFields } from '../schema';
 import { recordWrite } from './hints';
 import { apiError } from '../lib/validation';
 import type { PublishedSchedule } from '../lib/schedulePublishing';
 import { athleteKey, type Sport80Entrant } from '../lib/scheduleBuilderTypes';
 import { NO_ROSTER_CHANGES, type RosterChanges } from '../lib/scheduleRosterDiff';
-import type { BuilderOptions } from '../lib/scheduleBuilderOptions';
+import type { BuilderWork } from '../lib/scheduleBuilderOptions';
 import { groupBy } from '../lib/groupBy';
 
 function refuseEmptyReplace(what: string, meet: string, rows: readonly unknown[], allowEmpty: boolean | undefined): void {
@@ -152,16 +152,7 @@ export const upsertEntryAthletes = internalMutation({
         if (minted.length === 1) match = minted[0];
       }
       if (match) claimed.add(match._id);
-      const values = {
-        memberId: idless && match && !hasNoMemberId(match.memberId) ? match.memberId : row.memberId,
-        name: row.name,
-        age: row.age,
-        club: row.club,
-        gender,
-        weightClass: row.weightClass,
-        entryTotal: row.entryTotal,
-        ...(row.wso?.trim() ? { wso: row.wso.trim() } : {}),
-      };
+      const values = rosterFieldsOf(row, match?.memberId);
       if (!match && published) {
         counts.notOnStartList += 1;
         continue;
@@ -216,13 +207,13 @@ export const upsertEntryAthletes = internalMutation({
   },
 });
 
-export async function bumpScheduleRevision(ctx: MutationCtx, meet: string, options?: BuilderOptions): Promise<number> {
+export async function bumpScheduleRevision(ctx: MutationCtx, meet: string, work?: BuilderWork): Promise<number> {
   const row = await ctx.db
     .query('schedule_revisions')
     .withIndex('by_meet', (q) => q.eq('meet', meet))
     .first();
   const revision = (row?.revision ?? 0) + 1;
-  const values = { meet, revision, ...(options ? { options } : {}) };
+  const values = { meet, revision, ...work };
   if (row) await ctx.db.replace(row._id, values);
   else await ctx.db.insert('schedule_revisions', values);
   return revision;
@@ -233,14 +224,15 @@ export async function writeBuiltSchedule(
   meet: string,
   published: PublishedSchedule,
   changes: RosterChanges = NO_ROSTER_CHANGES,
-  options?: BuilderOptions,
+  work?: BuilderWork,
 ): Promise<{ sessions: number; placed: number; cleared: number; added: number; removed: number; revision: number }> {
   const roster = await rosterDocs(ctx, meet);
   const byId = new Map(roster.map((row) => [String(row._id), row]));
   const taken = new Set<string>();
   const rowsByKey = groupBy(roster, athleteKey);
+  const listed = new Set(changes.add.length > 0 ? (await sport80EntrantDocs(ctx, meet)).map(athleteKey) : []);
   const addable = new Map(changes.add.map((entrant) => [athleteKey(entrant), entrant]));
-  const placed = new Map<string, { sessionNumber: number; platform: string }>();
+  const placed = new Map<string, { sessionNumber: number; platform: string; entrant?: Sport80Entrant }>();
   const additions: { entrant: Sport80Entrant; sessionNumber: number; platform: string }[] = [];
   const entriesChanged = (name: string) => apiError(409, `the entries changed since this schedule was built (${name} is no longer entered); build it again`);
   for (const placement of published.placements) {
@@ -254,13 +246,13 @@ export async function writeBuiltSchedule(
     if (placement.rosterId !== undefined) continue;
     const key = athleteKey(placement);
     const row = rowsByKey.get(key)?.find((candidate) => !taken.has(String(candidate._id)));
-    const entrant = row ? undefined : addable.get(key);
+    const entrant = addable.get(key);
     if (entrant) {
       addable.delete(key);
-      const unscheduled = roster.find((candidate) => !taken.has(String(candidate._id)) && !hasSession(candidate) && sameUnnumberedLifter(candidate, entrant));
+      const unscheduled = row ?? roster.find((candidate) => !taken.has(String(candidate._id)) && !hasSession(candidate) && !listed.has(athleteKey(candidate)) && sameUnnumberedLifter(candidate, entrant));
       if (unscheduled) {
         taken.add(String(unscheduled._id));
-        placed.set(String(unscheduled._id), { sessionNumber: placement.sessionNumber, platform: placement.platform });
+        placed.set(String(unscheduled._id), { entrant, sessionNumber: placement.sessionNumber, platform: placement.platform });
       } else {
         additions.push({ entrant, sessionNumber: placement.sessionNumber, platform: placement.platform });
       }
@@ -276,7 +268,9 @@ export async function writeBuiltSchedule(
   for (const row of roster) {
     const place = placed.get(String(row._id));
     if (place) {
-      if (row.sessionNumber !== place.sessionNumber || row.sessionPlatform !== place.platform) await ctx.db.patch(row._id, { sessionNumber: place.sessionNumber, sessionPlatform: place.platform });
+      const seat = { sessionNumber: place.sessionNumber, sessionPlatform: place.platform };
+      if (place.entrant) await ctx.db.patch(row._id, { ...rosterFieldsOf(place.entrant, row.memberId), ...seat });
+      else if (row.sessionNumber !== place.sessionNumber || row.sessionPlatform !== place.platform) await ctx.db.patch(row._id, seat);
     } else if (removable.has(String(row._id))) {
       await ctx.db.delete(row._id);
       removed++;
@@ -286,20 +280,12 @@ export async function writeBuiltSchedule(
     }
   }
   for (const { entrant, sessionNumber, platform } of additions) {
-    const { memberId, name, age, club, gender, weightClass, entryTotal, wso } = entrant;
     await ctx.db.insert('athletes', {
-      memberId,
-      name,
-      age,
-      club,
-      gender: normalizeGender(gender),
-      weightClass,
-      entryTotal,
+      ...rosterFieldsOf(entrant),
       meet,
       adaptive: false,
       sessionNumber,
       sessionPlatform: platform,
-      ...(wso ? { wso } : {}),
     });
   }
   const existing = await sessionDocs(ctx, meet);
@@ -310,7 +296,7 @@ export async function writeBuiltSchedule(
     { kind: 'table', key: 'athletes' },
   ]);
   await recordWrite(ctx, 'session_schedule', [{ kind: 'meet', key: meet }]);
-  const revision = await bumpScheduleRevision(ctx, meet, options);
+  const revision = await bumpScheduleRevision(ctx, meet, work);
   return { sessions: new Set(published.rows.map((r) => r.sessionId)).size, placed: placed.size + additions.length, cleared, added: additions.length, removed, revision };
 }
 
@@ -348,17 +334,7 @@ export const recordSport80Entrants = internalMutation({
     const kept = new Set<string>();
     const counts = { published: true, inserted: 0, updated: 0, deleted: 0 };
     for (const row of accepted) {
-      const values = {
-        meet,
-        memberId: row.memberId,
-        name: row.name,
-        age: row.age,
-        club: row.club,
-        gender: normalizeGender(row.gender),
-        weightClass: row.weightClass,
-        entryTotal: row.entryTotal,
-        ...(row.wso?.trim() ? { wso: row.wso.trim() } : {}),
-      };
+      const values = { meet, ...rosterFieldsOf(row) };
       const key = athleteKey(row);
       const existing = storedByKey.get(key);
       storedByKey.delete(key);

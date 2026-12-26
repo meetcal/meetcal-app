@@ -25,11 +25,12 @@
         },
         "edits": [],
         "base": "entries",
-        "baseVersion": null
+        "baseVersion": null,
+        "expectedDraft": 1790855880000
       },
       "body": {
         "meet": "2026 Wire Fixture Builder Classic",
-        "updatedAt": 1790856000000
+        "updatedAt": 1790855880000
       }
     }
   ]

@@ -37,10 +37,13 @@ fn after_publish(work: Work, outcome: &PublishOutcome) -> Work {
     }
 }
 
+type ReadyPreview = Signal<Option<(String, Option<f64>)>>;
+
 #[component]
 pub(crate) fn PublishPanel(
     meet: String,
     work: Memo<Option<Work>>,
+    ready: ReadyPreview,
     on_live: Callback<Work>,
     publishing: RwSignal<bool>,
 ) -> impl IntoView {
@@ -54,7 +57,7 @@ pub(crate) fn PublishPanel(
             <h2 id="builder-publish-heading">"Publish to MeetCal"</h2>
             {move || match auth.state.get() {
                 AuthState::SignedIn(user) => {
-                    view! { <SignedInPublish meet=meet.get_value() user work on_live in_flight_edits=publishing /> }
+                    view! { <SignedInPublish meet=meet.get_value() user work ready on_live in_flight_edits=publishing /> }
                         .into_any()
                 }
                 AuthState::Loading => {
@@ -109,6 +112,7 @@ fn SignedInPublish(
     meet: String,
     user: String,
     work: Memo<Option<Work>>,
+    ready: ReadyPreview,
     on_live: Callback<Work>,
     in_flight_edits: RwSignal<bool>,
 ) -> impl IntoView {
@@ -124,9 +128,10 @@ fn SignedInPublish(
     };
     on_cleanup(untouched);
     let publish = Send::new(
-        move |(sent, contact): (Work, String)| async move {
+        move |(sent, expected, reviewed, contact): (Work, Option<f64>, api::Reviewed, String)| async move {
             let contact = (!contact.is_empty()).then_some(contact.as_str());
-            let answer = api::publish_schedule(&meet.get_value(), &sent, contact).await;
+            let answer =
+                api::publish_schedule(&meet.get_value(), &sent, expected, reviewed, contact).await;
             untouched();
             let outcome = answer?;
             let work = after_publish(sent, &outcome);
@@ -146,15 +151,34 @@ fn SignedInPublish(
             SendState::Idle | SendState::Sending(_) | SendState::Failed { .. } => None,
         })
     });
+    let reviewed = move || {
+        let (preview_hash, expected) = ready.get()?;
+        publications.with(|state| match state {
+            LoadState::Ready(history) => Some((
+                expected,
+                api::Reviewed {
+                    preview_hash,
+                    expected_publication: history.publications.first().map(|row| row.id.clone()),
+                },
+            )),
+            LoadState::Idle | LoadState::Loading | LoadState::Failed(_) => None,
+        })
+    };
     let send = move || {
-        let Some(work) = work.get_untracked() else {
+        let (Some(work), Some((expected, reviewed))) = (work.get_untracked(), untrack(reviewed))
+        else {
             return;
         };
         if untrack(|| publish.is_sending()) {
             return;
         }
         in_flight_edits.set(true);
-        publish.ask((work, email.get_untracked().trim().to_owned()));
+        publish.ask((
+            work,
+            expected,
+            reviewed,
+            email.get_untracked().trim().to_owned(),
+        ));
     };
     view! {
         {move || match shown_outcome.get() {
@@ -192,7 +216,7 @@ fn SignedInPublish(
                         <button
                             class="builder-button"
                             type="submit"
-                            disabled=move || publish.is_sending() || work.with(Option::is_none)
+                            disabled=move || publish.is_sending() || reviewed().is_none()
                         >
                             {move || if publish.is_sending() { "Publishing…" } else { "Publish" }}
                         </button>

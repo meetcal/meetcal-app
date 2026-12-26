@@ -73,7 +73,7 @@ impl EditorState {
         }
     }
 
-    pub(crate) fn published(&mut self, work: Work) {
+    pub(crate) fn replace(&mut self, work: Work) {
         self.work = Some(work);
     }
 }
@@ -115,6 +115,7 @@ mod tests {
             built,
             notice: None,
             baseline: Baseline::default(),
+            set_aside: None,
         })
     }
 
