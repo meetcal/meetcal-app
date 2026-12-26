@@ -9,7 +9,7 @@ import { setApiTransportForTests } from '@/lib/api/transport';
 import { isNetworkAvailable, onReconnect } from '@/lib/networkUtils';
 import { deferred, flushEffects, until } from '@/test-support/async';
 import { installMeetServer, taggedPackage } from '@/test-support/meet-server';
-import { clearStorage, failNextWriteOf, removeStoredItem, storedItem, storedJson, storedKeys, storeItem, whileRemovalsFail } from '@/test-support/stored';
+import { clearStorage, failNextWriteOf, removeStoredItem, seedStorage, storedItem, storedItems, storedJson, storedKeys, storeItem, whileRemovalsFail } from '@/test-support/stored';
 import { getAllCachedLiftingResultsForAthlete, getMeetData, getMeetLiftingResults, saveMeetAthletes } from '@/test-support/promised';
 import { apiFailure } from '@/test-support/recording-transport';
 import { renderHook, renderTree } from '@/test-support/render';
@@ -155,6 +155,29 @@ it.each([
   expect(server.packageTags()).toEqual(part === 'history' ? ['"143"'] : ['"143"', undefined]);
   expect(await snapshot()).toEqual(['9:00 AM', 143, 143]);
   expect(await getDownloadSyncTime(meet)).toBeGreaterThan(0);
+});
+
+it('reads the changed histories again when the app was killed before it listed them', async () => {
+  const bestsKey = '@meet_package_year_bests_v1';
+  removeStoredItem(bestsKey);
+  installMeetServer({ packageForMeet: () => fixture(146), history: () => [result(146)] });
+  let leftBehind: Record<string, string> = {};
+  const setItem = jest.mocked(AsyncStorage.setItem);
+  const write = setItem.getMockImplementation();
+  setItem.mockImplementation(async (key, value) => {
+    await write?.(key, value);
+    if (key === bestsKey) leftBehind = { ...storedItems() };
+  });
+  await prefetchMeetData(meet);
+  if (write) setItem.mockImplementation(write);
+  expect(leftBehind[bestsKey]).toBeDefined();
+
+  clearStorage();
+  seedStorage(leftBehind);
+  expect(await getDownloadSyncTime(meet)).toBeNull();
+  await prefetchMeetData(meet);
+  expect(await getDownloadSyncTime(meet)).toBeGreaterThan(0);
+  expect(await getAllCachedLiftingResultsForAthlete(name)).toMatchObject([{ total: 146 }]);
 });
 
 it('coalesces a reconnect burst and cancels a queued forced refresh on clear without losing shared history', async () => {

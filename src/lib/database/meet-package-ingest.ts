@@ -78,7 +78,10 @@ const changedNamesRecorded = Effect.fnUntraced(function* (meet: MeetName, { resu
   const [storedResults, storedBests] = yield* Effect.all([storedMeetResults(meet), storedYearBests(meet)], {
     concurrency: 'unbounded',
   });
-  if (!storedBests) return null;
+  if (!storedBests) {
+    yield* packageEtagCleared(meet);
+    return null;
+  }
   const changed = yield* decoding(() =>
     Array.from(namesWithChangedPackageData({ results, storedResults, yearBests, storedBests })),
   );
