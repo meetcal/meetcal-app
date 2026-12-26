@@ -34,6 +34,7 @@ import { storedMeetData, storedMeetResults } from '@/lib/database/meet-data-read
 import { meetAthletesSaved, meetLiftingResultsSaved, scheduleVerified, storedRosterCurrent } from '@/lib/database/meet-data-saves';
 import { cachedMeetNamed, cachedMeets, meetsListSaved } from '@/lib/database/meets-list-cache';
 import { meetAthletesSyncedAt, meetAthletesTag, meetEntryUpdated } from '@/lib/database/offline-store-index';
+import { packageSnapshotSaved } from '@/lib/database/meet-package-store';
 import {
   boundedCacheEntry,
   boundedCacheEntryRemoved,
@@ -85,6 +86,7 @@ export const cleanupOldMeetData = promising(() => oldMeetDataCleanedUp);
 export const updateMeetEntry = promising(meetEntryUpdated);
 export const getMeetAthletesSyncedAt = promising(meetAthletesSyncedAt);
 
+export const savePackageSnapshot = promising(packageSnapshotSaved);
 export const savePackageEtag = promising(packageEtagSaved);
 export const getStoredPackageEtag = promising(storedPackageEtag);
 export const clearPackageEtag = promising(packageEtagCleared);

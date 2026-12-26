@@ -5,6 +5,8 @@ import { attempting, bugsAsFailures, promised, thrownError } from '@/lib/effects
 import { isNetworkAvailable } from '@/lib/networkUtils';
 import { meetDownloaded } from '@/lib/database/offline-datasets';
 import { SUBSCRIPTION_UNCHECKED_MESSAGE, SubscriptionUnchecked } from '@/lib/subscription-unchecked';
+import type { ClearEpoch } from './offline-clears';
+import { PrefetchCancelledError } from './prefetch-requests';
 
 export type RefreshableDownload = {
   id: string;
@@ -34,13 +36,14 @@ const isOnline = Effect.promise(() => isNetworkAvailable());
 export const offlineDownloadsRefreshed = Effect.fnUntraced(function* (
   items: readonly RefreshableDownload[],
   meets: readonly RefreshableMeet[],
+  requestedAt: ClearEpoch,
 ) {
-  if (!(yield* isOnline)) return { status: 'offline' } satisfies OfflineRefreshResult;
-
   const steps = [
     ...items.map(({ title, download }) => ({ title, refreshed: attempting(download) })),
-    ...meets.map((meet) => ({ title: meet.name, refreshed: meetDownloaded(meet, { forceHistoryRefresh: true }) })),
+    ...meets.map((meet) => ({ title: meet.name, refreshed: meetDownloaded(meet, requestedAt, { forceHistoryRefresh: true }) })),
   ];
+
+  if (!(yield* isOnline)) return { status: 'offline' } satisfies OfflineRefreshResult;
 
   const refreshed: string[] = [];
   const failed: string[] = [];
@@ -52,7 +55,8 @@ export const offlineDownloadsRefreshed = Effect.fnUntraced(function* (
       continue;
     }
     const error = thrownError(outcome.failure);
-    console.error('Offline refresh item failed; previous copy kept:', { item: step.title, error });
+    if (error instanceof PrefetchCancelledError) continue;
+    console.error('Offline refresh item failed:', { item: step.title, error });
     subscriptionUnchecked ||= error instanceof SubscriptionUnchecked;
     failed.push(step.title);
     if (yield* isOnline) continue;
@@ -66,8 +70,9 @@ export const offlineDownloadsRefreshed = Effect.fnUntraced(function* (
 export function refreshOfflineDownloads(
   items: readonly RefreshableDownload[],
   meets: readonly RefreshableMeet[],
+  requestedAt: ClearEpoch,
 ): Promise<OfflineRefreshResult> {
-  return promised(offlineDownloadsRefreshed(items, meets));
+  return promised(offlineDownloadsRefreshed(items, meets, requestedAt));
 }
 
 function listTitles(titles: readonly string[]): string {
@@ -99,11 +104,9 @@ export function describeOfflineRefresh(result: OfflineRefreshResult): {
   }
 
   const lead = connectionLost ? 'The connection was lost. ' : '';
-  const kept = `Couldn't refresh ${listTitles(failed)}. ${
-    failed.length === 1 ? 'Your previous copy is' : 'Your previous copies are'
-  } still on this device.`;
+  const incomplete = `Couldn't refresh ${listTitles(failed)}. Some offline data may be incomplete.`;
   const title = refreshed.length === 0 ? 'Refresh Failed' : 'Refresh Incomplete';
-  if (subscriptionUnchecked && !connectionLost) return { title, message: `${kept} ${SUBSCRIPTION_UNCHECKED_MESSAGE}` };
-  const advice = refreshed.length === 0 ? ' Please check your connection and try again.' : '';
-  return { title, message: `${lead}${kept}${advice}` };
+  if (subscriptionUnchecked && !connectionLost) return { title, message: `${incomplete} ${SUBSCRIPTION_UNCHECKED_MESSAGE}` };
+  const advice = refreshed.length === 0 ? ' Check your connection and available storage, then try again.' : '';
+  return { title, message: `${lead}${incomplete}${advice}` };
 }

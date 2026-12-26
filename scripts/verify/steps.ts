@@ -77,7 +77,7 @@ export const verifySteps = (paths: readonly string[], tests: readonly string[]):
   ];
 };
 
-const LOADED_BY_EVERY_UNIT_TEST = /^(?:jest\.setup\.js|jest\/[\w-]+\.js|babel\.config\.js|package\.json|bun\.lock)$/;
+const LOADED_BY_EVERY_UNIT_TEST = /^(?:jest\.setup\.js|jest\/[\w-]+\.js|babel\.config\.js|metro\/plain-effect-yields\.js|package\.json|bun\.lock)$/;
 
 const everyUnitTest = (paths: readonly string[]): string[] => {
   const loaded = paths.filter((path) => LOADED_BY_EVERY_UNIT_TEST.test(path));

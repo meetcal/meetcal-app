@@ -93,7 +93,7 @@ describe("createMutableResource", () => {
 
     const result = await promised(resource.revalidate());
 
-    expect(result).toEqual({ data: [1, 2], changed: false, lastUpdatedAt: 10, source: "network", tag: null });
+    expect(result).toEqual({ data: [1, 2], changed: false, lastUpdatedAt: 10, source: "network", tag: null, refusedFresh: true });
     expect(persist).not.toHaveBeenCalled();
   });
 

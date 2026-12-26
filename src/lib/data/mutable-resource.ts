@@ -40,6 +40,7 @@ export type ResourceFeed<T, TParams extends readonly unknown[]> =
 export type MutableResourceConfig<T, TParams extends readonly unknown[]> = {
   publicRead?: boolean;
   getKey: (...params: TParams) => string;
+  requestScope?: (...params: TParams) => number | string;
   loadCached: (...params: TParams) => Loading<ResourceCacheEntry<T> | null>;
   source: ResourceFeed<T, TParams>;
   isEqual?: (left: T, right: T) => boolean;
@@ -56,6 +57,7 @@ export type ResourceRevalidation<T> = {
   stored?: boolean;
   storeError?: unknown;
   tag?: string | null;
+  refusedFresh?: true;
 };
 
 export type MutableResource<T, TParams extends readonly unknown[]> = {
@@ -208,6 +210,7 @@ export function createMutableResource<T, TParams extends readonly unknown[]>(
         lastUpdatedAt: cacheEntry.lastUpdatedAt ?? Date.now(),
         source: "network",
         tag: knownTag,
+        refusedFresh: true,
       } satisfies ResourceRevalidation<T>;
     }
     const sameVersion = tag !== null && tag === knownTag;
@@ -224,7 +227,7 @@ export function createMutableResource<T, TParams extends readonly unknown[]>(
         if (changed) outcome = failed;
       }
     } else if (origin === "screen") {
-      outcome = yield* storedAgainIfMissing(cacheEntry, params, owner);
+      outcome = yield* storedAgainIfMissing({ data: fresh, tag, lastUpdatedAt: null }, params, owner);
     }
     if (!changed) yield* markedVerified(key, params);
     yield* stillCurrent(owner);
@@ -278,7 +281,8 @@ export function createMutableResource<T, TParams extends readonly unknown[]>(
     asked(() => {
       const key = config.getKey(...params);
       const owner = generation();
-      return joined(inFlightRequests, `${owner}:${key}`, revalidated(key, cached, origin, params, owner).pipe(bugsAsFailures));
+      const requestKey = `${owner}:${config.requestScope?.(...params) ?? 0}:${key}`;
+      return joined(inFlightRequests, requestKey, revalidated(key, cached, origin, params, owner).pipe(bugsAsFailures));
     });
 
   const freshPublished = Effect.fnUntraced(function* (data: T, params: TParams) {

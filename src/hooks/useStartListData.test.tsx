@@ -57,6 +57,7 @@ const stored = (athletes: LiftResult[], athletesSyncedAt: number): MeetData => (
   athletes,
   athletesSyncedAt,
   schedule: null,
+  hasPackage: false,
   lastSyncTime: athletesSyncedAt,
 });
 
@@ -445,6 +446,35 @@ describe("useStartListData", () => {
     expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: "error" }));
     expect(hook.athletes).toEqual(CACHED.athletes);
     expect(hook.refreshing).toBe(false);
+  });
+
+  it("shows the schedule stored with the roster, even when a newer one reaches the launch copy first", async () => {
+    store(CACHED.athletes, FRESH.schedule, Date.now());
+    jest.mocked(storedMeetData).mockReturnValue(Effect.succeed({ ...stored(CACHED.athletes, Date.now()), schedule: CACHED.schedule, hasPackage: true }));
+    await mount();
+    expect(hook).toMatchObject({ athletes: CACHED.athletes, schedule: CACHED.schedule, loading: false });
+  });
+
+  it.each([
+    ["the new rows", () => FRESH.athletes, FRESH],
+    ["the stored rows when the server has no roster", () => [], CACHED],
+  ])("shows %s, and stores nothing, when it cannot tell whether the meet is saved offline", async (_case, roster, expected) => {
+    mockRoster.mockResolvedValue(roster());
+    cache(0);
+    const readItem = jest.mocked(AsyncStorage.getItem).getMockImplementation()!;
+    jest.mocked(AsyncStorage.getItem).mockImplementation(async (key) => {
+      if (key === "meetcal_explicit_meet_downloads") throw new Error("disk");
+      return readItem(key);
+    });
+    jest.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      await mount();
+      expect(hook).toMatchObject({ ...expected, loading: false });
+      expect(meetAthletesSaved).not.toHaveBeenCalled();
+      expect(rawStoredSchedule("Meet A")).toBeNull();
+    } finally {
+      jest.mocked(AsyncStorage.getItem).mockImplementation(readItem);
+    }
   });
 
   it("shows nothing and stops loading with no meet", async () => {

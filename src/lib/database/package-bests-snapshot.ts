@@ -99,6 +99,8 @@ function bestsByName(snapshot: BestsSnapshot): Record<string, { bests: AthleteBe
   return byName;
 }
 
+export const meetsWithYearBests = storedSnapshots.pipe(Effect.map((snapshots) => Object.keys(snapshots)));
+
 export const storedYearBests = (meet: MeetName) =>
   storedSnapshots.pipe(
     Effect.map((snapshots) => (snapshots[meet] ? bestsByName(snapshots[meet]) : null)),

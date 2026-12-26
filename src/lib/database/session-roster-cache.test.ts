@@ -1,4 +1,5 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
+import { captureClearEpoch } from "@/lib/database/offline-clears";
 import { getMeetWriteGeneration, initStore } from "@/lib/database/offline-store-index";
 import { clearStorage, storeItem, storedKeys } from "@/test-support/stored";
 import { getSessionAthletesFromMeetCache, saveMeetAthletes, saveSessionAthletes } from "@/test-support/promised";
@@ -63,10 +64,9 @@ describe("per-session roster caches", () => {
   it("answers with nobody, not an error, when storage cannot be read at all", async () => {
     const disk = new Error("disk I/O error");
     const logged = jest.spyOn(console, "error").mockImplementation(() => {});
-    jest.mocked(AsyncStorage.getItem).mockRejectedValueOnce(disk).mockRejectedValueOnce(disk);
+    jest.mocked(AsyncStorage.getItem).mockRejectedValueOnce(disk);
 
     await expect(getSessionAthletesFromMeetCache("Merge Meet" as never, 12, "Red")).resolves.toEqual([]);
-    expect(logged).toHaveBeenCalledWith("Error getting session athletes from cache:", disk);
     expect(logged).toHaveBeenCalledWith("Error getting session athletes from meet cache:", disk);
     logged.mockRestore();
   });
@@ -83,7 +83,7 @@ describe("per-session roster caches", () => {
     const logged = jest.spyOn(console, "error").mockImplementation(() => {});
     const roster = [lifter("Ann", "Red")] as never;
 
-    await expect(saveSessionAthletes("Meet \ud800", 12, "Red", roster)).rejects.toThrow(URIError);
+    await expect(saveSessionAthletes("Meet \ud800", 12, "Red", roster, captureClearEpoch())).rejects.toThrow(URIError);
     await expect(saveMeetAthletes("Meet \ud800", roster)).rejects.toThrow(URIError);
     expect(logged.mock.calls).toEqual([
       ["Error saving session athletes:", expect.any(URIError)],
@@ -94,7 +94,7 @@ describe("per-session roster caches", () => {
 
   it("saves one session's athletes in the meet's turn, so a clear under way cannot be undone", async () => {
     const before = getMeetWriteGeneration("Merge Meet");
-    const saving = saveSessionAthletes("Merge Meet", 12, "Red", [lifter("Ann", "Red")] as never);
+    const saving = saveSessionAthletes("Merge Meet", 12, "Red", [lifter("Ann", "Red")] as never, captureClearEpoch());
 
     expect(getMeetWriteGeneration("Merge Meet")).not.toBe(before);
     await saving;
