@@ -246,7 +246,7 @@ export function useSavedSessions() {
     return result;
   }, [activeUserId, clerkUserId, mutationQueue, readStoredSessions, refreshPendingCount, store]);
 
-  const reloadRef = useRef(() => {});
+  const reloadWithoutPruningRef = useRef(() => {});
   const actionDeps = useMemo<SavedSessionsActionDeps>(() => ({
     userId: activeUserId,
     queue: mutationQueue,
@@ -259,8 +259,7 @@ export function useSavedSessions() {
     readStoredSessions,
     commitSessions,
     syncOutbox,
-    automaticRevs: new Set<number>(),
-    reload: () => reloadRef.current(),
+    reloadWithoutPruning: () => reloadWithoutPruningRef.current(),
   }), [activeUserId, commitSessions, mutationQueue, readStoredSessions, store, syncOutbox]);
 
   const removeSession = useCallback(
@@ -274,17 +273,17 @@ export function useSavedSessions() {
     isActive: store.isActive,
     getToken: () => getTokenRef.current(),
     readStoredSessions: () => readStoredSessions(),
-    removeSession: (sessionId) => removeSessionFor(actionDeps, sessionId, { isAutomatic: true }),
+    removeSession: (sessionId) => removeSessionFor(actionDeps, sessionId),
     readSchedule: getMeetSchedule,
   }), [actionDeps, clerkUserId, readStoredSessions, store]);
 
-  const runLoad = useCallback(() => loadSavedSessionsFor({
+  const runLoad = useCallback((prunes = true) => loadSavedSessionsFor({
     ...actionDeps,
     verified: Boolean(clerkUserId),
     store,
     getToken: () => getTokenRef.current(),
     refreshPendingCount,
-    pruneStartedSessions,
+    pruneStartedSessions: prunes ? pruneStartedSessions : async () => undefined,
     setIsLoading,
     setAuthExpired,
     setSyncFailed: setLoadFailed,
@@ -314,9 +313,9 @@ export function useSavedSessions() {
     );
   }, [activeUserId, clerkUserId, loadChain, refreshThrottle, runLoad, trackLoad]);
 
-  reloadRef.current = () => {
+  reloadWithoutPruningRef.current = () => {
     const key = savedSessionsLoadKey(activeUserId, Boolean(clerkUserId));
-    void trackLoad(loadChain.run(key, runLoad, { fresh: true }));
+    void trackLoad(loadChain.run(key, () => runLoad(false), { fresh: true }));
   };
 
   const refreshSavedSessions = useCallback(async (): Promise<void> => {

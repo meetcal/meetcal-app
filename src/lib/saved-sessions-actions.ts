@@ -41,8 +41,7 @@ export interface SavedSessionsActionDeps {
   readStoredSessions: (force?: boolean) => Promise<SavedSession[]>;
   commitSessions: (nextSessions: SavedSession[]) => Promise<void>;
   syncOutbox: () => Promise<FlushResult | null>;
-  automaticRevs: Set<number>;
-  reload: () => void;
+  reloadWithoutPruning: () => void;
 }
 
 async function projectEdit(
@@ -127,16 +126,12 @@ async function syncQueued(deps: SavedSessionsActionDeps): Promise<ReadonlySet<nu
   } catch (error) {
     console.error('Saved sessions: sync failed after queueing', error);
   }
-  if ([...rejected].some((rev) => !deps.automaticRevs.has(rev))) deps.reload();
+  if (rejected.size > 0) deps.reloadWithoutPruning();
   return rejected;
 }
 
 export interface SessionEditOptions {
   editedAtMs?: number;
-}
-
-interface RemoveSessionOptions extends SessionEditOptions {
-  isAutomatic?: boolean;
 }
 
 export interface SaveSessionOptions extends SessionEditOptions {
@@ -269,7 +264,7 @@ async function syncRemoval(
 export async function removeSession(
   deps: SavedSessionsActionDeps,
   sessionId: string,
-  options?: RemoveSessionOptions,
+  options?: SessionEditOptions,
 ): Promise<boolean> {
   const { userId } = deps;
   if (!userId) return false;
@@ -291,7 +286,6 @@ export async function removeSession(
     });
     if (!removed) return removed === null;
     if (removed.rev === null) return options?.editedAtMs === undefined;
-    if (options?.isAutomatic) deps.automaticRevs.add(removed.rev);
     return await syncRemoval(deps, userId, sessionId, removed.rev, removed.found ? [removed.found] : []);
   } catch (error) {
     console.error('Error removing session:', error);
