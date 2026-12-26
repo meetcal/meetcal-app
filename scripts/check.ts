@@ -1,3 +1,4 @@
+import { stationCommand } from './check/agent-station';
 import { spawn } from 'node:child_process';
 
 import { changedPaths } from './check/change-scope';
@@ -5,7 +6,7 @@ import { exitStatusOf, NOT_STARTED_EXIT_CODE, SIGNAL_EXIT_CODES } from './check/
 import { checkSteps, planChecks } from './check/plan';
 
 function runStep(command: string[], cwd: string | undefined): Promise<number> {
-  const [program, ...args] = command;
+  const [program, ...args] = stationCommand(command);
   if (program === undefined) {
     console.error('[check] a step has no command');
     return Promise.resolve(NOT_STARTED_EXIT_CODE);
@@ -46,6 +47,10 @@ async function main(argv: string[]): Promise<void> {
   for (const step of steps) {
     console.log(`[check] ${step.name}`);
     const status = await runStep(step.command, step.cwd);
+    if (status === 75) {
+      process.exitCode = status;
+      return;
+    }
     if (status !== 0) failures.push(`${step.name} (${status})`);
     if (status === SIGNAL_EXIT_CODES.SIGINT || status === SIGNAL_EXIT_CODES.SIGTERM) break;
   }

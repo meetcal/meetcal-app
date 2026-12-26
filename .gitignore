@@ -65,3 +65,7 @@ push-notification-send.md
 reports/
 targets/*/Assets.xcassets/
 .verify-scrapers/
+
+!.claude/settings.json
+.entire/settings.local.json
+.entire/logs/

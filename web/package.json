@@ -4,9 +4,9 @@
   "scripts": {
     "typecheck": "tsrs --noEmit",
     "test:config": "node --test tests/config/*.test.mjs",
-    "test:e2e": "playwright test",
-    "test:e2e:desktop": "playwright test --project=desktop-chromium --project=desktop-webkit",
-    "test:e2e:mobile": "playwright test --project=mobile-chromium --project=small-mobile-chromium --project=mobile-webkit"
+    "test:e2e": "node tests/run-browser.mjs",
+    "test:e2e:desktop": "node tests/run-browser.mjs --project=desktop-chromium --project=desktop-webkit",
+    "test:e2e:mobile": "node tests/run-browser.mjs --project=mobile-chromium --project=small-mobile-chromium --project=mobile-webkit"
   },
   "devDependencies": {
     "@axe-core/playwright": "4.14.0",

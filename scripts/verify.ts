@@ -1,3 +1,4 @@
+import { verificationConcurrency } from './check/agent-station';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { closeSync, existsSync, openSync, readFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
@@ -12,7 +13,7 @@ import { askToRead, questionsFor } from './verify/questions';
 import { lintRuleTests, linesChangedSinceMaster, linesThatRead, testsThatReadAsText, unmergedPaths, whatWasChecked } from './verify/read-diff';
 import { checksLeftToGitHub, chooseTests, isTestFile, verdict, verifySteps, type StepResult, type VerifyStep } from './verify/steps';
 
-const CHECKS_AT_ONCE = 3;
+const CHECKS_AT_ONCE = verificationConcurrency(process.env);
 const FAILURE_LINES_SHOWN = 60;
 
 const isInstalled = (program: string) => spawnSync(program, ['--version'], { stdio: 'ignore' }).status === 0;
@@ -20,7 +21,7 @@ const isInstalled = (program: string) => spawnSync(program, ['--version'], { std
 const testsThatImport = (paths: readonly string[]): string[] => {
   const sources = paths.filter((path) => /\.(?:[cm]?[jt]sx?|json|sql)$/.test(path) && existsSync(path));
   if (sources.length === 0) return [];
-  const listed = execFileSync('bunx', ['jest', '--ci', '--watchman=false', '--listTests', '--findRelatedTests', ...sources], { encoding: 'utf8' });
+  const listed = execFileSync('bunx', ['jest', '--ci', '--watchman=false', '--maxWorkers=1', '--listTests', '--findRelatedTests', ...sources], { encoding: 'utf8' });
   return listed.split('\n').filter(Boolean).map((path) => relative(process.cwd(), path)).filter(isTestFile);
 };
 
