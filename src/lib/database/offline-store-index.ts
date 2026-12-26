@@ -1,7 +1,6 @@
 import * as Effect from 'effect/Effect';
 
 import { isRecord } from '@/lib/is-record';
-import { MeetName } from '@/data/types/meet';
 import { createKeyedWriteChain, createWriteChain, inTurn } from '@/lib/data/write-chain';
 import { logged, storedText, storeJson } from '@/lib/device-storage';
 import { promised } from '@/lib/effects';
@@ -12,6 +11,7 @@ const STORE_KEY = 'meetcal_offline_store';
 export interface MeetIndexEntry {
   lastSyncTime: number;
   resultsSavedAt?: number;
+  packageSyncedAt?: number;
   athletesSyncedAt?: number;
   athletesTag?: string;
 }
@@ -79,16 +79,13 @@ export function getMeetWriteGeneration(meetId: string): number {
   return meetWriteGenerations.get(meetId) ?? 0;
 }
 
-export async function getLastSyncTime(meet: MeetName): Promise<number | null> {
-  return (await getStore()).meets[meet]?.lastSyncTime || null;
-}
-
 function toMeetIndexEntry(value: unknown): MeetIndexEntry | null {
   if (!isRecord(value)) return null;
   const timeOrZero = (time: unknown) => (typeof time === 'number' && Number.isFinite(time) ? time : 0);
   return {
     lastSyncTime: timeOrZero(value.lastSyncTime),
     ...(value.resultsSavedAt === undefined ? {} : { resultsSavedAt: timeOrZero(value.resultsSavedAt) }),
+    ...(value.packageSyncedAt !== undefined ? { packageSyncedAt: timeOrZero(value.packageSyncedAt) } : {}),
     athletesSyncedAt: timeOrZero(value.athletesSyncedAt),
     ...(typeof value.athletesTag === 'string' && value.athletesTag.length > 0 ? { athletesTag: value.athletesTag } : {}),
   };
@@ -142,7 +139,3 @@ export const meetAthletesTag = (meetId: string) =>
     Effect.map(({ meets }) => (meets[meetId]?.athletesSyncedAt ? decodePersistedTag(meets[meetId].athletesTag) : null)),
     Effect.catch(() => Effect.succeed(null)),
   );
-
-export function getStore(): Promise<OfflineStore> {
-  return promised(offlineStore);
-}

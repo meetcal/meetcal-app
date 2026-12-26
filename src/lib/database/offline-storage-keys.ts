@@ -4,9 +4,15 @@ import { readOldFormat } from '@/lib/old-formats';
 
 const SCHEDULE_KEY_PREFIX = 'meetcal_schedule_';
 
+export const PACKAGE_KEY_PREFIX = 'meetcal_package_';
+
+export function packageStorageKey(meetId: string): string {
+  return `${PACKAGE_KEY_PREFIX}${meetId}`;
+}
+
 export const ATHLETES_KEY_PREFIX = 'meetcal_athletes_';
 
-export const SESSION_ATHLETES_KEY_PREFIX = 'meetcal_session_athletes_';
+const SESSION_ATHLETES_KEY_PREFIX = 'meetcal_session_athletes_';
 
 export const LIFTING_RESULTS_KEY_PREFIX = 'meetcal_lifting_results_';
 
@@ -41,12 +47,14 @@ export function legacyAthleteKeyName(name: string): string | null {
   });
 }
 
+export const sessionAthletesKeyPrefix = (meetId: string) => `${SESSION_ATHLETES_KEY_PREFIX}${encodeURIComponent(meetId)}:`;
+
 export function getSessionAthletesKey(
   meetId: MeetName | string,
   sessionNumber: number,
   platform: string,
 ): string {
-  return `${SESSION_ATHLETES_KEY_PREFIX}${encodeURIComponent(meetId)}:${sessionNumber}:${encodeURIComponent(normalizePlatformKey(platform))}`;
+  return `${sessionAthletesKeyPrefix(meetId)}${sessionNumber}:${encodeURIComponent(normalizePlatformKey(platform))}`;
 }
 
 export const LIFTING_RESULTS_CHUNK_MARKER = '__chunk_';
@@ -62,7 +70,7 @@ export function meetIdOfStorageKey(key: string): string | null {
       return null;
     }
   }
-  for (const prefix of [SCHEDULE_KEY_PREFIX, ATHLETES_KEY_PREFIX, LIFTING_RESULTS_KEY_PREFIX]) {
+  for (const prefix of [SCHEDULE_KEY_PREFIX, ATHLETES_KEY_PREFIX, PACKAGE_KEY_PREFIX, LIFTING_RESULTS_KEY_PREFIX]) {
     if (!key.startsWith(prefix)) continue;
     const rest = key.slice(prefix.length);
     const chunkAt = rest.indexOf(LIFTING_RESULTS_CHUNK_MARKER);

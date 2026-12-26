@@ -1,10 +1,9 @@
-import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Effect from 'effect/Effect';
 
 import type { AthleteMeetResult } from '@/data/types/athletes';
 import { normalizeAthleteName, uniqueAthleteNames } from '@/lib/athletes';
-import { decoding, logged, loggedAs, storage } from '@/lib/device-storage';
-import { liftingResultsStored, storedHistories, storedLiftingResults, type LiftingResultsWrite } from './lifting-results-blob';
+import { decoding, logged, loggedAs } from '@/lib/device-storage';
+import { liftingResultsStored, storedHistories, storedLiftingResults, storedResultKeys, type LiftingResultsWrite } from './lifting-results-blob';
 import { getAthleteHistoryKey, legacyAthleteKeyName, liftingResultsStorageKey } from './offline-storage-keys';
 import { STORAGE_READ_BATCH_SIZE } from './storage-batches';
 import { offlineStore } from './offline-store-index';
@@ -25,12 +24,6 @@ export function athleteHistoriesSaved(entries: readonly AthleteHistoryEntry[]) {
   return liftingResultsStored(Array.from(writesByKey.values())).pipe(Effect.tapError(logged('Error saving athlete history:')));
 }
 
-const storedKeysAmong = Effect.fnUntraced(function* (keys: string[]) {
-  if (keys.length === 0) return new Set<string>();
-  const entries = yield* storage(() => AsyncStorage.getMany(keys));
-  return new Set(keys.filter((key) => entries[key]));
-});
-
 export const namesWithoutHistory = Effect.fnUntraced(function* (athleteNames: readonly string[]) {
   const uniqueNames = uniqueAthleteNames(athleteNames);
   const missing: string[] = [];
@@ -38,11 +31,11 @@ export const namesWithoutHistory = Effect.fnUntraced(function* (athleteNames: re
     const named = uniqueNames
       .slice(offset, offset + STORAGE_READ_BATCH_SIZE)
       .map((name) => ({ name, key: getAthleteHistoryKey(normalizeAthleteName(name)) }));
-    const current = yield* storedKeysAmong(named.map(({ key }) => key));
+    const current = yield* storedResultKeys(named.map(({ key }) => key));
     const unfound = named
       .filter(({ key }) => !current.has(key))
       .map(({ name }) => ({ name, legacyName: legacyAthleteKeyName(name) }));
-    const legacy = yield* storedKeysAmong(unfound.flatMap(({ legacyName }) => (legacyName ? [getAthleteHistoryKey(legacyName)] : [])));
+    const legacy = yield* storedResultKeys(unfound.flatMap(({ legacyName }) => (legacyName ? [getAthleteHistoryKey(legacyName)] : [])));
     for (const { name, legacyName } of unfound) {
       if (!legacyName || !legacy.has(getAthleteHistoryKey(legacyName))) missing.push(name);
     }

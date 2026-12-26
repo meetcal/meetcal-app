@@ -8,6 +8,7 @@ import {
   SelectedMeetProvider,
   useSelectedMeet,
 } from "@/contexts/SelectedMeetContext";
+import { runMeetClear } from "@/lib/database/offline-clears";
 import { RECONNECT_REFETCH_JITTER_MAX_MS } from "@/lib/networkUtils";
 import { makeEndedMeet, makeMeet } from "@/test-support/meets";
 import { dropAndRestoreConnection } from "@/test-support/network";
@@ -1018,6 +1019,31 @@ describe("SelectedMeetProvider persisted selection", () => {
     expect(mockPrefetchCriticalMeetData).toHaveBeenCalledWith("Window Meet");
     expect(mockPrefetchMeetData).not.toHaveBeenCalled();
     act(() => tree.unmount());
+  });
+
+  describe("forceSync of a downloaded meet that is being removed", () => {
+    const forceSyncWhile = async (lookingUp: () => Promise<void>) => {
+      mockFetchApiMeets.mockResolvedValue([makeMeet("Window Meet")]);
+      const tree = await mount();
+      mockIsMeetExplicitlyDownloaded.mockImplementationOnce(() => lookingUp().then(() => true));
+      mockPrefetchMeetData.mockClear();
+      mockPrefetchCriticalMeetData.mockClear();
+      await act(() => captured!.forceSync());
+      expect(mockPrefetchMeetData).not.toHaveBeenCalled();
+      expect(mockPrefetchCriticalMeetData).not.toHaveBeenCalled();
+      act(() => tree.unmount());
+    };
+
+    it("does not download it when it was removed while the list of downloads was read", () =>
+      forceSyncWhile(() => runMeetClear("Window Meet", async () => {})));
+
+    it("does not download it while the removal is still running", async () => {
+      const removed = deferred<void>();
+      const removing = runMeetClear("Window Meet", () => removed.promise);
+      await forceSyncWhile(async () => {});
+      removed.resolve();
+      await removing;
+    });
   });
 
   describe("what a failure leaves behind", () => {

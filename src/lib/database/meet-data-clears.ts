@@ -6,7 +6,7 @@ import { bugsAsFailures, promised } from '@/lib/effects';
 import { MeetName } from '@/data/types/meet';
 import { meetYearBestsForgotten } from './package-bests-snapshot';
 import { packageEtagCleared } from './package-etags';
-import { runMeetClear } from './offline-clears';
+import { runHistoryClear, runMeetClear } from './offline-clears';
 import { inMeetTurn, offlineStore, storeUpdatedInTurn } from './offline-store-index';
 import { storedAthletes } from './meet-data-reads';
 import { allDownloadsForgotten, downloadedMeetIds, downloadForgotten, readableDownloadedMeetIds } from './meet-downloads-registry';
@@ -16,8 +16,9 @@ import {
   LIFTING_RESULTS_CHUNK_MARKER,
   liftingResultsStorageKey,
   meetIdOfStorageKey,
+  packageStorageKey,
   scheduleStorageKey,
-  SESSION_ATHLETES_KEY_PREFIX,
+  sessionAthletesKeyPrefix,
 } from './offline-storage-keys';
 import { removeAllStored } from './storage-batches';
 import { historyExclusiveToRosterPruned } from './athlete-history-clears';
@@ -29,21 +30,28 @@ type MeetClearOptions = {
 };
 
 function leftoverMeetKeys(meet: MeetName, storageKeys: readonly string[]): string[] {
-  const sessionAthletesPrefix = `${SESSION_ATHLETES_KEY_PREFIX}${encodeURIComponent(meet)}:`;
+  const sessionAthletesPrefix = sessionAthletesKeyPrefix(meet);
   const chunkPrefix = `${liftingResultsStorageKey(meet)}${LIFTING_RESULTS_CHUNK_MARKER}`;
   return storageKeys.filter((key) => key.startsWith(sessionAthletesPrefix) || key.startsWith(chunkPrefix));
 }
 
+const rosterNamesToPrune = (meet: MeetName) =>
+  storedAthletes(meet).pipe(
+    Effect.map((athletes) => athletes.map(({ name }) => name)),
+    Effect.catch(loggedAs<string[]>([], "Kept a cleared meet's athlete histories; its roster could not be read:")),
+  );
+
 const meetDataRemoved = Effect.fnUntraced(function* (meet: MeetName, options: MeetClearOptions) {
   yield* packageEtagCleared(meet);
   yield* meetYearBestsForgotten(meet);
-  const rosterNames = options.pruneHistory === false ? [] : (yield* storedAthletes(meet)).map((athlete) => athlete.name);
+  const rosterNames = options.pruneHistory === false ? [] : yield* rosterNamesToPrune(meet);
   if (!options.downloadsForgotten) yield* downloadForgotten(meet);
   yield* removeStored(scheduleStorageKey(meet));
   yield* removeStored(athletesStorageKey(meet));
   yield* liftingResultsCleared(liftingResultsStorageKey(meet));
   const keys = options.storageKeys ?? (yield* allStorageKeys);
   yield* removeAllStored(yield* decoding(() => leftoverMeetKeys(meet, keys)));
+  yield* removeStored(packageStorageKey(meet));
   if (rosterNames.length > 0) yield* historyExclusiveToRosterPruned(meet, rosterNames, yield* offlineStore, keys);
   yield* storeUpdatedInTurn((store) => {
     delete store.meets[meet];
@@ -88,7 +96,7 @@ const allMeetDataCleared = Effect.gen(function* () {
   return totalTally(tallies);
 });
 
-export const everyMeetCleared = allMeetDataCleared.pipe(Effect.catch(loggedAs({ failed: 1 }, 'Error clearing all meet data:')));
+export const everyMeetCleared = inTurn(runHistoryClear, allMeetDataCleared).pipe(Effect.catch(loggedAs({ failed: 1 }, 'Error clearing all meet data:')));
 
 export function clearAllMeetData(): Promise<ClearTally> {
   return promised(everyMeetCleared);

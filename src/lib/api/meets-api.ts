@@ -30,8 +30,8 @@ export const meetByName = (meet: string) =>
     Effect.catchIf(isMeetUnknown, () => Effect.succeed(null)),
   );
 
-export const meetSchedule = (meet: MeetName) =>
-  freshlyRead('/meets/schedule', 'meets:schedule', { meet }, validateApiSchedule).pipe(
+export const meetSchedule = (meet: MeetName, joinScope = 0) =>
+  freshlyRead('/meets/schedule', 'meets:schedule', { meet }, validateApiSchedule, { meet }, joinScope).pipe(
     Effect.flatMap((rows) => reading(() => mapApiSchedule(rows))),
   );
 
@@ -46,11 +46,11 @@ export const plainRoster = (meet: MeetName) =>
 
 const SESSIONS_ROSTER_PATH = '/meets/athletes-sessions';
 
-const sessionsRosterRead = (args: Record<string, unknown>, options?: { knownTag: string | null }) =>
+const sessionsRosterRead = (args: Record<string, unknown>, options?: { knownTag: string | null; joinScope: number }) =>
   revalidated(SESSIONS_ROSTER_PATH, 'meets:athletesSessions', args, (json) => assertArray(json, SESSIONS_ROSTER_PATH), options);
 
-export const taggedRoster = (meet: MeetName, knownTag: string | null) =>
-  sessionsRosterRead({ meet }, { knownTag }).pipe(
+export const taggedRoster = (meet: MeetName, knownTag: string | null, joinScope = 0) =>
+  sessionsRosterRead({ meet }, { knownTag, joinScope }).pipe(
     Effect.map((answer): TaggedAnswer<LiftResult[]> =>
       answer.status === 'unchanged' ? answer : { ...answer, value: readApiAthletes(answer.value, SESSIONS_ROSTER_PATH) },
     ),

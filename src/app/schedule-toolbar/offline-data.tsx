@@ -8,7 +8,7 @@ import { downloadMeetForOffline, OFFLINE_DATASETS } from "@/lib/database/offline
 import { clearOfflineCache } from "@/lib/database/offline-cache";
 import { clearMeetData } from "@/lib/database/meet-data-clears";
 import { useOfflineData } from "@/hooks/useOfflineData";
-import { getMeetDownloadId } from "@/utils/offline";
+import { getMeetDownloadId, isDownloadIncomplete } from "@/utils/offline";
 import { Stack } from "expo-router";
 import React from "react";
 import {
@@ -110,6 +110,8 @@ function OfflineDataContent() {
                     <Pressable
                       onPress={confirmRefreshAll}
                       disabled={rowsDisabled}
+                      accessibilityRole="button"
+                      accessibilityLabel="Refresh All Offline Data"
                       style={({ pressed }) => [
                         styles.headerButton,
                         pressed && { opacity: 0.7 },
@@ -128,6 +130,8 @@ function OfflineDataContent() {
                     <Pressable
                       onPress={confirmDeleteAll}
                       disabled={isRefreshingAll || isDeletingAll}
+                      accessibilityRole="button"
+                      accessibilityLabel="Delete All Offline Data"
                       style={({ pressed }) => [
                         styles.headerButton,
                         pressed && { opacity: 0.7 },
@@ -176,6 +180,8 @@ function OfflineDataContent() {
               const id = getMeetDownloadId(meet.name);
               const status = downloadStatuses[id];
               const isDownloading = downloadingItems.has(id);
+              const download = () =>
+                handleDownload(id, () => downloadMeetForOffline({ name: meet.name, endDate: meet.dates?.end }));
               return (
                 <DownloadRow
                   key={id}
@@ -185,9 +191,8 @@ function OfflineDataContent() {
                   isDownloading={isDownloading}
                   disabled={rowsDisabled || !isRowReady(status)}
                   colors={colors}
-                  onDownload={() =>
-                    handleDownload(id, () => downloadMeetForOffline({ name: meet.name, endDate: meet.dates?.end }))
-                  }
+                  onDownload={download}
+                  onRetry={statusesLoad === "loaded" && isDownloadIncomplete(status) ? download : undefined}
                   onDelete={() =>
                     handleDelete(meet.name, id, () => clearMeetData(meet.name))
                   }
