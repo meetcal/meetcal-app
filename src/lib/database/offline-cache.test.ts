@@ -1,6 +1,9 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
+import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import { readUnknown } from "@/lib/database/cached-shapes";
 import {
+  boundedCacheEntry,
   BROWSE_CACHE_KEYS,
   clearBrowseCaches,
   clearOfflineCache,
@@ -109,6 +112,17 @@ describe("bounded browse caches", () => {
       failReads(1);
       await writeBoundedCacheEntry(KEY, "b", "B", 5);
       await readBoundedCacheKeys(KEY);
+      at(1000 + 60 * MINUTES);
+      failReads(1);
+      await writeBoundedCacheEntry(KEY, "c", "C", 5);
+      await expect(readBoundedCacheKeys(KEY)).resolves.toEqual(["a"]);
+    });
+
+    it("keeps what is stored when the read in between was stopped halfway", async () => {
+      failReads(1);
+      await writeBoundedCacheEntry(KEY, "b", "B", 5);
+      const reading = Effect.runFork(boundedCacheEntry(KEY, "a", readUnknown));
+      await Effect.runPromise(Fiber.interrupt(reading));
       at(1000 + 60 * MINUTES);
       failReads(1);
       await writeBoundedCacheEntry(KEY, "c", "C", 5);

@@ -1,7 +1,7 @@
 import * as Effect from 'effect/Effect';
 
 import { normalizeAthleteName } from '@/lib/athletes';
-import type { AthleteLookup, AthleteMeetResult } from '@/data/types/athletes';
+import type { AthleteMeetResult } from '@/data/types/athletes';
 import { ATTEMPT_HISTORY_YEARS, getHistoryCutoffDate, YEAR_BESTS_YEARS } from '@/utils/dateTime';
 import { assertArray, assertHasFields, assertStringArray } from '@/lib/api/api-validators';
 import { decodeJsonText, reading, readQuery, requested } from '@/lib/api/meetcal-api';
@@ -100,7 +100,8 @@ export type AthleteRequest = { name: string; lifter?: string; membership?: strin
 
 const ATHLETE_PATH = '/lifting-results/athlete';
 
-export async function fetchAthlete({ name, lifter, membership, other }: AthleteRequest): Promise<AthleteLookup> {
-  const answer = await readQuery(ATHLETE_PATH, 'results:athlete', { name, lifter, membership, other: other ? true : undefined });
-  return readAthleteLookup(answer, ATHLETE_PATH, (json) => decodeJsonText({ json }, ATHLETE_PATH));
-}
+export const athleteLookup = Effect.fnUntraced(function* ({ name, lifter, membership, other }: AthleteRequest) {
+  const args = { name, lifter, membership, other: other ? true : undefined };
+  const answer = yield* requested({ path: ATHLETE_PATH, fn: 'results:athlete', kind: 'query', args });
+  return yield* reading(() => readAthleteLookup(answer, ATHLETE_PATH, (json) => decodeJsonText({ json }, ATHLETE_PATH)));
+});
