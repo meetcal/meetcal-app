@@ -16,6 +16,7 @@ import type { ApiWrappedAnswer, ApiWrappedStats } from "@/lib/api/wrapped-api";
 import { NAME_SEARCH_DEBOUNCE_MS } from "@/lib/athlete-name-search";
 import { showToast } from "@/lib/toast";
 import { itemAt } from "@/test-support/checked-access";
+import { deferred } from "@/test-support/async";
 
 jest.mock("react-native/Libraries/Utilities/useWindowDimensions", () => ({
   __esModule: true,
@@ -149,7 +150,7 @@ describe("WeightliftingWrappedScreen name suggestions", () => {
     expect(input().props.value).toBe("john smi");
     expect(texts()).not.toContain("DID YOU MEAN…");
     await submitBox();
-    expect(mockWrapped).toHaveBeenLastCalledWith("john smi", Number(lastYear), false);
+    expect(mockWrapped).toHaveBeenLastCalledWith("john smi", Number(lastYear), undefined);
   });
 
   it("picking a suggestion fills the box", async () => {
@@ -234,7 +235,7 @@ describe("WeightliftingWrappedScreen athlete selection", () => {
   it("asks the server with the trimmed name and the selected year", async () => {
     await submit("  John Smith  ");
     expect(mockWrapped.mock.calls).toEqual([
-      ["John Smith", new Date().getFullYear(), false],
+      ["John Smith", new Date().getFullYear(), undefined],
     ]);
   });
 
@@ -293,16 +294,63 @@ describe("WeightliftingWrappedScreen athlete selection", () => {
     );
   });
 
-  it("sends picked: true for a name picked from the dropdown", async () => {
+  it("resubmits the full WSO and age category choice and shows only the selected athlete's name", async () => {
     const year = new Date().getFullYear();
-    wrappedAnswers({ kind: "ambiguous", names: ["Jane Smith", "John Smith"], truncated: false });
-    await submit("Smith");
-    pickShown("Jane Smith");
+    const choice = "Jane Smith · Tennessee-Kentucky · Junior";
+    const others = Array.from({ length: 8 }, (_, i) => `Jane Smith · Texas · Senior #${i + 1}`);
+    wrappedAnswers({ kind: "ambiguous", names: [...others, choice], truncated: false });
+    await submit("Jane Smith");
+    const label = itemAt(tree.root.findAllByType(Text).filter((node) => node.props.children === choice), 0);
+    expect(label.props.numberOfLines).toBeUndefined();
+    pickShown(choice);
 
     wrappedAnswers(athleteAnswer("Jane Smith"));
     await submitBox();
-    expect(mockWrapped).toHaveBeenLastCalledWith("Jane Smith", year, true);
+    expect(mockWrapped).toHaveBeenLastCalledWith(choice, year, year);
     expect(texts()).toContain("JANE SMITH");
+  });
+
+  it("uses the submitted year for age choices when the first pick was only a name", async () => {
+    const year = new Date().getFullYear() - 1;
+    wrappedAnswers({ kind: "ambiguous", names: ["Jane Smith", "John Smith"], truncated: false });
+    await submit("Smith");
+    pickShown("Jane Smith");
+    pickShown(String(year));
+    const junior = "Jane Smith · Florida · Junior";
+    wrappedAnswers({ kind: "ambiguous", names: [junior, "Jane Smith · Florida · Youth"], truncated: false });
+    await submitBox();
+    pickShown(junior);
+    wrappedAnswers(athleteAnswer("Jane Smith"));
+    await submitBox();
+    expect(mockWrapped).toHaveBeenLastCalledWith(junior, year, year);
+  });
+
+  it("keeps the original age category tied to the pick when changing recap years", async () => {
+    const year = new Date().getFullYear();
+    const choice = "Jane Smith · Florida · Junior";
+    wrappedAnswers({ kind: "ambiguous", names: [choice, "Jane Smith · Georgia · Senior"], truncated: false });
+    await submit("Jane Smith");
+    pickShown(choice);
+    pickShown(String(year - 1));
+    expect(input().props.value).toBe(choice);
+    wrappedAnswers(athleteAnswer("Jane Smith"));
+    await submitBox();
+    expect(mockWrapped).toHaveBeenLastCalledWith(choice, year - 1, year);
+    expect(texts()).toContain(`BEST OF ${year - 1}`);
+  });
+
+  it("does not show a previous athlete’s Wrapped after the name was edited mid-request", async () => {
+    const answer = deferred<WrappedAnswer>();
+    mockWrapped.mockReturnValueOnce(answer.promise);
+    act(() => { input().props.onChangeText("Jane Smith"); });
+    await act(async () => { void input().props.onSubmitEditing(); });
+    act(() => { input().props.onChangeText("Alex Smith"); });
+    await act(async () => { answer.resolve(athleteAnswer("Jane Smith")); });
+    expect(tree.root.findAllByType(FlatList)).toHaveLength(0);
+    expect(input().props.value).toBe("Alex Smith");
+    wrappedAnswers(athleteAnswer("Alex Smith"));
+    await submitBox();
+    expect(texts()).toContain("ALEX SMITH");
   });
 
   it("sends picked: false once the picked name is edited", async () => {
@@ -312,7 +360,7 @@ describe("WeightliftingWrappedScreen athlete selection", () => {
     pickShown("Jane Smith");
 
     await submit("Jane Smit");
-    expect(mockWrapped).toHaveBeenLastCalledWith("Jane Smit", year, false);
+    expect(mockWrapped).toHaveBeenLastCalledWith("Jane Smit", year, undefined);
   });
 
   it("an edit that lands back on the picked text is no longer a pick", async () => {
@@ -327,7 +375,7 @@ describe("WeightliftingWrappedScreen athlete selection", () => {
       input().props.onChangeText("Jane Smith");
     });
     await submitBox();
-    expect(mockWrapped).toHaveBeenLastCalledWith("Jane Smith", year, false);
+    expect(mockWrapped).toHaveBeenLastCalledWith("Jane Smith", year, undefined);
   });
 
   it("asks for more of the name, not \"no results\", when too many athletes match", async () => {
@@ -452,7 +500,7 @@ describe("WeightliftingWrappedScreen search submit", () => {
 
   it("reports an answer it cannot show, and lets the next search run", async () => {
     const reported = jest.spyOn(console, "error").mockImplementation(() => {});
-    mockWrapped.mockResolvedValueOnce({ kind: "ambiguous", truncated: false } as unknown as WrappedAnswer);
+    mockWrapped.mockResolvedValueOnce({ kind: "athlete", name: "John Smith" } as unknown as WrappedAnswer);
     await submit("John Smith");
     expect(reported).toHaveBeenCalledWith("Error searching for a Wrapped:", expect.any(TypeError));
     expect(jest.mocked(showToast)).toHaveBeenCalledWith({ type: "error", message: "An unexpected error occurred" });
@@ -580,7 +628,7 @@ describe("WeightliftingWrappedScreen search year", () => {
       () => new Promise<WrappedAnswer>((resolve) => (finish = resolve)),
     );
     await startSearch("John Smith");
-    expect(mockWrapped).toHaveBeenCalledWith("John Smith", thisYear, false);
+    expect(mockWrapped).toHaveBeenCalledWith("John Smith", thisYear, undefined);
 
     expect(yearPill(lastYear).props.disabled).toBe(true);
     act(() => {

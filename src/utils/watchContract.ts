@@ -1,4 +1,4 @@
-import type { SavedWidgetRow } from "@/utils/widgetContract";
+import type { SavedSessionRow } from "@/utils/widgetContract";
 
 export const WATCH_MESSAGE_KEYS = {
   snapshot: "snapshot",
@@ -21,7 +21,7 @@ export type WatchSnapshot = {
   user_id: string | null;
   selected_meet: string | null;
   time_zone: string | null;
-  saved_sessions: SavedWidgetRow[];
+  saved_sessions: SavedSessionRow[];
   handled_changes: string[];
 };
 

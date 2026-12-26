@@ -1,7 +1,5 @@
-import type { ApiLiftingResult } from './results';
-
-export function attemptsOf(row: Pick<ApiLiftingResult, 'snatch1' | 'snatch2' | 'snatch3' | 'cj1' | 'cj2' | 'cj3'>): number[] {
-  return [row.snatch1, row.snatch2, row.snatch3, row.cj1, row.cj2, row.cj3];
+export function attemptsOf(row: Record<'snatch1' | 'snatch2' | 'snatch3' | 'cj1' | 'cj2' | 'cj3', number | null>): number[] {
+  return [row.snatch1, row.snatch2, row.snatch3, row.cj1, row.cj2, row.cj3].map((weight) => weight ?? 0);
 }
 
 export type AttemptCounts = { taken: number; made: number };

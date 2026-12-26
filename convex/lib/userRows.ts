@@ -6,8 +6,8 @@ type RowsOfUser = (ctx: MutationCtx, userId: string) => { take(limit: number): P
 export const USER_ROWS = {
   saved_sessions: (ctx, userId) => ctx.db.query('saved_sessions').withIndex('by_userId', (q) => q.eq('userId', userId)),
   user_preferences: (ctx, userId) => ctx.db.query('user_preferences').withIndex('by_userId', (q) => q.eq('userId', userId)),
-  saved_session_revisions: (ctx, userId) => ctx.db.query('saved_session_revisions').withIndex('by_userId_and_updatedAt', (q) => q.eq('userId', userId)),
-  saved_session_resets: (ctx, userId) => ctx.db.query('saved_session_resets').withIndex('by_userId_and_updatedAt', (q) => q.eq('userId', userId)),
+  saved_session_revisions: (ctx, userId) => ctx.db.query('saved_session_revisions').withIndex('by_userId_and_device_and_rev', (q) => q.eq('userId', userId)),
+  saved_session_resets: (ctx, userId) => ctx.db.query('saved_session_resets').withIndex('by_userId_and_device_and_rev', (q) => q.eq('userId', userId)),
   entitlements: (ctx, userId) => ctx.db.query('entitlements').withIndex('by_userId', (q) => q.eq('userId', userId)),
   entitlement_syncs: (ctx, userId) => ctx.db.query('entitlement_syncs').withIndex('by_userId', (q) => q.eq('userId', userId)),
   api_tokens: (ctx, userId) => ctx.db.query('api_tokens').withIndex('by_userId', (q) => q.eq('userId', userId)),

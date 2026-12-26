@@ -103,6 +103,13 @@ describe('a club page and a medal history give one meet the same total medals (#
     expect(await totalMedalsBothWays(athletes, results, 'Ada')).toEqual({ clubPage: gold, history: gold });
   });
 
+  it('gives a performance one place when one of its two rows is not linked yet', async () => {
+    const row = (extra: Row = {}) => result('Ada', OPEN_64, [90, 0, 0], [110, 0, 0], extra);
+    const results = [row({ lifterId: 'ada' }), row(), result('Bea', OPEN_64, [80, 0, 0], [100, 0, 0])];
+    const silver = { gold: 0, silver: 1, bronze: 0 };
+    expect(await totalMedalsBothWays(athletes, results, 'Bea')).toEqual({ clubPage: silver, history: silver });
+  });
+
   it('places a classless division by the same roster entry', async () => {
     const roster = [entrant('Ada', 'North', '71'), entrant('Ada', 'North', '58'), entrant('Bea', 'South', '71')];
     const results = [result('Ada', 'Open Women', [70, 0, 0], [90, 0, 0]), result('Bea', 'Open Women', [80, 0, 0], [100, 0, 0])];

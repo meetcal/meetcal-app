@@ -124,7 +124,7 @@ export const historyMismatches = async (t: ChaosBackend): Promise<HistoryMismatc
       const summary = summaries.find((doc) => doc.nameKey === nameKey);
       if (history?.json !== JSON.stringify(expected)) mismatches.push({ nameKey, problem: 'its history differs from its results' });
       const expectedSummary = summaryOf(expected);
-      if (summary?.latest !== expectedSummary.latest || summary.marks !== expectedSummary.marks) {
+      if (summary?.latest !== expectedSummary.latest || summary.marks !== expectedSummary.marks || summary.sharedName !== expectedSummary.sharedName) {
         mismatches.push({ nameKey, problem: 'its summary differs from its results' });
       }
     }

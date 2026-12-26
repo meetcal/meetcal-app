@@ -3,7 +3,7 @@ import { attemptCounts, attemptsOf } from './attempts';
 import type { Gender } from './gender';
 import { groupBy } from './groupBy';
 import { parseDivision, plausible, rowQpoints, rowSinclair } from './leaderboard';
-import { normalizeName } from './names';
+import { distinctLifts } from './performances';
 import type { ApiLiftingResult } from './results';
 import { compareBytes } from './sort';
 
@@ -20,22 +20,6 @@ export type EditionSummary = {
   best_sinclair: BestByGender;
   best_qpoints: BestByGender;
 };
-
-const bitsOf = (value: number) => (Object.is(value, -0) ? '-0' : String(value));
-
-function performanceKey(row: ApiLiftingResult): string {
-  const lifts = [row.body_weight, ...attemptsOf(row)].map(bitsOf);
-  return JSON.stringify([normalizeName(row.name), row.date, lifts]);
-}
-
-export function onePerPerformance(rows: readonly ApiLiftingResult[]): ApiLiftingResult[] {
-  const first = new Map<string, ApiLiftingResult>();
-  for (const row of rows) {
-    const key = performanceKey(row);
-    if (!first.has(key)) first.set(key, row);
-  }
-  return [...first.values()];
-}
 
 export function bombedOut(row: ApiLiftingResult): boolean {
   return row.snatch_best <= 0 || row.cj_best <= 0 || row.total <= 0;
@@ -67,7 +51,7 @@ function bestByGender(rows: readonly ApiLiftingResult[], score: (row: ApiLifting
 }
 
 export function summarizeEdition(meet: string, year: string, rows: readonly ApiLiftingResult[]): EditionSummary {
-  const performances = onePerPerformance(rows);
+  const performances = distinctLifts(rows);
   return {
     meet,
     year,

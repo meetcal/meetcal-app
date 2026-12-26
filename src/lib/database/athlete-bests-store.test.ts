@@ -1,6 +1,11 @@
+import * as Effect from "effect/Effect";
+import { bestsKey } from "@/lib/athletes";
+import { bestsLoaded, storedBestsFor } from "@/lib/athlete-bests";
+import { meetPackageIngested } from "@/lib/database/meet-package-ingest";
+import { PACKAGE_MEET, athleteRow } from "@/test-support/wire-rows";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { clearAllAthleteHistory } from "@/lib/database/athlete-history-clears";
-import { ATHLETE_BESTS_EMPTY_TTL_MS, ATHLETE_BESTS_TTL_MS, isAthleteBestsFresh } from "@/lib/database/athlete-bests-store";
+import { athleteBestsSaved, ATHLETE_BESTS_RECHECK_TTL_MS, ATHLETE_BESTS_TTL_MS, isAthleteBestsFresh, recallBests, storedAthleteBests } from "@/lib/database/athlete-bests-store";
 import { clearStorage, failNextWriteOf, isStored, storeItem, storedKeys } from "@/test-support/stored";
 import { getStoredAthleteBestsForNames, saveAthleteBestsBatch } from "@/test-support/promised";
 
@@ -50,11 +55,11 @@ describe("cached athlete bests", () => {
       const stored = await getStoredAthleteBestsForNames(["Lifter", "Newcomer"], now);
       return { lifter: stored.Lifter?.isFresh, newcomer: stored.Newcomer?.isFresh };
     };
-    await expect(at(NOW + ATHLETE_BESTS_EMPTY_TTL_MS - 1)).resolves.toEqual({
+    await expect(at(NOW + ATHLETE_BESTS_RECHECK_TTL_MS - 1)).resolves.toEqual({
       lifter: true,
       newcomer: true,
     });
-    await expect(at(NOW + ATHLETE_BESTS_EMPTY_TTL_MS)).resolves.toEqual({
+    await expect(at(NOW + ATHLETE_BESTS_RECHECK_TTL_MS)).resolves.toEqual({
       lifter: true,
       newcomer: false,
     });
@@ -81,20 +86,95 @@ describe("cached athlete bests", () => {
         bests: { snatch_best: null, cj_best: null, total: null },
         fetchedAt: 0,
         isFresh: false,
+        legacy: true,
       },
       "John Roe": {
         bests: { snatch_best: 80, cj_best: 100, total: 180 },
         fetchedAt: 0,
         isFresh: false,
+        legacy: true,
       },
     });
   });
 
+  it("never displays a pre-upgrade aggregate that could mix athletes under the same name", async () => {
+    const mixed = { snatch_best: 120, cj_best: 155, total: 270 };
+    storeItem("meetcal_athlete_bests_unversioned", JSON.stringify(mixed));
+    storeItem("meetcal_athlete_bests_upgrade", JSON.stringify({ v: 2, fetchedAt: Date.now(), bests: mixed }));
+    expect(await getStoredAthleteBestsForNames(["Upgrade"])).toEqual({});
+    const empty = { snatch_best: null, cj_best: null, total: null };
+    expect(await Effect.runPromise(storedBestsFor([{ name: "Upgrade" }, { name: "Unversioned" }]))).toEqual({ Upgrade: empty, Unversioned: empty });
+  });
+
+  it("a package zero replaces both disk and memory while leaving a latest-result lookup possible", async () => {
+    const name = "Shared Athlete";
+    const earlier = { snatch_best: 110, cj_best: 140, total: 250 };
+    await saveAthleteBestsBatch({ [name]: earlier });
+    expect(await Effect.runPromise(bestsLoaded([{ name }]))).toEqual({ [name]: earlier });
+    await Effect.runPromise(meetPackageIngested(PACKAGE_MEET.name, {
+      etag: "package", package: {
+        meet: PACKAGE_MEET, schedule: [], athletes: [{ ...athleteRow, name }], meet_results: [],
+        year_bests_by_name: { [name.toUpperCase()]: { best_snatch: 0, best_cj: 0, best_total: 0 } },
+      },
+    }, 0));
+    expect(await getStoredAthleteBestsForNames([name])).toMatchObject({
+      [name]: { bests: { snatch_best: null, cj_best: null, total: null }, isFresh: false },
+    });
+    expect(recallBests({ name })).toBeNull();
+    const fresh = { snatch_best: 75, cj_best: 95, total: 170 };
+    await saveAthleteBestsBatch({ [name]: fresh });
+    expect(await Effect.runPromise(bestsLoaded([{ name }]))).toEqual({ [name]: fresh });
+  });
+
+  describe("of a lifter with a membership number", () => {
+    const name = "Shared Athlete";
+    const owner = { name, memberId: "111111" };
+    const bests = { snatch_best: 90, cj_best: 110, total: 200 };
+    const newer = { snatch_best: 95, cj_best: 115, total: 210 };
+    const none = { snatch_best: null, cj_best: null, total: null };
+    const read = async (now: number) => (await Effect.runPromise(storedAthleteBests([owner], now)))[bestsKey(owner)];
+    const save = (...args: Parameters<typeof athleteBestsSaved>) => Effect.runPromise(athleteBestsSaved(...args));
+
+    it("rechecks their own bests daily, and those the name shares weekly", async () => {
+      await save([{ owner, bests, own: true }], "history", NOW);
+      await expect(read(NOW + ATHLETE_BESTS_RECHECK_TTL_MS - 1)).resolves.toMatchObject({ bests, isFresh: true });
+      await expect(read(NOW + ATHLETE_BESTS_RECHECK_TTL_MS)).resolves.toMatchObject({ bests, isFresh: false });
+      await save([{ owner, bests }], "history", NOW);
+      await expect(read(NOW + ATHLETE_BESTS_TTL_MS - 1)).resolves.toMatchObject({ bests, isFresh: true });
+    });
+
+    it("follows the name's newer bests only while it shares them, until it is time to check again", async () => {
+      await save([{ owner, bests }], "history", NOW);
+      await save([{ owner: { name }, bests: newer }], "package", NOW + 1);
+      await expect(read(NOW + 2)).resolves.toMatchObject({ bests: newer, isFresh: true });
+      await expect(read(NOW + ATHLETE_BESTS_TTL_MS)).resolves.toMatchObject({ bests: newer, isFresh: false });
+      await save([{ owner, bests, own: true }], "history", NOW);
+      await expect(read(NOW + 2)).resolves.toMatchObject({ bests, isFresh: true });
+    });
+
+    it.each(["package", "lookup"] as const)("asks again, showing their last known bests, once a %s says the name has none", async (source) => {
+      await save([{ owner, bests }], "lookup", NOW);
+      await save([{ owner: { name }, bests: none }], source, NOW + 1);
+      await expect(read(NOW + 2)).resolves.toMatchObject({ bests, isFresh: false });
+      await save([{ owner, bests: newer, own: true }], "lookup", NOW + 2);
+      await expect(read(NOW + 3)).resolves.toMatchObject({ bests: newer, isFresh: true });
+    });
+  });
+
+  it("does not hand a namesake's new bests to a lifter who had none", async () => {
+    const owner = { name: "Shared Athlete", memberId: "222222" };
+    const none = { snatch_best: null, cj_best: null, total: null };
+    await Effect.runPromise(athleteBestsSaved([{ owner, bests: none }], "lookup", NOW));
+    await Effect.runPromise(athleteBestsSaved([{ owner: { name: owner.name }, bests: { snatch_best: 90, cj_best: 110, total: 200 } }], "package", NOW + 1));
+    const stored = await Effect.runPromise(storedAthleteBests([owner], NOW + 2));
+    expect(stored[bestsKey(owner)]).toMatchObject({ bests: none, isFresh: false });
+  });
+
   it("treats a fetch time in the future (clock moved back) as stale", () => {
     const bests = { snatch_best: 90, cj_best: 110, total: 200 };
-    expect(isAthleteBestsFresh(bests, NOW + 60_000, NOW)).toBe(false);
-    expect(isAthleteBestsFresh(bests, NOW, NOW)).toBe(true);
-    expect(isAthleteBestsFresh(bests, 0, NOW)).toBe(false);
+    expect(isAthleteBestsFresh({ bests, fetchedAt: NOW + 60_000 }, NOW)).toBe(false);
+    expect(isAthleteBestsFresh({ bests, fetchedAt: NOW }, NOW)).toBe(true);
+    expect(isAthleteBestsFresh({ bests, fetchedAt: 0 }, NOW)).toBe(false);
   });
 
   it("reads corrupt or mistyped blobs as missing or null, never as numbers", async () => {
@@ -106,7 +186,7 @@ describe("cached athlete bests", () => {
 
     storeItem(
       key,
-      JSON.stringify({ v: 2, fetchedAt: NOW, bests: { snatch_best: "90", cj_best: null, total: 200 } }),
+      JSON.stringify({ v: 3, fetchedAt: NOW, bests: { snatch_best: "90", cj_best: null, total: 200 } }),
     );
     await expect(getStoredAthleteBestsForNames(["Jane Doe"], NOW)).resolves.toEqual({
       "Jane Doe": {
@@ -116,7 +196,7 @@ describe("cached athlete bests", () => {
       },
     });
 
-    storeItem(key, JSON.stringify({ v: 2, fetchedAt: "yesterday", bests: null }));
+    storeItem(key, JSON.stringify({ v: 3, fetchedAt: "yesterday", bests: null }));
     await expect(getStoredAthleteBestsForNames(["Jane Doe"], NOW)).resolves.toEqual({});
   });
 

@@ -1,19 +1,20 @@
 import { isListOf, isPairOf, isRecord, isString, isStringList } from './json';
-import { ATHLETE_RESULTS_MAX, readAll } from './boundedRead';
-import { meetResultDocs, rosterDocs, sessionDocs, TIMELINE_READ_BATCH } from './meetReads';
+import { meetResultDocs, RANGE_RESERVE_FOR_MEET_READS, rosterDocs, sessionDocs, TIMELINE_READ_BATCH } from './meetReads';
 import type { QueryCtx } from '../_generated/server';
 import { isoDateOf } from './dates';
 import { groupBy } from './groupBy';
 import type { Doc } from '../_generated/dataModel';
 import { mapInBatches } from './concurrency';
 import { normalizeName } from './names';
-import { readSummaries } from './history';
+import { hasNamesakes } from './lifterKeys';
+import { withPerformanceIds } from './performanceIds';
+import { historyWithDocs, readSummaries } from './history';
 import { hasSession } from './roster';
 import { athleteGenderLabel } from './normalize';
-import { accumulateBests, bestsSince, compareNewestFirst, namedBests, listedInSource, listedResults, toApiLiftingResult, unresolvedResult, ZERO_BESTS, type ApiLiftingResult, type NamedBests, type YearBests } from './results';
+import { accumulateBests, bestsSince, compareNewestFirst, namedBests, listedInSource, listedResults, toApiLiftingResult, ZERO_BESTS, type ApiLiftingResult, type NamedBests, type YearBests } from './results';
 import { compareBytes, compareCollated } from './sort';
 import { liftersAtRows } from './startList';
-import { isMeetTimeZone } from './validation';
+import { apiError, isMeetTimeZone, isValidIsoDate } from './validation';
 import { knownVenuePart } from './venue';
 import { HIDDEN_FEDERATIONS, isShownByDefault } from './federations';
 import { INDEX_RANGES_ONE_QUERY_MAY_READ } from './readBudget';
@@ -417,7 +418,17 @@ export function byNameThenNewest(a: { name: string; date: string }, b: { name: s
 }
 
 export async function computeMeetResults(ctx: QueryCtx, meet: string): Promise<ApiLiftingResult[]> {
-  return (await meetResultDocs(ctx, meet)).filter(listedInSource).sort((a, b) => byNameThenNewest(a, b) || compareNewestFirst(a, b)).map(toApiLiftingResult);
+  return withPerformanceIds((await meetResultDocs(ctx, meet)).filter(listedInSource).sort((a, b) => byNameThenNewest(a, b) || compareNewestFirst(a, b)).map(toApiLiftingResult));
+}
+
+const TIMELINE_PREFIX = 'single-lifter:';
+
+export const timelineMeta = (horizon: string) => TIMELINE_PREFIX + horizon;
+
+export function timelineCovers(meta: string | undefined, cutoff: string): boolean {
+  if (!meta?.startsWith(TIMELINE_PREFIX)) return false;
+  const horizon = meta.slice(TIMELINE_PREFIX.length);
+  return isValidIsoDate(horizon) && horizon <= cutoff;
 }
 
 export type TimelinePoint = [string, number, number, number];
@@ -442,23 +453,23 @@ function timelinePoint(row: Doc<'lifting_results'>): TimelinePoint {
   return [row.date, bests.best_snatch, bests.best_cj, bests.best_total];
 }
 
-const timelineKeys = (names: readonly string[]) => Array.from(new Set(names.map(normalizeName))).sort(compareBytes);
+export const timelineKeys = (names: readonly string[]) => Array.from(new Set(names.map(normalizeName))).sort(compareBytes);
+
+const MAX_LIVE_TIMELINES = INDEX_RANGES_ONE_QUERY_MAY_READ - RANGE_RESERVE_FOR_MEET_READS;
+const MAX_RANGES_PER_LEGACY_NAME = 3;
+export const INLINE_TIMELINES = Math.floor(MAX_LIVE_TIMELINES / MAX_RANGES_PER_LEGACY_NAME);
 
 export async function computeTimelines(ctx: QueryCtx, names: readonly string[], horizon: string): Promise<Timeline[]> {
-  const summaries = await readSummaries(ctx, timelineKeys(names));
+  const keys = timelineKeys(names);
+  if (keys.length > MAX_LIVE_TIMELINES) throw apiError(413, 'This roster needs a refreshed year bests view');
+  const summaries = await readSummaries(ctx, keys, keys.length > INLINE_TIMELINES ? 'bestsFromHistory' : 'bests');
   return Array.from(summaries, ([key, { marks }]): Timeline => [key, marks.filter(([date]) => date >= horizon).reverse()]);
 }
 
 export async function timelinesFromResults(ctx: QueryCtx, names: readonly string[], horizon: string): Promise<Timeline[]> {
   return mapInBatches(timelineKeys(names), TIMELINE_READ_BATCH, async (key): Promise<Timeline> => {
-    const rows = await readAll(
-      ctx.db
-        .query('lifting_results')
-        .withIndex('by_nameKey_and_date', (q) => q.eq('nameKey', key).gte('date', horizon)),
-      ATHLETE_RESULTS_MAX,
-      'results of one athlete',
-    );
-    return [key, rows.filter((row) => isShownByDefault(row.federation) && !unresolvedResult(row)).sort(compareNewestFirst).reverse().map(timelinePoint)];
+    const shown = (await historyWithDocs(ctx, key)).filter(({ row }) => isShownByDefault(row.federation));
+    return [key, hasNamesakes(shown.map(({ result }) => result)) ? [] : shown.filter(({ row }) => row.date >= horizon).reverse().map(({ row }) => timelinePoint(row))];
   });
 }
 

@@ -3,10 +3,10 @@ import { useEffect, useMemo, useState } from "react";
 
 import type { LiftResult } from "@/data/types/athletes";
 import { useLatestRun } from "@/hooks/useLatestRun";
-import type { BestsByName } from "@/lib/athlete-bests";
+import type { BestsByAthlete } from "@/lib/athlete-bests";
 import { bestsForSelection, firstBestsPreloaded, startListBests } from "@/lib/start-list-bests";
 
-const NO_BESTS: BestsByName = {};
+const NO_BESTS: BestsByAthlete = {};
 
 export function usePreloadYearBests(athletes: readonly LiftResult[], enabled: boolean): void {
   const { run, stop } = useLatestRun();
@@ -17,7 +17,7 @@ export function usePreloadYearBests(athletes: readonly LiftResult[], enabled: bo
   }, [athletes, enabled, run, stop]);
 }
 
-export function useYearBestsForSort(athletes: readonly LiftResult[], enabled: boolean): BestsByName {
+export function useYearBestsForSort(athletes: readonly LiftResult[], enabled: boolean): BestsByAthlete {
   const [sort] = useState(startListBests);
   const { loaded } = useAtomValue(sort.view);
   const { run, stop } = useLatestRun();

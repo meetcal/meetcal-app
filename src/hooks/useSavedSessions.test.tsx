@@ -1,3 +1,4 @@
+import { MAX_SAVED_SESSION_ATHLETE_NAMES } from "../../convex/lib/requestLimits";
 import React from "react";
 import { act, create } from "react-test-renderer";
 import AsyncStorage from "@react-native-async-storage/async-storage";
@@ -24,7 +25,6 @@ import {
   flushOutbox,
   getSavedSessionsOutboxKey,
   markSessionPut,
-  MAX_SAVED_SESSION_ATHLETE_NAMES,
   readOutbox,
 } from "@/lib/saved-sessions-outbox";
 import { MAX_RECONCILE_FETCHES } from "@/lib/saved-sessions-load";
@@ -47,7 +47,7 @@ function jwtFor(sub: string): string {
   return `${part({ alg: "RS256" })}.${part({ sub })}.sig`;
 }
 const TOKEN = jwtFor("user_1");
-const WRITE_REVISION = { device: expect.any(String), rev: expect.any(Number) };
+const WRITE_REVISION = { device: expect.any(String), rev: expect.any(Number), ackThrough: expect.any(Number) };
 
 jest.mock("@clerk/expo", () => ({
   useUser: () => ({ user: mockClerkUser, isLoaded: mockClerkLoaded }),

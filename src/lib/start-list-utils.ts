@@ -1,5 +1,5 @@
 import type { AthleteBests, LiftResult } from '@/data/types/athletes';
-import { isSamePlatform } from '@/lib/athletes';
+import { bestsKey, isSamePlatform } from '@/lib/athletes';
 import { foldForNameSearch, lowerNameMatchesSearchWords, searchWords } from '@/lib/name-search';
 import { formatReferenceKg, MISSING_REFERENCE_VALUE } from '@/lib/reference-values';
 import { platformSessionTimes } from '@/lib/schedule-lookup';
@@ -333,14 +333,14 @@ export function filterStartListAthletes(
 
 export function compareStartListAthletes(
   sort: AthleteSortOption,
-  bestsByName: Readonly<Record<string, AthleteBests | undefined>>,
+  bestsByAthlete: Readonly<Record<string, AthleteBests | undefined>>,
 ): (left: LiftResult, right: LiftResult) => number {
   const compareNames = createNameComparator();
   const byName = (a: LiftResult, b: LiftResult) => compareNames(a.name, b.name);
   if (sort === 'alphabetical') return byName;
   const valueOf = (athlete: LiftResult): number => {
     if (sort === 'entryTotal') return athlete.entryTotal || 0;
-    const bests = bestsByName[athlete.name];
+    const bests = bestsByAthlete[bestsKey(athlete)];
     if (sort === 'bestTotal') return bests?.total ?? 0;
     if (sort === 'bestSnatch') return bests?.snatch_best ?? 0;
     return bests?.cj_best ?? 0;

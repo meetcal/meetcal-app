@@ -15,6 +15,7 @@ import {
   useSessionAthleteBests,
   useSessionAthletesReadyLog,
 } from "@/hooks/useSessionAthleteBests";
+import { bestsKey } from "@/lib/athletes";
 import { PREMIUM_SIGN_IN_MESSAGE } from "@/lib/premium-access";
 import { startListAthleteKey } from "@/lib/start-list-utils";
 import {
@@ -175,7 +176,7 @@ export default function SessionAthletes({
               <SessionAthleteRow
                 key={athleteKey}
                 athlete={athlete}
-                bests={athleteBests[athlete.name]}
+                bests={athleteBests[bestsKey(athlete)]}
                 isSubscribed={isSubscribed}
                 isLast={index === platformAthletes.length - 1}
                 isSelected={selection?.selectedKey === athleteKey}

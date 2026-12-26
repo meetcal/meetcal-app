@@ -26,6 +26,7 @@ async function backend() {
 }
 
 it('keeps every distinct performance independent of source order and ranks namesakes only after history confirmation', async () => {
+  vi.useFakeTimers({ now: Date.now(), toFake: ['Date', 'setTimeout'] });
   const a = { ...first, age: 'Open' };
   const b = { ...a, bodyWeight: 93.1, snatchBest: 111, cjBest: 140, total: 251 };
   const prior = { ...a, date: '2025-09-13', snatchBest: 60, total: 140 };

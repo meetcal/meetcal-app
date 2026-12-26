@@ -1,10 +1,11 @@
 import { mapApiMeet, validateApiMeetDetails } from '@/lib/api/api-meet-mappers';
 import { fetchMeetByName } from '@/lib/database/meets-fetch';
+import { MEETS_LIST_CACHE_KEY } from '@/lib/database/meets-list-cache';
 import { isNetworkAvailable } from '@/lib/networkUtils';
 import { isolateApiTests } from '@/test-support/api-test-state';
 import { setCachedMeets } from '@/test-support/promised';
 import { answer, apiFailure, installTransport } from '@/test-support/recording-transport';
-import { clearStorage } from '@/test-support/stored';
+import { clearStorage, storeItem } from '@/test-support/stored';
 import { meetRow } from '@/test-support/wire-rows';
 
 jest.mock('@/lib/networkUtils', () => ({ ...jest.requireActual('@/lib/networkUtils'), isNetworkAvailable: jest.fn() }));
@@ -32,6 +33,12 @@ describe('fetchMeetByName', () => {
   it('asks the server for a meet that is not listed', async () => {
     installTransport(answer(meetRow(NAME)));
     await expect(fetchMeetByName(NAME)).resolves.toMatchObject({ name: NAME, venue: { name: 'Hall' } });
+  });
+
+  it('asks the server when the listed meet has a time zone the app cannot use', async () => {
+    storeItem(MEETS_LIST_CACHE_KEY, JSON.stringify([{ ...listed(), time: { ...listed().time, timeZoneIdentifier: 'Mars/Base' } }]));
+    installTransport(answer(meetRow(NAME)));
+    await expect(fetchMeetByName(NAME)).resolves.toMatchObject({ venue: { name: 'Hall' } });
   });
 
   it('answers no meet for an unlisted one without a connection, and asks nothing', async () => {

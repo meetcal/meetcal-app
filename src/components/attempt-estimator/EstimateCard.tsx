@@ -141,7 +141,7 @@ export function EstimateCard({
         accessibilityHint="Shows the estimated attempts and notes"
       >
         <View style={styles.athleteHeaderText}>
-          <ThemedText style={styles.athleteName}>{estimate.athleteName}</ThemedText>
+          <ThemedText style={styles.athleteName}>{estimate.athleteLabel ?? estimate.athleteName}</ThemedText>
           <ThemedText style={[styles.athleteSubtitle, { color: colors.secondaryText }]}>
             {`Snatch: ${formatAttemptsOut(estimate.snatchAttemptsOut)}`}
           </ThemedText>

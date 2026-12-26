@@ -124,23 +124,6 @@ describe('results titles of a meet (#362)', () => {
     });
   });
 
-  it('refuses meets whose rows do not fit one call, and answers the same meets asked for in smaller batches (#564)', async () => {
-    const store = world();
-    await link(store.ctx, { meet: NATIONALS, titles: [JUNIOR, YOUTH] });
-    const whole = await attendanceRows(store.ctx as never, [NATIONALS], 1000);
-    const refused = (meets: string[], budget: number) =>
-      attendanceRows(store.ctx as never, meets, budget).then(
-        () => false,
-        (error: { data?: { status?: number } }) => error.data?.status === 413,
-      );
-    let used = 0;
-    while (await refused([NATIONALS], used)) used += 1;
-    expect(used).toBeGreaterThanOrEqual(6);
-    expect(await attendanceRows(store.ctx as never, [NATIONALS], used)).toEqual(whole);
-    expect(await refused([NATIONALS, NATIONALS], used * 2 - 1)).toBe(true);
-    expect(await attendanceRows(store.ctx as never, [NATIONALS, NATIONALS], used * 2)).toEqual([...whole, ...whole]);
-  });
-
   it('says which meet is too large when one meet alone does not fit, where asking for fewer cannot help', async () => {
     const store = world();
     const message = (meets: string[]) => attendanceRows(store.ctx as never, meets, 0).then(() => '', (error: { data?: { error?: string } }) => error.data?.error ?? '');
@@ -156,7 +139,11 @@ describe('results titles of a meet (#362)', () => {
     const results = 3;
     const registrations = 3;
     const everyDocument = meetRow + linkedTitles + results + registrations;
-    await expect(attendanceRows(store.ctx as never, [NATIONALS], everyDocument)).resolves.toHaveLength(1);
+    const whole = await attendanceRows(store.ctx as never, [NATIONALS], everyDocument);
+    expect(whole).toHaveLength(1);
+    const twice = [NATIONALS, NATIONALS];
+    await expect(attendanceRows(store.ctx as never, twice, everyDocument * 2)).resolves.toEqual([...whole, ...whole]);
+    await expect(attendanceRows(store.ctx as never, twice, everyDocument * 2 - 1)).rejects.toMatchObject({ data: { status: 413 } });
     await expect(attendanceRows(store.ctx as never, [NATIONALS], everyDocument - 1)).rejects.toMatchObject({ data: { status: 413, max: everyDocument - 1 } });
   });
 

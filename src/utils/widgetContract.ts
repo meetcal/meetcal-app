@@ -27,11 +27,8 @@ export const SAVED_WIDGET_ROW_FIELDS = [
   "url",
 ] as const;
 
-export type SavedWidgetRow = {
-  id: string;
-  meet: string;
+export type SavedSessionRow = {
   platform: string;
-  platformColor: string;
   session_number: number;
   start_time: string;
   start_at_ms?: number;
@@ -39,6 +36,12 @@ export type SavedWidgetRow = {
   weight_class: string;
   date: string;
   day_label?: string;
+};
+
+export type SavedWidgetRow = SavedSessionRow & {
+  id: string;
+  meet: string;
+  platformColor: string;
   time_zone?: string;
   url: string;
 };

@@ -16,8 +16,10 @@ jest.mock("@/lib/networkUtils", () => ({
 
 const reconnect = () => act(async () => mockWaitingToReconnect.forEach((retry) => retry()));
 
+const JANE = { name: "Jane Doe", memberId: "1" };
+
 function Row({ isOpen }: { isOpen: boolean }) {
-  return useLastYearBests("Jane Doe", isOpen) === "failed" ? "failed" : "waiting";
+  return useLastYearBests(JANE, isOpen) === "failed" ? "failed" : "waiting";
 }
 
 it("asks again on reconnect while a failed row is open, and not once it has closed", async () => {

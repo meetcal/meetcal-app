@@ -3,139 +3,127 @@ import * as Fiber from "effect/Fiber";
 import * as Result from "effect/Result";
 
 import type { AthleteBests } from "@/data/types/athletes";
-import { SMALL_ROWS_NAMES_CHUNK_SIZE, yearBestsByNames } from "@/lib/api/results-api";
-import { uniqueAthleteNames } from "@/lib/athletes";
-import { setWithinLimit } from "@/lib/bounded-map";
+import { SMALL_ROWS_NAMES_CHUNK_SIZE, yearBestsOf } from "@/lib/api/results-api";
+import { countedRowsOfMember } from "@/lib/athlete-results-route";
+import { bestsKey, type BestsOwner, uniqueAthleteNames, uniqueBestsOwners } from "@/lib/athletes";
 import {
   athleteBestsSaved,
   hasAnyAthleteBest,
-  isAthleteBestsFresh,
+  recallBests,
+  rememberBests,
+  type SavedBests,
   storedAthleteBests,
   type StoredAthleteBests,
 } from "@/lib/database/athlete-bests-store";
 import { cachedResults } from "@/lib/database/athlete-history-store";
 import { logged } from "@/lib/device-storage";
 import { bugsAsFailures, bugsReported } from "@/lib/effects";
-import { deriveDownloadedBests, emptyBests } from "@/lib/year-bests";
+import { bestWeights, deriveDownloadedBests, emptyBests } from "@/lib/year-bests";
 import { getHistoryCutoffDate, YEAR_BESTS_YEARS } from "@/utils/dateTime";
-
-const ATHLETE_BESTS_MEMORY_LIMIT = 2000;
 
 const JOINABLE_LOOKUP_MAX_NAMES = SMALL_ROWS_NAMES_CHUNK_SIZE;
 
-export type BestsByName = Record<string, AthleteBests>;
+export type BestsByAthlete = Record<string, AthleteBests>;
 
-const memory = new Map<string, { bests: AthleteBests; fetchedAt: number }>();
 const joinableLookups = new Map<string, Lookup>();
 
-function remember(name: string, bests: AthleteBests, fetchedAt: number): void {
-  setWithinLimit(memory, name, { bests, fetchedAt }, ATHLETE_BESTS_MEMORY_LIMIT);
+function usableBests(entry: StoredAthleteBests | undefined) {
+  return entry?.legacy ? undefined : entry?.bests;
 }
 
-function recall(name: string): AthleteBests | null {
-  const entry = memory.get(name);
-  if (!entry) return null;
-  if (isAthleteBestsFresh(entry.bests, entry.fetchedAt, Date.now())) return entry.bests;
-  memory.delete(name);
-  return null;
-}
-
-function fromApiBests(row: { bestSnatch: number; bestCJ: number; bestTotal: number }): AthleteBests {
-  return {
-    snatch_best: row.bestSnatch > 0 ? row.bestSnatch : null,
-    cj_best: row.bestCJ > 0 ? row.bestCJ : null,
-    total: row.bestTotal > 0 ? row.bestTotal : null,
-  };
-}
-
-const lookedUp = Effect.fnUntraced(function* (names: readonly string[]) {
-  const rows = yield* yearBestsByNames(names, getHistoryCutoffDate(YEAR_BESTS_YEARS), { latestWhenEmpty: true });
-  const answered: BestsByName = {};
+const lookedUp = Effect.fnUntraced(function* (athletes: readonly BestsOwner[]) {
+  const rows = yield* yearBestsOf(athletes, getHistoryCutoffDate(YEAR_BESTS_YEARS), { latestWhenEmpty: true });
+  const answered: BestsByAthlete = {};
+  const saved: SavedBests[] = [];
   const fetchedAt = Date.now();
-  for (const name of names) {
-    const row = rows[name];
+  for (const owner of athletes) {
+    const row = rows[bestsKey(owner)];
     if (!row) continue;
-    answered[name] = fromApiBests(row);
-    remember(name, answered[name], fetchedAt);
+    const bests = bestWeights(row.bestSnatch, row.bestCJ, row.bestTotal);
+    answered[bestsKey(owner)] = bests;
+    saved.push({ owner, bests, own: row.own });
+    rememberBests(owner, { bests, fetchedAt, own: row.own });
   }
-  yield* athleteBestsSaved(answered).pipe(bugsAsFailures, Effect.catch(logged("Could not store athlete bests:", "warn")));
+  yield* athleteBestsSaved(saved, "lookup").pipe(bugsAsFailures, Effect.catch(logged("Could not store athlete bests:", "warn")));
   return answered;
 }, bugsReported("Asking for athlete bests hit a bug"));
 
-type Lookup = Fiber.Fiber<BestsByName, Effect.Error<ReturnType<typeof lookedUp>>>;
+type Lookup = Fiber.Fiber<BestsByAthlete, Effect.Error<ReturnType<typeof lookedUp>>>;
 
-const lookupStarted = Effect.fnUntraced(function* (names: readonly string[]) {
-  const lookup: Lookup = yield* Effect.forkDetach(lookedUp(names), { startImmediately: true });
-  if (names.length > JOINABLE_LOOKUP_MAX_NAMES) return lookup;
-  for (const name of names) joinableLookups.set(name, lookup);
+const lookupStarted = Effect.fnUntraced(function* (athletes: readonly BestsOwner[]) {
+  const lookup: Lookup = yield* Effect.forkDetach(lookedUp(athletes), { startImmediately: true });
+  if (athletes.length > JOINABLE_LOOKUP_MAX_NAMES) return lookup;
+  for (const owner of athletes) joinableLookups.set(bestsKey(owner), lookup);
   lookup.addObserver(() => {
-    for (const name of names) joinableLookups.delete(name);
+    for (const owner of athletes) joinableLookups.delete(bestsKey(owner));
   });
   return lookup;
 });
 
-const lookupsFor = Effect.fnUntraced(function* (names: readonly string[]) {
-  const lookups = new Map<Lookup, string[]>();
-  const unasked: string[] = [];
-  for (const name of names) {
-    const running = joinableLookups.get(name);
-    if (running) lookups.set(running, [...(lookups.get(running) ?? []), name]);
-    else unasked.push(name);
+const lookupsFor = Effect.fnUntraced(function* (athletes: readonly BestsOwner[]) {
+  const lookups = new Map<Lookup, BestsOwner[]>();
+  const unasked: BestsOwner[] = [];
+  for (const owner of athletes) {
+    const running = joinableLookups.get(bestsKey(owner));
+    if (running) lookups.set(running, [...(lookups.get(running) ?? []), owner]);
+    else unasked.push(owner);
   }
   if (unasked.length > 0) lookups.set(yield* lookupStarted(unasked), unasked);
   return Array.from(lookups);
 });
 
-const downloadedBests = (names: readonly string[]) =>
-  cachedResults(names).pipe(
+const downloadedBests = (athletes: readonly BestsOwner[]) =>
+  cachedResults(uniqueAthleteNames(athletes)).pipe(
     Effect.map((history) => {
-      const bests: BestsByName = {};
-      for (const name of names) {
-        const rows = history[name] ?? [];
-        if (rows.length > 0) bests[name] = deriveDownloadedBests(rows);
+      const bests: BestsByAthlete = {};
+      for (const owner of athletes) {
+        const rows = history[owner.name] ?? [];
+        if (rows.length === 0) continue;
+        bests[bestsKey(owner)] = deriveDownloadedBests(countedRowsOfMember(rows, owner.name, owner.memberId));
       }
       return bests;
     }),
     bugsReported("Reading downloaded athlete bests hit a bug"),
-    Effect.catch(() => Effect.succeed<BestsByName>({})),
+    Effect.catch(() => Effect.succeed<BestsByAthlete>({})),
   );
 
-const fallbackBests = Effect.fnUntraced(function* (names: readonly string[], stored: Record<string, StoredAthleteBests>) {
-  const bests: BestsByName = {};
-  const withoutStored: string[] = [];
-  for (const name of names) {
-    const stale = stored[name]?.bests;
-    if (stale && hasAnyAthleteBest(stale)) bests[name] = stale;
-    else withoutStored.push(name);
+const fallbackBests = Effect.fnUntraced(function* (athletes: readonly BestsOwner[], stored: Record<string, StoredAthleteBests>) {
+  const bests: BestsByAthlete = {};
+  const withoutStored: BestsOwner[] = [];
+  for (const owner of athletes) {
+    const key = bestsKey(owner);
+    const stale = usableBests(stored[key]);
+    if (stale && (stored[key]?.own || hasAnyAthleteBest(stale))) bests[key] = stale;
+    else withoutStored.push(owner);
   }
   return withoutStored.length === 0 ? bests : { ...bests, ...(yield* downloadedBests(withoutStored)) };
 });
 
-export const storedBestsFor = Effect.fnUntraced(function* (names: readonly string[]) {
-  const uniqueNames = uniqueAthleteNames(names);
-  const stored = yield* storedAthleteBests(uniqueNames);
-  return Object.fromEntries(uniqueNames.map((name) => [name, stored[name]?.bests ?? emptyBests()])) satisfies BestsByName;
+export const storedBestsFor = Effect.fnUntraced(function* (athletes: readonly BestsOwner[]) {
+  const owners = uniqueBestsOwners(athletes);
+  const stored = yield* storedAthleteBests(owners);
+  return Object.fromEntries(owners.map(bestsKey).map((key) => [key, usableBests(stored[key]) ?? emptyBests()])) satisfies BestsByAthlete;
 });
 
 export const bestsLoaded = Effect.fnUntraced(function* <R = never>(
-  names: readonly string[],
-  onDownloaded?: (bests: BestsByName) => Effect.Effect<void, never, R>,
+  athletes: readonly BestsOwner[],
+  onDownloaded?: (bests: BestsByAthlete) => Effect.Effect<void, never, R>,
 ) {
-  const bests: BestsByName = {};
-  const keepRemembered = (name: string): boolean => {
-    const remembered = recall(name);
-    if (remembered) bests[name] = remembered;
+  const bests: BestsByAthlete = {};
+  const keepRemembered = (owner: BestsOwner): boolean => {
+    const remembered = recallBests(owner);
+    if (remembered) bests[bestsKey(owner)] = remembered;
     return remembered !== null;
   };
 
-  const notRemembered = uniqueAthleteNames(names).filter((name) => !keepRemembered(name));
+  const notRemembered = uniqueBestsOwners(athletes).filter((owner) => !keepRemembered(owner));
   if (notRemembered.length === 0) return bests;
 
   const stored = yield* storedAthleteBests(notRemembered);
-  const needingLookup = notRemembered.filter((name) => {
-    const entry = stored[name];
-    if (entry?.isFresh) remember(name, entry.bests, entry.fetchedAt);
-    return !keepRemembered(name);
+  const needingLookup = notRemembered.filter((owner) => {
+    const entry = stored[bestsKey(owner)];
+    if (entry?.isFresh) rememberBests(owner, entry);
+    return !keepRemembered(owner);
   });
   if (needingLookup.length === 0) return bests;
 
@@ -148,22 +136,22 @@ export const bestsLoaded = Effect.fnUntraced(function* <R = never>(
       Effect.forkChild({ startImmediately: true }),
     ));
   const failures: Effect.Error<ReturnType<typeof lookedUp>>[] = [];
-  const notAnswered: string[] = [];
+  const notAnswered: BestsOwner[] = [];
   for (const [lookup, asked] of lookups) {
     const answer = yield* Effect.result(Fiber.join(lookup));
     if (Result.isFailure(answer)) failures.push(answer.failure);
-    for (const name of asked) {
-      const found = Result.isSuccess(answer) ? answer.success[name] : undefined;
-      if (found) bests[name] = found;
-      else notAnswered.push(name);
+    for (const owner of asked) {
+      const found = Result.isSuccess(answer) ? answer.success[bestsKey(owner)] : undefined;
+      if (found) bests[bestsKey(owner)] = found;
+      else notAnswered.push(owner);
     }
   }
   isSettled = true;
 
   if (notAnswered.length > 0) {
     const fallback = yield* downloading ? Fiber.join(downloading) : fallbackBests(notAnswered, stored);
-    for (const name of notAnswered) {
-      if (fallback[name]) bests[name] = fallback[name];
+    for (const key of notAnswered.map(bestsKey)) {
+      if (fallback[key]) bests[key] = fallback[key];
     }
   }
   const [failure] = failures;

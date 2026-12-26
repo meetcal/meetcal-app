@@ -34,3 +34,20 @@ describe('readSummaries', () => {
     expect(await totalsRead({ data_versions: READY })).toEqual({ marks: [], latest: [] });
   });
 });
+
+it('checks older summaries against history before giving a name-only best', async () => {
+  const nameKey = 'ann lee';
+  const latest = toApiLiftingResult({ ...result(200), lifterId: 'a' } as never);
+  const other = { ...latest, date: '2026-02-01', lifter_id: 'b', total: 210 };
+  const marks = JSON.stringify([[latest.date, 80, 120, 200], [other.date, 100, 110, 210]]);
+  const { db, reads } = fakeDb({
+    data_versions: READY,
+    athlete_history: [{ nameKey, json: JSON.stringify([latest, other]) }],
+    athlete_summary: [{ nameKey, latest: JSON.stringify([latest]), marks }],
+  });
+  const forSearch = await readSummaries({ db } as never, [nameKey], 'latest');
+  expect(forSearch.get(nameKey)?.latest).toEqual([latest]);
+  expect(reads.count).toBe(2);
+  const forBests = await readSummaries({ db } as never, [nameKey]);
+  expect(forBests.get(nameKey)).toMatchObject({ latest: [latest], marks: [], sharedName: true });
+});

@@ -224,7 +224,18 @@ mod tests {
                 )
             })
             .collect::<Vec<_>>();
-        assert_eq!(shapes, [(true, Some("3"), Some(2)), (false, None, None)]);
+        assert_eq!(
+            shapes,
+            [
+                (true, Some("3"), Some(2)),
+                (false, None, None),
+                (false, Some("1"), Some(1)),
+            ]
+        );
+        let scraped = answers
+            .last()
+            .and_then(|defaults| defaults.published.as_ref());
+        assert!(scraped.is_some_and(|published| published.source.is_none()));
         let source = answers
             .first()
             .and_then(|defaults| defaults.published.as_ref()?.source.as_ref())

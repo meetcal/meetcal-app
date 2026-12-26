@@ -1,5 +1,6 @@
 import * as Effect from 'effect/Effect';
 
+import { wrappedLabelYear } from '../../../convex/lib/names';
 import { assertHasFields, assertStringArray } from '@/lib/api/api-validators';
 import { reading, requested } from '@/lib/api/meetcal-api';
 
@@ -89,7 +90,10 @@ function readWrappedAnswer(value: unknown): ApiWrappedAnswer {
   }
 }
 
-export const wrappedAnswer = (query: string, year: number, picked = false) =>
-  requested({ path: '/wrapped', fn: 'results:wrapped', kind: 'query', args: { query, year, picked: picked || undefined } }).pipe(
+export function wrappedAnswer(query: string, year: number, pickedYear?: number) {
+  const labelYear = wrappedLabelYear(query, year, pickedYear);
+  const args = { query, year, picked: pickedYear === undefined ? undefined : true, pickedYear: labelYear === year ? undefined : labelYear };
+  return requested({ path: '/wrapped', fn: 'results:wrapped', kind: 'query', args }).pipe(
     Effect.flatMap((answer) => reading(() => readWrappedAnswer(answer))),
   );
+}

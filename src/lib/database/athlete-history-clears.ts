@@ -3,12 +3,13 @@ import * as Effect from 'effect/Effect';
 import { inTurn } from '@/lib/data/write-chain';
 import { allStorageKeys, loggedAs, tallied, type ClearTally } from '@/lib/device-storage';
 import { promised } from '@/lib/effects';
+import { forgetBests } from './athlete-bests-store';
 import { allPackageEtagsCleared } from './package-etags';
 import { historyStateForgotten } from './history-download-state';
 import { yearBestsForgotten } from './package-bests-snapshot';
 import { runHistoryClear } from './offline-clears';
 import { normalizeAthleteName } from '@/lib/athletes';
-import { ATHLETE_BESTS_KEY_PREFIX, ATHLETE_HISTORY_KEY_PREFIX, ATHLETES_KEY_PREFIX, PACKAGE_KEY_PREFIX, LIFTING_RESULTS_CHUNK_MARKER } from './offline-storage-keys';
+import { ATHLETE_BESTS_KEY_PREFIX, ATHLETE_HISTORY_KEY_PREFIX, ATHLETES_KEY_PREFIX, BESTS_MEMBER_MARKER, LIFTING_RESULTS_CHUNK_MARKER, PACKAGE_KEY_PREFIX } from './offline-storage-keys';
 import { removeAllStored } from './storage-batches';
 import { offlineStore, type OfflineStore } from './offline-store-index';
 import { readableAthletes } from './meet-data-reads';
@@ -21,8 +22,8 @@ function athleteNameOfStorageKey(key: string): string | null {
       : null;
   if (!prefix) return null;
   const rest = key.slice(prefix.length);
-  const chunkAt = rest.indexOf(LIFTING_RESULTS_CHUNK_MARKER);
-  return normalizeAthleteName(chunkAt === -1 ? rest : rest.slice(0, chunkAt));
+  const suffixAt = rest.indexOf(prefix === ATHLETE_BESTS_KEY_PREFIX ? BESTS_MEMBER_MARKER : LIFTING_RESULTS_CHUNK_MARKER);
+  return normalizeAthleteName(suffixAt === -1 ? rest : rest.slice(0, suffixAt));
 }
 
 function athleteNamesWithStoredDataInListing(storageKeys: readonly string[]): Set<string> {
@@ -41,6 +42,7 @@ const athletesRemoved = Effect.fnUntraced(function* (storageKeys: readonly strin
     return name !== null && normalizedNames.has(name);
   });
   yield* removeAllStored(keys);
+  forgetBests(normalizedNames);
   return keys.length;
 });
 
@@ -121,6 +123,7 @@ const allHistoryRemoved = Effect.gen(function* () {
     concurrency: 'unbounded',
     mode: 'result',
   });
+  forgetBests();
   for (const removal of removals) yield* Effect.fromResult(removal);
 });
 

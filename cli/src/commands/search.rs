@@ -3,6 +3,7 @@ use crate::utils::{
     cell::Cell,
     make_rate::make_rate_tables,
     output::{self, Report, Rows, column},
+    performances::one_row_per_performance,
 };
 use anyhow::Result;
 use clap::Parser;
@@ -69,7 +70,7 @@ pub(crate) fn report(results: &[LiftingResult], prs: &PrMarks) -> Report {
         [prs.snatch_best, prs.cj_best, prs.total_best].map(|best| Cell::if_lifted(best, "0")),
     );
 
-    let (by_attempt, by_lift) = make_rate_tables(&results.iter().collect::<Vec<_>>());
+    let (by_attempt, by_lift) = make_rate_tables(&one_row_per_performance(results));
     Report::new()
         .table("results", Rows::new(columns, meets))
         .table("prs", prs)
@@ -105,6 +106,17 @@ mod tests {
             current: ByLift { snatch, cj, total },
             ..PrMarks::default()
         }
+    }
+
+    #[test]
+    fn repeated_divisions_keep_their_pr_indexes_but_share_one_set_of_attempts() {
+        let rows = crate::utils::performances::sample().divisions;
+        let answer = report(&rows, &current(Some(2), Some(2), Some(2)));
+        let json = answer.to_json();
+        assert_eq!(json["results"].as_array().unwrap().len(), 3);
+        assert_eq!(json["prs"][0]["total_pr"], 200);
+        assert_eq!(json["make_rate"][0]["total_make_rate"], 800.0 / 12.0);
+        assert!(answer.to_text().contains("66.7%"));
     }
 
     #[test]

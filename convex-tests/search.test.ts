@@ -1,5 +1,5 @@
 import type { ApiLiftingResult } from '../convex/lib/results';
-import { newestSpelling, newestSpellingByAthlete } from '../convex/lib/names';
+import { newestSpelling, newestSpellingByAthlete } from '../convex/lib/nameSpelling';
 import { exactSearchAnswer, fallbackSearchAnswer, MAX_SEARCH_RESULT_ROWS } from '../convex/lib/nameSearch';
 import { itemAt } from '../convex/lib/json';
 

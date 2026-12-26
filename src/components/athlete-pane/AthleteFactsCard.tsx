@@ -105,7 +105,7 @@ export function AthleteFactsCard({
   athlete: SessionAthlete;
   session: PaneSession | null;
   access: PremiumAccess;
-  bests: LastYearBests;
+  bests: LastYearBests | "choose";
   onUnlock: () => void;
   colors: AppColors;
 }) {
@@ -123,14 +123,16 @@ export function AthleteFactsCard({
           <Fact label="Entry Total" value={facts.entryTotal} colors={colors} />
         </View>
       </View>
-      <View style={[styles.bests, { borderTopColor: colors.border }]}>
-        <PremiumBests
-          access={access}
-          bests={bests}
-          onUnlock={onUnlock}
-          colors={colors}
-        />
-      </View>
+      {bests !== "choose" && (
+        <View style={[styles.bests, { borderTopColor: colors.border }]}>
+          <PremiumBests
+            access={access}
+            bests={bests}
+            onUnlock={onUnlock}
+            colors={colors}
+          />
+        </View>
+      )}
     </View>
   );
 }

@@ -24,7 +24,7 @@ function openRow(name: string) {
   const registry = AtomRegistry.make();
   const { view, loaded } = lastYearBests();
   registry.mount(view);
-  const running = Effect.runFork(loaded(name).pipe(Effect.provideService(AtomRegistry.AtomRegistry, registry)));
+  const running = Effect.runFork(loaded({ name }).pipe(Effect.provideService(AtomRegistry.AtomRegistry, registry)));
   return { shown: () => registry.get(view).bests, close: () => running.interruptUnsafe() };
 }
 

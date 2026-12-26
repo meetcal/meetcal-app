@@ -9,7 +9,7 @@ import { readOldFormat } from '@/lib/old-formats';
 import { recordedDownloads } from './meet-downloads-registry';
 import { storeUpdatedInTurn } from './offline-store-index';
 
-const HISTORY_SYNCED_AT_KEY = '@meet_history_synced_at_v1';
+const HISTORY_SYNCED_AT_KEY = '@meet_history_synced_at_v2';
 
 export const HISTORY_REFRESH_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 
