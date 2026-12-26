@@ -1,8 +1,8 @@
-import { useAtomMount, useAtomValue } from "@effect/atom-react/Hooks";
+import { useAtomValue } from "@effect/atom-react/Hooks";
 import { RegistryContext } from "@effect/atom-react/RegistryContext";
 import * as Effect from "effect/Effect";
 import { AtomRegistry } from "effect/reactivity/AtomRegistry";
-import { useCallback, useContext, useMemo, useRef } from "react";
+import { useCallback, useContext, useEffect, useMemo, useRef } from "react";
 
 import { useRetryOnReconnect } from "@/hooks/useRetryOnReconnect";
 import { useScreenTiming } from "@/hooks/useScreenTiming";
@@ -36,7 +36,10 @@ export function useMutableResource<T, TParams extends readonly unknown[]>(
   const shownAtoms = useRef(atoms);
   shownAtoms.current = atoms;
 
-  useAtomMount(atoms.loading);
+  useEffect(() => {
+    const open = Effect.runFork(Effect.scoped(atoms.whileOpen).pipe(Effect.provideService(AtomRegistry, registry)));
+    return () => open.interruptUnsafe();
+  }, [atoms, registry]);
   const { tag: _tag, isStored: _isStored, ...view } = useAtomValue(atoms.view);
 
   const refreshing = useCallback(

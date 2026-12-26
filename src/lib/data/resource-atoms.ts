@@ -1,6 +1,7 @@
 import * as Effect from "effect/Effect";
 import * as Atom from "effect/reactivity/Atom";
 import { AtomRegistry } from "effect/reactivity/AtomRegistry";
+import type { Scope } from "effect/Scope";
 
 import type {
   MutableResource,
@@ -25,7 +26,7 @@ export type ResourceView<T> = {
 
 export type ResourceAtoms<T> = {
   view: Atom.Writable<ResourceView<T>>;
-  loading: Atom.Atom<unknown>;
+  whileOpen: Effect.Effect<never, never, AtomRegistry | Scope>;
   refreshed: (options?: { inBackground: boolean }) => Effect.Effect<boolean, never, AtomRegistry>;
 };
 
@@ -70,7 +71,7 @@ const failureMessage = (error: unknown) => (error instanceof Error ? error.messa
 export function idleResourceAtoms<T>(initialData: T): ResourceAtoms<T> {
   return {
     view: Atom.make(blankView(initialData, false)),
-    loading: Atom.make(null),
+    whileOpen: Effect.never,
     refreshed: () => Effect.succeed(true),
   };
 }
@@ -82,6 +83,7 @@ export function resourceAtoms<T, TParams extends readonly unknown[]>(
 ): ResourceAtoms<T> {
   const key = resource.getKey(...params);
   const view = Atom.make(blankView(initialData, true));
+  let isOpen = false;
   const change = (next: (current: ResourceView<T>) => ResourceView<T>) => Atom.update(view, next);
 
   const failedLoad = (failure: unknown) =>
@@ -95,14 +97,13 @@ export function resourceAtoms<T, TParams extends readonly unknown[]>(
     ask: (shown: ResourceView<T>) => Promise<ResourceRevalidation<T>>,
     inBackground: boolean,
   ) {
-    const registry = yield* AtomRegistry;
     const shown = yield* Atom.get(view);
     const hasDataOnScreen = shown.source !== null;
     yield* change((current) =>
       hasDataOnScreen || inBackground ? { ...current, isRefreshing: true } : { ...current, isInitialLoading: true },
     );
     const answer = yield* Effect.result(attempting(() => ask(shown)));
-    if (!registry.has(loading)) return true;
+    if (!isOpen) return true;
     if (answer._tag === "Success") {
       yield* change((current) => settled(showingAnswer(current, answer.success)));
       return true;
@@ -136,17 +137,27 @@ export function resourceAtoms<T, TParams extends readonly unknown[]>(
     yield* asked(() => resource.revalidateWithCached(cached, ...params), false);
   });
 
-  const loading = Atom.make(
-    loadedThenAsked.pipe(
-      Effect.catch((failure) =>
-        failedLoad(failure).pipe(Effect.flatMap((error) => change((current) => settled({ ...current, error })))),
-      ),
+  const opened = Effect.acquireRelease(
+    Effect.sync(() => {
+      isOpen = true;
+    }),
+    () =>
+      Effect.sync(() => {
+        isOpen = false;
+      }),
+  );
+
+  const whileOpen = opened.pipe(
+    Effect.andThen(loadedThenAsked),
+    Effect.catch((failure) =>
+      failedLoad(failure).pipe(Effect.flatMap((error) => change((current) => settled({ ...current, error })))),
     ),
-  ).pipe(Atom.setIdleTTL(0));
+    Effect.andThen(Effect.never),
+  );
 
   return {
     view,
-    loading,
+    whileOpen,
     refreshed: ({ inBackground } = { inBackground: false }) =>
       asked((shown) => {
         if (shown.source === null || !shown.isStored) return resource.revalidate(...params);

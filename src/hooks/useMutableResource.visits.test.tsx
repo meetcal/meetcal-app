@@ -63,14 +63,16 @@ function open(resource: ReturnType<typeof heldResource>["resource"], first: stri
     tree = create(<Screen name={first} />);
   });
   const switchTo = (name: string | null) => act(() => tree.update(<Screen name={name} />));
+  const closeNow = () => act(() => tree.unmount());
   return {
     switchTo,
+    closeNow,
     show: async (name: string | null) => {
       switchTo(name);
       await flushEffects();
     },
     close: async () => {
-      act(() => tree.unmount());
+      closeNow();
       await flushEffects();
     },
   };
@@ -135,7 +137,7 @@ describe("leaving while a request is running", () => {
     const screen = open(resource, "a");
     await answer(loads, (load) => load.settle(stored(["a"])));
     const refreshed = startRefresh();
-    await screen.close();
+    screen.closeNow();
 
     await answer(fetches, (fetch) => fetch.fail(new Error("Offline")));
 
@@ -149,7 +151,7 @@ describe("leaving while a request is running", () => {
     const screen = open({ ...resource, subscribe: () => unsubscribe }, "a");
     expect(unsubscribe).not.toHaveBeenCalled();
 
-    await screen.close();
+    screen.closeNow();
 
     expect(unsubscribe).toHaveBeenCalledTimes(1);
   });
@@ -157,11 +159,22 @@ describe("leaving while a request is running", () => {
   it("does not ask the server for what a closed screen was still reading from storage", async () => {
     const { resource, loads, fetches } = heldResource();
     const screen = open(resource, "a");
-    await screen.close();
+    screen.closeNow();
 
     await answer(loads, (load) => load.settle(stored(["a"])));
 
     expect(fetches).toHaveLength(0);
+  });
+
+  it("does not ask the server for what it was still reading before it moved on", async () => {
+    const { resource, loads, fetches } = heldResource();
+    const screen = open(resource, "a");
+    screen.switchTo("b");
+
+    await answer(loads, (load) => load.settle(stored(["a"])));
+
+    expect(fetches).toHaveLength(0);
+    expect(state.data).toEqual([]);
   });
 });
 
