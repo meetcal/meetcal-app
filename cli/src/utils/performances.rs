@@ -6,8 +6,10 @@ use meetcal_wire::names::fold;
 #[derive(PartialEq, Eq, Hash)]
 enum Performance<'a> {
     Group(usize),
-    Legacy(Option<&'a str>, String, &'a str, [u64; 10]),
+    Legacy(Option<&'a str>, String, &'a str, Option<String>, [u64; 10]),
 }
+
+const UNDATED_RESULT_DATE: &str = "1970-01-01";
 
 fn key(row: &LiftingResult) -> Performance<'_> {
     if let Some(id) = row.performance_id {
@@ -26,7 +28,15 @@ fn key(row: &LiftingResult) -> Performance<'_> {
         row.total,
     ]
     .map(f64::to_bits);
-    Performance::Legacy(row.lifter_id.as_deref(), fold(&row.name), &row.date, lifts)
+    let undated_meet =
+        (row.date.is_empty() || row.date == UNDATED_RESULT_DATE).then(|| fold(&row.meet));
+    Performance::Legacy(
+        row.lifter_id.as_deref(),
+        fold(&row.name),
+        &row.date,
+        undated_meet,
+        lifts,
+    )
 }
 
 pub(crate) fn performances<'a>(
@@ -58,7 +68,14 @@ pub(crate) fn one_row_per_performance<'a>(
 }
 
 #[cfg(test)]
-pub(crate) fn sample() -> Vec<LiftingResult> {
+#[derive(serde::Deserialize)]
+pub(crate) struct Examples {
+    pub(crate) divisions: Vec<LiftingResult>,
+    undated: Vec<LiftingResult>,
+}
+
+#[cfg(test)]
+pub(crate) fn sample() -> Examples {
     serde_json::from_str(include_str!("../../../fixtures/performances.json")).unwrap()
 }
 
@@ -67,8 +84,19 @@ mod tests {
     use super::*;
 
     #[test]
+    fn undated_lifts_require_the_same_meet_to_share_a_performance() {
+        let mut rows = sample().undated;
+        rows.push(rows[0].clone());
+        assert_eq!(one_row_per_performance(&rows).len(), 2);
+        for row in &mut rows {
+            row.date.clear();
+        }
+        assert_eq!(one_row_per_performance(&rows).len(), 2);
+    }
+
+    #[test]
     fn a_legacy_answer_keeps_separate_lifters_and_different_totals() {
-        let first = sample().remove(0);
+        let first = sample().divisions.remove(0);
         let mut other = first.clone();
         other.lifter_id = Some("b".to_owned());
         let mut changed = first.clone();

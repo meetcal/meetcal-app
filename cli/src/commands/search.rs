@@ -110,7 +110,7 @@ mod tests {
 
     #[test]
     fn repeated_divisions_keep_their_pr_indexes_but_share_one_set_of_attempts() {
-        let rows = crate::utils::performances::sample();
+        let rows = crate::utils::performances::sample().divisions;
         let answer = report(&rows, &current(Some(2), Some(2), Some(2)));
         let json = answer.to_json();
         assert_eq!(json["results"].as_array().unwrap().len(), 3);

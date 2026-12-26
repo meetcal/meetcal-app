@@ -2,7 +2,8 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Effect from 'effect/Effect';
 
 import { answerPremiumReadsWithoutAPass, fakeMutationCtx, handlerOf } from '../../convex-tests/support/fakeDb';
-import performances from '../../fixtures/performances.json';
+import examples from '../../fixtures/performances.json';
+import { performanceIndexes } from '../../convex/lib/performances';
 import { wrappedStats } from '../../convex/lib/wrapped';
 import { calculateAthleteMakeRates } from '@/lib/athlete-make-rates';
 import { athlete, byNames } from '../../convex/results';
@@ -115,7 +116,12 @@ it('rejects invalid weights in the selected history', async () => {
   await expect(fetchAthleteResults({ name })).rejects.toThrow(/year_bests.best_snatch/);
 });
 
+it('keeps matching lifts from separate undated meets in the CLI fixture distinct', () => {
+  expect(performanceIndexes(examples.undated)).toEqual([0, 1]);
+});
+
 it('keeps every division and PR offset while counting attempts once in the app, Wrapped and the CLI fixture', async () => {
+  const performances = examples.divisions;
   const rows = performances.map((row) => ({
     ...result('a', row.snatch_best, row.cj_best), eventId: row.event_id, date: row.date, meet: row.meet, age: row.age,
     bodyWeight: row.body_weight, snatch1: row.snatch1, snatch2: row.snatch2, snatch3: row.snatch3,

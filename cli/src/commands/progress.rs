@@ -281,7 +281,7 @@ mod tests {
 
     #[test]
     fn a_copy_inside_the_date_range_counts_even_if_its_original_is_outside() {
-        let rows = crate::utils::performances::sample();
+        let rows = crate::utils::performances::sample().divisions;
         for (since, count) in [(None, 3), (Some(2026), 2)] {
             let json = report("Taylor Example", &rows, &PrMarks::default(), since).to_json();
             assert_eq!(json["results"].as_array().unwrap().len(), count);
