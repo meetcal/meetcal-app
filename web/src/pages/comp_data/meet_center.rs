@@ -153,6 +153,11 @@ pub fn MeetCenter() -> impl IntoView {
         }
     };
     on_cleanup(stop_dwelling);
+    Effect::new(move |_| {
+        meet.track();
+        stop_dwelling();
+        expected.set(None);
+    });
     let visited = move |tab| {
         Memo::new(move |previous: Option<&Option<String>>| {
             let current = chosen(meet.get());

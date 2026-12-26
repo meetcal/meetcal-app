@@ -146,7 +146,9 @@ at a time, chosen by a segmented control and kept in the address (`section`), an
 names for search once per catalog, not per keystroke. It downloads a section when the visitor opens it,
 or a moment earlier: on a press, or when the pointer moves on its button or focus stays there for
 `SECTION_INTENT_DWELL`. A pointer that rests where the button appears, or passes over it, downloads
-nothing. An opened section is kept until the meet changes.
+nothing. A touch counts as a press as soon as it lands, so a scroll that starts on a button downloads that
+section: waiting to tell the two apart would delay every tap. An opened section is kept until the meet
+changes, and a hover, focus or press on one meet downloads nothing when that meet is shown again.
 
 ## Sign-in and the subscription gate
 

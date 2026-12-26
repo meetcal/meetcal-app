@@ -31,7 +31,7 @@ test("a meet loads only visited sections and reuses them until the meet changes"
   await expect.poll(() => requests).toEqual(["Meet Alpha: meets:athletes", "Meet Alpha: meets:schedule", "Meet Bravo: meets:athletes"]);
 });
 
-test("a section starts loading on hover, focus or press, and not under a pointer that is resting or passing", async ({ page }) => {
+test("a section starts loading on hover, focus or press, and not under a pointer that is resting, passing or was on an earlier meet's tab", async ({ page }) => {
   await mockSubscribedUser(page);
   await routeQuery(page, "meets:list", () => []);
   await routeQuery(page, "meets:completed", () => Array.from({ length: 8 }, (_, index) => meetRow(`Meet Alpha ${index}`)));
@@ -77,9 +77,18 @@ test("a section starts loading on hover, focus or press, and not under a pointer
   await fullResults.focus();
   await expect.poll(() => requests.slice(3)).toEqual([`Meet Alpha ${chosen}: results:byMeet`]);
 
+  requests.length = 0;
+  await page.goBack();
+  await expect(startList).toBeHidden();
+  await page.goForward();
+  const reopened = [`Meet Alpha ${chosen}: meets:schedule`];
+  await expect.poll(() => requests).toEqual(reopened);
+  await measureFor(page, SECTION_LOADS_WITHIN_MS);
+  expect(requests).toEqual(reopened);
+
   await openApp(page, "/meet-center?meet=Meet%20Alpha%200");
   await fullResults.dispatchEvent("pointerdown");
-  await expect.poll(() => requests.slice(5)).toEqual(["Meet Alpha 0: results:byMeet"]);
+  await expect.poll(() => requests.slice(reopened.length)).toEqual(["Meet Alpha 0: meets:schedule", "Meet Alpha 0: results:byMeet"]);
   await expect(page.getByRole("button", { name: "Schedule", exact: true })).toHaveAttribute("aria-pressed", "true");
 });
 
