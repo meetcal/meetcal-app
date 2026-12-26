@@ -7,6 +7,7 @@ import {
   getMockAthletesWithSession,
   isMockedMeet,
 } from '@/config/dev-mock-meet';
+import type { RosterMembers } from '@/lib/athletes';
 import type { ReadFailure } from '@/lib/api/meetcal-api';
 import { fetchApiAthletes, fetchApiAthletesWithSession, plainRoster, taggedRoster } from '@/lib/api/meets-api';
 import type { TaggedAnswer } from '@/lib/api/revalidated-reads';
@@ -92,6 +93,7 @@ export async function searchAthletesByName(query: string): Promise<string[]> {
 export async function fetchRecentAthleteHistoryForNames(
   names: string[],
   cutoffDate?: string,
+  roster?: RosterMembers,
 ): Promise<AthleteMeetResult[]> {
-  return fetchApiRecentResultsByNames(names, cutoffDate);
+  return fetchApiRecentResultsByNames(names, cutoffDate, roster);
 }

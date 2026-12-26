@@ -112,6 +112,7 @@ describe("attempt estimator states", () => {
     expect(fetchRecentAthleteHistoryForNames).toHaveBeenCalledWith(
       ["Fresh Lifter"],
       expect.any(String),
+      new Map([["fresh lifter", new Set(["Fresh Lifter"])]]),
     );
     expect(textOf(tree)).toContain("Fresh Lifter");
     expect(textOf(tree)).not.toContain("Couldn't Load Estimates");
@@ -139,7 +140,20 @@ describe("attempt estimator states", () => {
     expect(textOf(tree)).not.toContain("No Athletes in This Session");
     expect(textOf(tree)).not.toContain("Refreshing");
     expect(fetchRecentAthleteHistoryForNames).toHaveBeenCalledTimes(1);
-    expect(jest.mocked(fetchRecentAthleteHistoryForNames)).toHaveBeenCalledWith(["Cached Lifter"], expect.any(String));
+    expect(jest.mocked(fetchRecentAthleteHistoryForNames)).toHaveBeenCalledWith(
+      ["Cached Lifter"], expect.any(String), new Map([["cached lifter", new Set(["Cached Lifter"])]]),
+    );
+    act(() => tree.unmount());
+  });
+
+  it("refetches when the fresh entrant has another membership under the cached name", async () => {
+    jest.mocked(getSessionAthletesFromMeetCache).mockResolvedValue([{ ...athlete("Sam Lee"), memberId: "111111" }]);
+    jest.mocked(fetchAthletesWithSession).mockResolvedValue([{ ...athlete("Sam Lee"), memberId: "222222" }]);
+    const tree = await render();
+    expect(fetchRecentAthleteHistoryForNames).toHaveBeenCalledTimes(2);
+    expect(fetchRecentAthleteHistoryForNames).toHaveBeenLastCalledWith(
+      ["Sam Lee"], expect.any(String), new Map([["sam lee", new Set(["222222"])]]),
+    );
     act(() => tree.unmount());
   });
 

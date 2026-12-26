@@ -6,14 +6,15 @@ import examples from '../../fixtures/performances.json';
 import { performanceIndexes } from '../../convex/lib/performances';
 import { wrappedStats } from '../../convex/lib/wrapped';
 import { calculateAthleteMakeRates } from '@/lib/athlete-make-rates';
-import { athlete, byNames } from '../../convex/results';
+import { athlete, byNames, recent } from '../../convex/results';
 import { resultsByNames } from '@/lib/api/results-api';
 import { setApiTransportForTests } from '@/lib/api/transport';
 import { rowsForRequest } from '@/lib/athlete-results-route';
 import { athleteHistoriesSaved, getAllCachedLiftingResultsForAthlete } from '@/lib/database/athlete-history-store';
 import { saveMeetAthletes } from '@/lib/database/meet-data-saves';
 import { markMeetExplicitlyDownloaded, planAthleteHistory, runAthleteHistory } from '@/test-support/promised';
-import { fetchAthleteResults } from '@/lib/database/queries';
+import { calculateEstimates } from '@/lib/attempt-estimator';
+import { fetchAthleteResults, fetchRecentAthleteHistoryForNames } from '@/lib/database/queries';
 import { deriveDownloadedBests, emptyBests } from '@/lib/year-bests';
 import { subscribeTestUser } from '@/test-support/subscriber';
 
@@ -31,18 +32,18 @@ function result(lifterId: string, snatchBest: number, cjBest: number) {
   };
 }
 
-function installHistory() {
+function installHistory(results: Record<string, unknown>[] = [result('a', 90, 100), result('b', 85, 115)]) {
   const { ctx } = fakeMutationCtx({
     lifters: ['a', 'b'].map((athleteId) => ({ athleteId, name, nameKey, seenAt: date })),
-    lifter_names: [{ nameKey, athleteId: 'a' }, { nameKey, athleteId: 'b' }, { nameKey: 'other person', athleteId: 'c' }],
+    lifter_names: [{ nameKey, athleteId: 'a' }, { nameKey: 'old name', athleteId: 'a' }, { nameKey, athleteId: 'b' }, { nameKey: 'other person', athleteId: 'c' }],
     lifter_memberships: [
       { membership: '111111', athleteId: 'a' },
       { membership: '222222', athleteId: 'b' },
       { membership: '333333', athleteId: 'c' },
     ],
-    lifting_results: [result('a', 90, 100), result('b', 85, 115)],
+    lifting_results: results,
   });
-  const handlers: Record<string, unknown> = { 'results:athlete': athlete, 'results:byNames': byNames };
+  const handlers: Record<string, unknown> = { 'results:athlete': athlete, 'results:byNames': byNames, 'results:recent': recent };
   setApiTransportForTests(async (request) => {
     if (request.kind === 'clock') return Date.now();
     return handlerOf(handlers[request.fn])(ctx, request.args);
@@ -88,6 +89,54 @@ it('keeps the two histories and bests separate from the server through the offli
   expect(rowsForRequest(legacy, { name, lifter: 'a' })).toHaveLength(1);
 });
 
+it('carries a verified member’s unclaimed results into downloads and recent history without borrowing another owner’s rows', async () => {
+  const open = { ...result('a', 75, 95), lifterId: undefined, lifterMatch: undefined, meet: 'Unclaimed' };
+  const other = { ...open, soleLifterId: 'b', meet: 'Other owner' };
+  installHistory([open, other, result('b', 100, 120)]);
+  const request = { name, membership: '111111' };
+  const online = await fetchAthleteResults(request);
+  if (online.kind !== 'results') throw new Error('Expected the verified member');
+  const results = await Effect.runPromise(resultsByNames([name], roster));
+  await Effect.runPromise(athleteHistoriesSaved([{ name, results }]));
+  const cached = await getAllCachedLiftingResultsForAthlete(name);
+  const recentRows = await fetchRecentAthleteHistoryForNames([name], '2000-01-01', roster);
+  expect(online.rows.map((row) => row.meet)).toEqual(['Unclaimed']);
+  for (const rows of [cached, recentRows]) {
+    expect(rowsForRequest(rows, request).map((row) => row.meet)).toEqual(['Unclaimed']);
+    expect(rowsForRequest(rows, { name, membership: '222222' }).map((row) => row.total)).toEqual([220]);
+    expect(rowsForRequest(rows, { name, membership: '333333' })).toEqual([]);
+  }
+});
+
+it('does not claim a name-only row when the member has linked history under another name', async () => {
+  const open = { ...result('a', 75, 95), lifterId: undefined, lifterMatch: undefined };
+  installHistory([open, { ...result('a', 90, 100), name: 'Old Name', nameKey: 'old name' }]);
+  const rows = await Effect.runPromise(resultsByNames([name], roster));
+  expect(rowsForRequest(rows, { name, membership: '111111' })).toEqual([]);
+});
+
+it('estimates each namesake from their own attempts, once per performance, online and from a download', async () => {
+  const first = { ...result('a', 90, 100), snatch1: 85, snatch2: 90 };
+  installHistory([first, { ...first, age: 'Junior' },
+    { ...result('a', 83, 95), snatch1: 82, snatch2: 83, eventId: '2' },
+    { ...result('b', 105, 120), snatch1: 96, snatch2: 105 }]);
+  const entrants = ['111111', '222222'].map((memberId) => ({
+    name, memberId, age: 25, club: '', gender: 'Women', weightClass: '63', entryTotal: 0, adaptive: false,
+  }));
+  const results = await Effect.runPromise(resultsByNames([name], roster));
+  await Effect.runPromise(athleteHistoriesSaved([{ name, results }]));
+  const cached = await getAllCachedLiftingResultsForAthlete(name);
+  const recentRows = await fetchRecentAthleteHistoryForNames([name], '2000-01-01', roster);
+  for (const rows of [cached, recentRows]) {
+    expect(calculateEstimates(entrants, rows)).toMatchObject([
+      { id: '111111', bestSnatch: 90, bestCJ: 100, averageSnatchIncrease: { first: 3 } },
+      { id: '222222', bestSnatch: 105, bestCJ: 120, averageSnatchIncrease: { first: 9 } },
+    ]);
+    const legacy = rows.map(({ matched_memberships: _matches, ...row }) => row);
+    expect(calculateEstimates(entrants, legacy).map((entry) => entry.bestSnatch)).toEqual([null, null]);
+  }
+});
+
 it('chunks a large set of membership checks and keeps one copy of each result', async () => {
   const members = Array.from({ length: 101 }, (_, index) => String(100000 + index));
   const sizes: number[] = [];
@@ -103,7 +152,7 @@ it('chunks a large set of membership checks and keeps one copy of each result', 
   expect(cached).toMatchObject([{ lifter_id: 'a', matched_memberships: members }]);
 });
 
-it.each([['a'], ['a', 1, null], ['a', ' ', null]])('rejects malformed membership evidence (%j)', async (...matches) => {
+it.each([['a'], ['a', 1, null], ['a', ' ', null], ['a', { unclaimedFor: 2 }, null]])('rejects malformed membership evidence (%j)', async (...matches) => {
   setApiTransportForTests(async () => ({ json: '[]', lifter_matches: matches }));
   await expect(Effect.runPromise(resultsByNames([name], roster))).rejects.toThrow(/match/);
 });

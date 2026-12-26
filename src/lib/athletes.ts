@@ -1,3 +1,4 @@
+import { normalizeName } from '../../convex/lib/names';
 import { isRecord } from '@/lib/is-record';
 import {
   UNKNOWN_PLATFORM,
@@ -90,7 +91,24 @@ export function uniqueAthleteNames(athletes: readonly { name: string }[] | reado
 }
 
 export function normalizeAthleteName(name: string | null | undefined): string {
-  return (name || '').normalize('NFC').trim().replace(/\s+/g, ' ').toLowerCase();
+  return normalizeName(name ?? '');
+}
+
+export type RosterMembers = ReadonlyMap<string, ReadonlySet<string>>;
+
+export function rosterMembers(
+  athletes: readonly Pick<LiftResult, 'memberId' | 'name'>[],
+  roster = new Map<string, Set<string>>(),
+  wanted?: ReadonlySet<string>,
+): Map<string, Set<string>> {
+  for (const { name, memberId } of athletes) {
+    const key = normalizeAthleteName(name);
+    if (!memberId?.trim() || !key || (wanted && !wanted.has(key))) continue;
+    const ids = roster.get(key) ?? new Set<string>();
+    ids.add(memberId);
+    roster.set(key, ids);
+  }
+  return roster;
 }
 
 export function normalizePlatformKey(value: string | null | undefined): string {

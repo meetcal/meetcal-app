@@ -1,3 +1,6 @@
+import { rowsForRequest } from '@/lib/athlete-results-route';
+import { distinctLifts } from '../../convex/lib/performances';
+import { hasNoMemberId } from '../../convex/lib/memberIds';
 import { LiftResult, AthleteMeetResult } from '@/data/types/athletes';
 import { rateAttemptSlot } from '@/lib/athlete-make-rates';
 import { attemptsOf, normalizeAthleteName, type Lift } from '@/lib/athletes';
@@ -196,12 +199,30 @@ function recentRowsByAthlete(rows: readonly AthleteMeetResult[]): Map<string, At
   return byName;
 }
 
+function estimateHistories(athletes: LiftResult[], results: readonly AthleteMeetResult[]) {
+  const rows = recentRowsByAthlete(results);
+  const counts = new Map<string, number>();
+  for (const athlete of athletes) {
+    const key = normalizeAthleteName(athlete.name);
+    counts.set(key, (counts.get(key) ?? 0) + 1);
+  }
+  return athletes.map(({ name, memberId }) => {
+    const key = normalizeAthleteName(name);
+    const history = rows.get(key) ?? [];
+    const shared = (counts.get(key) ?? 0) > 1;
+    const membership = memberId && !hasNoMemberId(memberId) ? memberId : undefined;
+    const verified = history.some((row) => row.lifter_id || row.sole_lifter_id || row.matched_memberships?.length);
+    if (shared && !membership) return [];
+    const selected = rowsForRequest(history, { name, membership: verified || shared ? membership : undefined });
+    return distinctLifts(shared ? selected.filter((row) => row.lifter_id || row.sole_lifter_id) : selected);
+  });
+}
+
 export function calculateEstimates(
   athletes: LiftResult[],
   athleteResults: AthleteMeetResult[],
 ): AthleteAttemptEstimate[] {
-  const rowsByName = recentRowsByAthlete(athleteResults);
-  const rowsPerAthlete = athletes.map(({ name }) => rowsByName.get(normalizeAthleteName(name)) ?? []);
+  const rowsPerAthlete = estimateHistories(athletes, athleteResults);
   const estimated = (lift: Lift) =>
     estimateLifts(rowsPerAthlete.map((rows) => liftHistory(rows, lift)), athletes, lift);
   const snatches = estimated('snatch');

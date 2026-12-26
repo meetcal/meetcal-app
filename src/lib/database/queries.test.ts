@@ -81,8 +81,9 @@ describe("history and bests facades", () => {
 
   it("forwards names and cutoff to the recent-history endpoint", async () => {
     mockFetchApiRecentResultsByNames.mockResolvedValue([]);
-    await fetchRecentAthleteHistoryForNames(["Athlete A"], "2024-09-23");
-    expect(mockFetchApiRecentResultsByNames).toHaveBeenCalledWith(["Athlete A"], "2024-09-23");
+    const roster = new Map([["athlete a", new Set(["111111"])]]);
+    await fetchRecentAthleteHistoryForNames(["Athlete A"], "2024-09-23", roster);
+    expect(mockFetchApiRecentResultsByNames).toHaveBeenCalledWith(["Athlete A"], "2024-09-23", roster);
   });
 
   it("returns suggestions from search and rethrows failures", async () => {

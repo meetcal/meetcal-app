@@ -1,7 +1,9 @@
 import * as Effect from 'effect/Effect';
 
 import { isRecord } from '@/lib/is-record';
-import { normalizeAthleteName } from '@/lib/athletes';
+import { matchesHistory, type HistoryMatch } from '../../../convex/lib/lifterKeys';
+import { promised } from '@/lib/effects';
+import { normalizeAthleteName, type RosterMembers } from '@/lib/athletes';
 import type { AthleteMeetResult } from '@/data/types/athletes';
 import { ATTEMPT_HISTORY_YEARS, getHistoryCutoffDate, YEAR_BESTS_YEARS } from '@/utils/dateTime';
 import { assertArray, assertHasFields, assertStringArray } from '@/lib/api/api-validators';
@@ -21,73 +23,65 @@ function chunkValues<T>(values: readonly T[], size: number): T[][] {
   return chunks;
 }
 
-const BY_NAMES_PATH = '/lifting-results/by-names';
-
-type Memberships = ReadonlyMap<string, ReadonlySet<string>>;
 type EnteredLifter = { name: string; memberId: string };
+type Matches = Map<string, Map<string, HistoryMatch>>;
 
-const membershipKey = (name: string, id: string) => JSON.stringify([normalizeAthleteName(name), id]);
-
-function readMatches(answer: unknown, entries: readonly EnteredLifter[], byLifter: Map<string, string[]>): void {
+function readMatches(answer: unknown, entries: readonly EnteredLifter[], byName: Matches, path: string): void {
   if (!isRecord(answer) || answer.lifter_matches === undefined) return;
-  const matches = assertArray(answer.lifter_matches, `${BY_NAMES_PATH}.lifter_matches`);
-  if (matches.length !== entries.length) throw new Error(`${BY_NAMES_PATH} expected one match per entry`);
+  const matches = assertArray(answer.lifter_matches, `${path}.lifter_matches`);
+  if (matches.length !== entries.length) throw new Error(`${path} expected one match per entry`);
   entries.forEach(({ name, memberId }, index) => {
-    const id = matches[index];
-    if (id === null) return;
-    if (typeof id !== 'string' || !id.trim()) throw new Error(`${BY_NAMES_PATH} invalid lifter match`);
-    const key = membershipKey(name, id);
-    const members = byLifter.get(key) ?? [];
-    members.push(memberId);
-    byLifter.set(key, members);
+    const match = matches[index];
+    if (match === null) return;
+    const id = isRecord(match) ? match.unclaimedFor : match;
+    if (typeof id !== 'string' || !id.trim()) throw new Error(`${path} invalid lifter match`);
+    const key = normalizeAthleteName(name);
+    const members = byName.get(key) ?? new Map<string, HistoryMatch>();
+    members.set(memberId, typeof match === 'string' ? id : { unclaimedFor: id });
+    byName.set(key, members);
   });
 }
 
-function downloadedRows(answer: unknown, byLifter: ReadonlyMap<string, string[]>): AthleteMeetResult[] {
-  const rows = assertArray(decodeJsonText(answer, BY_NAMES_PATH), BY_NAMES_PATH).map(readApiLiftingResult);
+function downloadedRows(answer: unknown, byName: Matches, path: string): AthleteMeetResult[] {
+  const rows = assertArray(decodeJsonText(answer, path), path).map(readApiLiftingResult);
   for (const row of rows) {
-    if (!row.lifter_id) continue;
-    const members = byLifter.get(membershipKey(row.name, row.lifter_id));
-    if (members) row.matched_memberships = members;
+    const matches = byName.get(normalizeAthleteName(row.name));
+    if (!matches) continue;
+    const members: string[] = [];
+    for (const [member, match] of matches) {
+      if (matchesHistory(row, match)) members.push(member);
+    }
+    if (members.length) row.matched_memberships = members;
   }
   return rows;
 }
 
-export const resultsByNames = Effect.fnUntraced(function* (names: readonly string[], roster?: Memberships) {
+export const resultsByNames = Effect.fnUntraced(function* (names: readonly string[], roster?: RosterMembers, cutoffDate?: string) {
+  const path = cutoffDate === undefined ? '/lifting-results/by-names' : '/lifting-results/recent';
+  const fn = cutoffDate === undefined ? 'results:byNames' : 'results:recent';
   const rows: AthleteMeetResult[] = [];
   for (const chunk of chunkValues(names, NAMES_QUERY_CHUNK_SIZE)) {
     const entries = chunk.flatMap((name) =>
       Array.from(roster?.get(normalizeAthleteName(name)) ?? [], (memberId) => ({ name, memberId })));
     const batches = entries.length ? chunkValues(entries, SMALL_ROWS_NAMES_CHUNK_SIZE) : [[]];
-    const byLifter = new Map<string, string[]>();
+    const matches: Matches = new Map();
     let answer: unknown;
     for (const memberships of batches) {
-      const args = memberships.length ? { names: chunk, memberships } : { names: chunk };
-      answer = yield* requested({ path: BY_NAMES_PATH, fn: 'results:byNames', kind: 'query', args });
-      yield* reading(() => readMatches(answer, memberships, byLifter));
+      const args = { names: chunk, ...(memberships.length && { memberships }), ...(cutoffDate !== undefined && { cutoffDate }) };
+      answer = yield* requested({ path, fn, kind: 'query', args });
+      yield* reading(() => readMatches(answer, memberships, matches, path));
     }
-    rows.push(...yield* reading(() => downloadedRows(answer, byLifter)));
+    rows.push(...yield* reading(() => downloadedRows(answer, matches, path)));
   }
   return rows;
 });
 
-export async function fetchApiRecentResultsByNames(
+export function fetchApiRecentResultsByNames(
   names: string[],
   cutoffDate: string = getHistoryCutoffDate(ATTEMPT_HISTORY_YEARS),
+  roster?: RosterMembers,
 ): Promise<AthleteMeetResult[]> {
-  if (names.length === 0) return [];
-  const rows: AthleteMeetResult[] = [];
-  for (const chunk of chunkValues(names, NAMES_QUERY_CHUNK_SIZE)) {
-    const part = assertArray(
-      decodeJsonText(
-        await readQuery('/lifting-results/recent', 'results:recent', { names: chunk, cutoffDate }),
-        '/lifting-results/recent',
-      ),
-      '/lifting-results/recent',
-    );
-    rows.push(...part.map(readApiLiftingResult));
-  }
-  return rows;
+  return promised(resultsByNames(names, roster, cutoffDate));
 }
 
 export type YearBestsOptions = { latestWhenEmpty?: boolean };

@@ -3,7 +3,7 @@ import * as Result from 'effect/Result';
 
 import { MeetName } from '@/data/types/meet';
 import type { AthleteMeetResult } from '@/data/types/athletes';
-import { normalizeAthleteName } from '@/lib/athletes';
+import { normalizeAthleteName, rosterMembers, type RosterMembers } from '@/lib/athletes';
 import { athleteHistoriesSaved, namesWithoutHistory, type AthleteHistoryEntry } from '@/lib/database/athlete-history-store';
 import { CONVEX_TRANSIENT_MESSAGE } from '@/lib/api/transport';
 import { NAMES_QUERY_CHUNK_SIZE, resultsByNames } from '@/lib/api/results-api';
@@ -39,9 +39,7 @@ function historiesOf(batch: readonly string[], rows: readonly AthleteMeetResult[
   return batch.map((name) => ({ name, results: resultsByName.get(normalizeAthleteName(name)) ?? [] }));
 }
 
-type DownloadRoster = Map<string, Set<string>>;
-
-const batchDownloaded = Effect.fnUntraced(function* (meet: MeetName, batch: readonly string[], roster: DownloadRoster, stillWanted: StillWanted) {
+const batchDownloaded = Effect.fnUntraced(function* (meet: MeetName, batch: readonly string[], roster: RosterMembers, stillWanted: StillWanted) {
   yield* stillWanted;
   const rows = yield* Effect.result(resultsByNames(batch, roster));
   if (Result.isFailure(rows)) {
@@ -57,20 +55,13 @@ const batchDownloaded = Effect.fnUntraced(function* (meet: MeetName, batch: read
   work.pipe(Effect.catchDefect((bug) => batchFailureLogged(meet, batch, bug).pipe(Effect.as('failed' as const)))));
 
 const downloadRoster = Effect.fnUntraced(function* (meet: MeetName, names: readonly string[], stillWanted: StillWanted) {
-  const roster: DownloadRoster = new Map();
+  const roster = new Map<string, Set<string>>();
   const wanted = new Set(names.map(normalizeAthleteName));
   const downloaded = yield* downloadedMeetIds;
   const meets = new Set([meet, ...downloaded, ...fullPrefetchRequests.keys()]);
   for (const title of meets) {
     yield* stillWanted;
-    for (const { name, memberId } of yield* storedAthletes(title)) {
-      if (!memberId?.trim()) continue;
-      const key = normalizeAthleteName(name);
-      if (!wanted.has(key)) continue;
-      const ids = roster.get(key) ?? new Set<string>();
-      ids.add(memberId);
-      roster.set(key, ids);
-    }
+    rosterMembers(yield* storedAthletes(title), roster, wanted);
   }
   return roster;
 });

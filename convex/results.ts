@@ -15,7 +15,7 @@ import { addBests, type Candidate, checkLeaderboardArgs, fromCompactRow, isAsked
 import { askedGroup, checkGroupDates } from './lib/group';
 import { ALL_TIME, GROUP_MEDAL_MEMBERS, readGroup, readGroupMedals } from './lib/groupReads';
 import { type GroupLifter, type GroupYear, groupYears as yearsOfGroup, medalsByYear, topLifters } from './lib/groupStats';
-import { countedLifterOf, soleLifter } from './lib/lifterKeys';
+import { matchesHistory, soleLifter } from './lib/lifterKeys';
 import { checkEliteArgs, type EliteAnswer, type EliteMember, type EliteRegistration, type EliteStandard, isLinkedMemberOrNull, isMemberOf, latestRegistration, type LinkedMember, type MemberResult, ownerOfResult, peopleOfNumber, rankAll, standardTables, withoutLotNumberRepeats } from './lib/elite';
 import { byNameThenNewest, computeMeetResults } from './lib/meetData';
 import { editionSummaries, newestEditionFirst, type EditionSummary } from './lib/meetSummary';
@@ -424,10 +424,14 @@ function checkLimit(limit: number | undefined): void {
 
 const LIFTER_CARD_CONCURRENCY = 8;
 
+const historyNames = {
+  names: v.array(v.string()),
+  memberships: v.optional(v.array(v.object({ name: v.string(), memberId: v.string() }))),
+};
+
 export const byNames = premiumQuery('results:byNames', {
   args: {
-    names: v.array(v.string()),
-    memberships: v.optional(v.array(v.object({ name: v.string(), memberId: v.string() }))),
+    ...historyNames,
     latestOnly: v.optional(v.boolean()),
     limitPerName: v.optional(v.number()),
   },
@@ -445,12 +449,15 @@ export const byNames = premiumQuery('results:byNames', {
 });
 
 export const recent = premiumQuery('results:recent', {
-  args: { names: v.array(v.string()), cutoffDate: v.optional(v.string()) },
+  args: { ...historyNames, cutoffDate: v.optional(v.string()) },
   handler: async (ctx, args) => {
     const names = cleanNameList(args.names);
     requireNameList(names);
     const cutoff = requirePresentIsoDate('cutoff_date', args.cutoffDate);
-    return { json: answerRecent(await readShownHistories(ctx, distinctNameKeys(names), isShownByDefault), cutoff) };
+    const histories = await readShownHistories(ctx, distinctNameKeys(names), isShownByDefault);
+    const json = answerRecent(histories, cutoff);
+    if (!args.memberships?.length) return { json };
+    return { json, lifter_matches: await requestedLifters(ctx, histories, args.memberships) };
   },
 });
 
@@ -516,7 +523,7 @@ export const athlete = premiumQuery('results:athlete', {
     const history = canada ? newestFirst([...cached.filter((row) => row.federation !== WCH_FEDERATION), ...canada.results]) : cached;
     if (memberWithoutResults !== null) {
       const { id, answer } = memberWithoutResults;
-      const unclaimed = history.filter((row) => (countedLifterOf(row) ?? id) === id);
+      const unclaimed = history.filter((row) => matchesHistory(row, { unclaimedFor: id }));
       return unclaimed.length > 0 ? athleteResults(null, unclaimed, args.cutoffDate) : answer;
     }
     if (args.other === true && args.lifter === undefined) return athleteResults(null, history.filter(unlinked), args.cutoffDate);

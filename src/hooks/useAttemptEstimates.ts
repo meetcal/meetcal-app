@@ -1,6 +1,6 @@
 import type { AthleteMeetResult, LiftResult } from "@/data/types/athletes";
 import type { MeetName } from "@/data/types/meet";
-import { filterSessionAthletes, freshRosterReplacesShown } from "@/lib/athletes";
+import { filterSessionAthletes, freshRosterReplacesShown, rosterMembers, uniqueAthleteNames } from "@/lib/athletes";
 import { type AthleteAttemptEstimate, calculateEstimates } from "@/lib/attempt-estimator";
 import type { EstimatesLoadIssue } from "@/lib/attempt-estimator-copy";
 import { getAllCachedLiftingResultsForAthletes } from "@/lib/database/athlete-history-store";
@@ -33,22 +33,9 @@ async function readCachedSessionResults(
   cachedSessionAthletes: LiftResult[],
   cutoffDate: string,
 ): Promise<AthleteMeetResult[]> {
-  const namedAthletes = cachedSessionAthletes.filter((athlete) => athlete.name?.trim());
-  const resultsByName = await getAllCachedLiftingResultsForAthletes(
-    namedAthletes.map((athlete) => athlete.name),
-  );
-  const cachedSessionResults: AthleteMeetResult[] = [];
-  for (const athlete of namedAthletes) {
-    const athleteResults = resultsByName[athlete.name] ?? [];
-    cachedSessionResults.push(...athleteResults.filter((r) => (r.date ?? "") >= cutoffDate));
-  }
-  return cachedSessionResults;
-}
-
-function uniqueNamedAthletes(athletes: LiftResult[]): string[] {
-  return Array.from(
-    new Set(athletes.map((athlete) => athlete.name).filter((name) => name?.trim())),
-  );
+  const names = uniqueAthleteNames(cachedSessionAthletes);
+  const resultsByName = await getAllCachedLiftingResultsForAthletes(names);
+  return names.flatMap((name) => (resultsByName[name] ?? []).filter((row) => row.date >= cutoffDate));
 }
 
 export function useAttemptEstimates({
@@ -85,11 +72,12 @@ export function useAttemptEstimates({
       if (isStale()) return;
 
       const cutoffDate = getHistoryCutoffDate(ATTEMPT_HISTORY_YEARS);
-      const fetchHistory = (names: string[]) => fetchRecentAthleteHistoryForNames(names, cutoffDate);
+      const cachedMembers = rosterMembers(cachedSessionAthletes);
       const earlyHistory = hasNetwork
         ? startEarlyHistory(
-            cachedSessionAthletes.map((athlete) => athlete.name ?? ""),
-            fetchHistory,
+            uniqueAthleteNames(cachedSessionAthletes),
+            (names) => fetchRecentAthleteHistoryForNames(names, cutoffDate, cachedMembers),
+            cachedMembers,
           )
         : null;
       if (cachedSessionAthletes.length > 0) {
@@ -128,10 +116,12 @@ export function useAttemptEstimates({
         },
       );
 
+      const members = rosterMembers(freshSessionAthletes);
       const freshSessionResults = await historyForNames(
-        uniqueNamedAthletes(freshSessionAthletes),
+        uniqueAthleteNames(freshSessionAthletes),
         earlyHistory,
-        fetchHistory,
+        (names) => fetchRecentAthleteHistoryForNames(names, cutoffDate, members),
+        members,
       );
       if (isStale()) return;
       setEstimates(calculateEstimates(freshSessionAthletes, freshSessionResults));

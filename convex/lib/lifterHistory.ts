@@ -1,6 +1,9 @@
 import type { Doc } from '../_generated/dataModel';
 import type { QueryCtx } from '../_generated/server';
 import { MEMBER_REGISTRATIONS_MAX, MEMBERSHIPS_OF_LIFTER_MAX, NAMES_OF_LIFTER_MAX, readAll } from './boundedRead';
+import { isShownByDefault } from './federations';
+import { federationOfSiteId } from './sport80Sites';
+import { type HistoryMatch, matchesHistory } from './lifterKeys';
 import { markOf, readHistories } from './history';
 import { namesOfLifter } from './lifterCandidates';
 import { INDEX_RANGES_ONE_QUERY_MAY_READ, type DocumentBudget } from './readBudget';
@@ -159,26 +162,49 @@ async function readHolders(ctx: QueryCtx, ids: readonly string[], budget?: Membe
   return holders;
 }
 
-export async function liftersOfEntries<Entry extends EnteredMember>(ctx: QueryCtx, entries: readonly Entry[], budget?: MemberRead): Promise<Map<Entry, string>> {
+async function entryHolders<Entry extends EnteredMember>(ctx: QueryCtx, entries: readonly Entry[], budget?: MemberRead) {
   const ids = [...new Set(entries.map((entry) => entry.memberId).filter((id) => id && !hasNoMemberId(id)))];
   const holders = await readHolders(ctx, ids, budget);
-  const matched = new Map<Entry, string>();
+  const matched = new Map<Entry, NonNullable<NumberHolder>>();
   for (const entry of entries) {
-    const lifter = matchedHolder(entry, holders.get(entry.memberId));
-    if (lifter !== null) matched.set(entry, lifter);
+    const holder = holders.get(entry.memberId);
+    if (holder && matchedHolder(entry, holder)) matched.set(entry, holder);
   }
   return matched;
+}
+
+export async function liftersOfEntries<Entry extends EnteredMember>(ctx: QueryCtx, entries: readonly Entry[], budget?: MemberRead): Promise<Map<Entry, string>> {
+  const holders = await entryHolders(ctx, entries, budget);
+  return new Map([...holders].map(([entry, holder]) => [entry, holder.athleteId]));
 }
 
 export async function requestedLifters(ctx: QueryCtx, histories: Histories, entries: readonly EnteredMember[]) {
   requireTextList('memberships', entries.map(({ memberId }) => memberId), MAX_NAME_LIST_LEN);
   requireNameList(entries.map(({ name }) => name));
-  const candidates = entries.filter((entry) => histories.get(normalizeName(entry.name))?.some((row) => row.lifter_id !== undefined));
-  const lifters = await liftersOfEntries(ctx, candidates);
-  return entries.map((entry) => {
-    const id = lifters.get(entry);
-    return id && histories.get(normalizeName(entry.name))?.some((row) => row.lifter_id === id) ? id : null;
-  });
+  const candidates = entries.filter((entry) => histories.get(normalizeName(entry.name))?.length);
+  const holders = await entryHolders(ctx, candidates);
+  const matches = new Map<EnteredMember, HistoryMatch>();
+  const unmatched = new Map<EnteredMember, NonNullable<NumberHolder>>();
+  const missing = new Set<string>();
+  for (const [entry, holder] of holders) {
+    const { athleteId, nameKeys } = holder;
+    if (!isShownByDefault(federationOfSiteId(athleteId))) continue;
+    const rows = histories.get(normalizeName(entry.name)) ?? [];
+    if (rows.some((row) => matchesHistory(row, athleteId))) {
+      matches.set(entry, athleteId);
+    } else if (rows.some((row) => matchesHistory(row, { unclaimedFor: athleteId }))) {
+      unmatched.set(entry, holder);
+      for (const key of nameKeys) if (!histories.has(key)) missing.add(key);
+    }
+  }
+  const reads = histories.size + RANGES_PER_MEMBER * candidates.length + missing.size + 2;
+  if (reads > INDEX_RANGES_ONE_QUERY_MAY_READ) throw apiError(413, 'Too many alternate lifter names in one request');
+  const aliases = missing.size ? await readHistories(ctx, [...missing]) : new Map<string, ApiLiftingResult[]>();
+  for (const [entry, { athleteId, nameKeys }] of unmatched) {
+    const linked = nameKeys.some((key) => (histories.get(key) ?? aliases.get(key))?.some((row) => matchesHistory(row, athleteId)));
+    if (!linked) matches.set(entry, { unclaimedFor: athleteId });
+  }
+  return entries.map((entry) => matches.get(entry) ?? null);
 }
 
 export async function membershipsOfLifter(ctx: QueryCtx, athleteId: string): Promise<string[]> {

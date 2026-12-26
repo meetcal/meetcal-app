@@ -11,6 +11,13 @@ const unlinkedKeyOf = (nameKey: string): LifterKey => `name:${nameKey}`;
 
 export const countedLifterOf = (row: CountedRow): string | null => row.lifter_id ?? row.sole_lifter_id ?? null;
 
+export type HistoryMatch = string | { unclaimedFor: string };
+
+export function matchesHistory(row: CountedRow, match: HistoryMatch): boolean {
+  if (typeof match === 'string') return row.lifter_id === match;
+  return (countedLifterOf(row) ?? match.unclaimedFor) === match.unclaimedFor;
+}
+
 export const countedKey = (lifterId: string | null, nameKey: string): LifterKey => (lifterId === null ? unlinkedKeyOf(nameKey) : lifterKeyOf(lifterId));
 
 export const countedRowKey = (row: CountedRow & { name: string }): LifterKey => countedKey(countedLifterOf(row), normalizeName(row.name));

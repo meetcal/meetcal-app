@@ -81,6 +81,7 @@ describe("attempt estimator history fetch", () => {
     expect(fetchRecentAthleteHistoryForNames).toHaveBeenCalledWith(
       ["Session Lifter A", "Session Lifter B"],
       getHistoryCutoffDate(ATTEMPT_HISTORY_YEARS),
+      expect.any(Map),
     );
 
     expect(athleteHistoriesSaved).not.toHaveBeenCalled();
@@ -105,6 +106,7 @@ describe("attempt estimator history fetch", () => {
     expect(fetchRecentAthleteHistoryForNames).toHaveBeenCalledWith(
       ["Session Lifter A"],
       getHistoryCutoffDate(ATTEMPT_HISTORY_YEARS),
+      expect.any(Map),
     );
     expect(JSON.stringify(tree.toJSON())).toContain("Session Lifter A");
 
