@@ -102,8 +102,9 @@ can't be read, a computer whose clock is wrong, a double press of Add, and acces
 from it; `UPDATE_SHELLS=1 cargo test --test shells` rewrites `shells/`. The config tests
 (`npm run test:config`, after a build) check that every page in `dist/` carries its route's shell
 and the preloads, that every content-hashed file is `immutable` and nothing else is, and that the
-production CSP excludes PostHog. `tests/e2e/security.spec.ts` checks both apps for analytics
-requests on links with query parameters. `src/utils/api/tests.rs` also reads
+production CSP permits only PostHog's capture endpoint, never its scripts.
+`tests/e2e/security.spec.ts` intercepts analytics in both apps, checks the exact payloads
+after opt-in and verifies silence before consent and after withdrawal. `src/utils/api/tests.rs` also reads
 `../convex/` to check that exactly the queries whose function takes `ifNoneMatch` send one.
 
 ## Browser checks
@@ -114,6 +115,7 @@ the Playwright suite:
 ```bash
 env -u NO_COLOR \
   CLERK_PUBLISHABLE_KEY=pk_test_e2e \
+  POSTHOG_API_KEY=phc_test_placeholder \
   mise exec -- trunk build --release --locked
 npm ci --ignore-scripts
 npx playwright install chromium webkit

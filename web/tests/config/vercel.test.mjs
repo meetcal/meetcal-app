@@ -31,7 +31,9 @@ test("production responses enforce HTTPS and a restrictive CSP", () => {
     assert.ok(csp.includes(directive), `missing CSP directive: ${directive}`);
   }
   assert.ok(!csp.includes("'unsafe-eval'"), "CSP must not allow general JavaScript eval");
-  assert.doesNotMatch(csp, /posthog\.com/i, "neither app may load PostHog scripts or send events");
+  const capture = "https://us.i.posthog.com/i/v0/e/";
+  assert.ok(csp.split("; ").find((rule) => rule.startsWith("connect-src ")).split(" ").includes(capture));
+  assert.doesNotMatch(csp.replace(capture, ""), /posthog\.com/i, "no PostHog scripts or other endpoints");
 });
 
 test("CSP preserves the application's existing provider integrations", () => {

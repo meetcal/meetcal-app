@@ -2022,6 +2022,55 @@ main > div:has(> h4) > p {
     color: #fff;
 }
 
+.analytics-choice {
+    max-width: 46ch;
+    margin: 18px auto 0;
+    padding-top: 12px;
+    border-top: 1px solid color-mix(in srgb, var(--footer-muted) 32%, transparent);
+    font-size: 0.875rem;
+    color: color-mix(in srgb, var(--footer-muted) 70%, var(--footer-text));
+}
+
+.analytics-choice label {
+    display: inline-flex;
+    align-items: center;
+    gap: 14px;
+    min-height: 44px;
+    font-weight: 650;
+    font-size: 1rem;
+    color: var(--footer-text);
+    cursor: pointer;
+}
+
+.analytics-choice input {
+    appearance: none;
+    width: 44px;
+    height: 26px;
+    margin: 0;
+    padding: 3px;
+    border-radius: 13px;
+    background: var(--text-secondary);
+    cursor: pointer;
+}
+
+.analytics-choice input::before {
+    content: "";
+    display: block;
+    width: 20px;
+    height: 20px;
+    background: #fff;
+    border-radius: 50%;
+}
+
+.analytics-choice input:checked { background: var(--accent); }
+.analytics-choice input:checked::before { transform: translateX(18px); }
+.analytics-choice input:focus-visible { outline: 2px solid var(--footer-text); outline-offset: 3px; }
+
+@media (forced-colors: active) {
+    .analytics-choice input { appearance: auto; }
+    .analytics-choice input::before { display: none; }
+}
+
 @media (max-width: 880px) {
     .site-header {
         gap: 12px;
