@@ -1,3 +1,4 @@
+import { bestWeights } from '@/lib/year-bests';
 import { isRecord } from '@/lib/is-record';
 import { isLiftResult } from '@/lib/athletes';
 import { LiftResult, AthleteMeetResult, type AthleteLookup, type LifterCard, type LifterChoice, type PRIndexes } from '@/data/types/athletes';
@@ -166,6 +167,16 @@ function readCurrentBests(prs: unknown, rowCount: number, label: string): PRInde
   return { snatch: prIndex(current.snatch, rowCount), cj: prIndex(current.cj, rowCount), total: prIndex(current.total, rowCount) };
 }
 
+function readYearBests(value: unknown, label: string) {
+  const fields = assertHasFields(value, label, ['best_snatch', 'best_cj', 'best_total']);
+  const weight = (key: string) => {
+    const kg = nullableNumber(fields[key]);
+    if (kg === null || kg < 0) throw new Error(`${label}.${key} expected a nonnegative weight`);
+    return kg;
+  };
+  return bestWeights(weight('best_snatch'), weight('best_cj'), weight('best_total'));
+}
+
 export function readAthleteLookup(value: unknown, label: string, decodeRows: (json: unknown) => unknown): AthleteLookup {
   const answer = assertHasFields(value, label, ['kind']);
   if (answer.kind === 'choose') {
@@ -185,6 +196,7 @@ export function readAthleteLookup(value: unknown, label: string, decodeRows: (js
     lifter: results.lifter === null ? null : readLifterCard(results.lifter, `${label}.lifter`),
     rows,
     prs: readCurrentBests(results.prs, rows.length, `${label}.prs`),
+    ...(results.year_bests == null ? {} : { yearBests: readYearBests(results.year_bests, `${label}.year_bests`) }),
   };
 }
 

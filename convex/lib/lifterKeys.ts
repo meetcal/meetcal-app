@@ -15,6 +15,10 @@ export const countedKey = (lifterId: string | null, nameKey: string): LifterKey 
 
 export const countedRowKey = (row: CountedRow & { name: string }): LifterKey => countedKey(countedLifterOf(row), normalizeName(row.name));
 
+export function hasNamesakes(rows: readonly CountedRow[]): boolean {
+  return rows.some((row) => row.lifter_id !== rows[0]?.lifter_id);
+}
+
 export function soleLifter(history: Iterable<CountedRow>): string | null {
   const ids = new Set<string>();
   for (const row of history) {

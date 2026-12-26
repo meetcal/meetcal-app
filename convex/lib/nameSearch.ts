@@ -97,7 +97,7 @@ export function fallbackSearchAnswer(
 
 async function hasShownResults(ctx: QueryCtx, names: readonly string[], shown: FederationFilter): Promise<Set<string>> {
   if (shown === isShownByDefault) {
-    const summaries = await readSummaries(ctx, names.map(normalizeName));
+    const summaries = await readSummaries(ctx, names.map(normalizeName), 'latest');
     return new Set(names.filter((name) => (summaries.get(normalizeName(name))?.latest.length ?? 0) > 0));
   }
   const histories = await readShownHistories(ctx, names.map(normalizeName), shown);

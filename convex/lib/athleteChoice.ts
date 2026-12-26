@@ -1,3 +1,4 @@
+import { hasNamesakes } from './lifterKeys';
 import { newestSpellingByAthlete, normalizeName } from './names';
 import type { SearchAnswer } from './nameSearch';
 import type { ApiLiftingResult } from './results';
@@ -23,10 +24,6 @@ export function selectAthlete({ matched_name, results, truncated }: SearchAnswer
   }
   const names = [...athletes.values()].sort((a, b) => a.localeCompare(b)).slice(0, MAX_ATHLETE_CHOICES);
   return { kind: 'ambiguous', names, truncated: truncated || athletes.size > MAX_ATHLETE_CHOICES };
-}
-
-export function hasNamesakes(rows: readonly ApiLiftingResult[]): boolean {
-  return rows.some((row) => row.lifter_id !== rows[0]?.lifter_id);
 }
 
 export function athleteChoice(search: SearchAnswer): AthleteChoice {

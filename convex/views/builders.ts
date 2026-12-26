@@ -7,7 +7,7 @@ import { attempting, runHandler, type AttemptFailed } from '../lib/effects';
 import { v } from 'convex/values';
 import { internalAction, internalMutation, internalQuery, type ActionCtx, type MutationCtx } from '../_generated/server';
 import { internal } from '../_generated/api';
-import { athletesWithSessions, computeMeetResults, computeRoster, computeScheduleRows, computeTimelines, meetByName, packageAthlete, packageStaticText, plainRoster, toApiMeet, type TimelinesView } from '../lib/meetData';
+import { athletesWithSessions, computeMeetResults, computeRoster, computeScheduleRows, computeTimelines, meetByName, packageAthlete, packageStaticText, plainRoster, timelineMeta, toApiMeet, type TimelinesView } from '../lib/meetData';
 import { storedTimelinesWithChanges } from '../lib/changedTimelines';
 import { normalizeName } from '../lib/names';
 import { countedRowKey } from '../lib/lifterKeys';
@@ -139,7 +139,7 @@ export const buildMeetTimelines = internalMutation({
     const horizon = yearsAgo(TIMELINE_YEARS);
     const updated = changed === undefined ? null : await storedTimelinesWithChanges(ctx, meet, changed, horizon);
     const view = updated ?? (await timelinesOfRoster(ctx, meet, horizon));
-    await writeView(ctx, meetKey(meet, 'timelines'), jsonChunks(view), sources, { meta: horizon });
+    await writeView(ctx, meetKey(meet, 'timelines'), jsonChunks(view), sources, { meta: timelineMeta(horizon) });
     return view.length - 1;
   },
 });

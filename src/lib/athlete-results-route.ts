@@ -1,3 +1,4 @@
+import { hasNamesakes } from '../../convex/lib/lifterKeys';
 import type { AthleteRequest } from '@/lib/api/results-api';
 import type { Href } from 'expo-router';
 
@@ -38,8 +39,13 @@ export function athleteRequestKey(request: AthleteRequest): string {
   return JSON.stringify([request.name, request.lifter ?? '', request.membership ?? '', request.other === true]);
 }
 
-export function rowsForRequest<Row extends { lifter_id?: string }>(rows: Row[], request: AthleteRequest): Row[] {
+export function rowsForRequest<Row extends { lifter_id?: string; matched_memberships?: string[] }>(rows: Row[], request: AthleteRequest): Row[] {
   if (request.lifter) return rows.filter((row) => row.lifter_id === request.lifter);
   if (request.other) return rows.filter((row) => row.lifter_id === undefined);
-  return rows;
+  const { membership } = request;
+  if (membership) {
+    const linked = rows.filter((row) => Array.isArray(row.matched_memberships) && row.matched_memberships.includes(membership));
+    return hasNamesakes(linked) ? [] : linked;
+  }
+  return hasNamesakes(rows) ? [] : rows;
 }

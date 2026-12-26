@@ -59,7 +59,7 @@ import { meetKey } from './lib/viewKeys';
 import { readFreshView } from './lib/views';
 import { apiError, requireIsoDate, requireNameList, requireNonEmpty, requirePresentIsoDate, requireTextList } from './lib/validation';
 import { groupBy } from './lib/groupBy';
-import { FIRST_WRAPPED_YEAR, LAST_WRAPPED_YEAR } from './lib/requestLimits';
+import { FIRST_WRAPPED_YEAR, LAST_WRAPPED_YEAR, MAX_NAME_LIST_LEN } from './lib/requestLimits';
 
 export const MAX_LIMIT_PER_NAME = 200;
 
@@ -434,7 +434,9 @@ export type NamedBestsOrLatest = NamedBests & { latest?: true };
 export function answerBestsOrLatest(summaries: Map<string, Summary>, names: readonly string[], cutoff: string): NamedBestsOrLatest[] {
   return answerBests(summaries, names, cutoff).map((row) => {
     if (hasAnyBest(row)) return row;
-    const latest = summaries.get(normalizeName(row.name))?.latest ?? [];
+    const summary = summaries.get(normalizeName(row.name));
+    if (summary?.sharedName) return row;
+    const latest = summary?.latest ?? [];
     return { ...row, ...(latestMeetBests(latest) ?? ZERO_BESTS), latest: true };
   });
 }
@@ -455,9 +457,23 @@ function checkLimit(limit: number | undefined): void {
   }
 }
 
+const LIFTER_CARD_CONCURRENCY = 8;
+
+async function requestedLifters(ctx: QueryCtx, histories: Histories, entries: readonly { name: string; memberId: string }[]) {
+  requireTextList('memberships', entries.map(({ memberId }) => memberId), MAX_NAME_LIST_LEN);
+  requireNameList(entries.map(({ name }) => name));
+  return mapLimited(entries, LIFTER_CARD_CONCURRENCY, async (entry) => {
+    const history = histories.get(normalizeName(entry.name));
+    if (!history?.some((row) => row.lifter_id !== undefined)) return null;
+    const id = await lifterOfEntry(ctx, entry);
+    return id && history.some((row) => row.lifter_id === id) ? id : null;
+  });
+}
+
 export const byNames = premiumQuery('results:byNames', {
   args: {
     names: v.array(v.string()),
+    memberships: v.optional(v.array(v.object({ name: v.string(), memberId: v.string() }))),
     latestOnly: v.optional(v.boolean()),
     limitPerName: v.optional(v.number()),
   },
@@ -466,8 +482,11 @@ export const byNames = premiumQuery('results:byNames', {
     requireNameList(names);
     checkLimit(args.limitPerName);
     const keys = distinctNameKeys(names);
-    if (args.latestOnly) return { json: answerLatest(await readSummaries(ctx, keys), args.limitPerName) };
-    return { json: answerByNames(await readShownHistories(ctx, keys, isShownByDefault), false, args.limitPerName) };
+    if (args.latestOnly) return { json: answerLatest(await readSummaries(ctx, keys, 'latest'), args.limitPerName) };
+    const histories = await readShownHistories(ctx, keys, isShownByDefault);
+    const json = answerByNames(histories, false, args.limitPerName);
+    if (!args.memberships?.length) return { json };
+    return { json, lifter_matches: await requestedLifters(ctx, histories, args.memberships) };
   },
 });
 
@@ -502,8 +521,6 @@ export const bests = premiumQuery('results:bests', {
     return answerBests(summaries, names, cutoff);
   },
 });
-
-const LIFTER_CARD_CONCURRENCY = 8;
 
 export const athlete = premiumQuery('results:athlete', {
   args: {

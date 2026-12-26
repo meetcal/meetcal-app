@@ -1,4 +1,5 @@
-import { athlete } from '../convex/results';
+import { statusOf } from './support/errors';
+import { athlete, bests, byNames, yearBests } from '../convex/results';
 import { answerPremiumReadsWithoutAPass, fakeMutationCtx, handlerOf } from './support/fakeDb';
 import { lifterLabel, type AthleteAnswer } from '../convex/lib/lifterHistory';
 import { prMarks } from '../convex/lib/prs';
@@ -104,7 +105,10 @@ describe('one athlete’s results', () => {
     const ctx = fakeMutationCtx({ lifting_results: [canadian, another] });
     const answer = await ask(ctx, { name, includeFederations: ['WCH'] });
     expect(answer).toMatchObject({ kind: 'results', lifter: null, province: 'Ontario' });
-    expect(JSON.stringify(answer)).not.toContain('1996');
+    const unlinked = fakeMutationCtx({ lifting_results: [{ ...canadian, age: 'Open', wchBirthYear: 1996 }] });
+    const withoutYear = await ask(unlinked.ctx, { name, includeFederations: ['WCH'] });
+    expect(withoutYear).toMatchObject({ kind: 'results', lifter: null, province: 'Ontario' });
+    expect(JSON.stringify(withoutYear)).not.toMatch(/1996|wchBirthYear/);
     expect(await ask(ctx, { name })).toMatchObject({ kind: 'results', lifter: null, json: '[]' });
     expect(await ask(ctx, { name })).not.toHaveProperty('province');
     for (const change of [
@@ -256,11 +260,32 @@ describe('one athlete’s results', () => {
     });
   });
 
+  it('declines to merge shared-name bests even when the latest meet would be a fallback', async () => {
+    const { ctx } = twoLifters();
+    const name = 'Taylor Johnson';
+    const none = { best_snatch: 0, best_cj: 0, best_total: 0 };
+    for (const cutoffDate of ['2010-01-01', '2030-01-01']) {
+      expect(await handlerOf(yearBests)(ctx, { name, cutoffDate })).toEqual(none);
+      expect(await handlerOf(bests)(ctx, { names: [name], cutoffDate, latestWhenEmpty: true })).toEqual([{ name, ...none }]);
+    }
+    const latest = await handlerOf<Row, { json: string }>(byNames)(ctx, { names: [name], latestOnly: true });
+    expect(JSON.parse(latest.json)).toMatchObject([{ lifter_id: '24655', meet: 'Youth Nationals' }]);
+  });
+
+  it('checks the size and contents of membership requests', async () => {
+    const { ctx } = twoLifters();
+    const name = 'Taylor Johnson';
+    const entry = { name, memberId: '555' };
+    for (const memberships of [[{ name, memberId: ' ' }], Array.from({ length: 101 }, () => entry)]) {
+      expect(await statusOf(handlerOf(byNames)(ctx, { names: [name], memberships }))).toBe(400);
+    }
+  });
+
   it('refuses an empty name, an empty lifter and a malformed date', async () => {
     const { ctx } = twoLifters();
-    await expect(ask(ctx, { name: ' ' })).rejects.toThrow();
-    await expect(ask(ctx, { name: 'Taylor Johnson', lifter: '' })).rejects.toThrow();
-    await expect(ask(ctx, { name: 'Taylor Johnson', cutoffDate: '2025-13-01' })).rejects.toThrow();
+    expect(await statusOf(ask(ctx, { name: ' ' }))).toBe(400);
+    expect(await statusOf(ask(ctx, { name: 'Taylor Johnson', lifter: '' }))).toBe(400);
+    expect(await statusOf(ask(ctx, { name: 'Taylor Johnson', cutoffDate: '2025-13-01' }))).toBe(400);
   });
 });
 

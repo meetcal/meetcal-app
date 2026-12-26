@@ -1,6 +1,6 @@
 import type { QueryCtx } from '../_generated/server';
 import { isAnything, isListOf, parsedAs } from './json';
-import { computeTimelines, readTimelinesView, type Timeline, type TimelinesView } from './meetData';
+import { computeTimelines, readTimelinesView, timelineCovers, type Timeline, type TimelinesView } from './meetData';
 import { distinctNameKeys, normalizeName } from './names';
 import { compareBytes } from './sort';
 import { meetKey } from './viewKeys';
@@ -11,7 +11,7 @@ type StoredTimelines = ReturnType<typeof readTimelinesView>;
 async function timelinesStoredSince(ctx: QueryCtx, meet: string, horizon: string): Promise<StoredTimelines | null> {
   const key = meetKey(meet, 'timelines');
   const view = await readViewAnyAge(ctx, key);
-  if (view?.meta === undefined || view.meta > horizon) return null;
+  if (!view || !timelineCovers(view.meta, horizon)) return null;
   const json = await view.json();
   try {
     return readTimelinesView(parsedAs(json, isListOf(isAnything), `view ${key}`));

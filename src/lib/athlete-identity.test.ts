@@ -1,0 +1,111 @@
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import * as Effect from 'effect/Effect';
+
+import { answerPremiumReadsWithoutAPass, fakeMutationCtx, handlerOf } from '../../convex-tests/support/fakeDb';
+import { athlete, byNames } from '../../convex/results';
+import { resultsByNames } from '@/lib/api/results-api';
+import { setApiTransportForTests } from '@/lib/api/transport';
+import { rowsForRequest } from '@/lib/athlete-results-route';
+import { athleteHistoriesSaved, getAllCachedLiftingResultsForAthlete } from '@/lib/database/athlete-history-store';
+import { fetchAthleteResults } from '@/lib/database/queries';
+import { deriveDownloadedBests, emptyBests } from '@/lib/year-bests';
+import { subscribeTestUser } from '@/test-support/subscriber';
+
+answerPremiumReadsWithoutAPass();
+
+const name = 'Taylor Example';
+const nameKey = name.toLowerCase();
+const date = new Date().toISOString().slice(0, 10);
+const roster = new Map([[nameKey, new Set(['111111', '222222', '333333'])]]);
+
+function result(lifterId: string, snatchBest: number, cjBest: number) {
+  return {
+    name, nameKey, meet: 'Test Open', date, eventId: '1', federation: 'USAW', age: "Open Women's 63kg",
+    lifterId, lifterMatch: 'history', snatchBest, cjBest, total: snatchBest + cjBest, adaptive: false,
+  };
+}
+
+function installHistory() {
+  const { ctx } = fakeMutationCtx({
+    lifters: ['a', 'b'].map((athleteId) => ({ athleteId, name, nameKey, seenAt: date })),
+    lifter_names: [{ nameKey, athleteId: 'a' }, { nameKey, athleteId: 'b' }, { nameKey: 'other person', athleteId: 'c' }],
+    lifter_memberships: [
+      { membership: '111111', athleteId: 'a' },
+      { membership: '222222', athleteId: 'b' },
+      { membership: '333333', athleteId: 'c' },
+    ],
+    lifting_results: [result('a', 90, 100), result('b', 85, 115)],
+  });
+  const handlers: Record<string, unknown> = { 'results:athlete': athlete, 'results:byNames': byNames };
+  setApiTransportForTests(async (request) => {
+    if (request.kind === 'clock') return Date.now();
+    return handlerOf(handlers[request.fn])(ctx, request.args);
+  });
+}
+
+beforeEach(async () => {
+  await AsyncStorage.clear();
+  subscribeTestUser();
+  jest.spyOn(console, 'log').mockImplementation(() => {});
+});
+
+afterEach(() => {
+  setApiTransportForTests(null);
+  jest.restoreAllMocks();
+});
+
+it('keeps the two histories and bests separate from the server through the offline store', async () => {
+  installHistory();
+  await expect(fetchAthleteResults({ name })).resolves.toMatchObject({ kind: 'choose', lifters: expect.any(Array) });
+  const results = await Effect.runPromise(resultsByNames([name], roster));
+  await Effect.runPromise(athleteHistoriesSaved([{ name, results }]));
+  const cached = await getAllCachedLiftingResultsForAthlete(name);
+  expect(cached).toHaveLength(2);
+  expect(rowsForRequest(cached, { name })).toEqual([]);
+  expect(deriveDownloadedBests(cached)).toEqual(emptyBests());
+  for (const [membership, lifter, snatch_best, cj_best, total] of [
+    ['111111', 'a', 90, 100, 190],
+    ['222222', 'b', 85, 115, 200],
+  ] as const) {
+    const online = await fetchAthleteResults({ name, membership });
+    const yearBests = { snatch_best, cj_best, total };
+    expect(online).toMatchObject({ kind: 'results', lifter: { id: lifter }, rows: [{ lifter_id: lifter }], yearBests });
+    expect(await fetchAthleteResults({ name, lifter })).toEqual(online);
+    const own = rowsForRequest(cached, { name, membership });
+    expect(own).toEqual(rowsForRequest(cached, { name, lifter }));
+    expect(deriveDownloadedBests(own)).toEqual(yearBests);
+  }
+  expect(rowsForRequest(cached, { name, membership: '333333' })).toEqual([]);
+  expect(rowsForRequest(cached, { name, membership: 'a' })).toEqual([]);
+  const legacy = await Effect.runPromise(resultsByNames([name]));
+  expect(rowsForRequest(legacy, { name, membership: '111111' })).toEqual([]);
+  expect(rowsForRequest(legacy, { name, lifter: 'a' })).toHaveLength(1);
+});
+
+it('chunks a large set of membership checks and keeps one copy of each result', async () => {
+  const members = Array.from({ length: 101 }, (_, index) => String(100000 + index));
+  const sizes: number[] = [];
+  setApiTransportForTests(async (request) => {
+    if (request.kind === 'clock') return Date.now();
+    const entries = request.args.memberships;
+    if (!Array.isArray(entries)) throw new Error('Expected membership checks');
+    sizes.push(entries.length);
+    return { json: JSON.stringify([{ name, lifter_id: 'a' }]), lifter_matches: entries.map(() => 'a') };
+  });
+  const cached = await Effect.runPromise(resultsByNames([name], new Map([[nameKey, new Set(members)]])));
+  expect(sizes).toEqual([100, 1]);
+  expect(cached).toMatchObject([{ lifter_id: 'a', matched_memberships: members }]);
+});
+
+it.each([['a'], ['a', 1, null], ['a', ' ', null]])('rejects malformed membership evidence (%j)', async (...matches) => {
+  setApiTransportForTests(async () => ({ json: '[]', lifter_matches: matches }));
+  await expect(Effect.runPromise(resultsByNames([name], roster))).rejects.toThrow(/match/);
+});
+
+it('rejects invalid weights in the selected history', async () => {
+  setApiTransportForTests(async () => ({
+    kind: 'results', lifter: null, json: '[]', prs: { current: { snatch: null, cj: null, total: null } },
+    year_bests: { best_snatch: -3, best_cj: 50, best_total: 120 },
+  }));
+  await expect(fetchAthleteResults({ name })).rejects.toThrow(/year_bests.best_snatch/);
+});

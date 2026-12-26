@@ -4,7 +4,7 @@ import * as Atom from 'effect/reactivity/Atom';
 import type { AtomRegistry } from 'effect/reactivity/AtomRegistry';
 import * as Result from 'effect/Result';
 
-import type { AthleteLookup, LifterCard, PRIndexes } from '@/data/types/athletes';
+import type { AthleteLookup } from '@/data/types/athletes';
 import { athleteLookup, type AthleteRequest } from '@/lib/api/results-api';
 import { athleteRequestKey, rowsForRequest } from '@/lib/athlete-results-route';
 import { setWithinLimit } from '@/lib/bounded-map';
@@ -17,7 +17,7 @@ import type { AthleteMeetResult } from '@/types/athlete-results';
 
 export type AthleteChoice = Extract<AthleteLookup, { kind: 'choose' }>;
 
-export type ApiDetails = { lifter: LifterCard | null; prs: PRIndexes };
+export type ApiDetails = Pick<Extract<AthleteLookup, { kind: 'results' }>, 'lifter' | 'prs' | 'yearBests'>;
 
 export type SavedResults = { rows: AthleteMeetResult[]; details: ApiDetails | null };
 
@@ -119,10 +119,10 @@ export function athleteResultsOf(request: AthleteRequest, answered: AnsweredPage
 
   const answerRead = Effect.fnUntraced(function* (answer: AthleteLookup, keepsForOffline: boolean) {
     if (answer.kind === 'choose') return yield* answerShown(choiceShown(answer));
-    const { rows, lifter, prs } = answer;
+    const { rows, lifter, prs, yearBests } = answer;
     const source = yield* sourceOnScreen;
     if (rows.length === 0 && source !== null) return yield* change({ loading: false, loadOutcome: keptOutcome(source) });
-    const details = { lifter, prs };
+    const details = { lifter, prs, yearBests };
     yield* answerShown(rowsShown(rows, 'api', details));
     if (rows.length === 0 || !keepsForOffline) return;
     yield* browsedResultsSaved(request, rows, details).pipe(

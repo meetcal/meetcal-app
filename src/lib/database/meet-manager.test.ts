@@ -141,6 +141,7 @@ jest.mock("@/lib/database/athlete-history-clears", () => ({
 }));
 
 jest.mock("@/lib/database/meet-data-reads", () => ({
+  storedAthletes: () => mockAttempted(async () => []),
   storedMeetData: (meet: string) => mockAttempted(() => mockGetMeetData(meet)),
   storedMeetResults: (meet: string) => mockAttempted(() => mockGetMeetLiftingResults(meet)),
 }));

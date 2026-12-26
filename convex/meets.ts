@@ -30,6 +30,7 @@ import {
   yearBestsFromTimelines,
   isSessionRow,
   readTimelinesView,
+  timelineCovers,
   type SessionRow,
   type ZoneFormatters,
 } from './lib/meetData';
@@ -377,7 +378,7 @@ export const packageForMeet = premiumQuery('meets:packageForMeet', {
       bestsSince === undefined ? Promise.resolve(null) : readFreshView(ctx, meetKey(meet, 'timelines')),
     ]);
     const timelinesUsable =
-      timelinesView !== null && timelinesView.meta !== undefined && bestsSince !== undefined && timelinesView.meta <= bestsSince;
+      timelinesView !== null && bestsSince !== undefined && timelineCovers(timelinesView.meta, bestsSince);
 
     if (staticView && (bestsSince === undefined || timelinesUsable)) {
       const [staticText, timelineItems] = await Promise.all([

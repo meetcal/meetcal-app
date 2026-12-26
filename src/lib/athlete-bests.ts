@@ -10,7 +10,7 @@ import {
   type StoredAthleteBests,
 } from "@/lib/database/athlete-bests-store";
 import { getAllCachedLiftingResultsForAthletes } from "@/lib/database/athlete-history-store";
-import { deriveDownloadedBests, emptyBests } from "@/lib/year-bests";
+import { bestWeights, deriveDownloadedBests, emptyBests } from "@/lib/year-bests";
 import { getHistoryCutoffDate, YEAR_BESTS_YEARS } from "@/utils/dateTime";
 
 const ATHLETE_BESTS_MEMORY_LIMIT = 2000;
@@ -34,14 +34,6 @@ function recall(name: string): AthleteBests | null {
   return null;
 }
 
-function fromApiBests(row: { bestSnatch: number; bestCJ: number; bestTotal: number }): AthleteBests {
-  return {
-    snatch_best: row.bestSnatch > 0 ? row.bestSnatch : null,
-    cj_best: row.bestCJ > 0 ? row.bestCJ : null,
-    total: row.bestTotal > 0 ? row.bestTotal : null,
-  };
-}
-
 async function lookUpAthleteBests(names: string[]): Promise<BestsByName> {
   const rows = await fetchApiYearBestsByNames(names, getHistoryCutoffDate(YEAR_BESTS_YEARS), {
     latestWhenEmpty: true,
@@ -51,7 +43,7 @@ async function lookUpAthleteBests(names: string[]): Promise<BestsByName> {
   for (const name of names) {
     const row = rows[name];
     if (!row) continue;
-    answered[name] = fromApiBests(row);
+    answered[name] = bestWeights(row.bestSnatch, row.bestCJ, row.bestTotal);
     remember(name, answered[name], fetchedAt);
   }
   if (Object.keys(answered).length > 0) {

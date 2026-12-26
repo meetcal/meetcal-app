@@ -1,4 +1,5 @@
 import type { AthleteBests, AthleteMeetResult } from "@/data/types/athletes";
+import { hasNamesakes } from "../../convex/lib/lifterKeys";
 import { attemptsOf, maxSuccessfulAttempt } from "@/lib/athletes";
 import {
   getHistoryCutoffDate,
@@ -10,6 +11,10 @@ type ResultRowLifts = Pick<
   AthleteMeetResult,
   "snatch_best" | "cj_best" | "total" | "snatch1" | "snatch2" | "snatch3" | "cj1" | "cj2" | "cj3"
 >;
+
+export function bestWeights(snatch: number, cleanJerk: number, total: number): AthleteBests {
+  return { snatch_best: snatch > 0 ? snatch : null, cj_best: cleanJerk > 0 ? cleanJerk : null, total: total > 0 ? total : null };
+}
 
 export function emptyBests(): AthleteBests {
   return { snatch_best: null, cj_best: null, total: null };
@@ -58,6 +63,7 @@ export function deriveDownloadedBests(
   rows: readonly AthleteMeetResult[],
   cutoffDate: string = getHistoryCutoffDate(YEAR_BESTS_YEARS),
 ): AthleteBests {
+  if (hasNamesakes(rows)) return emptyBests();
   const recent = rows.filter((r) => {
     const day = toMeetCalendarDate(r.date);
     return !day || day >= cutoffDate;

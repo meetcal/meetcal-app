@@ -3,6 +3,7 @@ import * as Effect from 'effect/Effect';
 
 import type { AthleteMeetResult } from '@/data/types/athletes';
 import { normalizeAthleteName, uniqueAthleteNames } from '@/lib/athletes';
+import { stableSerialize } from '@/lib/data/mutable-resource';
 import { decoding, logged, loggedAs, storage } from '@/lib/device-storage';
 import { promised } from '@/lib/effects';
 import { liftingResultsStored, storedLiftingResults, type LiftingResultsWrite } from './lifting-results-blob';
@@ -64,7 +65,8 @@ function addMatchingRows(matchesByName: ReadonlyMap<string, MeetRowsMatch>, meet
   for (const result of meetResults) {
     const match = matchesByName.get(normalizeAthleteName(result.name));
     if (!match) continue;
-    const dedupeKey = `${result.event_id || result.meet}-${result.date}-${result.name}`;
+    if (typeof result.event_id !== 'string' || typeof result.date !== 'string') throw new TypeError('Unreadable saved meet result');
+    const dedupeKey = stableSerialize(result);
     if (match.seen.has(dedupeKey)) continue;
     match.seen.add(dedupeKey);
     match.rows.push(result);

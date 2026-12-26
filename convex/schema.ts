@@ -482,6 +482,7 @@ export default defineSchema({
     nameKey: v.string(),
     latest: v.string(),
     marks: v.string(),
+    sharedName: v.optional(v.boolean()),
   }).index('by_nameKey', ['nameKey']),
 
   data_versions: defineTable({

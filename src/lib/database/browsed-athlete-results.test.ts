@@ -83,3 +83,13 @@ it('is cleared with the other browse caches', async () => {
   await clearBrowseCaches();
   await expect(readBrowsedAthleteResults({ name: 'Jane Lifter' })).resolves.toBeNull();
 });
+
+it('does not show a mixed or mismatched history from a previously saved lookup', async () => {
+  const name = 'Jane Lifter';
+  const row = { ...result(name, 'Meet A'), lifter_id: '20730' };
+  const other = { ...result(name, 'Meet B'), lifter_id: '24655' };
+  await saveBrowsedAthleteResults({ name }, [row, other], DETAILS);
+  await saveBrowsedAthleteResults({ name, lifter: '20730' }, [other], DETAILS);
+  expect(await readBrowsedAthleteResults({ name })).toBeNull();
+  expect(await readBrowsedAthleteResults({ name, lifter: '20730' })).toBeNull();
+});

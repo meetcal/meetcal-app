@@ -9,6 +9,7 @@ import { CONVEX_TRANSIENT_MESSAGE } from '@/lib/api/transport';
 import { NAMES_QUERY_CHUNK_SIZE, resultsByNames } from '@/lib/api/results-api';
 import { MeetCalApiError, type ReadFailure } from '@/lib/api/meetcal-api';
 import { thrownError } from '@/lib/effects';
+import { storedAthletes } from './meet-data-reads';
 import type { StillWanted } from './prefetch-requests';
 import { historyDownloadPlanned, historySynced, historySyncedAt, pendingHistory, pendingHistorySaved } from './history-download-state';
 
@@ -37,9 +38,11 @@ function historiesOf(batch: readonly string[], rows: readonly AthleteMeetResult[
   return batch.map((name) => ({ name, results: resultsByName.get(normalizeAthleteName(name)) ?? [] }));
 }
 
-const batchDownloaded = Effect.fnUntraced(function* (meet: MeetName, batch: readonly string[], stillWanted: StillWanted) {
+type DownloadRoster = Map<string, Set<string>>;
+
+const batchDownloaded = Effect.fnUntraced(function* (meet: MeetName, batch: readonly string[], roster: DownloadRoster, stillWanted: StillWanted) {
   yield* stillWanted;
-  const rows = yield* Effect.result(resultsByNames(batch));
+  const rows = yield* Effect.result(resultsByNames(batch, roster));
   if (Result.isFailure(rows)) {
     yield* batchFailureLogged(meet, batch, thrownError(rows.failure));
     return gotNoAnswer(rows.failure) ? 'unanswered' : 'failed';
@@ -53,17 +56,26 @@ const batchDownloaded = Effect.fnUntraced(function* (meet: MeetName, batch: read
   work.pipe(Effect.catchDefect((bug) => batchFailureLogged(meet, batch, bug).pipe(Effect.as('failed' as const)))));
 
 const namesNotDownloaded = Effect.fnUntraced(function* (meet: MeetName, athleteNames: readonly string[], stillWanted: StillWanted) {
+  if (!athleteNames.length) return [];
+  const roster: DownloadRoster = new Map();
+  for (const { name, memberId } of yield* storedAthletes(meet)) {
+    if (!memberId?.trim()) continue;
+    const key = normalizeAthleteName(name);
+    const ids = roster.get(key) ?? new Set<string>();
+    ids.add(memberId);
+    roster.set(key, ids);
+  }
   const failed: string[] = [];
   const deferred: string[][] = [];
   for (let i = 0; i < athleteNames.length; i += HISTORY_DOWNLOAD_BATCH_SIZE) {
     const batch = athleteNames.slice(i, i + HISTORY_DOWNLOAD_BATCH_SIZE);
-    const outcome = yield* batchDownloaded(meet, batch, stillWanted);
+    const outcome = yield* batchDownloaded(meet, batch, roster, stillWanted);
     if (outcome === 'unanswered') deferred.push(batch);
     else if (outcome === 'failed') failed.push(...batch);
   }
   if (deferred.length > 0) yield* Effect.sleep(HISTORY_DEFERRED_RETRY_DELAY_MS);
   for (const batch of deferred) {
-    if ((yield* batchDownloaded(meet, batch, stillWanted)) !== 'saved') failed.push(...batch);
+    if ((yield* batchDownloaded(meet, batch, roster, stillWanted)) !== 'saved') failed.push(...batch);
   }
   return failed;
 });

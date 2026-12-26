@@ -99,6 +99,15 @@ const CAREERS: { what: string; names: string[]; results: Row[]; timelines: unkno
     ],
   },
   {
+    what: 'never credit a shared name with the best lifts of two people, including one before the horizon',
+    names: ['Ann Lee'],
+    results: [
+      result('Ann Lee', '2023-01-01', { lifterId: 'a', snatchBest: 90, cjBest: 100, total: 190 }),
+      result('Ann Lee', '2025-02-01', { lifterId: 'b', snatchBest: 85, cjBest: 115, total: 200 }),
+    ],
+    timelines: [['ann lee', []]],
+  },
+  {
     what: 'list an athlete with no results with none',
     names: ['Zed New', 'Ann Lee'],
     results: [result('Ann Lee', '2025-01-01', { snatchBest: 80, cjBest: 100, total: 180 })],

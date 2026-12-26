@@ -1,5 +1,6 @@
 import * as Effect from 'effect/Effect';
 
+import { bestWeights } from '@/lib/year-bests';
 import { isRecord } from '@/lib/is-record';
 import { MeetName } from '@/data/types/meet';
 import type { AthleteBests, AthleteMeetResult } from '@/data/types/athletes';
@@ -144,11 +145,7 @@ export const yearBestsForgotten = inTurn(packageBestsWrites, removeStored(PACKAG
 export function packageYearBests(pkg: ApiMeetPackage): Record<string, PackageBests> {
   const yearBests: Record<string, PackageBests> = {};
   for (const [name, bests] of Object.entries(pkg.year_bests_by_name ?? {})) {
-    const row = {
-      snatch_best: bests.best_snatch > 0 ? bests.best_snatch : null,
-      cj_best: bests.best_cj > 0 ? bests.best_cj : null,
-      total: bests.best_total > 0 ? bests.best_total : null,
-    };
+    const row = bestWeights(bests.best_snatch, bests.best_cj, bests.best_total);
     if (row.snatch_best !== null || row.cj_best !== null || row.total !== null) {
       yearBests[name] = row;
     }

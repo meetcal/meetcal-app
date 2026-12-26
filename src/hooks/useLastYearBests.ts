@@ -1,8 +1,10 @@
 import type { AthleteBests } from "@/data/types/athletes";
 import { useRetryOnReconnect } from "@/hooks/useRetryOnReconnect";
+import { hasAnyAthleteBest } from "@/lib/database/athlete-bests-store";
 import { loadBests } from "@/lib/athlete-bests";
 import { loadFailureTitle } from "@/lib/load-failure";
-import { emptyBests } from "@/lib/year-bests";
+import type { AthleteResultsState } from "@/hooks/useAthleteResults";
+import { deriveDownloadedBests, emptyBests } from "@/lib/year-bests";
 import { useEffect, useState } from "react";
 
 const IDLE_TIMEOUT_MS = 500;
@@ -10,6 +12,14 @@ const IDLE_TIMEOUT_MS = 500;
 export const LAST_YEAR_BESTS_FAILED_TEXT = loadFailureTitle("Bests");
 
 export type LastYearBests = AthleteBests | "failed" | null;
+
+export function bestsForHistory(results: AthleteResultsState): LastYearBests | "choose" {
+  if (results.choice) return "choose";
+  if (results.loading) return null;
+  if (results.loadFailed) return "failed";
+  const bests = results.details?.yearBests;
+  return bests && hasAnyAthleteBest(bests) ? bests : deriveDownloadedBests(results.athleteResults);
+}
 
 export function useLastYearBests(name: string, enabled: boolean): LastYearBests {
   const [loaded, setLoaded] = useState<{ name: string; bests: AthleteBests | "failed" } | null>(null);
