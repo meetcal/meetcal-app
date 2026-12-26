@@ -286,9 +286,11 @@ describe('linking a name’s results to its lifters', () => {
 
   it('leaves a shared name alone when a lifter’s history is missing, so a lifter added mid-run is never skipped', async () => {
     const { ctx, rows } = await twoLifters();
+    const original = rows('lifting_results').map((row) => ({ ...row }));
+    expect(original).toHaveLength(3);
     await ctx.db.insert('lifter_relinks', { nameKey: 'taylor johnson' });
     expect(await link(ctx, { names: [{ nameKey: 'taylor johnson', histories: [history('20730', [sourceRow()])] }] })).toMatchObject({ changed: 0, stale: ['taylor johnson'] });
-    expect(rows('lifting_results').every((r) => r.lifterId === undefined)).toBe(true);
+    expect(rows('lifting_results')).toEqual(original);
     expect(rows('lifter_relinks')).toHaveLength(1);
   });
 
@@ -349,9 +351,11 @@ describe('linking a name’s results to its lifters', () => {
 
   it('counts what it would change in a dry run and writes nothing', async () => {
     const { ctx, rows } = await twoLifters();
+    const original = rows('lifting_results').map((row) => ({ ...row }));
+    expect(original).toHaveLength(3);
     const answer = await link(ctx, { dryRun: true, names: [{ nameKey: 'taylor johnson', histories: [history('20730', []), history('24655', [])] }] });
     expect(answer).toEqual({ history: 0, fit: 1, unlinked: 2, changed: 2, stale: [] });
-    expect(rows('lifting_results').every((r) => r.lifterId === undefined && r.soleLifterId === undefined)).toBe(true);
+    expect(rows('lifting_results')).toEqual(original);
   });
 
   it('refuses a batch over the limit', async () => {

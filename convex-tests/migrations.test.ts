@@ -18,15 +18,24 @@ type Paged = { cursor?: string | null; [key: string]: unknown };
 beforeEach(() => jest.spyOn(console, 'log').mockImplementation(() => undefined));
 afterEach(() => jest.restoreAllMocks());
 
-async function runPaged(name: string, handler: (ctx: unknown, args: Paged) => Promise<unknown>, store: ReturnType<typeof fakeMutationCtx>) {
-  let args: Paged = {};
-  for (let calls = 1; ; calls++) {
+const MAX_MIGRATION_CALLS = 20;
+
+async function runPaged(
+  name: string,
+  handler: (ctx: unknown, args: Paged) => Promise<unknown>,
+  store: ReturnType<typeof fakeMutationCtx>,
+  initial: Paged = {},
+) {
+  let args = initial;
+  for (let calls = 1; calls <= MAX_MIGRATION_CALLS; calls++) {
     const before = store.scheduled.length;
     await handler(store.ctx, args);
     const next = store.scheduled.slice(before).find((s) => s.name === name);
     if (!next) return calls;
+    if (initial.dryRun) expect(next.args).toMatchObject({ dryRun: true });
     args = next.args as Paged;
   }
+  throw new Error(`${name} still scheduled after ${MAX_MIGRATION_CALLS} calls`);
 }
 
 const result = (name: string, eventId: string, extra: Row = {}): Row => ({
@@ -104,15 +113,8 @@ describe('dedupeLiftingResults (#132, #369)', () => {
     seed.push(result('JOHN  SMITH', 'e001'), result('John Smith', 'e001'), result('John Smith', 'e550'), result('john smith', 'e550'));
     const store = fakeMutationCtx({ lifting_results: seed });
     const handler = handlerOf<Paged, void>(dedupeLiftingResults);
-    let args: Paged = { dryRun: true };
-    for (;;) {
-      const before = store.scheduled.length;
-      await handler(store.ctx, args);
-      const next = store.scheduled.slice(before).find((s) => s.name === 'migrations:dedupeLiftingResults');
-      if (!next) break;
-      expect(next.args).toMatchObject({ dryRun: true });
-      args = next.args as Paged;
-    }
+    const calls = await runPaged('migrations:dedupeLiftingResults', handler, store, { dryRun: true });
+    expect(calls).toBeGreaterThan(1);
     expect(store.rows('lifting_results')).toHaveLength(604);
     expect(jest.mocked(console.log).mock.calls.at(-1)?.[0]).toContain('done (dry run), 2 duplicate rows to delete');
   });

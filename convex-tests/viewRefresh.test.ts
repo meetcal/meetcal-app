@@ -685,7 +685,8 @@ describe('full rebuild', () => {
     await handlerOf(views.rebuildStage)(h.ctx, { stage: 'nat', offset: 0, again: false, startedAt: 5 });
     error.mockRestore();
     expect(itemAt(h.fake.rows('view_state'), 0).rebuildFailures).toBe(2);
-    expect(h.fake.rows('view_hints').every((row) => row.retry === true)).toBe(true);
+    expect(h.hints()).toEqual(['Open', 'Youth'].map((age) => `nat:${nat(age)}`));
+    expect(h.fake.rows('view_hints')).toMatchObject([{ retry: true }, { retry: true }]);
   });
 
   it('sweeps large orphans a few at a time, within a transaction’s read limit', async () => {
@@ -753,6 +754,17 @@ describe('search suggestions for a caller that asks for one hidden federation', 
     const expected = await bests(['Ann Lee']);
     expect(expected).toContain('"name":"Ann Lee"');
     expect(await bests([' Ann Lee ', '   ', 'Ann Lee'])).toEqual(expected);
+  });
+
+  it('answers from only the rarest bigram when neither the first shard nor the full directory is available', async () => {
+    const h = harness(RESULTS, builders());
+    const sizes = [['an', 100], ['nn', 43], ['n ', 29], [' l', 3], ['le', 54]];
+    await writeView(h.ctx as never, SEARCH_SHARD_SIZES_VIEW, jsonChunks(sizes), []);
+    await writeView(h.ctx as never, searchShardKey(' l'), textChunks('Ann Lee\nAnn Leeds\nAnn Leeming'), [], { text: true });
+    expect(await handlerOf(search)(h.ctx, { query: 'Ann Le' })).toMatchObject({ suggestions: ['Ann Lee'] });
+    expect(await handlerOf(search)(h.ctx, { query: 'Ann Le', includeFederations: ['WCH'] })).toMatchObject({
+      suggestions: ['Ann Lee', 'Ann Leeming'],
+    });
   });
 
   it('checks search shards against the full directory with the same federation selection', async () => {

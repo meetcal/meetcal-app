@@ -34,13 +34,15 @@ describe('bounded club rebuild', () => {
     const { ctx, reads } = rosterCtx(roster);
     const clubs: string[] = [];
     let after: string | null = null;
-    do {
+    const pages = Math.ceil(names.length / 100);
+    for (let index = 0; index < pages; index += 1) {
       reads.count = 0;
       const page = await clubNamesPage(ctx, after);
       expect(reads.count).toBeLessThanOrEqual(100);
       clubs.push(...page.clubs);
       after = page.after;
-    } while (after !== null);
+      expect(after === null).toBe(index === pages - 1);
+    }
     expect(distinctCollated(clubs)).toEqual(distinctCollated(roster.filter((club) => club !== '')));
     expect(new Set(clubs).size).toBe(names.length - 1);
     expect(clubs).not.toContain('');
