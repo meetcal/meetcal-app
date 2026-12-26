@@ -69,7 +69,7 @@ export async function readGroup(ctx: Reader, group: Group, { from, to }: { from:
     parsedAs(await ctx.runQuery(internal.groupResults.histories, { entrants: batch, from, to }), isListOf(isMarkedRow), 'a batch of histories')
       .flatMap(([compact, totalPr, shared, unlinked]): GroupResult[] => {
         const row = fromCompactRow(readCompactRow(compact));
-        return members.entered(row, shared) ? [{ row, totalPr, unlinked }] : [];
+        return members.entered(row, { shared, unlinked }) ? [{ row, totalPr, unlinked }] : [];
       }),
   );
   return read.flat();

@@ -1,5 +1,5 @@
 import { groupBy } from '../../convex/lib/groupBy';
-import { countedLifterOf } from '../../convex/lib/lifterKeys';
+import { countedLifterOf, rowsCountedFor, soleLifter } from '../../convex/lib/lifterKeys';
 import { athleteLabel, numberedLabels } from '../../convex/lib/names';
 import { getAgeCategory } from '@/lib/start-list-utils';
 import { rowsForRequest, rowsOfMembership } from '@/lib/athlete-results-route';
@@ -204,6 +204,13 @@ function recentRowsByAthlete(rows: readonly AthleteMeetResult[]): Map<string, At
   return byName;
 }
 
+function countedResults(history: AthleteMeetResult[], request: { name: string; membership: string }, hasNamesakeEntrant: boolean) {
+  const matched = hasNamesakeEntrant ? rowsOfMembership(history, request.membership) : rowsForRequest(history, request);
+  const lifter = soleLifter(matched);
+  if (hasNamesakeEntrant) return lifter === null ? [] : history.filter((row) => countedLifterOf(row) === lifter);
+  return lifter === null ? matched : rowsCountedFor(history, lifter);
+}
+
 function estimateProfiles(athletes: LiftResult[], results: readonly AthleteMeetResult[]) {
   const rows = recentRowsByAthlete(results);
   const names = groupBy(athletes, ({ name }) => normalizeAthleteName(name));
@@ -215,9 +222,7 @@ function estimateProfiles(athletes: LiftResult[], results: readonly AthleteMeetR
     sharedName(name) ? athleteLabel(name, wso, getAgeCategory(age), club) : name));
   return athletes.map(({ name, memberId }, index) => {
     const history = rows.get(normalizeAthleteName(name)) ?? [];
-    const own = hasNamesakeEntrant(name, memberId)
-      ? rowsOfMembership(history, memberId).filter((row) => countedLifterOf(row) !== null)
-      : rowsForRequest(history, { name, membership: memberId });
+    const own = countedResults(history, { name, membership: memberId }, hasNamesakeEntrant(name, memberId));
     const id = members.get(memberId)?.length === 1 && memberId ? memberId : `entry:${index}`;
     return {
       id,

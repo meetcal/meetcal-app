@@ -139,8 +139,7 @@ export type AthleteRequest = { name: string; lifter?: string; membership?: strin
 
 const ATHLETE_PATH = '/lifting-results/athlete';
 
-export const athleteLookup = Effect.fnUntraced(function* ({ name, lifter, membership, other }: AthleteRequest) {
-  const cutoffDate = getHistoryCutoffDate(YEAR_BESTS_YEARS);
+export const athleteLookup = Effect.fnUntraced(function* ({ name, lifter, membership, other }: AthleteRequest, cutoffDate?: string) {
   const args = { name, lifter, membership, other: other ? true : undefined, cutoffDate };
   const answer = yield* requested({ path: ATHLETE_PATH, fn: 'results:athlete', kind: 'query', args });
   return yield* reading(() => readAthleteLookup(answer, ATHLETE_PATH, (json) => decodeJsonText({ json }, ATHLETE_PATH)));

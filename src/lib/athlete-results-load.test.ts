@@ -16,6 +16,7 @@ import {
 import type { AthleteLookup } from '@/data/types/athletes';
 import type { AthleteMeetResult } from '@/types/athlete-results';
 import { deferred } from '@/test-support/async';
+import { getHistoryCutoffDate, YEAR_BESTS_YEARS } from '@/utils/dateTime';
 
 function row(meet: string): AthleteMeetResult {
   return { meet, name: 'Jane Lifter', date: '2026-06-20', total: 200 } as unknown as AthleteMeetResult;
@@ -36,7 +37,13 @@ const mockRead = <A>(name: keyof MockedReads, work: () => Promise<A>) =>
     ? jest.requireActual<typeof import('effect/Effect')>('effect/Effect').die(mockBug)
     : jest.requireActual<typeof import('@/lib/effects')>('@/lib/effects').attempting(work);
 
-jest.mock('@/lib/api/results-api', () => ({ athleteLookup: () => mockRead('fetchFull', () => mockReads.fetchFull()) }));
+const mockAskedFrom = jest.fn();
+jest.mock('@/lib/api/results-api', () => ({
+  athleteLookup: (_request: unknown, cutoffDate: string) => {
+    mockAskedFrom(cutoffDate);
+    return mockRead('fetchFull', () => mockReads.fetchFull());
+  },
+}));
 jest.mock('@/lib/database/athlete-history-store', () => ({ cachedAthleteResults: () => mockRead('readOffline', () => mockReads.readOffline()) }));
 jest.mock('@/lib/database/browsed-athlete-results', () => ({
   browsedResults: () => mockRead('readBrowsed', () => mockReads.readBrowsed()),
@@ -120,6 +127,7 @@ describe('loading athlete results', () => {
 
     const done = outcomeOf({ load, painted });
     expect(fetchFull).toHaveBeenCalledTimes(1);
+    expect(mockAskedFrom).toHaveBeenLastCalledWith(getHistoryCutoffDate(YEAR_BESTS_YEARS));
 
     offline.resolve([row('Local')]);
     await done;

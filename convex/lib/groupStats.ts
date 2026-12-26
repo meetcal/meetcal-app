@@ -2,7 +2,8 @@ import { yearOf } from './dates';
 import { groupBy } from './groupBy';
 import { itemAt } from './json';
 import { beats, type Candidate, qpointsOf, rankBests, type RankedFields, sinclairOf } from './leaderboard';
-import { countedKey, countedLifterOf, countedRowKey, creditedTo } from './lifterKeys';
+import { countedKey, countedLifterOf, countedRowKey, soleLifter } from './lifterKeys';
+import { fitsDivision, type LifterFacts } from './lifters';
 import { foldedWords } from './meetNameMatch';
 import type { MedalCounts } from './medals';
 import { normalizeName } from './names';
@@ -64,21 +65,31 @@ export class GroupMembers {
     return folded;
   }
 
-  entered(row: RankedFields, shared: boolean): boolean {
+  entered(row: RankedFields, { shared, unlinked }: { shared: boolean; unlinked: boolean }): boolean {
     const title = this.folded(row.meet);
     const name = normalizeName(row.name);
     const entered = this.namesByTitle.get(title)?.get(name);
     if (!entered) return false;
     const id = countedLifterOf(row);
-    if (id !== null && entered.has(id)) return true;
+    const verified = id !== null && entered.has(id);
+    if (verified && !unlinked) return true;
     if (this.ambiguous.get(title)?.has(name)) return false;
-    return id === null || (!shared && entered.has(null));
+    return id === null || verified || (!shared && entered.has(null));
   }
 }
 
 const lifterOf = ({ row }: GroupResult) => countedRowKey(row);
 
-export function withTotalPrs(history: readonly RankedFields[], entrant: string | null = null): GroupResult[] {
+export const hasUnlinkedResultsFor = (history: readonly RankedFields[], entrant: string): boolean =>
+  soleLifter(history) === entrant && history.some((row) => countedLifterOf(row) === null);
+
+function creditedTo(history: readonly RankedFields[], entrant: LifterFacts | null): RankedFields[] {
+  if (!entrant || soleLifter(history) !== entrant.athleteId) return [...history];
+  return history.map((row) =>
+    countedLifterOf(row) === null && fitsDivision(row, entrant) ? { ...row, sole_lifter_id: entrant.athleteId } : row);
+}
+
+export function withTotalPrs(history: readonly RankedFields[], entrant: LifterFacts | null = null): GroupResult[] {
   const unlinked = new Set<RankedFields>();
   const credited = creditedTo(history, entrant);
   credited.forEach((row, index) => {

@@ -2,7 +2,7 @@ import { v } from 'convex/values';
 import { internalQuery } from './_generated/server';
 import { isShownByDefault } from './lib/federations';
 import { GROUP_TITLE_BATCH, type GroupPage } from './lib/groupReads';
-import { type Registration, withTotalPrs } from './lib/groupStats';
+import { hasUnlinkedResultsFor, type Registration, withTotalPrs } from './lib/groupStats';
 import { toCompactRow } from './lib/leaderboard';
 import { liftersOfEntries, membershipCapacity } from './lib/lifterHistory';
 import { hasNamesakes } from './lib/lifterKeys';
@@ -62,15 +62,17 @@ export const histories = internalQuery({
   args: { entrants: v.array(v.object({ nameKey: v.string(), entrant: v.union(v.string(), v.null()) })), from: v.string(), to: v.string() },
   handler: async (ctx, { entrants, from, to }): Promise<string> => {
     const read = await readShownHistories(ctx, entrants.map(({ nameKey }) => nameKey), isShownByDefault);
-    return JSON.stringify(
-      entrants.flatMap(({ nameKey, entrant }) => {
-        const history = read.get(nameKey) ?? [];
-        const shared = hasNamesakes(history);
-        return withTotalPrs(history, entrant)
-          .reverse()
-          .filter(({ row }) => row.date >= from && row.date <= to)
-          .map(({ row, totalPr, unlinked }) => [toCompactRow(row), totalPr, shared, unlinked]);
-      }),
-    );
+    const answer: [unknown, boolean, boolean, boolean][] = [];
+    for (const { nameKey, entrant } of entrants) {
+      const history = read.get(nameKey) ?? [];
+      const shared = hasNamesakes(history);
+      const facts = entrant !== null && hasUnlinkedResultsFor(history, entrant)
+        ? await ctx.db.query('lifters').withIndex('by_athleteId', (q) => q.eq('athleteId', entrant)).first()
+        : null;
+      for (const { row, totalPr, unlinked } of withTotalPrs(history, facts).reverse()) {
+        if (row.date >= from && row.date <= to) answer.push([toCompactRow(row), totalPr, shared, unlinked]);
+      }
+    }
+    return JSON.stringify(answer);
   },
 });

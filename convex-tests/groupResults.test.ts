@@ -132,6 +132,7 @@ describe('results:groupYears', () => {
   it('counts the newest meet of a group’s only entrant of that name before it is linked', async () => {
     const { years, ranked } = world({
       athletes: [entered('Ann Lee', 'Fall Open', { memberId: '111111' }), entered('Ann Lee', 'Winter Open', { memberId: '111111' })],
+      lifters: [{ athleteId: 'a', name: 'Ann Lee', nameKey: 'ann lee', seenAt: '2026-01-01' }],
       lifter_names: [{ athleteId: 'a', nameKey: 'ann lee' }],
       lifter_memberships: [{ membership: '111111', athleteId: 'a' }],
       lifting_results: [
@@ -163,6 +164,24 @@ describe('results:groupYears', () => {
     expect(report.years).toMatchObject([{ athletes: inClub, results: inClub, best_total: 270 }]);
     expect(report.top_lifters?.map((lifter) => lifter.best_total)).toEqual([270, 140].slice(0, inClub));
     if (inClub === 1) expect((await years({ club: OTHER_CLUB })).years).toMatchObject([{ athletes: 1, best_total: 140 }]);
+  });
+
+  it.each([['Men’s', "Open Men's 89kg"], ['Women’s', "Open Women's 63kg"]])('credits neither club with an unlinked %s result when both entered that name at the meet', async (_what, age) => {
+    const { years, ranked } = world({
+      athletes: [
+        entered(sharedName, 'Fall Open', { memberId: '111111' }), entered(sharedName, 'Winter Open', { memberId: '111111' }),
+        entered(sharedName, 'Winter Open', { memberId: '57', club: OTHER_CLUB }),
+      ],
+      lifters: [{ athleteId: 'a', name: sharedName, nameKey: 'alex kim', gender: 'Women', seenAt: '2026-01-01' }],
+      lifter_names: [{ athleteId: 'a', nameKey: 'alex kim' }],
+      lifter_memberships: [{ membership: '111111', athleteId: 'a' }],
+      lifting_results: [
+        lifted(sharedName, 'Fall Open', '2026-10-01', [70, 0, 0], [90, 0, 0], { lifterId: 'a' }),
+        lifted(sharedName, 'Winter Open', '2026-12-01', [120, 0, 0], [150, 0, 0], { age }),
+      ],
+    });
+    expect((await years({ club: CLUB })).years).toMatchObject([{ athletes: 1, results: 1, best_total: 160 }]);
+    expect((await ranked({ club: CLUB })).rows.map((row) => row.value)).toEqual([160]);
   });
 
   it('reads the rosters of many small meets in one query', async () => {
