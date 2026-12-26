@@ -15,7 +15,7 @@ import { athleteGenderLabel } from './normalize';
 import { accumulateBests, bestsSince, namedBests, toApiLiftingResult, ZERO_BESTS, type ApiLiftingResult, type NamedBests, type YearBests } from './results';
 import { compareBytes, compareCollated } from './sort';
 import { liftersAtRows } from './startList';
-import { isMeetTimeZone, isValidIsoDate } from './validation';
+import { apiError, isMeetTimeZone, isValidIsoDate } from './validation';
 import { knownVenuePart } from './venue';
 import { HIDDEN_FEDERATIONS, isShownByDefault } from './federations';
 import { INDEX_RANGES_ONE_QUERY_MAY_READ } from './readBudget';
@@ -459,10 +459,17 @@ function timelinePoint(row: Doc<'lifting_results'>): TimelinePoint {
   return [row.date, bests.best_snatch, bests.best_cj, bests.best_total];
 }
 
-const timelineKeys = (names: readonly string[]) => Array.from(new Set(names.map(normalizeName))).sort(compareBytes);
+export const timelineKeys = (names: readonly string[]) => Array.from(new Set(names.map(normalizeName))).sort(compareBytes);
+
+const RANGE_RESERVE_FOR_MEET_READS = 300;
+const MAX_LIVE_TIMELINES = INDEX_RANGES_ONE_QUERY_MAY_READ - RANGE_RESERVE_FOR_MEET_READS;
+const MAX_RANGES_PER_LEGACY_NAME = 3;
+export const INLINE_TIMELINES = Math.floor(MAX_LIVE_TIMELINES / MAX_RANGES_PER_LEGACY_NAME);
 
 export async function computeTimelines(ctx: QueryCtx, names: readonly string[], horizon: string): Promise<Timeline[]> {
-  const summaries = await readSummaries(ctx, timelineKeys(names));
+  const keys = timelineKeys(names);
+  if (keys.length > MAX_LIVE_TIMELINES) throw apiError(413, 'This roster needs a refreshed year bests view');
+  const summaries = await readSummaries(ctx, keys, keys.length > INLINE_TIMELINES ? 'bestsFromHistory' : 'bests');
   return Array.from(summaries, ([key, { marks }]): Timeline => [key, marks.filter(([date]) => date >= horizon).reverse()]);
 }
 

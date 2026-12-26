@@ -1,14 +1,14 @@
 import { RESULTS_VIEW_FORMAT } from '../lib/performances';
 import * as Effect from 'effect/Effect';
 import { clubAthleteCounts, computeStats, previousBests, statsPreviousBestKeys, statsViewItems, type PreviousBest } from '../lib/clubStats';
-import { rosterDocs } from '../lib/meetReads';
+import { rosterDocs, TIMELINE_READ_BATCH } from '../lib/meetReads';
 import { isoDateOf } from '../lib/dates';
 import { chunks } from '../lib/concurrency';
 import { attempting, runHandler, type AttemptFailed } from '../lib/effects';
 import { v } from 'convex/values';
 import { internalAction, internalMutation, internalQuery, type ActionCtx, type MutationCtx } from '../_generated/server';
 import { internal } from '../_generated/api';
-import { athletesWithSessions, computeMeetResults, computeRoster, computeScheduleRows, computeTimelines, meetByName, packageAthlete, packageStaticText, plainRoster, timelineMeta, toApiMeet, type TimelinesView } from '../lib/meetData';
+import { athletesWithSessions, computeMeetResults, computeRoster, computeScheduleRows, computeTimelines, INLINE_TIMELINES, meetByName, packageAthlete, packageStaticText, plainRoster, timelineKeys, timelineMeta, toApiMeet, type Timeline, type TimelinesView } from '../lib/meetData';
 import { storedTimelinesWithChanges } from '../lib/changedTimelines';
 import { normalizeName } from '../lib/names';
 import { countedRowKey } from '../lib/lifterKeys';
@@ -127,22 +127,57 @@ function yearsAgo(years: number): string {
   return isoDateOf(now.getTime());
 }
 
-async function timelinesOfRoster(ctx: MutationCtx, meet: string, horizon: string): Promise<TimelinesView> {
-  const roster = await rosterDocs(ctx, meet);
-  const names = [...new Set(roster.map((a) => a.name))].sort(compareBytes);
-  return [['names', names], ...(await computeTimelines(ctx, names, horizon))];
-}
+type TimelinePlan = { batches: string[][]; sources: SourceVersion[]; horizon: string };
 
 export const buildMeetTimelines = internalMutation({
-  args: { meet: v.string(), changed: v.optional(v.array(v.string())) },
-  handler: async (ctx, { meet, changed }) => {
+  args: {
+    meet: v.string(),
+    changed: v.optional(v.array(v.string())),
+    prepared: v.optional(v.object({ chunks: v.array(v.string()), count: v.number(), horizon: v.string(), sources: sourceVersions })),
+  },
+  handler: async (ctx, { meet, changed, prepared }): Promise<number | TimelinePlan> => {
     const sources = await snapshotVersions(ctx, VIEW_SOURCES.meetTimelines);
+    const key = meetKey(meet, 'timelines');
+    if (prepared) {
+      if (sources.some((source, index) => source.version !== prepared.sources[index]?.version)) {
+        throw new Error(`The roster or results changed while building timelines for ${meet}`);
+      }
+      await writeView(ctx, key, prepared.chunks, sources, { meta: timelineMeta(prepared.horizon) });
+      return prepared.count;
+    }
     const horizon = yearsAgo(TIMELINE_YEARS);
-    const updated = changed === undefined ? null : await storedTimelinesWithChanges(ctx, meet, changed, horizon);
-    const view = updated ?? (await timelinesOfRoster(ctx, meet, horizon));
-    await writeView(ctx, meetKey(meet, 'timelines'), jsonChunks(view), sources, { meta: timelineMeta(horizon) });
+    let view = changed === undefined ? null : await storedTimelinesWithChanges(ctx, meet, changed, horizon);
+    if (!view) {
+      const roster = await rosterDocs(ctx, meet);
+      const names = [...new Set(roster.map((a) => a.name))].sort(compareBytes);
+      if (names.length > INLINE_TIMELINES) return { batches: chunks(names, TIMELINE_READ_BATCH), sources, horizon };
+      view = [['names', names], ...(await computeTimelines(ctx, names, horizon))];
+    }
+    await writeView(ctx, key, jsonChunks(view), sources, { meta: timelineMeta(horizon) });
     return view.length - 1;
   },
+});
+
+export const timelineBatch = internalQuery({
+  args: { names: v.array(v.string()), horizon: v.string() },
+  handler: (ctx, { names, horizon }) => computeTimelines(ctx, names, horizon),
+});
+
+export const buildTimelines = Effect.fnUntraced(function* (
+  ctx: ActionCtx, meet: string, changed?: string[],
+): Effect.fn.Return<void, AttemptFailed> {
+  const args = changed ? { meet, changed } : { meet };
+  const plan = yield* attempting((): Promise<number | TimelinePlan> => ctx.runMutation(internal.views.buildMeetTimelines, args));
+  if (typeof plan === 'number') return;
+  const { sources, horizon } = plan;
+  const names = plan.batches.flat();
+  const view: TimelinesView = [['names', names]];
+  for (const batch of chunks(timelineKeys(names), TIMELINE_READ_BATCH)) {
+    const page = yield* attempting((): Promise<Timeline[]> => ctx.runQuery(internal.views.timelineBatch, { names: batch, horizon }));
+    view.push(...page);
+  }
+  const prepared = { chunks: jsonChunks(view), count: view.length - 1, horizon, sources };
+  yield* attempting(() => ctx.runMutation(internal.views.buildMeetTimelines, { meet, prepared }));
 });
 
 export const buildMeetStats = internalMutation({

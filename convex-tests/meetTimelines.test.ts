@@ -2,6 +2,8 @@ import { upsertLiftingResults, deleteLiftingResults } from '../convex/ingest';
 import { HISTORY_READY, writeHistories } from '../convex/lib/history';
 import { itemAt } from '../convex/lib/json';
 import { computeTimelines, timelinesFromResults } from '../convex/lib/meetData';
+import { INDEX_RANGES_ONE_QUERY_MAY_READ } from '../convex/lib/readBudget';
+import { toApiLiftingResult } from '../convex/lib/results';
 import { normalizeName } from '../convex/lib/names';
 import { meetKey } from '../convex/lib/viewKeys';
 import { readViewJsonAnyAge } from '../convex/lib/views';
@@ -141,6 +143,36 @@ describe("a meet's year-best timelines", () => {
     await computeTimelines(ctx as never, names, HORIZON);
     expect(reads.count).toBe(1 + names.length);
     expect(queried).not.toContain('lifting_results');
+  });
+
+  it('reads one history per name for a large legacy roster and keeps namesakes out of its bests', async () => {
+    const names = Array.from({ length: 2050 }, (_, index) => `Athlete ${index}`);
+    const entries = names.map((name, index) => {
+      const nameKey = normalizeName(name);
+      const latest = toApiLiftingResult(result(name, '2026-03-01', { lifterId: 'a', total: 170 }) as never);
+      const earlier = { ...latest, date: '2026-01-01', lifter_id: index === 0 ? 'b' : 'a', total: 200 };
+      return {
+        history: { nameKey, json: JSON.stringify([latest, earlier]) },
+        summary: { nameKey, latest: JSON.stringify([latest]), marks: JSON.stringify([[latest.date, 0, 0, 170], [earlier.date, 0, 0, 200]]) },
+      };
+    });
+    const { ctx, queried } = await storeWith([], {
+      athlete_summary: entries.map((row) => row.summary),
+      athlete_history: entries.map((row) => row.history),
+    });
+    const timelines = await computeTimelines(ctx as never, names, HORIZON);
+    expect(queried).toHaveLength(names.length + 1);
+    expect(queried.length).toBeLessThan(INDEX_RANGES_ONE_QUERY_MAY_READ);
+    expect(timelines).toHaveLength(names.length);
+    expect(new Map(timelines).get('athlete 0')).toEqual([]);
+    expect(new Map(timelines).get('athlete 1')?.map((point) => point[3])).toEqual([200, 170]);
+  });
+
+  it('declines a live roster too large for a single query before reading individual histories', async () => {
+    const names = Array.from({ length: INDEX_RANGES_ONE_QUERY_MAY_READ }, (_, index) => `Athlete ${index}`);
+    const { ctx, queried } = await storeWith([]);
+    await expect(computeTimelines(ctx as never, names, HORIZON)).rejects.toThrow(/refreshed year bests/);
+    expect(queried).toHaveLength(0);
   });
 
   it('spend at most two index ranges in computeTimelines on an athlete with no results', async () => {

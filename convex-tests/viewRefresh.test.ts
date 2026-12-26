@@ -10,6 +10,9 @@ import { live } from '../convex/parity';
 import { jsonChunks, readViewJsonAnyAge, readViewTextAnyAge, textChunks, writeView } from '../convex/lib/views';
 import { fakeDb, handlerOf } from './support/fakeDb';
 import { runHandler } from '../convex/lib/effects';
+import { INDEX_RANGES_ONE_QUERY_MAY_READ } from '../convex/lib/readBudget';
+import { INLINE_TIMELINES, readTimelinesView } from '../convex/lib/meetData';
+import { TIMELINE_READ_BATCH } from '../convex/lib/meetReads';
 import { itemAt } from '../convex/lib/json';
 import { normalizeName } from '../convex/lib/names';
 import { entrant, result } from './support/timelineWorld';
@@ -940,5 +943,44 @@ describe('each step a refresh and a rebuild rely on', () => {
     await runHandler(rebuildMeet(h.ctx as never, 'June Open'));
     expect(h.called('statsPreviousBests').map((args) => (args.wanted as unknown[]).length)).toEqual([200, 1]);
     expect(h.called('buildMeetStats')).toEqual([{ meet: 'June Open', sources: STAMP, known: wanted.map((one) => ({ ...one, best: 100 })) }]);
+  });
+});
+
+describe('large roster timeline views', () => {
+  const meet = 'Full Open';
+  const names = (size: number) => Array.from({ length: size }, (_, i) => `Lifter ${i}`);
+
+  it('assembles the whole roster across bounded queries, folding duplicate spellings once', async () => {
+    const people = names(INDEX_RANGES_ONE_QUERY_MAY_READ + 1);
+    const all = [...people, ' LIFTER   1 '];
+    const date = new Date().toISOString().slice(0, 10);
+    const h = harness({
+      athletes: all.map((name) => entrant(name, meet)),
+      lifting_results: [result('Lifter 1', date, 180)],
+    });
+    await runHandler(views.buildTimelines(h.ctx as never, meet));
+    const calls = h.called('timelineBatch');
+    expect(calls).toHaveLength(Math.ceil(people.length / TIMELINE_READ_BATCH));
+    expect(calls.every(({ names }) => Array.isArray(names) && names.length <= TIMELINE_READ_BATCH)).toBe(true);
+    const text = await readViewJsonAnyAge(h.ctx as never, meetKey(meet, 'timelines'));
+    const items: unknown = JSON.parse(text ?? 'null');
+    if (!Array.isArray(items)) throw new Error('Missing timeline view');
+    const view = readTimelinesView(items);
+    expect(view.names).toHaveLength(all.length);
+    expect(view.timelines).toHaveLength(people.length);
+    expect(new Map(view.timelines).get('lifter 1')).toEqual([[date, 80, 100, 180]]);
+  });
+
+  it('keeps the old view intact when the source changes in between timeline pages', async () => {
+    const overrides: Record<string, Stub> = {};
+    const h = harness({ athletes: names(INLINE_TIMELINES + 1).map((name) => entrant(name, meet)) }, overrides);
+    const key = meetKey(meet, 'timelines');
+    await writeView(h.ctx as never, key, jsonChunks(['previous']), STAMP);
+    overrides.timelineBatch = async (args) => {
+      if (h.called('timelineBatch').length === 2) await h.fake.db.insert('data_versions', { table: 'athletes', version: 2 });
+      return handlerOf(views.timelineBatch)(h.ctx, args);
+    };
+    await expect(runHandler(views.buildTimelines(h.ctx as never, meet))).rejects.toThrow(/changed while building/);
+    expect(await readViewJsonAnyAge(h.ctx as never, key)).toBe('["previous"]');
   });
 });
