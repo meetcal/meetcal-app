@@ -78,10 +78,6 @@ export const meetAccessTouched = (meet: MeetName) =>
     };
   });
 
-export function touchMeetAccess(meet: MeetName): Promise<void> {
-  return promised(meetAccessTouched(meet));
-}
-
 const evictedUnlessUsed = Effect.fnUntraced(function* (meet: MeetName, snapshot: MeetInfo) {
   const latest = (yield* readableCacheInfo).meets[meet];
   if (latest && latest.lastAccessed !== snapshot.lastAccessed) return false;
@@ -124,7 +120,3 @@ export const oldMeetDataCleanedUp = Effect.gen(function* () {
   Effect.catch(loggedAs(null, 'Could not read which meets are cached or downloaded; evicting none:', 'warn')),
   Effect.flatMap((read) => (read ? oldMeetDataEvicted(...read) : Effect.void)),
 );
-
-export function cleanupOldMeetData(): Promise<void> {
-  return promised(oldMeetDataCleanedUp);
-}

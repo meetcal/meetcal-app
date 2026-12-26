@@ -1,11 +1,14 @@
+import * as Effect from 'effect/Effect';
+
 import { filterSessionAthletes } from '@/lib/athletes';
 import { LiftResult } from '@/data/types/athletes';
 import { Meet, MeetName } from '@/data/types/meet';
 import type { Schedule } from '@/types/schedule';
 import { getTrustedNow } from '@/lib/api/server-clock';
-import { getRevalidated, revalidateTagged, type TaggedAnswer } from '@/lib/api/revalidated-reads';
+import { getRevalidated, revalidated, type TaggedAnswer } from '@/lib/api/revalidated-reads';
 import { mapApiMeet, mapApiSchedule, validateApiMeetDetails, validateApiMeets, validateApiSchedule } from '@/lib/api/api-meet-mappers';
-import { MeetCalApiError, decodeJsonText, readQuery } from '@/lib/api/meetcal-api';
+import { MeetCalApiError, decodeJsonText, reading, requested } from '@/lib/api/meetcal-api';
+import { promised } from '@/lib/effects';
 import { assertArray } from '@/lib/api/api-validators';
 import { readApiAthletes } from '@/lib/api/api-athlete-mappers';
 
@@ -35,29 +38,29 @@ export async function fetchApiSchedule(meet: MeetName): Promise<Schedule> {
   return mapApiSchedule(rows);
 }
 
-export async function fetchApiAthletes(meet: MeetName): Promise<LiftResult[]> {
-  const rows = assertArray(
-    decodeJsonText(await readQuery('/meets/athletes', 'meets:athletes', { meet }), '/meets/athletes'),
-    '/meets/athletes',
+const PLAIN_ROSTER_PATH = '/meets/athletes';
+
+export const plainRoster = (meet: MeetName) =>
+  requested({ path: PLAIN_ROSTER_PATH, fn: 'meets:athletes', kind: 'query', args: { meet } }).pipe(
+    Effect.flatMap((answer) =>
+      reading(() => readApiAthletes(assertArray(decodeJsonText(answer, PLAIN_ROSTER_PATH), PLAIN_ROSTER_PATH), PLAIN_ROSTER_PATH)),
+    ),
   );
-  return readApiAthletes(rows, '/meets/athletes');
+
+export function fetchApiAthletes(meet: MeetName): Promise<LiftResult[]> {
+  return promised(plainRoster(meet));
 }
 
 function validateApiAthletesWithSession(json: unknown): unknown[] {
   return assertArray(json, '/meets/athletes-sessions');
 }
 
-export async function fetchApiRosterTagged(meet: MeetName, knownTag: string | null): Promise<TaggedAnswer<LiftResult[]>> {
-  const answer = await revalidateTagged(
-    '/meets/athletes-sessions',
-    'meets:athletesSessions',
-    { meet },
-    validateApiAthletesWithSession,
-    { knownTag },
+export const taggedRoster = (meet: MeetName, knownTag: string | null) =>
+  revalidated('/meets/athletes-sessions', 'meets:athletesSessions', { meet }, validateApiAthletesWithSession, { knownTag }).pipe(
+    Effect.map((answer): TaggedAnswer<LiftResult[]> =>
+      answer.status === 'unchanged' ? answer : { ...answer, value: readApiAthletes(answer.value, '/meets/athletes-sessions') },
+    ),
   );
-  if (answer.status === 'unchanged') return answer;
-  return { status: 'fresh', value: readApiAthletes(answer.value, '/meets/athletes-sessions'), tag: answer.tag };
-}
 
 export async function fetchApiAthletesWithSession(
   meet: MeetName,

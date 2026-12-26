@@ -1,25 +1,27 @@
 import * as Data from 'effect/Data';
 import * as Effect from 'effect/Effect';
+import * as Fiber from 'effect/Fiber';
+import * as Latch from 'effect/Latch';
 import * as Result from 'effect/Result';
 
 import { MeetName } from '@/data/types/meet';
 import { isSnapshotFresh, uniqueAthleteNames } from '@/lib/athletes';
 import { implicitMeetDataCleared } from '@/lib/database/meet-data-clears';
-import { isMeetExplicitlyDownloaded } from '@/lib/database/meet-downloads-registry';
-import { getMeetAthletesSyncedAt, getMeetAthletesTag } from '@/lib/database/offline-store-index';
+import { explicitlyDownloaded } from '@/lib/database/meet-downloads-registry';
+import { meetAthletesSyncedAt, meetAthletesTag } from '@/lib/database/offline-store-index';
 import { orphanedHistoryPruned } from '@/lib/database/athlete-history-clears';
-import { markMeetAthletesCurrent, saveMeetAthletes } from '@/lib/database/meet-data-saves';
+import { meetAthletesSaved, storedRosterCurrent } from '@/lib/database/meet-data-saves';
 import { isNetworkAvailable } from '@/lib/networkUtils';
 import { freshMeetPackage } from '@/lib/api/meet-package-api';
-import { promised, thrownError } from '@/lib/effects';
-import { fetchRosterTagged } from './queries';
+import { caught, promised, thrownError } from '@/lib/effects';
+import { latestRoster } from './queries';
 import { requireStored, scheduleResource } from './schedule-resource';
 import { ATTEMPT_HISTORY_YEARS, getHistoryCutoffDate } from '@/utils/dateTime';
 import { devLog } from '@/lib/logger';
 import { packageEtagSaved } from './package-etags';
-import { captureClearEpoch, isClearRunning, waitForClears, wasClearedSince } from './offline-clears';
+import { captureClearEpoch, isClearRunning, waitForClears, wasClearedSince, type ClearEpoch } from './offline-clears';
 import { PrefetchCancelledError, criticalPrefetchRequests, fullPrefetchRequests, isMeetBeingOpened, isNotCancelled, unlessClearedSince, type FullPrefetchRequest, type StillWanted } from './prefetch-requests';
-import { cleanupOldMeetData, meetAccessTouched, oldMeetDataCleanedUp, touchMeetAccess } from './meet-cache-eviction';
+import { meetAccessTouched, oldMeetDataCleanedUp } from './meet-cache-eviction';
 import { meetPackageIngested, packageAthletes, packageForPrefetch } from './meet-package-ingest';
 import { athleteHistoryDownloaded, athleteHistoryPlanned } from './athlete-history-download';
 
@@ -29,29 +31,14 @@ export const ROSTER_PREFETCH_AFTER_FIRST_SCREEN_MS = 300;
 
 export const ROSTER_PREFETCH_MAX_DEFER_MS = 3000;
 
-const rosterExpediters = new Map<MeetName, () => void>();
+const rosterExpediters = new Map<MeetName, Latch.Latch>();
 
-function rosterTurn(after: Promise<unknown>): { ready: Promise<void>; expedite: () => void } {
-  let released = false;
-  let afterTimer: ReturnType<typeof setTimeout> | null = null;
-  let release!: () => void;
-  const ready = new Promise<void>((resolve) => {
-    release = () => {
-      if (released) return;
-      released = true;
-      clearTimeout(capTimer);
-      if (afterTimer !== null) clearTimeout(afterTimer);
-      resolve();
-    };
-  });
-  const capTimer = setTimeout(release, ROSTER_PREFETCH_MAX_DEFER_MS);
-  const settle = () => {
-    if (released) return;
-    afterTimer = setTimeout(release, ROSTER_PREFETCH_AFTER_FIRST_SCREEN_MS);
-  };
-  after.then(settle, settle);
-  return { ready, expedite: release };
-}
+const rosterTurn = (firstScreen: Promise<unknown>, expedited: Latch.Latch) =>
+  Effect.raceAllFirst([
+    Effect.promise(() => firstScreen.catch(() => undefined)).pipe(Effect.andThen(Effect.sleep(ROSTER_PREFETCH_AFTER_FIRST_SCREEN_MS))),
+    Effect.sleep(ROSTER_PREFETCH_MAX_DEFER_MS),
+    expedited.await,
+  ]);
 
 export type WarmMeetOptions = {
   rosterAfter?: Promise<unknown>;
@@ -165,79 +152,73 @@ const meetPrefetched = Effect.fnUntraced(function* (meet: MeetName, options: Pre
   if (!historyComplete) yield* Effect.fail(new PrefetchIncomplete({ message: `Offline prefetch incomplete (${meet}): ${missing}` }));
 });
 
-export async function prefetchCriticalMeetData(meet: MeetName, options: WarmMeetOptions = {}) {
+const rosterSynced = Effect.fnUntraced(function* (meet: MeetName, startedAt: ClearEpoch) {
+  const answer = yield* latestRoster(meet, yield* meetAthletesTag(meet));
+  if (wasClearedSince(meet, startedAt)) return;
+  if (answer.status === 'unchanged') yield* storedRosterCurrent(meet);
+  else yield* meetAthletesSaved(meet, answer.value, answer.tag);
+});
+
+const rosterSyncedInTurn = Effect.fnUntraced(function* (meet: MeetName, startedAt: ClearEpoch, turn: Fiber.Fiber<void>) {
+  yield* Fiber.join(turn);
+  if (isSnapshotFresh(yield* meetAthletesSyncedAt(meet), Date.now())) return;
+  if (wasClearedSince(meet, startedAt)) return;
+  yield* rosterSynced(meet, startedAt);
+});
+
+const criticalMeetPrefetched = Effect.fnUntraced(function* (meet: MeetName, rosterWait: Effect.Effect<void> | null) {
+  const turn = rosterWait && (yield* Effect.forkChild(rosterWait, { startImmediately: true }));
+  if (!(yield* Effect.promise(() => isNetworkAvailable()))) return;
+
+  const startedAt = captureClearEpoch();
+  const [schedule, roster] = yield* Effect.all(
+    [
+      Effect.result(Effect.tryPromise(() => scheduleResource.revalidate(meet).then(requireStored))),
+      Effect.result(turn ? rosterSyncedInTurn(meet, startedAt, turn) : rosterSynced(meet, startedAt)),
+    ],
+    { concurrency: 'unbounded' },
+  );
+  if (Result.isFailure(schedule) && Result.isFailure(roster)) {
+    yield* Effect.fail(new PrefetchIncomplete({ message: `Critical meet prefetch failed for ${meet}` }));
+  }
+
+  yield* meetAccessTouched(meet);
+  yield* oldMeetDataCleanedUp;
+});
+
+export function prefetchCriticalMeetData(meet: MeetName, { rosterAfter }: WarmMeetOptions = {}): Promise<void> {
   const inFlight = criticalPrefetchRequests.get(meet);
   if (inFlight) {
-    if (!options.rosterAfter) rosterExpediters.get(meet)?.();
+    if (!rosterAfter) rosterExpediters.get(meet)?.openUnsafe();
     return inFlight;
   }
 
-  const turn = options.rosterAfter ? rosterTurn(options.rosterAfter) : null;
-  if (turn) rosterExpediters.set(meet, turn.expedite);
-
-  const request = (async () => {
-    const hasNetwork = await isNetworkAvailable();
-    if (!hasNetwork) return;
-
-    const scheduleRequest = scheduleResource.revalidate(meet).then(requireStored);
-
-    const startedAt = captureClearEpoch();
-    const syncRosterUnlessCleared = async () => {
-      const answer = await fetchRosterTagged(meet, await getMeetAthletesTag(meet));
-      if (wasClearedSince(meet, startedAt)) return;
-      if (answer.status === 'unchanged') await markMeetAthletesCurrent(meet);
-      else await saveMeetAthletes(meet, answer.value, answer.tag);
-    };
-    const rosterStoredWhileDeferred = async () =>
-      isSnapshotFresh(await getMeetAthletesSyncedAt(meet), Date.now()) || wasClearedSince(meet, startedAt);
-    const athletesRequest = turn
-      ? turn.ready.then(async () => {
-          if (await rosterStoredWhileDeferred()) return;
-          await syncRosterUnlessCleared();
-        })
-      : syncRosterUnlessCleared();
-
-    const [scheduleResult, athletesResult] = await Promise.allSettled([
-      scheduleRequest,
-      athletesRequest,
-    ]);
-
-    if (scheduleResult.status === 'rejected' && athletesResult.status === 'rejected') {
-      throw new Error(`Critical meet prefetch failed for ${meet}`);
-    }
-
-    await touchMeetAccess(meet);
-    await cleanupOldMeetData();
-  })().finally(() => {
+  const expedited = Latch.makeUnsafe();
+  if (rosterAfter) rosterExpediters.set(meet, expedited);
+  const request = promised(criticalMeetPrefetched(meet, rosterAfter ? rosterTurn(rosterAfter, expedited) : null)).finally(() => {
     criticalPrefetchRequests.delete(meet);
-    if (turn) {
-      turn.expedite();
-      if (rosterExpediters.get(meet) === turn.expedite) rosterExpediters.delete(meet);
-    }
+    rosterExpediters.delete(meet);
   });
-
   criticalPrefetchRequests.set(meet, request);
   return request;
 }
 
-export function warmMeetData(meet: MeetName, options: WarmMeetOptions = {}): Promise<void> {
-  return prefetchCriticalMeetData(meet, options).then(async () => {
-    const isDownloaded = await isMeetExplicitlyDownloaded(meet);
-    if (!isDownloaded) return;
+const downloadRefreshedLater = Effect.fnUntraced(function* (meet: MeetName) {
+  yield* Effect.sleep(FULL_PREFETCH_DELAY_MS);
+  yield* Effect.promise(() => waitForClears(meet));
+  const epoch = captureClearEpoch();
+  if (!(yield* explicitlyDownloaded(meet)) || wasClearedSince(meet, epoch)) return;
+  yield* Effect.tryPromise({ try: () => prefetchMeetData(meet), catch: caught }).pipe(
+    Effect.catch(({ cause }) =>
+      Effect.sync(() => {
+        if (cause instanceof PrefetchCancelledError) devLog('Deferred full meet prefetch stopped by a clear', { meet });
+        else console.error('Deferred full meet prefetch failed:', { meet, error: cause });
+      }),
+    ),
+  );
+});
 
-    const prefetchUnlessClearedMeanwhile = async () => {
-      await waitForClears(meet);
-      const epoch = captureClearEpoch();
-      if (!(await isMeetExplicitlyDownloaded(meet).catch(() => false))) return;
-      if (wasClearedSince(meet, epoch)) return;
-      prefetchMeetData(meet).catch((error) => {
-        if (error instanceof PrefetchCancelledError) {
-          devLog('Deferred full meet prefetch stopped by a clear', { meet });
-          return;
-        }
-        console.error('Deferred full meet prefetch failed:', { meet, error });
-      });
-    };
-    setTimeout(() => void prefetchUnlessClearedMeanwhile(), FULL_PREFETCH_DELAY_MS);
-  });
+export async function warmMeetData(meet: MeetName, options: WarmMeetOptions = {}): Promise<void> {
+  await prefetchCriticalMeetData(meet, options);
+  if (await promised(explicitlyDownloaded(meet))) void Effect.runPromise(downloadRefreshedLater(meet));
 }
