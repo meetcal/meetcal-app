@@ -69,7 +69,7 @@ async function readStoredSubscription(account: AppAccount): Promise<StoredSubscr
 }
 
 export async function readStoredStatus(account: AppAccount): Promise<SubscriptionStatus> {
-  if (simulatedPlan() !== null) return UNKNOWN_SUBSCRIPTION;
+  if (simulatedPlan() !== null || account === null) return UNKNOWN_SUBSCRIPTION;
   try {
     const stored = await readStoredSubscription(account);
     if (!stored?.isSubscribed) return UNKNOWN_SUBSCRIPTION;

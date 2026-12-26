@@ -135,6 +135,8 @@ export const installedWorkerPath = Effect.fnUntraced(function* (source: WorkerSo
 
 const SUBSCRIPTION_UNCHECKED = 'MeetCal could not check your subscription, so subscriber data is left out. Try again in a moment.';
 
+const SUBSCRIPTION_NEEDED = 'MeetCal subscription is needed';
+
 type ReportCall = { userId: string; call: string };
 
 const reportWithAccess = Effect.fnUntraced(function* (ctx: ActionCtx, { userId, call }: ReportCall) {
@@ -158,7 +160,8 @@ const reportWithAccess = Effect.fnUntraced(function* (ctx: ActionCtx, { userId, 
 
 const runReport = Effect.fnUntraced(function* (ctx: ActionCtx, args: ReportCall) {
   const { result, lacksPass } = yield* reportWithAccess(ctx, args);
-  if (!lacksPass || (result.ok && !result.warning)) return result;
+  const mayNeedPass = result.ok ? result.warning !== undefined : result.text.includes(SUBSCRIPTION_NEEDED);
+  if (!lacksPass || !mayNeedPass) return result;
   const refreshed = yield* Effect.result(refreshUser(ctx, args.userId));
   if (Result.isSuccess(refreshed)) return refreshed.success.active ? (yield* reportWithAccess(ctx, args)).result : result;
   return result.ok ? { ...result, warning: SUBSCRIPTION_UNCHECKED } : yield* Effect.fail(refreshed.failure);

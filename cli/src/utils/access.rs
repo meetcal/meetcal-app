@@ -412,7 +412,7 @@ mod tests {
         for (reason, says) in [
             (NoPass::LoginExpired, "has expired"),
             (NoPass::LoginRejected, "no longer accepts"),
-            (NoPass::NotSubscribed, "subscription is needed"),
+            (NoPass::NotSubscribed, "MeetCal subscription is needed"),
             (NoPass::UnreadableLogin("bad file".to_string()), "bad file"),
         ] {
             match on_refusal(&Err(reason.clone())) {

@@ -50,6 +50,11 @@ it("reads the signed-in account's plan, not the store user's, while the two diff
   await expect(readStoredStatus("someone_else")).resolves.toMatchObject({ isSubscribed: true });
 });
 
+it("knows nothing for a signed-out user, whoever the store still names", async () => {
+  await storePlan("quarterly", "rc_user");
+  await expect(readStoredStatus(null)).resolves.toEqual({ kind: "unknown" });
+});
+
 it("neither writes nor reads while a subscription is simulated", async () => {
   mockSimulated = true;
   await storePlan("quarterly", null);

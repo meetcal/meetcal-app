@@ -121,7 +121,7 @@ export function SubscriptionProvider({ children }: { children: React.ReactNode }
   });
 
   const followAccount = useEffectEvent(async (previous: string | null | undefined, account: string | null) => {
-    if (previous === undefined && (account === null || (await currentAppUserId()) === account)) return;
+    if (previous === undefined && account !== null && (await currentAppUserId()) === account) return;
     publish(beginAnswer(), UNKNOWN_SUBSCRIPTION);
     setConfirmedEntitlement(null);
     await checkSubscriptionStatus();
@@ -147,7 +147,7 @@ export function SubscriptionProvider({ children }: { children: React.ReactNode }
         return;
       }
       publish(generation, stored);
-      refreshTimeout = setTimeout(() => void checkSubscriptionStatus(), INITIAL_REFRESH_DELAY_MS);
+      refreshTimeout = setTimeout(() => void checkSubscriptionStatus({ inBackground: true }), INITIAL_REFRESH_DELAY_MS);
     };
 
     void showStoredThenCheck();

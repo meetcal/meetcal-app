@@ -88,6 +88,13 @@ test('keeps a report that only left out subscriber data, and never calls an unch
   await expect(report(bought)).resolves.toEqual({ ok: true, text: '[1]' });
 });
 
+test('keeps the reason a report failed when it has nothing to do with the subscription', async () => {
+  const ctx = context({ file: 'file_1', pass: null });
+  exits({ error: { code: 1 }, stderr: 'Unknown weight class' });
+  await expect(report(ctx)).resolves.toEqual({ ok: false, text: 'Unknown weight class' });
+  expect(ctx.runMutation).not.toHaveBeenCalled();
+});
+
 test('answers a public report for a user without a pass without checking the subscription', async () => {
   const ctx = context({ file: 'file_1', pass: null });
   exits({ stdout: '[]' });

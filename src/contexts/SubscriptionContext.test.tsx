@@ -500,6 +500,23 @@ describe("SubscriptionProvider", () => {
     });
   });
 
+  it("keeps an open paywall in place while the launch refresh runs", async () => {
+    mockSecureStore.set(
+      SECURE_KEY,
+      JSON.stringify({ appUserId: "rc_user", isSubscribed: true, subscriptionType: "quarterly", timestamp: Date.now() }),
+    );
+    const value = await mountProvider();
+    await act(async () => jest.mocked(Purchases.addCustomerInfoUpdateListener).mock.lastCall?.[0](customerInfo(null)));
+    await flushEffects();
+    expect(value.current.isSubscribed).toBe(false);
+
+    const refresh = deferred<ReturnType<typeof customerInfo>>();
+    mockGetCustomerInfo.mockReturnValueOnce(refresh.promise);
+    await runInitialRefresh();
+    expect(value.current).toMatchObject({ isSubscribed: false, isLoading: false });
+    await act(async () => refresh.resolve(customerInfo(null)));
+  });
+
   describe("racing answers", () => {
     const getAppUserID = Purchases.getAppUserID as jest.Mock;
     function listener(): (info: unknown) => Promise<void> {
@@ -817,6 +834,31 @@ describe("SubscriptionProvider", () => {
       await switchTo(null);
 
       expect(value.current).toMatchObject({ isSubscribed: null, isLoading: false, confirmedEntitlement: null });
+    });
+
+    it("forgets the last user's subscription on sign-out offline, before RevenueCat signs out", async () => {
+      const value = await mountProvider();
+      setConnected(false);
+      await switchTo(null);
+      expect(store.user).toBe("user_a");
+      expect(value.current).toMatchObject({ isSubscribed: null, isLoading: false });
+
+      setConnected(true);
+      await reconnect();
+      expect(value.current.isSubscribed).toBe(false);
+    });
+
+    it("drops the stored subscription when the app starts signed out with RevenueCat still on the last user", async () => {
+      store.isDown = true;
+      mockAuth = { isLoaded: false, userId: null };
+      mockSecureStore.set(
+        SECURE_KEY,
+        JSON.stringify({ appUserId: "user_a", isSubscribed: true, subscriptionType: "quarterly", timestamp: Date.now() }),
+      );
+      const value = await mountProvider();
+      expect(value.current.isSubscribed).toBe(true);
+      await switchTo(null);
+      expect(value.current.isSubscribed).toBeNull();
     });
 
     it("never calls a subscriber who signed in during an outage free, and finds the subscription on the first healthy retry", async () => {
