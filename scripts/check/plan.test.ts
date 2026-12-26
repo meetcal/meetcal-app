@@ -113,7 +113,7 @@ describe('planChecks', () => {
   });
 
   it('runs everything when the gate or its toolchain changes', () => {
-    for (const path of ['scripts/check.ts', 'scripts/check-lock.ts', 'scripts/check/plan.ts', 'mise.toml']) {
+    for (const path of ['scripts/check.ts', 'scripts/check-lock.ts', 'scripts/check/plan.ts', 'mise.toml', '.agents/setup', 'scripts/cloud-setup.sh']) {
       expect(planChecks([path]).suites).toEqual(['app', 'wire', 'web', 'cli']);
     }
   });
