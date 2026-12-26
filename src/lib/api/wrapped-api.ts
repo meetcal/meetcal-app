@@ -1,6 +1,6 @@
 import { assertHasFields, assertStringArray } from '@/lib/api/api-validators';
 import { readQuery } from '@/lib/api/meetcal-api';
-import { WRAPPED_CHOICE_SEPARATOR } from '../../../convex/lib/names';
+import { wrappedLabelYear } from '../../../convex/lib/names';
 
 export type ApiWrappedStats = {
   totalWeightLifted: number;
@@ -69,8 +69,8 @@ function readWrappedStats(value: unknown): ApiWrappedStats {
 }
 
 export async function fetchWrapped(query: string, year: number, pickedYear?: number): Promise<ApiWrappedAnswer> {
-  const choiceYear = pickedYear !== year && query.includes(WRAPPED_CHOICE_SEPARATOR) ? pickedYear : undefined;
-  const args = { query, year, picked: pickedYear === undefined ? undefined : true, pickedYear: choiceYear };
+  const labelYear = wrappedLabelYear(query, year, pickedYear);
+  const args = { query, year, picked: pickedYear === undefined ? undefined : true, pickedYear: labelYear === year ? undefined : labelYear };
   const answer = assertHasFields(await readQuery('/wrapped', 'results:wrapped', args), '/wrapped', ['kind']);
   switch (answer.kind) {
     case 'athlete':

@@ -1,4 +1,5 @@
 import { useCallback, useRef, useState } from "react";
+import { wrappedLabelYear } from "../../convex/lib/names";
 import { showToast } from "@/lib/toast";
 import { useIsOffline } from "@/hooks/useIsOffline";
 import { useNameSearch } from "@/hooks/useNameSearch";
@@ -62,7 +63,8 @@ export function useWrappedSearch() {
     const year = selectedYear;
     try {
       const normalizedName = searchQuery.trim();
-      const selection = await fetchWrapped(normalizedName, year, pickedYear.current);
+      const selected = pickedYear.current;
+      const selection = await fetchWrapped(normalizedName, year, selected);
       if (submitted !== revision.current) return;
 
       if (selection.kind === "none") {
@@ -87,7 +89,7 @@ export function useWrappedSearch() {
         return;
       }
       if (selection.kind === "ambiguous") {
-        setPossibleNames({ names: selection.names, year: pickedYear.current ?? year });
+        setPossibleNames({ names: selection.names, year: wrappedLabelYear(normalizedName, year, selected) });
         showToast({
           type: "info",
           message: selection.truncated

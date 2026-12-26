@@ -4,7 +4,7 @@ import { FIRST_WRAPPED_YEAR, LAST_WRAPPED_YEAR } from './requestLimits';
 import { apiError, requireNonEmpty } from './validation';
 import type { ApiLiftingResult } from './results';
 import { distinctLifts, type LiftedRow, withinOneEdition } from './performances';
-import { normalizeName, WRAPPED_CHOICE_SEPARATOR } from './names';
+import { normalizeName, wrappedLabelYear, WRAPPED_CHOICE_SEPARATOR } from './names';
 import { hasNamesakes } from './lifterKeys';
 import { selectAthlete } from './athleteChoice';
 import { LIFTERS_OF_NAME_MAX } from './boundedRead';
@@ -182,11 +182,11 @@ function wrappedYear(year: number) {
 export function wrappedRequest(args: { query: string; year: number; picked?: boolean; pickedYear?: number }) {
   requireNonEmpty('query', args.query);
   const year = wrappedYear(args.year);
-  const labelYear = args.pickedYear === undefined ? year : wrappedYear(args.pickedYear);
+  const pickedYear = args.pickedYear === undefined ? undefined : wrappedYear(args.pickedYear);
   const selection = args.picked ? args.query.trim() : '';
   const separator = selection.indexOf(WRAPPED_CHOICE_SEPARATOR);
   const name = separator > 0 ? selection.slice(0, separator) : args.query;
-  return { name, labelYear, selection: separator > 0 ? selection : null };
+  return { name, labelYear: wrappedLabelYear(selection, year, pickedYear), selection: separator > 0 ? selection : null };
 }
 
 type Profile = { wso?: string; birthYear?: number };

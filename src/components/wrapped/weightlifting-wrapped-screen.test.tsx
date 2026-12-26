@@ -274,6 +274,21 @@ describe("WeightliftingWrappedScreen athlete selection", () => {
     expect(texts()).toContain("JANE SMITH");
   });
 
+  it("uses the submitted year for age choices when the first pick was only a name", async () => {
+    const year = new Date().getFullYear() - 1;
+    wrappedAnswers({ kind: "ambiguous", names: ["Jane Smith", "John Smith"], truncated: false });
+    await submit("Smith");
+    pickShown("Jane Smith");
+    pickShown(String(year));
+    const junior = "Jane Smith · Florida · Junior";
+    wrappedAnswers({ kind: "ambiguous", names: [junior, "Jane Smith · Florida · Youth"], truncated: false });
+    await submitBox();
+    pickShown(junior);
+    wrappedAnswers(athleteAnswer("Jane Smith"));
+    await submitBox();
+    expect(jest.mocked(fetchWrapped)).toHaveBeenLastCalledWith(junior, year, year);
+  });
+
   it("keeps the original age category tied to the pick when changing recap years", async () => {
     const year = new Date().getFullYear();
     const choice = "Jane Smith · Florida · Junior";

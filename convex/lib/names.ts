@@ -1,5 +1,9 @@
 export const WRAPPED_CHOICE_SEPARATOR = ' · ';
 
+export function wrappedLabelYear(query: string, year: number, pickedYear?: number): number {
+  return pickedYear !== undefined && query.indexOf(WRAPPED_CHOICE_SEPARATOR) > 0 ? pickedYear : year;
+}
+
 export function normalizeName(name: string): string {
   return name.normalize('NFC').split(/\s+/).filter(Boolean).join(' ').toLowerCase();
 }
