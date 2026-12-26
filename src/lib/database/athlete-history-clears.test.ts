@@ -2,24 +2,12 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import { clearAllAthleteHistory } from "@/lib/database/athlete-history-clears";
 import { clearAllMeetData, clearMeetData } from "@/lib/database/meet-data-clears";
 import { clearExpiredDownloadedMeets } from "@/lib/database/downloaded-meet-expiry";
-import { getAllCachedLiftingResultsForAthlete } from "@/lib/database/athlete-history-store";
 import { PACKAGE_ETAG_STORAGE_KEY } from "@/lib/database/package-etags";
 import { getStoredAthleteBestsForNames, saveAthleteBestsBatch } from "@/lib/database/athlete-bests-store";
 import { initStore } from "@/lib/database/offline-store-index";
 import { normalizeAthleteName } from "@/lib/athletes";
 import { clearStorage, isStored, removeStoredItem, storeItem, storedItem, storedKeys } from "@/test-support/stored";
-import {
-  findAthleteNamesWithoutHistory,
-  getMeetData,
-  markHistorySynced,
-  markMeetExplicitlyDownloaded,
-  pruneOrphanedAthleteHistory,
-  saveAthleteHistoryBatch,
-  saveMeetAthletes,
-  saveMeetLiftingResults,
-  writePackageBestsSnapshot,
-  writePendingHistory,
-} from "@/test-support/promised";
+import { findAthleteNamesWithoutHistory, getAllCachedLiftingResultsForAthlete, getMeetData, markHistorySynced, markMeetExplicitlyDownloaded, pruneOrphanedAthleteHistory, saveAthleteHistoryBatch, saveMeetAthletes, saveMeetLiftingResults, writePackageBestsSnapshot, writePendingHistory } from "@/test-support/promised";
 
 const saveAthleteHistory = (name: string, results: Parameters<typeof saveAthleteHistoryBatch>[0][number]["results"]) =>
   saveAthleteHistoryBatch([{ name, results }]);

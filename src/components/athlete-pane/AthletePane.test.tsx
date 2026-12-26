@@ -1,5 +1,5 @@
 import { AthletePane } from "@/components/athlete-pane/AthletePane";
-import { ANSWERED_PAGES_LIMIT } from "@/hooks/useAthleteResults";
+import { ANSWERED_PAGES_LIMIT } from "@/lib/athlete-results-load";
 import { LAST_YEAR_BESTS_FAILED_TEXT } from "@/hooks/useLastYearBests";
 import type { AthleteBests, AthleteLookup, AthleteMeetResult } from "@/data/types/athletes";
 import type { AthleteRequest } from "@/lib/api/results-api";
@@ -13,6 +13,7 @@ import { act, create, type ReactTestRenderer } from "react-test-renderer";
 let mockAccess: PremiumAccess = "granted";
 const mockRequirePremium = jest.fn((_options: { feature: string; returnPath: string }) => false);
 const mockRecheck = jest.fn();
+const mockAttempted = <A,>(work: () => Promise<A>) => jest.requireActual<typeof import("@/lib/effects")>("@/lib/effects").attempting(work);
 const mockSave = jest.fn(async (..._args: unknown[]) => {});
 const mockFetch = jest.fn<Promise<AthleteLookup>, [AthleteRequest]>();
 const mockBests = jest.fn<Promise<Record<string, AthleteBests>>, [readonly string[]]>();
@@ -27,15 +28,15 @@ jest.mock("@/hooks/useRequirePremium", () => ({
 jest.mock("@/lib/athlete-bests", () => ({
   loadBests: (names: readonly string[]) => mockBests(names),
 }));
-jest.mock("@/lib/database/queries", () => ({
-  fetchAthleteResults: (request: AthleteRequest) => mockFetch(request),
+jest.mock("@/lib/api/results-api", () => ({
+  athleteLookup: (request: AthleteRequest) => mockAttempted(() => mockFetch(request)),
 }));
 jest.mock("@/lib/database/athlete-history-store", () => ({
-  getAllCachedLiftingResultsForAthlete: jest.fn(async () => []),
+  cachedAthleteResults: () => mockAttempted(async () => []),
 }));
 jest.mock("@/lib/database/browsed-athlete-results", () => ({
-  readBrowsedAthleteResults: jest.fn(async () => null),
-  saveBrowsedAthleteResults: (...args: unknown[]) => mockSave(...args),
+  browsedResults: () => mockAttempted(async () => null),
+  browsedResultsSaved: (...args: unknown[]) => mockAttempted(() => mockSave(...args)),
 }));
 jest.mock("@/components/ui/Button", () => ({ Button: () => null }));
 jest.mock("@/components/athlete-results/RateBar", () => ({ RateBar: () => null }));

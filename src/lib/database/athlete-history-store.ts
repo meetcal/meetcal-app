@@ -110,9 +110,5 @@ export function getAllCachedLiftingResultsForAthletes(athleteNames: string[]): P
   return promised(cachedResults(athleteNames));
 }
 
-export async function getAllCachedLiftingResultsForAthlete(
-  athleteName: string,
-): Promise<AthleteMeetResult[]> {
-  const byName = await getAllCachedLiftingResultsForAthletes([athleteName]);
-  return byName[athleteName] ?? [];
-}
+export const cachedAthleteResults = (athleteName: string) =>
+  cachedResults([athleteName]).pipe(Effect.map((byName) => byName[athleteName] ?? []));

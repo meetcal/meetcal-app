@@ -1,11 +1,11 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import { getAllCachedLiftingResultsForAthlete, getAllCachedLiftingResultsForAthletes } from "@/lib/database/athlete-history-store";
+import { getAllCachedLiftingResultsForAthletes } from "@/lib/database/athlete-history-store";
 import { markMeetScheduleVerified } from "@/lib/database/meet-data-saves";
 import { initStore } from "@/lib/database/offline-store-index";
 import type { AthleteMeetResult } from "@/data/types/athletes";
 import { deriveDownloadedBests } from "@/lib/year-bests";
 import { clearStorage, failNextWriteOf, storeItem } from "@/test-support/stored";
-import { findAthleteNamesWithoutHistory, saveAthleteHistoryBatch, saveMeetLiftingResults } from "@/test-support/promised";
+import { findAthleteNamesWithoutHistory, getAllCachedLiftingResultsForAthlete, saveAthleteHistoryBatch, saveMeetLiftingResults } from "@/test-support/promised";
 
 const saveAthleteHistory = (name: string, results: Parameters<typeof saveAthleteHistoryBatch>[0][number]["results"]) =>
   saveAthleteHistoryBatch([{ name, results }]);
