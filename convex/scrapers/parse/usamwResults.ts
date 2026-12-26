@@ -130,7 +130,8 @@ const LOT = /^\d+$/;
 const NUMBER_CELL = /^(?:\d+\.?\d*|-)$/;
 const NO_PLACE = /^(?:[-–—]|DQ|DSQ|DNF|DNS)$/i;
 const NUMBERS_OF_A_RESULT = 5;
-const COLUMNS_OF_A_RESULT = 8;
+const COLUMNS_AFTER_BODY_WEIGHT = 7;
+const AGE_CODE = /^[MW]\d{2}$/i;
 
 const numberCells = (texts: readonly string[]) => texts.filter((text) => NUMBER_CELL.test(text)).length;
 
@@ -139,14 +140,16 @@ const hasAName = (texts: readonly string[]) => texts.some((text) => /[A-Za-z]{2}
 const isPlaced = ([place = '', lot = '', ...others]: readonly string[]) =>
   PLACE.test(place) && hasAName([lot, ...others]) && (LOT.test(lot) || numberCells(others) >= NUMBERS_OF_A_RESULT);
 
-const isWithoutAPlace = ([place = '', lot = '', ...others]: readonly string[]) => NO_PLACE.test(place) && LOT.test(lot) && hasAName(others);
-
-const firstNumberIndex = (texts: readonly string[]) => texts.findIndex((text, index) => index >= 3 && /^\d/.test(text));
-
-function hasEveryResultColumn(texts: readonly string[]): boolean {
-  const firstNumber = firstNumberIndex(texts);
-  return LOT.test(texts[1] ?? '') && firstNumber !== -1 && texts.length - firstNumber >= COLUMNS_OF_A_RESULT;
+function looksLikeAResult([, lot = '', ...others]: readonly string[]): boolean {
+  const cells = [lot, ...others];
+  if (!hasAName(cells) || cells.some((text) => AGE_CODE.test(text))) return false;
+  if (LOT.test(lot)) return numberCells(others) >= NUMBERS_OF_A_RESULT;
+  const bodyWeight = cells.findIndex((text) => BODY_WEIGHT.test(text));
+  return bodyWeight !== -1 && cells.length - 1 - bodyWeight >= COLUMNS_AFTER_BODY_WEIGHT;
 }
+
+const isWithoutAPlace = (texts: readonly string[]) =>
+  NO_PLACE.test(texts[0] ?? '') && (looksLikeAResult(texts) || (LOT.test(texts[1] ?? '') && hasAName(texts.slice(2))));
 
 const NO_HEADING = 'no age group heading above it on its page';
 const UNREADABLE_HEADING = 'the age group heading above it could not be read';
@@ -169,12 +172,12 @@ function readPage<Heading>(into: ParsedResults, words: readonly PdfWord[], headi
       continue;
     }
     if (isWithoutAPlace(texts)) into.unplaced.push(wordsText(line));
-    else if (!isPlaced(texts) && !hasEveryResultColumn(texts)) continue;
+    else if (!isPlaced(texts) && !looksLikeAResult(texts)) continue;
     else if (heading === undefined) headless.push(line);
     else if (heading === null) into.unread.push({ line: wordsText(line), problem: UNREADABLE_HEADING });
     else readLine(into, line, heading, read);
   }
-  const continuesATable = headless.some((line) => hasEveryResultColumn(line.map((word) => word.text)));
+  const continuesATable = headless.some((line) => looksLikeAResult(line.map((word) => word.text)));
   if (continuesATable) into.unread.push(...headless.map((line) => ({ line: wordsText(line), problem: NO_HEADING })));
 }
 
@@ -190,7 +193,7 @@ function readLine<Heading>(into: ParsedResults, words: readonly PdfWord[], headi
 function classTableResult(ctx: Context, age: string, line: readonly PdfWord[]): UsamwResult {
   const texts = line.map((word) => word.text);
   requirePlaceAndLot(texts);
-  const firstNumber = firstNumberIndex(texts);
+  const firstNumber = texts.findIndex((text, index) => index >= 3 && /^\d/.test(text));
   const natIndex = firstNumber - 1;
   if (natIndex <= 2 || !/^[A-Z]{3}$/.test(texts[natIndex] ?? '') || /^ADT/.test(texts[natIndex] ?? '')) throw new Error('no nationality before the numbers');
   const after = line.slice(natIndex + 1);
@@ -206,8 +209,8 @@ function tableResult(ctx: Context, age: string, name: string | null, data: reado
   return result(ctx, age, name, Number(bodyWeight), data.slice(2, 8).map(attemptWord), whole(itemAt(data, 8).text));
 }
 
-const AGE_HEADING = /\bage group\W*[mw]?\d|\bage group\W+(?!(?:weight|body|name|lot|rank|place|nat|nation|team|club|snatch|total)\b)\w/i;
-const CLASS_HEADING = /\bweight category\W*\d|\bweight category\W+(?!(?:body|name|lot|rank|place|nat|nation|team|club|snatch|total)\b)\w/i;
+const AGE_HEADING = /\bage\W*group\W*[mw]?\d|\bage\W*group\W+(?!(?:weight|body|name|lot|rank|place|nat|nation|team|club|snatch|total)\b)\w|^\W*age\W*group\W*(?:weight\W*category\W*)?$/i;
+const CLASS_HEADING = /\bweight\W*category\W*\d|\bweight\W*category\W+(?!(?:body|name|lot|rank|place|nat|nation|team|club|snatch|total)\b)\w|^\W*weight\W*category\W*$/i;
 
 function classOfHeading(text: string): string | null | undefined {
   if (!AGE_HEADING.test(text) && !CLASS_HEADING.test(text)) return undefined;

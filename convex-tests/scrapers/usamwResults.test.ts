@@ -160,7 +160,7 @@ describe('USAMW result PDFs (port of usamw_results.py)', () => {
     };
     const men40 = "Men's Masters (40-44) 88kg";
 
-    for (const heading of ['Age Group Open Weight Category Open', 'Age Group M40 Weight Category >110', 'Age Group W70', 'Age Group Open', 'Weight Category Open', 'Weight Category 94', "Men's Age Group Open", "Men's Weight Category Open", "Men's Age Group Open Weight Category Open", '2026 Masters Age Group Men 45 Weight Category Open']) {
+    for (const heading of ['Age Group Open Weight Category Open', 'Age Group M40 Weight Category >110', 'Age Group W70', 'Age Group Open', 'Weight Category Open', 'Weight Category 94', 'Age Group - Weight Category -', 'Age Group : Weight Category :', 'Age Group', 'Weight Category', 'AgeGroup M45', 'AgeGroupM45', 'WeightCategory 94', 'AgeGroup M45 WeightCategory 94', 'Age-Group M45 Weight-Category 94', "Men's Age Group Open", "Men's Weight Category Open", "Men's Age Group Open Weight Category Open", '2026 Masters Age Group Men 45 Weight Category Open']) {
       expect(read([...john, ...line(30, heading.split(' ')), ...sam])).toEqual({ ages: [men40], problems: ['the age group heading above it could not be read'] });
     }
     expect(read([...john, ...line(30, ['AGE', 'GROUP', 'M45', 'WEIGHT', 'CATEGORY', '88']), ...line(40, ['1', '8', 'ROE', 'Sam', 'USA', '86.1', '42', '90', '95', '100', '120', '125', '130', '230'])]).ages).toEqual([
@@ -215,6 +215,13 @@ describe('USAMW result PDFs (port of usamw_results.py)', () => {
     for (const place of [['2='], ['2T'], ['2nd'], ['=', '2']]) {
       expect(read([...heading, ...line(20, [...place, ...sam])])).toEqual({ problems: [`not a place: ${place[0]}`], unplaced: [] });
       expect(read(line(20, [...place, ...sam]))).toEqual({ problems: ['no age group heading above it on its page'], unplaced: [] });
+    }
+    const short = ['8', 'ROE', 'Sam', 'USA', '86.1', '42', '90', '120', '210'];
+    const withoutLot = ['ROE', 'Sam', 'USA', '86.1', '42', '90', '95', '100', '120', '125', '130', '230'];
+    for (const cells of [short, withoutLot]) {
+      expect(read([...heading, ...line(20, ['2=', ...cells])]).problems).toEqual(['not a place: 2=']);
+      expect(read(line(20, ['2', ...cells])).problems).toEqual(['no age group heading above it on its page']);
+      expect(read([...heading, ...line(20, ['-', ...cells])]).unplaced).toEqual([['-', ...cells].join(' ')]);
     }
     expect(read(line(20, ['DQ', ...sam]))).toEqual({ problems: [], unplaced: ['DQ 8 ROE Sam USA 86.1 42 90 DNS DNS 120 DNS DNS 210'] });
     expect(read([...heading, ...line(20, ['-', '9', 'LEE', 'Ann', 'USA'])])).toEqual({ problems: [], unplaced: ['- 9 LEE Ann USA'] });
