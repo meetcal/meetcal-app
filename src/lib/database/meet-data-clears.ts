@@ -118,7 +118,7 @@ export function clearAllMeetData(): Promise<{ failed: number }> {
   return promised(allMeetDataCleared.pipe(Effect.catch(loggedAs({ failed: 1 }, 'Error clearing all meet data:'))));
 }
 
-const implicitMeetDataCleared = Effect.fnUntraced(function* (exceptMeet: MeetName | undefined, skip: (meet: MeetName) => boolean) {
+const implicitMeetsCleared = Effect.fnUntraced(function* (exceptMeet: MeetName | undefined, skip: (meet: MeetName) => boolean) {
   const { meetIds, storageKeys } = yield* storedMeets();
   const explicitlyDownloaded = yield* readableDownloadedMeetIds;
   for (const meetId of meetIds) {
@@ -127,10 +127,5 @@ const implicitMeetDataCleared = Effect.fnUntraced(function* (exceptMeet: MeetNam
   }
 });
 
-export function clearImplicitMeetData(exceptMeet?: MeetName, options?: { skip?: (meet: MeetName) => boolean }): Promise<void> {
-  return promised(
-    implicitMeetDataCleared(exceptMeet, options?.skip ?? (() => false)).pipe(
-      Effect.catch(logged('Error clearing implicit meet data:')),
-    ),
-  );
-}
+export const implicitMeetDataCleared = (exceptMeet?: MeetName, options?: { skip?: (meet: MeetName) => boolean }) =>
+  implicitMeetsCleared(exceptMeet, options?.skip ?? (() => false)).pipe(Effect.catch(logged('Error clearing implicit meet data:')));

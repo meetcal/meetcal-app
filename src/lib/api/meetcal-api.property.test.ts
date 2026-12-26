@@ -5,8 +5,7 @@ import * as fc from 'fast-check';
 
 import { clearHttpValidatorCache } from '@/lib/api/revalidated-reads';
 import { fetchApiAthletes, fetchApiAthletesWithSession, fetchApiMeets, fetchApiSchedule, fetchApiMeetByName } from '@/lib/api/meets-api';
-import { fetchApiMeetPackageConditional } from '@/lib/api/meet-package-api';
-import { fetchApiRecentResultsByNames, fetchApiResultsByNames, searchApi } from '@/lib/api/results-api';
+import { fetchApiRecentResultsByNames, searchApi } from '@/lib/api/results-api';
 import { fetchSavedSessions } from '@/lib/api/saved-sessions-api';
 import { fetchApiClubNamesTagged } from '@/lib/api/clubs-api';
 import { fetchApiRecords, fetchApiWsoAgeGroups } from '@/lib/api/reference-api';
@@ -28,6 +27,7 @@ import { calendarDateParts, MS_PER_HOUR, readWallClock, wallClockExists } from '
 import { itemAt } from '@/test-support/checked-access';
 import { subscribeTestUser } from '@/test-support/subscriber';
 import { freshAnswer } from '@/test-support/fresh-answer';
+import { fetchApiMeetPackageConditional, fetchApiResultsByNames } from '@/test-support/promised';
 
 beforeEach(subscribeTestUser);
 

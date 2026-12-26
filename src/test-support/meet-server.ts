@@ -26,21 +26,22 @@ const SCHEDULE_ROWS = [
   },
 ];
 
-function packageOf(names: readonly string[]): Row {
+function packageOf(names: readonly string[], parts: Row = {}): Row {
   return {
     meet: PACKAGE_MEET,
     schedule: SCHEDULE_ROWS,
     athletes: names.map((name) => ({ ...athleteRow, member_id: name, name })),
     meet_results: [],
     year_bests: [],
+    ...parts,
   };
 }
 
-export function taggedPackage(names: readonly string[], etag?: string): Revalidated {
-  return taggedAnswer(packageOf(names), etag);
+export function taggedPackage(names: readonly string[], etag?: string, parts?: Row): Revalidated {
+  return taggedAnswer(packageOf(names, parts), etag);
 }
 
-export function installMeetServer(overrides: Partial<MeetServer> = {}) {
+export function installMeetServer(overrides: Partial<MeetServer> = {}, { retryReads = true } = {}) {
   const server: MeetServer = {
     roster: () => [],
     packageForMeet: () => taggedPackage([]),
@@ -62,8 +63,12 @@ export function installMeetServer(overrides: Partial<MeetServer> = {}) {
         throw new Error(`unexpected call to ${call.fn}`);
     }
   };
-  const { dataCalls } = installTransport(respond, undefined, { retryReads: true });
+  const { dataCalls } = installTransport(respond, undefined, { retryReads });
   return {
+    packageTags: () =>
+      dataCalls()
+        .filter((call) => call.fn === 'meets:packageForMeet')
+        .map((call) => call.args.ifNoneMatch),
     historyBatches: () =>
       dataCalls()
         .filter((call) => call.fn === 'results:byNames')

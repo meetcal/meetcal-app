@@ -2,11 +2,12 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 
 import { getAllCachedLiftingResultsForAthlete } from "@/lib/database/athlete-history-store";
 import { clearMeetData } from "@/lib/database/meet-data-clears";
-import { getMeetData, getMeetLiftingResults, getMeetSchedule } from "@/lib/database/meet-data-reads";
+import { getMeetData, getMeetSchedule } from "@/lib/database/meet-data-reads";
 import { getMeetAthletesTag } from "@/lib/database/offline-store-index";
 import { runningBundleIdentity } from "@/lib/database/persisted-tag";
 import { storeSchedule } from "@/test-support/stored-schedule";
 import type { Schedule } from "@/types/schedule";
+import { getMeetLiftingResults } from "@/test-support/promised";
 
 const MEET = "Shipped Meet";
 const SCHEDULE: Schedule = [

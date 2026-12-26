@@ -1,14 +1,9 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import type { MeetName } from "@/data/types/meet";
-import {
-  allPackageEtagsCleared,
-  clearPackageEtag,
-  getStoredPackageEtag,
-  PACKAGE_ETAG_STORAGE_KEY,
-  savePackageEtag,
-} from "@/lib/database/package-etags";
+import { allPackageEtagsCleared, PACKAGE_ETAG_STORAGE_KEY } from "@/lib/database/package-etags";
 import { promised } from "@/lib/effects";
 import { clearStorage, failNextWriteOf, isStored, whileFirstReads } from "@/test-support/stored";
+import { clearPackageEtag, getStoredPackageEtag, savePackageEtag } from "@/test-support/promised";
 
 const FIRST = "Meet A" as MeetName;
 const SECOND = "Meet B" as MeetName;

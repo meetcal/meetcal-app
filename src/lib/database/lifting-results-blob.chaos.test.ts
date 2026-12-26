@@ -2,18 +2,16 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as fc from 'fast-check';
 
 import type { AthleteMeetResult } from '@/data/types/athletes';
-import { getAllCachedLiftingResultsForAthlete, saveAthleteHistoryBatch } from '@/lib/database/athlete-history-store';
-import { getMeetLiftingResults } from '@/lib/database/meet-data-reads';
-import { saveMeetLiftingResults } from '@/lib/database/meet-data-saves';
+import { getAllCachedLiftingResultsForAthlete } from '@/lib/database/athlete-history-store';
 import { faultPlanArb, installStorageChaos, storageFaultArb, type StorageFault } from '@/test-support/chaos';
 import { bulkyLiftResults, liftResultArb, liftResultsArb } from '@/test-support/lift-result-arbitraries';
 import { itemAt } from '@/test-support/checked-access';
 import { storedItems, storedKeys } from '@/test-support/stored';
+import { getMeetLiftingResults, saveAthleteHistoryBatch, saveMeetLiftingResults } from '@/test-support/promised';
 
 jest.mock('@/lib/api/server-clock', () => ({ getTrustedNow: () => null }));
 
-type RestartedStore = Pick<typeof import('@/lib/database/meet-data-reads'), 'getMeetLiftingResults'> &
-  Pick<typeof import('@/lib/database/meet-data-saves'), 'saveMeetLiftingResults'>;
+type RestartedStore = Pick<typeof import('@/test-support/promised'), 'getMeetLiftingResults' | 'saveMeetLiftingResults'>;
 
 const asyncStorageModule: unknown = jest.requireMock('@react-native-async-storage/async-storage');
 
@@ -22,12 +20,7 @@ function restartedStore(): RestartedStore {
   jest.isolateModules(() => {
     // oxlint-disable-next-line meetcal-tests/no-async-storage-mock -- the restarted store reads the same in-memory storage, not a new empty one
     jest.doMock('@react-native-async-storage/async-storage', () => asyncStorageModule);
-    const reads = jest.requireActual<typeof import('@/lib/database/meet-data-reads')>('@/lib/database/meet-data-reads');
-    const saves = jest.requireActual<typeof import('@/lib/database/meet-data-saves')>('@/lib/database/meet-data-saves');
-    store = {
-      getMeetLiftingResults: reads.getMeetLiftingResults,
-      saveMeetLiftingResults: saves.saveMeetLiftingResults,
-    };
+    store = jest.requireActual<typeof import('@/test-support/promised')>('@/test-support/promised');
   });
   if (!store) throw new Error('the offline store did not load');
   return store;

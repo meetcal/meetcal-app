@@ -70,15 +70,16 @@ const cacheInfoMutated = Effect.fnUntraced(function* (mutate: (info: CacheInfo) 
 const cacheInfoUpdated = (mutate: (info: CacheInfo) => void) =>
   inTurn(cacheInfoWrites, cacheInfoMutated(mutate)).pipe(Effect.catch(logged('Error saving cache info:')));
 
+export const meetAccessTouched = (meet: MeetName) =>
+  cacheInfoUpdated((info) => {
+    info.meets[meet] = {
+      lastAccessed: Date.now(),
+      size: info.meets[meet]?.size ?? 0,
+    };
+  });
+
 export function touchMeetAccess(meet: MeetName): Promise<void> {
-  return promised(
-    cacheInfoUpdated((info) => {
-      info.meets[meet] = {
-        lastAccessed: Date.now(),
-        size: info.meets[meet]?.size ?? 0,
-      };
-    }),
-  );
+  return promised(meetAccessTouched(meet));
 }
 
 const evictedUnlessUsed = Effect.fnUntraced(function* (meet: MeetName, snapshot: MeetInfo) {
@@ -117,13 +118,13 @@ const oldMeetDataEvicted = Effect.fnUntraced(function* (info: CacheInfo, explici
   });
 });
 
+export const oldMeetDataCleanedUp = Effect.gen(function* () {
+  return [yield* cacheInfo, yield* readableDownloadedMeetIds] as const;
+}).pipe(
+  Effect.catch(loggedAs(null, 'Could not read which meets are cached or downloaded; evicting none:', 'warn')),
+  Effect.flatMap((read) => (read ? oldMeetDataEvicted(...read) : Effect.void)),
+);
+
 export function cleanupOldMeetData(): Promise<void> {
-  return promised(
-    Effect.gen(function* () {
-      return [yield* cacheInfo, yield* readableDownloadedMeetIds] as const;
-    }).pipe(
-      Effect.catch(loggedAs(null, 'Could not read which meets are cached or downloaded; evicting none:', 'warn')),
-      Effect.flatMap((read) => (read ? oldMeetDataEvicted(...read) : Effect.void)),
-    ),
-  );
+  return promised(oldMeetDataCleanedUp);
 }

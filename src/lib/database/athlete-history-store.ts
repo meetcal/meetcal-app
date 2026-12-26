@@ -15,7 +15,7 @@ export type AthleteHistoryEntry = {
   results: AthleteMeetResult[];
 };
 
-export function saveAthleteHistoryBatch(entries: readonly AthleteHistoryEntry[]): Promise<number> {
+export function athleteHistoriesSaved(entries: readonly AthleteHistoryEntry[]) {
   const writesByKey = new Map<string, LiftingResultsWrite>();
   for (const entry of entries) {
     const normalized = normalizeAthleteName(entry.name);
@@ -23,9 +23,7 @@ export function saveAthleteHistoryBatch(entries: readonly AthleteHistoryEntry[])
     const key = getAthleteHistoryKey(normalized);
     writesByKey.set(key, { key, results: entry.results });
   }
-  return promised(
-    liftingResultsStored(Array.from(writesByKey.values())).pipe(Effect.tapError(logged('Error saving athlete history:'))),
-  );
+  return liftingResultsStored(Array.from(writesByKey.values())).pipe(Effect.tapError(logged('Error saving athlete history:')));
 }
 
 const storedKeysAmong = Effect.fnUntraced(function* (keys: string[]) {
@@ -34,7 +32,7 @@ const storedKeysAmong = Effect.fnUntraced(function* (keys: string[]) {
   return new Set(keys.filter((key) => entries[key]));
 });
 
-const namesWithoutHistory = Effect.fnUntraced(function* (athleteNames: readonly string[]) {
+export const namesWithoutHistory = Effect.fnUntraced(function* (athleteNames: readonly string[]) {
   const uniqueNames = uniqueAthleteNames(athleteNames);
   const missing: string[] = [];
   for (let offset = 0; offset < uniqueNames.length; offset += STORAGE_READ_BATCH_SIZE) {
@@ -52,10 +50,6 @@ const namesWithoutHistory = Effect.fnUntraced(function* (athleteNames: readonly 
   }
   return missing;
 });
-
-export function findAthleteNamesWithoutHistory(athleteNames: readonly string[]): Promise<string[]> {
-  return promised(namesWithoutHistory(athleteNames));
-}
 
 const storedHistory = Effect.fnUntraced(function* (athleteName: string) {
   const history = yield* storedLiftingResults(getAthleteHistoryKey(normalizeAthleteName(athleteName)));

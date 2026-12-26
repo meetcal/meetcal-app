@@ -1,7 +1,8 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import type { MeetName } from "@/data/types/meet";
-import { namesWithChangedPackageData, readPackageBestsSnapshot, writePackageBestsSnapshot } from "@/lib/database/package-bests-snapshot";
-import { savePackageEtag } from "@/lib/database/package-etags";
+import { namesWithChangedPackageData } from "@/lib/database/package-bests-snapshot";
+import { clearStorage, storedJson, whileFirstReads } from "@/test-support/stored";
+import { readPackageBestsSnapshot, savePackageEtag, writePackageBestsSnapshot } from "@/test-support/promised";
 
 describe("saving a meet's year bests after a failed read", () => {
   const first = "Meet A" as MeetName;
@@ -27,6 +28,26 @@ describe("saving a meet's year bests after a failed read", () => {
     await writePackageBestsSnapshot(second, yearBests);
     getItem.mockImplementation(read);
     await expect(readPackageBestsSnapshot(first)).resolves.toEqual({ lifter: { bests: yearBests.Lifter } });
+  });
+});
+
+describe("year bests kept for the stored packages", () => {
+  const yearBests = { Lifter: { snatch_best: 90, cj_best: 110, total: 200 } };
+  const saved = () => Object.keys(storedJson("@meet_package_year_bests_v1") as object).sort();
+
+  beforeEach(clearStorage);
+
+  it("keeps both of two meets saved at once", async () => {
+    await savePackageEtag("Meet A", "one");
+    await savePackageEtag("Meet B", "two");
+    await whileFirstReads(() => writePackageBestsSnapshot("Meet A", yearBests), () => writePackageBestsSnapshot("Meet B", yearBests));
+    expect(saved()).toEqual(["Meet A", "Meet B"]);
+  });
+
+  it("drops those of a meet whose package is no longer stored", async () => {
+    await writePackageBestsSnapshot("Meet A", yearBests);
+    await writePackageBestsSnapshot("Meet B", yearBests);
+    expect(saved()).toEqual(["Meet B"]);
   });
 });
 
