@@ -35,6 +35,9 @@ export const unresolvedResult = (row: Pick<Doc<'lifting_results'>, 'identityConf
 
 export const matchedToName = (row: Pick<Doc<'lifting_results'>, 'lifterId' | 'lifterMatch'>) => row.lifterMatch === 'manual' && !row.lifterId;
 
+export const matchedByHandBefore = (row: Pick<Doc<'lifting_results'>, 'handMatched' | 'identityConflict' | 'lifterMatch'>) =>
+  row.lifterMatch === 'manual' || row.identityConflict === 'reopened' || row.handMatched === true;
+
 export const listedInSource = (row: Pick<Doc<'lifting_results'>, 'identityConflict'>) => row.identityConflict !== 'unmatched';
 
 export const listedResults = (results: OrderedQuery<NamedTableInfo<DataModel, 'lifting_results'>>) =>

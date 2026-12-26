@@ -35,7 +35,6 @@
   "meetSubmissions:submit": "No chaos suite drives it yet",
   "migrations:backfillNameKeys": "No chaos suite drives it yet",
   "migrations:cleanupRosterRows": "No chaos suite drives it yet",
-  "migrations:dedupeLiftingResults": "No chaos suite drives it yet",
   "migrations:deleteUnmaintainedWsoRecords": "No chaos suite drives it yet",
   "migrations:padMeetDates": "No chaos suite drives it yet",
   "migrations:redateEventResults": "No chaos suite drives it yet",

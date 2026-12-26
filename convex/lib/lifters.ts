@@ -181,6 +181,11 @@ export function linkFor(row: LinkableResult, lifters: readonly LifterFacts[], hi
   return fitting.length === 1 ? { lifterId: itemAt(fitting, 0).athleteId, lifterMatch: 'fit' } : null;
 }
 
+export function sharedByHand(row: { federation?: string | null }, named: readonly Pick<Doc<'lifting_results'>, 'federation' | 'lifterId' | 'lifterMatch'>[]): boolean {
+  const federation = linkingFederation(row);
+  return named.some((other) => matchedToName(other) && linkingFederation(other) === federation);
+}
+
 export function soleLifterIds(
   rows: readonly Pick<Doc<'lifting_results'>, 'age' | 'date' | 'federation' | 'identityConflict' | 'lifterId' | 'lifterMatch'>[],
   lifterIds: readonly (string | undefined)[],
@@ -189,7 +194,7 @@ export function soleLifterIds(
   return rows.map((row, index) => {
     if (lifterIds[index] !== undefined || row.identityConflict) return undefined;
     const federation = linkingFederation(row);
-    if (rows.some((other) => matchedToName(other) && linkingFederation(other) === federation)) return undefined;
+    if (sharedByHand(row, rows)) return undefined;
     const sole = soleLifter(lifterIds.flatMap((lifter_id) => (lifter_id !== undefined && federationOfSiteId(lifter_id) === federation ? [{ lifter_id }] : [])));
     const facts = liftersOfFederation(lifters, federation).find((lifter) => lifter.athleteId === sole);
     return facts !== undefined && fitsDivision(row, facts) ? facts.athleteId : undefined;

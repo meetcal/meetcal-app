@@ -572,7 +572,7 @@ it('takes a match made by hand, keeps it through every later read and relink, an
     await t.mutation(internal.unresolvedResults.match, { resultId: heavy!.resultId, to: 'undecided' });
     expect(await links()).toEqual([[143, 'manual', '10'], [251, 'none', 'none']]);
     await t.mutation(internal.unresolvedResults.match, { resultId: heavy!.resultId, to: '20' });
-    expect(await store([{ ...corrected, federation }, itemAt(rows, 1)])).toMatchObject({ updated: 1, unchanged: 1, ambiguous: 1 });
+    expect(await store([{ ...corrected, federation }, itemAt(rows, 1)])).toMatchObject({ updated: 2, ambiguous: 1 });
     expect(await links()).toEqual([[146, 'none', 'none'], [251, 'manual', '20']]);
     await expect(health()).rejects.toThrow('1 result(s) of 1 meet(s)');
   }
@@ -655,6 +655,84 @@ it('asks a person again when the meet or division of a result matched by hand is
   }
 });
 
+type Read = typeof first[];
+const altered = { ...heavier, bodyWeight: 60.4 };
+const moved = { ...heavier, age: "Open Women's 69kg" };
+const zoe = { ...first, name: 'Zoe Last' };
+const sourceChanges: [string, Read[][], { undecided?: boolean }][] = [
+  ['its twin leaves in the read that corrects it', [[[altered, zoe]]], {}],
+  ['its twin leaves after the read that corrects it', [[[first, altered, zoe]], [[altered, zoe]]], {}],
+  ['it moves to another division beside its twin', [[[first, moved, zoe]]], {}],
+  ['its twin is stored a batch before its new division', [[[first, zoe], [moved]]], {}],
+  ['its new division is stored a batch before its twin', [[[moved], [first, zoe]]], {}],
+  ['it is corrected, leaves the table and returns', [[[first, altered, zoe]], [[zoe]], [[altered, zoe]]], {}],
+  ['it leaves the table and returns', [[[first, zoe]], [[first, heavier, zoe]], [[heavier, zoe]]], {}],
+  ['its match is taken back and its twin leaves', [[[heavier, zoe]]], { undecided: true }],
+];
+
+it.each(sourceChanges.flatMap(([label, reads, options]) => ['USAW', 'USAMW'].map((federation) => ({ label, reads, options, federation }))))(
+  'never credits the one known lifter with a result matched to someone else when $label ($federation)',
+  async ({ reads, options, federation }) => {
+    const t = await backend();
+    const from = (rows: Read) => rows.map((row) => ({ ...row, federation }));
+    const relink = () => t.mutation(internal.ingest.linkLifterResults, linkedTo('10', [first]));
+    const evidence = () => t.query(internal.unresolvedResults.ofEvent, { eventId: first.eventId });
+    await t.mutation(internal.ingest.upsertLifters, { sightings: [sighting('10')] });
+    await t.mutation(internal.ingest.upsertLiftingResults, { rows: from([first, heavier, zoe]) });
+    await relink();
+    for (const row of await evidence()) await t.mutation(internal.unresolvedResults.match, { resultId: row.resultId, to: row.total === 251 ? 'name' : '10' });
+    if (options.undecided) for (const row of await evidence()) if (row.total === 251) await t.mutation(internal.unresolvedResults.match, { resultId: row.resultId, to: 'undecided' });
+    for (const batches of reads) {
+      for (const rows of batches) await t.mutation(internal.ingest.upsertLiftingResults, { rows: from(rows) });
+      if (federation === 'USAW') await t.mutation(internal.ingest.pruneEventResults, { eventId: first.eventId, keep: batches.flat().map(({ meet, name, age, date }) => ({ meet, name, age, date })), allowShrink: true });
+      await relink();
+    }
+    for (const row of await evidence()) if (row.state === 'left the table') await t.mutation(internal.unresolvedResults.remove, { resultId: row.resultId });
+    await relink();
+    expect((await linksOf(t)).filter(([, total]) => total === 251)).toEqual([[meet, 251, 'none']]);
+    expect((await evidence()).filter((row) => row.total === 251)).toMatchObject([{ state: 'undecided' }]);
+    await expect(t.action(internal.unresolvedResults.health, {})).rejects.toThrow('1 result(s) of 1 meet(s)');
+  },
+);
+
+it('keeps a match made by hand when copies of its row merge, whichever is older', async () => {
+  const day = '2026-09-14';
+  for (const decidedFirst of [true, false]) {
+    for (const copy of [{}, { lifterId: '10', lifterMatch: 'history' as const }]) {
+      for (const merge of ['upsert', 'dedupe'] as const) {
+        const t = await backend();
+        const rows = [{ ...first, nameKey: 'avery vale', lifterMatch: 'manual' as const }, { ...first, date: day, nameKey: 'avery vale', ...copy }];
+        await t.run(async (ctx) => { for (const row of decidedFirst ? rows : [...rows].reverse()) await ctx.db.insert('lifting_results', row); });
+        if (merge === 'upsert') await t.mutation(internal.ingest.upsertLiftingResults, { rows: [first] });
+        else await t.mutation(internal.migrations.dedupeLiftingResults, {});
+        const left = await t.run(async (ctx) => (await ctx.db.query('lifting_results').collect()).filter((row) => row.lifterMatch === 'manual').map((row) => row.lifterId ?? 'name'));
+        expect(left).toEqual(['name']);
+      }
+    }
+  }
+});
+
+it('asks a person about a USA Masters result once its name is known to be shared, and lets them correct one linked before', async () => {
+  const t = await backend();
+  const masters = (eventId: string, total: number) => ({ ...first, eventId, meet: `Masters ${eventId}`, total, federation: 'USAMW' });
+  await t.mutation(internal.ingest.upsertLifters, { sightings: [sighting('10')] });
+  await t.mutation(internal.ingest.upsertLiftingResults, { rows: [masters('m1', 143), masters('m2', 144)] });
+  const relink = () => t.mutation(internal.ingest.linkLifterResults, linkedTo('10', []));
+  await relink();
+  expect(await linksOf(t)).toEqual([['Masters m1', 143, '10'], ['Masters m2', 144, '10']]);
+  const wrong = await t.run(async (ctx) => (await ctx.db.query('lifting_results').collect()).find((row) => row.total === 144)!._id);
+  await t.mutation(internal.unresolvedResults.match, { resultId: wrong, to: 'name' });
+  await t.mutation(internal.ingest.upsertLiftingResults, { rows: [masters('m3', 145)] });
+  for (let night = 0; night < 2; night += 1) {
+    await relink();
+    expect(await linksOf(t)).toEqual([['Masters m1', 143, '10'], ['Masters m2', 144, 'manual'], ['Masters m3', 145, 'none']]);
+  }
+  const [asked] = await t.query(internal.unresolvedResults.ofEvent, { eventId: 'm3' });
+  expect(asked).toMatchObject({ state: 'undecided', total: 145 });
+  await t.mutation(internal.unresolvedResults.match, { resultId: asked!.resultId, to: '10' });
+  expect(await t.action(internal.unresolvedResults.health, {})).toEqual({ unresolved: 0 });
+});
+
 it('drops a retitled meet and a name from the lists once only results their source dropped remain under them', async () => {
   const t = await backend();
   await t.run((ctx) => ctx.db.insert('meets', storedMeet(first)));
@@ -722,7 +800,7 @@ it('never credits a result matched to someone else to the only lifter of its nam
   await t.mutation(internal.ingest.upsertLiftingResults, { rows: [moved, heavier] });
   await t.mutation(internal.ingest.linkLifterResults, linkedTo('10', [moved]));
   const stored = await t.run(async (ctx) => (await ctx.db.query('lifting_results').collect()).map((row) => [row.total, row.identityConflict ?? 'none', row.lifterId ?? 'none', row.soleLifterId ?? 'none']));
-  expect(stored.sort()).toEqual([[143, 'none', '10', 'none'], [144, 'none', 'none', 'none'], [251, 'none', 'none', 'none']]);
+  expect(stored.sort()).toEqual([[143, 'reopened', '10', 'none'], [144, 'none', 'none', 'none'], [251, 'none', 'none', 'none']]);
 });
 
 it('keeps the known lifter\'s club, bests and member page free of a result matched to someone else', async () => {

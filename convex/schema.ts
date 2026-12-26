@@ -92,6 +92,7 @@ export const lifterLinkFields = {
     identityConflict: v.optional(v.union(v.literal('collision'), v.literal('unmatched'), v.literal('reopened'))),
     lifterId: v.optional(v.string()),
     lifterMatch: v.optional(lifterMatch),
+    handMatched: v.optional(v.boolean()),
     soleLifterId: v.optional(v.string()),
 };
 
