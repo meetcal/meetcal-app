@@ -30,11 +30,12 @@ import {
   yearBestsFromTimelines,
   isSessionRow,
   readTimelinesView,
+  timelineCovers,
   type SessionRow,
   type ZoneFormatters,
 } from './lib/meetData';
 import { namesOfLifter } from './lib/lifterCandidates';
-import { membershipsOfLifter, registrationsOfMember } from './lib/lifterHistory';
+import { liftersOfEntries, membershipsOfLifter, registrationsOfMember } from './lib/lifterHistory';
 import {
   compareUpcomingEntries,
   entrantIdentity,
@@ -46,7 +47,7 @@ import {
   type EntrantIdentity,
 } from './lib/upcomingEntry';
 import { type Attendance, attendanceByYear, type AttendanceFacts, attendanceOf, type YearAttendance } from './lib/attendance';
-import { apiRowOf, rosterPersonKey } from './lib/lifterKeys';
+import { apiRowOf, rosterPersonKey } from './lib/lifterEntries';
 import { DOCUMENTS_BEFORE_THE_OVERFLOW_PROBE, takeWithinBudget, tooLargeToRead, type DocumentBudget } from './lib/readBudget';
 import { compareBytes } from './lib/sort';
 import { matchingMeetNames, MAX_MATCHING_WORDS, parseMeetNames } from './lib/meetNameMatch';
@@ -121,12 +122,16 @@ async function entrantIdentityOf(ctx: QueryCtx, name: string, lifter: string | u
   if (lifter === undefined) return entrantIdentity(name, [], [], []);
   const [nameKeys, memberships] = await Promise.all([namesOfLifter(ctx, lifter), membershipsOfLifter(ctx, lifter)]);
   const registrations = await Promise.all(memberships.map((membership) => registrationsOfMember(ctx, membership)));
-  return entrantIdentity(name, nameKeys, memberships, registrations.flat().map((registration) => registration.meet));
+  return entrantIdentity(name, nameKeys, memberships, registrations.flat().map((registration) => registration.meet), lifter);
 }
 
 async function entrantRowsOfMeet(ctx: QueryCtx, meet: string, identity: EntrantIdentity): Promise<SessionRow[]> {
   if (!identity.registeredMeets.has(meet) && (await freshRosterKeysLackAll(ctx, meet, identity.nameKeys))) return [];
-  return (await sessionRowsOfMeet(ctx, meet)).filter((row) => isEntrant(identity, row));
+  const matches = (await sessionRowsOfMeet(ctx, meet)).filter((row) => isEntrant(identity, row));
+  if (!identity.lifter) return matches;
+  const entries = matches.map((row) => ({ row, name: row.name, memberId: row.member_id }));
+  const holders = await liftersOfEntries(ctx, entries.filter((entry) => !identity.memberships.has(entry.memberId)));
+  return entries.flatMap((entry) => !holders.has(entry) || holders.get(entry) === identity.lifter ? [entry.row] : []);
 }
 
 async function freshRosterKeysLackAll(ctx: QueryCtx, meet: string, nameKeys: ReadonlySet<string>): Promise<boolean> {
@@ -377,7 +382,7 @@ export const packageForMeet = premiumQuery('meets:packageForMeet', {
       bestsSince === undefined ? Promise.resolve(null) : readFreshView(ctx, meetKey(meet, 'timelines')),
     ]);
     const timelinesUsable =
-      timelinesView !== null && timelinesView.meta !== undefined && bestsSince !== undefined && timelinesView.meta <= bestsSince;
+      timelinesView !== null && bestsSince !== undefined && timelineCovers(timelinesView.meta, bestsSince);
 
     if (staticView && (bestsSince === undefined || timelinesUsable)) {
       const [staticText, timelineItems] = await Promise.all([

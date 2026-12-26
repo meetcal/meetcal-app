@@ -2,7 +2,7 @@ import { useUser } from '@clerk/expo';
 import { useRouter } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
 import { Alert } from 'react-native';
-import { cacheAuthState, getCachedAuthState } from '@/lib/authCache';
+import { getCachedAuthState, refreshAuthCacheForVerifiedUser } from '@/lib/authCache';
 import { isMaestroE2E } from '@/lib/e2e';
 import { isNetworkAvailable } from '@/lib/networkUtils';
 import { showToast } from '@/lib/toast';
@@ -24,10 +24,15 @@ export function useAuthGuard() {
   useEffect(() => {
     let cancelled = false;
 
+    const network = isNetworkAvailable().catch(() => false);
+    if (isLoaded) {
+      void refreshAuthCacheForVerifiedUser(userId, () => network, () => !cancelled);
+    }
+
     async function loadCachedAuthAndNetwork() {
       const [cachedState, networkAvailable] = await Promise.all([
         getCachedAuthState().catch(() => null),
-        isNetworkAvailable(),
+        network,
       ]);
       if (cancelled) return;
       setCachedIsSignedIn(cachedState?.isSignedIn ?? null);
@@ -41,40 +46,6 @@ export function useAuthGuard() {
       cancelled = true;
     };
   }, [userId, isLoaded]);
-
-  useEffect(() => {
-    let cancelled = false;
-
-    async function persistResolvedAuthState() {
-      if (!isLoaded) return;
-
-      if (!(await isNetworkAvailable())) {
-        if (!cancelled) setHasNetwork(false);
-        return;
-      }
-
-      if (userId) {
-        await cacheAuthState(true, userId);
-        if (!cancelled) {
-          setCachedIsSignedIn(true);
-          setHasNetwork(true);
-        }
-        return;
-      }
-
-      await cacheAuthState(false);
-      if (!cancelled) {
-        setCachedIsSignedIn(false);
-        setHasNetwork(true);
-      }
-    }
-
-    void persistResolvedAuthState();
-
-    return () => {
-      cancelled = true;
-    };
-  }, [isLoaded, userId]);
 
   const authState = resolveAuthState({
     userId,

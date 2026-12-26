@@ -102,7 +102,7 @@ export const meetPackageIngested = Effect.fnUntraced(function* (
     yield* meetLiftingResultsSaved(meet, results);
   }
 
-  yield* athleteBestsSaved(yearBests);
+  yield* athleteBestsSaved(yearBests, 'package');
   yield* yearBestsSaved(meet, yearBests);
 
   return { rosterNames: rosterSaved ? athleteNames : ((yield* localRosterNames(meet)) ?? []), changedNames };

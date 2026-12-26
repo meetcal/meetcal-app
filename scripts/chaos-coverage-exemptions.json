@@ -59,8 +59,5 @@
   "scrapers/entryTargets:addFromBuilder": "No chaos suite drives it yet",
   "scrapers/entryTargets:remove": "No chaos suite drives it yet",
   "scrapers/watchedPageState:save": "No chaos suite drives it yet",
-  "system:serverTime": "No chaos suite drives it yet",
-  "users:deleteSavedSession": "No chaos suite drives it yet",
-  "users:deleteSavedSessions": "No chaos suite drives it yet",
-  "users:putSavedSession": "No chaos suite drives it yet"
+  "system:serverTime": "No chaos suite drives it yet"
 }

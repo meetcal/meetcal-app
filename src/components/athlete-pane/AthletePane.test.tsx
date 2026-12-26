@@ -1,7 +1,7 @@
 import { AthletePane } from "@/components/athlete-pane/AthletePane";
 import { ANSWERED_PAGES_LIMIT } from "@/lib/athlete-results-load";
 import { LAST_YEAR_BESTS_FAILED_TEXT } from "@/hooks/useLastYearBests";
-import type { AthleteBests, AthleteLookup, AthleteMeetResult } from "@/data/types/athletes";
+import type { AthleteLookup, AthleteMeetResult } from "@/data/types/athletes";
 import type { AthleteRequest } from "@/lib/api/results-api";
 import type { LifterPick } from "@/lib/athlete-selection";
 import type { PremiumAccess } from "@/lib/premium-access";
@@ -81,15 +81,13 @@ const row = (name: string, meet: string): AthleteMeetResult => ({
   cj_best: 125,
   total: 226,
 });
-const resultsFor = (name: string, meet: string): AthleteLookup => ({
+const resultsFor = (name: string, meet: string, total: number | null = 226): AthleteLookup => ({
   kind: "results",
   lifter: null,
-  rows: [row(name, meet)],
+  rows: total === null ? [] : [row(name, meet)],
+  yearBests: { snatch_best: null, cj_best: null, total },
   prs: { snatch: 0, cj: 0, total: 0 },
 });
-
-const bestsFor = (names: readonly string[], total: number | null): Record<string, AthleteBests> =>
-  Object.fromEntries(names.map((name) => [name, { snatch_best: null, cj_best: null, total }]));
 
 let tree: ReactTestRenderer;
 type PaneProps = Omit<React.ComponentProps<typeof AthletePane>, "lifterPick" | "onPickLifter">;
@@ -132,7 +130,6 @@ beforeEach(() => {
   jest.clearAllMocks();
   mockAccess = "granted";
   mockFetch.mockImplementation(async (request) => resultsFor(request.name, `${request.name} Open`));
-  loadBests.mockImplementation(async (names) => bestsFor(names, 226));
 });
 afterEach(() => act(() => tree.unmount()));
 
@@ -160,7 +157,6 @@ describe("AthletePane", () => {
     const jitter = jest.spyOn(Math, "random").mockReturnValue(0);
     const offline = new TypeError("Network request failed");
     mockFetch.mockRejectedValueOnce(offline);
-    loadBests.mockRejectedValueOnce(offline);
     const athlete = { ...ABIGAIL, memberId: "9", name: "Offline Lifter" };
     await settle(() => {
       tree = create(element({ athlete }));
@@ -171,7 +167,7 @@ describe("AthletePane", () => {
     await settle(dropAndRestoreConnection);
     await settle(() => {});
     expect(text()).toContain("Offline Lifter Open");
-    expect(loadBests).toHaveBeenCalledTimes(2);
+    expect(mockFetch).toHaveBeenCalledTimes(2);
     expect(text()).toContain("226kg");
     expect(text()).not.toContain(LAST_YEAR_BESTS_FAILED_TEXT);
     jitter.mockRestore();
@@ -180,7 +176,7 @@ describe("AthletePane", () => {
 
   it("shows dashes, and asks once, for a lifter with no bests", async () => {
     const jitter = jest.spyOn(Math, "random").mockReturnValue(0);
-    loadBests.mockImplementation(async (names) => bestsFor(names, null));
+    mockFetch.mockImplementation(async ({ name }) => resultsFor(name, "Older Meet", null));
     await settle(() => {
       tree = create(element({ athlete: { ...ABIGAIL, memberId: "10", name: "New Lifter" } }));
     });
@@ -188,7 +184,7 @@ describe("AthletePane", () => {
     await settle(() => {});
     expect(text().match(/"—"/g)?.length).toBeGreaterThanOrEqual(3);
     expect(text()).not.toContain(LAST_YEAR_BESTS_FAILED_TEXT);
-    expect(loadBests).toHaveBeenCalledTimes(1);
+    expect(mockFetch).toHaveBeenCalledTimes(1);
     jitter.mockRestore();
   });
 
@@ -265,7 +261,7 @@ describe("AthletePane", () => {
   it("picks between lifters who share a name in place, and can go back to the choice", async () => {
     mockFetch.mockImplementation(async (request) =>
       request.lifter
-        ? resultsFor(request.name, `Lifter ${request.lifter} Open`)
+        ? resultsFor(request.name, `Lifter ${request.lifter} Open`, request.lifter === "b" ? 193 : 210)
         : {
             kind: "choose",
             name: request.name,
@@ -279,12 +275,17 @@ describe("AthletePane", () => {
     await settle(() => {
       tree = create(element());
     });
+    expect(text()).not.toContain("Bests From The Last Year");
     await press("Ohio");
     expect(text()).toContain("Lifter b Open");
+    expect(text()).toContain("193kg");
+    expect(text()).not.toContain("210kg");
+    expect(loadBests).not.toHaveBeenCalled();
 
     await press("Choose Another Lifter");
     expect(text()).toContain("Texas");
     expect(text()).not.toContain("Lifter b Open");
+    expect(text()).not.toContain("193kg");
   });
 
   it("opens the athlete's session", async () => {

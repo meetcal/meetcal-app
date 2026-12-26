@@ -219,6 +219,8 @@ func checkPremiumReads() async throws {
 }
 
 do {
+    try checkWatchSync()
+    print("PASS Watch snapshots, offline changes and acknowledgements")
     try checkQueries()
     try checkInvalidAnswers()
     try await checkPremiumReads()

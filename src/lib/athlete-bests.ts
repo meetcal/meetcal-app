@@ -5,47 +5,28 @@ import * as Result from "effect/Result";
 import type { AthleteBests } from "@/data/types/athletes";
 import { SMALL_ROWS_NAMES_CHUNK_SIZE, yearBestsByNames } from "@/lib/api/results-api";
 import { uniqueAthleteNames } from "@/lib/athletes";
-import { setWithinLimit } from "@/lib/bounded-map";
 import {
   athleteBestsSaved,
   hasAnyAthleteBest,
-  isAthleteBestsFresh,
+  recallBests,
+  rememberBests,
   storedAthleteBests,
   type StoredAthleteBests,
 } from "@/lib/database/athlete-bests-store";
 import { cachedResults } from "@/lib/database/athlete-history-store";
 import { logged } from "@/lib/device-storage";
 import { bugsAsFailures, bugsReported } from "@/lib/effects";
-import { deriveDownloadedBests, emptyBests } from "@/lib/year-bests";
+import { bestWeights, deriveDownloadedBests, emptyBests } from "@/lib/year-bests";
 import { getHistoryCutoffDate, YEAR_BESTS_YEARS } from "@/utils/dateTime";
-
-const ATHLETE_BESTS_MEMORY_LIMIT = 2000;
 
 const JOINABLE_LOOKUP_MAX_NAMES = SMALL_ROWS_NAMES_CHUNK_SIZE;
 
 export type BestsByName = Record<string, AthleteBests>;
 
-const memory = new Map<string, { bests: AthleteBests; fetchedAt: number }>();
 const joinableLookups = new Map<string, Lookup>();
 
-function remember(name: string, bests: AthleteBests, fetchedAt: number): void {
-  setWithinLimit(memory, name, { bests, fetchedAt }, ATHLETE_BESTS_MEMORY_LIMIT);
-}
-
-function recall(name: string): AthleteBests | null {
-  const entry = memory.get(name);
-  if (!entry) return null;
-  if (isAthleteBestsFresh(entry.bests, entry.fetchedAt, Date.now())) return entry.bests;
-  memory.delete(name);
-  return null;
-}
-
-function fromApiBests(row: { bestSnatch: number; bestCJ: number; bestTotal: number }): AthleteBests {
-  return {
-    snatch_best: row.bestSnatch > 0 ? row.bestSnatch : null,
-    cj_best: row.bestCJ > 0 ? row.bestCJ : null,
-    total: row.bestTotal > 0 ? row.bestTotal : null,
-  };
+function usableBests(entry: StoredAthleteBests | undefined) {
+  return entry?.legacy ? undefined : entry?.bests;
 }
 
 const lookedUp = Effect.fnUntraced(function* (names: readonly string[]) {
@@ -55,10 +36,10 @@ const lookedUp = Effect.fnUntraced(function* (names: readonly string[]) {
   for (const name of names) {
     const row = rows[name];
     if (!row) continue;
-    answered[name] = fromApiBests(row);
-    remember(name, answered[name], fetchedAt);
+    answered[name] = bestWeights(row.bestSnatch, row.bestCJ, row.bestTotal);
+    rememberBests(name, answered[name], fetchedAt);
   }
-  yield* athleteBestsSaved(answered).pipe(bugsAsFailures, Effect.catch(logged("Could not store athlete bests:", "warn")));
+  yield* athleteBestsSaved(answered, "lookup").pipe(bugsAsFailures, Effect.catch(logged("Could not store athlete bests:", "warn")));
   return answered;
 }, bugsReported("Asking for athlete bests hit a bug"));
 
@@ -104,7 +85,7 @@ const fallbackBests = Effect.fnUntraced(function* (names: readonly string[], sto
   const bests: BestsByName = {};
   const withoutStored: string[] = [];
   for (const name of names) {
-    const stale = stored[name]?.bests;
+    const stale = usableBests(stored[name]);
     if (stale && hasAnyAthleteBest(stale)) bests[name] = stale;
     else withoutStored.push(name);
   }
@@ -114,7 +95,7 @@ const fallbackBests = Effect.fnUntraced(function* (names: readonly string[], sto
 export const storedBestsFor = Effect.fnUntraced(function* (names: readonly string[]) {
   const uniqueNames = uniqueAthleteNames(names);
   const stored = yield* storedAthleteBests(uniqueNames);
-  return Object.fromEntries(uniqueNames.map((name) => [name, stored[name]?.bests ?? emptyBests()])) satisfies BestsByName;
+  return Object.fromEntries(uniqueNames.map((name) => [name, usableBests(stored[name]) ?? emptyBests()])) satisfies BestsByName;
 });
 
 export const bestsLoaded = Effect.fnUntraced(function* <R = never>(
@@ -123,7 +104,7 @@ export const bestsLoaded = Effect.fnUntraced(function* <R = never>(
 ) {
   const bests: BestsByName = {};
   const keepRemembered = (name: string): boolean => {
-    const remembered = recall(name);
+    const remembered = recallBests(name);
     if (remembered) bests[name] = remembered;
     return remembered !== null;
   };
@@ -134,7 +115,7 @@ export const bestsLoaded = Effect.fnUntraced(function* <R = never>(
   const stored = yield* storedAthleteBests(notRemembered);
   const needingLookup = notRemembered.filter((name) => {
     const entry = stored[name];
-    if (entry?.isFresh) remember(name, entry.bests, entry.fetchedAt);
+    if (entry?.isFresh) rememberBests(name, entry.bests, entry.fetchedAt);
     return !keepRemembered(name);
   });
   if (needingLookup.length === 0) return bests;

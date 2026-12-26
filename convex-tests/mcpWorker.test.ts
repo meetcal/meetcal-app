@@ -2,6 +2,7 @@
 import { createHash } from 'node:crypto';
 import { chmod, rm, stat, writeFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
+import { deferred } from '@/test-support/async';
 import { runHandler } from '../convex/lib/effects';
 import * as mcpWorker from '../convex/mcpWorker';
 import { WORKER_DOWNLOAD_TIMEOUT_MS, type WorkerSource } from '../convex/mcpWorker';
@@ -152,13 +153,18 @@ test('a missing file or a build for another architecture is refused', async () =
 test('a download that never finishes gives up, and the next call downloads again', async () => {
   jest.useFakeTimers({ doNotFake: ['nextTick', 'setImmediate', 'queueMicrotask'] });
   try {
-    const read = jest.fn(() => new Promise<Uint8Array | null>(() => undefined));
+    const started = deferred();
+    const stalled = deferred<Uint8Array | null>();
+    const read = () => {
+      started.resolve();
+      return stalled.promise;
+    };
     let outcome = 'pending';
     installedWorkerPath({ id: 'stalled', sha256: sha256(executable()), read }).then(
       () => (outcome = 'installed'),
       (error: unknown) => (outcome = String(error)),
     );
-    while (read.mock.calls.length === 0) await new Promise((resolve) => setImmediate(resolve));
+    await started.promise;
     await jest.advanceTimersByTimeAsync(WORKER_DOWNLOAD_TIMEOUT_MS);
     expect(outcome).toBe('Error: MCP worker download timed out');
   } finally {

@@ -141,11 +141,13 @@ jest.mock("@/lib/database/athlete-history-clears", () => ({
 }));
 
 jest.mock("@/lib/database/meet-data-reads", () => ({
+  storedAthletes: () => mockAttempted(async () => []),
   storedMeetData: (meet: string) => mockAttempted(() => mockGetMeetData(meet)),
   storedMeetResults: (meet: string) => mockAttempted(() => mockGetMeetLiftingResults(meet)),
 }));
 
 jest.mock("@/lib/database/meet-downloads-registry", () => ({
+  downloadedMeetIds: jest.requireActual<typeof import("effect/Effect")>("effect/Effect").succeed(new Set<string>()),
   explicitlyDownloaded: (meet: string) => mockAttempted(() => mockIsExplicitlyDownloaded(meet)),
   readableDownloadedMeetIds: jest.requireActual<typeof import("effect/Effect")>("effect/Effect").succeed({
     has: (meet: string) => mockIsExplicitlyDownloaded(meet),
@@ -467,7 +469,7 @@ describe("package revalidation with ETag", () => {
       Object.keys(etags).map((meet) => [meet, Date.now()]),
     ),
   ) => {
-    seedJson({ [PACKAGE_ETAG_KEY]: etags, "@meet_history_synced_at_v1": historySyncedAt });
+    seedJson({ [PACKAGE_ETAG_KEY]: etags, "@meet_history_synced_at_v2": historySyncedAt });
   };
   const savedEtags = (): Record<string, string>[] =>
     mockSetItem.mock.calls
@@ -536,7 +538,7 @@ describe("package revalidation with ETag", () => {
 
     expect(mockFindAthleteNamesWithoutHistory).not.toHaveBeenCalled();
     expect(mockFetchApiResultsByNames).toHaveBeenCalledWith(["Athlete A", "Athlete B"]);
-    const stampWrites = mockSetItem.mock.calls.filter(([key]) => key === "@meet_history_synced_at_v1");
+    const stampWrites = mockSetItem.mock.calls.filter(([key]) => key === "@meet_history_synced_at_v2");
     expect(stampWrites).toHaveLength(1);
   });
 
@@ -688,7 +690,7 @@ describe("package revalidation with ETag", () => {
     const pendingSince = Date.now() - 60_000;
     seedJson({
       [PACKAGE_ETAG_KEY]: { "Etag Meet Resume": '"abc"' },
-      "@meet_history_synced_at_v1": {},
+      "@meet_history_synced_at_v2": {},
       "@meet_history_pending_v1": {
         "Etag Meet Resume": { names: ["Athlete C", "Withdrawn"], since: pendingSince },
       },
@@ -705,7 +707,7 @@ describe("package revalidation with ETag", () => {
     expect(mockFetchApiResultsByNames).toHaveBeenCalledTimes(1);
     expect(mockFetchApiResultsByNames).toHaveBeenCalledWith(["athlete  c", "Athlete B"]);
     expect(mockSaveMeetAthletes).not.toHaveBeenCalled();
-    const stampWrites = mockSetItem.mock.calls.filter(([key]) => key === "@meet_history_synced_at_v1");
+    const stampWrites = mockSetItem.mock.calls.filter(([key]) => key === "@meet_history_synced_at_v2");
     expect(stampWrites).toHaveLength(1);
     const pendingWrites = mockSetItem.mock.calls
       .filter(([key]) => key === "@meet_history_pending_v1")
@@ -797,7 +799,7 @@ describe("package revalidation with ETag", () => {
   it("fetches only the athletes whose results or year bests changed when a known package changes", async () => {
     seedJson({
       [PACKAGE_ETAG_KEY]: { "Etag Meet Live": '"old"' },
-      "@meet_history_synced_at_v1": { "Etag Meet Live": Date.now() - 60_000 },
+      "@meet_history_synced_at_v2": { "Etag Meet Live": Date.now() - 60_000 },
       "@meet_package_year_bests_v1": { "Etag Meet Live": { "athlete c": [90, 110, 200] } },
     });
     const unchanged = { name: "Athlete A", date: "2026-10-10", total: 200 };
@@ -823,7 +825,7 @@ describe("package revalidation with ETag", () => {
       "Athlete B",
       "Athlete D",
     ]);
-    const stampWrites = mockSetItem.mock.calls.filter(([key]) => key === "@meet_history_synced_at_v1");
+    const stampWrites = mockSetItem.mock.calls.filter(([key]) => key === "@meet_history_synced_at_v2");
     expect(stampWrites).toHaveLength(0);
     const { meetLiftingResultsSaved } = jest.requireMock("@/lib/database/meet-data-saves");
     const firstPending = mockSetItem.mock.calls.findIndex(([key]) => key === "@meet_history_pending_v1");
@@ -844,7 +846,7 @@ describe("package revalidation with ETag", () => {
   it("compares a changed package's bests with the last ingested package, not the shared store", async () => {
     seedJson({
       [PACKAGE_ETAG_KEY]: { "Etag Meet Ada": '"old"' },
-      "@meet_history_synced_at_v1": { "Etag Meet Ada": Date.now() - 60_000 },
+      "@meet_history_synced_at_v2": { "Etag Meet Ada": Date.now() - 60_000 },
       "@meet_package_year_bests_v1": { "Etag Meet Ada": { ada: [40, 50, 90] } },
     });
     mockFetchApiMeetPackageConditional.mockResolvedValueOnce({
@@ -866,7 +868,7 @@ describe("package revalidation with ETag", () => {
   it("refreshes the whole roster for a changed package with no recorded bests to compare", async () => {
     seedJson({
       [PACKAGE_ETAG_KEY]: { "Etag Meet New Code": '"old"' },
-      "@meet_history_synced_at_v1": { "Etag Meet New Code": Date.now() - 60_000 },
+      "@meet_history_synced_at_v2": { "Etag Meet New Code": Date.now() - 60_000 },
     });
     mockFetchApiMeetPackageConditional.mockResolvedValueOnce({
       status: "fresh",
@@ -879,7 +881,7 @@ describe("package revalidation with ETag", () => {
     expect(mockFetchApiResultsByNames).toHaveBeenCalledWith(["Ada", "Bea"]);
   });
 
-  it("stores only the package's real year bests, not its zero rows", async () => {
+  it("stores empty package answers as well as positive year bests", async () => {
     const saveBests = jest.requireMock("@/lib/database/athlete-bests-store").athleteBestsSaved as jest.Mock;
     saveBests.mockClear();
     mockFetchApiMeetPackageConditional.mockResolvedValueOnce({
@@ -898,7 +900,8 @@ describe("package revalidation with ETag", () => {
 
     expect(saveBests).toHaveBeenCalledWith({
       "Athlete A": { snatch_best: 90, cj_best: 110, total: 200 },
-    });
+      "Not Lifted Lately": { snatch_best: null, cj_best: null, total: null },
+    }, "package");
   });
 
   it("runs the history pass for the stored roster when the package's roster was refused as empty", async () => {
@@ -1021,7 +1024,7 @@ describe("package revalidation with ETag", () => {
 
     await prefetchMeetData("Etag Meet Prune" as any);
 
-    const stampWrites = mockSetItem.mock.calls.filter(([key]) => key === "@meet_history_synced_at_v1");
+    const stampWrites = mockSetItem.mock.calls.filter(([key]) => key === "@meet_history_synced_at_v2");
     expect(stampWrites).toHaveLength(1);
     const written = JSON.parse(stampWrites[0][1] as string);
     expect(Object.keys(written).sort()).toEqual(["Etag Meet Prune", "Recent Meet"]);

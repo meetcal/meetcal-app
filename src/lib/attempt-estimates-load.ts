@@ -5,7 +5,7 @@ import type { AtomRegistry } from 'effect/reactivity/AtomRegistry';
 import type { AthleteMeetResult, LiftResult } from '@/data/types/athletes';
 import type { MeetName } from '@/data/types/meet';
 import { recentResults } from '@/lib/api/results-api';
-import { filterSessionAthletes } from '@/lib/athletes';
+import { filterSessionAthletes, rosterMembers, uniqueAthleteNames, type RosterMembers } from '@/lib/athletes';
 import { calculateEstimates, type AthleteAttemptEstimate } from '@/lib/attempt-estimator';
 import type { EstimatesLoadIssue } from '@/lib/attempt-estimator-copy';
 import { viewAtom } from '@/lib/data/view-atom';
@@ -35,10 +35,8 @@ export type AttemptEstimates = {
 
 const LOAD_STARTED: AttemptEstimatesView = { estimates: [], loading: true, refreshing: false, loadIssue: null };
 
-const isNamed = ({ name }: LiftResult) => Boolean(name?.trim());
-
 const storedHistory = (athletes: LiftResult[]) =>
-  cachedResults(athletes.filter(isNamed).map(({ name }) => name)).pipe(
+  cachedResults(uniqueAthleteNames(athletes)).pipe(
     Effect.map((resultsByName) => Object.values(resultsByName).flat()),
     bugsReported('Reading the stored history for the estimates hit a bug'),
     Effect.catch(() => Effect.succeed<AthleteMeetResult[]>([])),
@@ -62,8 +60,9 @@ export function attemptEstimatesOf({ meet, sessionNumber, platform }: EstimatedS
     );
 
     const cutoffDate = getHistoryCutoffDate(ATTEMPT_HISTORY_YEARS);
-    const recentHistory = (names: string[]) => recentResults(names, cutoffDate);
-    const early = hasNetwork ? yield* earlyHistoryStarted(stored.map(({ name }) => name ?? ''), recentHistory) : null;
+    const recentHistory = (members: RosterMembers) => (names: string[]) => recentResults(names, cutoffDate, members);
+    const storedMembers = rosterMembers(stored);
+    const early = hasNetwork ? yield* earlyHistoryStarted(uniqueAthleteNames(stored), recentHistory(storedMembers), storedMembers) : null;
     if (stored.length > 0) {
       const history = yield* storedHistory(stored);
       yield* change({ estimates: calculateEstimates(stored, history), loading: false, refreshing: hasNetwork });
@@ -79,8 +78,8 @@ export function attemptEstimatesOf({ meet, sessionNumber, platform }: EstimatedS
       Effect.forkDetach,
     );
 
-    const names = Array.from(new Set(athletes.filter(isNamed).map(({ name }) => name)));
-    const history = yield* historyForNames(names, early, recentHistory);
+    const members = rosterMembers(athletes);
+    const history = yield* historyForNames(uniqueAthleteNames(athletes), early, recentHistory(members), members);
     yield* change({ estimates: calculateEstimates(athletes, history) });
   });
 

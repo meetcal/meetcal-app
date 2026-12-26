@@ -11,10 +11,27 @@ use meetcal_wire::names::fold;
 
 const UNKNOWN_LIFTER_STATUS: u16 = 404;
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum LifterFlag {
+    Single,
+    First,
+    Second,
+}
+
+impl LifterFlag {
+    pub(crate) const fn long(self) -> &'static str {
+        match self {
+            Self::Single => "lifter",
+            Self::First => "first-lifter",
+            Self::Second => "second-lifter",
+        }
+    }
+}
+
 #[derive(Clone, Debug, Default, clap::Args)]
 pub struct LifterPick {
     #[arg(help = "One lifter's results, by the id a shared name lists")]
-    #[arg(long, value_name = "ID", conflicts_with = "other")]
+    #[arg(long = LifterFlag::Single.long(), value_name = "ID", conflicts_with = "other")]
     pub lifter: Option<String>,
 
     #[arg(help = "The name's results no one lifter holds")]
@@ -41,6 +58,14 @@ pub(crate) struct AthleteHistory {
 }
 
 pub(crate) async fn history(name: &str, pick: &LifterPick) -> Result<AthleteHistory> {
+    history_for(name, pick, LifterFlag::Single).await
+}
+
+pub(crate) async fn history_for(
+    name: &str,
+    pick: &LifterPick,
+    flag: LifterFlag,
+) -> Result<AthleteHistory> {
     let args = AthleteArgs {
         name,
         include_federations: HIDDEN_FEDERATIONS,
@@ -54,7 +79,7 @@ pub(crate) async fn history(name: &str, pick: &LifterPick) -> Result<AthleteHist
         }
         Err(error) => return Err(error),
     };
-    match athlete_history(answer)? {
+    match athlete_history(answer, flag)? {
         Some(history) => Ok(history),
         None => match nobody_picked(name, pick) {
             Some(error) => Err(error),
@@ -78,13 +103,13 @@ fn nobody_picked(name: &str, pick: &LifterPick) -> Option<anyhow::Error> {
     })
 }
 
-pub(crate) fn athlete_history(answer: AthleteAnswer) -> Result<Option<AthleteHistory>> {
+fn athlete_history(answer: AthleteAnswer, flag: LifterFlag) -> Result<Option<AthleteHistory>> {
     match answer {
         AthleteAnswer::Choose {
             name,
             lifters,
             other_results,
-        } => Err(anyhow!(shared_name(&name, &lifters, other_results))),
+        } => Err(anyhow!(shared_name(&name, &lifters, other_results, flag))),
         AthleteAnswer::Results { lifter, rows, prs } => {
             Ok((!rows.is_empty()).then_some(AthleteHistory { lifter, rows, prs }))
         }
@@ -99,7 +124,12 @@ fn results_count(count: usize) -> String {
     }
 }
 
-pub(crate) fn shared_name(name: &str, lifters: &[LifterChoice], other_results: usize) -> String {
+fn shared_name(
+    name: &str,
+    lifters: &[LifterChoice],
+    other_results: usize,
+    flag: LifterFlag,
+) -> String {
     let mut lines = vec![format!(
         "\"{name}\" could be more than one lifter. Run again with one of:"
     )];
@@ -114,12 +144,13 @@ pub(crate) fn shared_name(name: &str, lifters: &[LifterChoice], other_results: u
             format!("{}, ", choice.lifter.label)
         };
         lines.push(format!(
-            "  --lifter {}  {label}{}",
+            "  --{} {}  {label}{}",
+            flag.long(),
             choice.lifter.id,
             about.join(", ")
         ));
     }
-    if other_results > 0 {
+    if other_results > 0 && flag == LifterFlag::Single {
         lines.push(format!(
             "  --other  {} no one lifter holds",
             results_count(other_results)
@@ -217,7 +248,7 @@ mod tests {
 
     #[test]
     fn a_shared_name_lists_each_lifter_with_the_flag_that_picks_them() {
-        let error = athlete_history(choose()).unwrap_err();
+        let error = athlete_history(choose(), LifterFlag::Single).unwrap_err();
         assert_eq!(
             error.to_string(),
             "\"Taylor Johnson\" could be more than one lifter. Run again with one of:\n  --lifter 24655  Age 18 · Barbell Club, 2 results, latest Jun 1, 2025\n  --lifter 20730  1 result\n  --other  3 results no one lifter holds"
@@ -226,7 +257,11 @@ mod tests {
 
     #[test]
     fn an_unknown_name_is_left_for_suggestions_unless_a_lifter_was_picked() {
-        assert!(athlete_history(empty()).unwrap().is_none());
+        assert!(
+            athlete_history(empty(), LifterFlag::Single)
+                .unwrap()
+                .is_none()
+        );
         assert!(nobody_picked("Ada Lee", &LifterPick::default()).is_none());
         let lifter = LifterPick {
             lifter: Some("20730".into()),

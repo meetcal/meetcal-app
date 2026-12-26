@@ -207,12 +207,35 @@ describe("attempts out", () => {
   it("tells two athletes with the same name apart", () => {
     const estimates = calculateEstimates(
       [
-        athlete({ memberId: "1", name: "Sam Lee", entryTotal: 100 }),
-        athlete({ memberId: "2", name: "Sam Lee", entryTotal: 300 }),
+        athlete({ memberId: "1", name: "Sam Lee", wso: "Carolina", age: 19, entryTotal: 100 }),
+        athlete({ memberId: "2", name: "Sam Lee", wso: "Florida", entryTotal: 300 }),
       ],
       [],
     );
     expect(estimates.map((estimate) => estimate.snatchAttemptsOut)).toEqual([0, 5]);
+    expect(estimates.map((estimate) => estimate.athleteLabel)).toEqual(["Sam Lee · Carolina", "Sam Lee · Florida"]);
+  });
+
+  it("labels athletes with the same name by only the details that separate them", () => {
+    const labelsOf = (...entries: Parameters<typeof athlete>[0][]) =>
+      calculateEstimates(entries.map((entry) => athlete({ name: "Sam", wso: "Florida", club: "East", age: 25, ...entry })), [])
+        .map(({ athleteLabel }) => athleteLabel);
+    expect(labelsOf({ memberId: "1" })).toEqual(["Sam"]);
+    expect(labelsOf({ memberId: "1", age: 19 }, { memberId: "2" })).toEqual(["Sam · Junior", "Sam · Senior"]);
+    expect(labelsOf({ memberId: "1" }, { memberId: "2", club: "West" })).toEqual(["Sam · East", "Sam · West"]);
+    expect(labelsOf({ memberId: "1" }, { memberId: "2", wso: "Carolina" }, { memberId: "3", age: 19 })).toEqual([
+      "Sam · Florida · Senior", "Sam · Carolina · Senior", "Sam · Florida · Junior",
+    ]);
+    expect(labelsOf({ memberId: "1" }, { memberId: "2" })).toEqual(["Sam #1", "Sam #2"]);
+  });
+
+  it("keeps repeated placeholder entries independently expandable without exposing their membership keys", () => {
+    const entry = athlete({ memberId: "noid:sam", name: "Sam", wso: "Florida", club: "East" });
+    const estimates = calculateEstimates([entry, entry, { ...entry, club: "West" }, athlete({ name: "Ada" })], []);
+    expect(new Set(estimates.map(({ id }) => id))).toHaveProperty("size", 4);
+    expect(estimates.map(({ athleteLabel }) => athleteLabel)).toEqual([
+      "Sam · East #1", "Sam · East #2", "Sam · West", "Ada",
+    ]);
   });
 });
 

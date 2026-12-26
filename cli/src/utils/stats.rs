@@ -371,6 +371,7 @@ pub(crate) mod tests {
         let (sb, cb) = (best(snatch), best(cj));
         LiftingResult {
             lifter_id: None,
+            performance_id: None,
             federation: "USAW".into(),
             meet: meet.into(),
             date: date.into(),

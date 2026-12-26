@@ -80,6 +80,141 @@ function world(seed: Record<string, Record<string, unknown>[]>) {
 }
 
 describe('results:groupYears', () => {
+  const sharedName = 'Alex Kim';
+  const namesakes = (age: string, weightClass: string) => world({
+    athletes: [
+      entered(sharedName, 'Open', { memberId: '111111' }),
+      entered(sharedName, 'Open', { memberId: '222222', club: OTHER_CLUB, wso: 'Florida', weightClass }),
+    ],
+    lifter_names: ['a', 'b'].map((athleteId) => ({ athleteId, nameKey: 'alex kim' })),
+    lifter_memberships: [{ membership: '111111', athleteId: 'a' }, { membership: '222222', athleteId: 'b' }],
+    lifting_results: [
+      lifted(sharedName, 'Open', '2026-03-01', [70, 0, 0], [90, 0, 0], { age, lifterId: 'a' }),
+      lifted(sharedName, 'Open', '2026-03-01', [80, 0, 0], [100, 0, 0], { age, lifterId: 'b' }),
+    ],
+  });
+
+  it('ranks the entire field and credits only the registered lifter in each club and WSO', async () => {
+    const { years, ranked } = namesakes("Open Women's 63kg", '63');
+    for (const [group, best, gold] of [
+      [{ club: CLUB }, 160, 0], [{ wso: 'Carolina' }, 160, 0], [{ club: OTHER_CLUB }, 180, 1], [{ wso: 'Florida' }, 180, 1],
+    ] as const) {
+      const report = await years({ ...group, medals: true, topLifters: true });
+      expect(report.years).toMatchObject([{
+        athletes: 1, results: 1, best_total: best, weight_lifted: best, medals: { gold, silver: 1 - gold, bronze: 0 },
+      }]);
+      expect(report.top_lifters).toMatchObject([{ name: sharedName, best_total: best, results: 1 }]);
+      expect((await ranked(group)).rows.map((row) => row.value)).toEqual([best]);
+    }
+  });
+
+  it.each([true, false])('does not give an unlinked result to two groups (verified memberships %s)', async (verified) => {
+    const shared = lifted(sharedName, 'Open Results', '2026-03-01', [70, 0, 0], [90, 0, 0]);
+    const seed = {
+      meet_result_titles: [{ meet: 'Open', title: 'Open Results' }],
+      lifter_names: ['a', 'b'].map((athleteId) => ({ athleteId, nameKey: 'alex kim' })),
+      lifter_memberships: verified ? [{ membership: '111111', athleteId: 'a' }, { membership: '222222', athleteId: 'b' }] : [],
+      lifting_results: [shared],
+    };
+    const first = entered(sharedName, 'Open', { memberId: '111111' });
+    const second = entered(' ALEX   KIM ', 'Open', { memberId: '222222', club: OTHER_CLUB, wso: 'Florida' });
+    const { years, ranked } = world({ ...seed, athletes: [first, second] });
+    for (const group of [{ club: CLUB }, { wso: 'Carolina' }, { club: OTHER_CLUB }, { wso: 'Florida' }]) {
+      expect(await years({ ...group, medals: true, topLifters: true })).toEqual({ years: [], top_lifters: [] });
+      expect((await ranked(group)).rows).toEqual([]);
+    }
+    const unique = world({ ...seed, athletes: [first, first] });
+    expect((await unique.years({ club: CLUB, medals: true })).years).toMatchObject([
+      { results: 1, best_total: 160, medals: { gold: 1 } },
+    ]);
+  });
+
+  it('counts the newest meet of a group’s only entrant of that name before it is linked', async () => {
+    const { years, ranked } = world({
+      athletes: [entered('Ann Lee', 'Fall Open', { memberId: '111111' }), entered('Ann Lee', 'Winter Open', { memberId: '111111' })],
+      lifters: [{ athleteId: 'a', name: 'Ann Lee', nameKey: 'ann lee', seenAt: '2026-01-01' }],
+      lifter_names: [{ athleteId: 'a', nameKey: 'ann lee' }],
+      lifter_memberships: [{ membership: '111111', athleteId: 'a' }],
+      lifting_results: [
+        lifted('Ann Lee', 'Fall Open', '2026-10-01', [70, 0, 0], [90, 0, 0], { lifterId: 'a' }),
+        lifted('Ann Lee', 'Winter Open', '2026-12-01', [75, 0, 0], [95, 0, 0]),
+      ],
+    });
+    const report = await years({ club: CLUB, medals: true, topLifters: true });
+    expect(report.years).toMatchObject([{ athletes: 1, meets: 2, results: 2, best_total: 170, total_prs: 1, medals: { gold: 2 } }]);
+    expect(report.top_lifters).toMatchObject([{ name: 'Ann Lee', best_total: 170, results: 2 }]);
+    expect((await ranked({ club: CLUB })).rows.map((row) => row.value)).toEqual([170]);
+  });
+
+  it.each([
+    ['names nobody', '57', 2],
+    ['names another lifter', '222222', 1],
+  ])('keeps a namesake’s unlinked result apart when their start-list number %s', async (_what, memberId, inClub) => {
+    const otherClub = inClub === 1 ? { club: OTHER_CLUB } : {};
+    const { years } = world({
+      athletes: [entered(sharedName, 'Fall Open', { memberId: '111111' }), entered(sharedName, 'Winter Open', { memberId, ...otherClub })],
+      lifter_names: ['a', 'b'].map((athleteId) => ({ athleteId, nameKey: 'alex kim' })),
+      lifter_memberships: [{ membership: '111111', athleteId: 'a' }, { membership: '222222', athleteId: 'b' }],
+      lifting_results: [
+        lifted(sharedName, 'Fall Open', '2026-10-01', [120, 0, 0], [150, 0, 0], { lifterId: 'a' }),
+        lifted(sharedName, 'Winter Open', '2026-12-01', [60, 0, 0], [80, 0, 0]),
+      ],
+    });
+    const report = await years({ club: CLUB, topLifters: true });
+    expect(report.years).toMatchObject([{ athletes: inClub, results: inClub, best_total: 270 }]);
+    expect(report.top_lifters?.map((lifter) => lifter.best_total)).toEqual([270, 140].slice(0, inClub));
+    if (inClub === 1) expect((await years({ club: OTHER_CLUB })).years).toMatchObject([{ athletes: 1, best_total: 140 }]);
+  });
+
+  it.each([['Men’s', "Open Men's 89kg"], ['Women’s', "Open Women's 63kg"]])('credits neither club with an unlinked %s result when both entered that name at the meet', async (_what, age) => {
+    const { years, ranked } = world({
+      athletes: [
+        entered(sharedName, 'Fall Open', { memberId: '111111' }), entered(sharedName, 'Winter Open', { memberId: '111111' }),
+        entered(sharedName, 'Winter Open', { memberId: '57', club: OTHER_CLUB }),
+      ],
+      lifters: [{ athleteId: 'a', name: sharedName, nameKey: 'alex kim', gender: 'Women', seenAt: '2026-01-01' }],
+      lifter_names: [{ athleteId: 'a', nameKey: 'alex kim' }],
+      lifter_memberships: [{ membership: '111111', athleteId: 'a' }],
+      lifting_results: [
+        lifted(sharedName, 'Fall Open', '2026-10-01', [70, 0, 0], [90, 0, 0], { lifterId: 'a' }),
+        lifted(sharedName, 'Winter Open', '2026-12-01', [120, 0, 0], [150, 0, 0], { age }),
+      ],
+    });
+    expect((await years({ club: CLUB })).years).toMatchObject([{ athletes: 1, results: 1, best_total: 160 }]);
+    expect((await ranked({ club: CLUB })).rows.map((row) => row.value)).toEqual([160]);
+  });
+
+  it('reads the rosters of many small meets in one query', async () => {
+    const meets = Array.from({ length: 30 }, (_, index) => `Open ${index}`);
+    const { years, calls } = world({
+      athletes: meets.map((meet) => entered('Ann Lee', meet)),
+      lifting_results: meets.map((meet) => lifted('Ann Lee', meet, '2026-03-01', [70, 0, 0], [90, 0, 0])),
+    });
+    await years({ club: CLUB });
+    expect(calls('groupResults:resultTitles')).toHaveLength(1);
+  });
+
+  it('uses each namesake’s own roster weight class when a division omits the class', async () => {
+    const { years } = namesakes('Open', '69');
+    for (const club of [CLUB, OTHER_CLUB]) {
+      expect((await years({ club, medals: true })).years).toMatchObject([{ medals: { gold: 1, silver: 0, bronze: 0 } }]);
+    }
+  });
+
+  it('limits credited medals to the date range and rejects reversed dates', async () => {
+    const { years } = world({
+      athletes: [entered('Ada', 'Open')],
+      lifting_results: [
+        lifted('Ada', 'Open', '2026-01-02', [70, 0, 0], [90, 0, 0]),
+        lifted('Ada', 'Open', '2026-12-01', [85, 0, 0], [100, 0, 0], { age: "Open Women's 69kg" }),
+      ],
+    });
+    const from = '2026-01-01';
+    const to = '2026-01-31';
+    expect((await years({ club: CLUB, medals: true, from, to })).years).toMatchObject([{ results: 1, medals: { gold: 1 } }]);
+    expect(await statusOf(years({ club: CLUB, from: to, to: from }))).toBe(400);
+  });
+
   it('gives a group of one the figures Weightlifting Wrapped gives the lifter, for duplicated and implausible rows too', async () => {
     const rows = [
       lifted('Ada', 'Spring Open', '2026-03-01', [70, -75, 75], [90, 95, -100]),

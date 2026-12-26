@@ -8,8 +8,9 @@ import { requireUserId, isDeletedUser } from './lib/access';
 import { deleteMeetSubmission } from './lib/meetSubmissions';
 import { compareCollated } from './lib/sort';
 import { USER_ROWS } from './lib/userRows';
-import { apiError, isValidIsoDate, requireNonEmpty } from './lib/validation';
 import { DAY_MS } from './lib/dates';
+import { apiError, isValidIsoDate, requireNonEmpty } from './lib/validation';
+import { readWriteRevision, type WriteRevision } from './lib/savedSessionWrites';
 import {
   MAX_SAVED_SESSION_ID_LEN,
   MAX_SAVED_SESSION_MEET_LEN,
@@ -18,7 +19,6 @@ import {
   MAX_SAVED_SESSION_ATHLETE_NAME_LEN,
   MAX_SAVED_SESSION_ATHLETE_NAMES,
   MAX_SAVED_SESSIONS_PER_USER,
-  MAX_SAVED_SESSION_DEVICE_LEN,
 } from './lib/requestLimits';
 
 export const USER_SAVED_SESSIONS_MAX = 2 * MAX_SAVED_SESSIONS_PER_USER;
@@ -53,22 +53,10 @@ function optionalStringArray(args: RawArgs, key: string): string[] | undefined {
   return value;
 }
 
-export interface WriteRevision {
-  device: string;
-  rev: number;
-}
-
-export function optionalWriteRevision(args: RawArgs): WriteRevision | undefined {
-  const device = optionalString(args, 'device');
-  const rev = args.rev === null ? undefined : args.rev;
-  if (device === undefined && rev === undefined) return undefined;
-  if (device === undefined || rev === undefined) throw apiError(400, 'device and rev must be sent together');
-  if (device.trim() === '') throw apiError(400, 'device is required');
-  requireMaxLen('device too long', device, MAX_SAVED_SESSION_DEVICE_LEN);
-  if (typeof rev !== 'number' || !Number.isSafeInteger(rev) || rev < 1) {
-    throw apiError(400, 'rev must be a whole number from 1');
-  }
-  return { device, rev };
+function optionalWriteRevision(args: RawArgs): WriteRevision | undefined {
+  const revision = readWriteRevision(args);
+  if (typeof revision === 'string') throw apiError(400, revision);
+  return revision;
 }
 
 const START_TIME = /^(?:(?:0?[1-9]|1[0-2]):[0-5]\d(?::[0-5]\d)?\s*(?:AM|PM)|(?:[01]?\d|2[0-3]):[0-5]\d(?::[0-5]\d)?)$/i;
@@ -92,10 +80,13 @@ function requireMaxLen(what: string, value: string | undefined, max: number): vo
 }
 
 async function savedSessionRows(ctx: QueryCtx, userId: string, sessionId: string) {
-  return await ctx.db
-    .query('saved_sessions')
-    .withIndex('by_sessionId_and_userId', (q) => q.eq('sessionId', sessionId).eq('userId', userId))
-    .take(MAX_SAVED_SESSIONS_PER_USER);
+  return await readAll(
+    ctx.db
+      .query('saved_sessions')
+      .withIndex('by_sessionId_and_userId', (q) => q.eq('sessionId', sessionId).eq('userId', userId)),
+    USER_SAVED_SESSIONS_MAX,
+    'copies of one saved session',
+  );
 }
 
 async function sessionRevision(ctx: QueryCtx, userId: string, sessionId: string, device: string) {
@@ -114,6 +105,11 @@ async function resetMarker(ctx: QueryCtx, userId: string, device: string, meet: 
     .first();
 }
 
+async function resetAlreadyApplied(ctx: QueryCtx, userId: string, revision: WriteRevision, meet: string | null) {
+  const marker = await resetMarker(ctx, userId, revision.device, meet);
+  return marker !== null && marker.rev >= revision.rev;
+}
+
 async function isSuperseded(
   ctx: QueryCtx,
   userId: string,
@@ -125,7 +121,7 @@ async function isSuperseded(
   if (own && own.rev >= revision.rev) return true;
   for (const meet of [...new Set(meets), null]) {
     const marker = await resetMarker(ctx, userId, revision.device, meet);
-    if (marker && marker.rev > revision.rev) return true;
+    if (marker && marker.rev >= revision.rev) return true;
   }
   return false;
 }
@@ -139,7 +135,7 @@ async function rememberSessionRevision(
 ): Promise<void> {
   const existing = await sessionRevision(ctx, userId, sessionId, revision.device);
   if (existing) await ctx.db.patch(existing._id, { rev: Math.max(existing.rev, revision.rev), updatedAt: now });
-  else await ctx.db.insert('saved_session_revisions', { userId, sessionId, ...revision, updatedAt: now });
+  else await ctx.db.insert('saved_session_revisions', { userId, sessionId, device: revision.device, rev: revision.rev, updatedAt: now });
 }
 
 async function rememberReset(
@@ -150,22 +146,23 @@ async function rememberReset(
   now: number,
 ): Promise<void> {
   const existing = await resetMarker(ctx, userId, revision.device, meet);
-  if (existing) await ctx.db.patch(existing._id, { rev: Math.max(existing.rev, revision.rev), updatedAt: now });
-  else await ctx.db.insert('saved_session_resets', { userId, meet, ...revision, updatedAt: now });
+  if (existing && existing.rev >= revision.rev) return;
+  if (existing) await ctx.db.patch(existing._id, { rev: revision.rev, updatedAt: now });
+  else await ctx.db.insert('saved_session_resets', { userId, meet, device: revision.device, rev: revision.rev, updatedAt: now });
 }
 
-async function pruneWriteOrder(ctx: MutationCtx, userId: string, now: number): Promise<void> {
-  const cutoff = now - SAVED_SESSION_WRITE_ORDER_TTL_MS;
-  const revisions = await ctx.db
-    .query('saved_session_revisions')
-    .withIndex('by_userId_and_updatedAt', (q) => q.eq('userId', userId).lt('updatedAt', cutoff))
-    .take(SAVED_SESSION_WRITE_ORDER_PRUNE_BATCH);
-  for (const row of revisions) await ctx.db.delete(row._id);
-  const markers = await ctx.db
-    .query('saved_session_resets')
-    .withIndex('by_userId_and_updatedAt', (q) => q.eq('userId', userId).lt('updatedAt', cutoff))
-    .take(SAVED_SESSION_WRITE_ORDER_PRUNE_BATCH);
-  for (const row of markers) await ctx.db.delete(row._id);
+async function pruneAcknowledgedOrder(ctx: MutationCtx, userId: string, { device, ackThrough }: WriteRevision, now: number): Promise<void> {
+  if (!ackThrough) return;
+  const tables = ['saved_session_revisions', 'saved_session_resets'] as const;
+  for (const table of tables) {
+    const acknowledged = await ctx.db
+      .query(table)
+      .withIndex('by_userId_and_device_and_rev', (q) => q.eq('userId', userId).eq('device', device).lte('rev', ackThrough))
+      .take(SAVED_SESSION_WRITE_ORDER_PRUNE_BATCH);
+    for (const row of acknowledged) {
+      if (row.updatedAt < now - SAVED_SESSION_WRITE_ORDER_TTL_MS) await ctx.db.delete(row._id);
+    }
+  }
 }
 
 function toApiSavedSession(row: Doc<'saved_sessions'>) {
@@ -286,7 +283,7 @@ export const putSavedSession = mutation({
     else await ctx.db.insert('saved_sessions', row);
     if (revision) {
       await rememberSessionRevision(ctx, userId, sessionId, revision, now);
-      await pruneWriteOrder(ctx, userId, now);
+      await pruneAcknowledgedOrder(ctx, userId, revision, now);
     }
     return { session_id: sessionId, updated_at: row.updatedAt };
   },
@@ -307,7 +304,7 @@ export const deleteSavedSession = mutation({
     if (revision) {
       const now = Date.now();
       await rememberSessionRevision(ctx, userId, sessionId, revision, now);
-      await pruneWriteOrder(ctx, userId, now);
+      await pruneAcknowledgedOrder(ctx, userId, revision, now);
     }
     return { deleted: rows.length > 0 };
   },
@@ -319,16 +316,9 @@ export const deleteSavedSessions = mutation({
     const meet = optionalString(args, 'meet');
     const revision = optionalWriteRevision(args);
     const userId = await requireUserId(ctx);
-    const newerResets = new Map<string | null, number>();
     if (revision) {
-      const markers = await ctx.db
-        .query('saved_session_resets')
-        .withIndex('by_userId_and_device_and_meet', (q) => q.eq('userId', userId).eq('device', revision.device))
-        .take(MAX_SAVED_SESSIONS_PER_USER);
-      for (const marker of markers) {
-        if (marker.rev >= revision.rev) newerResets.set(marker.meet, marker.rev);
-      }
-      if (newerResets.has(meet ?? null) || newerResets.has(null)) return { deleted_count: 0 };
+      if (await resetAlreadyApplied(ctx, userId, revision, null)) return { deleted_count: 0, superseded: true };
+      if (meet !== undefined && await resetAlreadyApplied(ctx, userId, revision, meet)) return { deleted_count: 0, superseded: true };
     }
     const inScope = (
       await readAll(
@@ -338,9 +328,16 @@ export const deleteSavedSessions = mutation({
         USER_SAVED_SESSIONS_MAX,
         'saved sessions of one user',
       )
-    ).filter((row) => (meet === undefined || row.meet === meet) && !newerResets.has(row.meet));
+    ).filter((row) => meet === undefined || row.meet === meet);
+    const newerResets = new Set<string>();
+    if (revision && meet === undefined) {
+      for (const title of new Set(inScope.map((row) => row.meet))) {
+        if (await resetAlreadyApplied(ctx, userId, revision, title)) newerResets.add(title);
+      }
+    }
     const rows: Doc<'saved_sessions'>[] = [];
     for (const row of inScope) {
+      if (newerResets.has(row.meet)) continue;
       const own = revision ? await sessionRevision(ctx, userId, row.sessionId, revision.device) : null;
       if (revision && own && own.rev > revision.rev) continue;
       rows.push(row);
@@ -349,9 +346,9 @@ export const deleteSavedSessions = mutation({
     if (revision) {
       const now = Date.now();
       await rememberReset(ctx, userId, meet ?? null, revision, now);
-      await pruneWriteOrder(ctx, userId, now);
+      await pruneAcknowledgedOrder(ctx, userId, revision, now);
     }
-    return { deleted_count: rows.length };
+    return { deleted_count: rows.length, ...(inScope.length !== rows.length && { superseded: true }) };
   },
 });
 

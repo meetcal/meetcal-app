@@ -95,6 +95,17 @@ afterEach(() => {
 });
 
 describe('meets:upcomingEntry', () => {
+  it('excludes a namesake with a confirmed different holder while keeping an unmatched lot number', async () => {
+    const name = 'Avery Lifter';
+    const { db } = await seedWithBuiltMeets({
+      lifter_memberships: [{ membership: '111111', athleteId: LIFTER_ID }, { membership: '222222', athleteId: '40002' }],
+      lifter_names: [LIFTER_ID, '40002'].map((athleteId) => ({ nameKey: 'avery lifter', athleteId })),
+      athletes: ['111111', '222222', '77'].map((id) => entrant('Christmas Meet', id, name)),
+    });
+    expect((await ask(db, { name, lifter: LIFTER_ID, now: NOW })).map((row) => row.member_id).sort()).toEqual(['111111', '77']);
+    expect(await ask(db, { name, now: NOW })).toHaveLength(3);
+  });
+
   it('finds an entry by folded name with its session, platform, weigh-in and start time', async () => {
     const entries = await ask(fakeDb(seed()).db, { name: 'avery lifter', now: NOW });
     expect(entries).toEqual([

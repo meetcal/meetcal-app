@@ -2,30 +2,56 @@ import { yearOf } from './dates';
 import { groupBy } from './groupBy';
 import { itemAt } from './json';
 import { beats, type Candidate, qpointsOf, rankBests, type RankedFields, sinclairOf } from './leaderboard';
-import { countedRowKey } from './lifterKeys';
+import { countedKey, countedLifterOf, countedRowKey, soleLifter } from './lifterKeys';
+import { fitsDivision, type LifterFacts } from './lifters';
 import { foldedWords } from './meetNameMatch';
 import type { MedalCounts } from './medals';
 import { normalizeName } from './names';
 import type { EditionMedals } from './placings';
 import { prMarks } from './prs';
 import { compareBytes } from './sort';
-import { countedLifts, inDateOrder, isCounted, liftStats, numbersLifted } from './wrapped';
+import { performanceIndexes } from './performances';
+import { countedLifts, inDateOrder, isCounted, liftStats } from './wrapped';
 
 export const TOP_GROUP_LIFTERS = 15;
 
-export type GroupResult = { row: RankedFields; totalPr: boolean };
+export type GroupResult = { row: RankedFields; totalPr: boolean; unlinked: boolean };
 
-export type Registration = [name: string, meet: string];
+export type Registration = [name: string, meet: string, lifter: string | null];
+
+export function entrantsOf(registrations: Iterable<Registration>): { nameKey: string; entrant: string | null }[] {
+  const lifters = new Map<string, Set<string | null>>();
+  for (const [name, , lifter] of registrations) {
+    const key = normalizeName(name);
+    lifters.set(key, (lifters.get(key) ?? new Set()).add(lifter));
+  }
+  return [...lifters].map(([nameKey, own]) => {
+    const [only = null, ...others] = own;
+    return { nameKey, entrant: others.length === 0 ? only : null };
+  });
+}
 
 export class GroupMembers {
-  private readonly namesByTitle = new Map<string, Map<string, string>>();
+  private readonly namesByTitle = new Map<string, Map<string, Set<string | null>>>();
+  private readonly ambiguous = new Map<string, Set<string>>();
   private readonly foldedTitles = new Map<string, string>();
 
-  constructor(registrations: Iterable<Registration>, titlesByMeet: ReadonlyMap<string, readonly string[]>) {
-    for (const [name, meet] of registrations) {
-      for (const title of new Set([meet, ...(titlesByMeet.get(meet) ?? [])].map((each) => this.folded(each)))) {
-        const names = this.namesByTitle.get(title) ?? new Map<string, string>();
-        names.set(normalizeName(name), name);
+  constructor(registrations: Iterable<Registration>, meets: ReadonlyMap<string, [string[], string[]]>) {
+    for (const [meet, [titles, shared]] of meets) {
+      for (const title of [meet, ...titles]) {
+        const key = this.folded(title);
+        const names = this.ambiguous.get(key) ?? new Set<string>();
+        for (const name of shared) names.add(name);
+        this.ambiguous.set(key, names);
+      }
+    }
+    for (const [name, meet, lifter] of registrations) {
+      const key = normalizeName(name);
+      for (const title of new Set([meet, ...(meets.get(meet)?.[0] ?? [])].map((each) => this.folded(each)))) {
+        const names = this.namesByTitle.get(title) ?? new Map<string, Set<string | null>>();
+        const lifters = names.get(key) ?? new Set<string | null>();
+        lifters.add(lifter);
+        names.set(key, lifters);
         this.namesByTitle.set(title, names);
       }
     }
@@ -39,40 +65,58 @@ export class GroupMembers {
     return folded;
   }
 
-  entered({ name, meet }: Pick<RankedFields, 'name' | 'meet'>): boolean {
-    return this.namesByTitle.get(this.folded(meet))?.has(normalizeName(name)) ?? false;
-  }
-
-  namesAt(titles: readonly string[]): string[] {
-    const names = new Map<string, string>();
-    for (const title of titles) for (const [key, name] of this.namesByTitle.get(this.folded(title)) ?? []) names.set(key, name);
-    return [...names.values()].sort(compareBytes);
+  entered(row: RankedFields, { shared, unlinked }: { shared: boolean; unlinked: boolean }): boolean {
+    const title = this.folded(row.meet);
+    const name = normalizeName(row.name);
+    const entered = this.namesByTitle.get(title)?.get(name);
+    if (!entered) return false;
+    const id = countedLifterOf(row);
+    const verified = id !== null && entered.has(id);
+    if (verified && !unlinked) return true;
+    if (this.ambiguous.get(title)?.has(name)) return false;
+    return id === null || verified || (!shared && entered.has(null));
   }
 }
 
 const lifterOf = ({ row }: GroupResult) => countedRowKey(row);
 
-const liftOf = (row: RankedFields) => `${row.date} ${numbersLifted(row)}`;
+export const hasUnlinkedResultsFor = (history: readonly RankedFields[], entrant: string): boolean =>
+  soleLifter(history) === entrant && history.some((row) => countedLifterOf(row) === null);
 
-export function withTotalPrs(history: readonly RankedFields[]): GroupResult[] {
-  return [...groupBy(history, countedRowKey).values()].flatMap((rows) => {
-    const prs = new Set(prMarks(rows).set.total.map((index) => liftOf(itemAt(rows, index))));
-    return rows.map((row) => ({ row, totalPr: prs.has(liftOf(row)) }));
+function creditedTo(history: readonly RankedFields[], entrant: LifterFacts | null): RankedFields[] {
+  if (!entrant || soleLifter(history) !== entrant.athleteId) return [...history];
+  return history.map((row) =>
+    countedLifterOf(row) === null && fitsDivision(row, entrant) ? { ...row, sole_lifter_id: entrant.athleteId } : row);
+}
+
+export function withTotalPrs(history: readonly RankedFields[], entrant: LifterFacts | null = null): GroupResult[] {
+  const unlinked = new Set<RankedFields>();
+  const credited = creditedTo(history, entrant);
+  credited.forEach((row, index) => {
+    if (countedLifterOf(itemAt(history, index)) === null) unlinked.add(row);
+  });
+  return [...groupBy(credited, countedRowKey).values()].flatMap((rows) => {
+    const indexes = performanceIndexes(rows);
+    const prs = new Set(prMarks(rows).set.total.map((index) => itemAt(indexes, index)));
+    return rows.map((row, index) => ({ row, totalPr: prs.has(itemAt(indexes, index)), unlinked: unlinked.has(row) }));
   });
 }
 
-export type GroupMeet = { titles: string[]; years: string[] };
+type Participant = { name: string; lifter: string | null };
 
-export function meetsOf(results: readonly GroupResult[]): GroupMeet[] {
-  const meets = new Map<string, { titles: Set<string>; years: Set<string> }>();
-  for (const { row } of results) {
-    const key = normalizeName(row.meet);
-    const meet = meets.get(key) ?? { titles: new Set<string>(), years: new Set<string>() };
-    meet.titles.add(row.meet);
-    meet.years.add(yearOf(row.date));
-    meets.set(key, meet);
-  }
-  return [...meets.values()].map(({ titles, years }) => ({ titles: [...titles].sort(compareBytes), years: [...years] }));
+export function meetsOf(results: readonly GroupResult[]) {
+  return [...groupBy(results, ({ row }) => normalizeName(row.meet)).values()].map((edition) => {
+    const titles = new Set<string>();
+    const years = new Set<string>();
+    const members = new Map<string, Participant>();
+    for (const { row, unlinked } of edition) {
+      titles.add(row.meet);
+      years.add(yearOf(row.date));
+      const lifter = unlinked ? null : countedLifterOf(row);
+      members.set(countedKey(lifter, normalizeName(row.name)), { name: row.name, lifter });
+    }
+    return { titles: [...titles].sort(compareBytes), years: [...years], members: [...members.values()] };
+  });
 }
 
 export function medalsByYear(answers: readonly { years: readonly string[]; medals: readonly EditionMedals[] }[]): Map<string, MedalCounts> {

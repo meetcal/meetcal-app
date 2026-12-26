@@ -46,8 +46,16 @@
           "gender": "Men",
           "record_type": "USAW",
           "snatch_by": null,
-          "cj_by": null,
-          "total_by": null
+          "cj_by": {
+            "name": "Record Holder Four",
+            "date": "2025-11-08",
+            "location": "Fixture City"
+          },
+          "total_by": {
+            "name": "Record Holder Four",
+            "date": "2025-11-08",
+            "location": null
+          }
         },
         {
           "age_category": "Senior",
@@ -58,8 +66,16 @@
           "gender": "Men",
           "record_type": "USAW",
           "snatch_by": null,
-          "cj_by": null,
-          "total_by": null
+          "cj_by": {
+            "name": "Record Holder Three",
+            "date": "2026-01-04",
+            "location": null
+          },
+          "total_by": {
+            "name": "Record Holder Three",
+            "date": null,
+            "location": "Fixture City"
+          }
         }
       ]
     },

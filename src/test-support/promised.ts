@@ -30,7 +30,7 @@ export const saveAthleteHistoryBatch = promising(athleteHistoriesSaved);
 export const findAthleteNamesWithoutHistory = promising(namesWithoutHistory);
 export const getAllCachedLiftingResultsForAthlete = promising(cachedAthleteResults);
 export const getAllCachedLiftingResultsForAthletes = promising(cachedResults);
-export const saveAthleteBestsBatch = promising(athleteBestsSaved);
+export const saveAthleteBestsBatch = promising((bests: Parameters<typeof athleteBestsSaved>[0], fetchedAt?: number) => athleteBestsSaved(bests, 'lookup', fetchedAt));
 export const getStoredAthleteBestsForNames = promising(storedAthleteBests);
 export const readBrowsedAthleteResults = promising(browsedResults);
 export const saveBrowsedAthleteResults = promising(browsedResultsSaved);

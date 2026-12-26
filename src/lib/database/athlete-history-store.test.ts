@@ -1,4 +1,6 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
+import { rowsForRequest } from "@/lib/athlete-results-route";
+import { deriveDownloadedBests, emptyBests } from "@/lib/year-bests";
 import { initStore } from "@/lib/database/offline-store-index";
 import { liftingResultsStorageKey } from "@/lib/database/offline-storage-keys";
 import { clearStorage, failNextWriteOf, storeItem } from "@/test-support/stored";
@@ -77,6 +79,20 @@ describe("getAllCachedLiftingResultsForAthletes", () => {
     const byName = await getAllCachedLiftingResultsForAthletes(["Jane Doe"]);
 
     expect(byName["Jane Doe"]).toHaveLength(2);
+  });
+
+  it("keeps namesakes and division rows distinct without guessing which membership owns them", async () => {
+    const name = "Jane Doe";
+    const first = row({ lifter_id: "a", age: "Open" });
+    const second = row({ lifter_id: "b", age: "Open", cj_best: 120, total: 210 });
+    const junior = row({ lifter_id: "a", age: "Junior" });
+    await saveMeetLiftingResults("Meet A", [first, second, junior]);
+    const cached = await getAllCachedLiftingResultsForAthlete(name);
+    expect(cached).toHaveLength(3);
+    expect(rowsForRequest(cached, { name, lifter: "a" }).map((r) => r.age)).toEqual(["Open", "Junior"]);
+    expect(rowsForRequest(cached, { name, membership: "b" })).toEqual([]);
+    expect(rowsForRequest(cached, { name })).toEqual([]);
+    expect(deriveDownloadedBests(cached)).toEqual(emptyBests());
   });
 
   it("de-duplicates the same row cached under two meets", async () => {

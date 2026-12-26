@@ -60,7 +60,7 @@
                     "weightClass": "58",
                     "entryTotal": 145,
                     "key": "200004|dee builder",
-                    "rosterId": "athletes:7",
+                    "rosterId": "athletes:9",
                     "seat": {
                       "session": 1,
                       "platform": "Red"
@@ -76,7 +76,7 @@
                     "weightClass": "58",
                     "entryTotal": 150,
                     "key": "200001|ana builder",
-                    "rosterId": "athletes:6",
+                    "rosterId": "athletes:8",
                     "seat": {
                       "session": 1,
                       "platform": "Red"
@@ -118,7 +118,7 @@
                     "weightClass": "69",
                     "entryTotal": 180,
                     "key": "200002|bea builder",
-                    "rosterId": "athletes:8",
+                    "rosterId": "athletes:10",
                     "seat": {
                       "session": 1,
                       "platform": "Blue"
@@ -169,7 +169,7 @@
                     "weightClass": "79",
                     "entryTotal": 240,
                     "key": "200003|cal builder",
-                    "rosterId": "athletes:9",
+                    "rosterId": "athletes:11",
                     "seat": {
                       "session": 2,
                       "platform": "Red"
@@ -208,7 +208,7 @@
             ]
           }
         ],
-        "previewHash": "6d09e19c8b4d20ed8f356f6632fa00bdc27b6f14aea012d44926862f63a1239b",
+        "previewHash": "7c84ba1bc24755174eff149530a7b657247b015318bc58fe669346b433876be1",
         "changes": {
           "checkedAt": 1790855940000,
           "added": [
@@ -241,7 +241,7 @@
                 "weightClass": "58",
                 "entryTotal": 145,
                 "key": "200004|dee builder",
-                "rosterId": "athletes:7",
+                "rosterId": "athletes:9",
                 "seat": {
                   "session": 1,
                   "platform": "Red"
@@ -314,7 +314,7 @@
                     "weightClass": "63",
                     "entryTotal": 170,
                     "key": "200006|fay builder",
-                    "rosterId": "athletes:10"
+                    "rosterId": "athletes:12"
                   }
                 ],
                 "label": "W 63",
@@ -347,7 +347,7 @@
                     "weightClass": "88",
                     "entryTotal": 260,
                     "key": "200007|gus builder",
-                    "rosterId": "athletes:11"
+                    "rosterId": "athletes:14"
                   }
                 ],
                 "label": "M 88",
@@ -356,7 +356,7 @@
             ]
           }
         ],
-        "previewHash": "9808d1676093ceef8b75d4d5d5e4d473b77a22a958d72c5b31ec8b77f177d0da"
+        "previewHash": "37a8ebe13d1d95ae9055059fe3456011b2cc3f651d85fb6182dfe4cd0ecac67c"
       }
     }
   ]

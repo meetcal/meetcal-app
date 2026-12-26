@@ -1,3 +1,4 @@
+import { MAX_SAVED_SESSION_ATHLETE_NAMES } from "../../convex/lib/requestLimits";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import * as Crypto from "expo-crypto";
 import type { SavedSession } from "@/lib/saved-sessions-store";
@@ -15,7 +16,6 @@ import {
   markSessionBatch,
   markSessionDelete,
   markSessionPut,
-  MAX_SAVED_SESSION_ATHLETE_NAMES,
   mergeServerSessions,
   newDeviceId,
   readOutbox,
@@ -257,7 +257,20 @@ describe("install id for the server's write ordering", () => {
 
     const { device } = await readOutbox(USER);
     expect(device).toMatch(DEVICE);
-    expect(mockDelete).toHaveBeenCalledWith(TOKEN, "a", { device, rev: 4 });
+    expect(mockDelete).toHaveBeenCalledWith(TOKEN, "a", { device, rev: 4, ackThrough: 3 });
+  });
+
+  it("does not report an edit as answered while a refused newer one can bring it back", async () => {
+    const older = await markSessionPut(USER, session("a"));
+    const edit = { ids: ["a"], at: 1 };
+    const newer = await markSessionPut(USER, session("a", { notes: "newer" }), edit);
+    await finishLocalEdit(USER, newer + 1);
+    mockPut.mockRejectedValueOnce(new MeetCalApiError("too long", 400, ""));
+    await flushOutbox(USER, getToken);
+    expect(mockPut.mock.calls.map(([, , , revision]) => revision)).toEqual([
+      { device: expect.any(String), rev: newer, ackThrough: older - 1 },
+      { device: expect.any(String), rev: older, ackThrough: older - 1 },
+    ]);
   });
 
   it("holds the queue when storage will not keep the id", async () => {

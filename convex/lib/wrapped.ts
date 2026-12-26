@@ -1,8 +1,15 @@
 import { attemptsOf } from './attempts';
 import { itemAt } from './json';
+import { FIRST_WRAPPED_YEAR, LAST_WRAPPED_YEAR } from './requestLimits';
+import { apiError, requireNonEmpty } from './validation';
 import type { ApiLiftingResult } from './results';
-import { daysBetween } from './dates';
+import { distinctLifts, type LiftedRow, withinOneEdition } from './performances';
+import { ATHLETE_LABEL_SEPARATOR, athleteLabel, normalizeName, numberedLabels, wrappedLabelYear } from './names';
+import { countedLifterOf, countedLifters, hasNamesakes } from './lifterKeys';
 import { selectAthlete } from './athleteChoice';
+import { LIFTERS_OF_NAME_MAX } from './boundedRead';
+import { groupOfAge } from './elite';
+import { titleCase } from './normalize';
 import type { SearchAnswer } from './nameSearch';
 import { isPlausibleResult } from './plausible';
 import { compareBytes } from './sort';
@@ -30,39 +37,7 @@ export type WrappedAnswer =
   | { kind: 'tooManyResults'; name: string }
   | { kind: 'none'; suggestions: string[] };
 
-export const MEET_EDITION_SPAN_DAYS = 10;
-
 const wasTaken = (attempt: number | null | undefined): attempt is number => typeof attempt === 'number' && attempt !== 0;
-
-export type LiftedRow = Pick<
-  ApiLiftingResult,
-  'meet' | 'date' | 'snatch1' | 'snatch2' | 'snatch3' | 'snatch_best' | 'cj1' | 'cj2' | 'cj3' | 'cj_best' | 'total'
->;
-
-const meetKey = (meet: string) => meet.trim().toLowerCase();
-
-function withinOneEdition(a: string, b: string): boolean {
-  return daysBetween(a, b) <= MEET_EDITION_SPAN_DAYS;
-}
-
-export const numbersLifted = (row: LiftedRow): string => JSON.stringify([...attemptsOf(row), row.total]);
-
-export function distinctLifts<Row extends LiftedRow>(rows: readonly Row[]): Row[] {
-  const keptBySignature = new Map<string, Row[]>();
-  const kept: Row[] = [];
-  for (const row of rows) {
-    const signature = numbersLifted(row);
-    const sameNumbers = keptBySignature.get(signature) ?? [];
-    const duplicate = sameNumbers.some(
-      (other) => other.date === row.date || (meetKey(other.meet) === meetKey(row.meet) && withinOneEdition(other.date, row.date)),
-    );
-    if (duplicate) continue;
-    sameNumbers.push(row);
-    keptBySignature.set(signature, sameNumbers);
-    kept.push(row);
-  }
-  return kept;
-}
 
 export function isCounted(row: LiftedRow): boolean {
   return isPlausibleResult({
@@ -81,7 +56,7 @@ export function isCounted(row: LiftedRow): boolean {
 function meetEditions(rows: readonly LiftedRow[]): string[] {
   const firstDays = new Map<string, string[]>();
   return rows.map((row) => {
-    const name = meetKey(row.meet);
+    const name = normalizeName(row.meet);
     const editions = firstDays.get(name) ?? [];
     let edition = editions.find((first) => withinOneEdition(first, row.date));
     if (edition === undefined) {
@@ -191,6 +166,44 @@ export function selectWrapped(search: SearchAnswer): WrappedAnswer {
       return choice;
     case 'athlete':
       if (search.truncated) return { kind: 'tooManyResults', name: choice.name };
+      if (hasNamesakes(choice.rows)) return { kind: 'ambiguous', names: [choice.name], truncated: false };
       return { kind: 'athlete', name: choice.name, stats: wrappedStats(inDateOrder(choice.rows)) };
   }
+}
+
+function wrappedYear(year: number) {
+  if (!Number.isInteger(year) || year < FIRST_WRAPPED_YEAR || year > LAST_WRAPPED_YEAR) {
+    throw apiError(400, 'year must be a four-digit year');
+  }
+  return year;
+}
+
+export function wrappedRequest(args: { query: string; year: number; picked?: boolean; pickedYear?: number }) {
+  requireNonEmpty('query', args.query);
+  const year = wrappedYear(args.year);
+  const pickedYear = args.pickedYear === undefined ? undefined : wrappedYear(args.pickedYear);
+  const selection = args.picked ? args.query.trim() : '';
+  const separator = selection.indexOf(ATHLETE_LABEL_SEPARATOR);
+  const name = separator > 0 ? selection.slice(0, separator) : args.query;
+  return { name, labelYear: wrappedLabelYear(selection, year, pickedYear), selection: separator > 0 ? selection : null };
+}
+
+type Profile = { wso?: string; birthYear?: number };
+
+export function wrappedChoices(name: string, year: number, profiles: ReadonlyMap<string | undefined, Profile | null>) {
+  const ids = [...profiles.keys()];
+  const labels = numberedLabels(ids.map((id) => {
+    if (id === undefined) return `${name}${ATHLETE_LABEL_SEPARATOR}Other Results`;
+    const profile = profiles.get(id);
+    const age = profile?.birthYear === undefined ? null : groupOfAge(year - profile.birthYear);
+    return athleteLabel(name, profile?.wso, age === null ? null : titleCase(age));
+  }));
+  return ids.map((id, index) => ({ id, label: itemAt(labels, index) })).sort((a, b) => compareBytes(a.label, b.label));
+}
+
+export function wrappedPeople(history: readonly ApiLiftingResult[]) {
+  const holders = countedLifters(history);
+  const ids: (string | undefined)[] = [...holders].sort().slice(0, LIFTERS_OF_NAME_MAX);
+  if (holders.size !== 1 && history.some((row) => countedLifterOf(row) === null)) ids.push(undefined);
+  return { ids, truncated: holders.size > LIFTERS_OF_NAME_MAX };
 }

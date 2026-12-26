@@ -20,20 +20,9 @@ export function upsertSession(
   session: SavedSession,
 ): SessionUpsert {
   const nextSessions = [...currentSessions];
-
   const existingSessionIndex = nextSessions.findIndex(s => s.id === session.id);
-  let updatedSession: SavedSession;
-  const previousSession =
-    existingSessionIndex >= 0 ? nextSessions[existingSessionIndex] : undefined;
-  if (existingSessionIndex >= 0) {
-    const existingSession = nextSessions[existingSessionIndex];
-    updatedSession = { ...existingSession, ...session };
-  } else {
-    updatedSession = { ...session };
-  }
-  if (updatedSession.athleteNames) {
-    updatedSession.athleteNames = capAthleteNames(updatedSession.athleteNames);
-  }
+  const previousSession = nextSessions[existingSessionIndex];
+  const updatedSession = mergedSession(session, previousSession, false);
   if (existingSessionIndex >= 0) {
     nextSessions[existingSessionIndex] = updatedSession;
   } else {
@@ -151,18 +140,24 @@ export function sessionsFromAthletes(
   });
 }
 
-export function mergeWithStoredSession(
-  sessionToSave: SavedSession,
-  storedSessions: SavedSession[],
-): SavedSession {
-  const existingLocalSession = storedSessions.find(s => s.id === sessionToSave.id);
-  if (!existingLocalSession) return { ...sessionToSave };
-  const combinedNames = [...new Set([...(existingLocalSession.athleteNames || []), ...(sessionToSave.athleteNames || [])])];
-  return {
-    ...existingLocalSession,
-    ...sessionToSave,
-    athleteNames: combinedNames,
-  };
+function mergedSession(session: SavedSession, previous: SavedSession | undefined, includePreviousNames: boolean): SavedSession {
+  const updated = { ...previous, ...session };
+  if (includePreviousNames && previous) {
+    updated.athleteNames = [...new Set([...(previous.athleteNames ?? []), ...(session.athleteNames ?? [])])];
+  }
+  if (updated.athleteNames) updated.athleteNames = capAthleteNames(updated.athleteNames);
+  return updated;
+}
+
+export function mergeSessionBatch(current: SavedSession[], rows: SavedSession[]) {
+  const byId = new Map(current.map((row) => [row.id, row]));
+  const saves = rows.map((row) => {
+    const previousSession = byId.get(row.id);
+    const updatedSession = mergedSession(row, previousSession, true);
+    byId.set(row.id, updatedSession);
+    return { updatedSession, previousSession, isUpdate: previousSession !== undefined };
+  });
+  return { next: [...byId.values()], saves };
 }
 
 export function countSessionsOutsideMeet(

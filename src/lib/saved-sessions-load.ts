@@ -10,8 +10,9 @@ import {
   hasSettledPreOutboxSessions,
   identifyPreOutboxSessions,
   mergeServerSessions,
+  mustRefetchSince,
   readOutbox,
-  refusedSince,
+  requeueLostSessions,
 } from '@/lib/saved-sessions-outbox';
 import { recoverSessions, type SavedSessionsActionDeps } from '@/lib/saved-sessions-actions';
 import {
@@ -179,11 +180,13 @@ async function reconcileWithServer(
     deps.setAuthExpired(false);
     deps.setSyncFailed(false);
 
-    merged = await mergeFetchedList(deps, userId, sessionsFromApi(apiSessions), fetchStartedAt);
+    const answer = await mergeFetchedList(deps, userId, sessionsFromApi(apiSessions), fetchStartedAt);
+    if (answer.requeued) await deps.syncOutbox();
     if (!isCurrent()) return false;
+    merged = answer.merged && !mustRefetchSince(userId, fetchStartedAt);
   }
   if (!merged) {
-    devWarn('Saved sessions: the server kept refusing writes while the list was read; keeping local sessions');
+    devWarn('Saved sessions: the list changed repeatedly while it was being read; keeping local sessions');
     deps.setSyncFailed(true);
   }
   await deps.refreshPendingCount();
@@ -195,25 +198,32 @@ async function mergeFetchedList(
   userId: string,
   serverSessions: SavedSession[],
   fetchStartedAt: number,
-): Promise<boolean> {
+): Promise<{ merged: boolean; requeued: boolean }> {
   const isCurrent = () => deps.store.isActive(userId);
+  const stale = { merged: false, requeued: false };
   return deps.queue.run(async () => {
-    if (!isCurrent()) return false;
-    await recoverSessions(deps, userId, true);
-    const outbox = await readOutbox(userId);
-    if (refusedSince(userId, fetchStartedAt)) return false;
+    if (!isCurrent()) return stale;
+    const stored = await recoverSessions(deps, userId, true);
+    let outbox = await readOutbox(userId);
+    const requeued = outbox.lostChanges === true;
+    if (requeued) {
+      const onServer = new Set(serverSessions.map(({ id }) => id));
+      await requeueLostSessions(userId, stored.filter(({ id }) => !onServer.has(id)));
+      outbox = await readOutbox(userId);
+    }
+    if (mustRefetchSince(userId, fetchStartedAt)) return { merged: false, requeued };
     const merged = mergeServerSessions(
       serverSessions,
       outbox,
       deliveriesSince(userId, fetchStartedAt),
     );
-    if (!isCurrent()) return false;
+    if (!isCurrent()) return stale;
     if (merged.length === 0) {
       await removeStoredSessions(deps.store, userId);
     } else {
       await deps.commitSessions(merged);
     }
-    return true;
+    return { merged: true, requeued };
   });
 }
 

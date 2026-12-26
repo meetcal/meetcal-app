@@ -4,7 +4,7 @@ import { CompactMeetResultCard } from "@/components/athlete-results/CompactMeetR
 import { ThemedText } from "@/components/ui/ThemedText";
 import { useAppColors } from "@/hooks/useAppColors";
 import { useAthleteResults } from "@/hooks/useAthleteResults";
-import { useLastYearBests } from "@/hooks/useLastYearBests";
+import { bestsForHistory } from "@/hooks/useLastYearBests";
 import { useRequirePremium } from "@/hooks/useRequirePremium";
 import type { AthleteRequest } from "@/lib/api/results-api";
 import type { LifterPick } from "@/lib/athlete-selection";
@@ -34,7 +34,6 @@ export function AthletePane({
   const colors = useAppColors();
   const { requirePremium, access } = useRequirePremium();
   const canSeeResults = access === "granted";
-  const bests = useLastYearBests(athlete.name, canSeeResults);
 
   const athleteKey = startListAthleteKey(athlete);
   const request = useMemo<AthleteRequest>(
@@ -56,7 +55,7 @@ export function AthletePane({
         athlete={athlete}
         session={session}
         access={access}
-        bests={bests}
+        bests={bestsForHistory(results)}
         onUnlock={unlock}
         colors={colors}
       />

@@ -8,7 +8,7 @@ import { RESET_ALL_MEETS } from '@/lib/saved-sessions-outbox';
 import { writeSessionData } from '@/lib/saved-sessions-store';
 import { hasWatchBridge } from '@/utils/watchBridge';
 
-export const MAX_SESSION_EDIT_TIMES = 200;
+export const MAX_SESSION_EDIT_TIMES = 500;
 
 export interface SessionEditTimes {
   sessions: Record<string, number>;

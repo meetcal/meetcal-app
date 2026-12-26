@@ -37,12 +37,9 @@ jest.mock("@/lib/database/athlete-history-store", () => ({
   cachedResults: (...args: any[]) => mockAttempted(() => mockGetAllCachedLiftingResultsForAthletes(...args)),
 }));
 jest.mock("@/lib/database/athlete-bests-store", () => ({
+  ...jest.requireActual("@/lib/database/athlete-bests-store"),
   storedAthleteBests: (...args: any[]) => mockAttempted(() => mockGetStoredAthleteBestsForNames(...args)),
   athleteBestsSaved: (...args: any[]) => mockAttempted(() => mockSaveAthleteBestsBatch(...args)),
-  hasAnyAthleteBest: (...args: any[]) =>
-    jest.requireActual("@/lib/database/athlete-bests-store").hasAnyAthleteBest(...args),
-  isAthleteBestsFresh: (...args: any[]) =>
-    jest.requireActual("@/lib/database/athlete-bests-store").isAthleteBestsFresh(...args),
 }));
 
 function answerWindow(bests: { bestSnatch: number; bestCJ: number; bestTotal: number }) {
@@ -119,7 +116,7 @@ describe("loadBests for one athlete", () => {
     expect(mockLatestRows).not.toHaveBeenCalled();
     expect(mockSaveAthleteBestsBatch).toHaveBeenCalledWith({
       "Recent Athlete": { snatch_best: 100, cj_best: 120, total: 220 },
-    });
+    }, "lookup");
   });
 
   it("falls back to the MOST RECENT meet only (not career bests) for a stale athlete", async () => {
@@ -150,7 +147,7 @@ describe("loadBests for one athlete", () => {
     expect(mockLatestRows).toHaveBeenCalledWith(["Stale Athlete"]);
     expect(mockSaveAthleteBestsBatch).toHaveBeenCalledWith({
       "Stale Athlete": { snatch_best: 100, cj_best: 120, total: 220 },
-    });
+    }, "lookup");
   });
 
   it("answers no bests for a never-competed athlete and stores the API's \"no results\"", async () => {
@@ -162,7 +159,7 @@ describe("loadBests for one athlete", () => {
     expect(result).toEqual(bests(0, 0, 0));
     expect(mockSaveAthleteBestsBatch).toHaveBeenCalledWith({
       "Never Competed": { snatch_best: null, cj_best: null, total: null },
-    });
+    }, "lookup");
   });
 
   it("trusts a fresh stored \"no results\" without fetching", async () => {
@@ -532,7 +529,7 @@ describe("loadBests for a list", () => {
     expect(result.Bombed).toEqual(bests(80, 0, 0));
     expect(mockSaveAthleteBestsBatch).toHaveBeenCalledWith({
       Bombed: { snatch_best: 80, cj_best: null, total: null },
-    });
+    }, "lookup");
   });
 });
 

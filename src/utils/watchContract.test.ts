@@ -15,7 +15,8 @@ import {
   WATCH_MESSAGE_KEYS,
   WATCH_SNAPSHOT_FIELDS,
 } from "@/utils/watchContract";
-import { SAVED_WIDGET_ROW_FIELDS, WIDGET_APP_GROUP_ID } from "@/utils/widgetContract";
+import { buildSavedWidgetRows, MAX_WIDGET_SESSIONS } from "@/utils/savedWidget";
+import { WIDGET_APP_GROUP_ID } from "@/utils/widgetContract";
 
 const ROOT = path.join(__dirname, "..", "..");
 const read = (file: string) => fs.readFileSync(path.join(ROOT, file), "utf8");
@@ -57,9 +58,22 @@ describe("what the iPhone sends the watch", () => {
     expect(structFields("WatchSnapshot").sort()).toEqual([...WATCH_SNAPSHOT_FIELDS].sort());
   });
 
-  it("holds the widget's rows for the selected meet only", () => {
-    expect(content.saved_sessions.map((row) => row.id)).toEqual([session.id]);
-    expect(Object.keys(itemAt(content.saved_sessions, 0)).sort()).toEqual([...SAVED_WIDGET_ROW_FIELDS].sort());
+  it("uses the shared session fields without repeating widget metadata", () => {
+    const fixture: unknown = JSON.parse(read("scripts/siri-wire/watch.json"));
+    expect({ sent_at_ms: 1000, ...content }).toEqual(fixture);
+  });
+
+  it("sends every saved session even past the phone widget display limit", () => {
+    const rows = Array.from({ length: MAX_WIDGET_SESSIONS + 1 }, (_, i) => ({
+      ...session, id: String(i), sessionNumber: i + 1,
+    }));
+    const snapshot = buildWatchSnapshotContent({
+      userId: "user_1", selectedMeet: session.meet, timeZone: "America/Denver",
+      savedSessions: rows, handledChangeIds: ["last"],
+    });
+    expect(buildSavedWidgetRows(rows, "America/Denver")).toHaveLength(MAX_WIDGET_SESSIONS);
+    expect(snapshot.saved_sessions.map((row) => row.session_number)).toEqual(rows.map((row) => row.sessionNumber));
+    expect(snapshot.handled_changes).toEqual(["last"]);
   });
 
   it("holds no sessions once the account is signed out", () => {

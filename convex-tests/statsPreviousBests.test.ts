@@ -1,5 +1,5 @@
 import { fakeDb } from './support/fakeDb';
-import { computeStats, previousBests, statsPreviousBestKeys, type PreviousBest } from '../convex/lib/clubStats';
+import { computeStats, previousBests, statsInputs, type PreviousBest } from '../convex/lib/clubStats';
 
 type Row = Record<string, unknown>;
 
@@ -42,7 +42,7 @@ async function statsRows(known?: PreviousBest[], club?: string) {
 
 async function everyPreviousBest() {
   const ctx = { db: fakeDb(tables).db } as never;
-  return await previousBests(ctx, await statsPreviousBestKeys(ctx, 'Nationals'));
+  return await previousBests(ctx, (await statsInputs(ctx, 'Nationals')).wanted);
 }
 
 const readsBeyondTheMeet = async (known: PreviousBest[], club?: string) =>

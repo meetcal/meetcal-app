@@ -358,8 +358,18 @@ function seed() {
         cjBy: { name: 'Record Holder Two' },
       },
       { recordType: 'USAW', ageCategory: 'Senior', gender: 'Women', weightClass: '71kg', totalRecord: 260 },
-      { recordType: 'USAW', ageCategory: 'Senior', gender: 'Men', weightClass: '94kg', snatchRecord: 165, cjRecord: 201, totalRecord: 366 },
-      { recordType: 'USAW', ageCategory: 'Senior', gender: 'Men', weightClass: '88+kg', snatchRecord: 158, cjRecord: 195, totalRecord: 353 },
+      {
+        recordType: 'USAW', ageCategory: 'Senior', gender: 'Men', weightClass: '94kg',
+        snatchRecord: 165, cjRecord: 201, totalRecord: 366,
+        cjBy: { name: 'Record Holder Three', date: '2026-01-04' },
+        totalBy: { name: 'Record Holder Three', location: 'Fixture City' },
+      },
+      {
+        recordType: 'USAW', ageCategory: 'Senior', gender: 'Men', weightClass: '88+kg',
+        snatchRecord: 158, cjRecord: 195, totalRecord: 353,
+        cjBy: { name: 'Record Holder Four', date: '2025-11-08', location: 'Fixture City' },
+        totalBy: { name: 'Record Holder Four', date: '2025-11-08' },
+      },
       { recordType: 'BWL', ageCategory: 'Senior', gender: 'Men', weightClass: '94kg', snatchRecord: 160, cjRecord: 200, totalRecord: 355, totalBy: { name: 'Standard' } },
       { recordType: 'WCH', ageCategory: 'Senior', gender: 'Men', weightClass: '94kg', snatchRecord: 170, cjRecord: 205, totalRecord: 372, totalBy: { name: 'Canadian Holder', date: '2025-05-18' } },
     ],
@@ -390,6 +400,8 @@ function seed() {
         snatchRecord: 95,
         cjRecord: 118,
         totalRecord: 210,
+        snatchBy: { name: 'Wso Holder', date: '2025-05-05', location: 'Raleigh' },
+        cjBy: { name: 'Standard' },
         totalBy: { name: 'Wso Holder', date: '2025-05-05', location: 'Raleigh' },
       },
       { wso: WSO, ageCategory: 'Youth 16-17', gender: 'Men', weightClass: '73kg', snatchRecord: 100 },
@@ -456,6 +468,11 @@ async function signingKey(): Promise<string> {
 async function seededContext(fn: string) {
   const world = fn in WEBSITE_FUNCTIONS ? await websiteSeed(USER, NOW) : { ...seed(), device_logins: await deviceLogins() };
   const store = fakeMutationCtx(world, [{ _id: '_storage:fixture', _creationTime: NOW - 1_000, size: 52_000, contentType: 'application/pdf' }]);
+  if (fn === 'results:wrapped') {
+    await store.db.insert('lifting_results', result(TWIN, '2026-05-01', 'Spring Twin Open', {
+      age: "Men's 16-17 Age Group 79kg", lifterId: '30003', lifterMatch: 'history',
+    }));
+  }
   await writeView(
     { db: store.db } as never,
     RESULT_NAMES_VIEW,

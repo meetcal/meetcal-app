@@ -165,6 +165,37 @@ describe("a WSO's meet stats", () => {
     expect(florida.total_athletes).toBe(2);
   });
 
+  it('keeps a same-name, same-class unattached pair separate live and in current and legacy stats views', async () => {
+    const name = 'Alex Kim';
+    const fake = fakeDb({
+      athletes: [
+        { ...athlete(name, 'Unattached', 'Florida'), entryTotal: 160, memberId: '111111' },
+        { ...athlete(name, 'Unattached', 'Georgia'), entryTotal: 180, memberId: '222222' },
+      ],
+      lifter_names: ['a', 'b'].map((athleteId) => ({ athleteId, nameKey: 'alex kim' })),
+      lifter_memberships: [{ membership: '111111', athleteId: 'a' }, { membership: '222222', athleteId: 'b' }],
+      lifting_results: [{ ...result(name, 70, 90), lifterId: 'a' }, { ...result(name, 80, 100), lifterId: 'b' }],
+    });
+    const ctx = { db: fake.db, auth: ANONYMOUS_AUTH } as never;
+    const check = async () => {
+      for (const [wso, total] of [['Florida', 160], ['Georgia', 180]] as const) {
+        const stats = await handlerOf<Row, ReturnType<typeof wsoStats>>(wsoMeetStats)(ctx, { wso, meet: 'Open' });
+        expect(stats.athlete_results.map((r) => r.total)).toEqual([total]);
+        expect(stats.members.map((r) => r.total)).toEqual([total]);
+        expect(JSON.stringify(stats)).not.toMatch(/111111|222222/);
+      }
+    };
+    await check();
+    const { rows } = await computeStats(ctx, 'Open');
+    for (const stored of [rows, rows.map((row) => ({ ...row, memberId: undefined }))]) {
+      await writeView(ctx, meetKey('Open', 'stats'), jsonChunks(statsViewItems(stored, [])), [{ table: 'lifting_results', version: 1 }], { meta: '2026-06-20' });
+      await check();
+    }
+    const mixed = rows.map((row) => ({ ...row, total: 340 }));
+    await writeView(ctx, meetKey('Open', 'stats'), jsonChunks([['club_counts', []], ...mixed]), [{ table: 'lifting_results', version: 1 }], { meta: '2026-06-20' });
+    await check();
+  });
+
   it("say whether the meet's start list names every entry's WSO, some of them or none", () => {
     const entry = (name: string, wso: string | undefined) => ({ ...athlete(name, 'North', wso), entryTotal: 100 });
     expect(wsoStats([], [entry('Ann', 'Carolina'), entry('Bea', 'Florida')] as never, 'Carolina').wso_coverage).toBe('full');

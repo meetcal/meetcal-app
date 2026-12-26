@@ -1,10 +1,20 @@
 import type { Doc } from '../_generated/dataModel';
 import type { QueryCtx } from '../_generated/server';
-import { MEMBER_REGISTRATIONS_MAX, MEMBERSHIPS_OF_LIFTER_MAX, readAll } from './boundedRead';
+import { MEMBER_REGISTRATIONS_MAX, MEMBERSHIPS_OF_LIFTER_MAX, NAMES_OF_LIFTER_MAX, readAll } from './boundedRead';
+import { isShownByDefault } from './federations';
+import { federationOfSiteId } from './sport80Sites';
+import { type HistoryMatch, matchesHistory } from './lifterKeys';
 import { markOf, readHistories } from './history';
 import { namesOfLifter } from './lifterCandidates';
-import { memberIdNamesLifter } from './memberIds';
-import { newestSpelling } from './names';
+import { INDEX_RANGES_ONE_QUERY_MAY_READ, type DocumentBudget } from './readBudget';
+import { TIMELINE_READ_BATCH } from './meetReads';
+import { hasNoMemberId, memberIdNamesLifter } from './memberIds';
+import { MAX_NAME_LIST_LEN } from './requestLimits';
+import { apiError, requireNameList, requireTextList } from './validation';
+import type { Histories } from './nameSearch';
+import { normalizeName } from './names';
+import { newestSpelling } from './nameSpelling';
+import { withPerformanceIds } from './performanceIds';
 import { prMarks, type PrMarks } from './prs';
 import { bestsSince, ZERO_BESTS, type ApiLiftingResult, type YearBests } from './results';
 import { compareBytes } from './sort';
@@ -71,7 +81,7 @@ export function athleteResults(lifter: LifterCard | null, rows: readonly ApiLift
     kind: 'results',
     lifter,
     ...(province ? { province } : {}),
-    json: JSON.stringify(rows),
+    json: JSON.stringify(withPerformanceIds(rows)),
     prs: prMarks(rows),
     year_bests: cutoff === undefined ? null : (bestsSince(rows.map(markOf), cutoff) ?? ZERO_BESTS),
   };
@@ -115,9 +125,87 @@ export async function holderOfNumber(ctx: QueryCtx, memberId: string): Promise<{
   return membership && { athleteId: membership.athleteId, nameKeys: await namesOfLifter(ctx, membership.athleteId) };
 }
 
-export async function lifterOfEntry(ctx: QueryCtx, entry: { memberId: string; name: string }): Promise<string | null> {
-  const holder = await holderOfNumber(ctx, entry.memberId);
-  return holder !== null && memberIdNamesLifter(entry, holder.nameKeys) ? holder.athleteId : null;
+type EnteredMember = { memberId: string; name: string };
+type NumberHolder = Awaited<ReturnType<typeof holderOfNumber>>;
+
+function matchedHolder(entry: EnteredMember, holder: NumberHolder | undefined): string | null {
+  return holder && memberIdNamesLifter(entry, holder.nameKeys) ? holder.athleteId : null;
+}
+
+export async function lifterOfEntry(ctx: QueryCtx, entry: EnteredMember): Promise<string | null> {
+  return matchedHolder(entry, await holderOfNumber(ctx, entry.memberId));
+}
+
+const RANGES_PER_MEMBER = 2;
+const MAX_HOLDER_DOCS = 1 + NAMES_OF_LIFTER_MAX;
+
+export const membershipCapacity = (otherRanges: number): number =>
+  Math.floor((INDEX_RANGES_ONE_QUERY_MAY_READ - otherRanges) / RANGES_PER_MEMBER);
+
+type MemberRead = { otherRanges: number; documents: DocumentBudget; overflow: string };
+
+async function readHolders(ctx: QueryCtx, ids: readonly string[], budget?: MemberRead) {
+  const holders = new Map<string, NumberHolder>();
+  if (budget && ids.length > membershipCapacity(budget.otherRanges)) throw apiError(413, budget.overflow);
+  for (let start = 0; start < ids.length;) {
+    const room = budget ? Math.max(1, Math.floor(budget.documents.left / MAX_HOLDER_DOCS)) : TIMELINE_READ_BATCH;
+    const page = ids.slice(start, start + Math.min(room, TIMELINE_READ_BATCH));
+    const read = await Promise.all(page.map(async (id) => [id, await holderOfNumber(ctx, id)] as const));
+    for (const [id, holder] of read) {
+      holders.set(id, holder);
+      if (budget && holder) {
+        budget.documents.left -= 1 + holder.nameKeys.length;
+        if (budget.documents.left < 0) throw apiError(413, budget.overflow);
+      }
+    }
+    start += page.length;
+  }
+  return holders;
+}
+
+async function entryHolders<Entry extends EnteredMember>(ctx: QueryCtx, entries: readonly Entry[], budget?: MemberRead) {
+  const ids = [...new Set(entries.map((entry) => entry.memberId).filter((id) => id && !hasNoMemberId(id)))];
+  const holders = await readHolders(ctx, ids, budget);
+  const matched = new Map<Entry, NonNullable<NumberHolder>>();
+  for (const entry of entries) {
+    const holder = holders.get(entry.memberId);
+    if (holder && matchedHolder(entry, holder)) matched.set(entry, holder);
+  }
+  return matched;
+}
+
+export async function liftersOfEntries<Entry extends EnteredMember>(ctx: QueryCtx, entries: readonly Entry[], budget?: MemberRead): Promise<Map<Entry, string>> {
+  const holders = await entryHolders(ctx, entries, budget);
+  return new Map([...holders].map(([entry, holder]) => [entry, holder.athleteId]));
+}
+
+export async function requestedLifters(ctx: QueryCtx, histories: Histories, entries: readonly EnteredMember[]) {
+  requireTextList('memberships', entries.map(({ memberId }) => memberId), MAX_NAME_LIST_LEN);
+  requireNameList(entries.map(({ name }) => name));
+  const candidates = entries.filter((entry) => histories.get(normalizeName(entry.name))?.length);
+  const holders = await entryHolders(ctx, candidates);
+  const matches = new Map<EnteredMember, HistoryMatch>();
+  const unmatched = new Map<EnteredMember, NonNullable<NumberHolder>>();
+  const missing = new Set<string>();
+  for (const [entry, holder] of holders) {
+    const { athleteId, nameKeys } = holder;
+    if (!isShownByDefault(federationOfSiteId(athleteId))) continue;
+    matches.set(entry, athleteId);
+    const rows = histories.get(normalizeName(entry.name)) ?? [];
+    if (rows.some((row) => matchesHistory(row, athleteId))) continue;
+    if (rows.some((row) => matchesHistory(row, { unclaimedFor: athleteId }))) {
+      unmatched.set(entry, holder);
+      for (const key of nameKeys) if (!histories.has(key)) missing.add(key);
+    }
+  }
+  const reads = histories.size + RANGES_PER_MEMBER * candidates.length + missing.size + 2;
+  if (reads > INDEX_RANGES_ONE_QUERY_MAY_READ) throw apiError(413, 'Too many alternate lifter names in one request');
+  const aliases = missing.size ? await readHistories(ctx, [...missing]) : new Map<string, ApiLiftingResult[]>();
+  for (const [entry, { athleteId, nameKeys }] of unmatched) {
+    const linked = nameKeys.some((key) => (histories.get(key) ?? aliases.get(key))?.some((row) => matchesHistory(row, athleteId)));
+    if (!linked) matches.set(entry, { unclaimedFor: athleteId });
+  }
+  return entries.map((entry) => matches.get(entry) ?? null);
 }
 
 export async function membershipsOfLifter(ctx: QueryCtx, athleteId: string): Promise<string[]> {

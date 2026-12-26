@@ -6,7 +6,7 @@ import { normalizeAthleteName } from '@/lib/athletes';
 import { createWriteChain, inTurn } from '@/lib/data/write-chain';
 import { logged, loggedAs, removeStored, storedText, storeJson, type StorageFailed } from '@/lib/device-storage';
 
-const HISTORY_SYNCED_AT_KEY = '@meet_history_synced_at_v1';
+const HISTORY_SYNCED_AT_KEY = '@meet_history_synced_at_v2';
 
 export const HISTORY_REFRESH_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 

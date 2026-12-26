@@ -1,3 +1,4 @@
+import { timelineMeta } from '../convex/lib/meetData';
 import { itemAt } from '../convex/lib/json';
 import { normalizeName } from '../convex/lib/names';
 import { meetKey } from '../convex/lib/viewKeys';
@@ -141,12 +142,13 @@ describe('timelines rebuilt for the entrants whose results changed', () => {
 
 describe('timelines are built from the whole roster when the stored view cannot be updated', () => {
   const storeView = (world: World, items: readonly unknown[], horizon?: string) =>
-    writeView(world.ctx, meetKey(MEET, 'timelines'), jsonChunks(items), [], { meta: horizon });
+    writeView(world.ctx, meetKey(MEET, 'timelines'), jsonChunks(items), [], { meta: horizon && timelineMeta(horizon) });
 
   const staleBo: unknown[] = [['names', ANN_AND_BO], ['ann lee', []], ['bo diaz', []]];
 
   it.each([
     { what: 'there is none', store: async () => {} },
+    { what: 'it predates lifter-aware bests', store: (world: World) => writeView(world.ctx, meetKey(MEET, 'timelines'), jsonChunks(staleBo), [], { meta: HORIZON }) },
     { what: 'it has no horizon', store: (world: World) => storeView(world, staleBo) },
     { what: 'its horizon is later than today’s', store: (world: World) => storeView(world, staleBo, '2023-12-21') },
     { what: 'one of several changed athletes is not in it', changed: ['ann lee', 'bo diaz'], store: (world: World) => storeView(world, [['names', ['Bo Diaz']], ['bo diaz', []]], HORIZON) },
@@ -171,7 +173,7 @@ describe('timelines are built from the whole roster when the stored view cannot 
   ])('because it holds $what, which it says in the log', async ({ chunks }) => {
     const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
     const world = annAndBo();
-    await writeView(world.ctx, meetKey(MEET, 'timelines'), chunks, [], { meta: HORIZON });
+    await writeView(world.ctx, meetKey(MEET, 'timelines'), chunks, [], { meta: timelineMeta(HORIZON) });
     await world.build(['ann lee']);
     expect(await world.stored()).toEqual(await world.builtInFull());
     expect(warn).toHaveBeenCalledWith(expect.stringContaining(`stored timelines of ${MEET}`), expect.any(Error));

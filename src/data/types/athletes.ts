@@ -41,6 +41,9 @@ export interface AthleteMeetResult {
   cj_best: number | null;
   total: number | null;
   lifter_id?: string;
+  sole_lifter_id?: string;
+  matched_memberships?: string[];
+  other_memberships?: string[];
 }
 
 export type LifterCard = { id: string; name: string; label: string };
@@ -50,7 +53,7 @@ export type LifterChoice = LifterCard & { results: number; latestDate: string };
 export type PRIndexes = { snatch: number; cj: number; total: number };
 
 export type AthleteLookup =
-  | { kind: 'results'; lifter: LifterCard | null; rows: AthleteMeetResult[]; prs: PRIndexes }
+  | { kind: 'results'; lifter: LifterCard | null; rows: AthleteMeetResult[]; prs: PRIndexes; yearBests?: AthleteBests }
   | { kind: 'choose'; name: string; lifters: LifterChoice[]; otherResults: number };
 
 export interface AthleteBests {

@@ -272,7 +272,7 @@ export default defineSchema({
     updatedAt: v.number(),
   })
     .index('by_userId_and_sessionId_and_device', ['userId', 'sessionId', 'device'])
-    .index('by_userId_and_updatedAt', ['userId', 'updatedAt']),
+    .index('by_userId_and_device_and_rev', ['userId', 'device', 'rev']),
 
   saved_session_resets: defineTable({
     userId: v.string(),
@@ -282,7 +282,7 @@ export default defineSchema({
     updatedAt: v.number(),
   })
     .index('by_userId_and_device_and_meet', ['userId', 'device', 'meet'])
-    .index('by_userId_and_updatedAt', ['userId', 'updatedAt']),
+    .index('by_userId_and_device_and_rev', ['userId', 'device', 'rev']),
 
   meet_result_titles: defineTable({ meet: v.string(), title: v.string() })
     .index('by_meet', ['meet'])
@@ -499,6 +499,7 @@ export default defineSchema({
     nameKey: v.string(),
     latest: v.string(),
     marks: v.string(),
+    sharedName: v.optional(v.boolean()),
   }).index('by_nameKey', ['nameKey']),
 
   data_versions: defineTable({

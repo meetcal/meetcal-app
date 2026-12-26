@@ -3,7 +3,7 @@ import { MeetName } from '@/data/types/meet';
 import { readLatestSchedule } from '@/lib/database/latest-schedule';
 import { posthog } from '@/lib/posthog';
 import {
-  mergeWithStoredSession,
+  mergeSessionBatch,
   revertRefusedSave,
   sessionsFromAthletes,
   upsertSession,
@@ -318,13 +318,7 @@ export async function saveAllFromAthletes(
     if (total === 0) return { total, saved: 0 };
 
     const recorded = await deps.queue.run(async () => {
-      let sessions = await recoverSessions(deps, userId);
-      const saves = rows.map((row) => {
-        const upsert = upsertSession(sessions, mergeWithStoredSession(row, sessions));
-        sessions = upsert.nextSessions;
-        const { updatedSession, previousSession, isUpdate } = upsert;
-        return { updatedSession, previousSession, isUpdate };
-      });
+      const { saves, next: sessions } = mergeSessionBatch(await recoverSessions(deps, userId), rows);
       const edit = { ids: rows.map((row) => row.id), at: Date.now() };
       const revs = await stageEdit(deps, userId, sessions, edit, () =>
         markSessionBatch(userId, saves.map((save) => save.updatedSession), edit));

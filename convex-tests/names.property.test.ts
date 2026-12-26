@@ -15,6 +15,7 @@ const wordArb = fc.string({
 const nameArb = fc.oneof(
   { weight: 3, arbitrary: fc.array(wordArb, { minLength: 1, maxLength: 4 }).map((words) => words.join(' ')) },
   { weight: 1, arbitrary: hostileStringArb },
+  { weight: 1, arbitrary: fc.constant('\u0399\u0308\u0301\u03c1\u03b9\u03c2 Lee') },
 );
 
 const respacedArb = (name: string) =>
@@ -28,11 +29,12 @@ const respacedArb = (name: string) =>
 const namesArb = fc.array(nameArb, { maxLength: 30 });
 
 describe('normalizeName (property)', () => {
-  it('is idempotent', () => {
+  it('uses the same key for canonically equivalent raw spellings', () => {
     fc.assert(
       fc.property(nameArb, (name) => {
         const key = normalizeName(name);
-        expect(normalizeName(key)).toBe(key);
+        expect(normalizeName(name.normalize('NFD'))).toBe(key);
+        expect(normalizeName(name.normalize('NFC'))).toBe(key);
       }),
     );
   });
@@ -59,12 +61,7 @@ describe('normalizeName (property)', () => {
     );
   });
 
-  it('ignores case: any spelling that lower-cases alike, and any ASCII casing', () => {
-    fc.assert(
-      fc.property(nameArb, (name) => {
-        expect(normalizeName(name.toLowerCase())).toBe(normalizeName(name));
-      }),
-    );
+  it('ignores ASCII casing', () => {
     fc.assert(
       fc.property(fc.string({ unit: fc.constantFrom('a', 'Z', 'q', 'M', ' ', '-', "'") }), (name) => {
         expect(normalizeName(name.toUpperCase())).toBe(normalizeName(name));

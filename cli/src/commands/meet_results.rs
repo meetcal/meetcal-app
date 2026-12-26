@@ -1,9 +1,6 @@
-use std::collections::HashMap;
-
 use anyhow::{Result, anyhow, bail};
 use clap::Parser;
 use meetcal_wire::answers::LiftingResult;
-use meetcal_wire::names::fold;
 use tokio::task::JoinSet;
 
 use crate::types::editions::{EditionSummary, MeetSummary};
@@ -15,6 +12,7 @@ use crate::utils::{
     meet_names::{SPONSOR_WORDS, editions_by_year, series_name},
     names::{MAX_NAME_PAGES, NameKind, just_before, meet_names_between, not_found},
     output::{self, Column, Report, Rows, column},
+    performances::{one_row_per_performance, performances},
     stats::{
         Division, Gender, Lift, QPOINTS_LABEL, SINCLAIR_LABEL, row_qpoints, row_sinclair,
         valid_lift, valid_total,
@@ -227,40 +225,6 @@ pub(crate) fn year_in(meet: &str) -> Option<(usize, i32)> {
 }
 
 const GENDERS: [Gender; 2] = [Gender::Men, Gender::Women];
-
-pub(crate) fn performances(rows: &[LiftingResult]) -> Vec<Vec<&LiftingResult>> {
-    type Performance = (String, String, [u64; 7]);
-    let mut in_first_seen_order: Vec<Performance> = Vec::new();
-    let mut rows_of: HashMap<Performance, Vec<&LiftingResult>> = HashMap::new();
-    for row in rows {
-        let lifts = [
-            row.body_weight,
-            row.snatch1,
-            row.snatch2,
-            row.snatch3,
-            row.cj1,
-            row.cj2,
-            row.cj3,
-        ]
-        .map(f64::to_bits);
-        let key = (fold(&row.name), row.date.clone(), lifts);
-        if !rows_of.contains_key(&key) {
-            in_first_seen_order.push(key.clone());
-        }
-        rows_of.entry(key).or_default().push(row);
-    }
-    in_first_seen_order
-        .iter()
-        .filter_map(|performance| rows_of.remove(performance))
-        .collect()
-}
-
-fn one_row_per_performance(rows: &[LiftingResult]) -> Vec<&LiftingResult> {
-    performances(rows)
-        .into_iter()
-        .filter_map(|group| group.first().copied())
-        .collect()
-}
 
 type Score = fn(&LiftingResult) -> Option<f64>;
 

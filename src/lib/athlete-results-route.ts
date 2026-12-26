@@ -1,3 +1,4 @@
+import { hasNamesakes } from '../../convex/lib/lifterKeys';
 import type { AthleteRequest } from '@/lib/api/results-api';
 import type { Href } from 'expo-router';
 
@@ -38,8 +39,21 @@ export function athleteRequestKey(request: AthleteRequest): string {
   return JSON.stringify([request.name, request.lifter ?? '', request.membership ?? '', request.other === true]);
 }
 
-export function rowsForRequest<Row extends { lifter_id?: string }>(rows: Row[], request: AthleteRequest): Row[] {
+type SelectableRow = { lifter_id?: string; sole_lifter_id?: string; matched_memberships?: string[]; other_memberships?: string[] };
+
+export const rowsOfMembership = <Row extends SelectableRow>(rows: readonly Row[], membership: string): Row[] =>
+  rows.filter((row) => row.matched_memberships?.includes(membership));
+
+const namesALifter = (rows: readonly SelectableRow[], membership: string): boolean =>
+  rows.some((row) => row.matched_memberships?.includes(membership) || row.other_memberships?.includes(membership));
+
+const haveSeveralOwners = (rows: readonly SelectableRow[]): boolean =>
+  hasNamesakes(rows) || new Set(rows.map((row) => row.matched_memberships?.join()).filter(Boolean)).size > 1;
+
+export function rowsForRequest<Row extends SelectableRow>(rows: Row[], request: AthleteRequest): Row[] {
   if (request.lifter) return rows.filter((row) => row.lifter_id === request.lifter);
   if (request.other) return rows.filter((row) => row.lifter_id === undefined);
-  return rows;
+  const { membership } = request;
+  const own = membership && namesALifter(rows, membership) ? rowsOfMembership(rows, membership) : rows;
+  return haveSeveralOwners(own) ? [] : own;
 }

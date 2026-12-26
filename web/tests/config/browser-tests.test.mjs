@@ -56,3 +56,37 @@ test("rows a function sends as JSON text are compared too", () => {
 test("a function without a recorded answer cannot be mocked", () => {
   assert.throws(() => assertRecordedKeys("reference:neverRecorded", []), /reference:neverRecorded has no recorded answer/);
 });
+
+test("a fixture cannot be replaced with an invented answer kind or an unrelated container", () => {
+  const recap = wireRow("results:wrapped");
+  for (const invalid of [
+    { ...recap, kind: "madeUp" },
+    { ...recap, kind: 1 },
+    { ...recap, stats: null },
+    { ...recap, stats: [] },
+    { ...recap, stats: { ...recap.stats, bestTotal: "225" } },
+    [recap],
+    null,
+  ]) {
+    assert.throws(() => assertRecordedKeys("results:wrapped", invalid), /results:wrapped/);
+  }
+  const search = wireRow("results:search");
+  assert.throws(() => assertRecordedKeys("results:search", { ...search, choice: { kind: "invented" } }), /choice/);
+  assert.throws(() => assertRecordedKeys("meets:completed", wireRow("meets:completed")), /meets:completed/);
+});
+
+test("an athlete history must contain a JSON string of result rows", () => {
+  const history = wireRow("results:athlete", {}, "", { name: "Avery Fixture" });
+  for (const json of ["{bad", "text", "null", "{}", "[null]", [], null]) {
+    assert.throws(() => assertRecordedKeys("results:athlete", { ...history, json }), /results:athlete.*json/);
+  }
+  assertRecordedKeys("results:athlete", { ...history, json: "[]" });
+});
+
+test("all recorded answers pass the same checks as browser mocks", () => {
+  const wire = join(import.meta.dirname, "../../../fixtures/wire");
+  for (const file of readdirSync(wire).filter((name) => name.endsWith(".json"))) {
+    const fixture = JSON.parse(readFileSync(join(wire, file), "utf8"));
+    for (const { body } of fixture.answers) assertRecordedKeys(fixture.function, body);
+  }
+});

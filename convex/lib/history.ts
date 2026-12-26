@@ -3,6 +3,7 @@ import { ATHLETE_RESULTS_MAX, readAll } from './boundedRead';
 import type { MutationCtx, QueryCtx } from '../_generated/server';
 import type { Doc } from '../_generated/dataModel';
 import { mapInBatches } from './concurrency';
+import { hasNamesakes } from './lifterKeys';
 import { isShownByDefault } from './federations';
 import { genderNamedByWords } from './gender';
 import { sharedAffiliation, WCH_FEDERATION } from './wch';
@@ -52,15 +53,22 @@ export type Mark = [date: string, snatch: number, cj: number, total: number];
 const isMark = (mark: unknown): mark is Mark =>
   Array.isArray(mark) && mark.length === 4 && typeof mark[0] === 'string' && typeof mark[1] === 'number' && typeof mark[2] === 'number' && typeof mark[3] === 'number';
 
-export type Summary = { latest: ApiLiftingResult[]; marks: Mark[] };
+export type Summary = { latest: ApiLiftingResult[]; marks: Mark[]; sharedName?: boolean };
 
-export function summaryOf(rows: readonly ApiLiftingResult[]): { latest: string; marks: string } {
+function summaryFields(rows: readonly ApiLiftingResult[]) {
   const shown = rows.filter((row) => isShownByDefault(row.federation));
   const latestDate = shown[0]?.date;
+  const sharedName = hasNamesakes(shown);
   return {
-    latest: JSON.stringify(shown.filter((row) => row.date === latestDate)),
-    marks: JSON.stringify(shown.map(markOf)),
+    latest: shown.filter((row) => row.date === latestDate),
+    marks: sharedName ? [] : shown.map(markOf),
+    ...(sharedName ? { sharedName } : {}),
   };
+}
+
+export function summaryOf(rows: readonly ApiLiftingResult[]) {
+  const { latest, marks, sharedName } = summaryFields(rows);
+  return { latest: JSON.stringify(latest), marks: JSON.stringify(marks), sharedName: sharedName ?? false };
 }
 
 export function markOf(row: ApiLiftingResult): Mark {
@@ -98,7 +106,7 @@ export async function writeHistories(ctx: MutationCtx, keys: Iterable<string>): 
       }
       const next = summaryOf(rows);
       if (!summary) await ctx.db.insert('athlete_summary', { nameKey: key, ...next });
-      else if (summary.latest !== next.latest || summary.marks !== next.marks) await ctx.db.patch(summary._id, next);
+      else if (summary.latest !== next.latest || summary.marks !== next.marks || summary.sharedName !== next.sharedName) await ctx.db.patch(summary._id, next);
       const json = JSON.stringify(rows);
       if (existing?.json === json) return false;
       if (existing) await ctx.db.patch(existing._id, { json });
@@ -111,25 +119,30 @@ export async function writeHistories(ctx: MutationCtx, keys: Iterable<string>): 
 
 const READ_BATCH = 250;
 
-export async function readSummaries(ctx: QueryCtx, keys: readonly string[]): Promise<Map<string, Summary>> {
+function parseSummary(doc: Pick<Doc<'athlete_summary'>, 'latest' | 'marks' | 'sharedName'>): Summary {
+  const latest = parsedAs(doc.latest, isApiLiftingResults, 'an athlete summary');
+  const marks = parsedAs(doc.marks, isListOf(isMark), "an athlete summary's marks");
+  const sharedName = doc.sharedName ?? hasNamesakes(latest);
+  return sharedName ? { latest, marks: [], sharedName } : { latest, marks };
+}
+
+export async function readSummaries(ctx: QueryCtx, keys: readonly string[], use: 'bests' | 'latest' | 'bestsFromHistory' = 'bests'): Promise<Map<string, Summary>> {
   const ready = await historiesReady(ctx);
-  const parse = (latest: string, marks: string): Summary => ({
-    latest: parsedAs(latest, isApiLiftingResults, 'an athlete summary'),
-    marks: parsedAs(marks, isListOf(isMark), "an athlete summary's marks"),
-  });
   const entries = await mapInBatches(
     keys,
     READ_BATCH,
     async (key): Promise<[string, Summary]> => {
-      if (ready) {
+      if (ready && use !== 'bestsFromHistory') {
         const doc = await ctx.db
           .query('athlete_summary')
           .withIndex('by_nameKey', (q) => q.eq('nameKey', key))
           .unique();
-        if (doc) return [key, parse(doc.latest, doc.marks)];
+        if (doc) {
+          const summary = parseSummary(doc);
+          if (use === 'latest' || doc.sharedName !== undefined || summary.marks.length <= summary.latest.length) return [key, summary];
+        }
       }
-      const derived = summaryOf(await readHistory(ctx, key, ready));
-      return [key, parse(derived.latest, derived.marks)];
+      return [key, summaryFields(await readHistory(ctx, key, ready))];
     },
   );
   return new Map(entries);

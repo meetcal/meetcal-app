@@ -11,7 +11,7 @@ import { compareBytes, compareCollated } from '../lib/sort';
 import { INTERNAL_VIEW_PREFIXES, natKey, RESULT_NAMES_VIEW, viewDependencies } from '../lib/viewKeys';
 import { deleteHeaderAndChunks, jsonChunks, readViewJsonAnyAge, readViewTextAnyAge, textChunks, writeView } from '../lib/views';
 import { directoryNames, directoryText } from '../lib/directory';
-import { buildStats } from './builders';
+import { buildStats, buildTimelines } from './builders';
 import { discoverMeets, loadMeetIndex } from './meetIndex';
 import { rebuildSearchShards } from './searchDirectory';
 import { beginOrRetry, holdingLease } from './lease';
@@ -67,7 +67,7 @@ const HISTORY_BATCH = 250;
 
 export const rebuildMeet = Effect.fnUntraced(function* (ctx: ActionCtx, meet: string): Effect.fn.Return<void, AttemptFailed> {
   yield* attempting(() => ctx.runMutation(internal.views.buildMeet, { meet }));
-  yield* attempting(() => ctx.runMutation(internal.views.buildMeetTimelines, { meet }));
+  yield* buildTimelines(ctx, meet);
   yield* buildStats(ctx, meet);
 });
 

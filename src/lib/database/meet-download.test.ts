@@ -21,7 +21,7 @@ import { saveMeetAthletes } from "@/test-support/promised";
 
 const MEET = "Download Meet";
 const PENDING_KEY = "@meet_history_pending_v1";
-const SYNCED_KEY = "@meet_history_synced_at_v1";
+const SYNCED_KEY = "@meet_history_synced_at_v2";
 const YEAR_BESTS_KEY = "@meet_package_year_bests_v1";
 const CACHE_INFO_KEY = "@meet_cache_info";
 
@@ -74,25 +74,22 @@ describe("a history pass", () => {
     ...changes,
   });
 
-  const wantedFor = (checks: number): StillWanted => {
-    let left = checks;
-    return Effect.suspend(() => {
-      left -= 1;
-      return left < 0 ? Effect.fail(new PrefetchCancelledError({ message: "cleared" })) : Effect.void;
-    });
-  };
-
   const download = (changes: Partial<HistoryPass>, stillWanted: StillWanted = Effect.void) =>
     promised(athleteHistoryDownloaded(MEET, pass(changes), stillWanted));
 
   it.each([
-    ["before it asks", 0, { asked: 0, stored: false }],
-    ["before it stores the answer", 1, { asked: 1, stored: false }],
-    ["before it counts the histories as synced", 2, { asked: 1, stored: true }],
-  ])("stops %s once the meet is cleared", async (_, checks, { asked, stored }) => {
+    ["before it asks", { asked: 0, stored: false }],
+    ["before it stores the answer", { asked: 1, stored: false }],
+    ["before it counts the histories as synced", { asked: 1, stored: true }],
+  ])("stops %s once the meet is cleared", async (_, { asked, stored }) => {
     const { historyBatches } = serve({ history: () => [lifted("Athlete A")] });
+    const stillWanted = Effect.suspend(() =>
+      historyBatches().length === asked && historyStored() === stored
+        ? Effect.fail(new PrefetchCancelledError({ message: "cleared" }))
+        : Effect.void,
+    );
 
-    await expect(download({}, wantedFor(checks))).rejects.toBeInstanceOf(PrefetchCancelledError);
+    await expect(download({}, stillWanted)).rejects.toBeInstanceOf(PrefetchCancelledError);
 
     expect(historyBatches()).toHaveLength(asked);
     expect(historyStored()).toBe(stored);

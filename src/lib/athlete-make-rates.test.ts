@@ -70,3 +70,14 @@ describe('calculateAthleteMakeRates', () => {
     expect(rates.cjAttemptRates.attempt1).toEqual({ makes: 0, total: 0, rate: null });
   });
 });
+
+it('does not merge namesakes, distinct attempts or later editions with the same totals', () => {
+  const first = row({ snatch1: 90, cj1: 100, total: 190, lifter_id: 'a' });
+  const rates = calculateAthleteMakeRates([
+    first, { ...first, age: 'Junior' }, { ...first, lifter_id: 'b' },
+    { ...first, snatch2: -95 }, { ...first, date: '2026-03-12' },
+  ]);
+  expect(rates.totalSnatchAttempts).toBe(5);
+  expect(rates.snatchMakeRate).toBe(80);
+  expect(rates.totalCJAttempts).toBe(4);
+});

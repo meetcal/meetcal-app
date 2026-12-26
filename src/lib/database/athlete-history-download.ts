@@ -3,14 +3,16 @@ import * as Result from 'effect/Result';
 
 import { MeetName } from '@/data/types/meet';
 import type { AthleteMeetResult } from '@/data/types/athletes';
-import { normalizeAthleteName } from '@/lib/athletes';
+import { normalizeAthleteName, rosterMembers, type RosterMembers } from '@/lib/athletes';
 import { athleteHistoriesSaved, namesWithoutHistory, type AthleteHistoryEntry } from '@/lib/database/athlete-history-store';
 import { CONVEX_TRANSIENT_MESSAGE } from '@/lib/api/transport';
 import { NAMES_QUERY_CHUNK_SIZE, resultsByNames } from '@/lib/api/results-api';
 import { MeetCalApiError, type ReadFailure } from '@/lib/api/meetcal-api';
 import { thrownError } from '@/lib/effects';
 import { SubscriptionUnchecked } from '@/lib/subscription-unchecked';
-import type { StillWanted } from './prefetch-requests';
+import { storedAthletes } from './meet-data-reads';
+import { downloadedMeetIds } from './meet-downloads-registry';
+import { fullPrefetchRequests, type StillWanted } from './prefetch-requests';
 import { historyDownloadPlanned, historySynced, historySyncedAt, pendingHistory, pendingHistorySaved } from './history-download-state';
 
 const HISTORY_DOWNLOAD_BATCH_SIZE = NAMES_QUERY_CHUNK_SIZE;
@@ -46,9 +48,9 @@ type BatchPass = { outcome: DownloadOutcome; askAgain: boolean };
 
 const BATCH_FAILED: BatchPass = { outcome: 'failed', askAgain: false };
 
-const batchDownloaded = Effect.fnUntraced(function* (meet: MeetName, batch: readonly string[], stillWanted: StillWanted) {
+const batchDownloaded = Effect.fnUntraced(function* (meet: MeetName, batch: readonly string[], roster: RosterMembers, stillWanted: StillWanted) {
   yield* stillWanted;
-  const rows = yield* Effect.result(resultsByNames(batch));
+  const rows = yield* Effect.result(resultsByNames(batch, roster));
   if (Result.isFailure(rows)) {
     const error = thrownError(rows.failure);
     yield* batchFailureLogged(meet, batch, error);
@@ -62,13 +64,26 @@ const batchDownloaded = Effect.fnUntraced(function* (meet: MeetName, batch: read
 }, (work, meet, batch) =>
   work.pipe(Effect.catchDefect((bug) => batchFailureLogged(meet, batch, bug).pipe(Effect.as(BATCH_FAILED)))));
 
+const downloadRoster = Effect.fnUntraced(function* (meet: MeetName, names: readonly string[], stillWanted: StillWanted) {
+  const roster = new Map<string, Set<string>>();
+  const wanted = new Set(names.map(normalizeAthleteName));
+  const downloaded = yield* downloadedMeetIds;
+  const meets = new Set([meet, ...downloaded, ...fullPrefetchRequests.keys()]);
+  for (const title of meets) {
+    yield* stillWanted;
+    rosterMembers(yield* storedAthletes(title), roster, wanted);
+  }
+  return roster;
+});
+
 const namesNotDownloaded = Effect.fnUntraced(function* (meet: MeetName, athleteNames: readonly string[], stillWanted: StillWanted) {
+  const roster = athleteNames.length > 0 ? yield* downloadRoster(meet, athleteNames, stillWanted) : new Map();
   const failed: string[] = [];
   let outcome: DownloadOutcome = 'saved';
   const deferred: string[][] = [];
   for (let i = 0; i < athleteNames.length; i += HISTORY_DOWNLOAD_BATCH_SIZE) {
     const batch = athleteNames.slice(i, i + HISTORY_DOWNLOAD_BATCH_SIZE);
-    const first = yield* batchDownloaded(meet, batch, stillWanted);
+    const first = yield* batchDownloaded(meet, batch, roster, stillWanted);
     if (first.askAgain) deferred.push(batch);
     else if (first.outcome !== 'saved') {
       failed.push(...batch);
@@ -77,7 +92,7 @@ const namesNotDownloaded = Effect.fnUntraced(function* (meet: MeetName, athleteN
   }
   if (deferred.length > 0) yield* Effect.sleep(HISTORY_DEFERRED_RETRY_DELAY_MS);
   for (const batch of deferred) {
-    const second = yield* batchDownloaded(meet, batch, stillWanted);
+    const second = yield* batchDownloaded(meet, batch, roster, stillWanted);
     if (second.outcome === 'saved') continue;
     failed.push(...batch);
     outcome = second.outcome;

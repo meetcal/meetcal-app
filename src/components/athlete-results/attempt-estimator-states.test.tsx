@@ -3,6 +3,7 @@ import { Animated, Pressable, ScrollView, Text } from "react-native";
 import { act, type ReactTestRenderer } from "react-test-renderer";
 import AttemptEstimatorScreen from "@/app/shared-screens/attempt-estimator";
 import type { AthleteMeetResult, LiftResult } from "@/data/types/athletes";
+import type { RosterMembers } from "@/lib/athletes";
 import { athleteHistoriesSaved } from "@/lib/database/athlete-history-store";
 import { meetAthletesSaved } from "@/lib/database/meet-data-saves";
 import { isNetworkAvailable } from "@/lib/networkUtils";
@@ -18,7 +19,7 @@ const mockStoredRoster = jest.fn<Promise<LiftResult[]>, [string, number, string]
 const mockRosterSaved = jest.fn<Promise<void>, [string, number, string, LiftResult[]]>(async () => {});
 const mockStoredResults = jest.fn<Promise<Record<string, AthleteMeetResult[]>>, [string[]]>(async () => ({}));
 const mockSessionRoster = jest.fn<Promise<LiftResult[]>, [string, number, string]>();
-const mockRecentResults = jest.fn<Promise<AthleteMeetResult[]>, [string[], string]>(async () => []);
+const mockRecentResults = jest.fn<Promise<AthleteMeetResult[]>, [string[], string, RosterMembers]>(async () => []);
 jest.mock("@/components/ui/SubscriptionGate", () => jest.requireActual("@/test-support/open-subscription-gate"));
 jest.mock("expo-router", () => ({
   Stack: { Screen: () => null },
@@ -37,7 +38,7 @@ jest.mock("@/lib/database/queries", () => ({
   latestSessionRoster: (...args: [string, number, string]) => mockAttempted(() => mockSessionRoster(...args)),
 }));
 jest.mock("@/lib/api/results-api", () => ({
-  recentResults: (...args: [string[], string]) => mockAttempted(() => mockRecentResults(...args)),
+  recentResults: (...args: [string[], string, RosterMembers]) => mockAttempted(() => mockRecentResults(...args)),
 }));
 jest.mock("@/lib/networkUtils", () => ({ isNetworkAvailable: jest.fn(async () => true) }));
 
@@ -120,6 +121,7 @@ describe("attempt estimator states", () => {
     expect(mockRecentResults).toHaveBeenCalledWith(
       ["Fresh Lifter"],
       expect.any(String),
+      new Map([["fresh lifter", new Set(["Fresh Lifter"])]]),
     );
     expect(textOf(tree)).toContain("Fresh Lifter");
     expect(textOf(tree)).not.toContain("Couldn't Load Estimates");
@@ -147,7 +149,20 @@ describe("attempt estimator states", () => {
     expect(textOf(tree)).not.toContain("No Athletes in This Session");
     expect(textOf(tree)).not.toContain("Refreshing");
     expect(mockRecentResults).toHaveBeenCalledTimes(1);
-    expect(mockRecentResults).toHaveBeenCalledWith(["Cached Lifter"], expect.any(String));
+    expect(mockRecentResults).toHaveBeenCalledWith(
+      ["Cached Lifter"], expect.any(String), new Map([["cached lifter", new Set(["Cached Lifter"])]]),
+    );
+    act(() => tree.unmount());
+  });
+
+  it("refetches when the fresh entrant has another membership under the cached name", async () => {
+    mockStoredRoster.mockResolvedValue([{ ...athlete("Sam Lee"), memberId: "111111" }]);
+    mockSessionRoster.mockResolvedValue([{ ...athlete("Sam Lee"), memberId: "222222" }]);
+    const tree = await render();
+    expect(mockRecentResults).toHaveBeenCalledTimes(2);
+    expect(mockRecentResults).toHaveBeenLastCalledWith(
+      ["Sam Lee"], expect.any(String), new Map([["sam lee", new Set(["222222"])]]),
+    );
     act(() => tree.unmount());
   });
 
@@ -195,23 +210,26 @@ describe("attempt estimator states", () => {
     act(() => tree.unmount());
   });
 
-  it("marks each athlete row with its expanded state", async () => {
-    mockSessionRoster.mockResolvedValue([athlete("Row Lifter")]);
-
+  it("identifies each namesake and expands only the tapped row, even with a shared placeholder", async () => {
+    const row = { ...athlete("Taylor Example"), wso: "Carolina", memberId: "noid:taylor-example" };
+    mockSessionRoster.mockResolvedValue([{ ...row, club: "East" }, { ...row, club: "West" }]);
     const tree = await render();
-    const row = () =>
-      tree.root.find(
+    const headings = () =>
+      tree.root.findAll(
         (node) =>
           node.props.accessibilityRole === "button" &&
           node.props.accessibilityState?.expanded !== undefined &&
           typeof node.props.onPress === "function",
+        { deep: false },
       );
-    expect(row().props.accessibilityState).toEqual({ expanded: false });
-
-    await act(async () => {
-      row().props.onPress();
-    });
-    expect(row().props.accessibilityState).toEqual({ expanded: true });
+    const shown = textOf(tree);
+    expect(shown).toContain("Taylor Example · East");
+    expect(shown).toContain("Taylor Example · West");
+    expect(shown).not.toContain(row.memberId);
+    const expanded = () => headings().map((button) => button.props.accessibilityState.expanded);
+    expect(expanded()).toEqual([false, false]);
+    await act(async () => { headings()[1]?.props.onPress(); });
+    expect(expanded()).toEqual([false, true]);
     act(() => tree.unmount());
   });
 });
@@ -238,7 +256,7 @@ describe("attempt estimator history fetch", () => {
     expect(mockSessionRoster.mock.calls).toEqual([["test-meet", 1, "Red"]]);
     expect(mockRosterSaved.mock.calls).toEqual([["test-meet", 1, "Red", inSession]]);
     expect(mockRecentResults.mock.calls).toEqual([
-      [["Session Lifter A", "Session Lifter B"], getHistoryCutoffDate(ATTEMPT_HISTORY_YEARS)],
+      [["Session Lifter A", "Session Lifter B"], getHistoryCutoffDate(ATTEMPT_HISTORY_YEARS), expect.any(Map)],
     ]);
     expect(meetAthletesSaved).not.toHaveBeenCalled();
     expect(athleteHistoriesSaved).not.toHaveBeenCalled();
@@ -252,7 +270,7 @@ describe("attempt estimator history fetch", () => {
 
     const tree = await render();
 
-    expect(mockRecentResults).toHaveBeenCalledWith(["Session Lifter A"], getHistoryCutoffDate(ATTEMPT_HISTORY_YEARS));
+    expect(mockRecentResults).toHaveBeenCalledWith(["Session Lifter A"], getHistoryCutoffDate(ATTEMPT_HISTORY_YEARS), expect.any(Map));
     expect(textOf(tree)).toContain("Session Lifter A");
     act(() => tree.unmount());
     warned.mockRestore();

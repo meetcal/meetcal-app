@@ -1,7 +1,7 @@
 import type { LiftResult } from "@/data/types/athletes";
 import {
   countSessionsOutsideMeet,
-  mergeWithStoredSession,
+  mergeSessionBatch,
   revertRefusedSave,
   savedTabMeetNames,
   sessionsFromAthletes,
@@ -152,10 +152,10 @@ describe("sessionsFromAthletes", () => {
   });
 });
 
-describe("mergeWithStoredSession", () => {
+describe("mergeSessionBatch", () => {
   it("returns a copy when nothing is stored for the id", () => {
     const generated = session({ athleteNames: ["A"] });
-    const merged = mergeWithStoredSession(generated, [session({ id: "other" })]);
+    const { next: [, merged] } = mergeSessionBatch([session({ id: "other" })], [generated]);
     expect(merged).toEqual(generated);
     expect(merged).not.toBe(generated);
   });
@@ -163,11 +163,11 @@ describe("mergeWithStoredSession", () => {
   it("keeps stored fields, takes new schedule data and unions the names", () => {
     const stored = session({ notes: "keep", startTime: "9:00 AM", athleteNames: ["A", "B"] });
     const generated = session({ startTime: "10:00 AM", athleteNames: ["B", "C"] });
-    expect(mergeWithStoredSession(generated, [stored])).toEqual({
+    expect(mergeSessionBatch([stored], [generated]).next).toEqual([{
       ...stored,
       startTime: "10:00 AM",
       athleteNames: ["A", "B", "C"],
-    });
+    }]);
   });
 });
 

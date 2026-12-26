@@ -2,6 +2,7 @@ import * as Effect from 'effect/Effect';
 import * as Atom from 'effect/reactivity/Atom';
 import type { AtomRegistry } from 'effect/reactivity/AtomRegistry';
 
+import { wrappedLabelYear } from '../../convex/lib/names';
 import { wrappedAnswer, type ApiWrappedAnswer } from '@/lib/api/wrapped-api';
 import { viewAtom } from '@/lib/data/view-atom';
 import { logged } from '@/lib/device-storage';
@@ -18,11 +19,11 @@ export type WrappedYear = {
 
 type WrappedSearchView = {
   loading: boolean;
-  possibleNames: string[] | null;
+  possibleNames: { names: string[]; year: number } | null;
   wrapped: WrappedYear | null;
 };
 
-type WrappedQuery = { typed: string; year: number; pickedName: string | null };
+type WrappedQuery = { typed: string; year: number; pickedYear: number | undefined };
 
 export const MAX_NAME_SUGGESTIONS = 8;
 
@@ -32,7 +33,7 @@ export function wrappedSearch() {
   const view = viewAtom<WrappedSearchView>({ loading: false, possibleNames: null, wrapped: null });
   const change = (next: Partial<WrappedSearchView>) => Atom.update(view, (current) => ({ ...current, ...next }));
 
-  const answerShown = (answer: ApiWrappedAnswer, { typed, year }: WrappedQuery): Effect.Effect<void, never, AtomRegistry> => {
+  const answerShown = (answer: ApiWrappedAnswer, { typed, year, pickedYear }: WrappedQuery): Effect.Effect<void, never, AtomRegistry> => {
     const name = typed.trim();
     switch (answer.kind) {
       case 'none':
@@ -42,7 +43,7 @@ export function wrappedSearch() {
       case 'tooManyResults':
         return told('error', `${answer.name} has more ${year} results than a Wrapped can hold.`);
       case 'ambiguous':
-        return change({ possibleNames: answer.names.slice(0, MAX_NAME_SUGGESTIONS) }).pipe(
+        return change({ possibleNames: { names: answer.names, year: wrappedLabelYear(name, year, pickedYear) } }).pipe(
           Effect.andThen(
             told(
               'info',
@@ -65,7 +66,7 @@ export function wrappedSearch() {
     searched: Effect.fnUntraced(function* (query: WrappedQuery) {
       const name = query.typed.trim();
       yield* change({ loading: true, possibleNames: null });
-      yield* wrappedAnswer(name, query.year, query.pickedName === name).pipe(
+      yield* wrappedAnswer(name, query.year, query.pickedYear).pipe(
         Effect.flatMap((answer) => answerShown(answer, query)),
         bugsAsFailures,
         Effect.catch(searchFailed),
