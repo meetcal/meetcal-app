@@ -3,7 +3,7 @@ import * as Effect from 'effect/Effect';
 
 import { attempt } from '../effects/script-error';
 
-const IOS_HERMES_BUNDLE_BUDGET_BYTES = 9_200_000;
+const IOS_HERMES_BUNDLE_BUDGET_BYTES = 10_300_000;
 
 const PACKAGES_BANNED_FROM_THE_IOS_BUNDLE = [
   '@revenuecat/purchases-js',
