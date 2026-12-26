@@ -91,7 +91,7 @@ async function refresh(ctx: MutationCtx, row: StoredResult): Promise<void> {
 async function resultToSettle(ctx: MutationCtx, resultId: StoredResult['_id']): Promise<StoredResult> {
   const row = await ctx.db.get(resultId);
   if (row === null) throw new Error(`no result ${resultId} is stored`);
-  if (!unresolvedResult(row) && !decidedByHand(row)) throw new Error(`result ${resultId} is already settled${row.lifterId === undefined ? '' : `: Sport80 lists it for lifter ${row.lifterId}`}`);
+  if (row.lifterId !== undefined && !decidedByHand(row)) throw new Error(`result ${resultId} is already settled: Sport80 lists it for lifter ${row.lifterId}`);
   return row;
 }
 
@@ -101,7 +101,7 @@ export const match = internalMutation({
     const row = await resultToSettle(ctx, resultId);
     if (row.identityConflict === 'unmatched') throw new Error(`the source no longer lists result ${resultId}: remove it with unresolvedResults:remove, or read its meet again`);
     if (to === 'undecided') {
-      await ctx.db.patch(row._id, { lifterId: undefined, lifterMatch: undefined });
+      await ctx.db.patch(row._id, { lifterId: undefined, lifterMatch: undefined, soleLifterId: undefined, identityConflict: row.identityConflict ?? 'reopened' });
       await queueRelink(ctx, normalizeName(row.name));
       await refresh(ctx, row);
       return { matched: null };

@@ -590,8 +590,98 @@ it('asks again about a hand match when its namesake leaves in the same read that
   await t.mutation(internal.ingest.upsertLiftingResults, { rows: [first] });
   expect(await stored()).toEqual([[143, '10', 'manual', 'none']]);
   await t.mutation(internal.ingest.upsertLiftingResults, { rows: [{ ...first, bodyWeight: 58.4 }] });
-  expect(await stored()).toEqual([[143, 'none', 'none', 'none']]);
-  expect(await t.run(async (ctx) => (await ctx.db.query('lifter_relinks').collect()).length)).toBe(1);
+  expect(await stored()).toEqual([[143, 'none', 'none', 'reopened']]);
+  expect(await t.query(internal.lifters.queuedRelinks, {})).toEqual(['avery vale']);
+});
+
+const linksOf = (t: Awaited<ReturnType<typeof backend>>) => t.run(async (ctx) => (await ctx.db.query('lifting_results').collect()).map((row) => [row.meet, row.total, row.lifterId ?? row.soleLifterId ?? row.lifterMatch ?? 'none']));
+
+async function matchedAlone() {
+  const t = await backend();
+  const prior = { ...first, eventId: '900000', meet: 'Earlier Open', date: '2026-02-13' };
+  await t.mutation(internal.ingest.upsertLifters, { sightings: [sighting('10')] });
+  await t.mutation(internal.ingest.upsertLiftingResults, { rows: [prior, first, heavier] });
+  const relink = () => t.mutation(internal.ingest.linkLifterResults, linkedTo('10', [prior]));
+  await relink();
+  for (const row of await t.query(internal.unresolvedResults.ofEvent, { eventId: first.eventId })) if (row.total === 251) await t.mutation(internal.unresolvedResults.match, { resultId: row.resultId, to: 'name' });
+  await t.run(async (ctx) => {
+    for (const row of await ctx.db.query('lifting_results').collect()) if (row.eventId === first.eventId && row.total === 143) await ctx.db.delete(row._id);
+  });
+  await t.mutation(internal.ingest.upsertLiftingResults, { rows: [heavier] });
+  await relink();
+  expect(await linksOf(t)).toEqual([['Earlier Open', 143, '10'], [meet, 251, 'manual']]);
+  const asked = async () => (await t.query(internal.unresolvedResults.ofEvent, { eventId: first.eventId })).filter((row) => row.state === 'undecided');
+  return { t, relink, asked };
+}
+
+it('asks a person again, through every later read, once a result matched by hand and alone under its name is corrected or taken back', async () => {
+  const { t, relink, asked } = await matchedAlone();
+  const revised = { ...heavier, bodyWeight: 60.4 };
+  const waiting = async (row: typeof heavier) => {
+    for (let read = 0; read < 2; read += 1) {
+      await t.mutation(internal.ingest.upsertLiftingResults, { rows: [row] });
+      await relink();
+      expect(await linksOf(t)).toEqual([['Earlier Open', 143, '10'], [meet, row.total, 'none']]);
+      await expect(t.action(internal.unresolvedResults.health, {})).rejects.toThrow('1 result(s) of 1 meet(s)');
+    }
+    return itemAt(await asked(), 0).resultId;
+  };
+  await t.mutation(internal.unresolvedResults.match, { resultId: await waiting(revised), to: 'name' });
+  await t.mutation(internal.ingest.upsertLiftingResults, { rows: [revised] });
+  expect(await t.action(internal.unresolvedResults.health, {})).toEqual({ unresolved: 0 });
+  const [decided] = await t.query(internal.unresolvedResults.ofEvent, { eventId: first.eventId });
+  await t.mutation(internal.unresolvedResults.match, { resultId: decided!.resultId, to: 'undecided' });
+  const again = await waiting(revised);
+  expect(await waiting({ ...revised, cjBest: 141, total: 252 })).toBe(again);
+  await t.mutation(internal.unresolvedResults.match, { resultId: again, to: '10' });
+  expect(await linksOf(t)).toEqual([['Earlier Open', 143, '10'], [meet, 252, '10']]);
+});
+
+it('asks a person again when the meet or division of a result matched by hand is retitled, however often, and leaves the name\'s settled results alone', async () => {
+  const { t, relink, asked } = await matchedAlone();
+  const junior = { ...first, age: "Junior Women's 63kg" };
+  await t.mutation(internal.ingest.upsertLiftingResults, { rows: [junior] });
+  await t.mutation(internal.ingest.linkLifterResults, linkedTo('10', [{ ...first, eventId: '900000', meet: 'Earlier Open', date: '2026-02-13' }, junior]));
+  let title = '';
+  for (const change of [{ meet: 'Riverbend Classic' }, { meet: 'Riverbend Cup' }, { meet: 'Riverbend Cup', age: "Open Women's 69kg", cjBest: 141, total: 252 }]) {
+    title = change.meet;
+    const rows = [{ ...heavier, ...change }, junior];
+    await t.mutation(internal.ingest.upsertLiftingResults, { rows });
+    await relink();
+    await t.mutation(internal.ingest.pruneEventResults, { eventId: first.eventId, keep: rows.map(({ meet, name, age, date }) => ({ meet, name, age, date })) });
+    await t.mutation(internal.ingest.linkLifterResults, linkedTo('10', [{ ...first, eventId: '900000', meet: 'Earlier Open', date: '2026-02-13' }, junior]));
+    expect(await asked()).toMatchObject([{ meet: title, state: 'undecided' }]);
+    expect((await linksOf(t)).filter(([, total]) => total === 143)).toEqual([['Earlier Open', 143, '10'], [meet, 143, '10']]);
+  }
+});
+
+it('drops a retitled meet and a name from the lists once only results their source dropped remain under them', async () => {
+  const t = await backend();
+  await t.run((ctx) => ctx.db.insert('meets', storedMeet(first)));
+  await t.mutation(internal.ingest.upsertLiftingResults, { rows: [first, heavier] });
+  await t.mutation(internal.views.storeResultNames, { chunks: [`${name}\n`] });
+  const titles = async () => JSON.parse((await t.query(api.meets.namesPage, { source: 'results', after: null })).json).map((row: { meet: string }) => row.meet);
+  const unlinked = async () => (await t.query(internal.scrapers.queries.meetDataProblems, {})).needsResultsLink.map((row) => row.name);
+  expect(await titles()).toEqual([meet]);
+  const moved = { ...first, name: 'Zoe Last', meet: 'Riverbend Classic' };
+  await t.mutation(internal.ingest.upsertLiftingResults, { rows: [moved] });
+  await t.mutation(internal.ingest.pruneEventResults, { eventId: first.eventId, keep: [{ meet: moved.meet, name: moved.name, age, date: first.date }] });
+  expect(await titles()).toEqual(['Riverbend Classic']);
+  expect(await t.query(internal.meetNames.meetsWithRows, { meets: ['Riverbend Classic', meet] })).toEqual(['Riverbend Classic']);
+  await enter(t, [{ meet, name: 'Zoe Last', memberId: '5', club: 'Fixture' }]);
+  expect(await unlinked()).toEqual([meet]);
+  expect(await t.mutation(internal.views.syncResultNames, { names: [name, 'Zoe Last'] })).toEqual({ added: ['Zoe Last'], removed: [name] });
+  expect(await t.query(internal.views.scanResultsPage, { cursor: null })).toMatchObject({ names: ['Zoe Last'] });
+});
+
+it('keeps the match of a listed row when a row its source dropped holds the same numbers', async () => {
+  const t = await backend();
+  await t.run(async (ctx) => {
+    await ctx.db.insert('lifting_results', { ...first, nameKey: 'avery vale', identityConflict: 'unmatched' });
+    await ctx.db.insert('lifting_results', { ...first, nameKey: 'avery vale', identityConflict: 'collision', lifterMatch: 'manual' });
+  });
+  expect(await t.mutation(internal.ingest.upsertLiftingResults, { rows: [first] })).toMatchObject({ unchanged: 1, updated: 0 });
+  expect(await t.run(async (ctx) => (await ctx.db.query('lifting_results').collect()).map((row) => [row.identityConflict, row.lifterMatch ?? 'none']))).toEqual([['unmatched', 'none'], ['collision', 'manual']]);
 });
 
 it('removes by hand only what the source dropped, and refuses to rematch what a history settled', async () => {

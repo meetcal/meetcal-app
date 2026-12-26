@@ -1,5 +1,6 @@
+import type { NamedTableInfo, OrderedQuery } from 'convex/server';
 import { isListOf, isRecord } from './json';
-import type { Doc } from '../_generated/dataModel';
+import type { DataModel, Doc } from '../_generated/dataModel';
 import { groupBy } from './groupBy';
 import { normalizeName } from './names';
 import { RESULT_COLUMNS } from './shrinkGuard';
@@ -35,6 +36,9 @@ export const unresolvedResult = (row: Pick<Doc<'lifting_results'>, 'identityConf
 export const matchedToName = (row: Pick<Doc<'lifting_results'>, 'lifterId' | 'lifterMatch'>) => row.lifterMatch === 'manual' && !row.lifterId;
 
 export const listedInSource = (row: Pick<Doc<'lifting_results'>, 'identityConflict'>) => row.identityConflict !== 'unmatched';
+
+export const listedResults = (results: OrderedQuery<NamedTableInfo<DataModel, 'lifting_results'>>) =>
+  results.filter((q) => q.neq(q.field('identityConflict'), 'unmatched'));
 
 export const AMBIGUOUS_RESULTS_STEPS = 'resolve them with the steps in docs/backend.md (Ambiguous Results)';
 

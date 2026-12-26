@@ -11,6 +11,7 @@ import { compareBytes, compareCollated } from '../lib/sort';
 import { INTERNAL_VIEW_PREFIXES, natHintKey, natKey, RESULT_NAMES_VIEW, viewDependencies } from '../lib/viewKeys';
 import { deleteHeaderAndChunks, jsonChunks, readViewJsonAnyAge, readViewTextAnyAge, textChunks, writeView } from '../lib/views';
 import { directoryNames, directoryText } from '../lib/directory';
+import { listedInSource } from '../lib/results';
 import { buildStats } from './builders';
 import { discoverMeets, loadMeetIndex } from './meetIndex';
 import { rebuildSearchShards } from './searchDirectory';
@@ -26,7 +27,7 @@ export const scanResultsPage = internalQuery({
     const names = new Set<string>();
     const classes = new Set<string>();
     for (const row of page.page) {
-      names.add(row.name);
+      if (listedInSource(row)) names.add(row.name);
       if (row.federation !== undefined && row.age !== undefined) classes.add(natHintKey(row.federation, row.age));
     }
     return { names: [...names], classes: [...classes], cursor: page.continueCursor, isDone: page.isDone };
