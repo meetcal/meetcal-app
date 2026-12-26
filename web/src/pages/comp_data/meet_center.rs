@@ -125,18 +125,25 @@ pub fn MeetCenter() -> impl IntoView {
         );
     });
     let meets = load_meet_catalog();
-    let schedule = Load::new(
-        move || chosen(meet.get()),
-        |meet| load_meet_data(meet, queries::MEET_SCHEDULE),
-    );
-    let athletes = Load::new(
-        move || chosen(meet.get()),
-        |meet| load_meet_data(meet, queries::MEET_ATHLETES),
-    );
-    let results = Load::new(
-        move || chosen(meet.get()),
-        |meet| load_meet_data(meet, queries::MEET_RESULTS),
-    );
+    let visited = move |tab| {
+        Memo::new(move |previous: Option<&Option<String>>| {
+            let current = chosen(meet.get());
+            if section.get() == tab || previous == Some(&current) {
+                current
+            } else {
+                None
+            }
+        })
+    };
+    let schedule = Load::keyed(visited(MeetSection::Schedule), |meet| {
+        load_meet_data(meet, queries::MEET_SCHEDULE)
+    });
+    let athletes = Load::keyed(visited(MeetSection::StartList), |meet| {
+        load_meet_data(meet, queries::MEET_ATHLETES)
+    });
+    let results = Load::keyed(visited(MeetSection::Results), |meet| {
+        load_meet_data(meet, queries::MEET_RESULTS)
+    });
 
     view! {
         <DataPage

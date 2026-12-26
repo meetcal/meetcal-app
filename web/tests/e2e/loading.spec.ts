@@ -7,6 +7,29 @@ import { type Fields, wireRow } from "./support/wire";
 
 const ABORTED_REQUEST = /ERR_ABORTED|cancel|NS_BINDING_ABORTED/i;
 
+test("a meet loads only visited sections and reuses them until the meet changes", async ({ page }) => {
+  await mockSubscribedUser(page);
+  await routeQuery(page, "meets:list", () => []);
+  await routeQuery(page, "meets:completed", () => [meetRow("Meet Alpha"), meetRow("Meet Bravo")]);
+  const requests: string[] = [];
+  for (const path of ["meets:schedule", "meets:athletes", "results:byMeet"]) {
+    await routeQuery(page, path, ({ meet }) => {
+      requests.push(`${meet}: ${path}`);
+      return [];
+    });
+  }
+  await openApp(page, "/meet-center?meet=Meet%20Alpha&section=start-list");
+  await expect(page.getByText("No start list has been published for this meet.")).toBeVisible();
+  expect(requests).toEqual(["Meet Alpha: meets:athletes"]);
+  await page.getByRole("button", { name: "Schedule", exact: true }).click();
+  await expect(page.getByText("No schedule has been published for this meet.")).toBeVisible();
+  await page.getByRole("button", { name: "Start List", exact: true }).click();
+  await expect(page.getByText("No start list has been published for this meet.")).toBeVisible();
+  await page.locator("#meet-search-input").fill("Meet Bravo");
+  await page.getByRole("option", { name: "Meet Bravo" }).click();
+  await expect.poll(() => requests).toEqual(["Meet Alpha: meets:athletes", "Meet Alpha: meets:schedule", "Meet Bravo: meets:athletes"]);
+});
+
 test("a new meet loads at once and never shows the previous meet's answer or a false 'not published'", async ({ page }) => {
   await mockSubscribedUser(page);
   await routeQuery(page, "meets:list", () => []);
