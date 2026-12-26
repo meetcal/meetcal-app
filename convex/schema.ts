@@ -321,15 +321,19 @@ export default defineSchema({
     .index('by_userId_and_createdAt', ['userId', 'createdAt'])
     .index('by_createdAt', ['createdAt']),
 
-  schedule_drafts: defineTable({
-    userId: v.string(),
-    meet: v.string(),
-    options: builderOptionsValidator,
-    edits: v.array(builderEditValidator),
-    base: v.optional(scheduleBaseValidator),
-    baseVersion: v.optional(baseVersionValidator),
-    updatedAt: v.number(),
-  })
+  schedule_drafts: defineTable(v.union(
+    v.object({
+      userId: v.string(),
+      meet: v.string(),
+      options: builderOptionsValidator,
+      edits: v.array(builderEditValidator),
+      base: v.optional(scheduleBaseValidator),
+      baseVersion: v.optional(baseVersionValidator),
+      updatedAt: v.number(),
+      revisionChecked: v.optional(v.boolean()),
+    }),
+    v.object({ userId: v.string(), meet: v.string(), deletedAt: v.number(), revisionChecked: v.optional(v.boolean()) }),
+  ))
     .index('by_meet', ['meet'])
     .index('by_userId_and_meet', ['userId', 'meet'])
     .index('by_userId_and_updatedAt', ['userId', 'updatedAt']),
@@ -337,6 +341,8 @@ export default defineSchema({
   schedule_publications: defineTable({
     meet: v.string(),
     userId: v.string(),
+    previewHash: v.optional(v.string()),
+    revisionChecked: v.optional(v.boolean()),
     contactEmail: v.optional(v.string()),
     options: builderOptionsValidator,
     edits: v.array(builderEditValidator),
@@ -352,6 +358,7 @@ export default defineSchema({
     reviewTokenExpiresAt: v.optional(v.number()),
   })
     .index('by_meet_and_createdAt', ['meet', 'createdAt'])
+    .index('by_userId_and_meet_and_createdAt', ['userId', 'meet', 'createdAt'])
     .index('by_userId_and_createdAt', ['userId', 'createdAt'])
     .index('by_status_and_createdAt', ['status', 'createdAt']),
 
@@ -373,7 +380,14 @@ export default defineSchema({
 
   sport80_entrant_checks: defineTable({ meet: v.string(), checkedAt: v.number(), count: v.number() }).index('by_meet', ['meet']),
 
-  schedule_revisions: defineTable({ meet: v.string(), revision: v.number(), options: v.optional(builderOptionsValidator) }).index('by_meet', ['meet']),
+  schedule_revisions: defineTable({
+    meet: v.string(),
+    revision: v.number(),
+    options: v.optional(builderOptionsValidator),
+    edits: v.optional(v.array(builderEditValidator)),
+    base: v.optional(scheduleBaseValidator),
+    baseVersion: v.optional(baseVersionValidator),
+  }).index('by_meet', ['meet']),
 
   entitlements: defineTable({
     userId: v.string(),

@@ -334,7 +334,16 @@ Convex's answer.
   (`meetcal.scheduleBuilder:<meet>`, every access guarded, so the page works without it). Signed
   in, Save Draft calls `scheduleBuilder:saveDraft`, and the landing page lists
   `scheduleBuilder:drafts` with Delete (`scheduleBuilder:deleteDraft`), which also removes the
-  browser's copy and asks first when that copy holds unsaved edits. The copy records the `updatedAt`
+  browser's copy if unchanged since the click and asks first when that copy holds unsaved edits.
+  Save and delete send the server revision they read. A conflicting save reloads the draft and
+  asks which copy to keep. After a deletion it keeps the edits and explains how to save a new copy.
+  When the meet's schedule changed under kept work, the page opens on the current schedule and
+  Restore My Edits puts that work on it, until the schedule on screen is edited. The browser's copy
+  stays as it was made until then, and undoing back to the opened schedule puts it back. Saving or
+  publishing the opened schedule keeps the offer. Edits the
+  current version was published with (`published.source`) are left out, and Save Draft asks before
+  replacing another copy that was set aside with it.
+  A late save only marks the work it sent as saved. The copy records the `updatedAt`
   of the draft it was made from, as the server answered it, and whether it differs from that draft
   (`LocalWork` in `models.rs`); no decision reads the computer's clock. A copy kept by an older site
   records neither, and counts as unsaved.
@@ -354,7 +363,9 @@ Convex's answer.
   answer as a file (an Excel workbook arrives as base64). PDF prints the page: the print styles in
   `styles.css` hide the header, footer, options and every control (`.no-print`) and keep each
   session's date, weigh-in, start, platforms, group labels and athletes.
-- Publishing needs sign-in: `schedulePublications:publish` takes the options, edits and the contact
+- Publishing waits for sign-in, a settled draft, the current preview and publication history.
+  `schedulePublications:publish` takes the draft revision, preview hash, latest submission ID,
+  options, edits and the contact
   email (prefilled with the Clerk user's primary email) and answers `live` or `pending`, shown as
   "Live on MeetCal" or "Sent for Review" until the options or edits change, when the form returns
   for the next publish; `schedulePublications:publications` lists the user's publishes of the meet

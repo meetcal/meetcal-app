@@ -1,6 +1,7 @@
 import type { ValidatorJSON } from 'convex/values';
 import * as ingest from '../convex/ingest';
-import schema, { lifterLinkFields } from '../convex/schema';
+import { lifterLinkFields } from '../convex/schema';
+import { tableColumns } from './support/tableColumns';
 
 const LARGEST_KEY_FIELDS = 3;
 
@@ -34,10 +35,8 @@ type Registered = { exportArgs(): string };
 
 const isRegistered = (value: unknown): value is Registered => typeof value === 'function' && 'exportArgs' in value;
 
-const tables = Object.entries(schema.tables).map(([table, { validator }]) => ({ table, columns: Object.keys(validator.fields) }));
-
 function closestTable(fields: readonly string[]) {
-  const [closest] = tables
+  const [closest] = tableColumns
     .filter(({ columns }) => fields.every((field) => columns.includes(field)))
     .map(({ table, columns }) => ({ table, leftOut: columns.filter((column) => !fields.includes(column)) }))
     .sort((a, b) => a.leftOut.length - b.leftOut.length);

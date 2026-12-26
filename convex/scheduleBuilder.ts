@@ -4,13 +4,15 @@ import { internalMutation, mutation, query, type QueryCtx } from './_generated/s
 import type { Doc, Id } from './_generated/dataModel';
 import { refuseDeletedUser, requireUserId } from './lib/access';
 import { meetByName } from './lib/meetData';
-import { hasSession } from './lib/roster';
+import { hasSession, rosterFieldsOf } from './lib/roster';
+import { canonicalJson } from './lib/json';
+import { sha256Hex } from './lib/tokens';
 import { apiError, requireNonEmpty } from './lib/validation';
 import { buildFromPublished, buildSchedule } from './lib/scheduleBuilder';
 import type { BuiltSchedule, PublishedBase, PublishedBuild, RosterAthlete } from './lib/scheduleBuilderTypes';
 import { NO_ROSTER_CHANGES, publishedOptions, publishedPlatforms, rosterChangesOf, rosterEntrant, scratchEntrants, scratchRosterChanges, sport80Diff, type Sport80Diff, type RosterChanges } from './lib/scheduleRosterDiff';
 import { addedNote, sport80Changes, withdrawnNote } from './lib/scheduleChanges';
-import { labelOf, ownTimesLabel } from './lib/schedulePublishing';
+import { labelOf, ownTimesLabel, publishedSchedule } from './lib/schedulePublishing';
 import { meetPageUrl } from './scrapers/parse/entries';
 import { bytesToBase64 } from './lib/base64';
 import { EXPORT_CONTENT_TYPES, exportFileName, scheduleCsv, scheduleWorkbook } from './lib/scheduleExport';
@@ -24,6 +26,7 @@ import {
   scheduleBaseValidator,
   type BuilderEdit,
   type BuilderOptions,
+  type BuilderWork,
   type ScheduleBase,
 } from './lib/scheduleBuilderOptions';
 import { DAY_MS, HOUR_MS } from './lib/dates';
@@ -63,6 +66,14 @@ const versionOf = (revision: Doc<'schedule_revisions'> | null): string | null =>
 
 export async function scheduleVersion(ctx: QueryCtx, meet: string): Promise<string | null> {
   return versionOf(await revisionOf(ctx, meet));
+}
+
+export const STALE_BASE = "Someone else published this meet's schedule since you opened it. Open it again to see their changes.";
+
+export async function checkedVersion(ctx: QueryCtx, meet: string, baseVersion: string | null | undefined) {
+  const current = await scheduleVersion(ctx, meet);
+  if ((baseVersion ?? null) !== current) throw apiError(409, STALE_BASE);
+  return current;
 }
 
 type MeetDates = Pick<Doc<'meets'>, 'name' | 'startDate' | 'endDate'>;
@@ -109,6 +120,14 @@ export type BaseBuild =
   | { base: 'entries'; schedule: BuiltSchedule; published: PublishedMeet | null; changes: RosterChanges }
   | { base: 'published'; schedule: PublishedBuild; published: PublishedMeet; changes: RosterChanges };
 
+const inAnyOrder = (list: readonly unknown[]) => list.map(canonicalJson).sort();
+
+export function previewHashOf({ base, schedule, changes }: BaseBuild): Promise<string> {
+  const { rows, placements } = publishedSchedule(schedule);
+  const added = changes.add.map((entrant) => rosterFieldsOf(entrant));
+  return sha256Hex(canonicalJson({ base, rows, placements: inAnyOrder(placements), added: inAnyOrder(added), removed: inAnyOrder(changes.remove) }));
+}
+
 export async function buildOn(ctx: QueryCtx, meet: MeetDates, base: ScheduleBase, options: BuilderOptions, edits: readonly BuilderEdit[]): Promise<BaseBuild> {
   const roster = await rosterDocs(ctx, meet.name);
   const published = await publishedMeetFrom(ctx, meet, roster);
@@ -122,9 +141,10 @@ export async function buildOn(ctx: QueryCtx, meet: MeetDates, base: ScheduleBase
   return { base, schedule, published, changes: rosterChangesOf(published.diff, schedule) };
 }
 
-async function publishedSummaryOf(ctx: QueryCtx, meet: MeetDates, revision: Doc<'schedule_revisions'> | null): Promise<{ version: string | null; options: BuilderOptions } | null> {
+async function publishedSummaryOf(ctx: QueryCtx, meet: MeetDates, revision: Doc<'schedule_revisions'> | null): Promise<{ version: string | null; options: BuilderOptions; source: ReturnType<typeof workOf> | null } | null> {
   if (!(await isPublished(ctx, meet.name))) return null;
-  return { version: versionOf(revision), options: revision?.options ?? publishedOptions(await sessionDocs(ctx, meet.name), meet) };
+  const options = revision?.options ?? publishedOptions(await sessionDocs(ctx, meet.name), meet);
+  return { version: versionOf(revision), options, source: revision?.edits ? workOf({ ...revision, options, edits: revision.edits }) : null };
 }
 
 export const defaults = query({
@@ -160,8 +180,9 @@ export const preview = query({
     checked(options, edits, base);
     const row = await requireMeet(ctx, meet);
     const built = await buildOn(ctx, row, base ?? 'entries', options, edits);
-    if (built.base === 'entries') return withGroupLabels(built.schedule);
-    return { ...withGroupLabels(built.schedule), changes: sport80Changes(built.schedule, built.published.checkedAt, options.separateAgeGroups, built.changes.add.length) };
+    const board = { ...withGroupLabels(built.schedule), previewHash: await previewHashOf(built) };
+    if (built.base === 'entries') return board;
+    return { ...board, changes: sport80Changes(built.schedule, built.published.checkedAt, options.separateAgeGroups, built.changes.add.length) };
   },
 });
 
@@ -200,26 +221,56 @@ async function draftOf(ctx: QueryCtx, userId: string, meet: string) {
     .first();
 }
 
+export const expectedDraftValidator = v.optional(v.union(v.number(), v.null()));
+export const REFRESH_BUILDER = 'Open Schedule Builder in a new tab before saving, deleting or publishing. Keep this tab open for your edits.';
+
+function draftRevision(row: Doc<'schedule_drafts'> | null) {
+  return row && ('deletedAt' in row ? row.deletedAt : row.updatedAt);
+}
+
+export async function checkedDraft(ctx: QueryCtx, userId: string, meet: string, expected: number | null | undefined) {
+  const row = await draftOf(ctx, userId, meet);
+  if (expected === undefined) {
+    if (row?.revisionChecked) throw apiError(409, REFRESH_BUILDER);
+    return row;
+  }
+  if (draftRevision(row) !== expected) throw apiError(409, 'Your saved draft changed or was deleted. Reopen this meet to check it before continuing.', { code: 'draft_changed' });
+  return row;
+}
+
+export function sameWork(a: BuilderWork, b: BuilderWork): boolean {
+  return canonicalJson(workOf(a)) === canonicalJson(workOf(b));
+}
+
+function workOf({ options, edits, base, baseVersion }: BuilderWork) {
+  return { options, edits, basis: { base: base ?? 'entries', baseVersion: baseVersion ?? null } };
+}
+
+function activeDrafts(ctx: QueryCtx, userId: string) {
+  return ctx.db
+    .query('schedule_drafts')
+    .withIndex('by_userId_and_updatedAt', (q) => q.eq('userId', userId).gte('updatedAt', 0))
+    .order('desc')
+    .take(MAX_DRAFTS_PER_USER);
+}
+
 export const drafts = query({
   args: {},
   handler: async (ctx) => {
     const userId = await requireUserId(ctx);
-    const rows = await ctx.db
-      .query('schedule_drafts')
-      .withIndex('by_userId_and_updatedAt', (q) => q.eq('userId', userId))
-      .order('desc')
-      .take(MAX_DRAFTS_PER_USER);
-    return rows.map(({ meet, updatedAt }) => ({ meet, updatedAt }));
+    const rows = await activeDrafts(ctx, userId);
+    return rows.flatMap((row) => 'updatedAt' in row ? [{ meet: row.meet, updatedAt: row.updatedAt }] : []);
   },
 });
 
 export const draft = query({
-  args: { meet: v.string() },
-  handler: async (ctx, { meet }) => {
+  args: { meet: v.string(), withRevision: v.optional(v.boolean()) },
+  handler: async (ctx, { meet, withRevision }) => {
     const userId = await requireUserId(ctx);
     requireNonEmpty('meet', meet);
     const row = await draftOf(ctx, userId, meet);
-    return row ? { meet: row.meet, options: row.options, edits: row.edits, basis: { base: row.base ?? 'entries', baseVersion: row.baseVersion ?? null }, updatedAt: row.updatedAt } : null;
+    const saved = row && 'updatedAt' in row ? { meet: row.meet, ...workOf(row), updatedAt: row.updatedAt } : null;
+    return withRevision ? { saved, revision: draftRevision(row) } : saved;
   },
 });
 
@@ -230,38 +281,42 @@ export const saveDraft = mutation({
     edits: v.array(builderEditValidator),
     base: v.optional(scheduleBaseValidator),
     baseVersion: v.optional(baseVersionValidator),
+    expectedDraft: expectedDraftValidator,
   },
-  handler: async (ctx, { meet, options, edits, base, baseVersion }) => {
+  handler: async (ctx, { meet, options, edits, base, baseVersion, expectedDraft }) => {
     const userId = await requireUserId(ctx);
     checked(options, edits, base);
     const row = await requireMeet(ctx, meet);
+    const revisionChecked = expectedDraft !== undefined;
+    if (revisionChecked) await checkedVersion(ctx, row.name, baseVersion);
     await checkedOn(ctx, row.name, base ?? 'entries', options);
-    const now = Date.now();
-    const existing = await draftOf(ctx, userId, row.name);
-    if (existing) {
-      await ctx.db.patch(existing._id, { options, edits, base: base ?? 'entries', baseVersion: baseVersion ?? null, updatedAt: now });
-      return { meet: row.name, updatedAt: now };
+    const stored = await draftOf(ctx, userId, row.name);
+    const alreadySaved = stored && 'updatedAt' in stored && sameWork(stored, { options, edits, base, baseVersion });
+    if (alreadySaved && revisionChecked) {
+      if (!stored.revisionChecked) await ctx.db.patch(stored._id, { revisionChecked });
+      return { meet: row.name, updatedAt: stored.updatedAt };
     }
-    const held = await ctx.db
-      .query('schedule_drafts')
-      .withIndex('by_userId_and_updatedAt', (q) => q.eq('userId', userId))
-      .take(MAX_DRAFTS_PER_USER);
-    if (held.length >= MAX_DRAFTS_PER_USER) {
+    const existing = await checkedDraft(ctx, userId, row.name, expectedDraft);
+    if ((!existing || 'deletedAt' in existing) && (await activeDrafts(ctx, userId)).length >= MAX_DRAFTS_PER_USER) {
       throw apiError(429, `at most ${MAX_DRAFTS_PER_USER} saved schedules; delete one first`, { max: MAX_DRAFTS_PER_USER });
     }
-    await ctx.db.insert('schedule_drafts', { userId, meet: row.name, options, edits, base: base ?? 'entries', baseVersion: baseVersion ?? null, updatedAt: now });
-    return { meet: row.name, updatedAt: now };
+    const updatedAt = Math.max(Date.now(), (draftRevision(existing) ?? 0) + 1);
+    const saved = { userId, meet: row.name, options, edits, base: base ?? 'entries', baseVersion: baseVersion ?? null, updatedAt, revisionChecked };
+    if (existing) await ctx.db.replace(existing._id, saved);
+    else await ctx.db.insert('schedule_drafts', saved);
+    return { meet: row.name, updatedAt };
   },
 });
 
 export const deleteDraft = mutation({
-  args: { meet: v.string() },
-  handler: async (ctx, { meet }) => {
+  args: { meet: v.string(), expectedDraft: expectedDraftValidator },
+  handler: async (ctx, { meet, expectedDraft }) => {
     const userId = await requireUserId(ctx);
     requireNonEmpty('meet', meet);
-    const existing = await draftOf(ctx, userId, meet);
-    if (existing) await ctx.db.delete(existing._id);
-    return { deleted: existing !== null };
+    const existing = await checkedDraft(ctx, userId, meet, expectedDraft);
+    if (!existing || 'deletedAt' in existing) return { deleted: false };
+    await ctx.db.replace(existing._id, { userId, meet, deletedAt: Math.max(Date.now(), existing.updatedAt + 1), revisionChecked: expectedDraft !== undefined });
+    return { deleted: true };
   },
 });
 

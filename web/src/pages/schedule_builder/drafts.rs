@@ -1,10 +1,10 @@
 use super::board::alert_line;
 use super::browser::{focus_element, local_date, read_local_work, remove_local_work};
 use super::confirm::{Question, confirm_panel};
-use super::models::delete_unsaved_message;
+use super::models::{LocalWork, delete_unsaved_message};
 use crate::auth::{AuthContext, AuthState};
 use crate::shared::loading::{Load, select_response};
-use crate::shared::send::{Leaving, Send, SendState};
+use crate::shared::send::{Leaving, Send};
 use crate::utils::api;
 use leptos::prelude::*;
 
@@ -32,35 +32,38 @@ fn DraftList(user: String) -> impl IntoView {
         |_: (String, u64)| api::builder_drafts(),
     );
     let delete = Send::new(
-        move |meet: String| async move {
-            api::delete_builder_draft(&meet).await?;
-            remove_local_work(&meet);
+        move |(draft, local): (api::DraftSummary, Option<LocalWork>)| async move {
+            let result = api::delete_builder_draft(&draft).await;
             refreshes.try_update(|count| *count += 1);
+            result?;
+            if local.is_some() && read_local_work(&draft.meet) == local {
+                remove_local_work(&draft.meet);
+            }
             Ok(())
         },
         Leaving::Finish,
     );
-    let unsaved_delete = RwSignal::new(None::<String>);
+    let unsaved_delete = RwSignal::new(None::<(api::DraftSummary, Option<LocalWork>)>);
     let pressed_delete = StoredValue::new(String::new());
-    let delete_now = move |meet: String| {
+    let delete_now = move |snapshot| {
         unsaved_delete.set(None);
-        delete.ask(meet);
+        delete.ask(snapshot);
     };
     view! {
         {move || {
             unsaved_delete
                 .get()
-                .map(|meet| {
+                .map(|snapshot| {
                     confirm_panel(
                         Question {
                             message_id: "builder-delete-message",
                             title: "Delete Your Unsaved Edits Too?",
-                            message: delete_unsaved_message(&meet),
+                            message: delete_unsaved_message(&snapshot.0.meet),
                             confirm: "Delete Schedule and Edits",
                             keep: "Keep Schedule",
                         },
                         Signal::stored(false),
-                        Callback::new(move |()| delete_now(meet.clone())),
+                        Callback::new(move |()| delete_now(snapshot.clone())),
                         Callback::new(move |()| {
                             unsaved_delete.set(None);
                             focus_element(&pressed_delete.get_value());
@@ -92,7 +95,7 @@ fn DraftList(user: String) -> impl IntoView {
                                         let pressed = id.clone();
                                         let meet = draft.meet.clone();
                                         let label = meet.clone();
-                                        let busy = meet.clone();
+                                        let saved = draft.clone();
                                         view! {
                                             <li class="builder-list-row">
                                                 <a class="builder-list-link" href=builder_path(&draft.meet)>
@@ -106,16 +109,14 @@ fn DraftList(user: String) -> impl IntoView {
                                                     type="button"
                                                     class="builder-button-quiet"
                                                     aria-label=format!("Delete the saved schedule for {label}")
-                                                    disabled=move || {
-                                                        delete
-                                                            .with(|state| state == SendState::Sending(&busy))
-                                                    }
+                                                    disabled=move || delete.is_sending()
                                                     on:click=move |_| {
-                                                        if read_local_work(&meet).is_some_and(|work| work.unsaved) {
+                                                        let local = read_local_work(&meet);
+                                                        if local.as_ref().is_some_and(|work| work.unsaved) {
                                                             pressed_delete.set_value(pressed.clone());
-                                                            unsaved_delete.set(Some(meet.clone()));
+                                                            unsaved_delete.set(Some((saved.clone(), local)));
                                                         } else {
-                                                            delete_now(meet.clone());
+                                                            delete_now((saved.clone(), local));
                                                         }
                                                     }
                                                 >

@@ -2,7 +2,7 @@ import { deleteSavedSession, deleteSavedSessions, deleteUserData, preferences, p
 import { fakeMutationCtx, handlerOf } from './support/fakeDb';
 import { itemAt } from '../convex/lib/json';
 import { USER_ROWS } from '../convex/lib/userRows';
-import schema from '../convex/schema';
+import { tableColumns } from './support/tableColumns';
 import { statusOf } from './support/errors';
 import { fakeServer } from './support/server';
 import { MAX_SAVED_SESSIONS_PER_USER } from '../convex/lib/requestLimits';
@@ -124,8 +124,8 @@ describe('users.ts scoping (#220)', () => {
 describe('deleteUserData (#250)', () => {
   const KEPT_WITH_REASON: Record<string, string> = { deleted_users: 'its id refuses a request still carrying a valid token for the deleted account' };
   const USER_ID_FIELDS = ['userId', 'approvedBy'];
-  const userTables = Object.entries(schema.tables).flatMap(([table, { validator }]) => {
-    const field = USER_ID_FIELDS.find((name) => name in validator.fields);
+  const userTables = tableColumns.flatMap(({ table, columns }) => {
+    const field = USER_ID_FIELDS.find((name) => columns.includes(name));
     return field ? [{ table, field }] : [];
   });
   const erasedTables = userTables.filter(({ table }) => !(table in KEPT_WITH_REASON));
@@ -182,4 +182,3 @@ describe('deleteUserData (#250)', () => {
     expect(store.rows('deleted_users')).toHaveLength(1);
   });
 });
-

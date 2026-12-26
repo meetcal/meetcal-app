@@ -30,7 +30,7 @@ use leptos::prelude::*;
 use leptos_router::components::A;
 use leptos_router::hooks::{use_navigate, use_query_map};
 use models::{
-    Baseline, DRAFT_WAITS_NOTICE, LocalWork, Newer, Start, checked_options, form_of,
+    DRAFT_WAITS_NOTICE, LocalWork, Newer, SetAside, Start, checked_options, form_of,
     has_unbuilt_changes, is_sport80_link, keep_which_message, match_details, newer_of,
     rebuild_warning, starting_point, unbuilt_message,
 };
@@ -281,15 +281,16 @@ struct Opened {
     start: Start,
 }
 
-type DraftLoad = Load<DraftKey, Option<SavedDraft>>;
+type DraftLoad = Load<DraftKey, api::DraftSnapshot>;
 
 async fn read_draft(
     meet: String,
     opened: RwSignal<Option<Opened>>,
-) -> anyhow::Result<Option<SavedDraft>> {
+) -> anyhow::Result<api::DraftSnapshot> {
     let saved = api::builder_draft(&meet).await?;
     let made_on_an_unknown_version = |defaults: &Defaults| {
         saved
+            .saved
             .as_ref()
             .is_some_and(|saved| !defaults.fits(&saved.work.basis))
     };
@@ -331,7 +332,7 @@ fn Workspace(meet: String, open_menu: RwSignal<Option<MenuId>>) -> impl IntoView
         move |key: DraftKey| async move {
             match key {
                 DraftKey::SignedIn(_) => read_draft(meet.get_value(), opened).await,
-                DraftKey::SignedOut => Ok(None),
+                DraftKey::SignedOut => Ok(api::DraftSnapshot::default()),
             }
         },
     );
@@ -347,7 +348,7 @@ fn Workspace(meet: String, open_menu: RwSignal<Option<MenuId>>) -> impl IntoView
         };
         let Some(saved) = draft.with(|state| match state {
             LoadState::Idle | LoadState::Loading => None,
-            LoadState::Ready(saved) => Some(saved.clone()),
+            LoadState::Ready(snapshot) => Some(snapshot.saved.clone()),
             LoadState::Failed(_) => Some(None),
         }) else {
             return;
@@ -415,8 +416,20 @@ fn Editor(
     let meet_options = StoredValue::new(defaults.options);
     let sport80_link = defaults.sport80_link;
     let baseline = RwSignal::new(start.baseline.clone());
+    let set_aside = StoredValue::new(
+        start
+            .set_aside
+            .clone()
+            .map(|kept| (start.work.clone(), kept)),
+    );
     let state = RwSignal::new(EditorState::opened(start));
     let work = Memo::new(move |_| state.with(|state| state.work().cloned()));
+    let offered_set_aside = move || {
+        set_aside
+            .get_value()
+            .filter(|(opened, _)| work.with(|work| work.as_ref() == Some(opened)))
+            .map(|(_, aside)| aside)
+    };
     let on_published = Memo::new(move |_| {
         work.with(|work| {
             work.as_ref()
@@ -434,15 +447,20 @@ fn Editor(
                 .map(|work| LocalWork::new(work, baseline, now_ms()))
         })
     };
-    Effect::new(move |previous: Option<()>| {
-        let work = on_screen();
-        let rebuilding = state.with(EditorState::is_rebuilding);
-        if previous.is_none() || rebuilding {
-            return;
+    Effect::new(move |previous: Option<Option<Work>>| {
+        let current = on_screen();
+        if state.with(EditorState::is_rebuilding) {
+            return previous.flatten();
         }
-        if let Some(work) = work {
-            write_local_work(&meet.get_value(), &work);
+        if let (Some(previous), Some(local)) = (&previous, &current)
+            && (previous.as_ref() != Some(&local.work)
+                || read_local_work(&meet.get_value())
+                    .is_some_and(|kept| kept.work.matches(&local.work)))
+        {
+            let kept = offered_set_aside().map(|aside| aside.browser_copy(local.saved_at));
+            write_local_work(&meet.get_value(), kept.as_ref().unwrap_or(local));
         }
+        current.map(|local| local.work)
     });
 
     let preview = Load::new(
@@ -485,6 +503,49 @@ fn Editor(
     let publishing = RwSignal::new(false);
     let deciding = RwSignal::new(false);
     let draft_settled = RwSignal::new(false);
+    let conflict = RwSignal::new(false);
+    let deleted = RwSignal::new(false);
+    let save = Send::new(
+        move |work: Work| {
+            let expected = baseline.with_untracked(|known| known.draft_updated_at);
+            let meet = meet.get_value();
+            let account = auth.state.get_untracked();
+            if let Some(aside) = untrack(offered_set_aside) {
+                write_local_work(&meet, &aside.browser_copy(now_ms()));
+            }
+            async move {
+                let updated_at = api::save_builder_draft(&meet, &work, expected).await?;
+                if auth.state.try_get_untracked() != Some(account) {
+                    return Ok(None);
+                }
+                let Some(updated_at) = updated_at else {
+                    conflict.try_set(true);
+                    draft.retry();
+                    return Ok(None);
+                };
+                let saved = SavedDraft { work, updated_at };
+                let page_left = baseline.try_set(saved.baseline());
+                if let Some(baseline) = page_left
+                    && let Some(kept) = read_local_work(&meet)
+                    && kept.draft_updated_at == expected
+                    && (kept.work.basis.base_version == saved.work.basis.base_version
+                        || kept.work.matches(&saved.work))
+                {
+                    let kept = LocalWork::new(kept.work, &baseline, kept.saved_at);
+                    write_local_work(&meet, &kept);
+                }
+                deleted.try_set(false);
+                Ok(Some(saved.work))
+            }
+        },
+        Leaving::Finish,
+    );
+    Effect::new(move |_| {
+        auth.state.track();
+        save.reset();
+        conflict.set(false);
+        deleted.set(false);
+    });
     let typed_options_wait_to_be_built = move || {
         let shown = work
             .get()
@@ -498,15 +559,55 @@ fn Editor(
             LoadState::Ready(saved) => Some(saved.clone()),
             LoadState::Idle | LoadState::Loading | LoadState::Failed(_) => None,
         });
-        let Some(Some(saved)) = answer else {
-            draft_settled.set(answer.is_some());
+        let Some(snapshot) = answer else {
+            draft_settled.set(false);
             deciding.set(false);
             return;
         };
         if publishing.get() || draft_settled.get_untracked() {
             return;
         }
-        if baseline.with_untracked(|known| known.draft_updated_at == Some(saved.updated_at)) {
+        let Some(saved) = snapshot.saved else {
+            if matches!(auth.state.get_untracked(), AuthState::SignedIn(_)) {
+                let changed =
+                    baseline.with_untracked(|known| known.draft_updated_at != snapshot.revision);
+                if changed {
+                    deleted.set(
+                        snapshot.revision.is_some()
+                            && (conflict.get_untracked()
+                                || baseline
+                                    .with_untracked(|known| known.draft_updated_at.is_some())
+                                    && work.with_untracked(|work| {
+                                        work.as_ref().is_some_and(|work| {
+                                            work.basis.base == ScheduleBase::Entries
+                                                || !work.edits.is_empty()
+                                        })
+                                    })),
+                    );
+                    baseline.update(|known| {
+                        known.draft_updated_at = snapshot.revision;
+                        known.work = None;
+                    });
+                }
+            }
+            conflict.set(false);
+            draft_settled.set(true);
+            return;
+        };
+        if conflict.get_untracked() {
+            conflict.set(false);
+            deleted.set(false);
+            draft_settled.set(true);
+            deciding.set(true);
+            return;
+        }
+        let set_aside_already = set_aside.with_value(|kept| {
+            kept.as_ref()
+                .is_some_and(|(_, aside)| aside.draft_seen == Some(saved.updated_at))
+        });
+        if set_aside_already
+            || baseline.with_untracked(|known| known.draft_updated_at == Some(saved.updated_at))
+        {
             draft_settled.set(true);
             return;
         }
@@ -518,34 +619,58 @@ fn Editor(
                 })
             })
         });
-        if newer == Newer::Draft && typed_options_wait_to_be_built() {
+        let opens_draft = newer == Newer::Draft || work.as_ref().is_some_and(|work| !work.unsaved);
+        if opens_draft && typed_options_wait_to_be_built() {
             return;
         }
         draft_settled.set(true);
-        match newer {
-            Newer::Draft => open_draft.run((saved, work)),
-            Newer::Browser => {
-                baseline.update(|baseline| baseline.draft_updated_at = Some(saved.updated_at));
-            }
-            Newer::Unclear => deciding.set(true),
+        if opens_draft {
+            let replaced = if untrack(offered_set_aside).is_some() {
+                read_local_work(&meet.get_value())
+            } else {
+                work.filter(|work| work.unsaved)
+            };
+            open_draft.run((saved, replaced));
+        } else {
+            deciding.set(true);
         }
     });
     let draft_waits = Memo::new(move |_| {
         !draft_settled.get()
-            && draft.with(|state| matches!(state, LoadState::Ready(Some(_))))
+            && draft.with(
+                |state| matches!(state, LoadState::Ready(snapshot) if snapshot.saved.is_some()),
+            )
             && typed_options_wait_to_be_built()
     });
     let on_live = Callback::new(move |live: Work| {
+        let aside = untrack(offered_set_aside);
         opened.update_untracked(|opened| {
             if let Some(opened) = opened {
-                opened.defaults.publish(&live);
+                opened.defaults.publish(&live, work.get_untracked());
+                let carried = aside.and_then(|aside| aside.carried_onto(&opened.defaults));
+                set_aside.set_value(carried.map(|aside| (live.clone(), aside)));
             }
         });
         baseline.update(|baseline| baseline.work = Some(live.clone()));
-        state.update(|state| state.published(live));
+        state.update(|state| state.replace(live));
     });
     let draft_known = Signal::derive(move || {
-        draft_settled.get() && draft.with(|state| matches!(state, LoadState::Ready(_)))
+        draft_settled.get()
+            && !deciding.get()
+            && !conflict.get()
+            && draft.with(|state| matches!(state, LoadState::Ready(_)))
+    });
+    let ready = Signal::derive(move || {
+        if !draft_known.get() || save.is_sending() {
+            return None;
+        }
+        preview.with(|state| match state {
+            LoadState::Ready(board) => Some((
+                board.preview_hash.clone(),
+                baseline.with(|known| known.draft_updated_at),
+            )),
+            LoadState::Idle | LoadState::Loading | LoadState::Failed(_) => None,
+        })
     });
     let previewing =
         Signal::derive(move || preview.with(|state| matches!(state, LoadState::Loading)));
@@ -619,6 +744,29 @@ fn Editor(
         </div>
         {alert_line(notice, "access-inline-error no-print")}
         {move || {
+            (!publishing.get() && !deciding.get())
+                .then(offered_set_aside)
+                .flatten()
+                .map(|SetAside { offered, .. }| {
+                    view! {
+                        <div class="builder-confirm-actions no-print">
+                            <button
+                                class="builder-button-quiet"
+                                type="button"
+                                on:click=move |_| {
+                                    form.set(meet_options.with_value(|meet| form_of(&meet.days, &offered.options)));
+                                    state.update(|state| state.replace(offered.clone()));
+                                    focus_build_button_once_shown();
+                                }
+                            >
+                                "Restore My Edits"
+                            </button>
+                        </div>
+                    }
+                })
+        }}
+        {move || alert_line(deleted.get().then(|| "The saved draft was deleted. Your edits are still here. Save Draft creates a new copy.".to_owned()), "access-inline-error no-print")}
+        {move || {
             alert_line(
                 draft_waits.get().then(|| DRAFT_WAITS_NOTICE.to_owned()),
                 "access-inline-error no-print",
@@ -647,7 +795,7 @@ fn Editor(
             deciding
                 .get()
                 .then(|| draft.with(|state| match state {
-                    LoadState::Ready(saved) => saved.clone(),
+                    LoadState::Ready(snapshot) => snapshot.saved.clone(),
                     LoadState::Idle | LoadState::Loading | LoadState::Failed(_) => None,
                 }))
                 .flatten()
@@ -664,7 +812,11 @@ fn Editor(
                         },
                         Signal::stored(false),
                         Callback::new(move |()| {
-                            remove_local_work(&meet.get_value());
+                            let meet = meet.get_value();
+                            let kept = read_local_work(&meet).map(|kept| kept.work);
+                            if kept == work.get_untracked() {
+                                remove_local_work(&meet);
+                            }
                             open_draft.run((saved.clone(), None));
                             focus_build_button_once_shown();
                         }),
@@ -771,7 +923,7 @@ fn Editor(
                             }}
                         </p>
                     </div>
-                    <Toolbar meet work undo=Callback::new(move |()| state.update(EditorState::undo)) baseline draft_known publishing open_menu />
+                    <Toolbar meet work undo=Callback::new(move |()| state.update(EditorState::undo)) save draft_known publishing open_menu />
                     {move || alert_line(edit_error.get(), "access-inline-error no-print")}
                     {move || {
                         let options = work
@@ -818,6 +970,7 @@ fn Editor(
                 <PublishPanel
                     meet=meet.get_value()
                     work
+                    ready
                     on_live
                     publishing
                 />
@@ -905,7 +1058,7 @@ fn Toolbar(
     meet: StoredValue<String>,
     work: Memo<Option<Work>>,
     undo: Callback<()>,
-    baseline: RwSignal<Baseline>,
+    save: Send<Work, Option<Work>>,
     draft_known: Signal<bool>,
     publishing: RwSignal<bool>,
     open_menu: RwSignal<Option<MenuId>>,
@@ -918,25 +1071,9 @@ fn Toolbar(
         },
         Leaving::Finish,
     );
-    let save = Send::new(
-        move |work: Work| async move {
-            let meet = meet.get_value();
-            let updated_at = api::save_builder_draft(&meet, &work).await?;
-            let saved = SavedDraft { work, updated_at };
-            let page_left = baseline.try_set(saved.baseline());
-            if let Some(baseline) = page_left
-                && let Some(kept) = read_local_work(&meet)
-            {
-                let kept = LocalWork::new(kept.work, &baseline, kept.saved_at);
-                write_local_work(&meet, &kept);
-            }
-            Ok(saved.work)
-        },
-        Leaving::Finish,
-    );
     let is_saved = Memo::new(move |_| {
         save.with(|state| match state {
-            SendState::Done(saved) => work.with(|work| work.as_ref() == Some(saved)),
+            SendState::Done(saved) => saved.is_some() && work.with(|work| work == saved),
             SendState::Idle | SendState::Sending(_) | SendState::Failed { .. } => false,
         })
     });
@@ -968,10 +1105,12 @@ fn Toolbar(
                                 class="builder-button-quiet"
                                 type="button"
                                 disabled=move || {
-                                    is_saved.get() || !draft_known.get() || save.is_sending()
+                                    is_saved.get() || !draft_known.get() || save.is_sending() || publishing.get()
                                 }
                                 on:click=move |_| {
                                     if draft_known.get_untracked()
+                                        && !publishing.get_untracked()
+                                        && !untrack(|| save.is_sending())
                                         && let Some(work) = work.get_untracked()
                                     {
                                         save.ask(work);
