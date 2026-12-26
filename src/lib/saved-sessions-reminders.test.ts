@@ -325,6 +325,75 @@ describe("resolveDesiredReminders", () => {
 });
 
 describe("syncSessionReminders", () => {
+  it("replaces a moved alarm once, cancels on revocation and restores only eligible alarms", async () => {
+    const alarms = new Map<string, Record<string, unknown>>([["other", { kind: "other" }]]);
+    const device = deps({ permissionGranted: async () => true });
+    mockListScheduled.mockImplementation(async () => [...alarms].map(([identifier, data]) => ({ identifier, data })));
+    mockScheduleNotification.mockImplementation(async (_title, _body, _date, id, _session, data) => {
+      if (id && data) alarms.set(id, data);
+      return id;
+    });
+    mockCancelNotification.mockImplementation(async (id) => { alarms.delete(id); });
+    try {
+      const rows = [saved("a")];
+      await syncSessionReminders(rows, true, device);
+      expect(alarms.get("a")?.fireAtMs).toBe(Date.parse("2099-06-20T10:00:00Z"));
+      device.readSchedule = async () => MOVED_SCHEDULE;
+      await syncSessionReminders(rows, true, device);
+      await syncSessionReminders(rows, true, device);
+      expect(mockScheduleNotification).toHaveBeenCalledTimes(2);
+      expect(alarms.get("a")?.fireAtMs).toBe(Date.parse("2099-06-20T13:00:00Z"));
+      await syncSessionReminders(rows, true, { ...device, permissionGranted: async () => false });
+      expect([...alarms.keys()]).toEqual(["other"]);
+      await syncSessionReminders(rows, true, device);
+      expect(alarms.get("a")?.fireAtMs).toBe(Date.parse("2099-06-20T13:00:00Z"));
+      await syncSessionReminders([], null, device);
+      expect([...alarms.keys()]).toEqual(["other"]);
+    } finally {
+      mockScheduleNotification.mockResolvedValue("notification-id");
+      mockCancelNotification.mockResolvedValue(undefined);
+    }
+  });
+
+  it("counts unresolved and unrelated alarms against iOS capacity and keeps the soonest", async () => {
+    const original = Platform.OS;
+    try {
+      Platform.OS = "ios";
+      mockListScheduled.mockResolvedValue([
+        ...Array.from({ length: 6 }, (_, i) => ({ identifier: `other${i}`, data: { kind: "other" } })),
+        { identifier: "unknown", data: { kind: SESSION_REMINDER_KIND } },
+        { identifier: "last", data: { kind: SESSION_REMINDER_KIND } },
+      ]);
+      const rows = [saved("unknown", { startTime: "" }), saved("last", { date: "2099-06-21" }),
+        ...Array.from({ length: 57 }, (_, i) => saved(`early${i}`))];
+      await syncSessionReminders(rows, true, deps());
+      expect(mockScheduleNotification).toHaveBeenCalledTimes(57);
+      expect(mockCancelNotification.mock.calls).toEqual([["last"]]);
+    } finally {
+      Platform.OS = original;
+    }
+  });
+
+  it.each([true, false])("keeps the earliest alarm after a failed cancellation (later already armed: %s)", async (armed) => {
+    const original = Platform.OS;
+    const error = jest.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      Platform.OS = "ios";
+      mockListScheduled.mockResolvedValue([
+        ...Array.from({ length: 62 }, (_, i) => ({ identifier: `other${i}`, data: { kind: "other" } })),
+        { identifier: "gone", data: { kind: SESSION_REMINDER_KIND } },
+        ...(armed ? [{ identifier: "later", data: { kind: SESSION_REMINDER_KIND, triggerAtMs: Date.parse("2099-06-21T10:00:00Z") } }] : []),
+      ]);
+      mockCancelNotification.mockRejectedValueOnce(new Error("busy"));
+      await syncSessionReminders([saved("later", { date: "2099-06-21" }), saved("first")], true, deps());
+      expect(mockCancelNotification.mock.calls).toEqual(armed ? [["gone"], ["later"]] : [["gone"]]);
+      expect(mockScheduleNotification.mock.calls.map((call) => call[3])).toEqual(["first"]);
+    } finally {
+      Platform.OS = original;
+      error.mockRestore();
+    }
+  });
+
   it("schedules a tagged reminder for a subscriber who never chose", async () => {
     await syncSessionReminders([saved("a")], true, deps());
 
