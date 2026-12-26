@@ -43,13 +43,8 @@ export function useMutableResource<T, TParams extends readonly unknown[]>(
   const { tag: _tag, isStored: _isStored, ...view } = useAtomValue(atoms.view);
 
   const refreshing = useCallback(
-    async (inBackground: boolean) => {
-      const refreshedAtoms = shownAtoms.current;
-      const succeeded = await promised(
-        refreshedAtoms.refreshed({ inBackground }).pipe(Effect.provideService(AtomRegistry, registry)),
-      );
-      return succeeded || shownAtoms.current !== refreshedAtoms;
-    },
+    (inBackground: boolean) =>
+      promised(shownAtoms.current.refreshed({ inBackground }).pipe(Effect.provideService(AtomRegistry, registry))),
     [registry],
   );
   const refresh = useCallback(() => refreshing(false), [refreshing]);
