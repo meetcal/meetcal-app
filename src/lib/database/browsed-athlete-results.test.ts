@@ -1,12 +1,9 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
-import {
-  MAX_BROWSED_ATHLETES,
-  readBrowsedAthleteResults,
-  saveBrowsedAthleteResults,
-} from '@/lib/database/browsed-athlete-results';
+import { MAX_BROWSED_ATHLETES } from '@/lib/database/browsed-athlete-results';
 import { clearBrowseCaches, OFFLINE_CACHE_KEYS } from '@/lib/database/offline-cache';
 import type { AthleteMeetResult } from '@/types/athlete-results';
+import { readBrowsedAthleteResults, saveBrowsedAthleteResults } from '@/test-support/promised';
 
 function result(name: string, meet: string): AthleteMeetResult {
   return {
