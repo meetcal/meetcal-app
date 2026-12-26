@@ -185,20 +185,8 @@ describe('acquireLock', () => {
     });
     expect(sleeps).toBe(3);
     expect(reports).toHaveLength(3);
-    expect(reports[0]).toMatch(/^Waiting for mise run check in \/work\/busy \(pid 1, running /);
+    expect(reports[0]).toMatch(/^Waiting for local checks in \/work\/busy \(pid 1, running /);
     expect(readLockOwner(lockPath)?.token).toBe('next');
-  });
-
-  it('names what the holder runs in the waiting message', async () => {
-    tryAcquireLock(lockPath, owner(1, 'busy'));
-    const reports: string[] = [];
-    await acquireLock(lockPath, owner(2, 'next'), {
-      label: 'Metro',
-      isAlive: () => true,
-      report: (message) => reports.push(message),
-      sleep: async () => releaseLock(lockPath, owner(1, 'busy')),
-    });
-    expect(reports[0]).toMatch(/^Waiting for Metro in \/work\/busy \(pid 1, running /);
   });
 
   it('takes over a lock from its own worktree whose holder has exited', async () => {

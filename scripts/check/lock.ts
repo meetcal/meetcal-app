@@ -174,8 +174,6 @@ const describeOwner = (owner: LockOwner | undefined, nowMs: number) => {
 };
 
 type WaitOptions = {
-  label?: string;
-  pollIntervalMs?: number;
   reportIntervalMs?: number;
   report?: (message: string) => void;
   sleep?: (ms: number) => Promise<void>;
@@ -188,8 +186,6 @@ export const acquireLock = async (
   lockPath: string,
   owner: LockOwner,
   {
-    label = 'mise run check',
-    pollIntervalMs = POLL_INTERVAL_MS,
     reportIntervalMs = REPORT_INTERVAL_MS,
     report = (message) => console.error(message),
     sleep = sleepFor,
@@ -210,10 +206,10 @@ export const acquireLock = async (
     }
     const nowMs = Date.now();
     if (nowMs - lastReportMs >= reportIntervalMs) {
-      report(`Waiting for ${label} in ${describeOwner(attempt.owner, nowMs)}`);
+      report(`Waiting for local checks in ${describeOwner(attempt.owner, nowMs)}`);
       lastReportMs = nowMs;
     }
-    await sleep(pollIntervalMs);
+    await sleep(POLL_INTERVAL_MS);
   }
 };
 

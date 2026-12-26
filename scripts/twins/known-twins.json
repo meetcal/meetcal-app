@@ -4,8 +4,6 @@
   ["convex/lib/referenceFilters.ts#foldedFilter", "convex/lib/wrapped.ts#meetKey"],
   ["convex/mcpWorker.ts#sha256Of", "convex/scrapers/lib/wchDownload.ts#digest"],
   ["convex/scrapers/parse/homeNationRecords.ts#cell", "convex/scrapers/parse/wchRecords.ts#cellText"],
-  ["scripts/check-cli-changelog.ts#nulSeparated", "scripts/check/change-scope.ts#nulSeparated"],
-  ["scripts/check/doc-refs.ts#escaped", "scripts/check/plan.ts#escapeRegExp"],
   ["src/hooks/useScreenTiming.ts#monotonicNow", "src/lib/startup-timing.ts#monotonicNow"],
   ["src/lib/api/api-validators.ts#nullableNumber", "src/lib/database/cached-shapes.ts#finiteNumber", "src/lib/saved-sessions-reminders.ts#finiteOrNull"],
   ["src/lib/api/chaos-transport.ts#abortError", "src/lib/api/progress-fetch.ts#abortError"],

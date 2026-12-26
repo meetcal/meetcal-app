@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import { existsSync, readFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import {
@@ -11,6 +11,7 @@ import {
   testOnlyModulePaths,
   type ChangelogVerdict,
 } from './check/cli-changelog';
+import { nulSeparated, repositoryFiles } from './check/repository-files';
 
 const ROOT = join(__dirname, '..');
 const DEFAULT_BASE_REF = 'origin/master';
@@ -22,8 +23,6 @@ const git = (...args: string[]): string => {
   if (result.status !== 0) throw new Error(`git ${args.join(' ')} failed: ${result.stderr.trim()}`);
   return result.stdout;
 };
-
-const nulSeparated = (output: string) => output.split('\0').filter(Boolean);
 
 const fileAt = (commit: string, path: string): string => {
   const result = spawnSync('git', ['show', `${commit}:${path}`], { cwd: ROOT, encoding: 'utf8' });
@@ -41,8 +40,7 @@ const bumpedVersion = (base: string): string | null => {
 };
 
 const cliRustSources = () =>
-  nulSeparated(git('ls-files', '-z', '--cached', '--others', '--exclude-standard', '--', ...CLI_SOURCE_FOLDERS.map((folder) => `${folder}/*.rs`)))
-    .filter((path) => existsSync(join(ROOT, path)))
+  repositoryFiles(ROOT, ...CLI_SOURCE_FOLDERS.map((folder) => `${folder}/*.rs`))
     .map((path) => ({ path, text: readFileSync(join(ROOT, path), 'utf8') }));
 
 function checkBranch(baseRef: string): ChangelogVerdict {

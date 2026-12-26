@@ -1,5 +1,7 @@
 import { spawnSync } from 'node:child_process';
 
+import { nulSeparated } from './repository-files';
+
 const BASE_REF = 'origin/master';
 
 const git = (...args: string[]): string => {
@@ -7,8 +9,6 @@ const git = (...args: string[]): string => {
   if (result.status !== 0) throw new Error(`Could not read change scope: git ${args[0]}`);
   return result.stdout;
 };
-
-const nulSeparated = (output: string) => output.split('\0').filter(Boolean);
 
 export function changedPaths(): string[] | null {
   try {

@@ -1,16 +1,10 @@
-import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { commentPolicyExemptPaths, isAllowedJavaScriptComment, oxlintLintedPaths } from '../../comment-policy.cjs';
-import { checkedPathsFrom, findComments, findForbiddenComments } from './check-no-comments';
+import { checkedPaths, findComments, findForbiddenComments } from './check-no-comments';
 import { commentLanguageOf } from './comment-languages';
 
 const commentLines = (language: Parameters<typeof findComments>[0], source: string) =>
   findComments(language, source).map((comment) => comment.line);
-
-const trackedPaths = () =>
-  spawnSync('git', ['ls-files', '-z'], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 })
-    .stdout.split('\0')
-    .filter((path) => path !== '');
 
 describe('commentLanguageOf', () => {
   it('maps every checked file type and leaves the JavaScript and TypeScript Oxlint reads to Oxlint', () => {
@@ -165,7 +159,7 @@ describe('the exempt list', () => {
   });
 
   it('checks every mapped tracked path except generated ones', () => {
-    const checked = checkedPathsFrom(trackedPaths());
+    const checked = checkedPaths();
     expect(checked.some((path) => path.startsWith('convex/_generated/'))).toBe(false);
     expect(checked).toContain('mise.toml');
   });
