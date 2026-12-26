@@ -8,7 +8,6 @@ import {
   capAthleteNames,
   clearSessionPending,
   countPendingWrites,
-  describeTokenClaims,
   flushOutbox,
   getSavedSessionsOutboxKey,
   markResetPending,
@@ -19,9 +18,9 @@ import {
   newDeviceId,
   readOutbox,
   RESET_ALL_MEETS,
-  tokenBelongsTo,
   toSavedSessionBody,
 } from "@/lib/saved-sessions-outbox";
+import { describeTokenClaims, tokenBelongsTo } from "@/lib/token-claims";
 import { itemAt, valueAt } from "@/test-support/checked-access";
 
 jest.mock("@/lib/api/meetcal-api", () => {

@@ -7,20 +7,20 @@ import {
   adoptPreOutboxSessions,
   currentDeliverySeq,
   deliveriesSince,
-  describeTokenClaims,
-  type FlushResult,
+  hasSettledPreOutboxSessions,
+  identifyPreOutboxSessions,
   mergeServerSessions,
   readOutbox,
   refusedSince,
-  tokenBelongsTo,
 } from '@/lib/saved-sessions-outbox';
-import type { SerialQueue } from '@/lib/saved-sessions-queue';
+import { recoverSessions, type SavedSessionsActionDeps } from '@/lib/saved-sessions-actions';
 import {
   reloadStoredSessionsFallback,
   removeStoredSessions,
   type SavedSession,
   type SavedSessionsStore,
 } from '@/lib/saved-sessions-store';
+import { describeTokenClaims, tokenBelongsTo } from '@/lib/token-claims';
 import { resolveWeighInTime } from '@/utils/time';
 
 function newestApiRowPerSession(apiSessions: ApiSavedSession[]): ApiSavedSession[] {
@@ -56,14 +56,17 @@ export interface LoadChain {
 }
 
 export function createLoadChain(): LoadChain {
-  let current: { key: string; promise: Promise<void> } | null = null;
+  let current: { key: string; promise: Promise<void>; awaitingFreshStart: boolean } | null = null;
   return {
     run(key, task, options) {
       const running = current;
-      if (running && running.key === key && !options?.fresh) return running.promise;
+      if (running && running.key === key && (!options?.fresh || running.awaitingFreshStart)) return running.promise;
       const previous = running?.promise ?? Promise.resolve();
-      const promise = previous.catch(() => undefined).then(() => task());
-      const entry = { key, promise };
+      const promise = previous.catch(() => undefined).then(() => {
+        entry.awaitingFreshStart = false;
+        return task();
+      });
+      const entry = { key, promise, awaitingFreshStart: Boolean(options?.fresh) };
       current = entry;
       const release = () => {
         if (current === entry) current = null;
@@ -100,20 +103,35 @@ export function createRefreshThrottle(
 
 export const MAX_RECONCILE_FETCHES = 3;
 
-export interface LoadSavedSessionsDeps {
-  userId: string | null;
+export interface LoadSavedSessionsDeps extends SavedSessionsActionDeps {
   verified: boolean;
   store: SavedSessionsStore;
-  queue: SerialQueue;
   getToken: () => Promise<string | null>;
-  readStoredSessions: (forceStorageRead?: boolean) => Promise<SavedSession[]>;
-  commitSessions: (nextSessions: SavedSession[]) => Promise<void>;
-  refreshPendingCount: () => Promise<void>;
-  syncOutbox: () => Promise<FlushResult | null>;
+  refreshPendingCount: (syncExpected?: boolean) => Promise<void>;
   pruneStartedSessions: () => Promise<void>;
   setIsLoading: (isLoading: boolean) => void;
   setAuthExpired: (authExpired: boolean) => void;
   setSyncFailed: (syncFailed: boolean) => void;
+}
+
+export async function settlePreOutboxSessions(
+  deps: Pick<LoadSavedSessionsDeps, 'getToken' | 'queue' | 'readStoredSessions' | 'store'>,
+  userId: string,
+): Promise<boolean> {
+  return readOldFormat('savedSessionsBeforeTheOutbox', async () => {
+    if (await hasSettledPreOutboxSessions(userId)) return true;
+    await deps.queue.run(async () => identifyPreOutboxSessions(userId, await deps.readStoredSessions(true)));
+    if (await hasSettledPreOutboxSessions(userId)) return true;
+    const token = await deps.getToken();
+    if (!token || !tokenBelongsTo(token, userId)) return false;
+    const serverIsEmpty = (await fetchSavedSessions(token)).length === 0;
+    return deps.queue.run(async () => {
+      const stored = await deps.readStoredSessions(true);
+      if (!deps.store.isActive(userId)) return false;
+      await adoptPreOutboxSessions(userId, serverIsEmpty, stored);
+      return true;
+    });
+  });
 }
 
 async function reconcileWithServer(
@@ -144,9 +162,8 @@ async function reconcileWithServer(
   }
 
   const flush = await deps.syncOutbox();
-  if (!isCurrent() || flush?.authExpired) return false;
+  if (!isCurrent() || !flush || flush.authExpired) return false;
 
-  let adopted = 0;
   let merged = false;
   for (let fetches = 0; fetches < MAX_RECONCILE_FETCHES && !merged; fetches += 1) {
     const fetchStartedAt = currentDeliverySeq();
@@ -163,16 +180,13 @@ async function reconcileWithServer(
     deps.setAuthExpired(false);
     deps.setSyncFailed(false);
 
-    const merge = await mergeFetchedList(deps, userId, sessionsFromApi(apiSessions), fetchStartedAt);
-    adopted += merge.adopted;
+    merged = await mergeFetchedList(deps, userId, sessionsFromApi(apiSessions), fetchStartedAt);
     if (!isCurrent()) return false;
-    merged = merge.merged;
   }
   if (!merged) {
     devWarn('Saved sessions: the server kept refusing writes while the list was read; keeping local sessions');
     deps.setSyncFailed(true);
   }
-  if (adopted > 0) await deps.syncOutbox();
   await deps.refreshPendingCount();
   return true;
 }
@@ -182,28 +196,25 @@ async function mergeFetchedList(
   userId: string,
   serverSessions: SavedSession[],
   fetchStartedAt: number,
-): Promise<{ adopted: number; merged: boolean }> {
+): Promise<boolean> {
   const isCurrent = () => deps.store.isActive(userId);
   return deps.queue.run(async () => {
-    if (!isCurrent()) return { adopted: 0, merged: false };
-    const currentLocal = await deps.readStoredSessions(true);
-    const adopted = await readOldFormat('savedSessionsBeforeTheOutbox', () =>
-      adoptPreOutboxSessions(userId, serverSessions.length === 0, currentLocal),
-    );
+    if (!isCurrent()) return false;
+    await recoverSessions(deps, userId, true);
     const outbox = await readOutbox(userId);
-    if (refusedSince(userId, fetchStartedAt)) return { adopted, merged: false };
+    if (refusedSince(userId, fetchStartedAt)) return false;
     const merged = mergeServerSessions(
       serverSessions,
       outbox,
       deliveriesSince(userId, fetchStartedAt),
     );
-    if (!isCurrent()) return { adopted, merged: false };
+    if (!isCurrent()) return false;
     if (merged.length === 0) {
       await removeStoredSessions(deps.store, userId);
     } else {
       await deps.commitSessions(merged);
     }
-    return { adopted, merged: true };
+    return true;
   });
 }
 
@@ -239,18 +250,25 @@ export async function loadSavedSessionsFor(deps: LoadSavedSessionsDeps): Promise
 
   deps.setIsLoading(true);
   try {
-    const localSessions = await deps.readStoredSessions(true);
+    await deps.queue.run(async () => {
+      const localSessions = await recoverSessions(deps, userId, true);
+      if (!isCurrent()) return;
+      store.publish(localSessions);
+      await readOldFormat('savedSessionsBeforeTheOutbox', () => identifyPreOutboxSessions(userId, localSessions));
+    });
     if (!isCurrent()) return;
-    store.publish(localSessions);
-    await deps.refreshPendingCount();
+    await deps.refreshPendingCount(deps.verified);
 
-    if (deps.verified && !(await reconcileWithServer(deps, userId))) return;
+    if (deps.verified && !(await reconcileWithServer(deps, userId))) {
+      await deps.refreshPendingCount();
+      return;
+    }
 
     if (isCurrent()) await deps.pruneStartedSessions();
   } catch (error) {
     if (!isCurrent()) return;
     reportLoadFailure(error, deps);
-    await reloadStoredSessionsFallback(store, userId);
+    await deps.queue.run(() => reloadStoredSessionsFallback(store, userId, () => recoverSessions(deps, userId, true)));
   } finally {
     if (isCurrent()) deps.setIsLoading(false);
   }
