@@ -289,7 +289,8 @@ export async function loadSavedSessionsFor(deps: LoadSavedSessionsDeps): Promise
   } catch (error) {
     if (!isCurrent()) return;
     reportLoadFailure(error, deps);
-    await deps.queue.run(() => reloadStoredSessionsFallback(store, userId, () => recoverSessions(deps, userId, true)));
+    await deps.queue.run(() => reloadStoredSessionsFallback(store, userId, () =>
+      deps.unconfirmedEdits.has(userId) ? deps.readStoredSessions(true) : recoverSessions(deps, userId, true)));
   } finally {
     if (isCurrent()) deps.setIsLoading(false);
   }

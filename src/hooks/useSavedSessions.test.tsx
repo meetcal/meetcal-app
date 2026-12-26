@@ -1789,6 +1789,56 @@ describe("destructive writes: resets, removals and batch saves", () => {
     expect(hook.current.syncFailed).toBe(false);
   });
 
+  it.each(["save", "remove"])("does not say the list is not synced while it reloads after a refused %s", async (action) => {
+    const hook = await mountWithTwoMeets();
+    const refusal = new MeetCalApiError("invalid", 400, "");
+    mockPutSavedSession.mockRejectedValueOnce(refusal);
+    mockDeleteSavedSession.mockRejectedValueOnce(refusal);
+    let release = () => {};
+    mockFetchSavedSessions.mockImplementationOnce(() => new Promise((resolve) => { release = () => resolve([]); }));
+    await act(async () => {
+      await (action === "save" ? hook.current.saveSession(makeSession("n")) : hook.current.removeSession("Test-Meet-1-Red"));
+    });
+    await flushEffects();
+    const duringReload = hook.current.syncFailed;
+    await act(async () => release());
+    await flushEffects();
+    expect(duringReload).toBe(false);
+    expect(hook.current.syncFailed).toBe(false);
+  });
+
+  it("shows the stored list after switching accounts while a removal still cannot be stored", async () => {
+    const hook = await mountWithTwoMeets();
+    const write = jest.mocked(AsyncStorage.setItem);
+    const original = write.getMockImplementation()!;
+    const full = new Error("disk full");
+    write.mockImplementationOnce(async () => {
+      for (let i = 0; i < 3; i += 1) jest.mocked(AsyncStorage.getItem).mockRejectedValueOnce(full);
+      throw full;
+    });
+    await act(async () => { await hook.current.removeSession("Test-Meet-1-Red"); });
+    write.mockImplementation(async () => { throw full; });
+    try {
+      for (const id of ["user_2", "user_1"]) {
+        mockClerkUser = { id };
+        mockGetToken.mockResolvedValue(jwtFor(id));
+        await hook.rerender();
+        await flushEffects();
+      }
+      expect(hook.current.savedSessions).toHaveLength(2);
+      expect(hook.current.syncFailed).toBe(true);
+    } finally {
+      write.mockImplementation(original);
+    }
+    mockDeleteSavedSession.mockImplementation(async () => {
+      mockFetchSavedSessions.mockResolvedValue([{ ...apiRow("Other-Meet-1-Red"), meet: OTHER_MEET }]);
+      return { deleted: true };
+    });
+    await act(async () => hook.current.loadSavedSessions());
+    expect(hook.current.savedSessions.map(({ id }) => id)).toEqual(["Other-Meet-1-Red"]);
+    expect(hook.current.syncFailed).toBe(false);
+  });
+
   it("says a refused save is not synced after the app is killed before its list reloads", async () => {
     await AsyncStorage.setItem("@saved_sessions_outbox_seeded_user_1", "1");
     await AsyncStorage.setItem(SESSION_KEY, JSON.stringify([makeSession("x")]));

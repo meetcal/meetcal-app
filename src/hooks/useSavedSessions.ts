@@ -243,7 +243,7 @@ export function useSavedSessions() {
       pendingWriteCountRef.current = result.remaining;
       if (result.authExpired) setAuthExpired(true);
       else if (result.delivered > 0) setAuthExpired(false);
-      await refreshPendingCount(result.rejected.size > 0);
+      await refreshPendingCount(result.remaining === 0);
     }
     return result;
   }, [activeUserId, clerkUserId, mutationQueue, readStoredSessions, refreshPendingCount, store]);
