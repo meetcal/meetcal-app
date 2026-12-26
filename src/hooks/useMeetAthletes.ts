@@ -21,6 +21,7 @@ const sessionAthletesResource = createMutableResource<
   LiftResult[],
   [MeetName, number, string]
 >({
+  publicRead: true,
   getKey: (meet, sessionNumber, platform) =>
     `athletes:${meet}:session:${sessionNumber}:${platform}`,
   loadCached: async (meet, sessionNumber, platform) => {

@@ -17,6 +17,7 @@ import { clearAllMeetData } from "@/lib/database/meet-data-clears";
 import { getExplicitlyDownloadedMeetIds } from "@/lib/database/meet-downloads-registry";
 import { getLastSyncTime } from "@/lib/database/offline-store-index";
 import { totalTally } from "@/lib/device-storage";
+import { SUBSCRIPTION_UNCHECKED_TITLE, SubscriptionUnchecked } from "@/lib/subscription-unchecked";
 import {
   getAnywhereOnEarthDate,
 } from "@/utils/dateTime";
@@ -121,7 +122,8 @@ export const useOfflineData = () => {
           await action();
         } catch (error) {
           console.error("Download failed:", error);
-          Alert.alert(
+          if (error instanceof SubscriptionUnchecked) Alert.alert(SUBSCRIPTION_UNCHECKED_TITLE, error.message);
+          else Alert.alert(
             "Download Failed",
             "Please check your connection and try again.",
           );

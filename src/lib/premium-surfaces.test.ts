@@ -1,6 +1,9 @@
 import fs from "fs";
 import path from "path";
 
+import { SUBSCRIPTION_UNCHECKED_MESSAGE } from "@/lib/subscription-unchecked";
+import { readFromProject } from "@/test-support/project-files";
+
 const ROOT = path.join(__dirname, "..", "..");
 
 function read(relativePath: string): string {
@@ -104,6 +107,11 @@ describe("premium surfaces", () => {
         usesTheReason: /PremiumGate\.failedAnswer\(error/.test(body),
       }).toEqual({ name, blamesTheConnection: false, usesTheReason: true });
     }
+  });
+
+  it("the app, Siri and the website say the same when the subscription could not be checked", () => {
+    expect(intents).toContain(`"${SUBSCRIPTION_UNCHECKED_MESSAGE}"`);
+    expect(readFromProject("web", "src/utils/api/pass.rs")).toContain(`"${SUBSCRIPTION_UNCHECKED_MESSAGE.replace(/\.$/, "")}"`);
   });
 
   it("the premium tables are only fetched by the gated lookups", () => {

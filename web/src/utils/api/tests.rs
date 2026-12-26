@@ -290,6 +290,14 @@ fn a_read_refused_for_a_stale_pass_is_sent_once_more_with_a_fresh_one() {
         read_and_record(Some("old"), Err(PassRefusal::SignedOut), Some("old"));
     assert_eq!(response.unwrap().status(), Some(403));
     assert_eq!(sent, ["old"]);
+
+    let pending = PassRefusal::Unavailable(ACCESS_UNAVAILABLE_MESSAGE.to_owned());
+    let (response, sent, _) = read_and_record(Some("old"), Err(pending), Some("old"));
+    assert_eq!(
+        response.unwrap_err().to_string(),
+        ACCESS_UNAVAILABLE_MESSAGE
+    );
+    assert_eq!(sent, ["old"]);
 }
 
 #[test]

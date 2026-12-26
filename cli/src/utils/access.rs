@@ -128,14 +128,14 @@ pub(crate) fn on_refusal(pass: &Result<String, NoPass>) -> Refusal {
 
 pub(crate) async fn fetch_pass(base_url: &str, token: &str) -> Result<AccessPass, NoPass> {
     match ask_pass(base_url, token).await {
-        Err(NoPass::NotSubscribed) if refreshed_active(base_url, token).await => {
+        Err(NoPass::NotSubscribed) if refreshed_active(base_url, token).await? => {
             ask_pass(base_url, token).await
         }
         outcome => outcome,
     }
 }
 
-async fn refreshed_active(base_url: &str, token: &str) -> bool {
+async fn refreshed_active(base_url: &str, token: &str) -> Result<bool, NoPass> {
     backend::call_function::<Entitlement>(
         base_url,
         Endpoint::Action,
@@ -144,11 +144,19 @@ async fn refreshed_active(base_url: &str, token: &str) -> bool {
         Some(token),
     )
     .await
-    .is_ok_and(|refreshed| refreshed.active)
+    .map(|refreshed| refreshed.active)
+    .map_err(pass_failure)
+}
+
+fn pass_failure(error: anyhow::Error) -> NoPass {
+    match FunctionError::status_of(&error) {
+        Some(401) => NoPass::LoginRejected,
+        _ => NoPass::Unavailable(format!("{error:#}")),
+    }
 }
 
 async fn ask_pass(base_url: &str, token: &str) -> Result<AccessPass, NoPass> {
-    match backend::call_function::<AccessPass>(
+    backend::call_function::<AccessPass>(
         base_url,
         Endpoint::Query,
         queries::ACCESS_PASS.function,
@@ -156,14 +164,10 @@ async fn ask_pass(base_url: &str, token: &str) -> Result<AccessPass, NoPass> {
         Some(token),
     )
     .await
-    {
-        Ok(answer) => Ok(answer),
-        Err(error) => Err(match FunctionError::status_of(&error) {
-            Some(401) => NoPass::LoginRejected,
-            Some(403) => NoPass::NotSubscribed,
-            _ => NoPass::Unavailable(format!("{error:#}")),
-        }),
-    }
+    .map_err(|error| match FunctionError::status_of(&error) {
+        Some(403) => NoPass::NotSubscribed,
+        _ => pass_failure(error),
+    })
 }
 
 #[derive(Debug)]
@@ -408,7 +412,7 @@ mod tests {
         for (reason, says) in [
             (NoPass::LoginExpired, "has expired"),
             (NoPass::LoginRejected, "no longer accepts"),
-            (NoPass::NotSubscribed, "subscription is needed"),
+            (NoPass::NotSubscribed, "MeetCal subscription is needed"),
             (NoPass::UnreadableLogin("bad file".to_string()), "bad file"),
         ] {
             match on_refusal(&Err(reason.clone())) {

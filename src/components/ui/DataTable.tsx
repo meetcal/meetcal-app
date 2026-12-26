@@ -90,6 +90,7 @@ export function DataTable<T>({
         <LoadFailureState
           subject={subject}
           isOffline={isOffline}
+          error={error}
           onRetry={onRetry}
           style={styles.failure}
         />

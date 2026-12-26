@@ -105,6 +105,31 @@ export function entitlementIsActive(row: { active: boolean; expiresAt: number | 
   return row.active && (row.expiresAt === null || row.expiresAt > now);
 }
 
+export const ENTITLEMENT_REFRESH_INTERVAL_MS = 60_000;
+export const INACTIVE_REFRESH_INTERVAL_MS = 5_000;
+
+export const entitlementSync = (ctx: QueryCtx, userId: string) =>
+  ctx.db
+    .query('entitlement_syncs')
+    .withIndex('by_userId', (q) => q.eq('userId', userId))
+    .unique();
+
+type EntitlementSync = Awaited<ReturnType<typeof entitlementSync>>;
+
+const askedWithin = (askedAt: number | undefined, now: number, interval: number) => askedAt !== undefined && now - askedAt < interval;
+
+export const verificationIsPending = (sync: EntitlementSync, now: number): boolean =>
+  sync?.verification === 'pending' && askedWithin(sync.lastClaimedAt, now, ENTITLEMENT_REFRESH_INTERVAL_MS);
+
+export const refreshThrottled = (sync: EntitlementSync, active: boolean, now: number): boolean =>
+  verificationIsPending(sync, now) || askedWithin(sync?.refreshRequestedAt, now, active ? ENTITLEMENT_REFRESH_INTERVAL_MS : INACTIVE_REFRESH_INTERVAL_MS);
+
+export const verificationPending = () => apiError(503, 'subscription verification pending');
+
+export function requireSettledRefresh(sync: EntitlementSync, now: number): void {
+  if (verificationIsPending(sync, now)) throw verificationPending();
+}
+
 export async function callerOf(ctx: QueryCtx): Promise<Caller> {
   const user = await signedInUser(ctx);
   if (!user) return { kind: 'anonymous' };

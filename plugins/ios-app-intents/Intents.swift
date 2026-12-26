@@ -57,10 +57,13 @@ enum PremiumGate {
     }
 
     static func lockedAnswer(_ feature: PremiumFeature) -> (IntentDialog, SnippetListView) {
-        let message = "Subscribe in MeetCal to see \(feature.noun)."
+        subscribeAnswer(feature, message: "Subscribe in MeetCal to see \(feature.noun).", subtitle: "Subscription required")
+    }
+
+    private static func subscribeAnswer(_ feature: PremiumFeature, message: String, subtitle: String?) -> (IntentDialog, SnippetListView) {
         let view = SnippetListView(
             title: feature.title,
-            subtitle: "Subscription required",
+            subtitle: subtitle,
             rows: [],
             emptyMessage: message,
             systemImage: feature.systemImage,
@@ -69,21 +72,25 @@ enum PremiumGate {
         return ("\(message)", view)
     }
 
+    private static func messageAnswer(_ message: String, title: String, feature: PremiumFeature) -> (IntentDialog, SnippetListView) {
+        ("\(message)", SnippetListView(title: title, subtitle: nil, rows: [], emptyMessage: message, systemImage: feature.systemImage))
+    }
+
+    static func refusedAnswer(_ feature: PremiumFeature) async -> (IntentDialog, SnippetListView) {
+        failedAnswer(await MeetCalAPI.shared.lockedReason(), for: feature)
+    }
+
     static func failedAnswer(_ error: Error, for feature: PremiumFeature, title: String? = nil) -> (IntentDialog, SnippetListView) {
         let title = title ?? feature.title
         switch error as? PassRefusal {
         case .notSubscribed:
             return lockedAnswer(feature)
+        case .unconfirmed:
+            return subscribeAnswer(feature, message: "Open MeetCal to subscribe or confirm your subscription, then ask again to see \(feature.noun).", subtitle: nil)
         case .needsApp:
-            let message = "Open MeetCal, then ask again to see \(feature.noun)."
-            let view = SnippetListView(
-                title: title,
-                subtitle: nil,
-                rows: [],
-                emptyMessage: message,
-                systemImage: feature.systemImage
-            )
-            return ("\(message)", view)
+            return messageAnswer("Open MeetCal, then ask again to see \(feature.noun).", title: title, feature: feature)
+        case .unchecked:
+            return messageAnswer("MeetCal couldn't check your subscription right now; please try again.", title: title, feature: feature)
         case .unreachable, nil:
             return (IntentFailure.dialog(), IntentFailure.view(title: title, systemImage: feature.systemImage))
         }
@@ -556,7 +563,7 @@ struct GetAthleteResultsIntent: AppIntent {
 
     func perform() async throws -> some IntentResult & ProvidesDialog & ShowsSnippetView {
         guard PremiumGate.isUnlocked else {
-            let (dialog, view) = PremiumGate.lockedAnswer(.athleteResults)
+            let (dialog, view) = await PremiumGate.refusedAnswer(.athleteResults)
             return .result(dialog: dialog, view: view)
         }
         guard let name = CompDataFilters.clean(name) else { throw $name.needsValueError("Whose results do you want?") }
@@ -684,13 +691,15 @@ private func gatedCompDataAnswer(
     live: (CompDataFilters) async throws -> CompDataAnswer
 ) async -> CompDataAnswer {
     guard PremiumGate.isUnlocked else {
-        let (dialog, view) = PremiumGate.lockedAnswer(.compData(set))
+        let (dialog, view) = await PremiumGate.refusedAnswer(.compData(set))
         return CompDataAnswer(dialog: dialog, view: view)
     }
-    if filters.isEmpty, let saved = savedCompDataAnswer(set) { return saved }
+    let saved = filters.isEmpty ? savedCompDataAnswer(set) : nil
+    if let saved, MeetCalAPI.canReadSavedData() { return saved }
     do {
         return try await live(filters)
     } catch {
+        if let saved, MeetCalAPI.canReadSavedData(offline: true) { return saved }
         let (dialog, view) = PremiumGate.failedAnswer(error, for: .compData(set))
         return CompDataAnswer(dialog: dialog, view: view)
     }

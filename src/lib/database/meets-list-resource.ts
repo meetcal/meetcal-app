@@ -26,6 +26,7 @@ function logFailedRead(error: unknown): void {
 }
 
 export const meetsListResource = createMutableResource<Meet[], []>({
+  publicRead: true,
   getKey: () => 'meets-list',
   loadCached: async () => {
     const meets = await getCachedMeets();
