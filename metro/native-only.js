@@ -1,6 +1,11 @@
 const path = require("path");
 
 const STUBS = path.join(__dirname, "native-stubs");
+const TRANSPORT = path.resolve(__dirname, "../src/lib/api/transport.ts");
+const CONVEX_HTTP_MODULES = new Map([
+  ["convex/browser", "http_client.js"],
+  ["convex/server", "api.js"],
+]);
 
 const NATIVE_STUBS = [
   {
@@ -33,7 +38,12 @@ function withNativeOnlyResolver(config) {
   config.resolver.resolveRequest = (context, moduleName, platform) => {
     const stub = nativeStubFor(context.originModulePath, moduleName, platform);
     if (stub) return { type: "sourceFile", filePath: stub };
-    return upstream ? upstream(context, moduleName, platform) : context.resolveRequest(context, moduleName, platform);
+    const resolved = upstream ? upstream(context, moduleName, platform) : context.resolveRequest(context, moduleName, platform);
+    if (platform === "ios" && context.originModulePath === TRANSPORT && resolved.type === "sourceFile") {
+      const file = CONVEX_HTTP_MODULES.get(moduleName);
+      if (file) return { type: "sourceFile", filePath: path.join(path.dirname(resolved.filePath), file) };
+    }
+    return resolved;
   };
   return config;
 }

@@ -36,6 +36,23 @@ describe("native-only resolver", () => {
     expect(upstream).toHaveBeenCalledTimes(1);
   });
 
+  it.each([
+    ["convex/browser", "ConvexHttpClient"],
+    ["convex/server", "makeFunctionReference"],
+  ])("loads the same %s export without the package index for the iOS transport", (request, binding) => {
+    const entry = require.resolve(request);
+    const transport = { originModulePath: require.resolve("../src/lib/api/transport") };
+    const upstream = () => ({ type: "sourceFile", filePath: entry });
+    const { resolveRequest } = withNativeOnlyResolver({ resolver: { resolveRequest: upstream } }).resolver;
+    const { filePath } = resolveRequest(transport, request, "ios");
+    expect(filePath).not.toBe(entry);
+    expect(require(filePath)[binding]).toBeDefined();
+    expect(require(filePath)[binding]).toBe(require(entry)[binding]);
+    expect(resolveRequest(transport, request, "android").filePath).toBe(entry);
+    expect(resolveRequest(transport, request, "web").filePath).toBe(entry);
+    expect(resolveRequest({ originModulePath: clerk }, request, "ios").filePath).toBe(entry);
+  });
+
   it("gives the stubs the names their importers read", () => {
     expect(Object.keys(require("./native-stubs/purchases-browser.js"))).toEqual(["browserNativeModuleRNPurchases"]);
     expect(Object.keys(require("./native-stubs/purchases-ui-preview.js")).sort()).toEqual([
