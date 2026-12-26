@@ -34,7 +34,24 @@ describe("session edit times", () => {
   it("keeps the later time when an older edit is recorded after it", async () => {
     await recordSessionEdits(USER, ["a"], 200);
     await recordSessionEdits(USER, ["a"], 100);
-    expect((await readSessionEditTimes(USER)).sessions).toEqual({ a: 200 });
+    await recordSessionsReset(USER, "Meet", 200);
+    await recordSessionsReset(USER, "Meet", 100);
+    expect(await readSessionEditTimes(USER)).toEqual({ sessions: { a: 200 }, resets: { Meet: 200 } });
+  });
+
+  it("keeps both of two edits recorded at once, however slow the reads are", async () => {
+    const getItem = jest.mocked(AsyncStorage.getItem);
+    const readItem = getItem.getMockImplementation()!;
+    const waits = [0, 20];
+    getItem.mockImplementation(async (key) => {
+      const wait = waits.shift() ?? 0;
+      const stored = await readItem(key);
+      await new Promise((resolve) => setTimeout(resolve, wait));
+      return stored;
+    });
+    await Promise.all([recordSessionEdits(USER, ["a"], 100), recordSessionEdits(USER, ["b"], 200)]);
+    getItem.mockImplementation(readItem);
+    expect((await readSessionEditTimes(USER)).sessions).toEqual({ a: 100, b: 200 });
   });
 
   it("stores nothing for a deleted account", async () => {

@@ -44,6 +44,7 @@ function makeStore(active: string | null = USER) {
 }
 
 const getItem = AsyncStorage.getItem as jest.MockedFunction<typeof AsyncStorage.getItem>;
+const readItem = getItem.getMockImplementation()!;
 const setItem = AsyncStorage.setItem as jest.MockedFunction<typeof AsyncStorage.setItem>;
 
 beforeEach(async () => {
@@ -143,6 +144,17 @@ describe("storedSessions / sessionsCommitted", () => {
     expect(store.cache.owner).toBe(OTHER);
   });
 
+  it("caches a list for its new owner even when it equals the last user's", async () => {
+    const stored = JSON.stringify([session()]);
+    await AsyncStorage.setItem(getSavedSessionsKey(USER), stored);
+    await AsyncStorage.setItem(getSavedSessionsKey(OTHER), stored);
+    const { store, state } = makeStore();
+    await readStoredSessions(store, USER);
+    state.active = OTHER;
+    expect(await readStoredSessions(store, OTHER)).toEqual([session()]);
+    expect(store.cache.owner).toBe(OTHER);
+  });
+
   it("does not cache a read for a user who is no longer active", async () => {
     await AsyncStorage.setItem(getSavedSessionsKey(USER), JSON.stringify([session()]));
     const { store } = makeStore(OTHER);
@@ -202,6 +214,17 @@ describe("storedSessionsRemoved", () => {
     expect(published).toEqual([]);
   });
 
+  it("ends quietly when the user changed while the key was removed", async () => {
+    const { store, published, state } = makeStore();
+    jest.mocked(AsyncStorage.removeItem).mockImplementationOnce(async () => {
+      state.active = OTHER;
+    });
+    getItem.mockRejectedValueOnce(new Error("disk"));
+    await expect(removeStoredSessions(store, USER)).resolves.toBeUndefined();
+    getItem.mockReset().mockImplementation(readItem);
+    expect(published).toEqual([]);
+  });
+
   it("does not show an empty list to a user who signed in during the removal", async () => {
     const { store, published, state } = makeStore();
     getItem.mockImplementationOnce(async () => {
@@ -229,7 +252,7 @@ describe("sessionDataWritten", () => {
     getItem.mockResolvedValueOnce("old").mockResolvedValueOnce("other").mockResolvedValueOnce("old");
     const failure = await write();
     expect(failure).toBeInstanceOf(UnconfirmedSessionWrite);
-    expect(failure).toHaveProperty("cause", full);
+    expect((failure as Error).cause).toBe(full);
   });
 
   it("cannot tell whether it wrote when a read after it fails", async () => {
@@ -271,7 +294,7 @@ describe("storedSessionsShown", () => {
       throw bug;
     };
     await promised(storedSessionsShown(store, USER, storedSessions(store, USER, true)));
-    expect(errorSpy).toHaveBeenCalledWith(expect.any(String), bug);
+    expect(errorSpy).toHaveBeenCalledWith("Error loading saved sessions from AsyncStorage fallback:", bug);
     errorSpy.mockRestore();
   });
 

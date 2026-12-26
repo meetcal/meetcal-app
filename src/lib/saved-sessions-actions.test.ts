@@ -121,6 +121,12 @@ describe("when a session was last edited", () => {
     expect((await editTimes())[session.id]).toBeGreaterThanOrEqual(before);
   });
 
+  it("keeps a session removed that this phone does not hold when an older save of it arrives", async () => {
+    await expect(removeSession(deps, session.id, { editedAtMs: 200 })).resolves.toBe(true);
+    await expect(saveSession(deps, session, { editedAtMs: 100 })).resolves.toBe(false);
+    expect(stored).toEqual([]);
+  });
+
   it("is recorded for every session saved with a list of athletes, and for a reset", async () => {
     const before = Date.now();
     const athlete = { name: "A", session: { number: 3, platform: "Red" } } as unknown as LiftResult;
