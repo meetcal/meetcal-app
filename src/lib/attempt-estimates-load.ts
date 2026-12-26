@@ -10,6 +10,7 @@ import { calculateEstimates, type AthleteAttemptEstimate } from '@/lib/attempt-e
 import type { EstimatesLoadIssue } from '@/lib/attempt-estimator-copy';
 import { viewAtom } from '@/lib/data/view-atom';
 import { cachedResults } from '@/lib/database/athlete-history-store';
+import { captureClearEpoch } from '@/lib/database/offline-clears';
 import { latestSessionRoster } from '@/lib/database/queries';
 import { sessionRosterSaved, storedSessionRoster } from '@/lib/database/session-roster-cache';
 import { logged } from '@/lib/device-storage';
@@ -54,6 +55,7 @@ export function attemptEstimatesOf({ meet, sessionNumber, platform }: EstimatedS
   const change = (next: Partial<AttemptEstimatesView>) => Atom.update(view, (current) => ({ ...current, ...next }));
 
   const storedThenAsked = Effect.gen(function* () {
+    const requestedAt = captureClearEpoch();
     const hasNetwork = yield* Effect.promise(isNetworkAvailable);
     const stored = yield* storedSessionRoster(meetId, sessionNumber, platform).pipe(
       bugsReported('Reading the stored session athletes hit a bug'),
@@ -72,7 +74,7 @@ export function attemptEstimatesOf({ meet, sessionNumber, platform }: EstimatedS
     const roster = yield* latestSessionRoster(meetId, sessionNumber, platform);
     const athletes = filterSessionAthletes(roster, sessionNumber, platform);
     if (athletes.length === 0) return;
-    yield* sessionRosterSaved(meetId, sessionNumber, platform, athletes).pipe(
+    yield* sessionRosterSaved(meetId, sessionNumber, platform, athletes, requestedAt).pipe(
       bugsAsFailures,
       Effect.catch(logged('Failed to cache estimator session athletes:', 'warn')),
       Effect.forkDetach,

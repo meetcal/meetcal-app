@@ -44,6 +44,7 @@ type ReadOutcome<T> = { answer: TaggedAnswer<T>; shared: SharedAnswer };
 type RevalidateOptions = {
   keyArgs?: Record<string, unknown>;
   knownTag?: string | null;
+  joinScope?: number;
 };
 
 export const revalidated = <T>(
@@ -51,11 +52,11 @@ export const revalidated = <T>(
   fn: string,
   args: Record<string, unknown>,
   validate: (json: unknown) => T,
-  { keyArgs = args, knownTag = null }: RevalidateOptions = {},
+  { keyArgs = args, knownTag = null, joinScope = 0 }: RevalidateOptions = {},
 ): Effect.Effect<TaggedAnswer<T>, ReadFailure> =>
   Effect.suspend(() => {
     const key = stableKey(fn, keyArgs);
-    const flightKey = `${key}\u0000${knownTag ?? ''}`;
+    const flightKey = `${joinScope}:${key}\u0000${knownTag ?? ''}`;
     const joined = revalidationsInFlight.get(flightKey);
     if (joined) return Effect.promise(() => joined).pipe(Effect.flatMap(Effect.fromResult), Effect.flatMap(({ shared }) => validatedShare(shared, validate)));
     const run = Effect.runPromise(Effect.result(revalidateOnce(key, path, fn, args, validate, knownTag))).finally(() => {
@@ -151,6 +152,7 @@ export async function getRevalidated<T>(
   args: Record<string, unknown>,
   validate: (json: unknown) => T,
   keyArgs: Record<string, unknown> = args,
+  joinScope = 0,
 ): Promise<T> {
-  return freshValue(await revalidateTagged(path, fn, args, validate, { keyArgs }), path);
+  return freshValue(await revalidateTagged(path, fn, args, validate, { keyArgs, joinScope }), path);
 }

@@ -9,6 +9,7 @@ import { allAthleteHistoryCleared } from '@/lib/database/athlete-history-clears'
 import { everyMeetCleared } from '@/lib/database/meet-data-clears';
 import { recordedDownloads } from '@/lib/database/meet-downloads-registry';
 import { hasMeetEnded } from '@/lib/database/downloaded-meet-expiry';
+import { captureClearEpoch } from '@/lib/database/offline-clears';
 import { awaitServerClock, getTrustedNow } from '@/lib/api/server-clock';
 import { attempting, promised, thrownError } from '@/lib/effects';
 import { totalTally } from '@/lib/device-storage';
@@ -38,7 +39,11 @@ const downloadsToKeep = Effect.gen(function* () {
 
 const downloadedAgain = Effect.fnUntraced(function* (downloads: readonly RecordedDownload[]) {
   if (downloads.length === 0) return [];
-  const refreshed = yield* offlineDownloadsRefreshed([], downloads.map(({ meet, endDate }) => ({ name: meet, endDate })));
+  const refreshed = yield* offlineDownloadsRefreshed(
+    [],
+    downloads.map(({ meet, endDate }) => ({ name: meet, endDate })),
+    captureClearEpoch(),
+  );
   return refreshed.status === 'offline' ? downloads.map(({ meet }) => meet) : refreshed.failed;
 });
 

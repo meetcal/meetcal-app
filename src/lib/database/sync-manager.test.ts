@@ -2,6 +2,7 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import { AppState, type AppStateStatus } from "react-native";
 import { SyncManager } from "@/lib/database/sync-manager";
 import { scheduleResource } from "@/lib/database/schedule-resource";
+import { onReconnect } from "@/lib/networkUtils";
 import { rawStoredSchedule } from "@/test-support/stored-schedule";
 
 const mockGetMeetSchedule = jest.fn(async (): Promise<unknown[]> => []);
@@ -16,10 +17,11 @@ jest.mock("@/lib/database/meet-data-reads", () => ({
   getMeetSchedule: () => mockGetMeetSchedule(),
 }));
 jest.mock("@/lib/api/meets-api", () => ({
-  fetchApiSchedule: (...args: unknown[]) => mockFetchSchedule(...args),
+  fetchApiSchedule: (meet: string) => mockFetchSchedule(meet),
 }));
 jest.mock("@/lib/networkUtils", () => ({
   isNetworkAvailable: () => mockIsNetworkAvailable(),
+  onReconnect: jest.fn(() => () => {}),
 }));
 jest.mock("@/lib/logger", () => ({ devLog: jest.fn() }));
 
@@ -179,6 +181,22 @@ describe("SyncManager", () => {
 
     manager.stopSync();
     expect(remove).toHaveBeenCalled();
+  });
+
+  it("syncs on a reconnect only when a sync is due", async () => {
+    mockFetchSchedule.mockResolvedValue([]);
+    const manager = new SyncManager("Test Meet");
+    manager.start();
+    try {
+      const reconnect = jest.mocked(onReconnect).mock.calls.at(-1)![0];
+      reconnect();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      reconnect();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(mockFetchSchedule).toHaveBeenCalledTimes(1);
+    } finally {
+      manager.stopSync();
+    }
   });
 
   it("does nothing while offline", async () => {

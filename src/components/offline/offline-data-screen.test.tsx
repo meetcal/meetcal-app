@@ -106,8 +106,8 @@ jest.mock("@/lib/database/meet-data-clears", () => ({
 jest.mock("@/lib/database/meet-downloads-registry", () =>
   jest.requireActual<typeof import("@/test-support/mocked-downloads")>("@/test-support/mocked-downloads").mockedDownloads(() => ({ ids: mockGetExplicitlyDownloadedMeetIds, record: mockMarkMeetExplicitlyDownloaded })),
 );
-jest.mock("@/lib/database/offline-store-index", () => ({
-  getLastSyncTime: async () => Date.UTC(2099, 5, 1),
+jest.mock("@/lib/database/meet-package-health", () => ({
+  getDownloadSyncTime: async () => Date.UTC(2099, 5, 1),
 }));
 
 type AlertButton = { text: string; onPress?: () => unknown };

@@ -6,6 +6,7 @@ import { useMutableResource } from '@/hooks/useMutableResource';
 import { SyncManager } from '@/lib/database/sync-manager';
 import { clearExpiredDownloadedMeets } from '@/lib/database/downloaded-meet-expiry';
 import { isMeetExplicitlyDownloaded } from '@/lib/database/meet-downloads-registry';
+import { captureClearEpoch, isClearRunning, wasClearedSince } from '@/lib/database/offline-clears';
 import { prefetchCriticalMeetData, prefetchMeetData, warmMeetData } from '@/lib/database/meet-manager';
 import { meetsListResource } from '@/lib/database/meets-list-resource';
 import { fetchApiMeetByName } from '@/lib/api/meets-api';
@@ -143,7 +144,10 @@ export function SelectedMeetProvider({ children }: { children: React.ReactNode }
     if (!selectedMeet) return;
 
     try {
-      if (await isMeetExplicitlyDownloaded(selectedMeet)) {
+      const epoch = captureClearEpoch();
+      const downloaded = await isMeetExplicitlyDownloaded(selectedMeet);
+      if (isClearRunning(selectedMeet) || wasClearedSince(selectedMeet, epoch)) return;
+      if (downloaded) {
         await prefetchMeetData(selectedMeet);
       } else {
         await prefetchCriticalMeetData(selectedMeet);

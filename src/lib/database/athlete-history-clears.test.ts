@@ -134,14 +134,14 @@ describe("clearAllAthleteHistory", () => {
     expect(isStored(PACKAGE_ETAG_STORAGE_KEY)).toBe(false);
   });
 
-  it("reports which athletes have no history blob, reading manifests only", async () => {
+  it("checks manifests and their chunks in batches for missing history", async () => {
     await saveAthleteHistory("Jane Doe", [row()]);
     jest.clearAllMocks();
 
     await expect(
       findAthleteNamesWithoutHistory(["Jane Doe", "  jane   DOE ", "John Smith", ""]),
     ).resolves.toEqual(["John Smith"]);
-    expect(AsyncStorage.getMany).toHaveBeenCalledTimes(1);
+    expect(AsyncStorage.getMany).toHaveBeenCalledTimes(2);
     expect(AsyncStorage.getItem).not.toHaveBeenCalled();
     await expect(findAthleteNamesWithoutHistory([])).resolves.toEqual([]);
   });

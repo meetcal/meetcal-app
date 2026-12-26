@@ -4,7 +4,9 @@ import { isRecord } from '@/lib/is-record';
 import { MeetName } from '@/data/types/meet';
 import { normalizeAthleteName } from '@/lib/athletes';
 import { createWriteChain, inTurn } from '@/lib/data/write-chain';
-import { logged, loggedAs, removeStored, storedText, storeJson, type StorageFailed } from '@/lib/device-storage';
+import { decoding, logged, loggedAs, removeStored, storedText, storeJson, type StorageFailed } from '@/lib/device-storage';
+import { recordedDownloads } from './meet-downloads-registry';
+import { storeUpdatedInTurn } from './offline-store-index';
 
 const HISTORY_SYNCED_AT_KEY = '@meet_history_synced_at_v1';
 
@@ -59,9 +61,11 @@ const syncMarked = Effect.fnUntraced(function* (meet: MeetName) {
 export const historySynced = (meet: MeetName) =>
   inTurn(historyStateWrites, syncMarked(meet)).pipe(Effect.catch(logged('Could not record athlete history sync time:', 'warn')));
 
-function parsePendingHistory(raw: string | null): Record<string, PendingHistory> {
+function parsePendingHistory(raw: string): Record<string, PendingHistory> {
+  const parsed: unknown = JSON.parse(raw);
+  if (!isRecord(parsed)) throw new Error('The stored pending athlete history is not a list of meets');
   const out: Record<string, PendingHistory> = {};
-  for (const [meet, entry] of Object.entries(parseRecord(raw))) {
+  for (const [meet, entry] of Object.entries(parsed)) {
     if (!isRecord(entry) || !Array.isArray(entry.names)) continue;
     if (typeof entry.since !== 'number' || !Number.isFinite(entry.since)) continue;
     const names = entry.names.filter((name): name is string => typeof name === 'string' && name.length > 0);
@@ -70,7 +74,30 @@ function parsePendingHistory(raw: string | null): Record<string, PendingHistory>
   return out;
 }
 
-const storedPendingHistory = storedText(HISTORY_PENDING_KEY).pipe(Effect.map(parsePendingHistory));
+export const storedPendingHistory = storedText(HISTORY_PENDING_KEY).pipe(
+  Effect.flatMap((raw) => decoding(() => (raw ? parsePendingHistory(raw) : {}))),
+);
+
+const downloadsWithoutPackageIncomplete = recordedDownloads.pipe(
+  Effect.flatMap((downloads) =>
+    storeUpdatedInTurn(({ meets }) => {
+      for (const { meet } of downloads) {
+        const entry = meets[meet];
+        if (entry && entry.packageSyncedAt === undefined) entry.packageSyncedAt = 0;
+      }
+    }),
+  ),
+);
+
+const pendingHistoryToChange = storedPendingHistory.pipe(
+  Effect.catchTag('StoredUnreadable', (failure) =>
+    logged('Every meet downloads its athlete history again, since the pending list is damaged:', 'warn')(failure).pipe(
+      Effect.andThen(downloadsWithoutPackageIncomplete),
+      Effect.andThen(removeStored(HISTORY_SYNCED_AT_KEY, HISTORY_PENDING_KEY)),
+      Effect.as<Record<string, PendingHistory>>({}),
+    ),
+  ),
+);
 
 export const pendingHistory = storedPendingHistory.pipe(Effect.catch(() => Effect.succeed('unreadable' as const)));
 
@@ -92,7 +119,7 @@ const recorded = (change: Effect.Effect<void, StorageFailed>) =>
   );
 
 const pendingReplaced = Effect.fnUntraced(function* (meet: MeetName, entry: PendingHistory | null) {
-  const current = yield* storedPendingHistory;
+  const current = yield* pendingHistoryToChange;
   if (entry === null && !current[meet]) return;
   const next = prunePendingHistory(current, Date.now());
   if (entry === null) delete next[meet];
@@ -104,7 +131,7 @@ export const pendingHistorySaved = (meet: MeetName, entry: PendingHistory | null
 
 const pendingNamesAdded = Effect.fnUntraced(function* (meet: MeetName, names: readonly string[]) {
   const now = Date.now();
-  const next = prunePendingHistory(yield* storedPendingHistory, now);
+  const next = prunePendingHistory(yield* pendingHistoryToChange, now);
   const current = next[meet];
   const merged = Array.from(new Set([...(current?.names ?? []), ...names]));
   const full = current ? current.full !== false : false;

@@ -45,6 +45,7 @@ export function describeDownloadStatus(
 ): string {
   if (load === "failed" || (load === "loaded" && status?.isUnreadable)) return "Couldn't read offline data";
   if (load === "loading" || !status) return "Checking…";
+  if (status.isDownloaded && !status.lastSynced) return "Download incomplete. Use Refresh All Offline Data to retry.";
   if (!status.lastSynced) return "Not downloaded yet";
   return `Last synced ${formatDistanceToNow(new Date(status.lastSynced), { addSuffix: true })}`;
 }

@@ -69,7 +69,7 @@ jest.mock("@/lib/database/meet-data-clears", () => ({
 jest.mock("@/lib/database/meet-downloads-registry", () =>
   jest.requireActual<typeof import("@/test-support/mocked-downloads")>("@/test-support/mocked-downloads").mockedDownloads(() => ({ ids: mockGetExplicitlyDownloadedMeetIds, record: mockMarkMeetExplicitlyDownloaded })),
 );
-jest.mock("@/lib/database/offline-store-index", () => ({ getLastSyncTime: async () => 1 }));
+jest.mock("@/lib/database/meet-package-health", () => ({ getDownloadSyncTime: async () => 1 }));
 
 type Hook = ReturnType<typeof useOfflineData>;
 let captured: Hook | null = null;
@@ -190,6 +190,9 @@ describe("describeDownloadStatus", () => {
     expect(
       describeDownloadStatus("loaded", { isDownloaded: true, lastSynced: Date.now() - 60_000 }),
     ).toMatch(/^Last synced /);
+    expect(describeDownloadStatus("loaded", { isDownloaded: true, lastSynced: null })).toBe(
+      "Download incomplete. Use Refresh All Offline Data to retry.",
+    );
     expect(describeDownloadStatus("loaded", undefined)).toBe("Checking…");
     expect(isRowStatusKnown("loaded", undefined)).toBe(false);
     expect(isRowStatusKnown("loaded", { isDownloaded: true, lastSynced: 1 })).toBe(true);
@@ -277,7 +280,7 @@ describe("useOfflineData refresh all, partial failure", () => {
     const [title, message] = alertSpy.mock.calls.at(-1) ?? [];
     expect(title).toBe("Refresh Incomplete");
     expect(message).toContain("Meet A");
-    expect(message).toContain("still on this device");
+    expect(message).toContain("Some offline data may be incomplete");
     act(() => tree.unmount());
   });
 

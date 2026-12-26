@@ -84,7 +84,7 @@ export function saveAthleteBestsBatch(...asked: Parameters<typeof athleteBestsSa
   return promised(athleteBestsSaved(...asked));
 }
 
-const storedBests = Effect.fnUntraced(function* (athleteNames: readonly string[], now: number) {
+export const storedBests = Effect.fnUntraced(function* (athleteNames: readonly string[], now: number) {
   const keysByName = uniqueAthleteNames(athleteNames)
     .map((name) => ({ name, normalized: normalizeAthleteName(name) }))
     .filter(({ normalized }) => normalized.length > 0)

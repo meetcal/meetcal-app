@@ -100,6 +100,8 @@ const mockFetchRosterTagged = jest.fn(async (meet: string, _knownTag: string | n
   tag: null,
 }));
 
+const mockIsOfflineCopy = jest.fn(async () => false);
+
 jest.mock("@/lib/database/queries", () => ({
   latestRoster: (meet: string, knownTag: string | null) => 
     mockUnlessBuggy(mockBugIn.roster, mockAttempted(() => mockFetchRosterTagged(meet, knownTag))),
@@ -145,14 +147,29 @@ jest.mock("@/lib/database/meet-data-reads", () => ({
   storedMeetResults: (meet: string) => mockAttempted(() => mockGetMeetLiftingResults(meet)),
 }));
 
+jest.mock("@/lib/database/meet-package-health", () => ({
+  isOfflineCopy: () => mockAttempted(mockIsOfflineCopy),
+  localRosterNames: (meet: string) => mockAttempted(async () => {
+    const data = await mockGetMeetData(meet) as { athletes: { name: string }[] };
+    return data.athletes.length ? data.athletes.map(({ name }) => name) : null;
+  }),
+}));
+
+jest.mock("@/lib/database/meet-package-store", () => ({
+  ...jest.requireActual("@/lib/database/meet-package-store"),
+  packageSnapshotSaved: () => mockAttempted(() => mockSaveMeetAthletes()),
+}));
+
 jest.mock("@/lib/database/meet-downloads-registry", () => ({
   explicitlyDownloaded: (meet: string) => mockAttempted(() => mockIsExplicitlyDownloaded(meet)),
+  recordedDownloads: jest.requireActual<typeof import("effect/Effect")>("effect/Effect").succeed([]),
   readableDownloadedMeetIds: jest.requireActual<typeof import("effect/Effect")>("effect/Effect").succeed({
     has: (meet: string) => mockIsExplicitlyDownloaded(meet),
   }),
 }));
 
 jest.mock("@/lib/database/offline-store-index", () => ({
+  ...jest.requireActual("@/lib/database/offline-store-index"),
   meetAthletesSyncedAt: (meet: string) => mockAttempted(() => mockGetMeetAthletesSyncedAt(meet)),
   meetAthletesTag: (meet: string) => mockAttempted(() => mockGetMeetAthletesTag(meet)),
 }));
@@ -247,7 +264,7 @@ describe("prefetchCriticalMeetData", () => {
     const reported = jest.spyOn(console, "error").mockImplementation(() => {});
     const bug = new TypeError("not a function");
     mockBugIn = { roster: bug };
-    await expect(prefetchCriticalMeetData("Buggy Meet" as any)).resolves.toBeUndefined();
+    await expect(prefetchCriticalMeetData("Buggy Meet" as any)).resolves.toBe(true);
     expect(mockScheduleResource.revalidate).toHaveBeenCalledWith("Buggy Meet");
     expect(reported).toHaveBeenCalledWith("Saving the start list of Buggy Meet hit a bug", bug);
   });
@@ -902,7 +919,7 @@ describe("package revalidation with ETag", () => {
   });
 
   it("runs the history pass for the stored roster when the package's roster was refused as empty", async () => {
-    mockSaveMeetAthletes.mockResolvedValueOnce(false);
+    mockIsOfflineCopy.mockResolvedValueOnce(true);
     mockGetMeetData.mockResolvedValue({ ...emptyMeetData, athletes: [{ name: "Kept Athlete" }] });
     mockFetchApiMeetPackageConditional.mockResolvedValueOnce({
       status: "fresh",
@@ -910,7 +927,7 @@ describe("package revalidation with ETag", () => {
       package: { ...freshPackage, athletes: [], meet_results: [] },
     });
 
-    await prefetchMeetData("Etag Meet Empty Roster" as any);
+    await prefetchMeetData("Etag Meet Empty Roster");
 
     expect(mockFetchApiResultsByNames).toHaveBeenCalledWith(["Kept Athlete"]);
   });
@@ -1151,7 +1168,7 @@ describe("downloads and the clears that remove their data", () => {
     expect(mockFetchApiMeetPackageConditional).toHaveBeenCalledTimes(1);
   });
 
-  it("waits for a clear that started while it waited for a superseded download", async () => {
+  it("cancels a forced refresh queued before a clear", async () => {
     mockFetchApiMeetPackage.mockResolvedValue(packageOf(1));
     let answerOld!: (value: unknown) => void;
     mockFetchApiMeetPackageConditional.mockImplementationOnce(
@@ -1162,7 +1179,7 @@ describe("downloads and the clears that remove their data", () => {
     );
     const old = prefetchMeetData("Forced Meet" as any).catch((error: unknown) => error);
     await until(() => mockFetchApiMeetPackageConditional.mock.calls.length === 1);
-    const forced = prefetchMeetData("Forced Meet" as any, { forceHistoryRefresh: true });
+    const forced = prefetchMeetData("Forced Meet", { forceHistoryRefresh: true }).catch((error: unknown) => error);
     await tick();
 
     let finishClear!: () => void;
@@ -1181,8 +1198,8 @@ describe("downloads and the clears that remove their data", () => {
 
     finishClear();
     await clearing;
-    await forced;
-    expect(mockFetchApiMeetPackageConditional).toHaveBeenCalledTimes(2);
+    await expect(forced).resolves.toBeInstanceOf(PrefetchCancelledError);
+    expect(mockFetchApiMeetPackageConditional).toHaveBeenCalledTimes(1);
   });
 
   it("does not start the deferred prefetch for a meet a running clear un-marks", async () => {

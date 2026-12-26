@@ -37,5 +37,5 @@ it('falls back to the plain roster, untagged, when the session roster fails', as
   jest.spyOn(console, 'error').mockImplementation(() => {});
   jest.mocked(taggedRoster).mockReturnValue(Effect.fail(new MeetCalApiError('down', 503, '')));
   jest.mocked(plainRoster).mockReturnValue(Effect.succeed([]));
-  await expect(fetchRosterTagged(MEET, '"r1"')).resolves.toEqual({ status: 'fresh', value: [], tag: null });
+  await expect(fetchRosterTagged(MEET, '"r1"')).resolves.toEqual({ status: 'fresh', value: [], tag: null, withoutTimes: true });
 });

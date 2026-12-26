@@ -3,6 +3,7 @@ import {
   refreshOfflineDownloads,
   REFRESH_FAILURES_LISTED,
 } from "@/lib/database/offline-refresh";
+import { captureClearEpoch, runMeetClear } from "@/lib/database/offline-clears";
 
 const mockIsNetworkAvailable = jest.fn<Promise<boolean>, []>(async () => true);
 jest.mock("@/lib/networkUtils", () => ({
@@ -56,6 +57,7 @@ describe("refreshOfflineDownloads", () => {
         { id: "records", title: "Records", download: step("Records", true) },
       ],
       [{ name: "Meet A", endDate: "2099-06-22" }, { name: "Meet B" }],
+      captureClearEpoch(),
     );
 
     expect(order).toEqual(["Standards", "Records", "Meet A", "Meet B"]);
@@ -72,10 +74,10 @@ describe("refreshOfflineDownloads", () => {
 
   it("logs what went wrong with a download", async () => {
     const error = new Error("down");
-    await refreshOfflineDownloads([{ id: "a", title: "A", download: () => Promise.reject(error) }], []);
+    await refreshOfflineDownloads([{ id: "a", title: "A", download: () => Promise.reject(error) }], [], captureClearEpoch());
 
     const [message, details] = jest.mocked(console.error).mock.calls[0]!;
-    expect(message).toBe("Offline refresh item failed; previous copy kept:");
+    expect(message).toBe("Offline refresh item failed:");
     expect(details.item).toBe("A");
     expect(details.error).toBe(error);
   });
@@ -84,10 +86,23 @@ describe("refreshOfflineDownloads", () => {
     mockPrefetchMeetData.mockImplementation(async () => {});
     mockRecordingBug = new TypeError("not a function");
 
-    const result = await refreshOfflineDownloads([], [{ name: "Meet A" }, { name: "Meet B" }]);
+    const result = await refreshOfflineDownloads([], [{ name: "Meet A" }, { name: "Meet B" }], captureClearEpoch());
 
     expect(result).toEqual({ status: "done", refreshed: [], failed: ["Meet A", "Meet B"], connectionLost: false });
     expect(console.error).toHaveBeenCalledWith(expect.any(String), { item: "Meet A", error: mockRecordingBug });
+  });
+
+  it("leaves out a meet removed after the refresh was asked for", async () => {
+    const requestedAt = captureClearEpoch();
+    await runMeetClear("Meet A", async () => {});
+
+    await expect(refreshOfflineDownloads([], [{ name: "Meet A" }, { name: "Meet C" }], requestedAt)).resolves.toEqual({
+      status: "done",
+      refreshed: ["Meet C"],
+      failed: [],
+      connectionLost: false,
+    });
+    expect(mockMark.mock.calls).toEqual([["Meet C", undefined]]);
   });
 
   it("does nothing offline", async () => {
@@ -95,7 +110,7 @@ describe("refreshOfflineDownloads", () => {
     const download = jest.fn(async () => {});
 
     await expect(
-      refreshOfflineDownloads([{ id: "a", title: "A", download }], [{ name: "Meet A" }]),
+      refreshOfflineDownloads([{ id: "a", title: "A", download }], [{ name: "Meet A" }], captureClearEpoch()),
     ).resolves.toEqual({ status: "offline" });
     expect(download).not.toHaveBeenCalled();
     expect(mockPrefetchMeetData).not.toHaveBeenCalled();
@@ -111,6 +126,7 @@ describe("refreshOfflineDownloads", () => {
         { id: "b", title: "B", download: second },
       ],
       [{ name: "Meet A" }],
+      captureClearEpoch(),
     );
 
     expect(second).not.toHaveBeenCalled();
@@ -138,9 +154,9 @@ describe("describeOfflineRefresh", () => {
 
   it("names one failure, several, and caps a long list", () => {
     expect(done(["A"], ["B"]).message).toBe(
-      "Couldn't refresh B. Your previous copy is still on this device.",
+      "Couldn't refresh B. Some offline data may be incomplete.",
     );
-    expect(done(["A"], ["B", "C"]).message).toContain("B, C. Your previous copies are");
+    expect(done(["A"], ["B", "C"]).message).toContain("B, C. Some offline data may be incomplete.");
 
     const many = Array.from({ length: REFRESH_FAILURES_LISTED + 2 }, (_, i) => `M${i}`);
     const message = done([], many, true).message;

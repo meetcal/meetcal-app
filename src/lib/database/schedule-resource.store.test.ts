@@ -1,8 +1,7 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 
-import { getMeetSchedule } from "@/lib/database/meet-data-reads";
+import { getLastSyncTime, getMeetSchedule } from "@/lib/database/meet-data-reads";
 import { UNCHANGED_SYNC_STAMP_INTERVAL_MS } from "@/lib/database/meet-data-saves";
-import { getLastSyncTime } from "@/lib/database/offline-store-index";
 import { primeScheduleCache, requireStored, scheduleResource } from "@/lib/database/schedule-resource";
 import { scheduleShapeProblem } from "@/lib/schedule-shape";
 import { failNextWriteOf } from "@/test-support/stored";

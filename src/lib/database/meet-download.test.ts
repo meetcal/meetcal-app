@@ -6,7 +6,7 @@ import { athleteHistoryDownloaded, HISTORY_DEFERRED_RETRY_DELAY_MS, type History
 import { HISTORY_REFRESH_TTL_MS, pendingNamesSaved } from "@/lib/database/history-download-state";
 import { clearMeetData } from "@/lib/database/meet-data-clears";
 import { prefetchMeetData } from "@/lib/database/meet-manager";
-import { athletesStorageKey, ATHLETE_HISTORY_KEY_PREFIX, liftingResultsStorageKey } from "@/lib/database/offline-storage-keys";
+import { packageStorageKey, ATHLETE_HISTORY_KEY_PREFIX, liftingResultsStorageKey } from "@/lib/database/offline-storage-keys";
 import { PACKAGE_ETAG_STORAGE_KEY } from "@/lib/database/package-etags";
 import { PrefetchCancelledError, type StillWanted } from "@/lib/database/prefetch-requests";
 import { promised } from "@/lib/effects";
@@ -218,7 +218,7 @@ describe("a download that runs out of storage", () => {
 
   const servedTwice = (second: () => unknown) => {
     seedJson({ [PACKAGE_ETAG_STORAGE_KEY]: { [MEET]: '"old"' } });
-    failNextWriteOf(athletesStorageKey(MEET));
+    failNextWriteOf(packageStorageKey(MEET));
     const answers = [() => taggedPackage(["Athlete A"], '"first"'), second];
     return serve({ packageForMeet: () => answers.shift()!() as never });
   };
@@ -300,9 +300,8 @@ it("records no names as waiting when a changed package changes nobody", async ()
 });
 
 it("reports a history pass that could not be planned, and keeps the tag of an unchanged package", async () => {
-  seedJson({ [PENDING_KEY]: { [MEET]: { names: [], since: Date.now() } }, [SYNCED_KEY]: { [MEET]: Date.now() } });
-  await saveMeetAthletes(MEET, rosterOf("Athlete A"));
-  seedJson({ [PACKAGE_ETAG_STORAGE_KEY]: { [MEET]: '"v1"' } });
+  serve({ packageForMeet: () => taggedPackage(["Athlete A"], '"v1"') });
+  await prefetchMeetData(MEET);
   serve({ packageForMeet: () => ({ etag: '"v1"' }) as never });
   const disk = new Error("disk");
   jest.mocked(AsyncStorage.getMany).mockRejectedValueOnce(disk);

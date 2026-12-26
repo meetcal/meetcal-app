@@ -32,8 +32,8 @@ export async function fetchApiMeetByName(meet: string): Promise<Meet | null> {
   }
 }
 
-export async function fetchApiSchedule(meet: MeetName): Promise<Schedule> {
-  const rows = await getRevalidated('/meets/schedule', 'meets:schedule', { meet }, validateApiSchedule);
+export async function fetchApiSchedule(meet: MeetName, joinScope = 0): Promise<Schedule> {
+  const rows = await getRevalidated('/meets/schedule', 'meets:schedule', { meet }, validateApiSchedule, { meet }, joinScope);
   return mapApiSchedule(rows);
 }
 
@@ -48,11 +48,11 @@ export const plainRoster = (meet: MeetName) =>
 
 const SESSIONS_ROSTER_PATH = '/meets/athletes-sessions';
 
-const sessionsRosterRead = (args: Record<string, unknown>, options?: { knownTag: string | null }) =>
+const sessionsRosterRead = (args: Record<string, unknown>, options?: { knownTag: string | null; joinScope: number }) =>
   revalidated(SESSIONS_ROSTER_PATH, 'meets:athletesSessions', args, (json) => assertArray(json, SESSIONS_ROSTER_PATH), options);
 
-export const taggedRoster = (meet: MeetName, knownTag: string | null) =>
-  sessionsRosterRead({ meet }, { knownTag }).pipe(
+export const taggedRoster = (meet: MeetName, knownTag: string | null, joinScope = 0) =>
+  sessionsRosterRead({ meet }, { knownTag, joinScope }).pipe(
     Effect.map((answer): TaggedAnswer<LiftResult[]> =>
       answer.status === 'unchanged' ? answer : { ...answer, value: readApiAthletes(answer.value, SESSIONS_ROSTER_PATH) },
     ),

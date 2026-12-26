@@ -6,6 +6,7 @@ import { useMutableResource } from "@/hooks/useMutableResource";
 import { filterSessionAthletes, freshRosterReplacesShown } from "@/lib/athletes";
 import { createMutableResource, defaultIsEqual } from "@/lib/data/mutable-resource";
 import { getSessionAthletesFromMeetCache, saveSessionAthletes } from "@/lib/database/session-roster-cache";
+import { captureClearEpoch, wasClearedSince } from "@/lib/database/offline-clears";
 import { fetchAthletesWithSession } from "@/lib/database/queries";
 
 export interface UseMeetAthletesReturn {
@@ -23,6 +24,7 @@ const sessionAthletesResource = createMutableResource<
 >({
   getKey: (meet, sessionNumber, platform) =>
     `athletes:${meet}:session:${sessionNumber}:${platform}`,
+  requestScope: captureClearEpoch,
   loadCached: async (meet, sessionNumber, platform) => {
     const athletes = await getSessionAthletesFromMeetCache(
       meet,
@@ -35,15 +37,15 @@ const sessionAthletesResource = createMutableResource<
   },
   source: {
     kind: "plain",
-    fetch: async (meet, sessionNumber, platform) =>
-      filterSessionAthletes(
-        await fetchAthletesWithSession(meet, sessionNumber, platform),
-        sessionNumber,
-        platform,
-      ),
+    fetch: async (meet, sessionNumber, platform) => {
+      const requestedAt = captureClearEpoch();
+      const athletes = await fetchAthletesWithSession(meet, sessionNumber, platform);
+      if (wasClearedSince(meet, requestedAt)) throw new Error("Meet was cleared");
+      return filterSessionAthletes(athletes, sessionNumber, platform);
+    },
     persist: async (data, meet, sessionNumber, platform) => {
       if (data.length === 0) return null;
-      await saveSessionAthletes(meet, sessionNumber, platform, data);
+      await saveSessionAthletes(meet, sessionNumber, platform, data, captureClearEpoch());
       return { data, lastUpdatedAt: Date.now() };
     },
   },

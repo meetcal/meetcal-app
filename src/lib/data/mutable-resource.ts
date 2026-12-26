@@ -35,6 +35,7 @@ export type ResourceFeed<T, TParams extends readonly unknown[]> =
 
 export type MutableResourceConfig<T, TParams extends readonly unknown[]> = {
   getKey: (...params: TParams) => string;
+  requestScope?: (...params: TParams) => number | string;
   loadCached: (...params: TParams) => Promise<ResourceCacheEntry<T> | null>;
   source: ResourceFeed<T, TParams>;
   isEqual?: (left: T, right: T) => boolean;
@@ -260,11 +261,12 @@ export function createMutableResource<T, TParams extends readonly unknown[]>(
     params: TParams,
   ): InFlight<T> => {
     const key = config.getKey(...params);
-    const existingRequest = inFlightRequests.get(key);
+    const requestKey = `${config.requestScope?.(...params) ?? 0}:${key}`;
+    const existingRequest = inFlightRequests.get(requestKey);
     if (existingRequest) return existingRequest;
 
-    const request = promised(revalidated(key, cached, origin, params)).finally(() => inFlightRequests.delete(key));
-    inFlightRequests.set(key, request);
+    const request = promised(revalidated(key, cached, origin, params)).finally(() => inFlightRequests.delete(requestKey));
+    inFlightRequests.set(requestKey, request);
     return request;
   };
 

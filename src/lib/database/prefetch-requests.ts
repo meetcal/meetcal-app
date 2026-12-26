@@ -4,7 +4,7 @@ import * as Effect from 'effect/Effect';
 import { MeetName } from '@/data/types/meet';
 import { registerInFlightPrefetchSettler, wasClearedSince, type ClearEpoch } from './offline-clears';
 
-export const criticalPrefetchRequests = new Map<MeetName, Promise<void>>();
+export const criticalPrefetchRequests = new Map<MeetName, Promise<boolean>>();
 
 export type FullPrefetchRequest = { promise: Promise<void>; startedAt: ClearEpoch };
 

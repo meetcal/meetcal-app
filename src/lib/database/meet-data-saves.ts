@@ -10,6 +10,7 @@ import { athletesStorageKey, liftingResultsStorageKey, scheduleStorageKey } from
 import { sessionAthletesStored } from './session-roster-cache';
 import { athletesFromPayload } from './meet-data-reads';
 import { liftingResultsStored } from './lifting-results-blob';
+import { isOfflineCopy } from './meet-package-health';
 import { encodePersistedTag } from './persisted-tag';
 
 export const UNCHANGED_SYNC_STAMP_INTERVAL_MS = 15 * 60 * 1000;
@@ -49,6 +50,7 @@ export const meetSaveRecorded = (meetId: string, saved: string, entry: () => Par
   );
 
 const athletesChanged = Effect.fnUntraced(function* (meetId: string, athletes: LiftResult[], tag: string | null) {
+  if (yield* isOfflineCopy(meetId)) return false;
   const athletesKey = athletesStorageKey(meetId);
   const existingPayload = yield* storedText(athletesKey);
   const existingAthletes = existingPayload

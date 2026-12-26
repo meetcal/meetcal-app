@@ -9,6 +9,9 @@ import { getMeetSchedule } from "@/lib/database/meet-data-reads";
 import { markMeetScheduleVerified, meetSaveRecorded } from "@/lib/database/meet-data-saves";
 import { scheduleStorageKey } from "@/lib/database/offline-storage-keys";
 import { getMeetWriteGeneration, inMeetTurn } from "@/lib/database/offline-store-index";
+import { captureClearEpoch, isClearRunning, wasClearedSince } from "./offline-clears";
+import { isOfflineCopy } from "./meet-package-health";
+import { packageRevision } from "./meet-package-store";
 import { storage, storedText } from "@/lib/device-storage";
 import { promised } from "@/lib/effects";
 import { devLog } from "@/lib/logger";
@@ -54,9 +57,13 @@ async function readPrime(prime: SchedulePrime): Promise<Schedule | null> {
   return schedule;
 }
 
-async function fetchSchedule(meet: MeetName): Promise<Schedule> {
+export async function fetchSchedule(meet: MeetName): Promise<Schedule> {
+  const epoch = captureClearEpoch();
+  if (isClearRunning(meet)) throw new Error("Meet is being cleared");
   if (__DEV__ && (await isMockedMeet(meet))) return getMockSchedule(meet);
-  return fetchApiSchedule(meet);
+  const schedule = await fetchApiSchedule(meet, packageRevision(meet));
+  if (wasClearedSince(meet, epoch)) throw new Error("Meet was cleared");
+  return schedule;
 }
 
 function storedSchedule(raw: string | null): Schedule | null {
@@ -69,21 +76,21 @@ function storedSchedule(raw: string | null): Schedule | null {
   }
 }
 
-function moveCalendarEvents(meet: string, previousRaw: string | null, next: Schedule): void {
-  const previous = storedSchedule(previousRaw);
-  if (!previous) return;
+export function moveCalendarEvents(meet: string, previous: Schedule, next: Schedule): void {
   refreshCalendarEvents(meet, previous, next).catch((error: unknown) => {
     console.warn("Calendar: could not move events to the new schedule", error);
   });
 }
 
 const scheduleStored = Effect.fnUntraced(function* (meet: string, schedule: Schedule) {
+  if (isClearRunning(meet) || (yield* isOfflineCopy(meet))) return;
   const scheduleKey = scheduleStorageKey(meet);
   const next = JSON.stringify(schedule);
   const previous = yield* storedText(scheduleKey);
   if (previous !== next) {
     yield* storage(() => AsyncStorage.setItem(scheduleKey, next));
-    moveCalendarEvents(meet, previous, schedule);
+    const before = storedSchedule(previous);
+    if (before) moveCalendarEvents(meet, before, schedule);
   }
   yield* meetSaveRecorded(meet, "schedule", () => ({ lastSyncTime: Date.now() }));
 });
@@ -96,6 +103,7 @@ async function saveMeetSchedule(meet: string, schedule: Schedule): Promise<void>
 
 export const scheduleResource = createMutableResource<Schedule, [MeetName]>({
   getKey: (meet) => `schedule:${meet}`,
+  requestScope: (meet) => `${captureClearEpoch()}:${packageRevision(meet)}`,
   loadCached: async (meet) => {
     const prime = currentPrime(meet, Date.now());
     const schedule =

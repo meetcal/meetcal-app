@@ -7,9 +7,12 @@ import { filterSessionAthletes, normalizePlatformKey } from '@/lib/athletes';
 import { allStorageKeys, decoding, logged, loggedAs, storage } from '@/lib/device-storage';
 import { promised } from '@/lib/effects';
 import { inMeetTurn } from './offline-store-index';
-import { SESSION_ATHLETES_KEY_PREFIX, getSessionAthletesKey } from './offline-storage-keys';
+import { getSessionAthletesKey, sessionAthletesKeyPrefix } from './offline-storage-keys';
 import { removeAllStored, storeTexts } from './storage-batches';
 import { completeRoster, storedMeetData } from './meet-data-reads';
+import { usablePackage } from './meet-package-store';
+import { isOfflineCopy } from './meet-package-health';
+import { isClearRunning, wasClearedSince, type ClearEpoch } from './offline-clears';
 
 function groupAthletesBySession(athletes: LiftResult[]) {
   const groups = new Map<string, LiftResult[]>();
@@ -27,20 +30,27 @@ function groupAthletesBySession(athletes: LiftResult[]) {
   return groups;
 }
 
-export const sessionRosterSaved = (meetId: MeetName, sessionNumber: number, platform: string, athletes: LiftResult[]) =>
+const sessionStored = Effect.fnUntraced(function* (
+  meetId: MeetName,
+  sessionNumber: number,
+  platform: string,
+  athletes: LiftResult[],
+  requestedAt: ClearEpoch,
+) {
+  if (isClearRunning(meetId) || wasClearedSince(meetId, requestedAt) || (yield* isOfflineCopy(meetId))) return;
+  yield* storage(async () => AsyncStorage.setItem(getSessionAthletesKey(meetId, sessionNumber, platform), JSON.stringify(athletes)));
+});
+
+export const sessionRosterSaved = (meetId: MeetName, sessionNumber: number, platform: string, athletes: LiftResult[], requestedAt: ClearEpoch) =>
   athletes.length === 0
     ? Effect.void
     : inMeetTurn(
         meetId,
-        storage(() =>
-          AsyncStorage.setItem(getSessionAthletesKey(meetId, sessionNumber, platform), JSON.stringify(athletes)),
-        ).pipe(
-          Effect.tapError(logged('Error saving session athletes:')),
-        ),
+        sessionStored(meetId, sessionNumber, platform, athletes, requestedAt).pipe(Effect.tapError(logged('Error saving session athletes:'))),
       );
 
-export function saveSessionAthletes(meetId: MeetName, sessionNumber: number, platform: string, athletes: LiftResult[]): Promise<void> {
-  return promised(sessionRosterSaved(meetId, sessionNumber, platform, athletes));
+export function saveSessionAthletes(...asked: Parameters<typeof sessionRosterSaved>): Promise<void> {
+  return promised(sessionRosterSaved(...asked));
 }
 
 const sessionEntries = (meetId: string, athletes: LiftResult[]) =>
@@ -52,7 +62,7 @@ const sessionEntries = (meetId: string, athletes: LiftResult[]) =>
 export const sessionAthletesStored = Effect.fnUntraced(function* (meetId: MeetName | string, athletes: LiftResult[]) {
   const { entries, prefix } = yield* decoding(() => ({
     entries: sessionEntries(meetId, athletes),
-    prefix: `${SESSION_ATHLETES_KEY_PREFIX}${encodeURIComponent(meetId)}:`,
+    prefix: sessionAthletesKeyPrefix(meetId),
   }));
   yield* storeTexts(entries);
 
@@ -66,16 +76,19 @@ const cachedSessionRoster = Effect.fnUntraced(function* (meetId: MeetName, sessi
   return yield* decoding(() => filterSessionAthletes((payload && completeRoster(payload)) || [], sessionNumber, platform));
 });
 
-export const storedSessionRoster = Effect.fnUntraced(function* (meetId: MeetName, sessionNumber: number, platform: string) {
-  const cached = yield* cachedSessionRoster(meetId, sessionNumber, platform).pipe(
-    Effect.catch(loggedAs<LiftResult[]>([], 'Error getting session athletes from cache:')),
-  );
-  if (cached.length > 0) return cached;
-  return yield* storedMeetData(meetId).pipe(
-    Effect.flatMap((meetData) => decoding(() => filterSessionAthletes(meetData.athletes, sessionNumber, platform))),
-    Effect.catch(loggedAs<LiftResult[]>([], 'Error getting session athletes from meet cache:')),
-  );
-});
+export const storedSessionRoster = Effect.fnUntraced(
+  function* (meetId: MeetName, sessionNumber: number, platform: string) {
+    const pkg = yield* usablePackage(meetId);
+    if (pkg) return yield* decoding(() => filterSessionAthletes(pkg.athletes, sessionNumber, platform));
+    const cached = yield* cachedSessionRoster(meetId, sessionNumber, platform).pipe(
+      Effect.catch(loggedAs<LiftResult[]>([], 'Error getting session athletes from cache:')),
+    );
+    if (cached.length > 0) return cached;
+    const { athletes } = yield* storedMeetData(meetId);
+    return yield* decoding(() => filterSessionAthletes(athletes, sessionNumber, platform));
+  },
+  (work) => work.pipe(Effect.catch(loggedAs<LiftResult[]>([], 'Error getting session athletes from meet cache:'))),
+);
 
 export function getSessionAthletesFromMeetCache(meetId: MeetName, sessionNumber: number, platform: string): Promise<LiftResult[]> {
   return promised(storedSessionRoster(meetId, sessionNumber, platform));
