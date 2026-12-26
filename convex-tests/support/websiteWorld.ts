@@ -7,10 +7,12 @@ type Row = Record<string, unknown>;
 
 const PUBLISHED = '2026 Wire Fixture Builder Open';
 const UNSCHEDULED = '2026 Wire Fixture Builder Classic';
+const SCRAPED = '2026 Wire Fixture Builder Invitational';
 const SPORT80_ID = '15084';
 
 const publishedMeet = builderMeet({ name: PUBLISHED, startDate: '2026-11-14', endDate: '2026-11-15', timeZone: 'America/New_York', sourceId: SPORT80_ID });
 const unscheduledMeet = builderMeet({ name: UNSCHEDULED, startDate: '2026-12-05', endDate: '2026-12-05', sourceId: undefined });
+const scrapedMeet = builderMeet({ name: SCRAPED, startDate: '2026-11-14', endDate: '2026-11-14', sourceId: undefined });
 
 function entrant(memberId: string, name: string, meet: string, gender: 'Women' | 'Men', weightClass: string, entryTotal: number, extra: Row = {}): Row {
   return { memberId, name, age: 27, club: 'Wire Fixture Barbell', gender, weightClass, entryTotal, meet, ...extra };
@@ -52,12 +54,13 @@ const options = (platforms: string[]): BuilderOptions => ({ ...defaultBuilderOpt
 export async function websiteSeed(user: string, now: number): Promise<Record<string, Row[]>> {
   const published = options(['Red', 'Blue']);
   return {
-    meets: [publishedMeet, unscheduledMeet],
+    meets: [publishedMeet, unscheduledMeet, scrapedMeet],
     session_schedule: [
       session(1, 'Red', '58', '09:00:00', '07:00:00'),
       session(1, 'Blue', '69', '09:30:00', '07:30:00'),
       session(2, 'Red', '79', '13:00:00', '11:00:00'),
       session(2, 'Red', '88', '13:30:00', '11:30:00'),
+      { ...session(1, 'Red', '63', '09:00:00', '07:00:00'), meet: SCRAPED },
     ],
     athletes: [
       seated(ana, 1, 'Red'),
@@ -65,11 +68,12 @@ export async function websiteSeed(user: string, now: number): Promise<Record<str
       seated(bea, 1, 'Blue'),
       seated(cal, 2, 'Red'),
       { ...entrant('200006', 'Fay Builder', UNSCHEDULED, 'Women', '63', 170), adaptive: false },
+      seated(entrant('200008', 'Hal Builder', SCRAPED, 'Women', '63', 165), 1, 'Red'),
       { ...entrant('200007', 'Gus Builder', UNSCHEDULED, 'Men', '88', 260), adaptive: false },
     ],
     sport80_entrants: [...listed, newcomer],
     sport80_entrant_checks: [{ meet: PUBLISHED, checkedAt: now - 60_000, count: 4 }],
-    schedule_revisions: [{ meet: PUBLISHED, revision: 3, options: published, edits: EDITS, base: 'published', baseVersion: '2' }],
+    schedule_revisions: [{ meet: PUBLISHED, revision: 3, options: published, edits: EDITS, base: 'published', baseVersion: '2' }, { meet: SCRAPED, revision: 1 }],
     schedule_drafts: [
       { userId: user, meet: PUBLISHED, options: published, edits: EDITS, base: 'published', baseVersion: '3', updatedAt: now - 60_000 },
       { userId: user, meet: UNSCHEDULED, options: defaultBuilderOptions(unscheduledMeet), edits: [], updatedAt: now - 120_000 },
