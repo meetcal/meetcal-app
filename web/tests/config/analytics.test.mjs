@@ -7,14 +7,17 @@ const ORIGIN = "https://www.meetcal.app";
 const source = await readFile(new URL("../../public/posthog-init.js", import.meta.url), "utf8");
 
 function analyticsConfig() {
-  const script = { parentNode: { insertBefore() {} } };
-  const document = { createElement: () => ({}), getElementsByTagName: () => [script] };
+  const scripts = [];
+  const document = { createElement: () => ({}), head: { append: (script) => scripts.push(script.src) } };
   const window = {
     __MEETCAL_POSTHOG_CONFIG__: { apiKey: "key" },
     location: { origin: ORIGIN },
   };
   vm.runInNewContext(source, { window, document });
-  return window.posthog._i[0][2] === "posthog" ? window.posthog._i[0][1] : assert.fail("PostHog was not started");
+  assert.deepEqual(scripts, ["https://us-assets.i.posthog.com/static/array.js"]);
+  const [[apiKey, options, name]] = window.posthog._i;
+  assert.deepEqual([apiKey, name], ["key", "posthog"]);
+  return options;
 }
 
 const sent = (event) => JSON.parse(JSON.stringify(analyticsConfig().before_send.reduce((next, clean) => clean(next), event)));

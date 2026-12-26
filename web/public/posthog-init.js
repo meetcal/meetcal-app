@@ -1,117 +1,36 @@
 (function () {
-  var config = window.__MEETCAL_POSTHOG_CONFIG__ || {};
-  var apiKey = config.apiKey;
-  var apiHost = config.apiHost || "https://us.i.posthog.com";
+  const { apiKey, apiHost = "https://us.i.posthog.com" } = window.__MEETCAL_POSTHOG_CONFIG__ || {};
 
-  if (!apiKey || window.posthog) {
-    return;
-  }
+  if (!apiKey || window.posthog) return;
 
-  (function (t, e) {
-    var o;
-    var n;
-    var p;
-    var r;
-    e.__SV = 1;
-    window.posthog = e;
-    e._i = [];
-    e.init = function (i, s, a) {
-      function g(t, e) {
-        var o = e.split(".");
-        if (o.length == 2) {
-          t = t[o[0]];
-          e = o[1];
-        }
-        t[e] = function () {
-          t.push([e].concat(Array.prototype.slice.call(arguments, 0)));
-        };
-      }
+  const origin = window.location.origin;
 
-      p = t.createElement("script");
-      p.type = "text/javascript";
-      p.crossOrigin = "anonymous";
-      p.async = true;
-      p.src = s.api_host.replace(".i.posthog.com", "-assets.i.posthog.com") + "/static/array.js";
-      r = t.getElementsByTagName("script")[0];
-      r.parentNode.insertBefore(p, r);
+  const withoutQuery = (text) =>
+    text.split(origin).map((part, index) => (index ? part.replace(/^([^?#\s"]*)[?#][^\s"]*/, "$1") : part)).join(origin);
 
-      var u = e;
-      if (a !== undefined) {
-        u = e[a] = [];
-      } else {
-        a = "posthog";
-      }
-      u.people = u.people || [];
-      u.toString = function (t) {
-        var e = "posthog";
-        if (a !== "posthog") {
-          e += "." + a;
-        }
-        if (!t) {
-          e += " (stub)";
-        }
-        return e;
-      };
-      u.people.toString = function () {
-        return u.toString(1) + ".people (stub)";
-      };
-      o = "init capture identify alias people.set people.set_once set_config register register_once unregister opt_out_capturing has_opted_out_capturing opt_in_capturing reset isFeatureEnabled onFeatureFlags reloadFeatureFlags getFeatureFlag getFeatureFlagPayload group".split(" ");
-      for (n = 0; n < o.length; n++) {
-        g(u, o[n]);
-      }
-      e._i.push([i, s, a]);
-    };
-  })(document, window.posthog || []);
-
-  function withoutQuery(text) {
-    return text.split(window.location.origin).map(function (part, index) {
-      return index === 0 ? part : part.replace(/^([^?#\s"]*)[?#][^\s"]*/, "$1");
-    }).join(window.location.origin);
-  }
-
-  function withoutPageQueries(value) {
+  const withoutPageQueries = (value) => {
     if (typeof value === "string") return withoutQuery(value);
     if (Array.isArray(value)) return value.map(withoutPageQueries);
-    if (!value || Object.prototype.toString.call(value) !== "[object Object]") return value;
-    return Object.fromEntries(Object.entries(value).map(function (entry) {
-      return [withoutQuery(entry[0]), withoutPageQueries(entry[1])];
-    }));
-  }
+    if (Object.prototype.toString.call(value) !== "[object Object]") return value;
+    return Object.fromEntries(Object.entries(value).map(withoutPageQueries));
+  };
 
-  var KEPT_ELEMENT_FIELDS = ["tag_name", "classes", "attr__class", "nth_child", "nth_of_type"];
-  var KEPT_CHAIN_ATTRIBUTES = ["attr__class", "nth-child", "nth-of-type"];
-  var CHAIN_ATTRIBUTE = /([^\s"=:;]+)="(?:\\"|[^"])*"/g;
-  var CHAIN_OF_TAGS_CLASSES_AND_PLACES =
-    /^(?:[\w-]+(?:\.[\w-]+)*(?::(?:(?:attr__class|nth-child|nth-of-type)="[\w -]*")*)?(?:;|$))+$/;
+  const KEPT = /^(tag_name|classes|attr__class|nth[-_]child|nth[-_]of[-_]type)$/;
+  const CLEAN_CHAIN = /^([\w-]+(\.[\w-]+)*(:((attr__class|nth-child|nth-of-type)="[\w -]*")*)?(;|$))+$/;
 
-  function elementsWithoutContent(elements) {
-    return elements.map(function (element) {
-      return Object.fromEntries(Object.entries(element).filter(function (entry) {
-        return KEPT_ELEMENT_FIELDS.includes(entry[0]);
-      }));
-    });
-  }
-
-  function chainWithoutContent(chain) {
-    var kept = chain.replace(CHAIN_ATTRIBUTE, function (attribute, name) {
-      return KEPT_CHAIN_ATTRIBUTES.includes(name) ? attribute : "";
-    });
-    return CHAIN_OF_TAGS_CLASSES_AND_PLACES.test(kept) ? kept : null;
-  }
-
-  function withoutElementContent(event) {
-    if (!event || !event.properties) return event;
-    var kept = Object.assign({}, event.properties);
-    delete kept.$el_text;
-    if (kept.$elements) kept.$elements = elementsWithoutContent(kept.$elements);
-    if (kept.$elements_chain) {
-      kept.$elements_chain = chainWithoutContent(kept.$elements_chain);
-      if (kept.$elements_chain === null) delete kept.$elements_chain;
+  const withoutElementContent = (event) => {
+    const properties = event && event.properties;
+    if (!properties) return event;
+    const { $el_text, $elements, $elements_chain, ...kept } = properties;
+    if ($elements) {
+      kept.$elements = $elements.map((element) => Object.fromEntries(Object.entries(element).filter(([name]) => KEPT.test(name))));
     }
-    return Object.assign({}, event, { properties: kept });
-  }
+    const chain = $elements_chain && $elements_chain.replace(/([^\s"=:;]+)="(\\"|[^"])*"/g, (attribute, name) => (KEPT.test(name) ? attribute : ""));
+    if (CLEAN_CHAIN.test(chain || "")) kept.$elements_chain = chain;
+    return { ...event, properties: kept };
+  };
 
-  window.posthog.init(apiKey, {
+  const options = {
     api_host: apiHost,
     advanced_disable_flags: true,
     autocapture: true,
@@ -122,5 +41,12 @@
     disable_session_recording: true,
     disable_surveys: true,
     person_profiles: "identified_only",
-  });
+  };
+
+  window.posthog = Object.assign([], { __SV: 1, people: [], _i: [[apiKey, options, "posthog"]] });
+
+  const script = document.createElement("script");
+  script.crossOrigin = "anonymous";
+  script.src = `${apiHost.replace(".i.posthog.com", "-assets.i.posthog.com")}/static/array.js`;
+  document.head.append(script);
 })();
