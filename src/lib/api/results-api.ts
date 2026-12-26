@@ -24,7 +24,14 @@ function chunkValues<T>(values: readonly T[], size: number): T[][] {
 }
 
 type EnteredLifter = { name: string; memberId: string };
-type Matches = Map<string, Map<string, HistoryMatch>>;
+type Matches = Map<string, Map<string, HistoryMatch | null>>;
+
+function readMatch(match: unknown, path: string): HistoryMatch | null {
+  if (match === null) return null;
+  const id = isRecord(match) ? match.unclaimedFor : match;
+  if (typeof id !== 'string' || !id.trim()) throw new Error(`${path} invalid lifter match`);
+  return typeof match === 'string' ? id : { unclaimedFor: id };
+}
 
 function readMatches(answer: unknown, entries: readonly EnteredLifter[], byName: Matches, path: string): void {
   if (!isRecord(answer) || answer.lifter_matches === undefined) return;
@@ -32,12 +39,9 @@ function readMatches(answer: unknown, entries: readonly EnteredLifter[], byName:
   if (matches.length !== entries.length) throw new Error(`${path} expected one match per entry`);
   entries.forEach(({ name, memberId }, index) => {
     const match = matches[index];
-    if (match === null) return;
-    const id = isRecord(match) ? match.unclaimedFor : match;
-    if (typeof id !== 'string' || !id.trim()) throw new Error(`${path} invalid lifter match`);
     const key = normalizeAthleteName(name);
-    const members = byName.get(key) ?? new Map<string, HistoryMatch>();
-    members.set(memberId, typeof match === 'string' ? id : { unclaimedFor: id });
+    const members = byName.get(key) ?? new Map<string, HistoryMatch | null>();
+    members.set(memberId, readMatch(match, path));
     byName.set(key, members);
   });
 }
@@ -47,11 +51,12 @@ function downloadedRows(answer: unknown, byName: Matches, path: string): Athlete
   for (const row of rows) {
     const matches = byName.get(normalizeAthleteName(row.name));
     if (!matches) continue;
-    const members: string[] = [];
+    row.matched_memberships = [];
+    row.unnamed_memberships = [];
     for (const [member, match] of matches) {
-      if (matchesHistory(row, match)) members.push(member);
+      if (match === null) row.unnamed_memberships.push(member);
+      else if (matchesHistory(row, match)) row.matched_memberships.push(member);
     }
-    if (members.length) row.matched_memberships = members;
   }
   return rows;
 }

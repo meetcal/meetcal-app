@@ -129,6 +129,29 @@ describe('results:groupYears', () => {
     ]);
   });
 
+  it('counts the newest meet of a group’s only entrant of that name before it is linked', async () => {
+    const { years } = world({
+      athletes: [entered('Ann Lee', 'Fall Open', { memberId: '111111' }), entered('Ann Lee', 'Winter Open', { memberId: '111111' })],
+      lifter_names: [{ athleteId: 'a', nameKey: 'ann lee' }],
+      lifter_memberships: [{ membership: '111111', athleteId: 'a' }],
+      lifting_results: [
+        lifted('Ann Lee', 'Fall Open', '2026-10-01', [70, 0, 0], [90, 0, 0], { lifterId: 'a' }),
+        lifted('Ann Lee', 'Winter Open', '2026-12-01', [75, 0, 0], [95, 0, 0]),
+      ],
+    });
+    expect((await years({ club: CLUB, medals: true })).years).toMatchObject([{ meets: 2, results: 2, best_total: 170, medals: { gold: 2 } }]);
+  });
+
+  it('reads the rosters of many small meets in one query', async () => {
+    const meets = Array.from({ length: 30 }, (_, index) => `Open ${index}`);
+    const { years, calls } = world({
+      athletes: meets.map((meet) => entered('Ann Lee', meet)),
+      lifting_results: meets.map((meet) => lifted('Ann Lee', meet, '2026-03-01', [70, 0, 0], [90, 0, 0])),
+    });
+    await years({ club: CLUB });
+    expect(calls('groupResults:resultTitles')).toHaveLength(1);
+  });
+
   it('uses each namesake’s own roster weight class when a division omits the class', async () => {
     const { years } = namesakes('Open', '69');
     for (const club of [CLUB, OTHER_CLUB]) {

@@ -5,7 +5,7 @@ import type { QueryCtx } from '../_generated/server';
 import type { Doc } from '../_generated/dataModel';
 import { clubKey, sameClub } from './clubs';
 import { liftersOfEntries } from './lifterHistory';
-import { apiRowOf, countedLifterOf, entriesOfLifter, rosterPersonKey, soleLiftersAmong } from './lifterKeys';
+import { apiRowOf, countedLifterOf, entriesOfLifter, rosterPersonKey, rowsCountedFor, soleLiftersAmong } from './lifterKeys';
 import { normalizeName } from './names';
 import { toApiLiftingResult } from './results';
 import { yearOf } from './dates';
@@ -147,7 +147,7 @@ export async function statsInputs(ctx: QueryCtx, meet: string) {
     previous.set(previousBestId(wanted), wanted);
   }
   const members = membersToCheck(field, () => true).map(({ _id, name, memberId }) => ({ id: _id, name, memberId }));
-  return { members, wanted: [...previous.values()] };
+  return { members, roster: field.athletes, wanted: [...previous.values()] };
 }
 
 export async function previousBests(ctx: QueryCtx, wanted: readonly PreviousBestWanted[]): Promise<PreviousBest[]> {
@@ -163,10 +163,7 @@ export async function previousBests(ctx: QueryCtx, wanted: readonly PreviousBest
 }
 
 export function sameLifterRows<Row extends Parameters<typeof apiRowOf>[0]>(rows: readonly Row[], lifter: string | null): Row[] {
-  const lifterOf = (row: Row) => countedLifterOf(apiRowOf(row));
-  const lifters = new Set([lifter, ...rows.map(lifterOf)].filter((id) => id !== null));
-  if (lifters.size <= 1) return [...rows];
-  return rows.filter((row) => lifterOf(row) === lifter);
+  return rowsCountedFor(rows.map((row) => ({ ...apiRowOf(row), row })), lifter).map(({ row }) => row);
 }
 
 async function previousBest(ctx: QueryCtx, key: string, before: string, lifter: string | null): Promise<number | null> {

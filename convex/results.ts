@@ -15,7 +15,7 @@ import { addBests, type Candidate, checkLeaderboardArgs, fromCompactRow, isAsked
 import { askedGroup, checkGroupDates } from './lib/group';
 import { ALL_TIME, GROUP_MEDAL_MEMBERS, readGroup, readGroupMedals } from './lib/groupReads';
 import { type GroupLifter, type GroupYear, groupYears as yearsOfGroup, medalsByYear, topLifters } from './lib/groupStats';
-import { matchesHistory, soleLifter } from './lib/lifterKeys';
+import { matchesHistory, rowsCountedFor, soleLifter } from './lib/lifterKeys';
 import { checkEliteArgs, type EliteAnswer, type EliteMember, type EliteRegistration, type EliteStandard, isLinkedMemberOrNull, isMemberOf, latestRegistration, type LinkedMember, type MemberResult, ownerOfResult, peopleOfNumber, rankAll, standardTables, withoutLotNumberRepeats } from './lib/elite';
 import { byNameThenNewest, computeMeetResults } from './lib/meetData';
 import { editionSummaries, newestEditionFirst, type EditionSummary } from './lib/meetSummary';
@@ -596,7 +596,7 @@ export const wrapped = query({
     const choices = wrappedChoices(newestSpelling(history) ?? match.name, request.labelYear, new Map(profiles));
     const selected = choices.find((choice) => choice.label === request.selection);
     if (!selected) return { kind: 'ambiguous', names: choices.map((choice) => choice.label), truncated };
-    const rows = selected.id === undefined ? history.filter(unlinked) : history.filter((row) => row.lifter_id === selected.id);
+    const rows = rowsCountedFor(history, selected.id ?? null);
     const score = exactSearchAnswer(rows, start, end);
     return score ? selectWrapped(score) : { kind: 'none', suggestions: [] };
   },

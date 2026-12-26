@@ -5,13 +5,13 @@ import { GROUP_TITLE_BATCH, type GroupPage } from './lib/groupReads';
 import { type Registration, withTotalPrs } from './lib/groupStats';
 import { toCompactRow } from './lib/leaderboard';
 import { liftersOfEntries, membershipCapacity } from './lib/lifterHistory';
-import { countedLifterOf } from './lib/lifterKeys';
+import { hasNamesakes } from './lib/lifterKeys';
 import { DOCUMENTS_ONE_QUERY_MAY_READ } from './lib/readBudget';
 import { NAMES_OF_LIFTER_MAX } from './lib/boundedRead';
 import { normalizeName } from './lib/names';
 import { groupBy } from './lib/groupBy';
 import { rosterEntryFor } from './lib/medals';
-import { meetResultTitles, rosterDocs } from './lib/meetReads';
+import { MAX_MEET_PARTICIPATION_DOCUMENTS, meetResultTitles, rosterDocs } from './lib/meetReads';
 import { readShownHistories } from './lib/nameSearch';
 import { clubSpellings } from './reference';
 
@@ -44,12 +44,17 @@ export const resultTitles = internalQuery({
   args: { meets: v.array(v.string()) },
   handler: async (ctx, { meets }): Promise<string> => {
     if (meets.length > GROUP_TITLE_BATCH) throw new Error('Too many group rosters in one read');
-    return JSON.stringify(await Promise.all(meets.map(async (meet) => {
+    const read: [string, [string[], string[]]][] = [];
+    let left = DOCUMENTS_ONE_QUERY_MAY_READ;
+    for (const meet of meets) {
+      if (left < MAX_MEET_PARTICIPATION_DOCUMENTS) break;
       const [titles, roster] = await Promise.all([meetResultTitles(ctx, meet), rosterDocs(ctx, meet)]);
+      left -= titles.length + roster.length + 2;
       const byName = groupBy(roster, (entry) => normalizeName(entry.name));
       const ambiguous = [...byName].flatMap(([key, entries]) => rosterEntryFor(entries) ? [] : [key]);
-      return [meet, [titles, ambiguous]];
-    })));
+      read.push([meet, [titles, ambiguous]]);
+    }
+    return JSON.stringify(read);
   },
 });
 
@@ -59,7 +64,7 @@ export const histories = internalQuery({
     const read = await readShownHistories(ctx, names, isShownByDefault);
     return JSON.stringify(
       [...read.values()].flatMap((history) => {
-        const shared = new Set(history.map(countedLifterOf)).size > 1;
+        const shared = hasNamesakes(history);
         return withTotalPrs(history)
           .reverse()
           .filter(({ row }) => row.date >= from && row.date <= to)

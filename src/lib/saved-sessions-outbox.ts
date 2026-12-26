@@ -1,5 +1,6 @@
 import { MAX_SAVED_SESSION_ATHLETE_NAMES } from '../../convex/lib/requestLimits';
 import { isRecord } from '@/lib/is-record';
+import { checkInstall, noteCreatedInstall } from '@/lib/saved-sessions-install';
 import { getSavedSessionsOutboxKey, persistSessionCommit, RESET_ALL_MEETS, withSessionStorage } from '@/lib/saved-sessions-storage';
 import { editedTimesForCommit, type SessionEdit } from '@/lib/session-edit-times';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -13,7 +14,7 @@ import { MeetCalApiError, MeetCalApiTimeoutError } from '@/lib/api/meetcal-api';
 import { devWarn } from '@/lib/logger';
 
 
-const MAX_FLUSH_PASSES = 5;
+const MAX_IDLE_PASSES = 5;
 
 export interface FlushResult {
   authExpired: boolean;
@@ -42,6 +43,12 @@ export function newDeviceId(): string {
       .padStart(8, '0');
   }
   return id;
+}
+
+function newInstall(userId: string): string {
+  const device = newDeviceId();
+  noteCreatedInstall(userId, device);
+  return device;
 }
 
 export function getOutboxSeededKey(userId: string): string {
@@ -73,7 +80,7 @@ function updateOutbox<T>(
   return withSessionStorage(userId, async () => {
     const outbox = await loadOutbox(userId);
     const result = mutate(outbox);
-    outbox.device ??= newDeviceId();
+    outbox.device ??= newInstall(userId);
     if (edit) {
       await persistSessionCommit(userId, {
         list: JSON.stringify(edit.next),
@@ -454,11 +461,17 @@ async function runPass(
   const version = flush.version;
   let outbox = await readOutbox(userId);
   if (countPendingWrites(outbox) === 0) return 'done';
-  if (!outbox.device) {
-    await updateOutbox(userId, () => undefined, undefined, false);
-    outbox = await readOutbox(userId);
-    if (!outbox.device) return 'stopped';
+  let install = outbox.device ? await checkInstall(userId, outbox.device) : 'copied';
+  if (install === 'copied') {
+    const created = newInstall(userId);
+    if (!outbox.device || (await checkInstall(userId, created)) === 'ours') {
+      await updateOutbox(userId, (stored) => { stored.device = created; }, undefined, false);
+      outbox = await readOutbox(userId);
+    }
+    install = outbox.device === created ? await checkInstall(userId, created) : 'unknown';
   }
+  const { device } = outbox;
+  if (!device) return 'stopped';
   const sent: Candidate[] = [];
   let outcome: 'done' | 'stopped' = 'done';
   const candidates = candidatesInRevOrder(outbox);
@@ -480,7 +493,7 @@ async function runPass(
       flush.rerun = true;
       break;
     }
-    const revision = { device: outbox.device, rev: next.rev, ackThrough };
+    const revision = { device, rev: next.rev, ...(install === 'ours' && { ackThrough }) };
     const sentState = await sendCandidate(userId, token, next, revision, result);
     if (sentState === 'stopped' || (sentState === 'retry' && next.kind === 'reset' && next.key === RESET_ALL_MEETS)) {
       outcome = 'stopped';
@@ -520,14 +533,15 @@ export function flushOutbox(
       rejected: new Map(),
     };
     try {
-      let passes = 0;
+      let idlePasses = 0;
       let outcome: 'done' | 'stopped';
       do {
         flush.rerun = false;
-        passes += 1;
+        const delivered = result.delivered;
         outcome = await runPass(userId, getToken, result, flush);
+        idlePasses = result.delivered > delivered ? 0 : idlePasses + 1;
         result.remaining = countPendingWrites(await readOutbox(userId));
-      } while (outcome === 'done' && flush.rerun && passes < MAX_FLUSH_PASSES);
+      } while (outcome === 'done' && flush.rerun && idlePasses < MAX_IDLE_PASSES);
       return result;
     } catch (error) {
       console.error('Saved sessions outbox: storage unavailable; writes stay queued', error);

@@ -21,6 +21,7 @@ import {
   readSessionEditTimes,
 } from '@/lib/session-edit-times';
 import type { SerialQueue } from '@/lib/saved-sessions-queue';
+import { setDamagedChangesAside } from '@/lib/saved-sessions-storage';
 import type { SavedSession } from '@/lib/saved-sessions-store';
 import type { Schedule as ScheduleType } from '@/types/schedule';
 
@@ -227,6 +228,7 @@ export async function resetAllSessions(
   const target = meet ?? null;
   try {
     await deps.queue.run(async () => {
+      await setDamagedChangesAside(userId);
       const currentSessions = await deps.readStoredSessions();
       const next = target ? currentSessions.filter(s => s.meet !== target) : [];
       await markResetPending(userId, target, next);

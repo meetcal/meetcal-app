@@ -2,8 +2,9 @@ import { clubKey } from '../convex/lib/clubs';
 import { clubAthleteCount, clubAthleteCounts, sameLifterRows } from '../convex/lib/clubStats';
 import { ownerOfResult, type LinkedMember } from '../convex/lib/elite';
 import { addBests, pruneBests, rankBests, type Candidate, type RankedFields } from '../convex/lib/leaderboard';
-import { countedKey, countedLifterOf, countedRowKey, entriesOfLifter, soleLifter, soleLiftersAmong } from '../convex/lib/lifterKeys';
+import { countedKey, countedLifterOf, countedRowKey, entriesOfLifter, hasNamesakes, soleLifter, soleLiftersAmong } from '../convex/lib/lifterKeys';
 import { soleLifterIds } from '../convex/lib/lifters';
+import { performanceIndexes } from '../convex/lib/performances';
 import { bestTotalPerAthlete } from '../convex/lib/referenceData';
 
 function ranked(name: string, total: number, lifter?: string, sole?: string, date = '2026-03-01'): RankedFields {
@@ -48,6 +49,23 @@ describe('the key each result counts under', () => {
   it('names each name’s only lifter among the rows at hand', () => {
     const rows = [{ name: 'Ada Lee', lifter_id: 'L1' }, { name: 'ada lee' }, { name: 'Jo Day', lifter_id: 'L2' }, { name: 'Jo Day', lifter_id: 'L3' }, { name: 'Bo' }, { name: 'Cy', sole_lifter_id: 'L4' }];
     expect([...soleLiftersAmong(rows)]).toEqual([['ada lee', 'L1'], ['cy', 'L4']]);
+  });
+});
+
+describe('a shared name', () => {
+  it('has two counted lifters; one lifter’s own unlinked and marked results are not a second person', () => {
+    const own = [{ lifter_id: 'L1' }, { sole_lifter_id: 'L1' }, {}];
+    expect(hasNamesakes(own)).toBe(false);
+    expect(hasNamesakes([{}, {}])).toBe(false);
+    expect(hasNamesakes([...own, { lifter_id: 'L2' }])).toBe(true);
+  });
+
+  it('counts a result once whether or not each copy is linked or states a body weight', () => {
+    const lift = { name: 'Ada Lee', meet: 'Open', date: '2026-01-02', snatch1: 80, snatch2: 0, snatch3: 0, snatch_best: 80, cj1: 100, cj2: 0, cj3: 0, cj_best: 100, total: 180 };
+    expect(performanceIndexes([{ ...lift, lifter_id: 'L1' }, lift, { ...lift, sole_lifter_id: 'L1' }])).toEqual([0, 0, 0]);
+    expect(performanceIndexes([{ ...lift, lifter_id: 'L1' }, { ...lift, lifter_id: 'L2' }])).toEqual([0, 1]);
+    const weighed = [{ ...lift, body_weight: 62 }, { ...lift, body_weight: 0 }];
+    expect(performanceIndexes(weighed)).toEqual([0, 0]);
   });
 });
 

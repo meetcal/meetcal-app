@@ -189,10 +189,10 @@ export async function requestedLifters(ctx: QueryCtx, histories: Histories, entr
   for (const [entry, holder] of holders) {
     const { athleteId, nameKeys } = holder;
     if (!isShownByDefault(federationOfSiteId(athleteId))) continue;
+    matches.set(entry, athleteId);
     const rows = histories.get(normalizeName(entry.name)) ?? [];
-    if (rows.some((row) => matchesHistory(row, athleteId))) {
-      matches.set(entry, athleteId);
-    } else if (rows.some((row) => matchesHistory(row, { unclaimedFor: athleteId }))) {
+    if (rows.some((row) => matchesHistory(row, athleteId))) continue;
+    if (rows.some((row) => matchesHistory(row, { unclaimedFor: athleteId }))) {
       unmatched.set(entry, holder);
       for (const key of nameKeys) if (!histories.has(key)) missing.add(key);
     }

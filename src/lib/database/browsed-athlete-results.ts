@@ -1,6 +1,6 @@
 import * as Effect from 'effect/Effect';
 
-import { hasNamesakes } from '../../../convex/lib/lifterKeys';
+import { hasNamesakes, soleLifter } from '../../../convex/lib/lifterKeys';
 import type { LifterCard, PRIndexes } from '@/data/types/athletes';
 import type { AthleteRequest } from '@/lib/api/results-api';
 import type { ApiDetails } from '@/lib/athlete-results-load';
@@ -51,7 +51,7 @@ export const browsedResults = Effect.fnUntraced(function* (request: AthleteReque
   const rows = toCachedLiftResults(saved.rows);
   if (!rows.length || hasNamesakes(rows)) return null;
   const details = readDetails(saved.details);
-  const id = rows[0]?.lifter_id;
+  const id = soleLifter(rows);
   if (id && (request.other || (request.lifter && request.lifter !== id) || (details?.lifter && details.lifter.id !== id))) return null;
   return { rows, details };
 });

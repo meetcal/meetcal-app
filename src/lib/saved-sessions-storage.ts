@@ -10,6 +10,8 @@ export const getSavedSessionsOutboxKey = (userId: string) => `@saved_sessions_ou
 export const getSessionEditTimesKey = (userId: string) => `@saved_session_edit_times_${userId}`;
 export const getSessionCommitKey = (userId: string) => `@saved_session_commit_${userId}`;
 
+export const damagedKeyOf = (key: string) => `${key}_damaged`;
+
 export type SessionCommit = { list: string; outbox: string; edits?: string };
 
 const enqueue = createKeyedWriteChain();
@@ -38,13 +40,8 @@ async function project(userId: string, commit: SessionCommit): Promise<void> {
   ready.add(userId);
 }
 
-async function recover(userId: string): Promise<void> {
-  if (ready.has(userId) || isAccountDeleted(userId)) return;
-  const raw = await AsyncStorage.getItem(getSessionCommitKey(userId));
-  if (raw === null) {
-    ready.add(userId);
-    return;
-  }
+function parseCommit(raw: string | null): SessionCommit | null {
+  if (raw === null) return null;
   const value: unknown = JSON.parse(raw);
   if (!isRecord(value) || typeof value.list !== 'string' || typeof value.outbox !== 'string' ||
     (value.edits !== undefined && typeof value.edits !== 'string')) {
@@ -53,7 +50,35 @@ async function recover(userId: string): Promise<void> {
   parseStoredSessions(value.list, true);
   parseOutbox(value.outbox, true);
   if (value.edits !== undefined) parseEditTimes(value.edits, true);
-  if (!isAccountDeleted(userId)) await project(userId, { list: value.list, outbox: value.outbox, edits: value.edits });
+  return { list: value.list, outbox: value.outbox, edits: value.edits };
+}
+
+async function recover(userId: string): Promise<void> {
+  if (ready.has(userId) || isAccountDeleted(userId)) return;
+  const key = getSessionCommitKey(userId);
+  const commit = parseCommit(await AsyncStorage.getItem(key));
+  if (commit !== null && !isAccountDeleted(userId)) await project(userId, commit);
+  ready.add(userId);
+}
+
+async function setAsideIfDamaged(key: string, read: (raw: string | null) => unknown): Promise<void> {
+  const raw = await AsyncStorage.getItem(key);
+  try {
+    read(raw);
+  } catch (error) {
+    if (raw === null || (await AsyncStorage.getItem(key)) !== raw) return;
+    console.error('Saved sessions: setting damaged changes aside for a reset', { key, error });
+    await AsyncStorage.setItem(damagedKeyOf(key), raw);
+    await AsyncStorage.removeItem(key);
+  }
+}
+
+export function setDamagedChangesAside(userId: string): Promise<void> {
+  return enqueue(userId, async () => {
+    if (isAccountDeleted(userId)) return;
+    await setAsideIfDamaged(getSessionCommitKey(userId), parseCommit);
+    await setAsideIfDamaged(getSavedSessionsOutboxKey(userId), parseOutbox);
+  });
 }
 
 export function withSessionStorage<T>(userId: string, task: () => Promise<T>): Promise<T> {

@@ -6,7 +6,7 @@ use meetcal_wire::names::fold;
 #[derive(PartialEq, Eq, Hash)]
 enum Performance<'a> {
     Group(usize),
-    Legacy(Option<&'a str>, String, &'a str, Option<String>, [u64; 10]),
+    Legacy(Option<&'a str>, String, &'a str, Option<String>, [u64; 9]),
 }
 
 const UNDATED_RESULT_DATE: &str = "1970-01-01";
@@ -16,7 +16,6 @@ fn key(row: &LiftingResult) -> Performance<'_> {
         return Performance::Group(id);
     }
     let lifts = [
-        row.body_weight,
         row.snatch1,
         row.snatch2,
         row.snatch3,

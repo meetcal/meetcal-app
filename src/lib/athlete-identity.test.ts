@@ -107,6 +107,28 @@ it('carries a verified member’s unclaimed results into downloads and recent hi
   }
 });
 
+it.each(['7', '482913', 'noid:Spring Open:3'])('shows a name’s only lifter for a start-list number that names nobody (%s), online and offline', async (memberId) => {
+  installHistory([{ ...result('a', 90, 100), snatch1: 85, snatch2: 90 }]);
+  const online = await fetchAthleteResults({ name, membership: memberId });
+  expect(online).toMatchObject({ kind: 'results', rows: [{ total: 190 }] });
+  const rows = await Effect.runPromise(resultsByNames([name], new Map([[nameKey, new Set([memberId, '111111', '222222'])]])));
+  await Effect.runPromise(athleteHistoriesSaved([{ name, results: rows }]));
+  const cached = await getAllCachedLiftingResultsForAthlete(name);
+  const own = (membership: string) => rowsForRequest(cached, { name, membership }).map((row) => row.total);
+  expect(own(memberId)).toEqual([190]);
+  expect(own('111111')).toEqual([190]);
+  expect(own('222222')).toEqual([]);
+  const entrant = { name, memberId, age: 25, club: '', gender: 'Women', weightClass: '63', entryTotal: 0, adaptive: false };
+  expect(calculateEstimates([entrant], cached)).toMatchObject([{ bestSnatch: 90 }]);
+  expect(calculateEstimates([entrant, { ...entrant, memberId: '111111' }], cached).map(({ bestSnatch }) => bestSnatch)).toEqual([null, 90]);
+});
+
+it('keeps a download made before membership checks readable while the name has one lifter', async () => {
+  installHistory([result('a', 90, 100)]);
+  const legacy = await Effect.runPromise(resultsByNames([name]));
+  expect(rowsForRequest(legacy, { name, membership: '111111' })).toHaveLength(1);
+});
+
 it('does not claim a name-only row when the member has linked history under another name', async () => {
   const open = { ...result('a', 75, 95), lifterId: undefined, lifterMatch: undefined };
   installHistory([open, { ...result('a', 90, 100), name: 'Old Name', nameKey: 'old name' }]);

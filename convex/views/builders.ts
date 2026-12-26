@@ -18,6 +18,8 @@ import { countedRowKey } from '../lib/lifterKeys';
 import { ADAPTIVE_RECORDS_SEASON_START, computeAdaptiveRecords, clubNamesPage, computeIntlRankings, type LinkedTotal, nationalRankingOf, nationalRankingPage, computeStandards, computeWsoList, computeWsoRows } from '../lib/referenceData';
 import { writeQualifyingTotalsViews, writeRecordsViews } from '../lib/referenceViews';
 import { compareBytes } from '../lib/sort';
+import { etagOf } from '../lib/etag';
+import type { Doc } from '../_generated/dataModel';
 import { sourceVersions } from '../schema';
 import { everyFederation } from '../lib/federations';
 import { adaptiveKey, ADAPTIVE_VIEW_GENDERS, MEET_PART_SOURCES, meetKey, meetSessionKey, meetSessionPrefix, natKey, REF_VIEWS, VIEW_SOURCES, wsoKey } from '../lib/viewKeys';
@@ -130,35 +132,37 @@ function yearsAgo(years: number): string {
   return isoDateOf(now.getTime());
 }
 
-function checkSources(meet: string, expected: SourceVersion[], current: SourceVersion[]) {
-  if (expected.length !== current.length || current.some(({ table, version }, index) =>
-    table !== expected[index]?.table || version !== expected[index]?.version)) {
-    throw new Error(`The roster or results changed while building views for ${meet}`);
-  }
+type RosterRow = Pick<Doc<'athletes'>, '_id' | 'name' | 'memberId'>;
+
+const rosterTag = (roster: readonly RosterRow[]): string =>
+  etagOf(JSON.stringify(roster.map(({ _id, name, memberId }) => JSON.stringify([_id, name, memberId])).sort(compareBytes)));
+
+function checkRoster(meet: string, planned: string, roster: readonly RosterRow[]) {
+  if (rosterTag(roster) !== planned) throw new Error(`The roster changed while building views for ${meet}`);
 }
 
-type TimelinePlan = { batches: string[][]; sources: SourceVersion[]; horizon: string };
+type TimelinePlan = { batches: string[][]; sources: SourceVersion[]; horizon: string; roster: string };
 
 export const buildMeetTimelines = internalMutation({
   args: {
     meet: v.string(),
     changed: v.optional(v.array(v.string())),
-    prepared: v.optional(v.object({ chunks: v.array(v.string()), count: v.number(), horizon: v.string(), sources: sourceVersions })),
+    prepared: v.optional(v.object({ chunks: v.array(v.string()), count: v.number(), horizon: v.string(), sources: sourceVersions, roster: v.string() })),
   },
   handler: async (ctx, { meet, changed, prepared }): Promise<number | TimelinePlan> => {
-    const sources = await snapshotVersions(ctx, VIEW_SOURCES.meetTimelines);
     const key = meetKey(meet, 'timelines');
     if (prepared) {
-      checkSources(meet, prepared.sources, sources);
-      await writeView(ctx, key, prepared.chunks, sources, { meta: timelineMeta(prepared.horizon) });
+      checkRoster(meet, prepared.roster, await rosterDocs(ctx, meet));
+      await writeView(ctx, key, prepared.chunks, prepared.sources, { meta: timelineMeta(prepared.horizon) });
       return prepared.count;
     }
+    const sources = await snapshotVersions(ctx, VIEW_SOURCES.meetTimelines);
     const horizon = yearsAgo(TIMELINE_YEARS);
     let view = changed === undefined ? null : await storedTimelinesWithChanges(ctx, meet, changed, horizon);
     if (!view) {
       const roster = await rosterDocs(ctx, meet);
       const names = [...new Set(roster.map((a) => a.name))].sort(compareBytes);
-      if (names.length > INLINE_TIMELINES) return { batches: chunks(names, TIMELINE_READ_BATCH), sources, horizon };
+      if (names.length > INLINE_TIMELINES) return { batches: chunks(names, TIMELINE_READ_BATCH), sources, horizon, roster: rosterTag(roster) };
       view = [['names', names], ...(await computeTimelines(ctx, names, horizon))];
     }
     await writeView(ctx, key, jsonChunks(view), sources, { meta: timelineMeta(horizon) });
@@ -177,14 +181,14 @@ export const buildTimelines = Effect.fnUntraced(function* (
   const args = changed ? { meet, changed } : { meet };
   const plan = yield* attempting((): Promise<number | TimelinePlan> => ctx.runMutation(internal.views.buildMeetTimelines, args));
   if (typeof plan === 'number') return;
-  const { sources, horizon } = plan;
+  const { sources, horizon, roster } = plan;
   const names = plan.batches.flat();
   const view: TimelinesView = [['names', names]];
   for (const batch of chunks(timelineKeys(names), TIMELINE_READ_BATCH)) {
     const page = yield* attempting((): Promise<Timeline[]> => ctx.runQuery(internal.views.timelineBatch, { names: batch, horizon }));
     view.push(...page);
   }
-  const prepared = { chunks: jsonChunks(view), count: view.length - 1, horizon, sources };
+  const prepared = { chunks: jsonChunks(view), count: view.length - 1, horizon, sources, roster };
   yield* attempting(() => ctx.runMutation(internal.views.buildMeetTimelines, { meet, prepared }));
 });
 
@@ -199,14 +203,15 @@ export const buildMeetStats = internalMutation({
   args: {
     meet: v.string(),
     sources: sourceVersions,
+    planned: v.string(),
     known: v.array(v.array(v.object({ ...priorKey, best: v.union(v.number(), v.null()) }))),
     members: v.array(v.array(verifiedMember)),
   },
-  handler: async (ctx, { meet, sources, known, members }) => {
-    checkSources(meet, sources, await snapshotVersions(ctx, VIEW_SOURCES.meetStats));
+  handler: async (ctx, { meet, sources, planned, known, members }) => {
+    const roster = await rosterDocs(ctx, meet);
+    checkRoster(meet, planned, roster);
     const verified = new Map(members.flat().map(({ id, lifter }) => [id, lifter]));
     const { rows, latest } = await computeStats(ctx, meet, undefined, known.flat(), verified);
-    const roster = await rosterDocs(ctx, meet);
     await writeView(ctx, meetKey(meet, 'stats'), jsonChunks(statsViewItems(rows, clubAthleteCounts(roster))), sources, { meta: latest });
     return rows.length;
   },
@@ -216,8 +221,8 @@ export const statsBuildPlan = internalQuery({
   args: { meet: v.string() },
   handler: async (ctx, { meet }) => {
     const sources = await snapshotVersions(ctx, VIEW_SOURCES.meetStats);
-    const { wanted, members } = await statsInputs(ctx, meet);
-    return { sources, wanted: chunks(wanted, STATS_PREVIOUS_BEST_BATCH), members: chunks(members, STATS_MEMBER_BATCH) };
+    const { wanted, members, roster } = await statsInputs(ctx, meet);
+    return { sources, planned: rosterTag(roster), wanted: chunks(wanted, STATS_PREVIOUS_BEST_BATCH), members: chunks(members, STATS_MEMBER_BATCH) };
   },
 });
 
@@ -234,7 +239,7 @@ export const statsPreviousBests = internalQuery({
 });
 
 type StatsInputs = Awaited<ReturnType<typeof statsInputs>>;
-type StatsPlan = { sources: SourceVersion[]; wanted: StatsInputs['wanted'][]; members: StatsInputs['members'][] };
+type StatsPlan = { sources: SourceVersion[]; planned: string; wanted: StatsInputs['wanted'][]; members: StatsInputs['members'][] };
 type CheckedMember = { id: StatsInputs['members'][number]['id']; lifter: string };
 
 export const buildStats = Effect.fnUntraced(function* (ctx: ActionCtx, meet: string): Effect.fn.Return<void, AttemptFailed> {
@@ -247,7 +252,7 @@ export const buildStats = Effect.fnUntraced(function* (ctx: ActionCtx, meet: str
   for (const wanted of plan.wanted) {
     known.push(yield* attempting((): Promise<PreviousBest[]> => ctx.runQuery(internal.views.statsPreviousBests, { wanted })));
   }
-  yield* attempting(() => ctx.runMutation(internal.views.buildMeetStats, { meet, sources: plan.sources, known, members }));
+  yield* attempting(() => ctx.runMutation(internal.views.buildMeetStats, { meet, sources: plan.sources, planned: plan.planned, known, members }));
 });
 
 async function writeComputed(

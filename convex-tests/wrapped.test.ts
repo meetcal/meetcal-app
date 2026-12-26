@@ -471,6 +471,17 @@ describe('results:wrapped', () => {
     }
   });
 
+  it.each([['unlinked', {}], ['marked', { sole_lifter_id: '1' }]])('scores a name’s only lifter with their %s result, without a choice', async (_kind, owner) => {
+    const rows = [{ ...searchRow(sharedName, '2026-03-01', 180), lifter_id: '1' }, { ...searchRow(sharedName, '2026-06-01', 200), ...owner }];
+    const fake = fakeMutationCtx({
+      data_versions: [{ table: HISTORY_READY, version: 1 }],
+      athlete_history: [{ nameKey: sharedName.toLowerCase(), json: JSON.stringify(historyOf(rows)) }],
+      lifters: [{ athleteId: '1', name: sharedName, birthYear: 1997, wso: 'Florida' }],
+    });
+    expect(await handlerOf<Record<string, unknown>, WrappedAnswer>(wrapped)(fake.ctx, { query: sharedName, year: 2026 }))
+      .toMatchObject({ kind: 'athlete', stats: { bestTotal: 200, totalMeets: 2 } });
+  });
+
   it('does not silently compare different people when their active years differ', async () => {
     const score = sharedHistory({ differentYears: true });
     expect(await score(sharedName, true)).toMatchObject({ kind: 'ambiguous' });

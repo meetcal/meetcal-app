@@ -13,6 +13,8 @@ import {
 } from "@/lib/saved-sessions-outbox";
 import { itemAt } from "@/test-support/checked-access";
 
+jest.mock('expo-secure-store', () => jest.requireActual('@/test-support/chaos').createChaosSecureStore());
+
 const USER = "user_1";
 
 function jwtFor(sub: string): string {

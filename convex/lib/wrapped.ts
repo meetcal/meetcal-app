@@ -5,7 +5,7 @@ import { apiError, requireNonEmpty } from './validation';
 import type { ApiLiftingResult } from './results';
 import { distinctLifts, type LiftedRow, withinOneEdition } from './performances';
 import { ATHLETE_LABEL_SEPARATOR, athleteLabel, normalizeName, numberedLabels, wrappedLabelYear } from './names';
-import { hasNamesakes } from './lifterKeys';
+import { countedLifterOf, countedLifters, hasNamesakes } from './lifterKeys';
 import { selectAthlete } from './athleteChoice';
 import { LIFTERS_OF_NAME_MAX } from './boundedRead';
 import { groupOfAge } from './elite';
@@ -202,9 +202,8 @@ export function wrappedChoices(name: string, year: number, profiles: ReadonlyMap
 }
 
 export function wrappedPeople(history: readonly ApiLiftingResult[]) {
-  const holders = new Set(history.map((row) => row.lifter_id));
-  const hasUnlinked = holders.delete(undefined);
-  const ids = [...holders].sort().slice(0, LIFTERS_OF_NAME_MAX);
-  if (hasUnlinked) ids.push(undefined);
+  const holders = countedLifters(history);
+  const ids: (string | undefined)[] = [...holders].sort().slice(0, LIFTERS_OF_NAME_MAX);
+  if (holders.size !== 1 && history.some((row) => countedLifterOf(row) === null)) ids.push(undefined);
   return { ids, truncated: holders.size > LIFTERS_OF_NAME_MAX };
 }

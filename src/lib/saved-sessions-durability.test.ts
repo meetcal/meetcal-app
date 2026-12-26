@@ -1,4 +1,5 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import * as SecureStore from 'expo-secure-store';
 import { fakeServer } from '../../convex-tests/support/server';
 import { deleteSavedSession, deleteSavedSessions, putSavedSession, savedSessions } from '../../convex/users';
 import type { LiftResult } from '@/data/types/athletes';
@@ -7,8 +8,9 @@ import { setApiTransportForTests } from '@/lib/api/transport';
 import { removeSession, resetAllSessions, saveAllFromAthletes, saveSession } from '@/lib/saved-sessions-actions';
 import { loadSavedSessionsFor } from '@/lib/saved-sessions-load';
 import { countPendingWrites, flushOutbox, markResetPending, markSessionDelete, markSessionPut, readOutbox } from '@/lib/saved-sessions-outbox';
+import { forgetInstall } from '@/lib/saved-sessions-install';
 import { createSerialQueue } from '@/lib/saved-sessions-queue';
-import { getSavedSessionsOutboxKey, getSessionCommitKey, getSessionEditTimesKey } from '@/lib/saved-sessions-storage';
+import { damagedKeyOf, getSavedSessionsOutboxKey, getSessionCommitKey, getSessionEditTimesKey } from '@/lib/saved-sessions-storage';
 import {
   commitStoredSessions, createSavedSessionsCache, publishStoredSessions, readStoredSessions, type SavedSession,
 } from '@/lib/saved-sessions-store';
@@ -18,6 +20,7 @@ import { itemAt } from '@/test-support/checked-access';
 import { failNextWriteOf, storedItem } from '@/test-support/stored';
 import { getSavedSessionsKey } from '@/utils/session';
 
+jest.mock('expo-secure-store', () => jest.requireActual('@/test-support/chaos').createChaosSecureStore());
 jest.mock('@/lib/posthog', () => ({ posthog: { capture: jest.fn() } }));
 jest.mock('@/lib/database/latest-schedule', () => ({ readLatestSchedule: async () => ({ schedule: [] }) }));
 jest.mock('@/utils/watchBridge', () => ({ hasWatchBridge: () => true }));
@@ -207,6 +210,78 @@ it('re-reads a stale list when deliveries overtake the replay log', async () => 
   expect(phone.list()).toHaveLength(count);
   expect(await device().readStoredSessions()).toHaveLength(count);
   expect(await fetchSavedSessions(token)).toHaveLength(count);
+});
+
+const sessionNumbered = (number: number): SavedSession => ({
+  id: `Example-Open-${number}-Red`, meet, sessionNumber: number, platform: 'Red',
+  weightClass: '69', startTime: '9:00 AM', weighInTime: '7:00 AM', date: '2099-06-20',
+});
+
+it('sends every save made while earlier ones are still being sent', async () => {
+  const count = 12;
+  let next = 2;
+  const phone = device();
+  installServer(undefined, () => {
+    if (next <= count) void markSessionPut(userId, sessionNumbered(next++)).then(() => flushOutbox(userId, phone.getToken));
+  });
+  await markSessionPut(userId, sessionNumbered(1));
+  expect(await flushOutbox(userId, phone.getToken)).toMatchObject({ delivered: count, remaining: 0 });
+  expect(await fetchSavedSessions(token)).toHaveLength(count);
+});
+
+it('keeps the edits of both phones when one was restored from the other’s backup', async () => {
+  const { getToken } = device();
+  await markSessionPut(userId, sessionNumbered(1));
+  await flushOutbox(userId, getToken);
+  const backup = await AsyncStorage.getItem(getSavedSessionsOutboxKey(userId));
+  const firstInstall = (await readOutbox(userId)).device;
+  await markSessionPut(userId, sessionNumbered(2));
+  const waitingOnFirst = await AsyncStorage.getItem(getSavedSessionsOutboxKey(userId));
+  const [key = '', marker = ''] = jest.mocked(SecureStore.setItemAsync).mock.lastCall ?? [];
+
+  await forgetInstall(userId);
+  await AsyncStorage.setItem(getSavedSessionsOutboxKey(userId), backup ?? '');
+  await markSessionPut(userId, sessionNumbered(3));
+  await flushOutbox(userId, getToken);
+  expect((await readOutbox(userId)).device).not.toBe(firstInstall);
+
+  await SecureStore.setItemAsync(key, marker);
+  await AsyncStorage.setItem(getSavedSessionsOutboxKey(userId), waitingOnFirst ?? '');
+  await flushOutbox(userId, getToken);
+  expect((await fetchSavedSessions(token)).map((row) => row.session_number).sort()).toEqual([1, 2, 3]);
+});
+
+it('sends no acknowledgement boundary while the install cannot be confirmed', async () => {
+  const sent: unknown[] = [];
+  setApiTransportForTests(async ({ args }) => { sent.push(args); return { session_id: args.sessionId, updated_at: 1 }; });
+  jest.mocked(SecureStore.getItemAsync).mockRejectedValue(new Error('keystore locked'));
+  await markSessionPut(userId, sessionNumbered(1));
+  await flushOutbox(userId, device().getToken);
+  jest.mocked(SecureStore.getItemAsync).mockReset();
+  expect(sent).toEqual([expect.not.objectContaining({ ackThrough: expect.anything() })]);
+});
+
+it.each([
+  ['queue', getSavedSessionsOutboxKey], ['journal', getSessionCommitKey],
+])('lets a reset set a damaged %s aside, so saving works again', async (_what, keyOf) => {
+  const owner = `damaged-${_what}`;
+  const damaged = '{"sessions":{"a":{"op":"nope"}},"resets":{}}';
+  await AsyncStorage.setItem(keyOf(owner), damaged);
+  const phone = device();
+  const deps = {
+    ...phone, userId: owner, syncOutbox: async () => null,
+    readStoredSessions: (force = false) => readStoredSessions(phone.store, owner, force),
+  };
+  expect(await saveSession(deps, sessionNumbered(1))).toBe(false);
+  expect(await resetAllSessions(deps, meet)).toBe(true);
+  expect(await saveSession(deps, sessionNumbered(1))).toBe(true);
+  expect(await AsyncStorage.getItem(damagedKeyOf(keyOf(owner)))).toBe(damaged);
+});
+
+it('lists the other saved sessions when one stored row has no usable session number', async () => {
+  const row = { session_id: 'a', meet, session_number: 1, platform: 'Red', athlete_names: [], updated_at: 1 };
+  setApiTransportForTests(async () => ({ sessions: [{ ...row, session_id: 'old', session_number: 0 }, row] }));
+  expect((await fetchSavedSessions(token)).map((saved) => saved.session_id)).toEqual(['a']);
 });
 
 it.each([

@@ -59,8 +59,8 @@ export class GroupMembers {
     if (!entered) return false;
     const id = countedLifterOf(row);
     if (id !== null && entered.has(id)) return true;
-    if (shared || this.ambiguous.get(title)?.has(name)) return false;
-    return id === null || entered.has(null);
+    if (this.ambiguous.get(title)?.has(name)) return false;
+    return id === null || (!shared && entered.has(null));
   }
 }
 

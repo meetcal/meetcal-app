@@ -5,6 +5,8 @@ import { markSessionPut } from "@/lib/saved-sessions-outbox";
 import { commitStoredSessions, createSavedSessionsCache, readStoredSessions } from "@/lib/saved-sessions-store";
 import type { SavedSession } from "@/lib/saved-sessions-store";
 
+jest.mock('expo-secure-store', () => jest.requireActual('@/test-support/chaos').createChaosSecureStore());
+
 describe("account deletion", () => {
   it.each([
     ["ios", "the App Store"],
@@ -30,6 +32,8 @@ describe("account deletion", () => {
       ["@saved_sessions_outbox_seeded_user_1", "1"],
       ["@saved_session_edit_times_user_1", "{}"],
       ["@saved_session_commit_user_1", "{}"],
+      ["@saved_session_commit_user_1_damaged", "{"],
+      ["@saved_sessions_outbox_user_1_damaged", "{"],
       ["savedSessions_user_1", "[]"],
       ["@savedSessions_user_1", "[]"],
       ["sessions_user_1", "[]"],

@@ -22,18 +22,25 @@ export const countedKey = (lifterId: string | null, nameKey: string): LifterKey 
 
 export const countedRowKey = (row: CountedRow & { name: string }): LifterKey => countedKey(countedLifterOf(row), normalizeName(row.name));
 
-export function hasNamesakes(rows: readonly CountedRow[]): boolean {
-  return rows.some((row) => row.lifter_id !== rows[0]?.lifter_id);
+export function countedLifters(rows: Iterable<CountedRow>): Set<string> {
+  const lifters = new Set<string>();
+  for (const row of rows) {
+    const lifter = countedLifterOf(row);
+    if (lifter !== null) lifters.add(lifter);
+  }
+  return lifters;
 }
 
+export const hasNamesakes = (rows: Iterable<CountedRow>): boolean => countedLifters(rows).size > 1;
+
 export function soleLifter(history: Iterable<CountedRow>): string | null {
-  const ids = new Set<string>();
-  for (const row of history) {
-    const lifter = countedLifterOf(row);
-    if (lifter !== null) ids.add(lifter);
-  }
-  const [only, ...others] = ids;
+  const [only, ...others] = countedLifters(history);
   return only !== undefined && others.length === 0 ? only : null;
+}
+
+export function rowsCountedFor<Row extends CountedRow>(rows: readonly Row[], lifter: string | null): Row[] {
+  const lifters = countedLifters(lifter === null ? rows : [...rows, { lifter_id: lifter }]);
+  return lifters.size <= 1 ? [...rows] : rows.filter((row) => countedLifterOf(row) === lifter);
 }
 
 export function soleLiftersAmong(rows: Iterable<CountedRow & { name: string }>): Map<string, string> {

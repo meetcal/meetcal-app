@@ -1,7 +1,5 @@
 import { api, internal } from '../_generated/api';
 import type { ActionCtx } from '../_generated/server';
-import { MAX_MEET_PARTICIPATION_DOCUMENTS } from './meetReads';
-import { DOCUMENTS_ONE_QUERY_MAY_READ } from './readBudget';
 import { chunks, mapLimited } from './concurrency';
 import { type Group, groupLabel } from './group';
 import { GroupMembers, type GroupResult, meetsOf, type Registration } from './groupStats';
@@ -12,7 +10,7 @@ import type { EditionMedals } from './placings';
 import { apiError } from './validation';
 
 export const GROUP_MAX_REGISTRATION_PAGES = 100;
-export const GROUP_TITLE_BATCH = Math.floor(DOCUMENTS_ONE_QUERY_MAY_READ / MAX_MEET_PARTICIPATION_DOCUMENTS);
+export const GROUP_TITLE_BATCH = 50;
 export const GROUP_HISTORY_BATCH = 50;
 export const GROUP_MEDAL_MEMBERS = 2000;
 export const GROUP_READ_CONCURRENCY = 8;
@@ -44,10 +42,20 @@ async function registrationsOf(ctx: Reader, group: Group): Promise<Registration[
   return entered.flat();
 }
 
+const isTitleList = isListOf(isPairOf(isString, isPairOf(isStringList, isStringList)));
+
+async function titlesOfBatch(ctx: Reader, meets: readonly string[]) {
+  const read: [string, [string[], string[]]][] = [];
+  while (read.length < meets.length) {
+    const page = parsedAs(await ctx.runQuery(internal.groupResults.resultTitles, { meets: meets.slice(read.length) }), isTitleList, 'a batch of results titles');
+    if (page.length === 0) throw new Error('a batch of results titles did not advance');
+    read.push(...page);
+  }
+  return read;
+}
+
 async function titlesOf(ctx: Reader, meets: readonly string[]) {
-  const read = await mapLimited(chunks(meets, GROUP_TITLE_BATCH), GROUP_READ_CONCURRENCY, async (batch) =>
-    parsedAs(await ctx.runQuery(internal.groupResults.resultTitles, { meets: batch }), isListOf(isPairOf(isString, isPairOf(isStringList, isStringList))), 'a batch of results titles'),
-  );
+  const read = await mapLimited(chunks(meets, GROUP_TITLE_BATCH), GROUP_READ_CONCURRENCY, async (batch) => await titlesOfBatch(ctx, batch));
   return new Map(read.flat());
 }
 

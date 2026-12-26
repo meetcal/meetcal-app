@@ -41,7 +41,7 @@ const ETAG = '"package-v1"';
 const BY_NAMES = 'results:byNames';
 const SERVER_LATENCY_MS = 50;
 const ETAG_KEY = '@meet_package_etag_v1';
-const HISTORY_SYNCED_AT_KEY = '@meet_history_synced_at_v1';
+const HISTORY_SYNCED_AT_KEY = '@meet_history_synced_at_v2';
 const HISTORY_PENDING_KEY = '@meet_history_pending_v1';
 
 function athleteName(index: number): string {

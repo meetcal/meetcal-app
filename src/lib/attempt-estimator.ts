@@ -1,9 +1,9 @@
 import { groupBy } from '../../convex/lib/groupBy';
 import { athleteLabel, numberedLabels } from '../../convex/lib/names';
 import { getAgeCategory } from '@/lib/start-list-utils';
-import { rowsForRequest } from '@/lib/athlete-results-route';
+import { rowsForRequest, rowsOfMembership } from '@/lib/athlete-results-route';
 import { distinctLifts } from '../../convex/lib/performances';
-import { hasNoMemberId } from '../../convex/lib/memberIds';
+
 import { LiftResult, AthleteMeetResult } from '@/data/types/athletes';
 import { rateAttemptSlot } from '@/lib/athlete-make-rates';
 import { attemptsOf, normalizeAthleteName, type Lift } from '@/lib/athletes';
@@ -212,15 +212,12 @@ function estimateProfiles(athletes: LiftResult[], results: readonly AthleteMeetR
     sharedName(name) ? athleteLabel(name, wso, getAgeCategory(age), club) : name));
   return athletes.map(({ name, memberId }, index) => {
     const history = rows.get(normalizeAthleteName(name)) ?? [];
-    const shared = sharedName(name);
-    const membership = memberId && !hasNoMemberId(memberId) ? memberId : undefined;
-    const verified = history.some((row) => row.lifter_id || row.sole_lifter_id || row.matched_memberships?.length);
-    const selected = shared && !membership ? [] : rowsForRequest(history, { name, membership: verified || shared ? membership : undefined });
+    const own = sharedName(name) ? rowsOfMembership(history, memberId) : rowsForRequest(history, { name, membership: memberId });
     const id = members.get(memberId)?.length === 1 && memberId ? memberId : `entry:${index}`;
     return {
       id,
       label: labels[index],
-      rows: distinctLifts(shared ? selected.filter((row) => row.lifter_id || row.sole_lifter_id) : selected),
+      rows: distinctLifts(own),
     };
   });
 }

@@ -19,7 +19,7 @@ import { saveMeetAthletes } from "@/test-support/promised";
 
 const MEET = "Download Meet";
 const PENDING_KEY = "@meet_history_pending_v1";
-const SYNCED_KEY = "@meet_history_synced_at_v1";
+const SYNCED_KEY = "@meet_history_synced_at_v2";
 const YEAR_BESTS_KEY = "@meet_package_year_bests_v1";
 const CACHE_INFO_KEY = "@meet_cache_info";
 

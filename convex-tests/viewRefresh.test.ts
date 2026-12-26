@@ -980,17 +980,26 @@ describe('large roster timeline views', () => {
     expect(new Map(view.timelines).get('lifter 1')).toEqual([[date, 80, 100, 180]]);
   });
 
-  it('keeps the old view intact when the source changes in between timeline pages', async () => {
+  it.each([
+    ['keeps the old view when an entrant joins this roster', meet, false],
+    ['publishes through a write to another roster', 'Another Open', true],
+  ])('%s in between timeline pages', async (_what, changedMeet, publishes) => {
     const overrides: Record<string, Stub> = {};
     const h = harness({ athletes: names(INLINE_TIMELINES + 1).map((name) => entrant(name, meet)) }, overrides);
     const key = meetKey(meet, 'timelines');
     await writeView(h.ctx as never, key, jsonChunks(['previous']), STAMP);
     overrides.timelineBatch = async (args) => {
-      if (h.called('timelineBatch').length === 2) await h.fake.db.insert('data_versions', { table: 'athletes', version: 2 });
+      if (h.called('timelineBatch').length === 2) {
+        await h.fake.db.insert('athletes', entrant('Late Entry', changedMeet));
+        await h.fake.db.insert('data_versions', { table: 'athletes', version: 2 });
+      }
       return handlerOf(views.timelineBatch)(h.ctx, args);
     };
-    await expect(runHandler(views.buildTimelines(h.ctx as never, meet))).rejects.toThrow(/changed while building/);
-    expect(await readViewJsonAnyAge(h.ctx as never, key)).toBe('["previous"]');
+    const build = runHandler(views.buildTimelines(h.ctx as never, meet));
+    if (publishes) await expect(build).resolves.toBeUndefined();
+    else await expect(build).rejects.toThrow(/changed while building/);
+    const stored = await readViewJsonAnyAge(h.ctx as never, key);
+    expect(stored === '["previous"]').toBe(!publishes);
   });
 });
 
@@ -1042,7 +1051,7 @@ describe('membership reads for meet statistics', () => {
     const key = meetKey(meet, 'stats');
     await writeView(h.ctx as never, key, jsonChunks(['previous']), STAMP);
     overrides.statsMembers = async () => {
-      await h.fake.db.insert('data_versions', { table: 'athletes', version: 2 });
+      await h.fake.db.insert('athletes', entrant('Late Entry', meet));
       return [];
     };
     await expect(runHandler(views.buildStats(h.ctx as never, meet))).rejects.toThrow(/changed while building/);

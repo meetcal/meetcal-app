@@ -1,6 +1,7 @@
 import { readWriteRevision, type WriteRevision as SavedSessionWriteRevision } from '../../../convex/lib/savedSessionWrites';
 import { assertArray, assertHasFields, assertObject } from '@/lib/api/api-validators';
 import { requireToken, userCall } from '@/lib/api/meetcal-api';
+import { isRecord } from '@/lib/is-record';
 
 export type ApiSavedSession = {
   session_id: string;
@@ -14,6 +15,8 @@ export type ApiSavedSession = {
   athlete_names: string[];
   updated_at: number;
 };
+
+const isUnusableNumber = (value: unknown): boolean => typeof value === 'number' && (!Number.isInteger(value) || value < 1);
 
 function readApiSavedSession(row: unknown, index: number): ApiSavedSession {
   const obj = assertHasFields(row, `/users/me/saved-sessions[${index}]`, [
@@ -30,7 +33,7 @@ function readApiSavedSession(row: unknown, index: number): ApiSavedSession {
   if (typeof obj.meet !== 'string' || obj.meet.trim().length === 0) {
     throw new Error(`/users/me/saved-sessions[${index}] has invalid meet`);
   }
-  if (typeof obj.session_number !== 'number' || !Number.isInteger(obj.session_number) || obj.session_number < 1) {
+  if (typeof obj.session_number !== 'number') {
     throw new Error(`/users/me/saved-sessions[${index}] has invalid session_number`);
   }
   if (typeof obj.platform !== 'string' || obj.platform.trim().length === 0) {
@@ -64,7 +67,13 @@ export async function fetchSavedSessions(token: string): Promise<ApiSavedSession
     (response as { sessions?: unknown }).sessions,
     '/users/me/saved-sessions.sessions',
   );
-  return sessions.map(readApiSavedSession);
+  return sessions.flatMap((row, index) => {
+    if (isRecord(row) && isUnusableNumber(row.session_number)) {
+      console.error(`/users/me/saved-sessions[${index}] has no usable session number; leaving it out`);
+      return [];
+    }
+    return [readApiSavedSession(row, index)];
+  });
 }
 
 export type { SavedSessionWriteRevision };
