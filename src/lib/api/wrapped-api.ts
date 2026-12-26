@@ -67,8 +67,9 @@ function readWrappedStats(value: unknown): ApiWrappedStats {
   };
 }
 
-export async function fetchWrapped(query: string, year: number, picked = false): Promise<ApiWrappedAnswer> {
-  const answer = assertHasFields(await readQuery('/wrapped', 'results:wrapped', { query, year, picked: picked || undefined }), '/wrapped', ['kind']);
+export async function fetchWrapped(query: string, year: number, pickedYear?: number): Promise<ApiWrappedAnswer> {
+  const args = { query, year, picked: pickedYear === undefined ? undefined : true, pickedYear: pickedYear === year ? undefined : pickedYear };
+  const answer = assertHasFields(await readQuery('/wrapped', 'results:wrapped', args), '/wrapped', ['kind']);
   switch (answer.kind) {
     case 'athlete':
       if (typeof answer.name !== 'string') throw new Error('/wrapped.name expected a string');

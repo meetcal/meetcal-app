@@ -20,17 +20,17 @@ export function useWrappedSearch() {
   const [loading, setLoading] = useState(false);
   const [wrapped, setWrapped] = useState<WrappedYear | null>(null);
   const { status, names, onQueryChange, cancelSearch } = useNameSearch({ limit: MAX_NAME_SUGGESTIONS });
-  const [possibleNames, setPossibleNames] = useState<string[] | null>(null);
+  const [possibleNames, setPossibleNames] = useState<{ names: string[]; year: number } | null>(null);
   const { isOffline } = useIsOffline();
   const searchInFlightRef = useRef(false);
   const revision = useRef(0);
-  const pickedNameRef = useRef<string | null>(null);
+  const pickedYear = useRef<number | undefined>(undefined);
 
   const onSearchTextChange = useCallback((text: string) => {
     revision.current += 1;
     setSearchQuery(text);
     setPossibleNames(null);
-    pickedNameRef.current = null;
+    pickedYear.current = undefined;
     onQueryChange(text);
   }, [onQueryChange]);
 
@@ -38,9 +38,9 @@ export function useWrappedSearch() {
     revision.current += 1;
     setSearchQuery(name);
     setPossibleNames(null);
-    pickedNameRef.current = name;
+    pickedYear.current = possibleNames?.year ?? selectedYear;
     cancelSearch();
-  }, [cancelSearch]);
+  }, [cancelSearch, possibleNames, selectedYear]);
 
   const closeSuggestions = useCallback(() => {
     setPossibleNames(null);
@@ -62,7 +62,7 @@ export function useWrappedSearch() {
     const year = selectedYear;
     try {
       const normalizedName = searchQuery.trim();
-      const selection = await fetchWrapped(normalizedName, year, pickedNameRef.current === normalizedName);
+      const selection = await fetchWrapped(normalizedName, year, pickedYear.current);
       if (submitted !== revision.current) return;
 
       if (selection.kind === "none") {
@@ -87,7 +87,7 @@ export function useWrappedSearch() {
         return;
       }
       if (selection.kind === "ambiguous") {
-        setPossibleNames(selection.names);
+        setPossibleNames({ names: selection.names, year: pickedYear.current ?? year });
         showToast({
           type: "info",
           message: selection.truncated
@@ -121,7 +121,7 @@ export function useWrappedSearch() {
     setSelectedYear,
     loading,
     isOffline,
-    suggestions: possibleNames ?? names,
+    suggestions: possibleNames?.names ?? names,
     loadingSuggestions: status === "loading",
     didYouMean: possibleNames !== null,
     selectSuggestion,

@@ -400,7 +400,7 @@ async function harness() {
   return { ...fake.ctx, auth: { getUserIdentity } };
 }
 
-const ask = async (args: { query: string; year: number; picked?: boolean }) =>
+const ask = async (args: { query: string; year: number; picked?: boolean; pickedYear?: number }) =>
   await handlerOf<typeof args, WrappedAnswer>(wrapped)(await harness(), args);
 
 describe('results:wrapped', () => {
@@ -412,6 +412,7 @@ describe('results:wrapped', () => {
     expect(await statusOf(ask({ query: 'Ann Lee', year: 1899 }))).toBe(400);
     expect(await statusOf(ask({ query: 'Ann Lee', year: 2101 }))).toBe(400);
     expect(await statusOf(ask({ query: '  ', year: 2026 }))).toBe(400);
+    expect(await statusOf(ask({ query: 'Ann Lee', year: 2026, picked: true, pickedYear: 2025.5 }))).toBe(400);
     expect(await statusOf(ask({ query: 'Ann Lee', year: 1900 }))).toBe('ok');
     expect(await statusOf(ask({ query: 'Ann Lee', year: 2100 }))).toBe('ok');
   });
@@ -433,7 +434,7 @@ describe('results:wrapped', () => {
       { ...searchRow(sharedName, '2026-06-01', 300), federation: 'BWL', lifter_id: 'hidden' },
       ...(options.other ? [searchRow(sharedName, '2026-02-01', 120)] : []),
     ];
-    const profile = { name: sharedName, wso: 'Florida', birthYear: 2006, club: 'Private Club' };
+    const profile = { name: sharedName, wso: 'Florida', birthYear: 2008, club: 'Private Club' };
     const fake = fakeMutationCtx({
       data_versions: [{ table: HISTORY_READY, version: 1 }],
       athlete_history: [{ nameKey: sharedName.toLowerCase(), json: JSON.stringify(historyOf(rows)) }],
@@ -442,26 +443,28 @@ describe('results:wrapped', () => {
         { ...profile, athleteId: senior, ...(options.sameLabel ? {} : { wso: 'Georgia', birthYear: 1999 }) },
       ],
     });
-    return (query = sharedName, picked = false, year = 2026) =>
-      handlerOf<Record<string, unknown>, WrappedAnswer>(wrapped)({ ...fake.ctx, auth: { getUserIdentity } }, { query, picked, year });
+    return (query = sharedName, picked = false, year = 2026, pickedYear?: number) =>
+      handlerOf<Record<string, unknown>, WrappedAnswer>(wrapped)({ ...fake.ctx, auth: { getUserIdentity } }, { query, picked, year, pickedYear });
   }
 
   it('keeps namesakes separate even after an exact-name pick and returns only WSO, age group and stats', async () => {
     const score = sharedHistory();
-    const first = 'Jordan Example · Florida · Junior (2026)';
-    const second = 'Jordan Example · Georgia · Senior (2026)';
+    const first = 'Jordan Example · Florida · Junior';
+    const second = 'Jordan Example · Georgia · Senior';
     const choices = { kind: 'ambiguous', names: [first, second], truncated: false };
     expect(await score()).toEqual(choices);
     expect(await score(sharedName, true)).toEqual(choices);
-    expect(await score('Jordan Example · Georgia · Junior (2026)', true)).toEqual(choices);
+    expect(await score('Jordan Example · Georgia · Junior', true)).toEqual(choices);
     expect(await score(first, true)).toEqual({ kind: 'athlete', name: sharedName, stats: wrappedStats([searchRow(sharedName, '2026-05-20', 200)]) });
     expect(await score(second, true)).toMatchObject({ kind: 'athlete', stats: { bestTotal: 190 } });
-    expect(await score(first, true, 2025)).toMatchObject({ kind: 'athlete', stats: { bestTotal: 180 } });
+    expect(await score(sharedName, false, 2025)).toMatchObject({ names: ['Jordan Example · Florida · Youth', second] });
+    expect(await score(first, true, 2025)).toMatchObject({ kind: 'ambiguous' });
+    expect(await score(first, true, 2025, 2026)).toMatchObject({ kind: 'athlete', stats: { bestTotal: 180 } });
   });
 
   it('keeps equal labels and unlinked results separately selectable without publishing IDs', async () => {
     const score = sharedHistory({ sameLabel: true, other: true });
-    const names = ['Florida · Junior #1', 'Florida · Junior #2', 'Other Results'].map((label) => `${sharedName} · ${label} (2026)`);
+    const names = ['Florida · Junior #1', 'Florida · Junior #2', 'Other Results'].map((label) => `${sharedName} · ${label}`);
     expect(await score()).toEqual({ kind: 'ambiguous', names, truncated: false });
     for (const [index, label] of names.entries()) {
       expect(await score(label, true)).toMatchObject({ kind: 'athlete', stats: { bestTotal: [190, 200, 120][index] } });
@@ -471,7 +474,7 @@ describe('results:wrapped', () => {
   it('does not silently compare different people when their active years differ', async () => {
     const score = sharedHistory({ differentYears: true });
     expect(await score(sharedName, true)).toMatchObject({ kind: 'ambiguous' });
-    expect(await score('Jordan Example · Georgia · Senior (2026)', true)).toEqual({ kind: 'none', suggestions: [] });
+    expect(await score('Jordan Example · Georgia · Senior', true)).toEqual({ kind: 'none', suggestions: [] });
   });
 
   it('lets every holder of one exact name choose even when the suggestion list would be cut', async () => {
@@ -488,7 +491,7 @@ describe('results:wrapped', () => {
     });
     const score = (query: string, picked: boolean) =>
       handlerOf<Record<string, unknown>, WrappedAnswer>(wrapped)(fake.ctx, { query, picked, year: 2026 });
-    const names = profiles.map(({ wso }) => `${sharedName} · ${wso} · Senior (2026)`).sort();
+    const names = profiles.map(({ wso }) => `${sharedName} · ${wso} · Senior`).sort();
     expect(await score(sharedName, false)).toEqual({ kind: 'ambiguous', names, truncated: false });
     expect(await score(itemAt(names, MAX_ATHLETE_CHOICES), true)).toMatchObject({
       kind: 'athlete', stats: { bestTotal: 200 + MAX_ATHLETE_CHOICES },
@@ -557,7 +560,7 @@ describe('results:search and results:wrapped', () => {
     const fallback = await handlerOf<Record<string, unknown>, WrappedAnswer>(wrapped)(fake.ctx, { query: 'Jordan', year: 2026 });
     expect(fallback).toEqual({
       kind: 'ambiguous', truncated: false,
-      names: [1, 2].map((number) => `${name} · Unknown WSO · Unknown Age Category #${number} (2026)`),
+      names: [1, 2].map((number) => `${name} · Unknown WSO · Unknown Age Category #${number}`),
     });
   });
 

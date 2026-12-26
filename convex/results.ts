@@ -64,7 +64,6 @@ import { meetKey } from './lib/viewKeys';
 import { readFreshView } from './lib/views';
 import { apiError, requireIsoDate, requireNameList, requireNonEmpty, requirePresentIsoDate, requireTextList } from './lib/validation';
 import { groupBy } from './lib/groupBy';
-import { FIRST_WRAPPED_YEAR, LAST_WRAPPED_YEAR } from './lib/requestLimits';
 
 export const MAX_LIMIT_PER_NAME = 200;
 
@@ -618,13 +617,9 @@ export const search = query({
 export const WRAPPED_FALLBACK_NAMES = 100;
 
 export const wrapped = query({
-  args: { query: v.string(), year: v.number(), picked: v.optional(v.boolean()) },
+  args: { query: v.string(), year: v.number(), picked: v.optional(v.boolean()), pickedYear: v.optional(v.number()) },
   handler: async (ctx, args): Promise<WrappedAnswer> => {
-    requireNonEmpty('query', args.query);
-    if (!Number.isInteger(args.year) || args.year < FIRST_WRAPPED_YEAR || args.year > LAST_WRAPPED_YEAR) {
-      throw apiError(400, 'year must be a four-digit year');
-    }
-    const request = wrappedRequest(args.query, args.year, args.picked === true);
+    const request = wrappedRequest(args);
     const start = `${args.year}-01-01`;
     const end = `${args.year}-12-31`;
     const { answer, histories } = await datedSearch(ctx, request.name, start, end, {

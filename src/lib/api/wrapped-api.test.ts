@@ -30,8 +30,10 @@ describe('fetchWrapped', () => {
     expect(lastCall()).toMatchObject({ fn: 'results:wrapped', kind: 'query', args: { query: 'ada', year: 2026 } });
     expect(lastCall().args.pass).toBeUndefined();
     expect(lastCall().token).toBeUndefined();
-    await fetchWrapped('Ada', 2026, true);
-    expect(lastCall().args.picked).toBe(true);
+    await fetchWrapped('Ada', 2026, 2026);
+    expect(lastCall().args).toEqual({ query: 'Ada', year: 2026, picked: true });
+    await fetchWrapped('Ada · Florida · Junior', 2025, 2026);
+    expect(lastCall().args).toEqual({ query: 'Ada · Florida · Junior', year: 2025, picked: true, pickedYear: 2026 });
   });
 
   it('reads every kind, and refuses a malformed answer', async () => {

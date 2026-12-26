@@ -1,5 +1,7 @@
 import { attemptsOf } from './attempts';
 import { itemAt } from './json';
+import { FIRST_WRAPPED_YEAR, LAST_WRAPPED_YEAR } from './requestLimits';
+import { apiError, requireNonEmpty } from './validation';
 import type { ApiLiftingResult } from './results';
 import { distinctLifts, type LiftedRow, withinOneEdition } from './performances';
 import { normalizeName } from './names';
@@ -172,12 +174,21 @@ export function selectWrapped(search: SearchAnswer): WrappedAnswer {
 
 const PICK_SEPARATOR = ' · ';
 
-export function wrappedRequest(query: string, year: number, picked: boolean) {
-  const selection = picked ? query.trim() : '';
+function wrappedYear(year: number) {
+  if (!Number.isInteger(year) || year < FIRST_WRAPPED_YEAR || year > LAST_WRAPPED_YEAR) {
+    throw apiError(400, 'year must be a four-digit year');
+  }
+  return year;
+}
+
+export function wrappedRequest(args: { query: string; year: number; picked?: boolean; pickedYear?: number }) {
+  requireNonEmpty('query', args.query);
+  const year = wrappedYear(args.year);
+  const labelYear = args.pickedYear === undefined ? year : wrappedYear(args.pickedYear);
+  const selection = args.picked ? args.query.trim() : '';
   const separator = selection.indexOf(PICK_SEPARATOR);
-  const labelYear = /\((\d{4})\)$/.exec(selection)?.[1];
-  if (separator < 1 || !labelYear) return { name: query, labelYear: year, selection: null };
-  return { name: selection.slice(0, separator), labelYear: Number(labelYear), selection };
+  const name = separator > 0 ? selection.slice(0, separator) : args.query;
+  return { name, labelYear, selection: separator > 0 ? selection : null };
 }
 
 type Profile = { wso?: string; birthYear?: number };
@@ -194,7 +205,7 @@ export function wrappedChoices(name: string, year: number, profiles: ReadonlyMap
   return [...labels].map(([id, label]) => {
     const same = sameLabel.get(label) ?? [];
     const ordinal = same.length > 1 ? ' #' + (same.indexOf(id) + 1) : '';
-    return { id, label: `${name}${PICK_SEPARATOR}${label}${ordinal} (${year})` };
+    return { id, label: `${name}${PICK_SEPARATOR}${label}${ordinal}` };
   }).sort((a, b) => compareBytes(a.label, b.label));
 }
 

@@ -146,7 +146,7 @@ describe("WeightliftingWrappedScreen name suggestions", () => {
     expect(input().props.value).toBe("john smi");
     expect(texts()).not.toContain("DID YOU MEAN…");
     await submitBox();
-    expect(jest.mocked(fetchWrapped)).toHaveBeenLastCalledWith("john smi", Number(lastYear), false);
+    expect(jest.mocked(fetchWrapped)).toHaveBeenLastCalledWith("john smi", Number(lastYear), undefined);
   });
 
   it("picking a suggestion fills the box", async () => {
@@ -222,7 +222,7 @@ describe("WeightliftingWrappedScreen athlete selection", () => {
   it("asks the server with the trimmed name and the selected year", async () => {
     await submit("  John Smith  ");
     expect(jest.mocked(fetchWrapped).mock.calls).toEqual([
-      ["John Smith", new Date().getFullYear(), false],
+      ["John Smith", new Date().getFullYear(), undefined],
     ]);
   });
 
@@ -260,8 +260,8 @@ describe("WeightliftingWrappedScreen athlete selection", () => {
 
   it("resubmits the full WSO and age category choice and shows only the selected athlete's name", async () => {
     const year = new Date().getFullYear();
-    const choice = `Jane Smith · Tennessee-Kentucky · Junior (${year})`;
-    const others = Array.from({ length: 8 }, (_, i) => `Jane Smith · Texas · Senior #${i + 1} (${year})`);
+    const choice = "Jane Smith · Tennessee-Kentucky · Junior";
+    const others = Array.from({ length: 8 }, (_, i) => `Jane Smith · Texas · Senior #${i + 1}`);
     wrappedAnswers({ kind: "ambiguous", names: [...others, choice], truncated: false });
     await submit("Jane Smith");
     const label = itemAt(tree.root.findAllByType(Text).filter((node) => node.props.children === choice), 0);
@@ -270,8 +270,22 @@ describe("WeightliftingWrappedScreen athlete selection", () => {
 
     wrappedAnswers(athleteAnswer("Jane Smith"));
     await submitBox();
-    expect(jest.mocked(fetchWrapped)).toHaveBeenLastCalledWith(choice, year, true);
+    expect(jest.mocked(fetchWrapped)).toHaveBeenLastCalledWith(choice, year, year);
     expect(texts()).toContain("JANE SMITH");
+  });
+
+  it("keeps the original age category tied to the pick when changing recap years", async () => {
+    const year = new Date().getFullYear();
+    const choice = "Jane Smith · Florida · Junior";
+    wrappedAnswers({ kind: "ambiguous", names: [choice, "Jane Smith · Georgia · Senior"], truncated: false });
+    await submit("Jane Smith");
+    pickShown(choice);
+    pickShown(String(year - 1));
+    expect(input().props.value).toBe(choice);
+    wrappedAnswers(athleteAnswer("Jane Smith"));
+    await submitBox();
+    expect(jest.mocked(fetchWrapped)).toHaveBeenLastCalledWith(choice, year - 1, year);
+    expect(texts()).toContain(`BEST OF ${year - 1}`);
   });
 
   it("does not show a previous athlete’s Wrapped after the name was edited mid-request", async () => {
@@ -295,7 +309,7 @@ describe("WeightliftingWrappedScreen athlete selection", () => {
     pickShown("Jane Smith");
 
     await submit("Jane Smit");
-    expect(jest.mocked(fetchWrapped)).toHaveBeenLastCalledWith("Jane Smit", year, false);
+    expect(jest.mocked(fetchWrapped)).toHaveBeenLastCalledWith("Jane Smit", year, undefined);
   });
 
   it("an edit that lands back on the picked text is no longer a pick", async () => {
@@ -310,7 +324,7 @@ describe("WeightliftingWrappedScreen athlete selection", () => {
       input().props.onChangeText("Jane Smith");
     });
     await submitBox();
-    expect(jest.mocked(fetchWrapped)).toHaveBeenLastCalledWith("Jane Smith", year, false);
+    expect(jest.mocked(fetchWrapped)).toHaveBeenLastCalledWith("Jane Smith", year, undefined);
   });
 
   it("asks for more of the name, not \"no results\", when too many athletes match", async () => {
@@ -540,7 +554,7 @@ describe("WeightliftingWrappedScreen search year", () => {
     await act(async () => {
       void input().props.onSubmitEditing();
     });
-    expect(jest.mocked(fetchWrapped)).toHaveBeenCalledWith("John Smith", thisYear, false);
+    expect(jest.mocked(fetchWrapped)).toHaveBeenCalledWith("John Smith", thisYear, undefined);
 
     expect(yearPill(lastYear).props.disabled).toBe(true);
     act(() => {

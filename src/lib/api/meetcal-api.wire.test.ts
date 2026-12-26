@@ -230,7 +230,8 @@ const CHECKS: Record<string, Check> = {
   'results:wrapped': async (args, body) => {
     const year = optionalNumber(args, 'year');
     if (year === undefined) throw new Error('argument year is missing');
-    expect(await fetchWrapped(text(args, 'query'), year, args.picked === true)).toEqual(body);
+    const pickedYear = args.picked === true ? optionalNumber(args, 'pickedYear') ?? year : undefined;
+    expect(await fetchWrapped(text(args, 'query'), year, pickedYear)).toEqual(body);
   },
   'reference:records': async (_args, body) => expectSameRowsOnTheirKeys(await fetchApiRecords(), body),
   'reference:standards': async (_args, body) => expectSameRowsOnTheirKeys(await freshAnswer(fetchApiStandardsTagged(null)), body),
