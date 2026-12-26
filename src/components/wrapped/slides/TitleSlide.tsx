@@ -3,6 +3,7 @@ import { StyleSheet, View } from "react-native";
 import { SlideText } from "@/components/wrapped/SlideText";
 import { wrappedStyles } from "@/components/wrapped/wrapped-styles";
 import { Palette, WhiteAlpha } from "@/constants/Palette";
+import { formatMakeRate } from "@/lib/club-recap";
 import type { WrappedStats } from "@/types/wrapped";
 
 export function TitleSlide({ name, year, stats }: { name: string; year: number; stats: WrappedStats }) {
@@ -24,10 +25,7 @@ export function TitleSlide({ name, year, stats }: { name: string; year: number; 
         </View>
         <View style={styles.titleBottomDivider} />
         <View style={styles.titleBottomStat}>
-          <SlideText style={styles.titleBottomNumber}>
-{stats.makePercentage.toFixed(0)}
-%
-</SlideText>
+          <SlideText style={styles.titleBottomNumber}>{formatMakeRate(stats.makePercentage)}</SlideText>
           <SlideText style={styles.titleBottomLabel}>make rate</SlideText>
         </View>
         <View style={styles.titleBottomDivider} />

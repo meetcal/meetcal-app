@@ -1,9 +1,7 @@
 import React from "react";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
-import { StyleSheet, Text } from "react-native";
+import { Text } from "react-native";
 import { TableName, TableValue } from "@/components/ui/TableText";
-
-void StyleSheet;
 
 function textProps(element: React.ReactElement): React.ComponentProps<typeof Text> {
   let tree!: ReactTestRenderer;

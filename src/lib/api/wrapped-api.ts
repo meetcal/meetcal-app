@@ -5,6 +5,7 @@ export type ApiWrappedStats = {
   totalWeightLifted: number;
   totalMeets: number;
   makePercentage: number;
+  attemptsTaken: number;
   bestSnatch: number;
   bestCleanJerk: number;
   bestTotal: number;
@@ -33,6 +34,7 @@ function readWrappedStats(value: unknown): ApiWrappedStats {
     'totalWeightLifted',
     'totalMeets',
     'makePercentage',
+    'attemptsTaken',
     'bestSnatch',
     'bestCleanJerk',
     'bestTotal',
@@ -52,6 +54,7 @@ function readWrappedStats(value: unknown): ApiWrappedStats {
     totalWeightLifted: num('totalWeightLifted'),
     totalMeets: num('totalMeets'),
     makePercentage: num('makePercentage'),
+    attemptsTaken: num('attemptsTaken'),
     bestSnatch: num('bestSnatch'),
     bestCleanJerk: num('bestCleanJerk'),
     bestTotal: num('bestTotal'),

@@ -1,7 +1,7 @@
+import { formatRate } from '@/lib/athlete-result-display';
+import { MISSING_REFERENCE_VALUE } from '@/lib/reference-values';
 import type { ApiWrappedStats } from '@/lib/api/wrapped-api';
 import type { WrappedStats } from '@/types/wrapped';
-
-export const NO_FAVORITE_ATTEMPT = '—';
 
 const ORDINALS = { 1: '1st', 2: '2nd', 3: '3rd' } as const;
 
@@ -9,7 +9,7 @@ export function toWrappedStats(stats: ApiWrappedStats): WrappedStats {
   return {
     totalWeightLifted: stats.totalWeightLifted,
     totalMeets: stats.totalMeets,
-    makePercentage: stats.makePercentage,
+    makePercentage: stats.attemptsTaken === 0 ? null : stats.makePercentage,
     bestSnatch: stats.bestSnatch,
     bestCleanJerk: stats.bestCleanJerk,
     bestTotal: stats.bestTotal,
@@ -17,7 +17,7 @@ export function toWrappedStats(stats: ApiWrappedStats): WrappedStats {
     topMeet: stats.topMeet ?? 'N/A',
     improvementFromFirst: stats.improvementFromFirst,
     consecutiveMakes: stats.longestMakeStreak,
-    favoriteAttempt: stats.favoriteAttempt === null ? NO_FAVORITE_ATTEMPT : ORDINALS[stats.favoriteAttempt],
+    favoriteAttempt: stats.favoriteAttempt === null ? MISSING_REFERENCE_VALUE : ORDINALS[stats.favoriteAttempt],
     yearRank: stats.yearRank,
   };
 }
@@ -34,7 +34,7 @@ export function buildWrappedShareText(stats: WrappedStats, year: number): string
     `My ${year} Weightlifting Wrapped!`,
     '',
     `Total Weight Lifted: ${stats.totalWeightLifted.toLocaleString()}kg`,
-    `Make Percentage: ${stats.makePercentage.toFixed(1)}%`,
+    `Make Percentage: ${formatRate(stats.makePercentage)}`,
     `Best Total of ${year}: ${stats.bestTotal}kg`,
     `Best Snatch of ${year}: ${stats.bestSnatch}kg`,
     `Best Clean & Jerk of ${year}: ${stats.bestCleanJerk}kg`,

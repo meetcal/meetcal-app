@@ -22,8 +22,8 @@
 - Those reports count results under one meet name more than 10 days apart as separate meets.
 - `club-compare`, `wso-compare`, `club-wrapped` and `wso-wrapped` show N/A for the make rate of a year
   with no recorded attempts, as `club-trends` and `wso-trends` do, instead of 0%.
-- `club-results` and `wso` show N/A, and export null, for a make rate when nobody in the group took
-  an attempt, instead of 0%.
+- `wrapped`, `compare`, `club-results` and `wso` show N/A, and export null, for a make rate when no
+  attempt is recorded, instead of 0%.
 - `leaderboard --club` and `--wso` are ranked on the servers by the same rules as every other
   leaderboard, still with no limit on the range or the rows; `--to`'s help now says so.
 - `club-trends` and `wso-trends` list lifters tied on their best total by who set it first.

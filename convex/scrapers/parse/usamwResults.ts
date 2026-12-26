@@ -128,34 +128,30 @@ function result(ctx: Context, age: string, name: string, bodyWeight: number, lif
 const PLACE = /^\d{1,4}\.?$/;
 const LOT = /^\d+$/;
 const NUMBER_CELL = /^(?:\d+\.?\d*|-)$/;
-const RESULT_NUMBERS = 5;
+const NUMBERS_OF_A_PLACED_LINE = 5;
+const NUMBERS_OF_A_RESULT = 8;
 
-const holdsResultNumbers = (texts: readonly string[]) => texts.filter((text) => NUMBER_CELL.test(text)).length >= RESULT_NUMBERS;
+const numberCells = (texts: readonly string[]) => texts.filter((text) => NUMBER_CELL.test(text)).length;
 
 const isPlaced = ([place = '', lot = '', ...others]: readonly string[]) =>
-  PLACE.test(place) && [lot, ...others].some((text) => /[A-Za-z]{2}/.test(text)) && (LOT.test(lot) || holdsResultNumbers(others));
+  PLACE.test(place) && [lot, ...others].some((text) => /[A-Za-z]{2}/.test(text)) && (LOT.test(lot) || numberCells(others) >= NUMBERS_OF_A_PLACED_LINE);
 
 const NO_HEADING = 'no age group heading above it on its page';
+const UNREADABLE_HEADING = 'the age group heading above it could not be read';
 
 function requireLot(texts: readonly string[]): void {
   if (!LOT.test(texts[1] ?? '')) throw new Error('no lot number after the place');
 }
 
-type HeadedTable<Heading> = { anyHeading: Heading; read: (heading: Heading, line: readonly PdfWord[]) => UsamwResult };
+type ReadLine<Heading> = (heading: Heading, line: readonly PdfWord[]) => UsamwResult;
 
-function problemOf(read: () => unknown): string | null {
-  try {
-    read();
-    return null;
-  } catch (error) {
-    return errorMessage(error);
-  }
+function looksLikeAResult([, lot = '', ...others]: readonly string[]): boolean {
+  return LOT.test(lot) && others.some((text) => BODY_WEIGHT.test(text)) && numberCells(others) >= NUMBERS_OF_A_RESULT;
 }
 
-function readPage<Heading>(into: ParsedResults, words: readonly PdfWord[], headingAt: (text: string) => Heading | null | undefined, { anyHeading, read }: HeadedTable<Heading>): void {
-  let heading: Heading | null = null;
-  let continuesATable = false;
-  const headless: UnreadLine[] = [];
+function readPage<Heading>(into: ParsedResults, words: readonly PdfWord[], headingAt: (text: string) => Heading | null | undefined, read: ReadLine<Heading>): void {
+  let heading: Heading | null | undefined;
+  const headless: PdfWord[][] = [];
   for (const line of groupLines(words)) {
     const texts = line.map((word) => word.text);
     const next = headingAt(texts.join(' '));
@@ -164,15 +160,21 @@ function readPage<Heading>(into: ParsedResults, words: readonly PdfWord[], headi
       continue;
     }
     if (!isPlaced(texts)) continue;
-    const text = wordsText(line);
-    const problem = problemOf(() => read(heading ?? anyHeading, line));
-    if (heading === null) {
-      continuesATable ||= problem === null;
-      headless.push({ line: text, problem: problem ?? NO_HEADING });
-    } else if (problem === null) into.rows.push({ row: read(heading, line), line: text });
-    else into.unread.push({ line: text, problem });
+    if (heading === undefined) headless.push(line);
+    else if (heading === null) into.unread.push({ line: wordsText(line), problem: UNREADABLE_HEADING });
+    else readLine(into, line, heading, read);
   }
-  if (continuesATable) into.unread.push(...headless);
+  const continuesATable = headless.some((line) => looksLikeAResult(line.map((word) => word.text)));
+  if (continuesATable) into.unread.push(...headless.map((line) => ({ line: wordsText(line), problem: NO_HEADING })));
+}
+
+function readLine<Heading>(into: ParsedResults, words: readonly PdfWord[], heading: Heading, read: ReadLine<Heading>): void {
+  const line = wordsText(words);
+  try {
+    into.rows.push({ row: read(heading, words), line });
+  } catch (error) {
+    into.unread.push({ line, problem: errorMessage(error) });
+  }
 }
 
 function classTableResult(ctx: Context, age: string, line: readonly PdfWord[]): UsamwResult {
@@ -194,20 +196,18 @@ function tableResult(ctx: Context, age: string, name: string | null, data: reado
   return result(ctx, age, name, Number(bodyWeight), data.slice(2, 8).map(attemptWord), whole(itemAt(data, 8).text));
 }
 
-const AGE_HEADING = /\bAge Group\W*[MW]?\d/;
-const CLASS_HEADING = /\bWeight Category\W*\d/;
+const AGE_HEADING = /\bage group\W*(?:[mw]?\d|(?!weight\b)\w+\W+weight category\W*\w)/i;
+const CLASS_HEADING = /\bweight category\W*\d/i;
 
-const startsClass = (text: string) => AGE_HEADING.test(text) || CLASS_HEADING.test(text);
-
-function classOfHeading(text: string): string | null {
-  const heading = /Age Group ([MW]\d+)\s+Weight Category ([\d+]+\+?)/.exec(text);
-  return heading && masters(heading[1] ?? '', heading[2]);
+function classOfHeading(text: string): string | null | undefined {
+  if (!AGE_HEADING.test(text) && !CLASS_HEADING.test(text)) return undefined;
+  const heading = /age group ([mw]\d+)\s+weight category ([\d+]+\+?)/i.exec(text);
+  return heading && masters((heading[1] ?? '').toUpperCase(), heading[2]);
 }
 
 function parseClassTables(pages: readonly PdfWord[][], ctx: Context): ParsedResults {
   const parsed: ParsedResults = { rows: [], unread: [] };
-  const headingAt = (text: string) => (startsClass(text) ? classOfHeading(text) : undefined);
-  for (const words of pages) readPage(parsed, words, headingAt, { anyHeading: '', read: (age, line) => classTableResult(ctx, age, line) });
+  for (const words of pages) readPage(parsed, words, classOfHeading, (age, line) => classTableResult(ctx, age, line));
   return parsed;
 }
 
@@ -229,69 +229,18 @@ function qMastersResult(ctx: Context, ageCode: string, age: string, line: readon
   return row;
 }
 
-function parseQMasters(pages: readonly PdfWord[][], ctx: Context): ParsedResults {
-  const parsed: ParsedResults = { rows: [], unread: [] };
-  const headingAt = (text: string) => {
-    if (!AGE_HEADING.test(text)) return undefined;
-    const ageCode = /\bAge Group ([MW]\d+)\b/.exec(text)?.[1] ?? '';
-    const age = masters(ageCode);
-    return age === null ? null : { ageCode, age };
-  };
-  for (const words of pages) readPage(parsed, words, headingAt, { anyHeading: { ageCode: '', age: '' }, read: ({ ageCode, age }, line) => qMastersResult(ctx, ageCode, age, line) });
-  return parsed;
+type AgeGroup = { ageCode: string; age: string };
+
+function ageGroupOfHeading(text: string): AgeGroup | null | undefined {
+  if (!AGE_HEADING.test(text)) return undefined;
+  const ageCode = (/\bage group ([mw]\d+)\b/i.exec(text)?.[1] ?? '').toUpperCase();
+  const age = masters(ageCode);
+  return age === null ? null : { ageCode, age };
 }
 
-const LOOSE_LOT = /^\d+\.?$/;
-const NAME_CELL = /^[A-Z]{2}/;
-
-function parseLoose(pages: readonly PdfWord[][], ctx: Context): ParsedResults {
+function parseQMasters(pages: readonly PdfWord[][], ctx: Context): ParsedResults {
   const parsed: ParsedResults = { rows: [], unread: [] };
-  for (const unsorted of pages) {
-    const items = [...unsorted].sort((a, b) => a.y - b.y || a.x - b.x);
-    let age: string | null = null;
-    let i = 0;
-    while (i < items.length) {
-      const text = itemAt(items, i).text;
-      const { y } = itemAt(items, i);
-      const line = items.filter((item) => Math.abs(item.y - y) < 2);
-      const lineText = line.map((item) => item.text).join(' ');
-      if (startsClass(lineText)) age = classOfHeading(lineText);
-      const nameCell = items[i + 1]?.text ?? '';
-      if (!LOOSE_LOT.test(text) || !NAME_CELL.test(nameCell)) {
-        i += 1;
-        continue;
-      }
-      const name = normalizeResultName(nameCell);
-      if (!age || !name) {
-        if (holdsResultNumbers(line.map((item) => item.text))) parsed.unread.push({ line: wordsText(line), problem: name ? NO_HEADING : 'no first and last name' });
-        i += 1;
-        continue;
-      }
-      const read: { value: string; isRed: boolean }[] = [];
-      let j = i + 2;
-      while (j < items.length && read.length < 12) {
-        const valueText = itemAt(items, j).text;
-        if (valueText === '-') read.push({ value: '0', isRed: false });
-        else if (/^\d+\.?\d*$/.test(valueText)) read.push({ value: valueText, isRed: itemAt(items, j).isRed });
-        j += 1;
-        if (j < items.length) {
-          const nextText = itemAt(items, j).text;
-          const nextName = j + 1 < items.length ? itemAt(items, j + 1).text : '';
-          if (LOOSE_LOT.test(nextText) && NAME_CELL.test(nextName)) break;
-          if (nextText.includes('Age Group')) break;
-        }
-      }
-      const values = read.slice(bodyWeightIndex(read.map((v) => v.value)));
-      if (values.length < 9) {
-        parsed.unread.push({ line: wordsText(items.slice(i, j)), problem: `numbers after the name: ${values.length}, not 9` });
-        i += 1;
-        continue;
-      }
-      const lifts = values.slice(2, 8).map((v) => attempt(v.value, v.isRed));
-      parsed.rows.push({ row: result(ctx, age, name, Number(itemAt(values, 0).value), lifts, whole(itemAt(values, 8).value)), line: wordsText(items.slice(i, j)) });
-      i = j;
-    }
-  }
+  for (const words of pages) readPage(parsed, words, ageGroupOfHeading, ({ ageCode, age }, line) => qMastersResult(ctx, ageCode, age, line));
   return parsed;
 }
 
@@ -300,11 +249,7 @@ export function parseUsamwRows(pages: readonly PdfWord[][], meet: string, date: 
   const tables = parseClassTables(pages, ctx);
   if (tables.rows.length) return tables;
   const qmasters = parseQMasters(pages, ctx);
-  if (qmasters.rows.length) return qmasters;
-  const loose = parseLoose(pages, ctx);
-  if (loose.rows.length) return loose;
-  const all = [tables, qmasters, loose];
-  return all.find(({ unread }) => unread.some(({ problem }) => problem !== NO_HEADING)) ?? all.find(({ unread }) => unread.length > 0) ?? loose;
+  return qmasters.rows.length || !tables.unread.length ? qmasters : tables;
 }
 
 export const BODY_WEIGHT_RANGE = { min: 20, max: 250 } as const;

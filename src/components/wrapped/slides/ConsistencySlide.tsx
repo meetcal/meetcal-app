@@ -4,6 +4,7 @@ import { AnimatedCounter } from "@/components/wrapped/AnimatedCounter";
 import { SlideText } from "@/components/wrapped/SlideText";
 import { wrappedStyles } from "@/components/wrapped/wrapped-styles";
 import { Palette, WhiteAlpha } from "@/constants/Palette";
+import { MISSING_REFERENCE_VALUE } from "@/lib/reference-values";
 import { accuracyTier } from "@/lib/wrapped-slide-copy";
 import type { WrappedStats } from "@/types/wrapped";
 
@@ -19,7 +20,7 @@ export function ConsistencySlide({ stats, active }: { stats: WrappedStats; activ
         <View style={[styles.ringContainer, { width: RING_SIZE, height: RING_SIZE }]}>
           <View style={styles.ringInner}>
             <View style={styles.ringValueRow}>
-              {active ? (
+              {active && percentage !== null ? (
                 <AnimatedCounter
                   value={percentage}
                   decimals={1}
@@ -27,9 +28,9 @@ export function ConsistencySlide({ stats, active }: { stats: WrappedStats; activ
                   style={styles.ringPercentage}
                 />
               ) : (
-                <SlideText style={styles.ringPercentage}>0</SlideText>
+                <SlideText style={styles.ringPercentage}>{percentage === null ? MISSING_REFERENCE_VALUE : 0}</SlideText>
               )}
-              <SlideText style={styles.ringPercent}>%</SlideText>
+              {percentage === null ? null : <SlideText style={styles.ringPercent}>%</SlideText>}
             </View>
             <SlideText style={styles.ringLabel}>MAKE RATE</SlideText>
           </View>

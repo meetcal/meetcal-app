@@ -116,9 +116,12 @@ fn select_text(element: &web_sys::Element) {
 fn CopyCommand(label: &'static str, command: &'static str) -> impl IntoView {
     let (copied, set_copied) = signal(false);
     let shown_command = NodeRef::<html::Code>::new();
+    let copies = StoredValue::new(0_u32);
     let copy = Send::new(
         move |()| async move {
             set_copied.set(false);
+            copies.update_value(|count| *count += 1);
+            let this_copy = copies.get_value();
             if copy_text(command).await.is_err() {
                 if let Some(shown) = shown_command.get_untracked() {
                     select_text(&shown);
@@ -128,7 +131,9 @@ fn CopyCommand(label: &'static str, command: &'static str) -> impl IntoView {
             set_copied.try_set(true);
             leptos::leptos_dom::helpers::set_timeout(
                 move || {
-                    set_copied.try_set(false);
+                    if copies.try_get_value() == Some(this_copy) {
+                        set_copied.try_set(false);
+                    }
                 },
                 std::time::Duration::from_millis(1800),
             );

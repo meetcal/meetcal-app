@@ -3,6 +3,7 @@ import { StyleSheet, View } from "react-native";
 import { SlideText } from "@/components/wrapped/SlideText";
 import { wrappedStyles } from "@/components/wrapped/wrapped-styles";
 import { Palette, WhiteAlpha } from "@/constants/Palette";
+import { formatMakeRate } from "@/lib/club-recap";
 import type { WrappedStats } from "@/types/wrapped";
 
 export function ShareSlide({
@@ -44,10 +45,7 @@ kg
             <SlideText style={styles.shareSummaryLabel}>TOTAL</SlideText>
           </View>
           <View style={styles.shareSummaryItem}>
-            <SlideText style={styles.shareSummaryValue}>
-{stats.makePercentage.toFixed(0)}
-%
-</SlideText>
+            <SlideText style={styles.shareSummaryValue}>{formatMakeRate(stats.makePercentage)}</SlideText>
             <SlideText style={styles.shareSummaryLabel}>MAKES</SlideText>
           </View>
         </View>
