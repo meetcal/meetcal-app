@@ -31,7 +31,10 @@ beforeEach(subscribeTestUser);
 
 jest.mock('@/lib/networkUtils', () => ({ isNetworkAvailable: jest.fn(async () => true) }));
 
-jest.mock('@/lib/api/meets-api', () => ({ fetchApiSchedule: jest.fn(async () => []) }));
+jest.mock('@/lib/api/meets-api', () => {
+  const noRoster = jest.requireActual<typeof import('effect/Effect')>('effect/Effect').fail({ message: 'no roster here' });
+  return { fetchApiSchedule: jest.fn(async () => []), taggedRoster: () => noRoster, plainRoster: () => noRoster };
+});
 
 jest.setTimeout(Math.max(60_000, (fc.readConfigureGlobal().numRuns ?? 100) * 250));
 

@@ -37,14 +37,17 @@ export function markMeetScheduleVerified(
   return promised(scheduleVerified(meetId, now, minIntervalMs));
 }
 
-export function markMeetAthletesCurrent(meetId: string): Promise<void> {
-  const marked = meetEntryUpdated(meetId, (current) =>
-    current ? { lastSyncTime: Date.now(), athletesSyncedAt: Date.now() } : null,
+export const storedRosterCurrent = (meetId: string) =>
+  inMeetTurn(
+    meetId,
+    meetEntryUpdated(meetId, (current) => (current ? { lastSyncTime: Date.now(), athletesSyncedAt: Date.now() } : null)).pipe(Effect.asVoid),
   );
-  return promised(inMeetTurn(meetId, Effect.asVoid(marked)));
+
+export function markMeetAthletesCurrent(meetId: string): Promise<void> {
+  return promised(storedRosterCurrent(meetId));
 }
 
-const meetSaveRecorded = (meetId: string, saved: string, entry: () => Partial<MeetIndexEntry>) =>
+export const meetSaveRecorded = (meetId: string, saved: string, entry: () => Partial<MeetIndexEntry>) =>
   meetEntryUpdated(meetId, entry).pipe(
     Effect.catch(logged(`Saved ${saved} payload but failed to update store metadata:`, 'warn')),
   );

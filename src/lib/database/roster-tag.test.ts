@@ -4,7 +4,8 @@ import type { LiftResult } from "@/data/types/athletes";
 import type { Schedule } from "@/types/schedule";
 import { markMeetAthletesCurrent, saveMeetAthletes } from "@/lib/database/meet-data-saves";
 import { storeSchedule } from "@/test-support/stored-schedule";
-import { getMeetAthletesSyncedAt, getMeetAthletesTag } from "@/lib/database/offline-store-index";
+import { getMeetAthletesTag } from "@/lib/database/offline-store-index";
+import { getMeetAthletesSyncedAt } from "@/test-support/promised";
 
 let mockBundle = "update-1:42:3.0.0";
 jest.mock("@/lib/database/persisted-tag", () => {
@@ -43,6 +44,14 @@ describe("the roster's tag", () => {
     await saveMeetAthletes(MEET, [athlete("B Lifter")], '"r2"');
     await expect(getMeetAthletesTag(MEET)).resolves.toBe('"r2"');
     await saveMeetAthletes(MEET, [athlete("C Lifter")]);
+    await expect(getMeetAthletesTag(MEET)).resolves.toBeNull();
+  });
+
+  it("is ignored in an entry that never recorded when its roster was stored", async () => {
+    await saveMeetAthletes(MEET, [athlete("A Lifter")], '"r1"');
+    const { meets } = JSON.parse((await AsyncStorage.getItem("meetcal_offline_store"))!);
+    delete meets[MEET].athletesSyncedAt;
+    await AsyncStorage.setItem("meetcal_offline_store", JSON.stringify({ meets }));
     await expect(getMeetAthletesTag(MEET)).resolves.toBeNull();
   });
 

@@ -1,7 +1,7 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import * as Effect from "effect/Effect";
 import { setApiTransportForTests } from "@/lib/api/transport";
-import { cleanupOldMeetData, clearCachedMeetsList, touchMeetAccess } from "@/lib/database/meet-cache-eviction";
+import { clearCachedMeetsList } from "@/lib/database/meet-cache-eviction";
 import { meetDataCleared } from "@/lib/database/meet-data-clears";
 import { markMeetExplicitlyDownloaded } from "@/lib/database/meet-downloads-registry";
 import { prefetchCriticalMeetData, prefetchMeetData } from "@/lib/database/meet-manager";
@@ -13,6 +13,7 @@ import { deferred, until } from "@/test-support/async";
 import { installMeetServer, taggedPackage } from "@/test-support/meet-server";
 import { clearStorage, seedStorage, storedJson, whileFirstReads } from "@/test-support/stored";
 import { subscribeTestUser } from "@/test-support/subscriber";
+import { cleanupOldMeetData, touchMeetAccess } from "@/test-support/promised";
 
 jest.mock("@/lib/database/meet-data-clears", () => {
   const actual = jest.requireActual("@/lib/database/meet-data-clears");
