@@ -142,10 +142,10 @@ const isPlaced = ([place = '', lot = '', ...others]: readonly string[]) =>
 
 function looksLikeAResult([, lot = '', ...others]: readonly string[]): boolean {
   const cells = [lot, ...others];
-  if (!hasAName(cells) || cells.some((text) => AGE_CODE.test(text))) return false;
-  if (LOT.test(lot)) return numberCells(others) >= NUMBERS_OF_A_RESULT;
+  if (!hasAName(cells)) return false;
   const bodyWeight = cells.findIndex((text) => BODY_WEIGHT.test(text));
-  return bodyWeight !== -1 && cells.length - 1 - bodyWeight >= COLUMNS_AFTER_BODY_WEIGHT;
+  if (bodyWeight !== -1 && cells.length - 1 - bodyWeight >= COLUMNS_AFTER_BODY_WEIGHT) return true;
+  return LOT.test(lot) && !cells.some((text) => AGE_CODE.test(text)) && numberCells(others) >= NUMBERS_OF_A_RESULT;
 }
 
 const isWithoutAPlace = (texts: readonly string[]) =>
@@ -209,7 +209,7 @@ function tableResult(ctx: Context, age: string, name: string | null, data: reado
   return result(ctx, age, name, Number(bodyWeight), data.slice(2, 8).map(attemptWord), whole(itemAt(data, 8).text));
 }
 
-const AGE_HEADING = /\bage\W*group\W*[mw]?\d|\bage\W*group\W+(?!(?:weight|body|name|lot|rank|place|nat|nation|team|club|snatch|total)\b)\w|^\W*age\W*group\W*(?:weight\W*category\W*)?$/i;
+const AGE_HEADING = /\bage\W*groups?\W*[mw]?\d|\bage\W*groups?\W+(?!(?:weight|body|name|lot|rank|place|nat|nation|team|club|snatch|total)\b)\w|^\W*age\W*groups?\W*(?:weight\W*category\W*)?$/i;
 const CLASS_HEADING = /\bweight\W*category\W*\d|\bweight\W*category\W+(?!(?:body|name|lot|rank|place|nat|nation|team|club|snatch|total)\b)\w|^\W*weight\W*category\W*$/i;
 
 function classOfHeading(text: string): string | null | undefined {
