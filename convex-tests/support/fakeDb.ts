@@ -7,11 +7,11 @@ type Doc = Record<string, unknown> & { _id: string; _creationTime: number };
 type Predicate = (doc: Doc) => boolean;
 
 function compareValues(a: unknown, b: unknown): number {
+  if (typeof a === 'string' && typeof b === 'string') return a < b ? -1 : a > b ? 1 : 0;
   const rank = (value: unknown) =>
     value === undefined ? 0 : value === null ? 1 : typeof value === 'number' ? 3 : typeof value === 'boolean' ? 4 : typeof value === 'string' ? 5 : 6;
   if (rank(a) !== rank(b)) return rank(a) - rank(b);
   if (typeof a === 'number' || typeof a === 'boolean') return Number(a) - Number(b);
-  if (typeof a === 'string') return a < (b as string) ? -1 : a > (b as string) ? 1 : 0;
   return 0;
 }
 
