@@ -1,5 +1,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { ConvexError } from 'convex/values';
 import { fakeServer } from '../../convex-tests/support/server';
+import { MAX_SAVED_SESSIONS_PER_USER } from '../../convex/lib/requestLimits';
 import { deleteSavedSession, deleteSavedSessions, putSavedSession, savedSessions } from '../../convex/users';
 import type { LiftResult } from '@/data/types/athletes';
 import { fetchSavedSessions } from '@/lib/api/saved-sessions-api';
@@ -13,6 +15,7 @@ import {
 } from '@/lib/saved-sessions-store';
 import { deferred } from '@/test-support/async';
 import { itemAt } from '@/test-support/checked-access';
+import { apiFailure } from '@/test-support/recording-transport';
 
 jest.mock('@/lib/posthog', () => ({ posthog: { capture: jest.fn() } }));
 jest.mock('@/lib/database/latest-schedule', () => ({ readLatestSchedule: async () => ({ schedule: [] }) }));
@@ -33,7 +36,9 @@ function installServer(waitOnList?: () => Promise<void>, afterWrite?: () => void
   setApiTransportForTests(async (request) => {
     if (request.kind === 'clock') return Date.now();
     if (request.token !== token) throw new Error('Wrong account');
-    const answer = await call(handlers[request.fn], request.args);
+    const answer = await call(handlers[request.fn], request.args).catch((error: unknown) => {
+      throw error instanceof ConvexError ? apiFailure(error.data.status, error.data) : error;
+    });
     if (request.fn === 'users:savedSessions') await waitOnList?.();
     else afterWrite?.();
     return answer;
@@ -219,6 +224,48 @@ it('keeps and sends what the server lacks when the stored queue is unreadable, a
   await removeSession(restarted, sessionNumbered(2).id);
   await restarted.load();
   expect(restarted.list().map((row) => row.sessionNumber).sort()).toEqual([1, 3]);
+});
+
+it.each([
+  ['save', (queue: Record<string, object>) => ({ ...queue, sessions: { ...queue.sessions, [sessionNumbered(2).id]: { op: 'move', rev: 1 } } })],
+  ['reset', (queue: Record<string, object>) => ({ ...queue, sessions: {}, resets: { 'Another Open': 'soon' } })],
+  ['replaced edit', (queue: Record<string, object>) => ({ ...queue, sessions: {}, displaced: [{ by: 1 }] })],
+  ['list of saves', (queue: Record<string, object>) => ({ ...queue, sessions: 'gone' })],
+])('sends what the server lacks when one unsent %s is unreadable', async (_kind, damage) => {
+  const phone = device();
+  await phone.load();
+  const offline = { ...phone, syncOutbox: async () => null };
+  await saveSession(offline, sessionNumbered(1));
+  await saveSession(offline, sessionNumbered(2));
+  const key = getSavedSessionsOutboxKey(userId);
+  const queue = JSON.parse(await AsyncStorage.getItem(key) ?? '') as Record<string, object>;
+  await AsyncStorage.setItem(key, JSON.stringify(damage(queue)));
+
+  const restarted = device();
+  await restarted.load();
+
+  expect((await fetchSavedSessions(token)).map((row) => row.session_number).sort()).toEqual([1, 2]);
+  expect(restarted.list().map((row) => row.sessionNumber).sort()).toEqual([1, 2]);
+  expect((await readOutbox(userId)).lostChanges).toBeUndefined();
+});
+
+it('does not list a recovered session the server refuses', async () => {
+  const call = installServer();
+  for (let number = 1; number <= MAX_SAVED_SESSIONS_PER_USER; number += 1) {
+    await call(putSavedSession, {
+      sessionId: sessionNumbered(number).id, device: 'tablet-id', rev: number, meet, session_number: number, platform: 'Red',
+    });
+  }
+  const phone = device();
+  await saveSession({ ...phone, syncOutbox: async () => null }, sessionNumbered(1000));
+  await AsyncStorage.setItem(getSavedSessionsOutboxKey(userId), '{"sessions":{');
+
+  const restarted = device();
+  await restarted.load();
+
+  expect(restarted.list()).toHaveLength(MAX_SAVED_SESSIONS_PER_USER);
+  expect(restarted.list().some(({ sessionNumber }) => sessionNumber === 1000)).toBe(false);
+  expect(await readOutbox(userId)).toMatchObject({ sessions: {} });
 });
 
 it('lists the other saved sessions when one stored row has no usable session number', async () => {

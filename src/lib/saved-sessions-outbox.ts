@@ -116,24 +116,31 @@ function parseDisplaced(value: unknown): DisplacedWrite | null {
   return { by: value.by, key: value.key, rev, ...(entry ? { entry } : {}) };
 }
 
+function parseRev(rev: unknown): number | null {
+  return typeof rev === 'number' && Number.isInteger(rev) ? rev : null;
+}
+
+function readable<T>(stored: Record<string, unknown>, parse: (value: unknown) => T | null, unreadable: string[]): Record<string, T> {
+  const read: Record<string, T> = {};
+  for (const [key, value] of Object.entries(stored)) {
+    const parsed = parse(value);
+    if (parsed === null) unreadable.push(key);
+    else read[key] = parsed;
+  }
+  return read;
+}
+
 function parseOutbox(raw: string | null): SavedSessionsOutbox {
   if (!raw) return emptyOutbox();
   try {
     const parsed: unknown = JSON.parse(raw);
     if (!isRecord(parsed)) return damagedOutbox(raw);
-    const sessions: Record<string, PendingSessionEntry> = {};
-    if (isRecord(parsed.sessions)) {
-      for (const [id, entry] of Object.entries(parsed.sessions)) {
-        const pending = parseEntry(entry);
-        if (pending) sessions[id] = pending;
-      }
-    }
-    const resets: Record<string, number> = {};
-    if (isRecord(parsed.resets)) {
-      for (const [meet, rev] of Object.entries(parsed.resets)) {
-        if (typeof rev === 'number' && Number.isInteger(rev)) resets[meet] = rev;
-      }
-    }
+    const { sessions: storedSessions = {}, resets: storedResets = {}, displaced: storedDisplaced = [] } = parsed;
+    if (!isRecord(storedSessions) || !isRecord(storedResets) || !Array.isArray(storedDisplaced)) return damagedOutbox(raw);
+    const unreadable: string[] = [];
+    const sessions = readable(storedSessions, parseEntry, unreadable);
+    const resets = readable(storedResets, parseRev, unreadable);
+    const displaced = Object.values(readable({ ...storedDisplaced }, parseDisplaced, unreadable));
     const maxRev = Math.max(
       0,
       ...Object.values(sessions).map((entry) => entry.rev),
@@ -147,10 +154,9 @@ function parseOutbox(raw: string | null): SavedSessionsOutbox {
     const local = parseLocalEdit(parsed.local);
     const outbox: SavedSessionsOutbox = { sessions, resets, nextRev, ...(device ? { device } : {}), ...(local ? { local } : {}) };
     if (parsed.marksLocalEdits === true) outbox.marksLocalEdits = true;
-    if (parsed.lostChanges === true) outbox.lostChanges = true;
-    if (Array.isArray(parsed.displaced)) {
-      outbox.displaced = parsed.displaced.map(parseDisplaced).filter((write) => write !== null);
-    }
+    if (unreadable.length > 0) console.error('Saved sessions outbox: some stored changes are unreadable and lost', { unreadable });
+    if (parsed.lostChanges === true || unreadable.length > 0) outbox.lostChanges = true;
+    if (parsed.displaced !== undefined) outbox.displaced = displaced;
     return outbox;
   } catch {
     return damagedOutbox(raw);

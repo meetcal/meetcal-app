@@ -165,7 +165,6 @@ async function reconcileWithServer(
   if (!isCurrent() || !flush || flush.authExpired) return false;
 
   let merged = false;
-  let requeued = false;
   for (let fetches = 0; fetches < MAX_RECONCILE_FETCHES && !merged; fetches += 1) {
     const fetchStartedAt = currentDeliverySeq();
     let apiSessions: Awaited<ReturnType<typeof fetchSavedSessions>>;
@@ -181,14 +180,15 @@ async function reconcileWithServer(
     deps.setAuthExpired(false);
     deps.setSyncFailed(false);
 
-    ({ merged, requeued } = await mergeFetchedList(deps, userId, sessionsFromApi(apiSessions), fetchStartedAt));
+    const answer = await mergeFetchedList(deps, userId, sessionsFromApi(apiSessions), fetchStartedAt);
+    if (answer.requeued) await deps.syncOutbox();
     if (!isCurrent()) return false;
+    merged = answer.merged && !mustRefetchSince(userId, fetchStartedAt);
   }
   if (!merged) {
     devWarn('Saved sessions: the list changed repeatedly while it was being read; keeping local sessions');
     deps.setSyncFailed(true);
   }
-  if (requeued) await deps.syncOutbox();
   await deps.refreshPendingCount();
   return true;
 }
@@ -205,13 +205,13 @@ async function mergeFetchedList(
     if (!isCurrent()) return stale;
     const stored = await recoverSessions(deps, userId, true);
     let outbox = await readOutbox(userId);
-    if (mustRefetchSince(userId, fetchStartedAt)) return stale;
     const requeued = outbox.lostChanges === true;
     if (requeued) {
       const onServer = new Set(serverSessions.map(({ id }) => id));
       await requeueLostSessions(userId, stored.filter(({ id }) => !onServer.has(id)));
       outbox = await readOutbox(userId);
     }
+    if (mustRefetchSince(userId, fetchStartedAt)) return { merged: false, requeued };
     const merged = mergeServerSessions(
       serverSessions,
       outbox,
