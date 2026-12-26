@@ -27,9 +27,10 @@ For agent and contributor workflow, see [AGENTS.md](AGENTS.md). Tool versions an
 ## Development in Amp Orbs
 
 Amp runs [`.agents/setup`](.agents/setup) when it creates or refreshes a project snapshot. An exact
-snapshot or a paused orb reuses the installed tools and dependencies. Run `.agents/setup` again
-inside the orb for each new worktree or when a branch changes pins or lockfiles. Setup skips
-build and audit tools only in this checkout, leaving your global mise settings alone.
+snapshot or a paused orb reuses the installed tools and dependencies. Run `.agents/setup` in each
+new worktree and whenever pins or lockfiles change. Worktrees in an orb share the Rust commands
+that root verification uses, so rerun setup when switching between worktrees with different Rust
+pins. Setup skips build and audit tools only in this checkout, leaving global mise settings alone.
 
 The [cloud setup script](scripts/cloud-setup.sh) installs mise, reads Bun and Node from the root
 `mise.toml` and Rust and mr-boxington from each Rust project's `mise.toml`, then runs `mise run setup`
