@@ -1,5 +1,5 @@
 import { DataTable, dataTableStyles } from "@/components/ui/DataTable";
-import { ThemedText } from "@/components/ui/ThemedText";
+import { TableValue } from "@/components/ui/TableText";
 import { useAppColors } from "@/hooks/useAppColors";
 import { formatReferenceKg } from "@/lib/reference-values";
 import type { WeightClassRecord } from "@/types/records";
@@ -55,18 +55,18 @@ export function RecordsTable({
             },
           ]}
         >
-          <ThemedText style={[dataTableStyles.cell, { flex: 2 }]}>
+          <TableValue style={[dataTableStyles.cell, { flex: 2 }]}>
             {`${record.weightClass}${weightClassUnit}`}
-          </ThemedText>
-          <ThemedText style={dataTableStyles.cell}>
+          </TableValue>
+          <TableValue style={dataTableStyles.cell}>
             {formatReferenceKg(record.snatchRecord)}
-          </ThemedText>
-          <ThemedText style={dataTableStyles.cell}>
+          </TableValue>
+          <TableValue style={dataTableStyles.cell}>
             {formatReferenceKg(record.cjRecord)}
-          </ThemedText>
-          <ThemedText style={dataTableStyles.cell}>
+          </TableValue>
+          <TableValue style={dataTableStyles.cell}>
             {formatReferenceKg(record.totalRecord)}
-          </ThemedText>
+          </TableValue>
         </View>
       )}
     />

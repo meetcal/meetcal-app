@@ -109,26 +109,33 @@ function pdfWords(bytes: Uint8Array): PdfWord[][] {
   return pages;
 }
 
-type ScrapeResult = { rows: UsamwResult[]; rejected: UsamwCheck['rejected']; undetectedMisses: string[] };
+type ScrapeResult = Pick<UsamwCheck, 'rows' | 'rejected' | 'unread' | 'unplaced'> & { undetectedMisses: string[] };
+
+const countsOf = ({ rows, rejected, unread }: Pick<UsamwCheck, 'rows' | 'rejected' | 'unread'>) =>
+  `${rows.length} row(s) pass the checks, ${rejected.length} do not, ${unread.length} could not be read`;
 
 const scrape = Effect.fnUntraced(function* (meet: string, date: string, urls: string[], adaptive: boolean) {
-  const out: ScrapeResult = { rows: [], rejected: [], undetectedMisses: [] };
+  const out: ScrapeResult = { rows: [], rejected: [], unread: [], unplaced: [], undetectedMisses: [] };
   for (const url of urls) {
     const bytes = yield* fetchPdf(url);
-    const { parsed, checked } = yield* attempt(() => {
-      const rows = parseUsamwRows(pdfWords(bytes), meet, date, adaptive);
-      return { parsed: rows, checked: checkUsamwRows(rows) };
-    });
-    console.log(`Parsed ${parsed.length} row(s) from ${url}: ${checked.rows.length} pass the checks, ${checked.rejected.length} do not`);
+    const checked = yield* attempt(() => checkUsamwRows(parseUsamwRows(pdfWords(bytes), meet, date, adaptive)));
+    console.log(`Read ${url}: ${countsOf(checked)}`);
     if (checked.missesUndetected) out.undetectedMisses.push(url);
     out.rows.push(...checked.rows);
     out.rejected.push(...checked.rejected);
+    out.unread.push(...checked.unread);
+    out.unplaced.push(...checked.unplaced);
   }
   return out;
 });
 
-function reportRejected(rejected: ScrapeResult['rejected']) {
+function reportFailures({ rejected, unread, unplaced }: ScrapeResult) {
+  if (unplaced.length) console.log(`${unplaced.length} lifter(s) without a place are not stored:`);
+  for (const line of unplaced) console.log(`  ${line}`);
+  if (rejected.length) console.error(`${rejected.length} row(s) fail the checks:`);
   for (const { name, line, problems } of rejected) console.error(`  ${name}: ${problems.join('; ')}\n    ${line}`);
+  if (unread.length) console.error(`${unread.length} line(s) could not be read:`);
+  for (const { line, problem } of unread) console.error(`  ${problem}\n    ${line}`);
 }
 
 const ingestBatch = Effect.fnUntraced(function* (rows: UsamwResult[], prod: boolean) {
@@ -167,11 +174,11 @@ const commandLine = () =>
 const USAGE =
   'Usage: bun scripts/usamw-results.ts --meet "Meet Name" --date YYYY-MM-DD --pdf URL [--pdf URL] [--adaptive] [--dry-run] [--skip-invalid] [--prod]';
 
-const refusalOf = ({ rows, rejected, undetectedMisses }: ScrapeResult, skipInvalid: boolean): string | null => {
+const refusalOf = ({ rows, rejected, unread, undetectedMisses }: ScrapeResult, skipInvalid: boolean): string | null => {
   if (undetectedMisses.length) {
     return `No attempt in ${undetectedMisses.join(', ')} reads as a miss, yet most totals disagree with the bests: the PDF marks misses some way other than red text. Nothing written.`;
   }
-  if (rejected.length && !skipInvalid) {
+  if (rejected.length + unread.length && !skipInvalid) {
     return `Nothing written: fix the rows above, or pass --skip-invalid to write only the ${rows.length} that pass.`;
   }
   return null;
@@ -184,15 +191,12 @@ const main = Effect.gen(function* () {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(values.date)) return yield* new UsageError({ message: '--date must be YYYY-MM-DD' });
   const scraped = yield* scrape(meet, values.date, values.pdf, values.adaptive ?? false);
   const { rows, rejected } = scraped;
+  reportFailures(scraped);
   if (!rows.length && !rejected.length) return yield* new ResultsRefused({ message: `Parsed 0 lifting result rows for ${meet}` });
-  if (rejected.length) {
-    console.error(`${rejected.length} row(s) fail the checks:`);
-    reportRejected(rejected);
-  }
   const refusal = refusalOf(scraped, values['skip-invalid'] ?? false);
   if (values['dry-run']) {
     console.log(JSON.stringify(rows, null, 1));
-    console.log(`${rows.length} row(s) pass the checks, ${rejected.length} do not; nothing written (--dry-run).`);
+    console.log(`${countsOf(scraped)}; nothing written (--dry-run).`);
     if (refusal) console.error(refusal);
     return 0;
   }

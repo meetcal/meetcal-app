@@ -68,8 +68,10 @@ export function useStartListData(selectedMeet: string | null) {
       if (!forceRefresh) {
         setAthletes(snapshot.cachedAthletes);
         setSchedule(snapshot.cachedSchedule);
-        if (snapshot.cachedAthletes.length > 0) setLoadFailure(null);
-        setLoading(false);
+        if (snapshot.cachedAthletes.length > 0) {
+          setLoadFailure(null);
+          setLoading(false);
+        }
         if (
           snapshot.cachedAthletes.length > 0 &&
           snapshot.cachedSchedule.length > 0 &&

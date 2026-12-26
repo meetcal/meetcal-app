@@ -4,7 +4,7 @@ import { attemptsOf, wasAttemptMade, wasAttemptTaken } from '@/lib/athletes';
 export interface AttemptTally {
   makes: number;
   total: number;
-  rate: number;
+  rate: number | null;
 }
 
 export interface AttemptRates {
@@ -14,8 +14,8 @@ export interface AttemptRates {
 }
 
 export interface AthleteMakeRates {
-  snatchMakeRate: number;
-  cjMakeRate: number;
+  snatchMakeRate: number | null;
+  cjMakeRate: number | null;
   totalSnatchAttempts: number;
   totalCJAttempts: number;
   snatchAttemptRates: AttemptRates;
@@ -25,7 +25,7 @@ export interface AthleteMakeRates {
 type AttemptWeights = ReturnType<typeof attemptsOf>;
 
 function tally(makes: number, total: number): AttemptTally {
-  return { makes, total, rate: total > 0 ? (makes / total) * 100 : 0 };
+  return { makes, total, rate: total > 0 ? (makes / total) * 100 : null };
 }
 
 export function rateAttemptSlot(attemptsPerResult: readonly AttemptWeights[], slot: 0 | 1 | 2): AttemptTally {

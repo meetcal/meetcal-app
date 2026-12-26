@@ -1,5 +1,6 @@
 import React from "react";
-import { Image, StyleSheet, Text, View } from "react-native";
+import { Image, StyleSheet, View } from "react-native";
+import { ImageText } from "@/components/share/ImageText";
 import { Palette, RecapCardPalette, WhiteAlpha } from "@/constants/Palette";
 import { formatMakeRate } from "@/lib/club-recap";
 import type { ClubMeetStats } from "@/types/club";
@@ -22,11 +23,11 @@ function ShareableMedalBlock({
 }) {
   return (
     <View style={[styles.medalBlock, { borderColor }]}>
-      <Text style={styles.medalBlockEmoji}>{emoji}</Text>
-      <Text style={[styles.medalBlockCount, { color: countColor }]}>
+      <ImageText style={styles.medalBlockEmoji}>{emoji}</ImageText>
+      <ImageText style={[styles.medalBlockCount, { color: countColor }]}>
         {count}
-      </Text>
-      <Text style={styles.medalBlockLabel}>{label}</Text>
+      </ImageText>
+      <ImageText style={styles.medalBlockLabel}>{label}</ImageText>
     </View>
   );
 }
@@ -44,9 +45,9 @@ function ShareableStatCard({
 }) {
   return (
     <View style={[styles.statCard, { borderTopColor: accentColor }]}>
-      <Text style={styles.statEmoji}>{emoji}</Text>
-      <Text style={styles.statValue}>{value}</Text>
-      <Text style={styles.statLabel}>{label}</Text>
+      <ImageText style={styles.statEmoji}>{emoji}</ImageText>
+      <ImageText style={styles.statValue}>{value}</ImageText>
+      <ImageText style={styles.statLabel}>{label}</ImageText>
     </View>
   );
 }
@@ -62,8 +63,8 @@ function ShareableMakeRateCard({
 }) {
   return (
     <View style={[styles.makeRateCard, { borderTopColor: accentColor }]}>
-      <Text style={styles.makeRateValue}>{value}</Text>
-      <Text style={styles.makeRateLabel}>{label}</Text>
+      <ImageText style={styles.makeRateValue}>{value}</ImageText>
+      <ImageText style={styles.makeRateLabel}>{label}</ImageText>
     </View>
   );
 }
@@ -81,17 +82,17 @@ export const ShareableRecapView = React.forwardRef<
           style={styles.brandLogo}
           resizeMode="contain"
         />
-        <Text style={styles.brandName}>MeetCal</Text>
+        <ImageText style={styles.brandName}>MeetCal</ImageText>
         <View style={styles.brandDot} />
-        <Text style={styles.brandTag}>MEET RECAP</Text>
+        <ImageText style={styles.brandTag}>MEET RECAP</ImageText>
       </View>
 
       <View style={styles.goldSeparator} />
 
-      <Text style={styles.clubName} numberOfLines={2}>
+      <ImageText style={styles.clubName} numberOfLines={2}>
         {club}
-      </Text>
-      <Text style={styles.meetName}>{meet}</Text>
+      </ImageText>
+      <ImageText style={styles.meetName}>{meet}</ImageText>
 
       <View style={styles.medalRow}>
         <ShareableMedalBlock

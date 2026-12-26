@@ -2,7 +2,7 @@ import { athleteResultsStyles as styles } from "@/components/athlete-results/ath
 import { RateBar } from "@/components/athlete-results/RateBar";
 import { ThemedText } from "@/components/ui/ThemedText";
 import type { AppColors } from "@/hooks/useAppColors";
-import { getRateColor } from "@/lib/athlete-result-display";
+import { formatRate, getRateColor } from "@/lib/athlete-result-display";
 import {
   calculateAthleteMakeRates,
   type AttemptRates,
@@ -30,7 +30,7 @@ function AttemptRateRow({
       <ThemedText
         style={[styles.attemptRateValue, { color: getRateColor(rates.rate, colors) }]}
       >
-        {rates.rate.toFixed(1)}%
+        {formatRate(rates.rate)}
       </ThemedText>
       <ThemedText style={[styles.attemptRateSubtext, { color: colors.secondaryText }]}>
         {rates.makes}/{rates.total}
@@ -46,7 +46,7 @@ function LiftRateColumn({
   colors,
 }: {
   label: string;
-  makeRate: number;
+  makeRate: number | null;
   attemptRates: AttemptRates;
   colors: AppColors;
 }) {
@@ -58,11 +58,11 @@ function LiftRateColumn({
           {label}
         </ThemedText>
         <ThemedText style={[styles.statsValue, { color: rateColor }]}>
-          {makeRate.toFixed(1)}%
+          {formatRate(makeRate)}
         </ThemedText>
       </View>
       <View style={styles.rateBarWrap}>
-        <RateBar rate={makeRate} color={rateColor} />
+        <RateBar rate={makeRate ?? 0} color={rateColor} />
       </View>
       <View style={styles.attemptRatesContainer}>
         <AttemptRateRow attemptNumber={1} rates={attemptRates.attempt1} colors={colors} />

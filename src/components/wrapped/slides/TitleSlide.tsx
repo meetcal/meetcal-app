@@ -1,38 +1,37 @@
 import React from "react";
-import { StyleSheet, Text, View } from "react-native";
+import { StyleSheet, View } from "react-native";
+import { SlideText } from "@/components/wrapped/SlideText";
 import { wrappedStyles } from "@/components/wrapped/wrapped-styles";
 import { Palette, WhiteAlpha } from "@/constants/Palette";
+import { formatMakeRate } from "@/lib/club-recap";
 import type { WrappedStats } from "@/types/wrapped";
 
 export function TitleSlide({ name, year, stats }: { name: string; year: number; stats: WrappedStats }) {
   return (
     <View style={wrappedStyles.slideInner}>
-      <Text style={wrappedStyles.slideTopLabel}>WEIGHTLIFTING WRAPPED</Text>
+      <SlideText style={wrappedStyles.slideTopLabel}>WEIGHTLIFTING WRAPPED</SlideText>
       <View style={styles.titleSlideCenter}>
-        <Text style={styles.titleSlideYear}>{year}</Text>
+        <SlideText style={styles.titleSlideYear}>{year}</SlideText>
         <View style={styles.titleDivider} />
-        <Text style={styles.titleSlideName}>{name.toUpperCase()}</Text>
+        <SlideText style={styles.titleSlideName}>{name.toUpperCase()}</SlideText>
         <View style={styles.rankBadge}>
-          <Text style={styles.rankBadgeText}>{stats.yearRank}</Text>
+          <SlideText style={styles.rankBadgeText}>{stats.yearRank}</SlideText>
         </View>
       </View>
       <View style={styles.titleBottomRow}>
         <View style={styles.titleBottomStat}>
-          <Text style={styles.titleBottomNumber}>{stats.totalMeets}</Text>
-          <Text style={styles.titleBottomLabel}>meets</Text>
+          <SlideText style={styles.titleBottomNumber}>{stats.totalMeets}</SlideText>
+          <SlideText style={styles.titleBottomLabel}>meets</SlideText>
         </View>
         <View style={styles.titleBottomDivider} />
         <View style={styles.titleBottomStat}>
-          <Text style={styles.titleBottomNumber}>
-{stats.makePercentage.toFixed(0)}
-%
-</Text>
-          <Text style={styles.titleBottomLabel}>make rate</Text>
+          <SlideText style={styles.titleBottomNumber}>{formatMakeRate(stats.makePercentage)}</SlideText>
+          <SlideText style={styles.titleBottomLabel}>make rate</SlideText>
         </View>
         <View style={styles.titleBottomDivider} />
         <View style={styles.titleBottomStat}>
-          <Text style={styles.titleBottomNumber}>{stats.bestTotal}</Text>
-          <Text style={styles.titleBottomLabel}>best total</Text>
+          <SlideText style={styles.titleBottomNumber}>{stats.bestTotal}</SlideText>
+          <SlideText style={styles.titleBottomLabel}>best total</SlideText>
         </View>
       </View>
     </View>

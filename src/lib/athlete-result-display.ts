@@ -1,5 +1,6 @@
 import type { AppColors } from "@/constants/Colors";
 import { Palette } from "@/constants/Palette";
+import { MISSING_REFERENCE_VALUE } from "@/lib/reference-values";
 import type { AthleteMeetResult } from "@/types/athlete-results";
 
 const MIDDLING_RATE_COLOR = Palette.systemOrange;
@@ -13,10 +14,15 @@ export function formatResultDate(date: string | null | undefined): string {
   return parsed.toLocaleDateString(undefined, { timeZone: "UTC" });
 }
 
+export function formatRate(rate: number | null): string {
+  return rate === null ? MISSING_REFERENCE_VALUE : `${rate.toFixed(1)}%`;
+}
+
 export function getRateColor(
-  rate: number,
-  colors: Pick<AppColors, "success" | "fail">,
+  rate: number | null,
+  colors: Pick<AppColors, "success" | "fail" | "secondaryText">,
 ): string {
+  if (rate === null) return colors.secondaryText;
   if (rate >= GOOD_RATE_MIN) return colors.success;
   if (rate < POOR_RATE_BELOW) return colors.fail;
   return MIDDLING_RATE_COLOR;

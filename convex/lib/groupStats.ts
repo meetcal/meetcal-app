@@ -9,7 +9,7 @@ import { normalizeName } from './names';
 import type { EditionMedals } from './placings';
 import { prMarks } from './prs';
 import { compareBytes } from './sort';
-import { countedLifts, inDateOrder, isCounted, liftStats, numbersLifted, tookAnyAttempt } from './wrapped';
+import { countedLifts, inDateOrder, isCounted, liftStats, numbersLifted } from './wrapped';
 
 export const TOP_GROUP_LIFTERS = 15;
 
@@ -125,7 +125,7 @@ export function groupYears(results: readonly GroupResult[], medals: ReadonlyMap<
           athletes: lifters,
           meets: stats.totalMeets,
           results: lifts.length,
-          make_rate: tookAnyAttempt(lifts) ? stats.makePercentage : null,
+          make_rate: stats.attemptsTaken > 0 ? stats.makePercentage : null,
           weight_lifted: stats.totalWeightLifted,
           best_snatch: stats.bestSnatch,
           best_cj: stats.bestCleanJerk,

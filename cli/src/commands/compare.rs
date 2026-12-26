@@ -134,6 +134,7 @@ mod tests {
             total_weight_lifted: volume,
             total_meets: meets,
             make_percentage: rate,
+            attempts_taken: 12,
             best_snatch: total * 0.45,
             best_clean_jerk: total * 0.55,
             best_total: total,

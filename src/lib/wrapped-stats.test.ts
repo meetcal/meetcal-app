@@ -1,10 +1,11 @@
 import type { ApiWrappedStats } from '@/lib/api/wrapped-api';
-import { buildWrappedShareText, formatImprovement, NO_FAVORITE_ATTEMPT, toWrappedStats } from '@/lib/wrapped-stats';
+import { buildWrappedShareText, formatImprovement, toWrappedStats } from '@/lib/wrapped-stats';
 
 const serverStats = (overrides: Partial<ApiWrappedStats> = {}): ApiWrappedStats => ({
   totalWeightLifted: 1200,
   totalMeets: 3,
   makePercentage: 75,
+  attemptsTaken: 8,
   bestSnatch: 100,
   bestCleanJerk: 125,
   bestTotal: 225,
@@ -18,6 +19,13 @@ const serverStats = (overrides: Partial<ApiWrappedStats> = {}): ApiWrappedStats 
 });
 
 describe('toWrappedStats', () => {
+  it('has no make rate for a year without a recorded attempt, and shares a dash', () => {
+    const unrecorded = toWrappedStats(serverStats({ makePercentage: 0, attemptsTaken: 0 }));
+    expect(unrecorded.makePercentage).toBeNull();
+    expect(buildWrappedShareText(unrecorded, 2026)).toContain('Make Percentage: —\n');
+    expect(toWrappedStats(serverStats({ makePercentage: 0, attemptsTaken: 6 })).makePercentage).toBe(0);
+  });
+
   it("shows the server's stats in the screen's terms", () => {
     expect(toWrappedStats(serverStats())).toEqual({
       totalWeightLifted: 1200,
@@ -37,7 +45,7 @@ describe('toWrappedStats', () => {
 
   it('words a year with no made attempt, no total and fewer than two meets', () => {
     const stats = toWrappedStats(serverStats({ favoriteAttempt: null, topMeet: null, improvementFromFirst: null }));
-    expect(stats.favoriteAttempt).toBe(NO_FAVORITE_ATTEMPT);
+    expect(stats.favoriteAttempt).toBe('—');
     expect(stats.topMeet).toBe('N/A');
     expect(stats.improvementFromFirst).toBeNull();
   });

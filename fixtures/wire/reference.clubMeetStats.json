@@ -18,6 +18,8 @@
         "snatch_make_rate": 63,
         "cj_make_rate": 50,
         "combined_make_rate": 56,
+        "snatch_attempts": 8,
+        "cj_attempts": 8,
         "athlete_results": [
           {
             "name": "Avery Fixture",
