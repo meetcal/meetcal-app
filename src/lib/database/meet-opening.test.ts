@@ -5,8 +5,9 @@ import { setApiTransportForTests } from "@/lib/api/transport";
 import { clearMeetData } from "@/lib/database/meet-data-clears";
 import { getMeetData } from "@/lib/database/meet-data-reads";
 import { markMeetExplicitlyDownloaded } from "@/lib/database/meet-downloads-registry";
-import { prefetchCriticalMeetData, ROSTER_PREFETCH_AFTER_FIRST_SCREEN_MS, warmMeetData } from "@/lib/database/meet-manager";
+import { prefetchCriticalMeetData, ROSTER_PREFETCH_AFTER_FIRST_SCREEN_MS, ROSTER_PREFETCH_MAX_DEFER_MS, warmMeetData } from "@/lib/database/meet-manager";
 import { athletesStorageKey } from "@/lib/database/offline-storage-keys";
+import * as networkUtils from "@/lib/networkUtils";
 import { deferred } from "@/test-support/async";
 import { installMeetServer } from "@/test-support/meet-server";
 import { apiFailure } from "@/test-support/recording-transport";
@@ -85,6 +86,20 @@ it("counts the meet as opened, and removes the oldest meet not downloaded", asyn
   const { meets } = storedJson(CACHE_INFO_KEY) as { meets: Record<string, unknown> };
   expect(Object.keys(meets).sort()).toEqual([MEET, "Second", "Third"].sort());
   expect(isStored(athletesStorageKey("Oldest"))).toBe(false);
+});
+
+it("counts the roster's longest wait from the launch, not from a slow connection check", async () => {
+  const { asked } = serve();
+  const checkTakes = ROSTER_PREFETCH_MAX_DEFER_MS - 1000;
+  jest.spyOn(networkUtils, "isNetworkAvailable").mockImplementationOnce(() => new Promise((resolve) => setTimeout(() => resolve(true), checkTakes)));
+  const warming = warmMeetData(MEET, { rosterAfter: deferred<void>().promise });
+
+  await jest.advanceTimersByTimeAsync(ROSTER_PREFETCH_MAX_DEFER_MS - 1);
+  expect(asked()).toEqual(["meets:schedule"]);
+
+  await jest.advanceTimersByTimeAsync(1);
+  expect(asked()).toEqual(["meets:schedule", "meets:athletesSessions"]);
+  await settled(warming);
 });
 
 it("keeps the roster waiting when a second launch of the meet waits for the first screen too", async () => {

@@ -78,7 +78,6 @@ export function getMeetWriteGeneration(meetId: string): number {
   return meetWriteGenerations.get(meetId) ?? 0;
 }
 
-
 export async function getLastSyncTime(meet: MeetName): Promise<number | null> {
   return (await getStore()).meets[meet]?.lastSyncTime || null;
 }
