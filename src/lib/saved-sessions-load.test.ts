@@ -100,6 +100,32 @@ describe("createLoadChain", () => {
     expect(log).toEqual(["first", "fresh"]);
   });
 
+  it("runs one fresh task for every request made before it starts", async () => {
+    const chain = createLoadChain();
+    const gate = deferred();
+    const fresh = jest.fn(async () => {});
+    const running = chain.run("a", () => gate.promise);
+    const queued = [1, 2, 3].map(() => chain.run("a", fresh, { fresh: true }));
+    gate.resolve();
+    await Promise.all([running, ...queued]);
+    expect(fresh).toHaveBeenCalledTimes(1);
+    await chain.run("a", fresh, { fresh: true });
+    expect(fresh).toHaveBeenCalledTimes(2);
+  });
+
+  it("runs the last request last, even when its key was already waiting", async () => {
+    const chain = createLoadChain();
+    const gate = deferred();
+    const log: string[] = [];
+    const logged = (name: string) => async () => { log.push(name); };
+    const running = chain.run("a", () => gate.promise);
+    const queued = ["b", "c", "b"].map((key) => chain.run(key, logged(key)));
+    gate.resolve();
+    await Promise.all([running, ...queued]);
+    expect(log.at(-1)).toBe("b");
+    expect(log).toContain("c");
+  });
+
   it("queues a new key behind the running task, even one that fails", async () => {
     const chain = createLoadChain();
     const gate = deferred();
