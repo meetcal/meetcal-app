@@ -1,4 +1,5 @@
 import {
+  formatRate,
   formatResultDate,
   getRateColor,
   meetResultKey,
@@ -22,7 +23,7 @@ describe("formatResultDate", () => {
 });
 
 describe("getRateColor", () => {
-  const colors = { success: "green", fail: "red" };
+  const colors = { success: "green", fail: "red", secondaryText: "gray" };
 
   it("colors 80% and above as success, below 70% as fail, and the band between as middling", () => {
     expect(getRateColor(100, colors)).toBe("green");
@@ -31,6 +32,15 @@ describe("getRateColor", () => {
     expect(getRateColor(70, colors)).toBe("#FF9500");
     expect(getRateColor(69.9, colors)).toBe("red");
     expect(getRateColor(0, colors)).toBe("red");
+  });
+});
+
+describe("a lift with no attempts", () => {
+  it("shows a dash in the plain text color, not a failing 0.0%", () => {
+    expect(formatRate(null)).toBe("—");
+    expect(getRateColor(null, { success: "green", fail: "red", secondaryText: "gray" })).toBe("gray");
+    expect(formatRate(0)).toBe("0.0%");
+    expect(formatRate(66.66)).toBe("66.7%");
   });
 });
 

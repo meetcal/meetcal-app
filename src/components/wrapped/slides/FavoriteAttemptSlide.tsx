@@ -1,5 +1,6 @@
 import React from "react";
-import { StyleSheet, Text, View } from "react-native";
+import { StyleSheet, View } from "react-native";
+import { SlideText } from "@/components/wrapped/SlideText";
 import { wrappedStyles } from "@/components/wrapped/wrapped-styles";
 import { BlackAlpha, Palette, WhiteAlpha } from "@/constants/Palette";
 import { attemptIdentity } from "@/lib/wrapped-slide-copy";
@@ -10,18 +11,18 @@ export function FavoriteAttemptSlide({ stats }: { stats: WrappedStats }) {
 
   return (
     <View style={wrappedStyles.slideInner}>
-      <Text style={wrappedStyles.slideTopLabel}>YOUR IDENTITY</Text>
+      <SlideText style={wrappedStyles.slideTopLabel}>YOUR IDENTITY</SlideText>
       <View style={styles.attemptCenter}>
-        <Text style={styles.attemptOrdinal}>{stats.favoriteAttempt}</Text>
-        <Text style={styles.attemptLabel}>ATTEMPT</Text>
+        <SlideText style={styles.attemptOrdinal}>{stats.favoriteAttempt}</SlideText>
+        <SlideText style={styles.attemptLabel}>ATTEMPT</SlideText>
         <View style={styles.attemptDivider} />
-        <Text style={styles.attemptTitle}>
+        <SlideText style={styles.attemptTitle}>
           {identity.title}
-        </Text>
+        </SlideText>
         <View style={styles.attemptDescCard}>
-          <Text style={styles.attemptDescription}>
+          <SlideText style={styles.attemptDescription}>
             {identity.description}
-          </Text>
+          </SlideText>
         </View>
       </View>
     </View>

@@ -345,6 +345,8 @@ test("club and WSO dashboards expose meet performance metrics", async ({ page })
       snatch_make_rate: 0,
       cj_make_rate: 0,
       combined_make_rate: 0,
+      snatch_attempts: 0,
+      cj_attempts: 0,
       athlete_results: [],
       members: [{ ...member, snatch_best: null, cj_best: null, total: null }],
     }),

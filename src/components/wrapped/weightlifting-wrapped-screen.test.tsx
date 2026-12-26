@@ -167,6 +167,7 @@ function wrappedStats(overrides: Partial<ApiWrappedStats> = {}): ApiWrappedStats
     totalWeightLifted: 1185,
     totalMeets: 1,
     makePercentage: 66.7,
+    attemptsTaken: 6,
     bestSnatch: 95,
     bestCleanJerk: 205,
     bestTotal: 300,

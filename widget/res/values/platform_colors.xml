@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <color name="platform_red">#FF3B30</color>
+  <color name="platform_white">#8E8E93</color>
+  <color name="platform_blue">#007AFF</color>
+  <color name="platform_stars">#AF52DE</color>
+  <color name="platform_stripes">#34C759</color>
+  <color name="platform_rogue">#000000</color>
+  <color name="platform_green">#1E8E3E</color>
+  <color name="platform_yellow">#B08900</color>
+  <color name="platform_gold">#B8860B</color>
+  <color name="platform_silver">#7A7A7F</color>
+  <color name="platform_bronze">#A05A2C</color>
+  <color name="platform_orange">#E8590C</color>
+  <color name="platform_purple">#6F42C1</color>
+  <color name="platform_pink">#D6336C</color>
+  <color name="platform_black">#000000</color>
+  <color name="platform_gray">#6E6E73</color>
+  <color name="platform_brown">#795548</color>
+  <color name="platform_teal">#0B7A75</color>
+  <color name="platform_navy">#1F3A93</color>
+  <color name="platform_maroon">#800000</color>
+</resources>

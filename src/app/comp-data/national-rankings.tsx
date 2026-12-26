@@ -5,7 +5,7 @@ import { useIsOffline } from "@/hooks/useIsOffline";
 import { FilterBar } from "@/components/ui/FilterBar";
 import { SubscriptionGate } from "@/components/ui/SubscriptionGate";
 import { LoadingLabel } from "@/components/ui/LoadingLabel";
-import { ThemedText } from "@/components/ui/ThemedText";
+import { TableName, TableValue } from "@/components/ui/TableText";
 import { ThemedView } from "@/components/ui/ThemedView";
 import { FilterSection, GenericFilterModal } from "@/components/ui/filters";
 import { AGE_GROUPS } from "@/constants/nat-rankings";
@@ -155,14 +155,14 @@ function NationalRankingsScreenContent() {
               },
             ]}
           >
-            <ThemedText style={styles.rankText}>{athlete.rank}</ThemedText>
-            <ThemedText style={styles.nameText}>
+            <TableValue style={styles.rankText}>{athlete.rank}</TableValue>
+            <TableName style={styles.nameText}>
               {athlete.name}
-            </ThemedText>
-            <ThemedText style={styles.totalText}>
+            </TableName>
+            <TableValue style={styles.totalText}>
               {athlete.total}
               kg
-            </ThemedText>
+            </TableValue>
           </View>
         )}
       />

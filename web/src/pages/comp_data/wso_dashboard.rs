@@ -4,7 +4,7 @@ use crate::components::atlas_hook::AtlasHook;
 use crate::routes::catalog;
 use crate::shared::{
     address::{HistoryEntry, chosen, query_param, use_page_address},
-    format::{NO_VALUE, display_gender},
+    format::{NO_VALUE, display_gender, percent_or_dash},
     loading::{Load, LoadState, load_error, load_meet_data, select_response},
     meets::load_meet_catalog,
     ui::{DataMetric, DataPage, DataStatus, FilterSelect, StaticRowsTable, TableSkeleton},
@@ -117,13 +117,6 @@ fn empty_message(coverage: WsoCoverage) -> &'static str {
 fn dashboard_metrics(answer: &WsoMeetStats) -> Vec<(&'static str, String)> {
     let stats = &answer.stats;
     let lifted = !stats.athlete_results.is_empty();
-    let rate = |rate: usize| {
-        if lifted {
-            format!("{rate}%")
-        } else {
-            NO_VALUE.to_owned()
-        }
-    };
     vec![
         (
             "Meet Athletes",
@@ -135,9 +128,9 @@ fn dashboard_metrics(answer: &WsoMeetStats) -> Vec<(&'static str, String)> {
             "WSO Athletes",
             wso_count(stats.total_athletes, answer.wso_coverage),
         ),
-        ("Snatch Makes", rate(stats.snatch_make_rate)),
-        ("C&J Makes", rate(stats.cj_make_rate)),
-        ("Combined Makes", rate(stats.combined_make_rate)),
+        ("Snatch Makes", percent_or_dash(stats.snatch_rate())),
+        ("C&J Makes", percent_or_dash(stats.cj_rate())),
+        ("Combined Makes", percent_or_dash(stats.combined_rate())),
         (
             "Weight Lifted",
             if lifted {
@@ -182,7 +175,7 @@ mod tests {
         serde_json::from_str(json).unwrap()
     }
 
-    const NO_RESULTS: &str = r#"{"total_athletes":1,"gold_medals":0,"silver_medals":0,"bronze_medals":0,"total_prs":0,"perfect_6_for_6":0,"total_weight_lifted":0,"snatch_make_rate":0,"cj_make_rate":0,"combined_make_rate":0,"athlete_results":[]"#;
+    const NO_RESULTS: &str = r#"{"total_athletes":1,"gold_medals":0,"silver_medals":0,"bronze_medals":0,"total_prs":0,"perfect_6_for_6":0,"total_weight_lifted":0,"snatch_make_rate":0,"cj_make_rate":0,"combined_make_rate":0,"snatch_attempts":0,"cj_attempts":0,"athlete_results":[]"#;
 
     #[test]
     fn a_wsos_metrics_show_the_servers_answer() {

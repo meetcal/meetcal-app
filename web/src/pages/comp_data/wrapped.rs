@@ -192,8 +192,14 @@ fn format_improvement(improvement: Option<f64>) -> String {
     }
 }
 
+fn format_make_rate(stats: &WrappedStats) -> String {
+    stats
+        .make_rate()
+        .map_or_else(|| NO_VALUE.to_owned(), |rate| format!("{rate:.1}%"))
+}
+
 fn report(athlete_name: &str, year: i32, stats: &WrappedStats) -> AnyView {
-    view! { <h2 class="data-section-title">{format!("{year} Wrapped — {athlete_name}")}</h2><div class="data-metric-grid"><DataMetric label="Meets" value=stats.total_meets.to_string() /><DataMetric label="Make Rate" value=format!("{:.1}%", stats.make_percentage) /><DataMetric label="Best Snatch" value=format!("{}kg", stats.best_snatch) /><DataMetric label="Best C&J" value=format!("{}kg", stats.best_clean_jerk) /><DataMetric label="Best Total" value=format!("{}kg", stats.best_total) /><DataMetric label="Average Total" value=format!("{:.1}kg", stats.average_total) /><DataMetric label="Weight Lifted" value=format!("{}kg", stats.total_weight_lifted) /><DataMetric label="First-to-Last" value=format_improvement(stats.improvement_from_first) /><DataMetric label="Longest Make Streak" value=stats.longest_make_streak.to_string() /><DataMetric label="Favorite Attempt" value=stats.favorite_attempt.map(|value| value.to_string()).unwrap_or_else(|| NO_VALUE.to_owned()) /></div><div class="wrapped-top-meet"><span>"Top meet"</span><strong>{stats.top_meet.clone().unwrap_or_else(|| NO_VALUE.to_owned())}</strong></div> }.into_any()
+    view! { <h2 class="data-section-title">{format!("{year} Wrapped — {athlete_name}")}</h2><div class="data-metric-grid"><DataMetric label="Meets" value=stats.total_meets.to_string() /><DataMetric label="Make Rate" value=format_make_rate(stats) /><DataMetric label="Best Snatch" value=format!("{}kg", stats.best_snatch) /><DataMetric label="Best C&J" value=format!("{}kg", stats.best_clean_jerk) /><DataMetric label="Best Total" value=format!("{}kg", stats.best_total) /><DataMetric label="Average Total" value=format!("{:.1}kg", stats.average_total) /><DataMetric label="Weight Lifted" value=format!("{}kg", stats.total_weight_lifted) /><DataMetric label="First-to-Last" value=format_improvement(stats.improvement_from_first) /><DataMetric label="Longest Make Streak" value=stats.longest_make_streak.to_string() /><DataMetric label="Favorite Attempt" value=stats.favorite_attempt.map(|value| value.to_string()).unwrap_or_else(|| NO_VALUE.to_owned()) /></div><div class="wrapped-top-meet"><span>"Top meet"</span><strong>{stats.top_meet.clone().unwrap_or_else(|| NO_VALUE.to_owned())}</strong></div> }.into_any()
 }
 
 fn choices(
@@ -249,6 +255,17 @@ mod tests {
 
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn a_year_without_a_recorded_attempt_shows_a_dash_for_the_make_rate() {
+        let taken = WrappedStats {
+            attempts_taken: 6,
+            make_percentage: 250.0 / 3.0,
+            ..WrappedStats::default()
+        };
+        assert_eq!(format_make_rate(&taken), "83.3%");
+        assert_eq!(format_make_rate(&WrappedStats::default()), NO_VALUE);
+    }
 
     fn request(query: &str) -> WrappedRequest {
         WrappedRequest {

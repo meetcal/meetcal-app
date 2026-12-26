@@ -2,7 +2,7 @@ use crate::components::atlas_hook::AtlasHook;
 use crate::routes::catalog;
 use crate::shared::{
     address::{HistoryEntry, chosen, query_param, use_page_address},
-    format::{NO_VALUE, recorded_or_dash, yes_no},
+    format::{NO_VALUE, percent_or_dash, recorded_or_dash, yes_no},
     loading::{Load, LoadState, load_error, load_query, select_response},
     ui::{
         DataMetric, DataPage, DataStatus, DataTable, EmptyTableRow, FilterSelect, TableHead,
@@ -120,9 +120,9 @@ fn dashboard_metrics(stats: &MeetStats) -> Vec<(&'static str, String)> {
         ("Total PRs", stats.total_prs.to_string()),
         ("6 for 6", stats.perfect_6_for_6.to_string()),
         ("Weight Lifted", format!("{}kg", stats.total_weight_lifted)),
-        ("Snatch Makes", format!("{}%", stats.snatch_make_rate)),
-        ("C&J Makes", format!("{}%", stats.cj_make_rate)),
-        ("Combined Makes", format!("{}%", stats.combined_make_rate)),
+        ("Snatch Makes", percent_or_dash(stats.snatch_rate())),
+        ("C&J Makes", percent_or_dash(stats.cj_rate())),
+        ("Combined Makes", percent_or_dash(stats.combined_rate())),
     ]
 }
 
@@ -250,6 +250,16 @@ mod tests {
         let metrics = dashboard_metrics(&stats[0]);
         assert_eq!(metrics.first(), Some(&("Athletes", "3".to_owned())));
         assert!(metrics.contains(&("Weight Lifted", "384kg".to_owned())));
+    }
+
+    #[test]
+    fn a_make_rate_is_a_dash_when_nobody_attempted_the_lift() {
+        let mut stats = wire::read(queries::CLUB_MEET_STATS).remove(0);
+        stats.cj_attempts = 0;
+        let metrics = dashboard_metrics(&stats);
+        assert!(metrics.contains(&("Snatch Makes", "63%".to_owned())));
+        assert!(metrics.contains(&("C&J Makes", NO_VALUE.to_owned())));
+        assert!(metrics.contains(&("Combined Makes", "56%".to_owned())));
     }
 
     #[test]

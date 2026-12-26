@@ -240,6 +240,8 @@ export function clubStats(rows: readonly StatsRow[], club: string, totalAthletes
     snatch_make_rate: makeRatePercent(snatchAttempts),
     cj_make_rate: makeRatePercent(cjAttempts),
     combined_make_rate: makeRatePercent([...snatchAttempts, ...cjAttempts]),
+    snatch_attempts: attemptCounts(snatchAttempts).taken,
+    cj_attempts: attemptCounts(cjAttempts).taken,
     athlete_results: athleteResults,
   };
 }

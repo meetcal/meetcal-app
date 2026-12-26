@@ -25,6 +25,7 @@ describe('fetchWrapped', () => {
     totalWeightLifted: 1200.0,
     totalMeets: 3.0,
     makePercentage: 75,
+    attemptsTaken: 8,
     bestSnatch: 100,
     bestCleanJerk: 125,
     bestTotal: 225,

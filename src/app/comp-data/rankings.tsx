@@ -2,7 +2,7 @@ import { SLIDE_IN_FROM_RIGHT, stackHeaderOptions } from "@/lib/stack-header-opti
 import { DataTable } from "@/components/ui/DataTable";
 import { FilterBar } from "@/components/ui/FilterBar";
 import { SubscriptionGate } from "@/components/ui/SubscriptionGate";
-import { ThemedText } from "@/components/ui/ThemedText";
+import { TableName, TableValue } from "@/components/ui/TableText";
 import { ThemedView } from "@/components/ui/ThemedView";
 import { GenericFilterModal } from "@/components/ui/filters";
 import { useAppColors } from "@/hooks/useAppColors";
@@ -145,17 +145,17 @@ function IntlRankingsScreenContent() {
               },
             ]}
           >
-            <ThemedText style={[styles.cell, { width: "50%" }]}>
+            <TableName style={[styles.cell, { width: "50%" }]}>
               {ranking.name ?? ""}
-            </ThemedText>
-            <ThemedText style={[styles.cell, { width: "25%" }]}>
+            </TableName>
+            <TableValue style={[styles.cell, { width: "25%" }]}>
               {ranking.total ?? ""}
-            </ThemedText>
-            <ThemedText style={[styles.cell, { width: "25%" }]}>
+            </TableValue>
+            <TableValue style={[styles.cell, { width: "25%" }]}>
               {typeof ranking.percentA === "number"
                 ? `${ranking.percentA.toFixed(2)}%`
                 : ""}
-            </ThemedText>
+            </TableValue>
           </View>
         )}
       />

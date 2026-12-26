@@ -165,7 +165,10 @@ pub(crate) fn report(group: Group<'_>, meet: &str, stats: &MeetStats) -> Report 
             Cell::count(stats.athlete_results.len()),
         ],
     );
-    let whole_percent = |rate: usize| Cell::count(rate).shown_as(format!("{rate}%"));
+    let whole_percent = |rate: Option<usize>| match rate {
+        Some(rate) => Cell::count(rate).shown_as(format!("{rate}%")),
+        None => Cell::percent(None),
+    };
     let performance = Rows::one(
         [
             column("total_weight_lifted", "Total Weight Lifted"),
@@ -177,9 +180,9 @@ pub(crate) fn report(group: Group<'_>, meet: &str, stats: &MeetStats) -> Report 
         ],
         [
             Cell::kilograms(stats.total_weight_lifted),
-            whole_percent(stats.snatch_make_rate),
-            whole_percent(stats.cj_make_rate),
-            whole_percent(stats.combined_make_rate),
+            whole_percent(stats.snatch_rate()),
+            whole_percent(stats.cj_rate()),
+            whole_percent(stats.combined_rate()),
             Cell::count(stats.total_prs),
             Cell::count(stats.perfect_6_for_6),
         ],
@@ -275,6 +278,8 @@ mod tests {
             snatch_make_rate: 83,
             cj_make_rate: 67,
             combined_make_rate: 75,
+            snatch_attempts: 6,
+            cj_attempts: 6,
             athlete_results: vec![athlete_result()],
         }
     }
@@ -323,6 +328,17 @@ mod tests {
         assert!(report.contains("Jane Doe"));
         assert!(report.contains("Silver"));
         assert!(report.contains("Gold"));
+    }
+
+    #[test]
+    fn a_lift_nobody_attempted_has_no_make_rate() {
+        let mut no_cj = stats();
+        no_cj.cj_attempts = 0;
+        let json = report(Group::Club("Test Club"), "Test Meet", &no_cj).to_json();
+        assert_eq!(json["results"][0]["snatch_make_rate"], 83);
+        assert_eq!(json["results"][0]["cj_make_rate"], serde_json::Value::Null);
+        assert_eq!(json["results"][0]["overall_make_rate"], 75);
+        assert!(render_report("Test Club", "Test Meet", &no_cj).contains("N/A"));
     }
 
     #[test]

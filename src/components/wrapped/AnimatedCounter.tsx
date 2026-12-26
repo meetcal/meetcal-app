@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from "react";
-import { type StyleProp, Text, type TextStyle } from "react-native";
+import type { StyleProp, TextStyle } from "react-native";
+import { SlideText } from "@/components/wrapped/SlideText";
 import { easedCounterValue, formatCounterValue } from "@/lib/wrapped-slide-copy";
 
 export function AnimatedCounter({
@@ -40,8 +41,8 @@ export function AnimatedCounter({
     };
   }, [value, duration, delay, decimals]);
 
-  return <Text style={style}>
+  return <SlideText style={style}>
 {formatCounterValue(display, decimals)}
 {suffix}
-</Text>;
+</SlideText>;
 }
