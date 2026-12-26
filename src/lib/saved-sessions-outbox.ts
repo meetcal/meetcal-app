@@ -5,7 +5,9 @@ import { editedTimesForCommit, type SessionEdit } from '@/lib/session-edit-times
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Crypto from 'expo-crypto';
 import { isAccountDeleted } from '@/lib/deleted-accounts';
-import { normalizeStoredSession, type SavedSession } from '@/lib/saved-sessions-store';
+import {
+  isDeviceId, normalizeStoredSession, parseOutbox, type PendingSessionEntry, type SavedSession, type SavedSessionsOutbox,
+} from '@/lib/saved-sessions-codec';
 import { deleteSavedSession, deleteSavedSessions, putSavedSession, type SavedSessionWriteRevision } from '@/lib/api/saved-sessions-api';
 import { MeetCalApiError, MeetCalApiTimeoutError } from '@/lib/api/meetcal-api';
 import { devWarn } from '@/lib/logger';
@@ -14,22 +16,6 @@ export { MAX_SAVED_SESSION_ATHLETE_NAMES } from '../../convex/lib/requestLimits'
 
 const MAX_FLUSH_PASSES = 5;
 
-export type PendingSessionOp = 'put' | 'delete';
-
-export interface PendingSessionEntry {
-  op: PendingSessionOp;
-  rev: number;
-  meet: string;
-  session?: SavedSession;
-}
-
-export interface SavedSessionsOutbox {
-  sessions: Record<string, PendingSessionEntry>;
-  resets: Record<string, number>;
-  nextRev: number;
-  device?: string;
-}
-
 export interface FlushResult {
   authExpired: boolean;
   delivered: number;
@@ -37,20 +23,11 @@ export interface FlushResult {
   rejected: Map<string, number>;
 }
 
-function emptyOutbox(): SavedSessionsOutbox {
-  return { sessions: {}, resets: {}, nextRev: 1 };
-}
-
 function takeRev(outbox: SavedSessionsOutbox): number {
   const rev = Math.max(outbox.nextRev, Date.now());
+  if (!Number.isSafeInteger(rev + 1)) throw new Error('Saved sessions: revision limit reached');
   outbox.nextRev = rev + 1;
   return rev;
-}
-
-const DEVICE_ID = /^[A-Za-z0-9_-]{8,64}$/;
-
-function isDeviceId(value: unknown): value is string {
-  return typeof value === 'string' && DEVICE_ID.test(value);
 }
 
 export function newDeviceId(): string {
@@ -70,45 +47,6 @@ export function newDeviceId(): string {
 
 export function getOutboxSeededKey(userId: string): string {
   return `@saved_sessions_outbox_seeded_${userId}`;
-}
-
-function parseSessionBody(value: unknown): SavedSession | undefined {
-  return normalizeStoredSession(value) ?? undefined;
-}
-
-function parseOutbox(raw: string | null): SavedSessionsOutbox {
-  if (raw === null) return emptyOutbox();
-  const parsed: unknown = JSON.parse(raw);
-  if (!isRecord(parsed) || !isRecord(parsed.sessions) || !isRecord(parsed.resets)) {
-    throw new Error('Saved sessions: invalid outbox');
-  }
-  const sessions: Record<string, PendingSessionEntry> = {};
-  for (const [id, entry] of Object.entries(parsed.sessions)) {
-    if (!isRecord(entry)) continue;
-    const { op, rev, meet } = entry;
-    if ((op !== 'put' && op !== 'delete') || typeof rev !== 'number' || !Number.isInteger(rev)) {
-      continue;
-    }
-    const body = parseSessionBody(entry.session);
-    const entryMeet = typeof meet === 'string' ? meet : body?.meet;
-    if (!entryMeet || (op === 'put' && !body)) continue;
-    sessions[id] = { op, rev, meet: entryMeet, ...(body ? { session: body } : {}) };
-  }
-  const resets: Record<string, number> = {};
-  for (const [meet, rev] of Object.entries(parsed.resets)) {
-    if (typeof rev === 'number' && Number.isInteger(rev)) resets[meet] = rev;
-  }
-  const maxRev = Math.max(
-    0,
-    ...Object.values(sessions).map((entry) => entry.rev),
-    ...Object.values(resets),
-  );
-  const storedNextRev =
-    typeof parsed.nextRev === 'number' && Number.isInteger(parsed.nextRev) ? parsed.nextRev : null;
-  const hasCounter = storedNextRev !== null;
-  const nextRev = storedNextRev !== null ? Math.max(storedNextRev, maxRev + 1) : maxRev + 1;
-  const device = hasCounter && isDeviceId(parsed.device) ? parsed.device : undefined;
-  return { sessions, resets, nextRev, ...(device ? { device } : {}) };
 }
 
 export function countPendingWrites(outbox: SavedSessionsOutbox): number {
@@ -153,7 +91,7 @@ function updateOutbox<T>(
 }
 
 function queuePut(outbox: SavedSessionsOutbox, session: SavedSession): number {
-  const body = parseSessionBody(session);
+  const body = normalizeStoredSession(session);
   if (!body) throw new Error(`Saved sessions outbox: unreadable session body for ${String(session.id)}; not queued`);
   const rev = takeRev(outbox);
   outbox.sessions[body.id] = { op: 'put', rev, meet: body.meet, session: body };
@@ -219,7 +157,7 @@ export async function adoptPreOutboxSessions(
   if (serverIsEmpty && localSessions.length > 0) {
     await updateOutbox(userId, (outbox) => {
       for (const session of localSessions) {
-        const body = parseSessionBody(session);
+        const body = normalizeStoredSession(session);
         if (!body || outbox.sessions[body.id]) continue;
         if (isCoveredByReset(body.meet, undefined, outbox)) continue;
         queuePut(outbox, body);
@@ -453,7 +391,7 @@ function candidatesInRevOrder(outbox: SavedSessionsOutbox): Candidate[] {
 type SendOutcome = 'acked' | 'retry' | 'stopped';
 
 async function sendCandidate(
-  userId: string, token: string, next: Candidate, revision: SavedSessionWriteRevision | undefined, result: FlushResult,
+  userId: string, token: string, next: Candidate, revision: SavedSessionWriteRevision, result: FlushResult,
 ): Promise<SendOutcome> {
   try {
     if (next.kind === 'reset') {
@@ -543,7 +481,7 @@ async function runPass(
       flush.rerun = true;
       break;
     }
-    const revision = next.rev > 0 ? { device: outbox.device, rev: next.rev, ackThrough } : undefined;
+    const revision = { device: outbox.device, rev: next.rev, ackThrough };
     const sentState = await sendCandidate(userId, token, next, revision, result);
     if (sentState === 'stopped' || (sentState === 'retry' && next.kind === 'reset' && next.key === RESET_ALL_MEETS)) {
       outcome = 'stopped';

@@ -2,35 +2,12 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 
 import type { MeetName } from '@/data/types/meet';
 import { getSessionEditTimesKey, RESET_ALL_MEETS, withSessionStorage } from '@/lib/saved-sessions-storage';
-import { isRecord } from '@/lib/is-record';
+import { parseEditTimes, type SessionEditTimes } from '@/lib/saved-sessions-codec';
 import { hasWatchBridge } from '@/utils/watchBridge';
 
 export const MAX_SESSION_EDIT_TIMES = 500;
 
-export interface SessionEditTimes {
-  sessions: Record<string, number>;
-  resets: Record<string, number>;
-}
-
-function finiteTimes(value: unknown): Record<string, number> {
-  if (!isRecord(value)) return {};
-  return Object.fromEntries(
-    Object.entries(value).filter(
-      (entry): entry is [string, number] => typeof entry[1] === 'number' && Number.isFinite(entry[1]),
-    ),
-  );
-}
-
-function parseEditTimes(raw: string | null): SessionEditTimes {
-  if (!raw) return { sessions: {}, resets: {} };
-  try {
-    const parsed: unknown = JSON.parse(raw);
-    if (!isRecord(parsed)) return { sessions: {}, resets: {} };
-    return { sessions: finiteTimes(parsed.sessions), resets: finiteTimes(parsed.resets) };
-  } catch {
-    return { sessions: {}, resets: {} };
-  }
-}
+export type { SessionEditTimes };
 
 function newest(times: Record<string, number>): Record<string, number> {
   return Object.fromEntries(

@@ -1,82 +1,11 @@
-import { isRecord } from '@/lib/is-record';
+import { parseStoredSessions, type SavedSession } from '@/lib/saved-sessions-codec';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { MeetName } from '@/data/types/meet';
 import { isAccountDeleted } from '@/lib/deleted-accounts';
 import { withSessionStorage } from '@/lib/saved-sessions-storage';
 import { getSavedSessionsKey } from '@/utils/session';
 
-export interface SavedSession {
-  id: string;
-  meet: MeetName;
-  sessionNumber: number;
-  platform: string;
-  weightClass: string;
-  startTime: string;
-  weighInTime: string;
-  date: string;
-  notes?: string;
-  athleteNames?: string[];
-  athleteName?: string;
-}
-
-export function normalizeStoredSession(value: unknown): SavedSession | null {
-  if (!isRecord(value)) return null;
-  const row = value;
-  const text = (field: unknown): string => (typeof field === 'string' ? field : '');
-
-  const sessionNumber =
-    typeof row.sessionNumber === 'number'
-      ? row.sessionNumber
-      : typeof row.sessionNumber === 'string' && row.sessionNumber.trim() !== ''
-        ? Number(row.sessionNumber)
-        : NaN;
-  if (
-    typeof row.id !== 'string' || row.id.trim().length === 0 ||
-    typeof row.meet !== 'string' || row.meet.trim().length === 0 ||
-    !Number.isInteger(sessionNumber) || sessionNumber < 1 ||
-    typeof row.platform !== 'string' || row.platform.trim().length === 0
-  ) {
-    return null;
-  }
-
-  const session: SavedSession = {
-    id: row.id,
-    meet: row.meet,
-    sessionNumber,
-    platform: row.platform,
-    weightClass: text(row.weightClass),
-    startTime: text(row.startTime),
-    weighInTime: text(row.weighInTime),
-    date: text(row.date),
-  };
-  if (typeof row.notes === 'string') session.notes = row.notes;
-  if (typeof row.athleteName === 'string') session.athleteName = row.athleteName;
-  if (Array.isArray(row.athleteNames)) {
-    session.athleteNames = row.athleteNames.filter(
-      (name: unknown): name is string => typeof name === 'string',
-    );
-  }
-  return session;
-}
-
-export function parseStoredSessions(raw: string | null): SavedSession[] {
-  if (!raw) return [];
-  try {
-    const parsed: unknown = JSON.parse(raw);
-    if (!Array.isArray(parsed)) return [];
-    const sessions: SavedSession[] = [];
-    const seen = new Set<string>();
-    for (const value of parsed) {
-      const session = normalizeStoredSession(value);
-      if (!session || seen.has(session.id)) continue;
-      seen.add(session.id);
-      sessions.push(session);
-    }
-    return sessions;
-  } catch {
-    return [];
-  }
-}
+export type { SavedSession } from '@/lib/saved-sessions-codec';
+export { normalizeStoredSession, parseStoredSessions } from '@/lib/saved-sessions-codec';
 
 export interface SavedSessionsCache {
   owner: string | null;

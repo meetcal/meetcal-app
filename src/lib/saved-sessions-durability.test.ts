@@ -8,7 +8,7 @@ import { removeSession, resetAllSessions, saveAllFromAthletes, saveSession } fro
 import { loadSavedSessionsFor } from '@/lib/saved-sessions-load';
 import { countPendingWrites, flushOutbox, markResetPending, markSessionDelete, markSessionPut, readOutbox } from '@/lib/saved-sessions-outbox';
 import { createSerialQueue } from '@/lib/saved-sessions-queue';
-import { getSessionCommitKey } from '@/lib/saved-sessions-storage';
+import { getSavedSessionsOutboxKey, getSessionCommitKey, getSessionEditTimesKey } from '@/lib/saved-sessions-storage';
 import {
   commitStoredSessions, createSavedSessionsCache, publishStoredSessions, readStoredSessions, type SavedSession,
 } from '@/lib/saved-sessions-store';
@@ -207,4 +207,25 @@ it('re-reads a stale list when deliveries overtake the replay log', async () => 
   expect(phone.list()).toHaveLength(count);
   expect(await device().readStoredSessions()).toHaveLength(count);
   expect(await fetchSavedSessions(token)).toHaveLength(count);
+});
+
+it.each([
+  ['list', '[null]'], ['list', '{}'], ['list', '{'],
+  ['outbox', '{"sessions":{},"resets":{"Meet":"lost"}}'], ['outbox', '[]'], ['outbox', '{'],
+  ['edits', '{"sessions":{"a":false},"resets":{}}'], ['edits', 'null'], ['edits', '{'],
+])('refuses a corrupted pending %s of %s before overwriting intact data', async (field, damage) => {
+  const owner = `recovery-${field}-${damage}`;
+  const keys = [getSavedSessionsKey(owner), getSavedSessionsOutboxKey(owner), getSessionEditTimesKey(owner)];
+  const original = Object.fromEntries(keys.map((key) => [key, 'earlier ' + key]));
+  const commit = JSON.stringify({
+    list: '[]',
+    outbox: JSON.stringify({ sessions: {}, resets: {}, device: 'valid-device', nextRev: 1 }),
+    edits: JSON.stringify({ sessions: {}, resets: {} }),
+    [field]: damage,
+  });
+  await AsyncStorage.setMany(original);
+  await AsyncStorage.setItem(getSessionCommitKey(owner), commit);
+  await expect(readOutbox(owner)).rejects.toThrow();
+  expect(await AsyncStorage.getMany(keys)).toEqual(original);
+  expect(await AsyncStorage.getItem(getSessionCommitKey(owner))).toBe(commit);
 });

@@ -166,11 +166,22 @@ describe("outbox bookkeeping", () => {
     "{",
     "[]",
     '{"sessions":[1],"resets":"x","nextRev":-1}',
-    '{"sessions":{"a":{"op":"nope","rev":1}}}',
-    '{"sessions":{"a":{"op":"put","rev":1,"meet":"M"}}}',
+    '{"sessions":{"a":{"op":"nope","rev":1,"meet":"M"}},"resets":{}}',
+    '{"sessions":{"a":{"op":"put","rev":1,"meet":"M"}},"resets":{}}',
+    '{"sessions":{"a":null},"resets":{}}',
+    '{"sessions":{"a":{"op":"delete","rev":1.1,"meet":"M"}},"resets":{}}',
+    '{"sessions":{},"resets":{"M":"1"}}',
+    '{"sessions":{},"resets":{"M":-1}}',
+    '{"sessions":{},"resets":{"":10}}',
+    '{"sessions":{},"resets":{"M":9007199254740992}}',
+    '{"sessions":{"a":{"op":"delete","rev":0,"meet":"M"}},"resets":{},"nextRev":2,"device":"a-valid-device"}',
+    JSON.stringify({ sessions: { a: { op: "put", meet: "Test Meet", rev: 1, session: session("b") } }, resets: {} }),
+    JSON.stringify({ sessions: { a: { op: "put", meet: "Other", rev: 1, session: session("a") } }, resets: {} }),
   ])("refuses to reconcile with malformed storage %s", async (raw) => {
     await AsyncStorage.setItem(getSavedSessionsOutboxKey(USER), raw);
     await expect(readOutbox(USER)).rejects.toThrow();
+    await expect(markSessionPut(USER, session("other"))).rejects.toThrow();
+    expect(await AsyncStorage.getItem(getSavedSessionsOutboxKey(USER))).toBe(raw);
   });
 });
 
@@ -274,7 +285,7 @@ describe("install id for the server's write ordering", () => {
     expect(result.remaining).toBe(1);
   });
 
-  it("ignores a stored id of the wrong shape, and sends a rev the server cannot take unordered", async () => {
+  it("upgrades a legacy zero-based queue under a fresh device before sending", async () => {
     await AsyncStorage.setItem(
       getSavedSessionsOutboxKey(USER),
       JSON.stringify({ sessions: { a: { op: "delete", rev: 0, meet: "Test Meet" } }, resets: {}, nextRev: 1, device: "has spaces!" }),
@@ -284,7 +295,7 @@ describe("install id for the server's write ordering", () => {
     await flushOutbox(USER, getToken);
 
     expect((await readOutbox(USER)).device).toMatch(DEVICE);
-    expect(mockDelete).toHaveBeenCalledWith(TOKEN, "a", undefined);
+    expect(mockDelete).toHaveBeenCalledWith(TOKEN, "a", { device: expect.stringMatching(DEVICE), rev: 1, ackThrough: 0 });
   });
 });
 
@@ -341,12 +352,6 @@ describe("persisted PUT bodies", () => {
               startTime: null,
               athleteNames: "Jane Doe",
             },
-          },
-          blank: {
-            op: "put",
-            rev: 2,
-            meet: "Test Meet",
-            session: { id: "  ", meet: "Test Meet", sessionNumber: 1, platform: "Red" },
           },
         },
       }),

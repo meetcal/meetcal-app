@@ -1,6 +1,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { createKeyedWriteChain } from '@/lib/data/write-chain';
 import { isAccountDeleted } from '@/lib/deleted-accounts';
+import { parseEditTimes, parseOutbox, parseStoredSessions } from '@/lib/saved-sessions-codec';
 import { isRecord } from '@/lib/is-record';
 import { getSavedSessionsKey } from '@/utils/session';
 
@@ -49,6 +50,9 @@ async function recover(userId: string): Promise<void> {
     (value.edits !== undefined && typeof value.edits !== 'string')) {
     throw new Error('Saved sessions: unreadable pending commit');
   }
+  parseStoredSessions(value.list, true);
+  parseOutbox(value.outbox, true);
+  if (value.edits !== undefined) parseEditTimes(value.edits, true);
   if (!isAccountDeleted(userId)) await project(userId, { list: value.list, outbox: value.outbox, edits: value.edits });
 }
 
