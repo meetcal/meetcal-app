@@ -36,8 +36,7 @@ export function editionMedals(rows: readonly ApiLiftingResult[], roster: readonl
   const groupOf = (row: ApiLiftingResult) => {
     const named = entriesOf.get(normalizeName(row.name)) ?? [];
     const title = normalizeName(row.meet);
-    const own = named.filter((entry) => [title, normalizeName(rosterMeets.get(title) ?? '')].includes(normalizeName(entry.meet)));
-    const entries = own.length > 0 ? own : named;
+    const entries = named.filter((entry) => [title, normalizeName(rosterMeets.get(title) ?? '')].includes(normalizeName(entry.meet)));
     const group = row.identity_conflict ? onlyMedalGroupOf(row.age, entries) : medalGroupOf(row.age, entries[0]);
     return group === null ? null : JSON.stringify([normalizeName(row.meet), group]);
   };

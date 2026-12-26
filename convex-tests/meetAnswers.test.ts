@@ -45,7 +45,7 @@ function row(name: string, date: string, meet: string, age: string, bodyWeight: 
 const result = (name: string, age: string, snatch: number, cj: number, date = '2026-01-01', meet = 'Meet') =>
   row(name, date, meet, age, 70, [snatch, 0, 0], [cj, 0, 0]);
 
-const rostered = (name: string, weightClass: string, gender = 'Women') => ({ name, weightClass, gender, club: 'Club', meet: 'M' });
+const rostered = (name: string, weightClass: string, gender = 'Women') => ({ name, weightClass, gender, club: 'Club', meet: 'Meet' });
 
 describe('edition medals (the CLI placing rule on the server)', () => {
   it('ranks within each division and counts only the members’ total medals', () => {

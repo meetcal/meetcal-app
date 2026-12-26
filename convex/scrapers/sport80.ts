@@ -21,7 +21,7 @@ import {
   pickRequestedEvents,
   type ResultRow,
 } from './parse/sport80';
-import { ambiguousResults, resultBatches } from '../lib/results';
+import { ambiguousResults, refusedResults, resultBatches } from '../lib/results';
 import { computing } from '../lib/effects';
 import { sourcesFailed, type SourceFailure } from '../lib/cronAlerts';
 import { backfillStateArgs, carryFailures, runBackfillStep, type BackfillStep } from './lib/backfill';
@@ -171,7 +171,7 @@ export const run = internalAction({
 });
 
 type MeetRead = RunResult['meets'][number];
-type WriteCounts = { inserted: number; updated: number; unchanged: number; ambiguous: number };
+type WriteCounts = { inserted: number; updated: number; unchanged: number; ambiguous: number; refused: number };
 
 const readMeet = Effect.fnUntraced(function* (
   api: Sport80,
@@ -214,6 +214,7 @@ const storeMeet = Effect.fnUntraced(function* (
     failures.push({ source, error: `${outcome.failed} of ${rows.length} rows unreadable (payload changed?), those not stored` });
   }
   let ambiguous = 0;
+  let refused = 0;
   const incomplete = !!notWhole || outcome.failed > 0;
   const writeRows = Effect.gen(function* () {
     const batches = yield* computing(() => resultBatches(valid.map(storedResult), INGEST_BATCH));
@@ -224,6 +225,7 @@ const storeMeet = Effect.fnUntraced(function* (
       outcome.updated += counts.updated;
       outcome.unchanged += counts.unchanged;
       ambiguous += counts.ambiguous;
+      refused += counts.refused;
     }
   });
   const written = yield* Effect.result(writeRows);
@@ -233,22 +235,25 @@ const storeMeet = Effect.fnUntraced(function* (
   }
   const stored = valid.length > 0;
   if (ambiguous > 0) failures.push({ source, error: ambiguousResults(ambiguous) });
+  if (refused > 0) failures.push({ source, error: refusedResults(refused) });
   if (outcome.failed > 0 || valid.length === 0) return { outcome, stored };
   if (notWhole) {
     failures.push({ source, error: `stale results not deleted: ${notWhole}` });
     return { outcome, stored };
   }
-  if (ambiguous > 0) return { outcome, stored };
   const deleteStaleRows = Effect.gen(function* () {
     const keep = valid.map((row) => ({ meet: row.meet, name: row.name!, age: row.age, date: row.date }));
     const storedEventId = siteIdOf(federation, eventId);
     for (let call = 0; call < MAX_PRUNE_CALLS; call++) {
       yield* computing(() => budget.writeOnlyBeforeTheHardStop());
       const pruned = yield* storing(
-        (): Promise<{ deleted: number; remaining: number }> => ctx.runMutation(internal.ingest.pruneEventResults, { eventId: storedEventId, federation, keep, allowShrink }),
+        (): Promise<{ deleted: number; remaining: number; unresolved: number }> => ctx.runMutation(internal.ingest.pruneEventResults, { eventId: storedEventId, federation, keep, allowShrink }),
       );
       outcome.deleted += pruned.deleted;
-      if (pruned.remaining === 0) break;
+      if (pruned.remaining === 0) {
+        if (pruned.unresolved > 0) failures.push({ source, error: `stale results not deleted: ${ambiguousResults(pruned.unresolved)}` });
+        break;
+      }
       if (pruned.deleted === 0 || call + 1 === MAX_PRUNE_CALLS) {
         failures.push({ source, error: `${pruned.remaining} stale results still awaiting deletion` });
         break;

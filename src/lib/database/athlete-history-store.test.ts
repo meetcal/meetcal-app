@@ -105,6 +105,12 @@ describe("getAllCachedLiftingResultsForAthletes", () => {
     expect(await totals()).toEqual([[140, undefined]]);
   });
 
+  it("lists an event once when it was retitled between two saves", async () => {
+    await saveMeetLiftingResults("Meet A", [row({ meet: "Riverbend Open 2026", total: 140 })]);
+    await saveMeetLiftingResults("Meet B", [row({ meet: "Riverbend Open", total: 140 })]);
+    expect(await getAllCachedLiftingResultsForAthlete("Jane Doe")).toHaveLength(1);
+  });
+
   it("de-duplicates the same row cached under two meets", async () => {
     const shared = row({ event_id: "shared", meet: "Meet A", date: "2025-03-01" });
     await saveMeetLiftingResults("Meet A", [shared]);

@@ -5,7 +5,7 @@ import * as Effect from 'effect/Effect';
 import * as Schema from 'effect/Schema';
 import * as mupdf from 'mupdf';
 import { errorMessage } from '../convex/lib/errors';
-import { ambiguousResults, resultBatches } from '../convex/lib/results';
+import { ambiguousResults, refusedResults, resultBatches } from '../convex/lib/results';
 import { checkUsamwRows, parseUsamwRows, type PdfWord, type UsamwCheck, type UsamwResult } from '../convex/scrapers/parse/usamwResults';
 import { runScript } from './effects/run-script';
 import { attempt, UsageError } from './effects/script-error';
@@ -17,7 +17,7 @@ class PdfDownloadError extends Data.TaggedError('PdfDownloadError')<{ message: s
 class ResultsRefused extends Data.TaggedError('ResultsRefused')<{ message: string }> {}
 class IngestError extends Data.TaggedError('IngestError')<{ message: string }> {}
 
-const IngestCounts = Schema.Struct({ inserted: Schema.Finite, updated: Schema.Finite, unchanged: Schema.Finite, ambiguous: Schema.Finite });
+const IngestCounts = Schema.Struct({ inserted: Schema.Finite, updated: Schema.Finite, unchanged: Schema.Finite, ambiguous: Schema.Finite, refused: Schema.Finite });
 const decodeIngestCounts = Schema.decodeUnknownEffect(Schema.fromJsonString(IngestCounts));
 
 function driveFileId(url: string): string | null {
@@ -151,15 +151,18 @@ const ingestBatch = Effect.fnUntraced(function* (rows: UsamwResult[], incomplete
 const ingest = Effect.fnUntraced(function* (rows: UsamwResult[], incomplete: boolean, prod: boolean) {
   const totals = { inserted: 0, updated: 0, unchanged: 0 };
   let ambiguous = 0;
+  let refused = 0;
   const batches = yield* attempt(() => resultBatches(rows, INGEST_BATCH_ROWS));
   for (const batch of batches) {
     const counts = yield* ingestBatch(batch, incomplete, prod);
     ambiguous += counts.ambiguous;
+    refused += counts.refused;
     totals.inserted += counts.inserted;
     totals.updated += counts.updated;
     totals.unchanged += counts.unchanged;
   }
-  if (ambiguous) return yield* new IngestError({ message: `every row was sent, but ${ambiguousResults(ambiguous)}` });
+  const left = [...(ambiguous ? [ambiguousResults(ambiguous)] : []), ...(refused ? [refusedResults(refused)] : [])];
+  if (left.length) return yield* new IngestError({ message: `every row was sent, but ${left.join('; ')}` });
   return totals;
 });
 

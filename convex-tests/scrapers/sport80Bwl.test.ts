@@ -67,7 +67,7 @@ function deployment() {
     runMutation: async (ref: unknown, args: { rows?: Stored[]; eventId?: string; federation?: string }) => {
       if (getFunctionName(ref as never) === 'ingest:pruneEventResults') {
         pruned.push({ eventId: args.eventId ?? '', federation: args.federation });
-        return { deleted: 0, remaining: 0 };
+        return { deleted: 0, remaining: 0, unresolved: 0 };
       }
       stored.push(...(args.rows ?? []).map(({ eventId, federation, meet }) => ({ eventId, federation, meet })));
       return { inserted: args.rows?.length ?? 0, updated: 0, unchanged: 0 };
@@ -225,14 +225,14 @@ describe('the BWL backfill', () => {
 
 describe('pruning one federation’s results of an event', () => {
   const row = (name: string, federation: string) => ({ eventId: 'bwl-1049', meet: 'British Open', date: '2026-05-02', name, age: "Men's Senior 94Kg", total: 290, adaptive: false, federation });
-  const prune = handlerOf<{ eventId: string; federation?: 'USAW' | 'BWL'; keep: { meet: string; name: string; age: string | null; date: string }[]; allowShrink?: boolean }, { deleted: number; remaining: number }>(
+  const prune = handlerOf<{ eventId: string; federation?: 'USAW' | 'BWL'; keep: { meet: string; name: string; age: string | null; date: string }[]; allowShrink?: boolean }, { deleted: number; remaining: number; unresolved: number }>(
     pruneEventResults,
   );
   const keep = [{ meet: 'British Open', name: 'Rhys Jones', age: "Men's Senior 94Kg", date: '2026-05-02' }];
 
   it("deletes the BWL rows the BWL table no longer holds, and never another federation's row of the same id", async () => {
     const store = fakeMutationCtx({ lifting_results: [row('Rhys Jones', 'BWL'), row('Gone Lifter', 'BWL'), row('Also Gone', 'USAW')] });
-    expect(await prune(store.ctx, { eventId: 'bwl-1049', federation: 'BWL', keep, allowShrink: true })).toEqual({ deleted: 1, remaining: 0 });
+    expect(await prune(store.ctx, { eventId: 'bwl-1049', federation: 'BWL', keep, allowShrink: true })).toEqual({ deleted: 1, remaining: 0, unresolved: 0 });
     expect(store.rows('lifting_results').map((r) => [r.name, r.federation])).toEqual([
       ['Rhys Jones', 'BWL'],
       ['Also Gone', 'USAW'],
@@ -241,7 +241,7 @@ describe('pruning one federation’s results of an event', () => {
 
   it('prunes USAW rows only when no federation is named', async () => {
     const store = fakeMutationCtx({ lifting_results: [row('Rhys Jones', 'USAW'), row('Gone Lifter', 'BWL'), row('Also Gone', 'USAW')] });
-    expect(await prune(store.ctx, { eventId: 'bwl-1049', keep, allowShrink: true })).toEqual({ deleted: 1, remaining: 0 });
+    expect(await prune(store.ctx, { eventId: 'bwl-1049', keep, allowShrink: true })).toEqual({ deleted: 1, remaining: 0, unresolved: 0 });
     expect(store.rows('lifting_results').map((r) => [r.name, r.federation])).toEqual([
       ['Rhys Jones', 'USAW'],
       ['Gone Lifter', 'BWL'],
