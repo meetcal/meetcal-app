@@ -1,7 +1,7 @@
 export const ATHLETE_LABEL_SEPARATOR = ' · ';
 
-export function athleteLabel(name: string, wso: string | undefined, category: string | null, club?: string): string {
-  return [name, wso?.trim() || 'Unknown WSO', category ?? 'Unknown Age Category', club?.trim()].filter(Boolean).join(ATHLETE_LABEL_SEPARATOR);
+export function athleteLabel(name: string, wso: string | undefined, category: string | null): string {
+  return [name, wso?.trim() || 'Unknown WSO', category ?? 'Unknown Age Category'].join(ATHLETE_LABEL_SEPARATOR);
 }
 
 export function numberedLabels(labels: readonly string[]): string[] {

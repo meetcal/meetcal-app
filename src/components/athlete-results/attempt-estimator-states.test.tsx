@@ -214,8 +214,8 @@ describe("attempt estimator states", () => {
         { deep: false },
       );
     const shown = textOf(tree);
-    expect(shown).toContain("Taylor Example · Carolina · Senior · East");
-    expect(shown).toContain("Taylor Example · Carolina · Senior · West");
+    expect(shown).toContain("Taylor Example · East");
+    expect(shown).toContain("Taylor Example · West");
     expect(shown).not.toContain(row.memberId);
     const expanded = () => headings().map((button) => button.props.accessibilityState.expanded);
     expect(expanded()).toEqual([false, false]);

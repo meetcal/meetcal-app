@@ -1,6 +1,6 @@
 import { groupBy } from '../../convex/lib/groupBy';
 import { countedLifterOf, soleLifter } from '../../convex/lib/lifterKeys';
-import { athleteLabel, numberedLabels } from '../../convex/lib/names';
+import { ATHLETE_LABEL_SEPARATOR, numberedLabels } from '../../convex/lib/names';
 import { getAgeCategory } from '@/lib/start-list-utils';
 import { rowsForRequest, rowsOfMembership } from '@/lib/athlete-results-route';
 import { distinctLifts } from '../../convex/lib/performances';
@@ -211,6 +211,19 @@ function countedResults(history: AthleteMeetResult[], request: { name: string; m
   return hasNamesakeEntrant ? [] : matched;
 }
 
+function distinguishingLabel(athlete: LiftResult, namesakes: readonly LiftResult[]): string {
+  if (namesakes.length < 2) return athlete.name;
+  const traits = [
+    ({ wso }: LiftResult) => wso?.trim() ?? '',
+    ({ age }: LiftResult) => getAgeCategory(age),
+    ({ club }: LiftResult) => club.trim(),
+  ];
+  const distinctValues = (trait: (entrant: LiftResult) => string) => new Set(namesakes.map(trait)).size;
+  const separating = traits.find((trait) => distinctValues(trait) === namesakes.length);
+  const shown = separating ? [separating] : traits.filter((trait) => distinctValues(trait) > 1);
+  return [athlete.name, ...shown.map((trait) => trait(athlete))].filter(Boolean).join(ATHLETE_LABEL_SEPARATOR);
+}
+
 function estimateProfiles(athletes: LiftResult[], results: readonly AthleteMeetResult[]) {
   const rows = recentRowsByAthlete(results);
   const names = groupBy(athletes, ({ name }) => normalizeAthleteName(name));
@@ -218,8 +231,8 @@ function estimateProfiles(athletes: LiftResult[], results: readonly AthleteMeetR
   const sharedName = (name: string) => (names.get(normalizeAthleteName(name))?.length ?? 0) > 1;
   const hasNamesakeEntrant = (name: string, memberId: string) =>
     sharedName(name) && !(memberId && names.get(normalizeAthleteName(name))?.every((entry) => entry.memberId === memberId));
-  const labels = numberedLabels(athletes.map(({ name, wso, age, club }) =>
-    sharedName(name) ? athleteLabel(name, wso, getAgeCategory(age), club) : name));
+  const labels = numberedLabels(athletes.map((athlete) =>
+    distinguishingLabel(athlete, names.get(normalizeAthleteName(athlete.name)) ?? [athlete])));
   return athletes.map(({ name, memberId }, index) => {
     const history = rows.get(normalizeAthleteName(name)) ?? [];
     const own = countedResults(history, { name, membership: memberId }, hasNamesakeEntrant(name, memberId));
