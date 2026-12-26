@@ -1058,6 +1058,29 @@ describe("SelectedMeetProvider persisted selection", () => {
       act(() => tree.unmount());
     });
 
+    it("goes back to the meet the launch opened while the choice was still being looked up", async () => {
+      const launched = deferred<Meet | null>();
+      const chosen = deferred<Meet | null>();
+      await AsyncStorage.setItem(SELECTED_MEET_KEY, "Archived Meet");
+      mockFetchApiMeets.mockResolvedValue([makeMeet("Window Meet")]);
+      mockFetchApiMeetByName.mockImplementation((name) => (name === "Archived Meet" ? launched.promise : chosen.promise));
+      const tree = await mount();
+      let choice!: Promise<unknown>;
+      act(() => {
+        choice = captured!.setSelectedMeet("Elsewhere Meet" as MeetName).catch((error: unknown) => error);
+      });
+      await act(async () => launched.resolve(makeMeet("Archived Meet")));
+      await flushEffects();
+      expect(captured!.selectedMeet).toBe("Archived Meet");
+
+      jest.mocked(AsyncStorage.setItem).mockRejectedValueOnce(disk);
+      await act(async () => chosen.resolve(makeMeet("Elsewhere Meet")));
+      await expect(choice).resolves.toBe(disk);
+      await flushEffects();
+      expect(captured!.selectedMeet).toBe("Archived Meet");
+      act(() => tree.unmount());
+    });
+
     it("goes back to the meet that was open when a bug stops a choice", async () => {
       mockFetchApiMeets.mockResolvedValue([makeMeet("Window Meet"), makeMeet("Later Meet")]);
       const tree = await mount();
