@@ -1,7 +1,12 @@
-import { isRecord } from '@/lib/is-record';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import * as Data from 'effect/Data';
+import * as Effect from 'effect/Effect';
+
 import { MeetName } from '@/data/types/meet';
 import { isAccountDeleted } from '@/lib/deleted-accounts';
+import { logged, removeStored, storage, storedText, StorageFailed } from '@/lib/device-storage';
+import { bugsAsFailures, caught, type Caught } from '@/lib/effects';
+import { isRecord } from '@/lib/is-record';
 import { getSavedSessionsKey } from '@/utils/session';
 
 export interface SavedSession {
@@ -109,11 +114,7 @@ export interface SavedSessionsStore {
   publish: (sessions: SavedSession[]) => void;
 }
 
-export async function readStoredSessions(
-  store: SavedSessionsStore,
-  userId: string | null,
-  forceStorageRead = false,
-): Promise<SavedSession[]> {
+export const storedSessions = Effect.fnUntraced(function* (store: SavedSessionsStore, userId: string | null, forceStorageRead = false) {
   if (!userId) return [];
   const { cache } = store;
   if (isAccountDeleted(userId)) {
@@ -121,13 +122,10 @@ export async function readStoredSessions(
     return [];
   }
   const sameOwner = cache.owner === userId;
-  if (!forceStorageRead && sameOwner && cache.raw !== null) {
-    return cache.sessions;
-  }
-  const raw = await AsyncStorage.getItem(getSavedSessionsKey(userId));
-  if (sameOwner && raw && raw === cache.raw) {
-    return cache.sessions;
-  }
+  if (!forceStorageRead && sameOwner && cache.raw !== null) return cache.sessions;
+
+  const raw = yield* storedText(getSavedSessionsKey(userId));
+  if (sameOwner && raw && raw === cache.raw) return cache.sessions;
 
   const parsedSessions = parseStoredSessions(raw).filter((session) => session.meet);
   if (store.isActive(userId)) {
@@ -136,63 +134,65 @@ export async function readStoredSessions(
     cache.sessions = parsedSessions;
   }
   return parsedSessions;
-}
+});
 
 export class UnconfirmedSessionWrite extends Error {}
 
+class SessionWriteUnconfirmed extends Data.TaggedError('SessionWriteUnconfirmed')<Caught> {}
+
 const MAX_WRITE_CONFIRMATION_READS = 3;
 
-export async function writeSessionData(userId: string, key: string, value: string): Promise<void> {
-  if (isAccountDeleted(userId)) return;
-  let failure: unknown;
-  try {
-    await AsyncStorage.setItem(key, value);
-  } catch (error) {
-    failure = error;
+const confirmedWrite = Effect.fnUntraced(function* (key: string, value: string) {
+  const failure = yield* storage(() => AsyncStorage.setItem(key, value)).pipe(
+    Effect.as(undefined),
+    Effect.catch((failed) => Effect.succeed(failed)),
+  );
+  const mismatches: (string | null)[] = [];
+  for (let attempt = 0; attempt < MAX_WRITE_CONFIRMATION_READS; attempt += 1) {
+    const stored = yield* storedText(key).pipe(Effect.catch(() => Effect.succeed(undefined)));
+    if (stored === value) return;
+    if (stored !== undefined) mismatches.push(stored);
   }
-  try {
-    const mismatches: (string | null)[] = [];
-    for (let attempt = 0; attempt < MAX_WRITE_CONFIRMATION_READS; attempt += 1) {
-      const stored = await AsyncStorage.getItem(key).catch(() => undefined);
-      if (stored === value) return;
-      if (stored !== undefined) mismatches.push(stored);
-    }
-    if (mismatches.length === MAX_WRITE_CONFIRMATION_READS && new Set(mismatches).size === 1) {
-      throw failure ?? new Error('Saved sessions: write did not persist');
-    }
-    throw new UnconfirmedSessionWrite('Saved sessions: write could not be confirmed', { cause: failure });
-  } finally {
-    if (isAccountDeleted(userId)) await AsyncStorage.removeItem(key);
+  if (mismatches.length === MAX_WRITE_CONFIRMATION_READS && new Set(mismatches).size === 1) {
+    return yield* failure ?? new StorageFailed(caught(new Error('Saved sessions: write did not persist')));
   }
-}
+  return yield* new SessionWriteUnconfirmed(
+    caught(new UnconfirmedSessionWrite('Saved sessions: write could not be confirmed', { cause: failure?.cause })),
+  );
+});
 
-export async function commitStoredSessions(
+export const sessionDataWritten = Effect.fnUntraced(function* (userId: string, key: string, value: string) {
+  if (isAccountDeleted(userId)) return;
+  const written = yield* Effect.result(confirmedWrite(key, value));
+  if (isAccountDeleted(userId)) yield* removeStored(key);
+  yield* Effect.fromResult(written);
+});
+
+export const sessionsCommitted = Effect.fnUntraced(function* (
   store: SavedSessionsStore,
   userId: string | null,
   nextSessions: SavedSession[],
-): Promise<void> {
+) {
   if (!userId || !store.isActive(userId) || isAccountDeleted(userId)) return;
   const { cache } = store;
   const serialized = JSON.stringify(nextSessions);
   const unchanged = cache.owner === userId && cache.raw === serialized;
   if (!unchanged) {
-    await writeSessionData(userId, getSavedSessionsKey(userId), serialized);
+    yield* sessionDataWritten(userId, getSavedSessionsKey(userId), serialized);
     if (!store.isActive(userId)) return;
     cache.raw = serialized;
     cache.sessions = nextSessions;
   }
   cache.owner = userId;
   store.publish(cache.sessions);
-}
+});
 
-export async function removeStoredSessions(
-  store: SavedSessionsStore,
-  userId: string,
-): Promise<void> {
-  await AsyncStorage.removeItem(getSavedSessionsKey(userId));
+export const storedSessionsRemoved = Effect.fnUntraced(function* (store: SavedSessionsStore, userId: string) {
+  const key = getSavedSessionsKey(userId);
+  yield* removeStored(key);
   if (!store.isActive(userId)) return;
-  if (await AsyncStorage.getItem(getSavedSessionsKey(userId)) !== null) {
-    throw new Error('Saved sessions: removal did not persist');
+  if ((yield* storedText(key)) !== null) {
+    return yield* new StorageFailed(caught(new Error('Saved sessions: removal did not persist')));
   }
   if (!store.isActive(userId)) return;
   const { cache } = store;
@@ -200,17 +200,13 @@ export async function removeStoredSessions(
   cache.raw = null;
   cache.sessions = [];
   store.publish([]);
-}
+});
 
-export async function reloadStoredSessionsFallback(
-  store: SavedSessionsStore,
-  userId: string,
-  read: () => Promise<SavedSession[]>,
-): Promise<void> {
-  try {
-    const saved = await read();
-    if (store.isActive(userId)) store.publish(saved);
-  } catch (localError) {
-    console.error('Error loading saved sessions from AsyncStorage fallback:', localError);
-  }
-}
+export const storedSessionsShown = <E>(store: SavedSessionsStore, userId: string, read: Effect.Effect<SavedSession[], E>) =>
+  read.pipe(
+    Effect.map((saved) => {
+      if (store.isActive(userId)) store.publish(saved);
+    }),
+    bugsAsFailures,
+    Effect.catch(logged('Error loading saved sessions from AsyncStorage fallback:')),
+  );

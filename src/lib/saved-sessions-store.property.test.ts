@@ -1,14 +1,16 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as fc from 'fast-check';
 
+import { promised } from '@/lib/effects';
 import {
   createSavedSessionsCache,
   parseStoredSessions,
-  readStoredSessions,
-  reloadStoredSessionsFallback,
+  storedSessions,
+  storedSessionsShown,
   type SavedSession,
   type SavedSessionsStore,
 } from '@/lib/saved-sessions-store';
+import { readStoredSessions } from '@/test-support/promised';
 import { corruptedArb, hostileStringArb, hostileValueArb } from '@/test-support/arbitraries';
 import { faultPlanArb, installStorageChaos, storageFaultArb } from '@/test-support/chaos';
 import { getSavedSessionsKey } from '@/utils/session';
@@ -169,7 +171,7 @@ describe('reading the stored list under storage chaos', () => {
         const { store, published } = makeStore(USER);
         const chaos = installStorageChaos(plan);
         try {
-          await reloadStoredSessionsFallback(store, USER, () => readStoredSessions(store, USER, true));
+          await promised(storedSessionsShown(store, USER, storedSessions(store, USER, true)));
         } finally {
           chaos.restore();
         }

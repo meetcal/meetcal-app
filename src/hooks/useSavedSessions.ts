@@ -19,14 +19,15 @@ import {
   readOutbox,
 } from '@/lib/saved-sessions-outbox';
 import { clearAccountDeleted, isAccountDeleted, onAccountDeleted } from '@/lib/deleted-accounts';
+import { promised } from '@/lib/effects';
 import { createSerialQueue } from '@/lib/saved-sessions-queue';
 import {
   clearSavedSessionsCache,
-  commitStoredSessions,
   createSavedSessionsCache,
-  readStoredSessions as readStoredSessionsFor,
   type SavedSession,
   type SavedSessionsStore,
+  sessionsCommitted,
+  storedSessions as storedSessionsFor,
 } from '@/lib/saved-sessions-store';
 import {
   createLoadChain,
@@ -188,12 +189,12 @@ export function useSavedSessions() {
   }, [canSyncWidget, selectedMeet, savedSessions]);
 
   const commitSessions = useCallback(
-    (nextSessions: SavedSession[]) => commitStoredSessions(store, activeUserId, nextSessions),
+    (nextSessions: SavedSession[]) => promised(sessionsCommitted(store, activeUserId, nextSessions)),
     [activeUserId, store],
   );
 
   const readStoredSessions = useCallback(
-    (forceStorageRead = false) => readStoredSessionsFor(store, activeUserId, forceStorageRead),
+    (forceStorageRead = false) => promised(storedSessionsFor(store, activeUserId, forceStorageRead)),
     [activeUserId, store],
   );
 

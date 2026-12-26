@@ -1,9 +1,11 @@
+import AsyncStorage from "@react-native-async-storage/async-storage";
 import React from "react";
 import { AppState, type AppStateStatus } from "react-native";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
 
 import { useWatchSync, WATCH_SNAPSHOT_DEBOUNCE_MS } from "@/hooks/useWatchSync";
 import type { SavedSession } from "@/lib/saved-sessions-store";
+import { recordSessionEdits } from "@/test-support/promised";
 import type { WatchChange, WatchSnapshot } from "@/utils/watchContract";
 
 const MEET = "2026 Test Open";
@@ -123,6 +125,14 @@ describe("useWatchSync", () => {
       saved_sessions: [{ id: session.id }],
       handled_changes: [],
     });
+  });
+
+  it("leaves a session alone that was edited on the phone after the watch removed it", async () => {
+    await recordSessionEdits("user_1", [session.id], removal.changed_at_ms + 1);
+    mockReceived = [removal];
+    await render();
+    expect(mockRemoveSession).not.toHaveBeenCalled();
+    await AsyncStorage.clear();
   });
 
   it("sends nothing until the sessions and the meet have loaded", async () => {
