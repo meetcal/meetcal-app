@@ -39,7 +39,7 @@ fn rejects_wrapped_with_invalid_year() {
     assert!(Cli::try_parse_from(["meetcal", "wrapped", "Name", "--year", "2101"]).is_err());
 }
 
-const ATHLETE: &str = r#"{"status":"success","value":{"kind":"athlete","name":"Maddisen Mohnsen","stats":{"averageTotal":262.5,"bestCleanJerk":150.0,"bestSnatch":113.0,"bestTotal":263.0,"favoriteAttempt":1.0,"improvementFromFirst":1.0,"longestMakeStreak":8.0,"makePercentage":83.33333333333334,"topMeet":"2024 Carolinas WSO Championships","totalMeets":2.0,"totalWeightLifted":1275.0,"yearRank":"Rising Star"}}}"#;
+const ATHLETE: &str = r#"{"status":"success","value":{"kind":"athlete","name":"Maddisen Mohnsen","stats":{"averageTotal":262.5,"bestCleanJerk":150.0,"bestSnatch":113.0,"bestTotal":263.0,"favoriteAttempt":1.0,"improvementFromFirst":1.0,"longestMakeStreak":8.0,"makePercentage":83.33333333333334,"attemptsTaken":12.0,"topMeet":"2024 Carolinas WSO Championships","totalMeets":2.0,"totalWeightLifted":1275.0,"yearRank":"Rising Star"}}}"#;
 
 #[tokio::test]
 async fn wrapped_is_a_public_read_of_the_exact_name() {
