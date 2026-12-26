@@ -964,10 +964,14 @@ it('counts a result matched to someone else with that person\'s other unlinked r
   expect(await clubStatsAt(t, later.meet, 'Summit WL')).toMatchObject({ athlete_results: [{ total: 260, is_pr: true }] });
 });
 
-it('credits no club by guess when two namesakes at a meet are entered under numbers that name no lifter', async () => {
-  const t = await matchedToAnother();
+async function expectNoClubCredited(t: Awaited<ReturnType<typeof backend>>) {
   await enter(t, [{ meet, name, memberId: '1', club: 'Harbor WL' }, { meet, name, memberId: '2', club: 'Summit WL' }]);
   for (const club of ['Harbor WL', 'Summit WL']) expect(await clubStatsAt(t, meet, club)).toMatchObject({ total_weight_lifted: 0, athlete_results: [] });
+}
+
+it('credits no club by guess when two namesakes at a meet are entered under numbers that name no lifter', async () => {
+  const t = await matchedToAnother();
+  await expectNoClubCredited(t);
 });
 
 it('gives a member none of a shared name\'s unlinked results, while the name\'s matches stand and while they wait again', async () => {
@@ -1162,8 +1166,7 @@ it('places every settled namesake by the class their entries agree on, and by no
 it('credits no club with an unlinked result of a name that waits at the meet', async () => {
   const t = await backend();
   await t.mutation(internal.ingest.upsertLiftingResults, { rows: [first, heavier, { ...juniorFirst, snatchBest: 70, total: 150 }] });
-  await enter(t, [{ meet, name, memberId: '1', club: 'Harbor WL' }, { meet, name, memberId: '2', club: 'Summit WL' }]);
-  for (const club of ['Harbor WL', 'Summit WL']) expect(await clubStatsAt(t, meet, club)).toMatchObject({ total_weight_lifted: 0, athlete_results: [] });
+  await expectNoClubCredited(t);
 });
 
 it('gives no one below a medal when a namesake\'s entry is unclear, and keeps the credit when one club holds both entries', async () => {
