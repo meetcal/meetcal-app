@@ -1,9 +1,11 @@
+const plainEffectYields = require('./metro/plain-effect-yields');
+
 module.exports = function (api) {
   api.cache(true);
   return {
     presets: ['babel-preset-expo'],
     plugins: [
-      './metro/plain-effect-yields',
+      [plainEffectYields, { version: plainEffectYields.version }],
       [
         'babel-plugin-module-resolver',
         {

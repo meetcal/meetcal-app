@@ -1,3 +1,5 @@
+const { createHash } = require("node:crypto");
+const { readFileSync } = require("node:fs");
 const path = require("node:path");
 
 const APP_SOURCE = path.join(__dirname, "..", "src") + path.sep;
@@ -12,7 +14,7 @@ const writtenDelegations = {
   },
 };
 
-module.exports = function plainEffectYields() {
+function plainEffectYields() {
   return {
     name: "plain-effect-yields",
     visitor: {
@@ -21,4 +23,8 @@ module.exports = function plainEffectYields() {
       },
     },
   };
-};
+}
+
+plainEffectYields.version = createHash("sha256").update(readFileSync(__filename)).digest("hex");
+
+module.exports = plainEffectYields;
