@@ -146,7 +146,8 @@ export function athleteResultsOf(request: AthleteRequest, answered: AnsweredPage
       yield* Atom.update(view, (current) => loadStarted(page ?? (current.rowsSource === null ? NOTHING_SHOWN : current)));
       if (page?.choice) return;
 
-      const asking = yield* Effect.forkChild(Effect.result(bugsAsFailures(athleteLookup(request))), { startImmediately: true });
+      const asked = athleteLookup(request).pipe(bugsReported('Asking for the athlete results hit a bug'), Effect.result);
+      const asking = yield* Effect.forkChild(asked, { startImmediately: true });
       if ((yield* sourceOnScreen) === null) yield* savedCopyShown;
       const answer = yield* Fiber.join(asking);
       yield* Result.isSuccess(answer) ? answerRead(answer.success, keepsForOffline) : requestFailed(answer.failure);

@@ -503,7 +503,7 @@ describe('loading athlete results with a browsed copy', () => {
   it.each([
     ['the saved copy', 'Reading the saved athlete results hit a bug', { readBrowsed: 'bug' }, 'shown'],
     ['the downloaded copy', 'Reading the downloaded athlete results hit a bug', { readOffline: 'bug' }, 'shown'],
-    ['the request', 'Error fetching athlete results:', { fetchFull: 'bug' }, 'failed'],
+    ['the request', 'Asking for the athlete results hit a bug', { fetchFull: 'bug' }, 'failed'],
   ] as const)('ends the load when %s hits a bug, and reports it', async (_step, message, buggy, outcome) => {
     const bug = new TypeError('not a function');
     const { load, painted } = makeLoad({ fetchFull: async () => api(row('API')) });
@@ -513,6 +513,15 @@ describe('loading athlete results with a browsed copy', () => {
     await expect(screen.settled()).resolves.toBe(outcome);
     expect(screen.current()).toMatchObject({ loading: false, loadFailed: outcome === 'failed' });
     expect(console.error).toHaveBeenCalledWith(message, bug);
+  });
+
+  it('reports a bug in the request while saved results stay on screen', async () => {
+    mockBugIn = 'fetchFull';
+    mockBug = new TypeError('not a function');
+    const { load, painted } = makeLoad({ readBrowsed: async () => saved(row('Kept')) });
+    await expect(outcomeOf({ load, painted })).resolves.toBe('kept-stale');
+    expect(painted.map((paint) => paint.meets)).toEqual([['Kept']]);
+    expect(console.error).toHaveBeenCalledWith('Asking for the athlete results hit a bug', mockBug);
   });
 
   it('shows the answer and reports a bug met while keeping it', async () => {
