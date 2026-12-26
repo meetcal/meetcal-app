@@ -4,7 +4,6 @@ import type { MeetName } from "@/data/types/meet";
 import { setApiTransportForTests } from "@/lib/api/transport";
 import { clearMeetData } from "@/lib/database/meet-data-clears";
 import { getMeetData } from "@/lib/database/meet-data-reads";
-import { markMeetExplicitlyDownloaded } from "@/lib/database/meet-downloads-registry";
 import { prefetchCriticalMeetData, ROSTER_PREFETCH_AFTER_FIRST_SCREEN_MS, ROSTER_PREFETCH_MAX_DEFER_MS, warmMeetData } from "@/lib/database/meet-manager";
 import { athletesStorageKey } from "@/lib/database/offline-storage-keys";
 import * as networkUtils from "@/lib/networkUtils";
@@ -14,6 +13,7 @@ import { apiFailure } from "@/test-support/recording-transport";
 import { clearStorage, isStored, seedStorage, storedJson } from "@/test-support/stored";
 import { subscribeTestUser } from "@/test-support/subscriber";
 import { athleteRow } from "@/test-support/wire-rows";
+import { markMeetExplicitlyDownloaded } from "@/test-support/promised";
 
 const MEET = "Opened Meet" as MeetName;
 const FULL_PREFETCH_DELAY_MS = 5000;

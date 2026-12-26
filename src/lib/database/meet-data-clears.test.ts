@@ -4,13 +4,13 @@ import { clearAllMeetData, clearMeetData, storedMeets } from "@/lib/database/mee
 import { promised } from "@/lib/effects";
 import { clearExpiredDownloadedMeets } from "@/lib/database/downloaded-meet-expiry";
 import { PACKAGE_ETAG_STORAGE_KEY } from "@/lib/database/package-etags";
-import { getExplicitlyDownloadedMeetIds, markMeetExplicitlyDownloaded } from "@/lib/database/meet-downloads-registry";
+import { getExplicitlyDownloadedMeetIds } from "@/lib/database/meet-downloads-registry";
 import { getMeetData } from "@/lib/database/meet-data-reads";
 import { initStore } from "@/lib/database/offline-store-index";
 import { saveMeetAthletes } from "@/lib/database/meet-data-saves";
 import { captureClearEpoch, registerInFlightPrefetchSettler, resetOfflineClearsForTests, wasClearedSince } from "@/lib/database/offline-clears";
 import { clearStorage, isStored, removeStoredItem, storeItem, storedItem, storedKeys } from "@/test-support/stored";
-import { clearImplicitMeetData, savePackageEtag } from "@/test-support/promised";
+import { clearImplicitMeetData, markMeetExplicitlyDownloaded, savePackageEtag } from "@/test-support/promised";
 
 let mockTrustedNow: () => Date | null = () => new Date();
 

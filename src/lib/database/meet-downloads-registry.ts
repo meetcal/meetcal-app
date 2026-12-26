@@ -71,9 +71,8 @@ export const downloadForgotten = (meetId: MeetName) =>
     Effect.catchTag('StoredUnreadable', logged('Left the damaged list of downloads as it is:')),
   );
 
-export function markMeetExplicitlyDownloaded(meetId: MeetName, downloaded: boolean, options?: { endDate?: string }): Promise<void> {
-  return promised(downloaded ? inTurn(explicitDownloadsWrites, downloadAdded(meetId, options?.endDate)) : downloadForgotten(meetId));
-}
+export const downloadRecorded = (meetId: MeetName, endDate?: string) =>
+  inTurn(explicitDownloadsWrites, downloadAdded(meetId, endDate));
 
 export const allDownloadsForgotten = inTurn(explicitDownloadsWrites, removeStored(EXPLICIT_MEET_DOWNLOADS_KEY));
 
@@ -112,10 +111,8 @@ export function getExplicitlyDownloadedMeetIds(): Promise<Set<string>> {
   return promised(downloadedMeetIds);
 }
 
-export async function getExplicitMeetDownloadEntries(): Promise<{ meet: MeetName; endDate?: string }[]> {
-  const downloads = await promised(storedDownloads);
-  return Object.entries(downloads).map(([meet, entry]) => ({
-    meet: meet as MeetName,
-    ...(entry.endDate ? { endDate: entry.endDate } : {}),
-  }));
-}
+export const recordedDownloads = storedDownloads.pipe(
+  Effect.map((downloads) =>
+    Object.entries(downloads).map(([meet, { endDate }]) => ({ meet: meet as MeetName, ...(endDate ? { endDate } : {}) })),
+  ),
+);

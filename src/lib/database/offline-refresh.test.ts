@@ -16,7 +16,8 @@ jest.mock("@/lib/database/meet-manager", () => ({
 
 const mockMark = jest.fn(async (..._args: unknown[]) => {});
 jest.mock("@/lib/database/meet-downloads-registry", () => ({
-  markMeetExplicitlyDownloaded: (...args: unknown[]) => mockMark(...args),
+  downloadRecorded: (...args: unknown[]) =>
+    jest.requireActual<typeof import("effect/Effect")>("effect/Effect").promise(() => mockMark(...args)),
 }));
 
 beforeEach(() => {
@@ -62,7 +63,7 @@ describe("refreshOfflineDownloads", () => {
       connectionLost: false,
     });
     expect(mockPrefetchMeetData).toHaveBeenCalledWith("Meet A", { forceHistoryRefresh: true });
-    expect(mockMark.mock.calls).toEqual([["Meet A", true, { endDate: "2099-06-22" }]]);
+    expect(mockMark.mock.calls).toEqual([["Meet A", "2099-06-22"]]);
   });
 
   it("does nothing offline", async () => {

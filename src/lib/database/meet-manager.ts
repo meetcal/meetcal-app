@@ -13,7 +13,7 @@ import { orphanedHistoryPruned } from '@/lib/database/athlete-history-clears';
 import { meetAthletesSaved, storedRosterCurrent } from '@/lib/database/meet-data-saves';
 import { isNetworkAvailable } from '@/lib/networkUtils';
 import { freshMeetPackage } from '@/lib/api/meet-package-api';
-import { caught, promised, thrownError } from '@/lib/effects';
+import { attempting, promised, thrownError } from '@/lib/effects';
 import { latestRoster } from './queries';
 import { requireStored, scheduleResource } from './schedule-resource';
 import { ATTEMPT_HISTORY_YEARS, getHistoryCutoffDate } from '@/utils/dateTime';
@@ -173,7 +173,7 @@ const criticalMeetPrefetched = Effect.fnUntraced(function* (meet: MeetName, rost
   const startedAt = captureClearEpoch();
   const [schedule, roster] = yield* Effect.all(
     [
-      Effect.result(Effect.tryPromise(() => scheduleResource.revalidate(meet).then(requireStored))),
+      Effect.result(attempting(() => scheduleResource.revalidate(meet).then(requireStored))),
       Effect.result(turn ? rosterSyncedInTurn(meet, startedAt, turn) : rosterSynced(meet, startedAt)),
     ],
     { concurrency: 'unbounded' },
@@ -208,7 +208,7 @@ const downloadRefreshedLater = Effect.fnUntraced(function* (meet: MeetName) {
   yield* Effect.promise(() => waitForClears(meet));
   const epoch = captureClearEpoch();
   if (!(yield* explicitlyDownloaded(meet)) || wasClearedSince(meet, epoch)) return;
-  yield* Effect.tryPromise({ try: () => prefetchMeetData(meet), catch: caught }).pipe(
+  yield* attempting(() => prefetchMeetData(meet)).pipe(
     Effect.catch(({ cause }) =>
       Effect.sync(() => {
         if (cause instanceof PrefetchCancelledError) devLog('Deferred full meet prefetch stopped by a clear', { meet });

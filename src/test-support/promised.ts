@@ -7,8 +7,9 @@ import { orphanedHistoryPruned } from '@/lib/database/athlete-history-clears';
 import { athleteHistoryDownloaded, athleteHistoryPlanned, type HistoryPass } from '@/lib/database/athlete-history-download';
 import { athleteHistoriesSaved, namesWithoutHistory } from '@/lib/database/athlete-history-store';
 import { historyDownloadPlanned, historySynced, historySyncedAt, pendingHistory, pendingHistorySaved, pendingNamesSaved } from '@/lib/database/history-download-state';
-import { meetAccessTouched, oldMeetDataCleanedUp } from '@/lib/database/meet-cache-eviction';
+import { cachedMeetsListCleared, meetAccessTouched, oldMeetDataCleanedUp } from '@/lib/database/meet-cache-eviction';
 import { implicitMeetDataCleared } from '@/lib/database/meet-data-clears';
+import { downloadForgotten, downloadRecorded, recordedDownloads } from '@/lib/database/meet-downloads-registry';
 import { storedMeetResults } from '@/lib/database/meet-data-reads';
 import { meetLiftingResultsSaved } from '@/lib/database/meet-data-saves';
 import { meetAthletesSyncedAt, meetEntryUpdated } from '@/lib/database/offline-store-index';
@@ -29,6 +30,10 @@ export const clearImplicitMeetData = promising(implicitMeetDataCleared);
 export const pruneOrphanedAthleteHistory = promising(orphanedHistoryPruned);
 
 export const touchMeetAccess = promising(meetAccessTouched);
+export const clearCachedMeetsList = promising(() => cachedMeetsListCleared);
+export const markMeetExplicitlyDownloaded = (meet: string, downloaded: boolean, options?: { endDate?: string }) =>
+  promised(downloaded ? downloadRecorded(meet, options?.endDate) : downloadForgotten(meet));
+export const getExplicitMeetDownloadEntries = promising(() => recordedDownloads);
 export const cleanupOldMeetData = promising(() => oldMeetDataCleanedUp);
 export const updateMeetEntry = promising(meetEntryUpdated);
 export const getMeetAthletesSyncedAt = promising(meetAthletesSyncedAt);

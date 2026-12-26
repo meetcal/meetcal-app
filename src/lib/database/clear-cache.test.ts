@@ -9,8 +9,9 @@ import {
 import { clearCachedMeetData, clearCacheToast } from "@/lib/database/clear-cache";
 import { MEETS_LIST_CACHE_KEY } from "@/lib/database/meets-list-cache";
 import { BROWSE_CACHE_KEYS } from "@/lib/database/offline-cache";
+import * as Effect from "effect/Effect";
 import * as meetDataClears from "@/lib/database/meet-data-clears";
-import { getExplicitMeetDownloadEntries, markMeetExplicitlyDownloaded } from "@/lib/database/meet-downloads-registry";
+import { getExplicitMeetDownloadEntries, markMeetExplicitlyDownloaded } from "@/test-support/promised";
 
 const mockPrefetchMeetData = jest.fn(async (_meet: string, _options?: unknown) => {});
 let mockTrustedNow: Date | null = null;
@@ -212,7 +213,7 @@ describe("clearCachedMeetData", () => {
   });
 
   it("reports meets it could not clear instead of success", async () => {
-    jest.spyOn(meetDataClears, "clearAllMeetData").mockResolvedValueOnce({ failed: 2 });
+    jest.replaceProperty(meetDataClears, "everyMeetCleared", Effect.succeed({ failed: 2 }));
 
     const outcome = await clearCachedMeetData(deps());
 

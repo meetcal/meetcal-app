@@ -67,7 +67,8 @@ jest.mock("@/lib/database/meet-data-clears", () => ({
 }));
 jest.mock("@/lib/database/meet-downloads-registry", () => ({
   getExplicitlyDownloadedMeetIds: () => mockGetExplicitlyDownloadedMeetIds(),
-  markMeetExplicitlyDownloaded: (...args: unknown[]) => mockMarkMeetExplicitlyDownloaded(...args),
+  downloadRecorded: (meet: string, endDate?: string) =>
+    jest.requireActual<typeof import("effect/Effect")>("effect/Effect").promise(() => mockMarkMeetExplicitlyDownloaded(meet, true, { endDate })),
 }));
 jest.mock("@/lib/database/offline-store-index", () => ({ getLastSyncTime: async () => 1 }));
 

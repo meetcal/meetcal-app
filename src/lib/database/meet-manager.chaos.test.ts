@@ -9,7 +9,6 @@ import type { ApiCall, Transport } from '@/lib/api/transport';
 import { prefetchMeetData, warmMeetData } from '@/lib/database/meet-manager';
 import { HISTORY_DEFERRED_RETRY_DELAY_MS } from '@/lib/database/athlete-history-download';
 import { getAllCachedLiftingResultsForAthlete } from '@/lib/database/athlete-history-store';
-import { markMeetExplicitlyDownloaded } from '@/lib/database/meet-downloads-registry';
 import { corruptedArb, hostileStringArb } from '@/test-support/arbitraries';
 import {
   faultPlanArb,
@@ -25,7 +24,7 @@ import { itemAt, valueAt } from '@/test-support/checked-access';
 import { isPremiumCall, setAccessPassSource } from '@/lib/api/premium-queries';
 import { storedItem } from '@/test-support/stored';
 import { subscribeTestUser } from '@/test-support/subscriber';
-import { findAthleteNamesWithoutHistory, planAthleteHistory, runAthleteHistory } from '@/test-support/promised';
+import { findAthleteNamesWithoutHistory, markMeetExplicitlyDownloaded, planAthleteHistory, runAthleteHistory } from '@/test-support/promised';
 
 beforeEach(subscribeTestUser);
 
