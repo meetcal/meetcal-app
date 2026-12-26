@@ -12,9 +12,11 @@ use crate::shared::{
 };
 use crate::utils::api::queries;
 use crate::utils::atlas::AtlasSurface;
+use leptos::leptos_dom::helpers::{TimeoutHandle, set_timeout_with_handle};
 use leptos::prelude::*;
 use meetcal_wire::answers::{Athlete, LiftingResult, Meet, ScheduleRow};
 use meetcal_wire::names::fold;
+use std::time::Duration;
 
 fn session(value: Option<f64>) -> String {
     value
@@ -68,6 +70,7 @@ enum MeetSection {
 }
 
 const SECTION_PARAM: &str = "section";
+const SECTION_INTENT_DWELL: Duration = Duration::from_millis(65);
 
 impl MeetSection {
     const ALL: [MeetSection; 3] = [Self::Schedule, Self::StartList, Self::Results];
@@ -125,10 +128,40 @@ pub fn MeetCenter() -> impl IntoView {
         );
     });
     let meets = load_meet_catalog();
+    let expected = RwSignal::new(None::<(MeetSection, String)>);
+    let expect = move |tab| {
+        meet.try_with_untracked(|meet| expected.try_set(Some((tab, meet.clone()))));
+    };
+    let dwelling = StoredValue::new_local(None::<TimeoutHandle>);
+    let stop_dwelling = move || {
+        if let Some(timer) = dwelling.try_update_value(Option::take).flatten() {
+            timer.clear();
+        }
+    };
+    let dwell_on = move |tab| {
+        if dwelling.with_value(Option::is_some) {
+            return;
+        }
+        if let Ok(timer) = set_timeout_with_handle(
+            move || {
+                dwelling.try_set_value(None);
+                expect(tab);
+            },
+            SECTION_INTENT_DWELL,
+        ) {
+            dwelling.set_value(Some(timer));
+        }
+    };
+    on_cleanup(stop_dwelling);
     let visited = move |tab| {
         Memo::new(move |previous: Option<&Option<String>>| {
             let current = chosen(meet.get());
-            if section.get() == tab || previous == Some(&current) {
+            let is_expected = expected.with(|expected| {
+                expected.as_ref().is_some_and(|(section, meet)| {
+                    *section == tab && current.as_ref() == Some(meet)
+                })
+            });
+            if section.get() == tab || is_expected || previous == Some(&current) {
                 current
             } else {
                 None
@@ -162,6 +195,11 @@ pub fn MeetCenter() -> impl IntoView {
                             type="button"
                             class="data-tab"
                             aria-pressed=move || if section.get() == choice { "true" } else { "false" }
+                            on:pointermove=move |_| dwell_on(choice)
+                            on:pointerleave=move |_| stop_dwelling()
+                            on:focus=move |_| dwell_on(choice)
+                            on:blur=move |_| stop_dwelling()
+                            on:pointerdown=move |_| expect(choice)
                             on:click=move |_| page.change(&[(SECTION_PARAM, choice.value())], HistoryEntry::Replace)
                         >
                             {choice.label()}
