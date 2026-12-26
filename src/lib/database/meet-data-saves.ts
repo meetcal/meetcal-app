@@ -80,7 +80,7 @@ const liftingResultsChanged = Effect.fnUntraced(function* (meetId: string, resul
   const key = liftingResultsStorageKey(meetId);
   if (results.length === 0 && (yield* storedText(key))) return;
   yield* liftingResultsStored([{ key, results }]);
-  yield* meetSaveRecorded(meetId, 'lifting results', () => ({ lastSyncTime: Date.now(), resultsSavedAt: Date.now() }));
+  yield* meetEntryUpdated(meetId, () => ({ lastSyncTime: Date.now(), resultsSavedAt: Date.now() }));
 });
 
 export const meetLiftingResultsSaved = (meetId: string, liftingResults: AthleteMeetResult[]) =>

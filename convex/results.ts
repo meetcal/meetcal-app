@@ -422,7 +422,7 @@ export function answerByNames(histories: Histories, latestOnly: boolean, limit: 
 
 export function answerRecent(histories: Histories, cutoff: string): string {
   const rows: ApiLiftingResult[] = [];
-  for (const history of histories.values()) rows.push(...since(history, cutoff));
+  for (const history of histories.values()) rows.push(...since(history, cutoff).filter((row) => !row.identity_conflict));
   return JSON.stringify(newestFirst(rows));
 }
 

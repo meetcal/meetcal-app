@@ -153,6 +153,15 @@ describe("offline-store athlete lifting results", () => {
     warned.mockRestore();
   });
 
+  it("fails a results save whose time could not be recorded, since an older copy of the event would still count as newer", async () => {
+    const logged = jest.spyOn(console, "error").mockImplementation(() => {});
+    failNextWriteOf("meetcal_offline_store");
+
+    await expect(saveMeetLiftingResults("Test Meet", [{ name: "Jane Doe" }] as never)).rejects.toThrow("SQLITE_FULL");
+
+    logged.mockRestore();
+  });
+
   it("marks a roster current in the meet's turn, so a clear under way cannot be undone", async () => {
     const before = getMeetWriteGeneration("Test Meet");
     const marking = markMeetAthletesCurrent("Test Meet");

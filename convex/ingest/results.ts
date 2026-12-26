@@ -236,7 +236,7 @@ export async function writeResults(ctx: MutationCtx, rows: IncomingResult[], { a
       await ctx.db.replace(_id, doc);
       updated += 1;
     }
-    const otherLifts = existing?.lifterMatch === 'history' && !sameSourceResult(existing, row);
+    const otherLifts = existing && isSport80Result(row) && !sameSourceResult(existing, row);
     if (conflict || existing?.identityConflict || otherLifts) relink.add(normalizeName(row.name));
     hints.push(...resultHints(doc));
   }
@@ -312,8 +312,11 @@ export const pruneEventResults = internalMutation({
     const stored = (
       await eventResultDocs(ctx, eventId)
     ).filter((row) => row.federation === federation && !row.adaptive && dates.some((date) => sameEditionDates(row.date, date)));
-    const unlisted = stored.filter((row) => !kept.has(resultKey(row)));
-    const stale = unlisted.filter((row) => !unresolvedResult(row));
+    const listed = stored.filter((row) => kept.has(resultKey(row)));
+    const unlisted = stored.filter((row) => !listed.includes(row));
+    const storedAgain = (row: StoredResult) =>
+      listed.some((other) => normalizeName(other.name) === normalizeName(row.name) && other.age === row.age && other.date === row.date && sameResultEntry(other, row));
+    const stale = unlisted.filter((row) => !unresolvedResult(row) || storedAgain(row));
     const dropped = stale.filter((row) => !names.has(normalizeName(row.name)));
     const retitled = stale.filter((row) => names.has(normalizeName(row.name)));
     if (!allowShrink && exceedsShrink(dropped.length, stored.length - retitled.length, RESULT_PRUNE_LIMIT)) {
@@ -324,7 +327,7 @@ export const pruneEventResults = internalMutation({
       );
     }
     const hints: WriteHint[] = [];
-    for (const row of unlisted) if (row.identityConflict === 'collision' && unresolvedResult(row)) await markUnmatched(ctx, row, hints);
+    for (const row of unlisted) if (row.identityConflict === 'collision' && !stale.includes(row)) await markUnmatched(ctx, row, hints);
     const deleted = await deleteResultRows(ctx, [...dropped, ...retitled].slice(0, RESULT_PRUNE_BATCH), hints);
     return { deleted, remaining: stale.length - deleted, unresolved: unlisted.length - stale.length };
   },

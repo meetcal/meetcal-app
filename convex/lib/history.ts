@@ -7,7 +7,7 @@ import { isShownByDefault } from './federations';
 import { genderNamedByWords } from './gender';
 import { sharedAffiliation, WCH_FEDERATION } from './wch';
 import { isRecordProvince } from './wsoSources';
-import { bestsSince, compareNewestFirst, toApiLiftingResult, type ApiLiftingResult, isApiLiftingResults, type YearBests } from './results';
+import { bestsSince, compareNewestFirst, listedInSource, toApiLiftingResult, type ApiLiftingResult, isApiLiftingResults, type YearBests } from './results';
 
 export const HISTORY_READY = 'athlete_history_ready';
 
@@ -20,13 +20,14 @@ export async function historiesReady(ctx: QueryCtx): Promise<boolean> {
 }
 
 export async function historyRows(ctx: QueryCtx, key: string): Promise<Doc<'lifting_results'>[]> {
-  return await readAll(
+  const stored = await readAll(
     ctx.db
       .query('lifting_results')
       .withIndex('by_nameKey_and_date', (q) => q.eq('nameKey', key)),
     ATHLETE_RESULTS_MAX,
     'results of one athlete',
   );
+  return stored.filter(listedInSource);
 }
 
 export async function computeHistory(ctx: QueryCtx, key: string): Promise<ApiLiftingResult[]> {

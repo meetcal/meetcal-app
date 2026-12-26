@@ -12,7 +12,6 @@
   "ingest:deleteQualifyingTotalSet": "No chaos suite drives it yet",
   "ingest:forgetSport80Entrants": "No chaos suite drives it yet",
   "ingest:markSoleLifterRows": "No chaos suite drives it yet",
-  "ingest:pruneEventResults": "No chaos suite drives it yet",
   "ingest:pruneRecords": "No chaos suite drives it yet",
   "ingest:pruneStandards": "No chaos suite drives it yet",
   "ingest:queueLifterRelinks": "No chaos suite drives it yet",
