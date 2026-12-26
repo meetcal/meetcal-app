@@ -1074,16 +1074,60 @@ it('credits neither club while a namesake waits and both are entered under numbe
   for (const club of ['Harbor WL', 'Summit WL']) expect(await clubStatsAt(t, meet, club)).toMatchObject({ total_weight_lifted: 0, athlete_results: [] });
 });
 
-it('does not bring back a withdrawn answer that a name is shared when a lifter\'s history is missing for a night', async () => {
-  const t = await matchedToAnother();
-  const plain = { ...first, eventId: '910009', meet: 'Lakeside Open', date: '2026-10-01', snatchBest: 65, total: 145 };
-  const settled = { ...first, eventId: '900000', meet: 'Earlier Open', date: '2026-02-13' };
-  await t.mutation(internal.ingest.upsertLiftingResults, { rows: [corrected, heavier, plain, settled] });
-  await t.mutation(internal.ingest.linkLifterResults, linkedTo('10', [corrected, settled]));
-  const wrong = (await t.query(internal.unresolvedResults.ofEvent, { eventId: first.eventId })).find((row) => row.total === 251);
-  await t.mutation(internal.unresolvedResults.match, { resultId: wrong!.resultId, to: '10' });
-  await t.mutation(internal.ingest.linkLifterResults, linkedTo('10', [settled]));
-  expect((await linksOf(t)).filter(([title]) => title === plain.meet)).toEqual([[plain.meet, 145, '10']]);
+it('leaves no trace of a withdrawn answer that a name is shared on the lifter\'s other results', async () => {
+  for (const order of ['settled before', 'waiting', 'removed']) {
+    const t = await matchedToAnother();
+    const plain = { ...first, eventId: '910009', meet: 'Lakeside Open', date: '2026-10-01', snatchBest: 65, total: 145 };
+    const settled = { ...first, eventId: '900000', meet: 'Earlier Open', date: '2026-02-13' };
+    const relink = (held: Read) => t.mutation(internal.ingest.linkLifterResults, linkedTo('10', held));
+    await t.mutation(internal.ingest.upsertLiftingResults, { rows: [corrected, heavier, plain, settled] });
+    if (order !== 'waiting') await relink([corrected, settled]);
+    if (order === 'removed') await t.mutation(internal.ingest.upsertLiftingResults, { rows: [corrected] });
+    const wrong = (await t.query(internal.unresolvedResults.ofEvent, { eventId: first.eventId })).find((row) => row.total === 251)!.resultId;
+    if (order === 'removed') await t.mutation(internal.unresolvedResults.remove, { resultId: wrong });
+    else await t.mutation(internal.unresolvedResults.match, { resultId: wrong, to: '10' });
+    await relink([corrected, settled]);
+    await relink([settled]);
+    expect((await linksOf(t)).filter(([title]) => title === plain.meet)).toEqual([[plain.meet, 145, '10']]);
+  }
+});
+
+it('asks about a settled result that moves division beside its namesake, in the first read as in a replay', async () => {
+  for (const [stays, leaves] of [[first, heavier], [heavier, first]] as const) {
+    const t = await backend();
+    await t.mutation(internal.ingest.upsertLifters, { sightings: [sighting('10'), sighting('20')] });
+    await t.mutation(internal.ingest.upsertLiftingResults, { rows: [stays, leaves] });
+    const relink = (theirs: Read) => t.mutation(internal.ingest.linkLifterResults, { names: [{ nameKey: 'avery vale', histories: [{ athleteId: '10', results: [sourceOf(stays)] }, { athleteId: '20', results: theirs.map(sourceOf) }] }] });
+    await relink([leaves]);
+    const junior = { ...leaves, age: "Junior Women's 63kg" };
+    const stored = () => t.run(async (ctx) => await ctx.db.query('lifting_results').collect());
+    await t.mutation(internal.ingest.upsertLiftingResults, { rows: [stays, junior] });
+    const once = await stored();
+    await t.mutation(internal.ingest.upsertLiftingResults, { rows: [stays, junior] });
+    expect(await stored()).toEqual(once);
+    const lifterOf = async () => (await stored()).filter((row) => row.age === junior.age).map((row) => row.lifterId ?? row.soleLifterId ?? 'none');
+    await relink([leaves]);
+    expect(await lifterOf()).toEqual(['none']);
+    await relink([junior]);
+    expect(await lifterOf()).toEqual(['20']);
+  }
+});
+
+it('gives no one below a medal when a namesake\'s entry is unclear, and keeps the credit when one club holds both entries', async () => {
+  const open = (rows: Read) => rows.map((row) => ({ ...row, age: 'Open' }));
+  const silverless = { ...zoe, snatchBest: 60, total: 140 };
+  for (const [matched, clubs, credited] of [[false, ['Harbor WL', 'Summit WL'], []], [true, ['Harbor WL', 'Summit WL'], []], [false, ['Harbor WL', 'Harbor WL'], [{ total: 143, total_medal: 'silver' }]]] as const) {
+    const t = await backend();
+    await t.mutation(internal.ingest.upsertLifters, { sightings: [sighting('10')] });
+    await t.mutation(internal.ingest.upsertLiftingResults, { rows: open([first, heavier, silverless]) });
+    await t.mutation(internal.ingest.linkLifterResults, linkedTo('10', open([first])));
+    const waits = (await t.query(internal.unresolvedResults.ofEvent, { eventId: first.eventId })).find((row) => row.total === 251)!.resultId;
+    if (matched) await t.mutation(internal.unresolvedResults.match, { resultId: waits, to: 'name' });
+    await enter(t, [...clubs.map((club, i) => ({ meet, name, memberId: String(i), club })), { meet, name: zoe.name, memberId: '9', club: 'Lakeside WL' }]);
+    expect(await clubStatsAt(t, meet, 'Harbor WL')).toMatchObject({ athlete_results: credited });
+    expect(await clubStatsAt(t, meet, 'Lakeside WL')).toMatchObject({ athlete_results: [{ total: 140, total_medal: 'bronze' }] });
+    expect(await t.query(api.results.groupMedals, { meets: [meet], members: [zoe.name], pass })).toMatchObject([{ gold: 0, silver: 0, bronze: 1 }]);
+  }
 });
 
 it('judges whether a name is shared by the links a relink is about to write', async () => {

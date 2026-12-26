@@ -95,12 +95,6 @@ async function resultToSettle(ctx: MutationCtx, resultId: StoredResult['_id']): 
   return row;
 }
 
-async function withdrawSharedName(ctx: MutationCtx, row: StoredResult): Promise<void> {
-  const others = (await eventResultDocs(ctx, row.eventId)).filter((other) => other._id !== row._id && normalizeName(other.name) === normalizeName(row.name) && sameEditionDates(other.date, row.date));
-  if (others.some(saysNameShared)) return;
-  for (const other of others) if (other.nameShared) await ctx.db.patch(other._id, { nameShared: undefined });
-}
-
 export const match = internalMutation({
   args: { resultId: v.id('lifting_results'), to: v.string() },
   handler: async (ctx, { resultId, to }): Promise<{ matched: string | null }> => {
@@ -117,7 +111,6 @@ export const match = internalMutation({
       throw new Error(`${to} is no lifter of this result's name and federation: pass ${[...candidates, '"name"', '"undecided"'].join(', ')}`);
     }
     await ctx.db.patch(row._id, { lifterId: to === 'name' ? undefined : to, lifterMatch: 'manual', soleLifterId: undefined, nameShared: undefined });
-    if (to !== 'name' && saysNameShared(row)) await withdrawSharedName(ctx, row);
     await refresh(ctx, row);
     return { matched: to };
   },

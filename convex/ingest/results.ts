@@ -104,7 +104,8 @@ type WriteOptions = {
   merge?: (incoming: IncomingResult, stored: StoredResult) => IncomingResult;
 };
 
-function editionWrites(incoming: IncomingResult[], stored: StoredResult[], matchedByHand: readonly StoredResult[], merge: WriteOptions['merge']) {
+function editionWrites(incoming: IncomingResult[], stored: StoredResult[], named: readonly StoredResult[], merge: WriteOptions['merge']) {
+  const matchedByHand = named.filter(matchedByHandBefore);
   const distinct: IncomingResult[] = [];
   for (const row of incoming.sort((a, b) => compareBytes(a.name, b.name))) {
     if (!distinct.some((other) => sameResultEntry(other, row))) distinct.push(row);
@@ -152,7 +153,10 @@ function editionWrites(incoming: IncomingResult[], stored: StoredResult[], match
     const unchanged = match !== undefined && listedInSource(match) && sameResultEntry(match, next);
     const decided = match?.lifterMatch === 'manual';
     const reopened = unchanged ? !decided && matchedByHandBefore(match) : matchedByHand.length > 0;
-    const nameShared = reopened && (unchanged ? match.nameShared : matchedByHand.some(saysNameShared)) ? true : undefined;
+    const sameNumbers = named.filter((old) => sameResultValues(old, next));
+    const replaced = match ? [match] : matchedByHand;
+    const carriesSharedName = (sameNumbers.length > 0 ? sameNumbers : replaced).some(saysNameShared);
+    const nameShared = reopened && (unchanged ? match.nameShared : carriesSharedName) ? true : undefined;
     const waits = match?.identityConflict === 'waiting' || (!conflict && match?.identityConflict === 'unmatched');
     const identityConflict: StoredResult['identityConflict'] = reopened ? 'reopened' : waits ? 'waiting' : conflict ? 'collision' : undefined;
     const confirmed = decided || match?.identityConflict || match?.lifterMatch === 'history';
@@ -188,7 +192,7 @@ export async function writeResults(ctx: MutationCtx, rows: IncomingResult[], { a
   for (const [eventId, eventRows] of groupBy(normalized, (r) => r.eventId)) {
     const byKey = await eventResultsByKey(ctx, eventId);
     const storedRows = [...byKey.values()].flat();
-    const byHand = storedRows.filter(matchedByHandBefore);
+    const storedByName = groupBy(storedRows, (row) => normalizeName(row.name));
     const written = new Set(eventRows.map((row) => normalizeName(row.name)));
     for (const row of storedRows) if (unresolvedResult(row) && written.has(normalizeName(row.name))) waits(normalizeName(row.name), [row]);
     for (const [key, group] of groupBy(eventRows, resultKey)) {
@@ -202,7 +206,7 @@ export async function writeResults(ctx: MutationCtx, rows: IncomingResult[], { a
       for (const [date, incoming] of editions) {
         const matches = stored.get(date) ?? [];
         const nameKey = normalizeName(itemAt(incoming, 0).name);
-        const ofName = byHand.filter((old) => normalizeName(old.name) === nameKey && sameEditionDates(old.date, date));
+        const ofName = (storedByName.get(nameKey) ?? []).filter((old) => sameEditionDates(old.date, date));
         const plan = editionWrites(incoming, storedMatches ? storedMatches(matches) : matches, ofName, merge);
         if (incomplete && !allowShrink && (plan.retained.some((old) => old.identityConflict !== 'unmatched') || plan.writes.some(({ stored, next }) => stored && (stored.date !== date || !sameResultEntry(stored, next))))) {
           console.warn(`event ${eventId}: incomplete source, stored results for ${key} left as they are`);
@@ -236,6 +240,7 @@ export async function writeResults(ctx: MutationCtx, rows: IncomingResult[], { a
   for (const old of retained) {
     if (old.identityConflict === 'unmatched') continue;
     await markUnmatched(ctx, old, hints);
+    waits(normalizeName(old.name));
   }
   for (const { next: row, stored: existing, identityConflict, nameShared, keepLink } of prepared) {
     const { legacyId: _legacy, nameKey: _key, ...fields } = row;
