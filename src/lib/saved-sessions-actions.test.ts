@@ -123,6 +123,7 @@ describe("when a session was last edited", () => {
 
   it("keeps a session removed that this phone does not hold when an older save of it arrives", async () => {
     await expect(removeSession(deps, session.id, { editedAtMs: 200 })).resolves.toBe(true);
+    expect(await editTimes()).toEqual({ [session.id]: 200 });
     await expect(saveSession(deps, session, { editedAtMs: 100 })).resolves.toBe(false);
     expect(stored).toEqual([]);
   });

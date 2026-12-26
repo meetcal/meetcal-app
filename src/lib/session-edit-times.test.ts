@@ -39,17 +39,20 @@ describe("session edit times", () => {
     expect(await readSessionEditTimes(USER)).toEqual({ sessions: { a: 200 }, resets: { Meet: 200 } });
   });
 
-  it("keeps both of two edits recorded at once, however slow the reads are", async () => {
+  it("keeps both of two edits recorded at once, however long the second one waits for its read", async () => {
     const getItem = jest.mocked(AsyncStorage.getItem);
     const readItem = getItem.getMockImplementation()!;
-    const waits = [0, 20];
+    let first = Promise.resolve();
+    let reads = 0;
     getItem.mockImplementation(async (key) => {
-      const wait = waits.shift() ?? 0;
+      reads += 1;
+      const readsBeforeTheFirstEditIsStored = reads === 2 && (await readItem(key)) === null;
       const stored = await readItem(key);
-      await new Promise((resolve) => setTimeout(resolve, wait));
+      if (readsBeforeTheFirstEditIsStored) await first;
       return stored;
     });
-    await Promise.all([recordSessionEdits(USER, ["a"], 100), recordSessionEdits(USER, ["b"], 200)]);
+    first = recordSessionEdits(USER, ["a"], 100);
+    await Promise.all([first, recordSessionEdits(USER, ["b"], 200)]);
     getItem.mockImplementation(readItem);
     expect((await readSessionEditTimes(USER)).sessions).toEqual({ a: 100, b: 200 });
   });
