@@ -257,7 +257,7 @@ describe("install id for the server's write ordering", () => {
 
     const { device } = await readOutbox(USER);
     expect(device).toMatch(DEVICE);
-    expect(mockDelete).toHaveBeenCalledWith(TOKEN, "a", { device, rev: 4 });
+    expect(mockDelete).toHaveBeenCalledWith(TOKEN, "a", { device, rev: 4, ackThrough: 3 });
   });
 
   it("holds the queue when storage will not keep the id", async () => {
@@ -488,6 +488,21 @@ describe("flushOutbox", () => {
       itemAt(mockPut.mock.invocationCallOrder, 1),
     );
     expect(countPendingWrites(await readOutbox(USER))).toBe(0);
+  });
+
+  it("acknowledges a batch of independent resets together before a later save", async () => {
+    const resets = Object.fromEntries(Array.from({ length: 200 }, (_, index) => [`Meet ${index}`, index + 1]));
+    await AsyncStorage.setItem(getSavedSessionsOutboxKey(USER), JSON.stringify({
+      resets, sessions: {}, nextRev: 201, device: "test-phone",
+    }));
+    await markSessionPut(USER, session("later", { meet: "Meet 1" }));
+    const writes = jest.mocked(AsyncStorage.setItem);
+    writes.mockClear();
+    const result = await flushOutbox(USER, getToken);
+    expect(result).toMatchObject({ remaining: 0, delivered: 201 });
+    expect(mockDeleteAll).toHaveBeenCalledTimes(200);
+    expect(mockPut).toHaveBeenCalledTimes(1);
+    expect(writes.mock.calls.filter(([key]) => key === getSavedSessionsOutboxKey(USER)).length).toBeLessThanOrEqual(2);
   });
 
   it("holds every meet's writes behind a reset-all whose clear was lost, then sends them after it", async () => {

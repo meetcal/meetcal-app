@@ -1,3 +1,4 @@
+import { MAX_SAVED_SESSION_ATHLETE_NAMES } from '../../convex/lib/requestLimits';
 import { isRecord } from '@/lib/is-record';
 import { getSavedSessionsOutboxKey, persistSessionCommit, RESET_ALL_MEETS, withSessionStorage } from '@/lib/saved-sessions-storage';
 import { editedTimesForCommit, type SessionEdit } from '@/lib/session-edit-times';
@@ -9,7 +10,7 @@ import { deleteSavedSession, deleteSavedSessions, putSavedSession, type SavedSes
 import { MeetCalApiError, MeetCalApiTimeoutError } from '@/lib/api/meetcal-api';
 import { devWarn } from '@/lib/logger';
 
-export const MAX_SAVED_SESSION_ATHLETE_NAMES = 64;
+export { MAX_SAVED_SESSION_ATHLETE_NAMES } from '../../convex/lib/requestLimits';
 
 const MAX_FLUSH_PASSES = 5;
 
@@ -252,27 +253,24 @@ export function toSavedSessionBody(session: SavedSession): Parameters<typeof put
   };
 }
 
-export type Delivery =
-  | { seq: number; kind: 'put'; id: string; session: SavedSession }
-  | { seq: number; kind: 'delete'; id: string }
-  | { seq: number; kind: 'reset'; meet: string | null }
-  | { seq: number; kind: 'refused'; target: string };
+export type Delivery = DeliveryInput & { seq: number };
 
 type DeliveryInput =
   | { kind: 'put'; id: string; session: SavedSession }
   | { kind: 'delete'; id: string }
   | { kind: 'reset'; meet: string | null }
-  | { kind: 'refused'; target: string };
+  | { kind: 'refused'; target: string }
+  | { kind: 'superseded' };
 
 const MAX_DELIVERY_LOG = 200;
 let deliverySeq = 0;
 const deliveryLogs = new Map<string, Delivery[]>();
 const droppedThrough = new Map<string, number>();
 
-function recordDelivery(userId: string, delivery: DeliveryInput): void {
+function recordDelivery(userId: string, delivery: DeliveryInput, ack?: { superseded?: boolean }): void {
   const log = deliveryLogs.get(userId) ?? [];
   deliverySeq += 1;
-  const recorded: Delivery = { ...delivery, seq: deliverySeq };
+  const recorded: Delivery = ack?.superseded ? { kind: 'superseded', seq: deliverySeq } : { ...delivery, seq: deliverySeq };
   log.push(recorded);
   if (log.length > MAX_DELIVERY_LOG) {
     const dropped = log.shift();
@@ -290,13 +288,13 @@ export function deliveriesSince(userId: string, seq: number): Delivery[] {
 }
 
 export function mustRefetchSince(userId: string, seq: number): boolean {
-  return (droppedThrough.get(userId) ?? 0) > seq || deliveriesSince(userId, seq).some((delivery) => delivery.kind === 'refused');
+  return (droppedThrough.get(userId) ?? 0) > seq || deliveriesSince(userId, seq).some((delivery) => delivery.kind === 'refused' || delivery.kind === 'superseded');
 }
 
 function applyDeliveries(serverSessions: SavedSession[], deliveries: Delivery[]): SavedSession[] {
   let rows = serverSessions;
   for (const delivery of deliveries) {
-    if (delivery.kind === 'refused') continue;
+    if (delivery.kind === 'refused' || delivery.kind === 'superseded') continue;
     if (delivery.kind === 'reset') {
       rows = delivery.meet === null ? [] : rows.filter((row) => row.meet !== delivery.meet);
     } else if (delivery.kind === 'delete') {
@@ -428,9 +426,9 @@ async function deletePendingSession(
   token: string,
   sessionId: string,
   revision?: SavedSessionWriteRevision,
-): Promise<void> {
+) {
   try {
-    await deleteSavedSession(token, sessionId, revision);
+    return await deleteSavedSession(token, sessionId, revision);
   } catch (error) {
     if (!(error instanceof MeetCalApiError && error.status === 404)) throw error;
   }
@@ -455,22 +453,21 @@ function candidatesInRevOrder(outbox: SavedSessionsOutbox): Candidate[] {
 type SendOutcome = 'acked' | 'retry' | 'stopped';
 
 async function sendCandidate(
-  userId: string, token: string, next: Candidate, device: string, result: FlushResult,
+  userId: string, token: string, next: Candidate, revision: SavedSessionWriteRevision | undefined, result: FlushResult,
 ): Promise<SendOutcome> {
-  const revision = Number.isSafeInteger(next.rev) && next.rev >= 1 ? { device, rev: next.rev } : undefined;
   try {
     if (next.kind === 'reset') {
       const meet = next.key === RESET_ALL_MEETS ? null : next.key;
-      await deleteSavedSessions(token, meet ?? undefined, revision);
-      recordDelivery(userId, { kind: 'reset', meet });
+      const ack = await deleteSavedSessions(token, meet ?? undefined, revision);
+      recordDelivery(userId, { kind: 'reset', meet }, ack);
     } else if (next.entry.op === 'delete') {
-      await deletePendingSession(token, next.key, revision);
-      recordDelivery(userId, { kind: 'delete', id: next.key });
+      const ack = await deletePendingSession(token, next.key, revision);
+      recordDelivery(userId, { kind: 'delete', id: next.key }, ack);
     } else {
       const body = next.entry.session;
       if (!body) throw new Error('Saved sessions outbox: a queued save has no session body');
-      await putSavedSession(token, next.key, toSavedSessionBody(body), revision);
-      recordDelivery(userId, { kind: 'put', id: next.key, session: body });
+      const ack = await putSavedSession(token, next.key, toSavedSessionBody(body), revision);
+      recordDelivery(userId, { kind: 'put', id: next.key, session: body }, ack);
     }
     result.delivered += 1;
     return 'acked';
@@ -495,6 +492,22 @@ async function sendCandidate(
   }
 }
 
+function isCoveredByEarlierReset(next: Extract<Candidate, { kind: 'session' }>, outbox: SavedSessionsOutbox): boolean {
+  return resetRevsFor(next.entry.meet, outbox).some((rev) => rev < next.rev);
+}
+
+async function confirmBatch(userId: string, outbox: SavedSessionsOutbox, sent: Candidate[]): Promise<boolean> {
+  await clearPending(userId, sent);
+  const cleared = await readOutbox(userId);
+  for (const item of sent) {
+    if (item.kind !== 'reset') continue;
+    if (cleared.resets[item.key] === item.rev) return false;
+    delete outbox.resets[item.key];
+  }
+  sent.length = 0;
+  return true;
+}
+
 async function runPass(
   userId: string,
   getToken: () => Promise<string | null>,
@@ -511,8 +524,13 @@ async function runPass(
   }
   const sent: Candidate[] = [];
   let outcome: 'done' | 'stopped' = 'done';
-  for (const next of candidatesInRevOrder(outbox)) {
-    if (next.kind === 'session' && resetRevsFor(next.entry.meet, outbox).some((rev) => rev < next.rev)) continue;
+  const candidates = candidatesInRevOrder(outbox);
+  const ackThrough = Math.max(0, (candidates[0]?.rev ?? 0) - 1);
+  for (const next of candidates) {
+    if (next.kind === 'session' && isCoveredByEarlierReset(next, outbox)) {
+      if (sent.length > 0 && !(await confirmBatch(userId, outbox, sent))) return 'stopped';
+      if (isCoveredByEarlierReset(next, outbox)) continue;
+    }
     const token = await getToken().catch((error: unknown) => {
       console.error('Saved sessions outbox: Clerk getToken() failed; writes stay queued', error);
       return null;
@@ -525,22 +543,13 @@ async function runPass(
       flush.rerun = true;
       break;
     }
-    const sentState = await sendCandidate(userId, token, next, outbox.device, result);
+    const revision = next.rev > 0 ? { device: outbox.device, rev: next.rev, ackThrough } : undefined;
+    const sentState = await sendCandidate(userId, token, next, revision, result);
     if (sentState === 'stopped' || (sentState === 'retry' && next.kind === 'reset' && next.key === RESET_ALL_MEETS)) {
       outcome = 'stopped';
       break;
     }
-    if (sentState !== 'acked') continue;
-    if (next.kind === 'reset') {
-      await clearPending(userId, [next]);
-      if ((await readOutbox(userId)).resets[next.key] === next.rev) {
-        outcome = 'stopped';
-        break;
-      }
-      delete outbox.resets[next.key];
-    } else {
-      sent.push(next);
-    }
+    if (sentState === 'acked') sent.push(next);
   }
   if (sent.length > 0) await clearPending(userId, sent);
   return outcome;

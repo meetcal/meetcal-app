@@ -94,6 +94,7 @@ import type * as lib_resultDateReview from "../lib/resultDateReview.js";
 import type * as lib_resultDates from "../lib/resultDates.js";
 import type * as lib_results from "../lib/results.js";
 import type * as lib_roster from "../lib/roster.js";
+import type * as lib_savedSessionWrites from "../lib/savedSessionWrites.js";
 import type * as lib_scheduleBuilder from "../lib/scheduleBuilder.js";
 import type * as lib_scheduleBuilderOptions from "../lib/scheduleBuilderOptions.js";
 import type * as lib_scheduleBuilderTypes from "../lib/scheduleBuilderTypes.js";
@@ -349,6 +350,7 @@ declare const fullApi: ApiFromModules<{
   "lib/resultDates": typeof lib_resultDates;
   "lib/results": typeof lib_results;
   "lib/roster": typeof lib_roster;
+  "lib/savedSessionWrites": typeof lib_savedSessionWrites;
   "lib/scheduleBuilder": typeof lib_scheduleBuilder;
   "lib/scheduleBuilderOptions": typeof lib_scheduleBuilderOptions;
   "lib/scheduleBuilderTypes": typeof lib_scheduleBuilderTypes;

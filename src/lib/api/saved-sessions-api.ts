@@ -1,3 +1,4 @@
+import { readWriteRevision, type WriteRevision as SavedSessionWriteRevision } from '../../../convex/lib/savedSessionWrites';
 import { assertArray, assertHasFields, assertObject } from '@/lib/api/api-validators';
 import { requireToken, userCall } from '@/lib/api/meetcal-api';
 
@@ -66,26 +67,26 @@ export async function fetchSavedSessions(token: string): Promise<ApiSavedSession
   return sessions.map(readApiSavedSession);
 }
 
-export interface SavedSessionWriteRevision {
-  device: string;
-  rev: number;
-}
+export type { SavedSessionWriteRevision };
+export { MAX_SAVED_SESSION_DEVICE_LEN } from '../../../convex/lib/requestLimits';
 
-export const MAX_SAVED_SESSION_DEVICE_LEN = 64;
+type Acknowledgement = { superseded?: boolean };
+
+function readOrder(ack: Record<string, unknown>): Acknowledgement {
+  if (ack.superseded !== undefined && typeof ack.superseded !== 'boolean') {
+    throw new Error('Invalid saved session acknowledgement');
+  }
+  return ack.superseded ? { superseded: true } : {};
+}
 
 function writeRevisionArgs(
   revision: SavedSessionWriteRevision | undefined,
   label: string,
 ): Partial<SavedSessionWriteRevision> {
   if (revision === undefined) return {};
-  const { device, rev } = revision;
-  if (typeof device !== 'string' || device.trim() === '' || Array.from(device).length > MAX_SAVED_SESSION_DEVICE_LEN) {
-    throw new Error(`${label} requires a device id of 1 to ${MAX_SAVED_SESSION_DEVICE_LEN} characters`);
-  }
-  if (typeof rev !== 'number' || !Number.isSafeInteger(rev) || rev < 1) {
-    throw new Error(`${label} requires a rev that is a whole number from 1`);
-  }
-  return { device, rev };
+  const order = readWriteRevision(revision);
+  if (typeof order === 'string' || !order) throw new Error(`${label} requires a valid write revision (${order})`);
+  return order;
 }
 
 export async function putSavedSession(
@@ -102,7 +103,7 @@ export async function putSavedSession(
     athlete_names?: string[];
   },
   revision?: SavedSessionWriteRevision,
-): Promise<{ session_id: string; updated_at: number }> {
+): Promise<Acknowledgement & { session_id: string; updated_at: number }> {
   const authToken = requireToken(token, 'putSavedSession');
   const order = writeRevisionArgs(revision, 'putSavedSession');
   const row = assertHasFields(
@@ -117,14 +118,14 @@ export async function putSavedSession(
   if (row.session_id !== sessionId || typeof row.updated_at !== 'number' || !Number.isFinite(row.updated_at)) {
     throw new Error('putSavedSession returned an invalid payload');
   }
-  return { session_id: row.session_id, updated_at: row.updated_at };
+  return { session_id: row.session_id, updated_at: row.updated_at, ...readOrder(row) };
 }
 
 export async function deleteSavedSession(
   token: string,
   sessionId: string,
   revision?: SavedSessionWriteRevision,
-): Promise<{ deleted: boolean }> {
+): Promise<Acknowledgement & { deleted: boolean }> {
   const authToken = requireToken(token, 'deleteSavedSession');
   const order = writeRevisionArgs(revision, 'deleteSavedSession');
   const row = await userCall(
@@ -138,14 +139,14 @@ export async function deleteSavedSession(
   if (typeof ack.deleted !== 'boolean') {
     throw new Error('deleteSavedSession returned an invalid payload');
   }
-  return { deleted: ack.deleted };
+  return { deleted: ack.deleted, ...readOrder(ack) };
 }
 
 export async function deleteSavedSessions(
   token: string,
   meet?: string,
   revision?: SavedSessionWriteRevision,
-): Promise<{ deleted_count: number }> {
+): Promise<Acknowledgement & { deleted_count: number }> {
   const authToken = requireToken(token, 'deleteSavedSessions');
   const order = writeRevisionArgs(revision, 'deleteSavedSessions');
   const row = await userCall('/users/me/saved-sessions', 'users:deleteSavedSessions', 'mutation', authToken, {
@@ -156,5 +157,5 @@ export async function deleteSavedSessions(
   if (typeof ack.deleted_count !== 'number' || !Number.isSafeInteger(ack.deleted_count) || ack.deleted_count < 0) {
     throw new Error('deleteSavedSessions returned an invalid payload');
   }
-  return { deleted_count: ack.deleted_count };
+  return { deleted_count: ack.deleted_count, ...readOrder(ack) };
 }

@@ -110,7 +110,7 @@ class FakeServer {
   private superseded(user: string, id: string, meets: unknown[], device: string, rev: number): boolean {
     if ((this.revisions.get(FakeServer.key(user, id, device)) ?? 0) >= rev) return true;
     return [...meets.map(String), RESET_ALL_KEY].some(
-      (meet) => (this.resets.get(FakeServer.key(user, device, meet)) ?? 0) > rev,
+      (meet) => (this.resets.get(FakeServer.key(user, device, meet)) ?? 0) >= rev,
     );
   }
 
@@ -129,8 +129,12 @@ class FakeServer {
       throw new TransportRequestError(`${call.fn} unauthorized`, 401, JSON.stringify({ status: 401, error: 'unauthorized' }));
     }
     const rows = this.rowsOf(user);
-    const { sessionId, device, rev, ...rest } = call.args;
+    const { sessionId, device, rev, ackThrough, ...rest } = call.args;
     const ordered = typeof device === 'string' && typeof rev === 'number' ? { device, rev } : null;
+    if (ordered && typeof ackThrough === 'number') {
+      const key = FakeServer.key(user, ordered.device, RESET_ALL_KEY);
+      this.resets.set(key, Math.max(this.resets.get(key) ?? 0, ackThrough));
+    }
     const id = String(sessionId);
     const remember = () => {
       if (ordered) this.revisions.set(FakeServer.key(user, id, ordered.device), ordered.rev);
@@ -156,6 +160,11 @@ class FakeServer {
         return { deleted };
       }
       case 'users:deleteSavedSessions': {
+        const meet = typeof call.args.meet === 'string' ? call.args.meet : RESET_ALL_KEY;
+        if (ordered && [meet, RESET_ALL_KEY].some((scope) =>
+          (this.resets.get(FakeServer.key(user, ordered.device, scope)) ?? 0) >= ordered.rev)) {
+          return { deleted_count: 0, superseded: true };
+        }
         let deleted = 0;
         for (const [rowId, row] of rows) {
           if (call.args.meet !== undefined && row.meet !== call.args.meet) continue;
@@ -398,7 +407,7 @@ function idsWrittenBy(call: ApiCall): string[] {
 
 function rowAfter(call: ApiCall, id: string, rows: Map<string, Wire>): Wire | undefined {
   if (call.fn === 'users:putSavedSession') {
-    const { device: _device, rev: _rev, ...body } = call.args;
+    const { device: _device, rev: _rev, ackThrough: _ackThrough, ...body } = call.args;
     return canonical(body);
   }
   if (call.fn === 'users:deleteSavedSession') return undefined;

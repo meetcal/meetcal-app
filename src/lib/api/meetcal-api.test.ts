@@ -671,7 +671,7 @@ describe('meetcal API client error and auth boundaries', () => {
     });
 
     it('sends a write revision with every saved-session write, and none when not given', async () => {
-      const revision = { device: '5b1f3c1e-8f0a-4c55-9d43-2b6f8f6e9a10', rev: 42 };
+      const revision = { device: '5b1f3c1e-8f0a-4c55-9d43-2b6f8f6e9a10', rev: 42, ackThrough: 40 };
       let installed = installTransport(answer({ session_id: 's1', updated_at: 1 }));
       await putSavedSession('clerk-token', 's1', body, revision);
       expect(installed.lastCall().args).toEqual({ sessionId: 's1', ...body, ...revision });
@@ -690,19 +690,24 @@ describe('meetcal API client error and auth boundaries', () => {
       expect(installed.lastCall().args).toEqual({ meet: 'Meet' });
     });
 
-    it('reads a superseded write (one the server ignored as older) as success', async () => {
+    it('distinguishes a superseded acknowledgement from an applied change', async () => {
       installTransport(answer({ session_id: 's1', updated_at: 1, superseded: true }));
       await expect(putSavedSession('clerk-token', 's1', body, { device: 'device-1', rev: 1 })).resolves.toEqual({
         session_id: 's1',
-        updated_at: 1,
+        updated_at: 1, superseded: true,
       });
       installTransport(answer({ deleted: false, superseded: true }));
       await expect(deleteSavedSession('clerk-token', 's1', { device: 'device-1', rev: 1 })).resolves.toEqual({
-        deleted: false,
+        deleted: false, superseded: true,
       });
+      installTransport(answer({ deleted_count: 0, superseded: true }));
+      await expect(deleteSavedSessions('clerk-token')).resolves.toEqual({ deleted_count: 0, superseded: true });
+      installTransport(answer({ deleted_count: 0, superseded: 'false' }));
+      await expect(deleteSavedSessions('clerk-token')).rejects.toThrow('acknowledgement');
     });
 
     it.each([
+      ['an acknowledgement including the current write', { device: 'device-1', rev: 2, ackThrough: 2 }],
       ['a blank device', { device: ' ', rev: 1 }],
       ['a device over 64 characters', { device: 'x'.repeat(65), rev: 1 }],
       ['a device that is not text', { device: 7 as unknown as string, rev: 1 }],

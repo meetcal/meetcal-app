@@ -32,6 +32,7 @@ const PUT_ARG_TYPES: Record<string, "string" | "number" | "string[]"> = {
   athlete_names: "string[]",
   device: "string",
   rev: "number",
+  ackThrough: "number",
 };
 
 function session(id: string, overrides: Partial<SavedSession> = {}): SavedSession {
@@ -125,9 +126,9 @@ describe("outbox replay over the real API client", () => {
     ]);
     const { device } = await readOutbox(USER);
     expect(device).toMatch(/^[A-Za-z0-9_-]{8,64}$/);
-    expect(itemAt(sent, 0).args).toEqual({ meet: "Other Meet", device, rev: resetRev });
-    expect(itemAt(sent, 1).args).toEqual({ sessionId: "Test Meet-2-Red", device, rev: deleteRev });
-    expect(itemAt(sent, 2).args).toMatchObject({ device, rev: putRev });
+    expect(itemAt(sent, 0).args).toEqual({ meet: "Other Meet", device, ackThrough: resetRev - 1, rev: resetRev });
+    expect(itemAt(sent, 1).args).toEqual({ sessionId: "Test Meet-2-Red", device, ackThrough: resetRev - 1, rev: deleteRev });
+    expect(itemAt(sent, 2).args).toMatchObject({ device, ackThrough: resetRev - 1, rev: putRev });
     expect(itemAt(sent, 2).args.sessionId).toBe("Test Meet/Finals-1-Red");
     expect(sent.every((call) => call.token === TOKEN)).toBe(true);
 
@@ -219,7 +220,7 @@ describe("outbox replay over the real API client", () => {
     const result = await flushOutbox(USER, async () => TOKEN);
 
     expect(sent.map((call) => [call.fn, call.args])).toEqual([
-      ["users:deleteSavedSession", { sessionId: "gone", device: expect.any(String), rev: expect.any(Number) }],
+      ["users:deleteSavedSession", { sessionId: "gone", device: expect.any(String), rev: expect.any(Number), ackThrough: expect.any(Number) }],
     ]);
     expect(result).toMatchObject({ delivered: 1, remaining: 0 });
   });

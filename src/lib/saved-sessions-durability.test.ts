@@ -6,7 +6,7 @@ import { fetchSavedSessions } from '@/lib/api/saved-sessions-api';
 import { setApiTransportForTests } from '@/lib/api/transport';
 import { removeSession, resetAllSessions, saveAllFromAthletes, saveSession } from '@/lib/saved-sessions-actions';
 import { loadSavedSessionsFor } from '@/lib/saved-sessions-load';
-import { countPendingWrites, flushOutbox, readOutbox } from '@/lib/saved-sessions-outbox';
+import { countPendingWrites, flushOutbox, markResetPending, markSessionDelete, markSessionPut, readOutbox } from '@/lib/saved-sessions-outbox';
 import { createSerialQueue } from '@/lib/saved-sessions-queue';
 import { getSessionCommitKey } from '@/lib/saved-sessions-storage';
 import {
@@ -32,15 +32,17 @@ const handlers: Record<string, unknown> = {
   'users:deleteSavedSessions': deleteSavedSessions,
 };
 
-function installServer(waitOnList?: () => Promise<void>) {
+function installServer(waitOnList?: () => Promise<void>, afterWrite?: () => void) {
   const call = fakeServer().as(userId);
   setApiTransportForTests(async (request) => {
     if (request.kind === 'clock') return Date.now();
     if (request.token !== token) throw new Error('Wrong account');
     const answer = await call(handlers[request.fn], request.args);
     if (request.fn === 'users:savedSessions') await waitOnList?.();
+    else afterWrite?.();
     return answer;
   });
+  return call;
 }
 
 function device() {
@@ -145,6 +147,43 @@ it.each(['partial write', 'cleanup', 'lost projection', 'lost cleanup'])('recove
   await restarted.load();
   expect(restarted.list().map((row) => row.id)).toEqual([session.id]);
   expect(await fetchSavedSessions(token)).toMatchObject([{ session_id: session.id }]);
+});
+
+it.each(['save', 'remove', 'reset'])('refetches after a %s retry overtakes a list read and a tablet has saved', async (op) => {
+  const fetching = deferred();
+  const release = deferred();
+  let reads = 0;
+  let loseReply = false;
+  const call = installServer(async () => {
+    if (++reads === 2) {
+      fetching.resolve();
+      await release.promise;
+    }
+  }, () => {
+    if (loseReply) throw new Error('reply lost after server commit');
+  });
+  const phone = device();
+  await phone.load();
+  await phone.bulk(1);
+  const first = itemAt(phone.list(), 0);
+  const loading = phone.load();
+  await fetching.promise;
+  if (op === 'save') await markSessionPut(userId, { ...first, notes: 'phone' });
+  else if (op === 'remove') await markSessionDelete(userId, first.id, meet);
+  else await markResetPending(userId, meet);
+  loseReply = true;
+  expect(await phone.syncOutbox()).toMatchObject({ remaining: 1 });
+  await call(putSavedSession, {
+    sessionId: first.id, device: 'tablet-id', rev: 1, meet, session_number: 1, platform: 'Red',
+    date: first.date, start_time: first.startTime, notes: 'tablet',
+  });
+  loseReply = false;
+  expect(await phone.syncOutbox()).toMatchObject({ remaining: 0 });
+  release.resolve();
+  await loading;
+  expect(reads).toBe(3);
+  expect(phone.list()).toMatchObject([{ id: first.id, notes: 'tablet' }]);
+  expect(await device().readStoredSessions()).toMatchObject([{ id: first.id, notes: 'tablet' }]);
 });
 
 it('re-reads a stale list when deliveries overtake the replay log', async () => {

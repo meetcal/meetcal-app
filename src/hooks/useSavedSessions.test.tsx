@@ -44,7 +44,7 @@ function jwtFor(sub: string): string {
   return `${part({ alg: "RS256" })}.${part({ sub })}.sig`;
 }
 const TOKEN = jwtFor("user_1");
-const WRITE_REVISION = { device: expect.any(String), rev: expect.any(Number) };
+const WRITE_REVISION = { device: expect.any(String), rev: expect.any(Number), ackThrough: expect.any(Number) };
 
 jest.mock("@clerk/expo", () => ({
   useUser: () => ({ user: mockClerkUser, isLoaded: mockClerkLoaded }),
