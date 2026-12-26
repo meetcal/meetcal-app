@@ -2,9 +2,10 @@ import { isRecord } from '@/lib/is-record';
 import { createWriteChain } from '@/lib/data/write-chain';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { isAccountDeleted } from '@/lib/deleted-accounts';
-import { type LocalEdit, normalizeStoredSession, parseLocalEdit, type SavedSession, writeSessionData } from '@/lib/saved-sessions-store';
+import { type LocalEdit, normalizeStoredSession, parseLocalEdit, type SavedSession, sessionDataWritten } from '@/lib/saved-sessions-store';
 import { deleteSavedSession, deleteSavedSessions, putSavedSession, type SavedSessionWriteRevision } from '@/lib/api/saved-sessions-api';
 import { isDeviceId, newDeviceId } from '@/lib/device-id';
+import { promised } from '@/lib/effects';
 import { MeetCalApiError, MeetCalApiTimeoutError } from '@/lib/api/meetcal-api';
 import { devWarn } from '@/lib/logger';
 import { describeTokenClaims, tokenBelongsTo } from '@/lib/token-claims';
@@ -160,7 +161,7 @@ function updateOutbox<T>(
     const result = mutate(outbox);
     outbox.device ??= newDeviceId();
     outbox.marksLocalEdits = true;
-    await writeSessionData(userId, getSavedSessionsOutboxKey(userId), JSON.stringify(outbox));
+    await promised(sessionDataWritten(userId, getSavedSessionsOutboxKey(userId), JSON.stringify(outbox)));
     return result;
   });
 }
@@ -312,7 +313,7 @@ export async function identifyPreOutboxSessions(userId: string, stored: SavedSes
   if (await AsyncStorage.getItem(key) !== null) return;
   const outbox = await readOutbox(userId);
   const ids = stored.filter(({ id }) => !outbox.sessions[id]).map(({ id }) => id);
-  await writeSessionData(userId, key, ids.length ? JSON.stringify(ids) : '1');
+  await promised(sessionDataWritten(userId, key, ids.length ? JSON.stringify(ids) : '1'));
 }
 
 function identifiedIds(seed: string | null): Set<unknown> | null {
@@ -345,7 +346,7 @@ export async function adoptPreOutboxSessions(
       }
     });
   }
-  await writeSessionData(userId, seededKey, '1');
+  await promised(sessionDataWritten(userId, seededKey, '1'));
   return adopted;
 }
 

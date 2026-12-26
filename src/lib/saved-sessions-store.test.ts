@@ -1,16 +1,19 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
+import { clearAccountDeleted, markAccountDeleted } from "@/lib/deleted-accounts";
+import { promised } from "@/lib/effects";
 import {
   clearSavedSessionsCache,
-  commitStoredSessions,
   createSavedSessionsCache,
   normalizeStoredSession,
   parseStoredSessions,
-  readStoredSessions,
-  reloadStoredSessionsFallback,
-  removeStoredSessions,
+  sessionDataWritten,
+  storedSessions,
+  storedSessionsShown,
+  UnconfirmedSessionWrite,
   type SavedSession,
   type SavedSessionsStore,
 } from "@/lib/saved-sessions-store";
+import { commitStoredSessions, readStoredSessions, removeStoredSessions } from "@/test-support/promised";
 import { getSavedSessionsKey } from "@/utils/session";
 import { itemAt } from "@/test-support/checked-access";
 
@@ -113,7 +116,7 @@ describe("parseStoredSessions", () => {
   });
 });
 
-describe("readStoredSessions / commitStoredSessions", () => {
+describe("storedSessions / sessionsCommitted", () => {
   it("returns nothing without a user", async () => {
     const { store } = makeStore();
     expect(await readStoredSessions(store, null)).toEqual([]);
@@ -164,6 +167,14 @@ describe("readStoredSessions / commitStoredSessions", () => {
     expect(published[1]).toBe(published[0]);
   });
 
+  it("writes a list that equals the one still cached for another user", async () => {
+    const { store, state } = makeStore();
+    await commitStoredSessions(store, USER, [session()]);
+    state.active = OTHER;
+    await commitStoredSessions(store, OTHER, [session()]);
+    expect(await AsyncStorage.getItem(getSavedSessionsKey(OTHER))).toBe(JSON.stringify([session()]));
+  });
+
   it("does nothing for a user who is not active", async () => {
     const { store, published } = makeStore(OTHER);
     await commitStoredSessions(store, USER, [session()]);
@@ -173,7 +184,7 @@ describe("readStoredSessions / commitStoredSessions", () => {
   });
 });
 
-describe("removeStoredSessions", () => {
+describe("storedSessionsRemoved", () => {
   it("removes the key and publishes an empty list for the active user", async () => {
     await AsyncStorage.setItem(getSavedSessionsKey(USER), JSON.stringify([session()]));
     const { store, published } = makeStore();
@@ -182,13 +193,92 @@ describe("removeStoredSessions", () => {
     expect(store.cache).toEqual({ owner: USER, raw: null, sessions: [] });
     expect(published).toEqual([[]]);
   });
+
+  it("fails and keeps the shown list when the key is still there afterwards", async () => {
+    await AsyncStorage.setItem(getSavedSessionsKey(USER), JSON.stringify([session()]));
+    jest.mocked(AsyncStorage.removeItem).mockResolvedValueOnce(undefined);
+    const { store, published } = makeStore();
+    await expect(removeStoredSessions(store, USER)).rejects.toThrow("Saved sessions: removal did not persist");
+    expect(published).toEqual([]);
+  });
+
+  it("does not show an empty list to a user who signed in during the removal", async () => {
+    const { store, published, state } = makeStore();
+    getItem.mockImplementationOnce(async () => {
+      state.active = OTHER;
+      return null;
+    });
+    await removeStoredSessions(store, USER);
+    expect(published).toEqual([]);
+    expect(store.cache.owner).toBeNull();
+  });
 });
 
-describe("reloadStoredSessionsFallback", () => {
+describe("sessionDataWritten", () => {
+  const write = () => promised(sessionDataWritten(USER, "key", "new")).catch((error: unknown) => error);
+
+  it("fails with the storage error when the old value is still stored", async () => {
+    const full = new Error("disk full");
+    setItem.mockRejectedValueOnce(full);
+    expect(await write()).toBe(full);
+  });
+
+  it("cannot tell whether it wrote when the reads after it disagree", async () => {
+    const full = new Error("disk full");
+    setItem.mockRejectedValueOnce(full);
+    getItem.mockResolvedValueOnce("old").mockResolvedValueOnce("other").mockResolvedValueOnce("old");
+    const failure = await write();
+    expect(failure).toBeInstanceOf(UnconfirmedSessionWrite);
+    expect(failure).toHaveProperty("cause", full);
+  });
+
+  it("cannot tell whether it wrote when a read after it fails", async () => {
+    getItem.mockRejectedValueOnce(new Error("disk")).mockResolvedValueOnce("old").mockResolvedValueOnce("old");
+    expect(await write()).toBeInstanceOf(UnconfirmedSessionWrite);
+  });
+
+  it("removes what a failed write may have left when the account was deleted meanwhile", async () => {
+    setItem.mockImplementationOnce(async () => markAccountDeleted(USER));
+    for (let read = 0; read < 3; read += 1) getItem.mockRejectedValueOnce(new Error("disk"));
+    const failure = await write();
+    clearAccountDeleted(USER);
+    expect(failure).toBeInstanceOf(UnconfirmedSessionWrite);
+    expect(AsyncStorage.removeItem).toHaveBeenCalledWith("key");
+  });
+
+  it("trusts what is stored over the error the write gave", async () => {
+    setItem.mockImplementationOnce(async () => {
+      getItem.mockResolvedValueOnce("new");
+      throw new Error("timed out");
+    });
+    expect(await write()).toBeUndefined();
+  });
+});
+
+describe("storedSessionsShown", () => {
+  it("does not show a list that was read for the previous user", async () => {
+    await AsyncStorage.setItem(getSavedSessionsKey(USER), JSON.stringify([session()]));
+    const { store, published } = makeStore(OTHER);
+    await promised(storedSessionsShown(store, USER, storedSessions(store, USER, true)));
+    expect(published).toEqual([]);
+  });
+
+  it("logs a bug in showing the list instead of throwing it", async () => {
+    const errorSpy = jest.spyOn(console, "error").mockImplementation(() => {});
+    const bug = new TypeError("not a function");
+    const { store } = makeStore();
+    store.publish = () => {
+      throw bug;
+    };
+    await promised(storedSessionsShown(store, USER, storedSessions(store, USER, true)));
+    expect(errorSpy).toHaveBeenCalledWith(expect.any(String), bug);
+    errorSpy.mockRestore();
+  });
+
   it("publishes the stored list", async () => {
     await AsyncStorage.setItem(getSavedSessionsKey(USER), JSON.stringify([session()]));
     const { store, published } = makeStore();
-    await reloadStoredSessionsFallback(store, USER, () => readStoredSessions(store, USER, true));
+    await promised(storedSessionsShown(store, USER, storedSessions(store, USER, true)));
     expect(published).toEqual([[session()]]);
     expect(store.cache.owner).toBe(USER);
   });
@@ -197,7 +287,7 @@ describe("reloadStoredSessionsFallback", () => {
     const errorSpy = jest.spyOn(console, "error").mockImplementation(() => {});
     getItem.mockRejectedValueOnce(new Error("disk"));
     const { store, published } = makeStore();
-    await reloadStoredSessionsFallback(store, USER, () => readStoredSessions(store, USER, true));
+    await promised(storedSessionsShown(store, USER, storedSessions(store, USER, true)));
     expect(published).toEqual([]);
     errorSpy.mockRestore();
   });
@@ -206,7 +296,7 @@ describe("reloadStoredSessionsFallback", () => {
     const errorSpy = jest.spyOn(console, "error").mockImplementation(() => {});
     getItem.mockRejectedValueOnce(new Error("disk"));
     const { store, published } = makeStore("user_2");
-    await reloadStoredSessionsFallback(store, USER, () => readStoredSessions(store, USER, true));
+    await promised(storedSessionsShown(store, USER, storedSessions(store, USER, true)));
     expect(published).toEqual([]);
     errorSpy.mockRestore();
   });

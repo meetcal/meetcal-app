@@ -11,7 +11,8 @@ import {
 import { createSerialQueue } from "@/lib/saved-sessions-queue";
 import { countPendingWrites, mergeServerSessions, readOutbox } from "@/lib/saved-sessions-outbox";
 import type { SavedSession } from "@/lib/saved-sessions-store";
-import { hasEditSince, readSessionEditTimes, recordSessionEdits } from "@/lib/session-edit-times";
+import { hasEditSince } from "@/lib/session-edit-times";
+import { readSessionEditTimes, recordSessionEdits } from "@/test-support/promised";
 import type { Schedule } from "@/types/schedule";
 
 jest.mock("@/lib/posthog", () => ({ posthog: { capture: jest.fn() } }));

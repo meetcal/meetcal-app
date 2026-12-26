@@ -2,7 +2,8 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import { accountDeletionMessage, clearLocalUserData, subscriptionManagementUrl } from "@/lib/account-deletion";
 import { clearAccountDeleted, markAccountDeleted } from "@/lib/deleted-accounts";
 import { markSessionPut } from "@/lib/saved-sessions-outbox";
-import { commitStoredSessions, createSavedSessionsCache, readStoredSessions } from "@/lib/saved-sessions-store";
+import { createSavedSessionsCache } from "@/lib/saved-sessions-store";
+import { commitStoredSessions, readStoredSessions } from "@/test-support/promised";
 import type { SavedSession } from "@/lib/saved-sessions-store";
 
 describe("account deletion", () => {
@@ -53,8 +54,10 @@ describe("account deletion", () => {
     const store = { cache: createSavedSessionsCache(), isActive: () => true, publish: () => {} };
     await AsyncStorage.clear();
     await clearLocalUserData("user_9");
+    jest.mocked(AsyncStorage.setItem).mockClear();
     await commitStoredSessions(store as never, "user_9", [session]);
     await markSessionPut("user_9", session);
+    expect(AsyncStorage.setItem).not.toHaveBeenCalled();
     expect(await AsyncStorage.getAllKeys()).toEqual([]);
 
     clearAccountDeleted("user_9");

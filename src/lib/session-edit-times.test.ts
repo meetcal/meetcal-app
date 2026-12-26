@@ -1,14 +1,8 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 
 import { clearAccountDeleted, markAccountDeleted } from "@/lib/deleted-accounts";
-import {
-  getSessionEditTimesKey,
-  hasEditSince,
-  MAX_SESSION_EDIT_TIMES,
-  readSessionEditTimes,
-  recordSessionEdits,
-  recordSessionsReset,
-} from "@/lib/session-edit-times";
+import { getSessionEditTimesKey, hasEditSince, MAX_SESSION_EDIT_TIMES } from "@/lib/session-edit-times";
+import { readSessionEditTimes, recordSessionEdits, recordSessionsReset } from "@/test-support/promised";
 
 let mockHasWatch = true;
 jest.mock("@/utils/watchBridge", () => ({ hasWatchBridge: () => mockHasWatch }));
@@ -48,6 +42,7 @@ describe("session edit times", () => {
     await recordSessionEdits("user_gone", ["a"], 100);
     await expect(AsyncStorage.getItem(getSessionEditTimesKey("user_gone"))).resolves.toBeNull();
     clearAccountDeleted("user_gone");
+    expect(await readSessionEditTimes("user_gone")).toEqual({ sessions: {}, resets: {} });
   });
 
   it("keeps the newest edits once there are too many", async () => {
@@ -57,6 +52,11 @@ describe("session edit times", () => {
     const { sessions } = await readSessionEditTimes(USER);
     expect(Object.keys(sessions)).toHaveLength(MAX_SESSION_EDIT_TIMES);
     expect(sessions.new).toBe(200);
+
+    for (const meet of [...ids, "new"]) await recordSessionsReset(USER, meet, meet === "new" ? 200 : 100);
+    const { resets } = await readSessionEditTimes(USER);
+    expect(Object.keys(resets)).toHaveLength(MAX_SESSION_EDIT_TIMES);
+    expect(resets.new).toBe(200);
   });
 
   it("reads damaged storage as no edits", async () => {
