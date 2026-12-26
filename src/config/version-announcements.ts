@@ -8,10 +8,22 @@ export interface VersionAnnouncement {
   title: string;
   message: string;
   features?: string[];
+  iosFeatures?: string[];
   platforms?: AnnouncementPlatform[];
 }
 
 const VERSION_ANNOUNCEMENTS: Record<string, Omit<VersionAnnouncement, 'version'>> = {
+  '6.5.0': {
+    title: 'What\'s New',
+    message: 'We\'ve made some improvements to enhance your experience!',
+    iosFeatures: ['Apple Watch app with your saved sessions and the schedule'],
+    features: [
+      'An athlete\'s history beside the start list on wide screens',
+      'Calendar reminders stay on when a session\'s time changes',
+      'More reliable meets offline',
+      'Bug fixes and performance improvements',
+    ],
+  },
   '6.4.0': {
     title: 'What\'s New',
     message: 'We\'ve made some improvements to enhance your experience!',
@@ -53,7 +65,9 @@ export function getAnnouncementForVersion(
   ) {
     return null;
   }
-  return announcement;
+  const { iosFeatures = [], ...shared } = announcement;
+  if (platform !== "ios" || iosFeatures.length === 0) return shared;
+  return { ...shared, features: [...iosFeatures, ...(shared.features ?? [])] };
 }
 
 export const VERSION_ANNOUNCEMENT_KEY = "@version_announcement_seen";

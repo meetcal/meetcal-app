@@ -31,6 +31,17 @@ describe("parseSeenVersions", () => {
 });
 
 describe("getAnnouncementForVersion", () => {
+  it("names the Apple Watch app in the 6.5.0 announcement on iOS alone", () => {
+    const features = [
+      "An athlete's history beside the start list on wide screens",
+      "Calendar reminders stay on when a session's time changes",
+      "More reliable meets offline",
+      "Bug fixes and performance improvements",
+    ];
+    expect(getAnnouncementForVersion("6.5.0", "ios")?.features).toEqual(["Apple Watch app with your saved sessions and the schedule", ...features]);
+    expect(getAnnouncementForVersion("6.5.0", "android")?.features).toEqual(features);
+  });
+
   it("shows the 6.4.0 announcement on every platform", () => {
     const features = [
       "Better Siri integration",
