@@ -123,20 +123,6 @@ jest.mock("@/lib/database/meets-fetch", () => ({
   fetchMeetByName: jest.fn(async () => ({ time: { timeZoneIdentifier: "America/New_York" } })),
 }));
 
-jest.mock("@/lib/api/meetcal-api", () => {
-  class MeetCalApiError extends Error {
-    status: number;
-    body: string;
-    constructor(message: string, status: number, body: string) {
-      super(message);
-      this.name = "MeetCalApiError";
-      this.status = status;
-      this.body = body;
-    }
-  }
-  class MeetCalApiTimeoutError extends Error {}
-  return { MeetCalApiError, MeetCalApiTimeoutError };
-});
 jest.mock("@/lib/api/saved-sessions-api", () => jest.requireActual<typeof import("@/test-support/mocked-saved-sessions-api")>("@/test-support/mocked-saved-sessions-api").mockedSavedSessionsApi);
 jest.mock("@/lib/api/user-preferences-api", () => ({
   fetchUserPreferences: jest.fn(async () => ({

@@ -1,5 +1,7 @@
+import * as Effect from 'effect/Effect';
 import { clearHttpValidatorCache } from '@/lib/api/revalidated-reads';
 import { NAMES_QUERY_CHUNK_SIZE, SMALL_ROWS_NAMES_CHUNK_SIZE } from '@/lib/api/results-api';
+import { savedSessionRows, savedSessionsDeleted } from '@/lib/api/saved-sessions-api';
 import { fetchUserPreferences, patchAutoUnsavePreference } from '@/lib/api/user-preferences-api';
 import { isolateApiTests } from '@/test-support/api-test-state';
 import { apiRequestsStarted, MeetCalApiError, MeetCalApiTimeoutError, request } from '@/lib/api/meetcal-api';
@@ -555,6 +557,15 @@ describe('meetcal API client error and auth boundaries', () => {
     await expect(fetchSavedSessions('clerk-token')).rejects.toThrow(
       '/users/me/saved-sessions.sessions expected an array response',
     );
+  });
+
+  it('fails with a typed failure, and does not crash, on saved sessions it cannot read or send', async () => {
+    installTransport(answer({ sessions: { nope: true } }));
+    const failures = Effect.all([
+      Effect.flip(savedSessionRows('clerk-token')),
+      Effect.flip(savedSessionsDeleted('clerk-token', 'Meet', { device: '', rev: 1 })),
+    ]);
+    await expect(Effect.runPromise(failures)).resolves.toMatchObject([{ _tag: 'AnswerUnreadable' }, { _tag: 'AnswerUnreadable' }]);
   });
 
   it('rejects saved-session rows missing required fields', async () => {

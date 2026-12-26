@@ -15,7 +15,7 @@ import {
 import { isDeviceId, newDeviceId } from '@/lib/device-id';
 import { logged, loggedAs, storedText } from '@/lib/device-storage';
 import { attempting, bugsAsFailures, caught, type Caught, thrownError } from '@/lib/effects';
-import { MeetCalApiError, MeetCalApiTimeoutError } from '@/lib/api/meetcal-api';
+import { isNotFound, MeetCalApiError, MeetCalApiTimeoutError } from '@/lib/api/meetcal-api';
 import { devWarn } from '@/lib/logger';
 import { describeTokenClaims, tokenBelongsTo } from '@/lib/token-claims';
 
@@ -518,8 +518,6 @@ const ownToken = Effect.fnUntraced(function* (userId: string, getToken: GetToken
   return null;
 });
 
-const isAlreadyGone = (failure: unknown) => failure instanceof MeetCalApiError && failure.status === 404;
-
 const sentToServer = Effect.fnUntraced(function* (token: string, next: Candidate, revision?: SavedSessionWriteRevision) {
   if (next.kind === 'reset') {
     const meet = next.key === RESET_ALL_MEETS ? null : next.key;
@@ -527,7 +525,7 @@ const sentToServer = Effect.fnUntraced(function* (token: string, next: Candidate
     return { kind: 'reset' as const, meet };
   }
   if (next.entry.op === 'delete') {
-    yield* savedSessionDeleted(token, next.key, revision).pipe(Effect.catchIf(isAlreadyGone, () => Effect.void));
+    yield* savedSessionDeleted(token, next.key, revision).pipe(Effect.catchIf(isNotFound, () => Effect.void));
     return { kind: 'delete' as const, id: next.key };
   }
   const { session } = next.entry;
