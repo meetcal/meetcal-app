@@ -1,23 +1,25 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import * as Effect from 'effect/Effect';
 import { ConvexError } from 'convex/values';
 import { fakeServer } from '../../convex-tests/support/server';
 import { MAX_SAVED_SESSIONS_PER_USER } from '../../convex/lib/requestLimits';
 import { deleteSavedSession, deleteSavedSessions, putSavedSession, savedSessions } from '../../convex/users';
 import type { LiftResult } from '@/data/types/athletes';
 import { setApiTransportForTests } from '@/lib/api/transport';
-import { removeSession, saveAllFromAthletes, saveSession } from '@/lib/saved-sessions-actions';
-import { loadSavedSessionsFor } from '@/lib/saved-sessions-load';
-import { getSavedSessionsOutboxKey } from '@/lib/saved-sessions-outbox';
+import { getSavedSessionsOutboxKey, outboxFlushed } from '@/lib/saved-sessions-outbox';
 import { createSerialQueue } from '@/lib/saved-sessions-queue';
-import { createSavedSessionsCache, type SavedSession } from '@/lib/saved-sessions-store';
+import { createSavedSessionsCache, type SavedSession, sessionsCommitted, storedSessions } from '@/lib/saved-sessions-store';
 import { deferred } from '@/test-support/async';
 import { itemAt } from '@/test-support/checked-access';
-import { commitStoredSessions, fetchSavedSessions, readStoredSessions } from '@/test-support/promised';
+import { fetchSavedSessions, readStoredSessions } from '@/test-support/promised';
 import { flushOutbox, markResetPending, markSessionDelete, markSessionPut, readOutbox } from '@/test-support/promised-outbox';
+import { loadSavedSessions, removeSession, saveAllFromAthletes, saveSession } from '@/test-support/promised-saved-sessions';
 import { apiFailure } from '@/test-support/recording-transport';
 
 jest.mock('@/lib/posthog', () => ({ posthog: { capture: jest.fn() } }));
-jest.mock('@/lib/database/latest-schedule', () => ({ readLatestSchedule: async () => ({ schedule: [] }) }));
+jest.mock('@/lib/database/latest-schedule', () => ({
+  latestSchedule: () => jest.requireActual<typeof import('effect/Effect')>('effect/Effect').succeed({ schedule: [] }),
+}));
 jest.mock('@/utils/watchBridge', () => ({ hasWatchBridge: () => true }));
 
 const userId = 'test-athlete';
@@ -55,21 +57,21 @@ function device() {
   const getToken = async () => token;
   const deps = {
     store, userId, getToken, verified: true, queue: createSerialQueue(),
-    readStoredSessions: (force = false) => readStoredSessions(store, userId, force),
-    commitSessions: (next: SavedSession[]) => commitStoredSessions(store, userId, next),
+    readStoredSessions: (force = false) => storedSessions(store, userId, force),
+    commitSessions: (next: SavedSession[]) => sessionsCommitted(store, userId, next),
     isActive: store.isActive,
     publishPending: store.publish,
     reloadWithoutPruning: () => {},
-    syncOutbox: () => flushOutbox(userId, getToken),
-    refreshPendingCount: async () => {},
-    pruneStartedSessions: async () => {},
+    syncOutbox: () => outboxFlushed(userId, getToken),
+    refreshPendingCount: () => Effect.void,
+    pruneStartedSessions: Effect.void,
     unconfirmedEdits: new Map(),
     setAuthExpired: jest.fn(), setIsLoading: jest.fn(), setSyncFailed: jest.fn(),
   };
   return {
     ...deps,
     list: () => visible,
-    load: () => loadSavedSessionsFor(deps),
+    load: () => loadSavedSessions(deps),
     bulk: (count: number, start = 1) => saveAllFromAthletes(deps, Array.from({ length: count }, (_, i): LiftResult => ({
       name: `Person ${start + i}`, memberId: String(start + i), age: 21, club: 'Club', adaptive: false,
       weightClass: '69', entryTotal: 100, gender: 'Women',
@@ -113,18 +115,18 @@ it.each(['save', 'remove', 'reset'])('refetches after a %s retry overtakes a lis
   else if (op === 'remove') await markSessionDelete(userId, first.id, meet);
   else await markResetPending(userId, meet);
   loseReply = true;
-  expect(await phone.syncOutbox()).toMatchObject({ remaining: 1 });
+  expect(await flushOutbox(userId, phone.getToken)).toMatchObject({ remaining: 1 });
   await call(putSavedSession, {
     sessionId: first.id, device: 'tablet-id', rev: 1, meet, session_number: 1, platform: 'Red',
     date: first.date, start_time: first.startTime, notes: 'tablet',
   });
   loseReply = false;
-  expect(await phone.syncOutbox()).toMatchObject({ remaining: 0 });
+  expect(await flushOutbox(userId, phone.getToken)).toMatchObject({ remaining: 0 });
   release.resolve();
   await loading;
   expect(reads).toBe(3);
   expect(phone.list()).toMatchObject([{ id: first.id, notes: 'tablet' }]);
-  expect(await device().readStoredSessions()).toMatchObject([{ id: first.id, notes: 'tablet' }]);
+  expect(await readStoredSessions(device().store, userId)).toMatchObject([{ id: first.id, notes: 'tablet' }]);
 });
 
 it('re-reads a stale list when deliveries overtake the replay log', async () => {
@@ -146,7 +148,7 @@ it('re-reads a stale list when deliveries overtake the replay log', async () => 
   release.resolve();
   await loading;
   expect(phone.list()).toHaveLength(count);
-  expect(await device().readStoredSessions()).toHaveLength(count);
+  expect(await readStoredSessions(device().store, userId)).toHaveLength(count);
   expect(await fetchSavedSessions(token)).toHaveLength(count);
 });
 
@@ -207,7 +209,7 @@ it('keeps and sends what the server lacks when the stored queue is unreadable, a
   await call(putSavedSession, {
     sessionId: sessionNumbered(1).id, device: 'tablet-id', rev: 1, meet, session_number: 1, platform: 'Red', notes: 'tablet',
   });
-  const offline = { ...phone, syncOutbox: async () => null };
+  const offline = { ...phone, syncOutbox: () => Effect.succeed(null) };
   await saveSession(offline, sessionNumbered(2));
   await AsyncStorage.setItem(getSavedSessionsOutboxKey(userId), '{"sessions":{');
   await saveSession(offline, sessionNumbered(3));
@@ -234,7 +236,7 @@ it.each([
 ])('sends what the server lacks when one unsent %s is unreadable', async (_kind, damage) => {
   const phone = device();
   await phone.load();
-  const offline = { ...phone, syncOutbox: async () => null };
+  const offline = { ...phone, syncOutbox: () => Effect.succeed(null) };
   await saveSession(offline, sessionNumbered(1));
   await saveSession(offline, sessionNumbered(2));
   const key = getSavedSessionsOutboxKey(userId);
@@ -257,7 +259,7 @@ it('keeps a recovered session the server refuses on the device, unsent', async (
     });
   }
   const phone = device();
-  await saveSession({ ...phone, syncOutbox: async () => null }, sessionNumbered(1000));
+  await saveSession({ ...phone, syncOutbox: () => Effect.succeed(null) }, sessionNumbered(1000));
   await AsyncStorage.setItem(getSavedSessionsOutboxKey(userId), '{"sessions":{');
 
   const restarted = device();
@@ -266,7 +268,7 @@ it('keeps a recovered session the server refuses on the device, unsent', async (
   expect(restarted.list()).toHaveLength(MAX_SAVED_SESSIONS_PER_USER + 1);
   expect(restarted.list().some(({ sessionNumber }) => sessionNumber === 1000)).toBe(true);
   expect(await readOutbox(userId)).toMatchObject({ sessions: { [sessionNumbered(1000).id]: { adopted: 'refused' } } });
-  expect(await restarted.syncOutbox()).toMatchObject({ delivered: 0, remaining: 0 });
+  expect(await flushOutbox(userId, restarted.getToken)).toMatchObject({ delivered: 0, remaining: 0 });
 });
 
 it('lists the other saved sessions when one stored row has no usable session number', async () => {

@@ -1,3 +1,5 @@
+import * as Effect from 'effect/Effect';
+import * as Result from 'effect/Result';
 import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { LiftResult } from '@/data/types/athletes';
 import { MeetName } from '@/data/types/meet';
@@ -13,13 +15,13 @@ import { reindexAppEntities } from '@/utils/appIntents';
 import type { Schedule as ScheduleType } from '@/types/schedule';
 import {
   countPendingWrites,
-  type FlushResult,
   isFlushing,
   outboxFlushed,
   storedOutbox,
 } from '@/lib/saved-sessions-outbox';
 import { clearAccountDeleted, isAccountDeleted, onAccountDeleted } from '@/lib/deleted-accounts';
-import { promised } from '@/lib/effects';
+import { logged } from '@/lib/device-storage';
+import { attempting, bugsAsFailures, promised } from '@/lib/effects';
 import { createSerialQueue } from '@/lib/saved-sessions-queue';
 import {
   clearSavedSessionsCache,
@@ -32,20 +34,20 @@ import {
 import {
   createLoadChain,
   createRefreshThrottle,
-  loadSavedSessionsFor,
+  savedSessionsLoaded,
   savedSessionsLoadKey,
-  settlePreOutboxSessions,
+  storedSessionsSettled,
 } from '@/lib/saved-sessions-load';
 import { pruneStartedSessions as pruneStartedSessionsFor } from '@/lib/saved-sessions-prune';
 import {
-  removeSession as removeSessionFor,
-  resetAllSessions as resetAllSessionsFor,
-  saveAllFromAthletes as saveAllFromAthletesFor,
-  saveSession as saveSessionFor,
+  athletesSaved,
+  type SavedSessionsActionDeps,
   type SaveSessionOptions,
   type SaveSessionsResult,
   type SessionEditOptions,
-  type SavedSessionsActionDeps,
+  sessionRemoved,
+  sessionSaved,
+  sessionsReset,
 } from '@/lib/saved-sessions-actions';
 import { useStorageUser } from '@/hooks/saved-sessions/useStorageUser';
 import { useReconnectReplay } from '@/hooks/saved-sessions/useReconnectReplay';
@@ -189,29 +191,32 @@ export function useSavedSessions() {
   }, [canSyncWidget, selectedMeet, savedSessions]);
 
   const commitSessions = useCallback(
-    (nextSessions: SavedSession[]) => promised(sessionsCommitted(store, activeUserId, nextSessions)),
+    (nextSessions: SavedSession[]) => sessionsCommitted(store, activeUserId, nextSessions),
     [activeUserId, store],
   );
 
   const readStoredSessions = useCallback(
-    (forceStorageRead = false) => promised(storedSessionsFor(store, activeUserId, forceStorageRead)),
+    (forceStorageRead = false) => storedSessionsFor(store, activeUserId, forceStorageRead),
     [activeUserId, store],
   );
 
-  const refreshPendingCount = useCallback(async (syncExpected = false) => {
-    if (!activeUserId) return;
-    try {
-      const outbox = await promised(storedOutbox(activeUserId));
-      if (activeUserIdRef.current !== activeUserId) return;
-      const unsent = countPendingWrites(outbox);
-      const reloadReportsRefusal = unsent === 0 && Boolean(clerkUserIdRef.current);
-      pendingWriteCountRef.current = unsent + (outbox.refusedRev === undefined ? 0 : 1);
-      if (pendingWriteCountRef.current === 0) setHasUnsentWrites(showsUnconfirmedEditRef.current);
-      else if (!syncExpected && !reloadReportsRefusal && !isAwaitingSignInRef.current && !outbox.local && !isFlushing(activeUserId)) setHasUnsentWrites(true);
-    } catch (error) {
-      console.error('Saved sessions: could not read the outbox', error);
-      if (activeUserIdRef.current === activeUserId) setHasUnsentWrites(pendingWriteCountRef.current > 0 || showsUnconfirmedEditRef.current);
-    }
+  const refreshPendingCount = useCallback((syncExpected = false) => {
+    if (!activeUserId) return Effect.void;
+    return storedOutbox(activeUserId).pipe(
+      Effect.map((outbox) => {
+        if (activeUserIdRef.current !== activeUserId) return;
+        const unsent = countPendingWrites(outbox);
+        const reloadReportsRefusal = unsent === 0 && Boolean(clerkUserIdRef.current);
+        pendingWriteCountRef.current = unsent + (outbox.refusedRev === undefined ? 0 : 1);
+        if (pendingWriteCountRef.current === 0) setHasUnsentWrites(showsUnconfirmedEditRef.current);
+        else if (!syncExpected && !reloadReportsRefusal && !isAwaitingSignInRef.current && !outbox.local && !isFlushing(activeUserId)) setHasUnsentWrites(true);
+      }),
+      bugsAsFailures,
+      Effect.tapError(logged('Saved sessions: could not read the outbox')),
+      Effect.catch(() => Effect.sync(() => {
+        if (activeUserIdRef.current === activeUserId) setHasUnsentWrites(pendingWriteCountRef.current > 0 || showsUnconfirmedEditRef.current);
+      })),
+    );
   }, [activeUserId]);
 
   useEffect(() => {
@@ -219,14 +224,14 @@ export function useSavedSessions() {
     if (clerkUserId) return;
     const timer = setTimeout(() => {
       isAwaitingSignInRef.current = false;
-      void refreshPendingCount();
+      void promised(refreshPendingCount());
     }, SIGN_IN_GRACE_MS);
     return () => clearTimeout(timer);
   }, [clerkUserId, refreshPendingCount]);
 
-  const syncOutbox = useCallback(async (): Promise<FlushResult | null> => {
+  const syncOutbox = useCallback(() => Effect.gen(function* () {
     if (!clerkUserId || activeUserId !== clerkUserId) {
-      await refreshPendingCount();
+      yield* refreshPendingCount();
       return null;
     }
     const flushingUserId = clerkUserId;
@@ -235,22 +240,23 @@ export function useSavedSessions() {
       const token = (await getTokenRef.current()) ?? null;
       return activeUserIdRef.current === flushingUserId ? token : null;
     };
-    let maySend = false;
-    try {
-      maySend = await settlePreOutboxSessions({ getToken: getFlushToken, queue: mutationQueue, readStoredSessions, store }, flushingUserId);
-    } finally {
-      if (!maySend) await refreshPendingCount();
+    const settled = yield* Effect.result(
+      storedSessionsSettled({ getToken: getFlushToken, queue: mutationQueue, readStoredSessions, store }, flushingUserId).pipe(bugsAsFailures),
+    );
+    if (Result.isFailure(settled) || !settled.success) {
+      yield* refreshPendingCount();
+      yield* Effect.fromResult(settled);
+      return null;
     }
-    if (!maySend) return null;
-    const result = await promised(outboxFlushed(flushingUserId, getFlushToken));
+    const result = yield* outboxFlushed(flushingUserId, getFlushToken);
     if (activeUserIdRef.current === clerkUserId) {
       pendingWriteCountRef.current = result.remaining;
       if (result.authExpired) setAuthExpired(true);
       else if (result.delivered > 0) setAuthExpired(false);
-      await refreshPendingCount();
+      yield* refreshPendingCount();
     }
     return result;
-  }, [activeUserId, clerkUserId, mutationQueue, readStoredSessions, refreshPendingCount, store]);
+  }), [activeUserId, clerkUserId, mutationQueue, readStoredSessions, refreshPendingCount, store]);
 
   const reloadWithoutPruningRef = useRef(() => {});
   const actionDeps = useMemo<SavedSessionsActionDeps>(() => ({
@@ -270,7 +276,7 @@ export function useSavedSessions() {
   }), [activeUserId, commitSessions, mutationQueue, readStoredSessions, store, syncOutbox, unconfirmedEdits]);
 
   const removeSession = useCallback(
-    (sessionId: string, options?: SessionEditOptions) => removeSessionFor(actionDeps, sessionId, options),
+    (sessionId: string, options?: SessionEditOptions) => promised(sessionRemoved(actionDeps, sessionId, options)),
     [actionDeps],
   );
 
@@ -279,22 +285,22 @@ export function useSavedSessions() {
     isSubscribed: () => confirmedIsSubscribedRef.current,
     isActive: store.isActive,
     getToken: () => getTokenRef.current(),
-    readStoredSessions: () => readStoredSessions(),
-    removeSession: (sessionId) => removeSessionFor(actionDeps, sessionId),
+    readStoredSessions: () => promised(readStoredSessions()),
+    removeSession: (sessionId) => promised(sessionRemoved(actionDeps, sessionId)),
     readSchedule: getMeetSchedule,
   }), [actionDeps, clerkUserId, readStoredSessions, store]);
 
-  const runLoad = useCallback((prunes = true) => loadSavedSessionsFor({
+  const runLoad = useCallback((prunes = true) => promised(savedSessionsLoaded({
     ...actionDeps,
     verified: Boolean(clerkUserId),
     store,
     getToken: () => getTokenRef.current(),
     refreshPendingCount,
-    pruneStartedSessions: prunes ? pruneStartedSessions : async () => undefined,
+    pruneStartedSessions: prunes ? attempting(pruneStartedSessions) : Effect.void,
     setIsLoading,
     setAuthExpired,
     setSyncFailed: setLoadFailed,
-  }), [
+  })), [
     actionDeps,
     clerkUserId,
     pruneStartedSessions,
@@ -379,7 +385,7 @@ export function useSavedSessions() {
 
   const saveSession = useCallback(
     (session: SavedSession, options?: SaveSessionOptions) =>
-      saveSessionFor(actionDeps, session, options),
+      promised(sessionSaved(actionDeps, session, options)),
     [actionDeps],
   );
 
@@ -389,7 +395,7 @@ export function useSavedSessions() {
       meet: MeetName,
       scheduleOverride?: ScheduleType,
     ): Promise<SaveSessionsResult> =>
-      saveAllFromAthletesFor(actionDeps, athletes, meet, scheduleOverride),
+      promised(athletesSaved(actionDeps, athletes, meet, scheduleOverride)),
     [actionDeps],
   );
 
@@ -399,7 +405,7 @@ export function useSavedSessions() {
   }, [activeUserId, savedSessions]);
 
   const resetAllSessions = useCallback(
-    (meet?: MeetName) => resetAllSessionsFor(actionDeps, meet),
+    (meet?: MeetName) => promised(sessionsReset(actionDeps, meet)),
     [actionDeps],
   );
 
