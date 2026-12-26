@@ -4,7 +4,7 @@ import * as Result from 'effect/Result';
 import type { MeetName } from '@/data/types/meet';
 import { normalizePlatformKey } from '@/lib/athletes';
 import { loggedAs } from '@/lib/device-storage';
-import { attempting, promised } from '@/lib/effects';
+import { promised } from '@/lib/effects';
 import { storedMeetData, storedMeetResults, type MeetData } from './meet-data-reads';
 import { isOfflineCopy } from './meet-package-health';
 import { isNotOutrun, losesRows, OUTRUN_RETRIES, PackageOutrun, packagePairReplaced, usablePackage, type MeetPair, type PackageSnapshot } from './meet-package-store';
@@ -57,7 +57,7 @@ const packagePairRefreshedOnce = Effect.fnUntraced(function* (meet: MeetName, st
   const stored: StoredCopy = { before: yield* usablePackage(meet), shown: yield* storedMeetData(meet) };
   const [schedule, roster] = yield* Effect.all(
     [
-      Effect.result(attempting(() => scheduleResource.revalidate(meet))),
+      Effect.result(scheduleResource.revalidate(meet)),
       Effect.result(rosterDue.pipe(Effect.flatMap((due) => (due ? latestRoster(meet, null) : Effect.succeed(null))))),
     ],
     { concurrency: 'unbounded' },

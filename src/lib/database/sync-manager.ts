@@ -1,12 +1,14 @@
+import * as Effect from 'effect/Effect';
 import { AppState, type NativeEventSubscription } from 'react-native';
 import type { MeetName } from '@/data/types/meet';
 import { scheduleResource } from '@/lib/database/schedule-resource';
+import { logged } from '@/lib/device-storage';
+import { attempting, bugsAsFailures, promised } from '@/lib/effects';
 import { isNetworkAvailable, onReconnect } from '@/lib/networkUtils';
-import { isMeetExplicitlyDownloaded } from './meet-downloads-registry';
+import { explicitlyDownloaded } from './meet-downloads-registry';
 import { isOfflineCopy } from './meet-package-health';
-import { promised } from '../effects';
 import { prefetchCriticalMeetData, prefetchMeetData, PrefetchIncomplete } from './meet-manager';
-import { captureClearEpoch, isClearRunning, wasClearedSince } from './offline-clears';
+import { captureClearEpoch, isClearRunning, wasClearedSince, type ClearEpoch } from './offline-clears';
 import { devLog } from '../logger';
 
 const SYNC_INTERVAL_MS = 5 * 60 * 1000;
@@ -61,44 +63,60 @@ export class SyncManager {
     }, SYNC_INTERVAL_MS);
   }
 
-  public async syncIfNeeded(): Promise<void> {
-    if (this.isSyncing) {
-      devLog('Already syncing, skipping...');
-      return;
-    }
+  public syncIfNeeded(): Promise<void> {
+    return promised(Effect.suspend(() => this.syncedUnlessRunning()));
+  }
 
-    const epoch = captureClearEpoch();
-    try {
-      this.isSyncing = true;
-      const hasNetwork = await isNetworkAvailable();
-      if (!hasNetwork) {
-        return;
-      }
-      const downloaded = await isMeetExplicitlyDownloaded(this.meetId);
-      const isSavedTogether = downloaded || (await promised(isOfflineCopy(this.meetId)));
-      const cleared = () => isClearRunning(this.meetId) || wasClearedSince(this.meetId, epoch);
-      if (cleared()) return;
+  private syncedUnlessRunning() {
+    if (this.isSyncing) return Effect.sync(() => devLog('Already syncing, skipping...'));
+
+    this.isSyncing = true;
+    return this.synced(captureClearEpoch()).pipe(
+      bugsAsFailures,
+      Effect.tapError((failure) => {
+        this.lastSyncStartedAt = null;
+        return logged('Sync failed:')(failure);
+      }),
+      Effect.ensuring(Effect.sync(() => this.ended())),
+    );
+  }
+
+  private ended() {
+    this.isSyncing = false;
+    const reconnected = this.reconnectedWhileSyncing;
+    this.reconnectedWhileSyncing = false;
+    if (reconnected && this.disconnect && this.isSyncDue()) this.runInBackground();
+  }
+
+  private synced(startedAt: ClearEpoch) {
+    const isCleared = () => isClearRunning(this.meetId) || wasClearedSince(this.meetId, startedAt);
+    return Effect.gen({ self: this }, function* () {
+      if (!(yield* Effect.promise(isNetworkAvailable))) return;
+      const isDownloaded = yield* explicitlyDownloaded(this.meetId);
+      const isSavedTogether = isDownloaded || (yield* isOfflineCopy(this.meetId));
+      if (isCleared()) return;
       this.lastSyncStartedAt = Date.now();
       let isRefreshed = true;
-      if (downloaded) {
-        await prefetchMeetData(this.meetId).catch(async (error: unknown) => {
-          if (cleared()) throw error;
-          isRefreshed = await prefetchCriticalMeetData(this.meetId);
-          if (!(error instanceof PrefetchIncomplete && error.refused)) throw error;
-        });
-      } else if (isSavedTogether) isRefreshed = await prefetchCriticalMeetData(this.meetId);
-      else await scheduleResource.revalidate(this.meetId);
-      if (!isRefreshed || cleared()) this.lastSyncStartedAt = null;
-    } catch (error) {
-      this.lastSyncStartedAt = null;
-      console.error('Sync failed:', error);
-      throw error;
-    } finally {
-      this.isSyncing = false;
-      const reconnected = this.reconnectedWhileSyncing;
-      this.reconnectedWhileSyncing = false;
-      if (reconnected && this.disconnect && this.isSyncDue()) this.runInBackground();
-    }
+      if (isDownloaded) isRefreshed = yield* this.downloadSynced(isCleared);
+      else if (isSavedTogether) isRefreshed = yield* this.pairSynced();
+      else yield* scheduleResource.revalidate(this.meetId);
+      if (!isRefreshed || isCleared()) this.lastSyncStartedAt = null;
+    });
+  }
+
+  private pairSynced() {
+    return attempting(() => prefetchCriticalMeetData(this.meetId));
+  }
+
+  private downloadSynced(isCleared: () => boolean) {
+    return attempting(() => prefetchMeetData(this.meetId)).pipe(
+      Effect.as(true),
+      Effect.catch((failure) => {
+        if (isCleared()) return Effect.fail(failure);
+        const isRefused = failure.cause instanceof PrefetchIncomplete && failure.cause.refused;
+        return this.pairSynced().pipe(Effect.flatMap((isRefreshed) => (isRefused ? Effect.succeed(isRefreshed) : Effect.fail(failure))));
+      }),
+    );
   }
 
   public stopSync() {

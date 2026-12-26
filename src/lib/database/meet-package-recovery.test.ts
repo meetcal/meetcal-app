@@ -3,10 +3,13 @@ import * as Effect from 'effect/Effect';
 import { createElement, useEffect } from 'react';
 import { act } from 'react-test-renderer';
 import { useAttemptEstimates } from '@/hooks/useAttemptEstimates';
+import { useSessionAthletes } from '@/hooks/useMeetAthletes';
 import { useScheduleData } from '@/hooks/useScheduleData';
 import { useStartListData } from '@/hooks/useStartListData';
+import * as meetsApi from '@/lib/api/meets-api';
 import { setAccessPassSource } from '@/lib/api/premium-queries';
 import { setApiTransportForTests } from '@/lib/api/transport';
+import { promised } from '@/lib/effects';
 import { isNetworkAvailable, onReconnect } from '@/lib/networkUtils';
 import { SubscriptionUnchecked } from '@/lib/subscription-unchecked';
 import { deferred, flushEffects, until } from '@/test-support/async';
@@ -32,6 +35,7 @@ import { scheduleResource } from './schedule-resource';
 import { SyncManager } from './sync-manager';
 
 jest.mock('@/lib/networkUtils', () => ({ isNetworkAvailable: jest.fn(async () => true), onReconnect: jest.fn(() => () => {}) }));
+jest.mock('@/lib/api/meets-api', () => ({ __esModule: true, ...jest.requireActual('@/lib/api/meets-api') }));
 jest.mock('@/utils/calendar', () => ({ ...jest.requireActual('@/utils/calendar'), refreshCalendarEvents: jest.fn(async () => 0) }));
 
 const meet = 'Riverbend Open';
@@ -428,10 +432,10 @@ it('keeps a complete copy complete when a forced refresh is interrupted', async 
 it('answers a schedule read made after a clear even while a cancelled one is still in flight', async () => {
   const early = deferred<ReturnType<typeof publicSchedule>>();
   installMeetServer({ schedule: () => early.promise });
-  const cancelled = scheduleResource.revalidate(meet).catch((error: unknown) => error);
+  const cancelled = promised(scheduleResource.revalidate(meet)).catch((error: unknown) => error);
   await flushEffects();
   await clearMeetData(meet);
-  const wanted = scheduleResource.revalidate(meet);
+  const wanted = promised(scheduleResource.revalidate(meet));
   await flushEffects();
   early.resolve(publicSchedule(146));
   expect((await wanted).data[0]?.sessions[0]?.startTime).toBe('11:00 AM');
@@ -490,7 +494,7 @@ it('does not mix a shipped copy when the list of downloads cannot be read', asyn
     return readItem(key);
   });
   await prefetchCriticalMeetData(meet).catch(() => undefined);
-  await scheduleResource.revalidate(meet);
+  await promised(scheduleResource.revalidate(meet));
   jest.mocked(AsyncStorage.getItem).mockImplementation(readItem);
   expect(await snapshot()).toEqual(['9:00 AM', 143, 143]);
 });
@@ -577,7 +581,7 @@ it('never saves an answer that was asked for before the stored package', async (
     packageForMeet: () => fixture(146),
     history: () => [result(146)],
   });
-  const abandoned = [scheduleResource.revalidate(meet), Effect.runPromise(latestRoster(meet, null))];
+  const abandoned = [promised(scheduleResource.revalidate(meet)), Effect.runPromise(latestRoster(meet, null))];
   await flushEffects();
   isSlow = false;
 
@@ -939,7 +943,7 @@ it.each([
   ['browsed', async () => {
     await clearMeetData(meet);
     installMeetServer({ schedule: () => publicSchedule(143) });
-    await scheduleResource.revalidate(meet);
+    await promised(scheduleResource.revalidate(meet));
   }],
 ])('does not write back the schedule on screen when its %s meet is removed during a refresh, until it is refreshed again', async (_case, prepare) => {
   await prepare();
@@ -983,9 +987,9 @@ it('syncs again on the next reconnect when a clear overtook the sync of a browse
 it('does not store a schedule whose refresh was still reading storage when its meet was removed', async () => {
   const browsed = 'Browsed Open';
   installMeetServer({ schedule: () => publicSchedule(143) });
-  await scheduleResource.revalidate(browsed);
+  await promised(scheduleResource.revalidate(browsed));
   installMeetServer({ schedule: () => publicSchedule(146) });
-  const refreshing = scheduleResource.revalidate(browsed);
+  const refreshing = promised(scheduleResource.revalidate(browsed));
   await clearMeetData(browsed);
   expect((await refreshing).data[0]?.sessions[0]?.startTime).toBe('11:00 AM');
   expect(storedItem(scheduleStorageKey(browsed))).toBeUndefined();
@@ -998,4 +1002,73 @@ it('does not store a roster handed over just before its meet was removed', async
   await clearMeetData(browsed);
   expect(await Effect.runPromise(saving)).toBe(false);
   expect(storedItem(athletesStorageKey(browsed))).toBeUndefined();
+});
+
+it('stops loading the Start List when its schedule read hits a bug while the list of downloads cannot be read', async () => {
+  const browsed = 'Browsed Open';
+  installMeetServer({ roster: () => publicRoster(143) }, { retryReads: false });
+  jest.spyOn(console, 'warn').mockImplementation(() => {});
+  jest.spyOn(meetsApi, 'meetSchedule').mockReturnValue(Effect.die(new TypeError('bug')));
+  await whileUnreadable('meetcal_explicit_meet_downloads', async () => {
+    const startList = renderHook(() => useStartListData(browsed));
+    await flushEffects();
+    await flushEffects();
+    expect([startList.current.loading, startList.current.loadFailure]).toEqual([false, 'error']);
+  });
+});
+
+it('asks for a session again when its meet is removed while the first request is on its way', async () => {
+  const browsed = 'Browsed Open';
+  const early = deferred<ReturnType<typeof publicRoster>>();
+  installMeetServer({ roster: () => early.promise }, { retryReads: false });
+  const session = renderHook(() => useSessionAthletes(browsed, 1, 'Blue'));
+  await flushEffects();
+  await act(() => clearMeetData(browsed));
+  let refreshed = Promise.resolve(false);
+  act(() => {
+    refreshed = session.current.refreshAthletes();
+  });
+  await flushEffects();
+  await act(async () => {
+    early.resolve(publicRoster(143));
+    await refreshed;
+  });
+  await flushEffects();
+  expect(session.current.athletes).toHaveLength(1);
+  expect(session.current.loadError).toBeNull();
+});
+
+it('shows the session from the package when an older copy of the session is still stored', async () => {
+  const [entry] = await getSessionAthletesFromMeetCache(meet, 1, 'Blue');
+  storeItem(getSessionAthletesKey(meet, 1, 'Blue'), JSON.stringify([{ ...entry, entryTotal: 120 }]));
+  expect(await getSessionAthletesFromMeetCache(meet, 1, 'Blue')).toMatchObject([{ entryTotal: 143 }]);
+});
+
+it.each(['before it starts', 'during the download'])('stores nothing for a meet removed %s while its sync waits for the connection', async (moment) => {
+  const connected = deferred<boolean>();
+  const answer = deferred<ReturnType<typeof fixture>>();
+  const server = installMeetServer({ packageForMeet: () => answer.promise, schedule: () => publicSchedule(146), roster: () => publicRoster(146) }, { retryReads: false });
+  const isDownloading = moment === 'during the download';
+  if (isDownloading) jest.mocked(isNetworkAvailable).mockResolvedValueOnce(true);
+  jest.mocked(isNetworkAvailable).mockReturnValue(connected.promise);
+  try {
+    const syncing = new SyncManager(meet).syncIfNeeded().catch(() => undefined);
+    if (isDownloading) await until(() => server.packageTags().length === 1);
+    const removing = clearMeetData(meet);
+    answer.resolve(fixture(146));
+    await removing;
+    connected.resolve(true);
+    await syncing;
+  } finally {
+    jest.mocked(isNetworkAvailable).mockResolvedValue(true);
+  }
+  expect(storedKeys().filter((key) => key.includes('schedule') || key.includes('athletes_'))).toEqual([]);
+  expect(await snapshot()).toEqual([undefined, undefined, undefined]);
+});
+
+it('syncs the schedule and roster of a package together when the meet is missing from the list of downloads', async () => {
+  removeStoredItem('meetcal_explicit_meet_downloads');
+  installMeetServer({ schedule: () => publicSchedule(146), roster: () => publicRoster(146) }, { retryReads: false });
+  await new SyncManager(meet).syncIfNeeded();
+  expect(await snapshot()).toEqual(['11:00 AM', 146, 146]);
 });

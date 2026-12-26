@@ -2,12 +2,13 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 
 import { getLastSyncTime, getMeetSchedule } from "@/lib/database/meet-data-reads";
 import { UNCHANGED_SYNC_STAMP_INTERVAL_MS } from "@/lib/database/meet-data-saves";
-import { primeScheduleCache, requireStored, scheduleResource } from "@/lib/database/schedule-resource";
+import { primeScheduleCache, scheduleResource, storeRequired } from "@/lib/database/schedule-resource";
 import { scheduleShapeProblem } from "@/lib/schedule-shape";
 import { failNextWriteOf } from "@/test-support/stored";
 import { rawStoredSchedule, storeSchedule } from "@/test-support/stored-schedule";
 import type { Schedule } from "@/types/schedule";
 import { refreshCalendarEvents } from "@/utils/calendar";
+import { promised } from "@/lib/effects";
 
 jest.mock("@/utils/calendar", () => ({
   refreshCalendarEvents: jest.fn(async () => 0),
@@ -44,7 +45,7 @@ describe("storing a schedule", () => {
     await storeSchedule("Test Meet", saturday("10:00 AM"));
     primeScheduleCache("Test Meet");
     await storeSchedule("Test Meet", saturday("1:00 PM"));
-    await expect(scheduleResource.loadCached("Test Meet")).resolves.toMatchObject({ data: saturday("1:00 PM") });
+    await expect(promised(scheduleResource.loadCached("Test Meet"))).resolves.toMatchObject({ data: saturday("1:00 PM") });
   });
 
   it("never replaces a stored schedule with an empty one", async () => {
@@ -176,10 +177,10 @@ describe("a stored schedule's shape", () => {
       },
     ] as unknown as Schedule;
 
-    const result = await scheduleResource.publishFresh(schedule, "Bad Meet");
+    const result = await promised(scheduleResource.publishFresh(schedule, "Bad Meet"));
 
     expect(result.stored).toBe(false);
-    expect(() => requireStored(result)).toThrow(scheduleShapeProblem(schedule) ?? "no problem");
+    await expect(promised(storeRequired(result))).rejects.toThrow(scheduleShapeProblem(schedule) ?? "no problem");
     expect(rawStoredSchedule("Bad Meet")).toBeNull();
     warn.mockRestore();
   });

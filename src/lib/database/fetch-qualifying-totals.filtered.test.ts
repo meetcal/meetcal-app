@@ -11,6 +11,7 @@ import {
 } from "@/lib/database/fetch-qualifying-totals";
 import { OFFLINE_CACHE_KEYS } from "@/lib/database/offline-cache";
 import { subscribeTestUser } from "@/test-support/subscriber";
+import { promised } from "@/lib/effects";
 
 beforeEach(subscribeTestUser);
 
@@ -43,9 +44,9 @@ describe("qualifying totals for one event", () => {
       expect(query).toEqual({ event: "2027 Nationals" });
       return [total("2027 Nationals", "Senior", "Men", "89", 300)];
     });
-    const fresh = await qualifyingTotalsForEventResource.revalidate("2027 Nationals");
+    const fresh = await promised(qualifyingTotalsForEventResource.revalidate("2027 Nationals"));
     expect(fresh.data).toEqual({ "2027 Nationals": { Senior: { Men: { "89": 300 }, Women: {} } } });
-    await expect(qualifyingTotalsForEventResource.loadCached("2027 Nationals")).resolves.toMatchObject({
+    await expect(promised(qualifyingTotalsForEventResource.loadCached("2027 Nationals"))).resolves.toMatchObject({
       data: fresh.data,
     });
   });
@@ -55,11 +56,11 @@ describe("qualifying totals for one event", () => {
       OFFLINE_CACHE_KEYS.qualifyingTotals,
       JSON.stringify({ data: { A: { Senior: { Men: { "89": 1 }, Women: {} } }, B: {} }, lastSynced: 5 }),
     );
-    await expect(qualifyingTotalsForEventResource.loadCached("A")).resolves.toEqual({
+    await expect(promised(qualifyingTotalsForEventResource.loadCached("A"))).resolves.toEqual({
       data: { A: { Senior: { Men: { "89": 1 }, Women: {} } } },
       lastUpdatedAt: 5,
     });
-    await expect(qualifyingTotalsForEventResource.loadCached("Missing")).resolves.toBeNull();
+    await expect(promised(qualifyingTotalsForEventResource.loadCached("Missing"))).resolves.toBeNull();
   });
 });
 
@@ -88,10 +89,10 @@ describe("qualifying total categories", () => {
         7,
       ];
     });
-    await expect(qualifyingTotalCategoriesResource.revalidate()).resolves.toMatchObject({
+    await expect(promised(qualifyingTotalCategoriesResource.revalidate())).resolves.toMatchObject({
       data: { events: ["A"], ageGroupsByEvent: { A: ["Senior"] } },
     });
-    await expect(qualifyingTotalCategoriesResource.loadCached()).resolves.toMatchObject({
+    await expect(promised(qualifyingTotalCategoriesResource.loadCached())).resolves.toMatchObject({
       data: { events: ["A"] },
     });
   });
@@ -101,6 +102,6 @@ describe("qualifying total categories", () => {
       OFFLINE_CACHE_KEYS.qualifyingTotalCategories,
       JSON.stringify({ data: { events: "A" }, lastSynced: 1 }),
     );
-    await expect(qualifyingTotalCategoriesResource.loadCached()).resolves.toBeNull();
+    await expect(promised(qualifyingTotalCategoriesResource.loadCached())).resolves.toBeNull();
   });
 });

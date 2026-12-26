@@ -136,7 +136,10 @@ jest.mock("@/lib/database/queries", () => ({
   latestSessionRoster: () => jest.requireActual("effect/Effect").succeed([]),
 }));
 jest.mock("@/lib/database/schedule-resource", () => ({
-  scheduleResource: { loadCached: jest.fn(async () => null), revalidate: jest.fn(async () => ({ data: [] })) },
+  scheduleResource: {
+    loadCached: () => jest.requireActual<typeof import("effect/Effect")>("effect/Effect").succeed(null),
+    revalidate: () => jest.requireActual<typeof import("effect/Effect")>("effect/Effect").succeed({ data: [] }),
+  },
 }));
 jest.mock("@/lib/networkUtils", () => ({
   isNetworkAvailable: jest.fn(async () => false),

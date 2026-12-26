@@ -12,6 +12,7 @@ import type { RecordsData } from "@/types/records";
 import { subscribeTestUser } from "@/test-support/subscriber";
 import { clearStorage, isStored, storeItem, storedItem } from "@/test-support/stored";
 import { getOfflineCache } from "@/test-support/promised";
+import { promised } from "@/lib/effects";
 
 beforeEach(subscribeTestUser);
 
@@ -27,7 +28,7 @@ afterAll(() => {
 });
 
 const fetchRecords = async (federation: string): Promise<RecordsData> =>
-  (await federationRecordsResource.revalidate(federation)).data;
+  (await promised(federationRecordsResource.revalidate(federation))).data;
 
 const row = (overrides: Record<string, unknown>) => ({
   age_category: "Senior",
@@ -75,7 +76,7 @@ describe("federationRecordsResource and fetchAgeGroups", () => {
     expect(records.Senior?.Women).toEqual([
       { weightClass: "71kg", snatchRecord: 170, cjRecord: 210, totalRecord: 380 },
     ]);
-    await expect(federationRecordsResource.loadCached("USAW")).resolves.toEqual({
+    await expect(promised(federationRecordsResource.loadCached("USAW"))).resolves.toEqual({
       data: records,
       lastUpdatedAt: expect.any(Number),
     });
@@ -120,10 +121,10 @@ describe("federationRecordsResource and fetchAgeGroups", () => {
       data: { USAW: seniorMen(1), IWF: seniorMen(2) },
       lastSynced: monthAgo,
     });
-    await expect(federationRecordsResource.loadCached("USAW")).resolves.toMatchObject({
+    await expect(promised(federationRecordsResource.loadCached("USAW"))).resolves.toMatchObject({
       data: { Senior: { Men: [expect.objectContaining({ snatchRecord: 175 })] } },
     });
-    await expect(federationRecordsResource.loadCached("IWF")).resolves.toEqual({
+    await expect(promised(federationRecordsResource.loadCached("IWF"))).resolves.toEqual({
       data: seniorMen(2),
       lastUpdatedAt: monthAgo,
     });
@@ -137,7 +138,7 @@ describe("federationRecordsResource and fetchAgeGroups", () => {
 
     await downloadRecordsForOffline();
 
-    await expect(federationRecordsResource.loadCached("USAW")).resolves.toMatchObject({
+    await expect(promised(federationRecordsResource.loadCached("USAW"))).resolves.toMatchObject({
       data: { Senior: { Men: [expect.objectContaining({ snatchRecord: 180 })] } },
     });
   });
@@ -213,7 +214,7 @@ describe("fetchRecordFederations", () => {
       expect(query).toEqual({ federation: "IWF" });
       return [row({ record_type: "IWF" })];
     });
-    await expect(federationRecordsResource.revalidate("IWF")).resolves.toMatchObject({ changed: true });
+    await expect(promised(federationRecordsResource.revalidate("IWF"))).resolves.toMatchObject({ changed: true });
   });
 
   it("falls back to the federations stored on the device", async () => {

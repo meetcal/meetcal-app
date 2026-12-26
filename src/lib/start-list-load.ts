@@ -17,7 +17,7 @@ import { meetAthletesTag } from "@/lib/database/offline-store-index";
 import { latestRoster, type RosterAnswer } from "@/lib/database/queries";
 import { latestSchedule, scheduleResource } from "@/lib/database/schedule-resource";
 import { logged, loggedAs } from "@/lib/device-storage";
-import { attempting, bugsAsFailures, bugsReported } from "@/lib/effects";
+import { bugsAsFailures, bugsReported } from "@/lib/effects";
 import { emptyLoadFailure, type LoadFailure } from "@/lib/load-failure";
 import { isNetworkAvailable } from "@/lib/networkUtils";
 import { showToast } from "@/lib/toast";
@@ -56,7 +56,7 @@ const storedCopy = Effect.fnUntraced(function* (meet: MeetName) {
         bugsReported("Reading the stored roster hit a bug"),
         Effect.catch(() => Effect.succeed(null)),
       ),
-      attempting(() => scheduleResource.loadCached(meet)).pipe(
+      scheduleResource.loadCached(meet).pipe(
         Effect.catch(loggedAs(null, "Could not read the stored schedule", "warn")),
       ),
       isOfflineCopy(meet).pipe(Effect.catch(loggedAs(null, "Could not read whether the meet is saved for offline use", "warn"))),
@@ -148,7 +148,7 @@ export function startListOf(meet: MeetName): StartList {
 
     const tag = athletes.length > 0 ? yield* meetAthletesTag(meet) : null;
     const [roster, revalidated] = yield* Effect.all(
-      [Effect.result(rosterAsked(meet, tag)), Effect.result(attempting(() => scheduleResource.revalidate(meet)))],
+      [Effect.result(rosterAsked(meet, tag)), Effect.result(scheduleResource.revalidate(meet))],
       { concurrency: "unbounded" },
     );
     if (isCleared(startedAt)) return yield* shownWithoutStoring(NO_ROWS, onFailure);

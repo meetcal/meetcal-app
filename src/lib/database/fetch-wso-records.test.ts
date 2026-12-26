@@ -18,6 +18,7 @@ import type { RecordsData } from "@/types/records";
 import { valueAt } from "@/test-support/checked-access";
 import { subscribeTestUser } from "@/test-support/subscriber";
 import { getOfflineCache } from "@/test-support/promised";
+import { promised } from "@/lib/effects";
 
 beforeEach(subscribeTestUser);
 
@@ -104,11 +105,11 @@ describe("WSO records mapping and list", () => {
   it("lists WSOs from the API and keeps the list for the next visit, sorted", async () => {
     jest.spyOn(Date, "now").mockReturnValue(5);
     mockFetchApiWsoList.mockResolvedValueOnce(["Ohio", "Carolina"]);
-    await expect(wsoListResource.revalidate()).resolves.toMatchObject({
+    await expect(promised(wsoListResource.revalidate())).resolves.toMatchObject({
       data: ["Carolina", "Ohio"],
     });
 
-    await expect(wsoListResource.loadCached()).resolves.toEqual({
+    await expect(promised(wsoListResource.loadCached())).resolves.toEqual({
       data: ["Carolina", "Ohio"],
       lastUpdatedAt: 5,
     });
@@ -117,18 +118,18 @@ describe("WSO records mapping and list", () => {
   it("lists WSOs from a newer download's records keys over an older browsed list", async () => {
     await seed(OFFLINE_CACHE_KEYS.wsoList, ["Old WSO"], 1);
     await seed(WSO_KEY, { Ohio: {}, carolina: {} }, 2);
-    await expect(wsoListResource.loadCached()).resolves.toEqual({
+    await expect(promised(wsoListResource.loadCached())).resolves.toEqual({
       data: ["carolina", "Ohio"],
       lastUpdatedAt: 2,
     });
 
     await seed(OFFLINE_CACHE_KEYS.wsoList, ["Newer"], 3);
-    await expect(wsoListResource.loadCached()).resolves.toEqual({ data: ["Newer"], lastUpdatedAt: 3 });
+    await expect(promised(wsoListResource.loadCached())).resolves.toEqual({ data: ["Newer"], lastUpdatedAt: 3 });
   });
 
   it("reads nothing from a stored value that is not a list", async () => {
     await seed(OFFLINE_CACHE_KEYS.wsoList, { Ohio: true }, 1);
-    await expect(wsoListResource.loadCached()).resolves.toBeNull();
+    await expect(promised(wsoListResource.loadCached())).resolves.toBeNull();
   });
 });
 
@@ -148,17 +149,17 @@ describe("wsoRecordsResource offline cache", () => {
   });
 
   it("derives a filtered view from the full WSO cache when no filtered copy exists", async () => {
-    await expect(wsoRecordsResource.loadCached("Carolina", "Senior", "Men")).resolves.toEqual({
+    await expect(promised(wsoRecordsResource.loadCached("Carolina", "Senior", "Men"))).resolves.toEqual({
       data: { Senior: { Men: senior.Men, Women: [] } },
       lastUpdatedAt: 10,
     });
-    await expect(wsoRecordsResource.loadCached("Ohio", "Senior", "Men")).resolves.toBeNull();
+    await expect(promised(wsoRecordsResource.loadCached("Ohio", "Senior", "Men"))).resolves.toBeNull();
   });
 
   it("prefers a filtered copy written after the download over the derived view", async () => {
     const filtered = { Senior: { Men: [{ weightClass: "96kg", snatchRecord: 9, cjRecord: 9, totalRecord: 18 }], Women: [] } };
     await seed(FILTERED_KEY, { "Carolina:Senior:Men": filtered }, 15);
-    await expect(wsoRecordsResource.loadCached("Carolina", "Senior", "Men")).resolves.toEqual({
+    await expect(promised(wsoRecordsResource.loadCached("Carolina", "Senior", "Men"))).resolves.toEqual({
       data: filtered,
       lastUpdatedAt: 15,
     });
@@ -167,7 +168,7 @@ describe("wsoRecordsResource offline cache", () => {
   it("prefers a download written after the filtered copy", async () => {
     const january = { Senior: { Men: [{ weightClass: "96kg", snatchRecord: 9, cjRecord: 9, totalRecord: 18 }], Women: [] } };
     await seed(FILTERED_KEY, [{ key: "Carolina:Senior:Men", data: january, lastSynced: 5 }], 5);
-    await expect(wsoRecordsResource.loadCached("Carolina", "Senior", "Men")).resolves.toEqual({
+    await expect(promised(wsoRecordsResource.loadCached("Carolina", "Senior", "Men"))).resolves.toEqual({
       data: { Senior: { Men: senior.Men, Women: [] } },
       lastUpdatedAt: 10,
     });
@@ -176,7 +177,7 @@ describe("wsoRecordsResource offline cache", () => {
   it("keeps a filtered copy for a WSO the download does not have", async () => {
     const view = { Senior: { Men: [{ weightClass: "96kg", snatchRecord: 9, cjRecord: 9, totalRecord: 18 }], Women: [] } };
     await seed(FILTERED_KEY, [{ key: "Ohio:Senior:Men", data: view, lastSynced: 5 }], 5);
-    await expect(wsoRecordsResource.loadCached("Ohio", "Senior", "Men")).resolves.toEqual({
+    await expect(promised(wsoRecordsResource.loadCached("Ohio", "Senior", "Men"))).resolves.toEqual({
       data: view,
       lastUpdatedAt: 5,
     });
@@ -187,11 +188,11 @@ describe("wsoRecordsResource offline cache", () => {
       row({ age_category: "Senior", gender: "Men", weight_class: "102kg", total_record: 400 }),
     ]);
 
-    await wsoRecordsResource.revalidate("Carolina", "Senior", "Men");
+    await promised(wsoRecordsResource.revalidate("Carolina", "Senior", "Men"));
 
     await expect(getOfflineCache(WSO_KEY, readUnknown)).resolves.toEqual({ data: full, lastSynced: 10 });
     const stored = { Senior: { Men: [{ weightClass: "102kg", snatchRecord: 150, cjRecord: 180, totalRecord: 400 }], Women: [] } };
-    await expect(wsoRecordsResource.loadCached("Carolina", "Senior", "Men")).resolves.toEqual({
+    await expect(promised(wsoRecordsResource.loadCached("Carolina", "Senior", "Men"))).resolves.toEqual({
       data: stored,
       lastUpdatedAt: 20,
     });
@@ -200,10 +201,10 @@ describe("wsoRecordsResource offline cache", () => {
   it(`keeps the ${MAX_CACHED_WSO_RECORD_VIEWS} most recently viewed filters`, async () => {
     mockGetJsonArray.mockResolvedValue([row({ age_category: "Senior", gender: "Men" })]);
     for (let i = 0; i <= MAX_CACHED_WSO_RECORD_VIEWS; i += 1) {
-      await wsoRecordsResource.revalidate(`WSO ${i}`, "Senior", "Men");
+      await promised(wsoRecordsResource.revalidate(`WSO ${i}`, "Senior", "Men"));
     }
-    await expect(wsoRecordsResource.loadCached("WSO 0", "Senior", "Men")).resolves.toBeNull();
-    await expect(wsoRecordsResource.loadCached("WSO 1", "Senior", "Men")).resolves.not.toBeNull();
+    await expect(promised(wsoRecordsResource.loadCached("WSO 0", "Senior", "Men"))).resolves.toBeNull();
+    await expect(promised(wsoRecordsResource.loadCached("WSO 1", "Senior", "Men"))).resolves.not.toBeNull();
     await expect(getOfflineCache(WSO_KEY, readUnknown)).resolves.toEqual({ data: full, lastSynced: 10 });
   });
 });

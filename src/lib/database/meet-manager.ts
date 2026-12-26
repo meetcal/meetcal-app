@@ -18,7 +18,7 @@ import { accessPassGeneration } from '@/lib/api/premium-queries';
 import { attempting, bugsReported, promised, thrownError } from '@/lib/effects';
 import { SubscriptionUnchecked } from '@/lib/subscription-unchecked';
 import { latestRoster } from './queries';
-import { requireStored, scheduleResource } from './schedule-resource';
+import { scheduleResource, storeRequired } from './schedule-resource';
 import { ATTEMPT_HISTORY_YEARS, getHistoryCutoffDate } from '@/utils/dateTime';
 import { devLog } from '@/lib/logger';
 import { packageEtagSaved } from './package-etags';
@@ -211,7 +211,7 @@ const criticalMeetPrefetched = Effect.fnUntraced(function* (meet: MeetName, star
   } else {
     const [schedule, roster] = yield* Effect.all(
       [
-        Effect.result(attempting(() => scheduleResource.revalidate(meet).then(requireStored))),
+        Effect.result(scheduleResource.revalidate(meet).pipe(Effect.flatMap(storeRequired))),
         Effect.result(
           (turn ? rosterSyncedInTurn(meet, startedAt, turn) : rosterSynced(meet, startedAt)).pipe(
             bugsReported(`Saving the start list of ${meet} hit a bug`),

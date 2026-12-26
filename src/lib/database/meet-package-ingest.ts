@@ -14,11 +14,12 @@ import { type ApiMeetPackage, freshMeetPackage, type FreshMeetPackage, meetPacka
 import { reading } from '@/lib/api/meetcal-api';
 import { readApiAthletes, readApiLiftingResult } from '@/lib/api/api-athlete-mappers';
 import { mapApiSchedule } from '@/lib/api/api-meet-mappers';
-import { decoding, loggedAs, storage } from '@/lib/device-storage';
+import { decoding, loggedAs, StorageFailed } from '@/lib/device-storage';
+import { caught, thrownError } from '@/lib/effects';
 import { packageEtagCleared, storedPackageEtag } from './package-etags';
 import { namesWithChangedPackageData, packageYearBests, storedYearBests, yearBestsSaved } from './package-bests-snapshot';
 import { pendingNamesSaved } from './history-download-state';
-import { moveCalendarEvents, requireStored, scheduleResource } from './schedule-resource';
+import { moveCalendarEvents, scheduleResource, storeRequired } from './schedule-resource';
 
 export function validatePrefetchedLiftingResults(
   meet: MeetName,
@@ -118,7 +119,10 @@ export const meetPackageIngested = Effect.fnUntraced(function* (
 
   yield* packageSnapshotSaved(meet, { schedule, athletes, etag: fresh.etag, resultCount: keptResults || results.length, bestNames: Object.keys(yearBests).filter(normalizeAthleteName) }, revision);
   if (previous && !scheduleResource.isEqual(previous, schedule)) moveCalendarEvents(meet, previous, schedule);
-  yield* storage(async () => requireStored(await scheduleResource.publishFresh(schedule, meet)));
+  yield* scheduleResource.publishFresh(schedule, meet).pipe(
+    Effect.mapError((failure) => new StorageFailed(caught(thrownError(failure)))),
+    Effect.flatMap(storeRequired),
+  );
 
   if (results.length > 0) yield* meetLiftingResultsSaved(meet, results);
   else if (!keptResults) yield* liftingResultsCleared(liftingResultsStorageKey(meet));

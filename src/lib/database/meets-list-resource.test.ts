@@ -7,6 +7,7 @@ import { isOfflineError } from "@/lib/database/tagged-read";
 import { isNetworkAvailable } from "@/lib/networkUtils";
 import { getCachedMeets } from "@/test-support/promised";
 import type { Meet } from "@/data/types/meet";
+import { promised } from "@/lib/effects";
 
 const mockFetchApiMeets = jest.fn<Promise<Meet[]>, []>();
 const mockBuildRequest = jest.fn();
@@ -40,7 +41,7 @@ describe("meetsListResource", () => {
     await AsyncStorage.setItem(MEETS_LIST_CACHE_KEY, JSON.stringify([meet("Meet A"), meet("Meet B")]));
     mockFetchApiMeets.mockResolvedValueOnce([]);
 
-    const answer = await meetsListResource.revalidate();
+    const answer = await promised(meetsListResource.revalidate());
 
     expect(answer.data.map((m) => m.name)).toEqual(["Meet A", "Meet B"]);
 
@@ -52,7 +53,7 @@ describe("meetsListResource", () => {
     await AsyncStorage.setItem(MEETS_LIST_CACHE_KEY, JSON.stringify([meet("Meet A"), meet("Meet B")]));
     mockFetchApiMeets.mockResolvedValueOnce([meet("Meet C")]);
 
-    await meetsListResource.revalidate();
+    await promised(meetsListResource.revalidate());
 
     expect(JSON.parse((await storedList()) ?? "[]").map((m: { name: string }) => m.name)).toEqual(["Meet C"]);
   });
@@ -60,27 +61,27 @@ describe("meetsListResource", () => {
   it("writes an empty answer when there was no cache to lose", async () => {
     mockFetchApiMeets.mockResolvedValueOnce([]);
 
-    await meetsListResource.revalidate();
+    await promised(meetsListResource.revalidate());
 
     await expect(storedList()).resolves.toBe("[]");
   });
 
   it("stores the list again after Clear Cache removed it, though it has not changed", async () => {
     mockFetchApiMeets.mockResolvedValue([meet("Meet A")]);
-    await meetsListResource.revalidate();
+    await promised(meetsListResource.revalidate());
     await AsyncStorage.removeItem(MEETS_LIST_CACHE_KEY);
 
-    await meetsListResource.revalidate();
+    await promised(meetsListResource.revalidate());
 
     expect((await getCachedMeets()).map((m) => m.name)).toEqual(["Meet A"]);
   });
 
   it("stores the list again when a refresh of the list on screen finds nothing new and Clear Cache removed the stored one", async () => {
     mockFetchApiMeets.mockResolvedValue([meet("Meet A")]);
-    const shown = await meetsListResource.revalidate();
+    const shown = await promised(meetsListResource.revalidate());
     await AsyncStorage.removeItem(MEETS_LIST_CACHE_KEY);
 
-    const answer = await meetsListResource.revalidateShown(shown);
+    const answer = await promised(meetsListResource.revalidateShown(shown));
 
     expect(answer.changed).toBe(false);
     expect((await getCachedMeets()).map((m) => m.name)).toEqual(["Meet A"]);
@@ -92,8 +93,8 @@ describe("meetsListResource", () => {
     mockFetchApiMeets.mockResolvedValue([meet("Meet A")]);
     jest.spyOn(AsyncStorage, "setItem").mockRejectedValueOnce(diskFull);
 
-    await expect(meetsListResource.revalidate()).resolves.toMatchObject({ stored: false, storeError: diskFull });
-    await expect(meetsListResource.revalidate()).resolves.toMatchObject({ stored: true });
+    await expect(promised(meetsListResource.revalidate())).resolves.toMatchObject({ stored: false, storeError: diskFull });
+    await expect(promised(meetsListResource.revalidate())).resolves.toMatchObject({ stored: true });
 
     expect((await getCachedMeets()).map((m) => m.name)).toEqual(["Meet A"]);
     warned.mockRestore();
@@ -103,7 +104,7 @@ describe("meetsListResource", () => {
     const reported = jest.spyOn(console, "error").mockImplementation(() => {});
     jest.mocked(isNetworkAvailable).mockResolvedValue(false);
 
-    expect(isOfflineError(await meetsListResource.revalidate().catch((error: unknown) => error))).toBe(true);
+    expect(isOfflineError(await promised(meetsListResource.revalidate()).catch((error: unknown) => error))).toBe(true);
 
     expect(mockFetchApiMeets).not.toHaveBeenCalled();
     expect(reported).not.toHaveBeenCalled();
@@ -117,7 +118,7 @@ describe("meetsListResource", () => {
       throw bug;
     });
 
-    await expect(meetsListResource.revalidate()).rejects.toBe(bug);
+    await expect(promised(meetsListResource.revalidate())).rejects.toBe(bug);
 
     expect(reported.mock.calls[0]?.[1]).toBe(bug);
     reported.mockRestore();
@@ -130,8 +131,8 @@ describe("meetsListResource", () => {
       throw new MeetCalApiTimeoutError("GET", "/meets", 1);
     });
 
-    await expect(meetsListResource.revalidate()).rejects.toBeInstanceOf(MeetCalApiTimeoutError);
-    await expect(meetsListResource.revalidate()).rejects.toBeInstanceOf(MeetCalApiTimeoutError);
+    await expect(promised(meetsListResource.revalidate())).rejects.toBeInstanceOf(MeetCalApiTimeoutError);
+    await expect(promised(meetsListResource.revalidate())).rejects.toBeInstanceOf(MeetCalApiTimeoutError);
 
     expect(warned).toHaveBeenCalledTimes(1);
     expect(reported).not.toHaveBeenCalled();
