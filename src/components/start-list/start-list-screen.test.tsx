@@ -8,9 +8,9 @@ import type { PillFilterConfig } from "@/components/ui/filters";
 import type { LifterPick } from "@/lib/athlete-selection";
 import type { LiftResult } from "@/data/types/athletes";
 import { storedMeetData } from "@/lib/database/meet-data-reads";
-import { loadBests } from "@/lib/athlete-bests";
 import { startListAthleteKey } from "@/lib/start-list-utils";
 import { showToast } from "@/lib/toast";
+import { loadBests } from "@/test-support/athlete-bests";
 import { itemAt } from "@/test-support/checked-access";
 import { flushEffects } from "@/test-support/async";
 
@@ -142,10 +142,7 @@ jest.mock("@/lib/networkUtils", () => ({
   isNetworkAvailable: jest.fn(async () => false),
   watchNetworkStatus: () => () => undefined,
 }));
-jest.mock("@/lib/athlete-bests", () => ({
-  loadBests: jest.fn(async () => ({})),
-  preloadYearBests: jest.fn(),
-}));
+jest.mock("@/lib/athlete-bests", () => jest.requireActual("@/test-support/athlete-bests"));
 jest.mock("@/lib/share-image", () => ({ captureViewAsPng: jest.fn() }));
 jest.mock("@/lib/haptics", () => ({
   lightImpact: jest.fn(),
@@ -225,7 +222,7 @@ async function mount() {
 
 beforeEach(() => {
   jest.clearAllMocks();
-  jest.mocked(loadBests).mockResolvedValue({});
+  loadBests.mockResolvedValue({});
   mockMeet.selectedMeet = "Meet A";
   mockSubscription.isSubscribed = true;
   mockWindow.width = 393;
@@ -332,7 +329,7 @@ describe("Start List best-lift sorts", () => {
   });
 
   it("sorts a subscriber's list by the bests", async () => {
-    jest.mocked(loadBests).mockResolvedValue({
+    loadBests.mockResolvedValue({
       "Jane Doe": { snatch_best: 90, cj_best: 110, total: 200 },
       "Alex Moore": { snatch_best: 120, cj_best: 150, total: 270 },
     });
@@ -345,7 +342,7 @@ describe("Start List best-lift sorts", () => {
   });
 
   it("looks up only matching athletes and includes newly visible names when a filter clears", async () => {
-    jest.mocked(loadBests).mockImplementation(async (names) => {
+    loadBests.mockImplementation(async (names) => {
       const totals = new Map([["John Smith", 250], ["Jane Doe", 300], ["Alex Moore", 200]]);
       return Object.fromEntries(names.map((name) => [
         name, { snatch_best: null, cj_best: null, total: totals.get(name) ?? 0 },
@@ -582,7 +579,7 @@ describe("Start List row results link", () => {
 
 describe("Start List best-lift sort after a lapse", () => {
   it("falls back to A-Z when the subscription is no longer confirmed", async () => {
-    jest.mocked(loadBests).mockResolvedValue({
+    loadBests.mockResolvedValue({
       "John Smith": { snatch_best: 150, cj_best: 180, total: 330 },
     });
     await mount();

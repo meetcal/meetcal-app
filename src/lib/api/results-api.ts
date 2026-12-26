@@ -2,7 +2,6 @@ import * as Effect from 'effect/Effect';
 import * as Semaphore from 'effect/Semaphore';
 
 import { normalizeAthleteName } from '@/lib/athletes';
-import { promised } from '@/lib/effects';
 import type { AthleteMeetResult } from '@/data/types/athletes';
 import { ATTEMPT_HISTORY_YEARS, getHistoryCutoffDate, YEAR_BESTS_YEARS } from '@/utils/dateTime';
 import { assertArray, assertHasFields, assertStringArray } from '@/lib/api/api-validators';
@@ -46,36 +45,41 @@ export const recentResults = (names: readonly string[], cutoffDate: string = get
 
 export type YearBestsOptions = { latestWhenEmpty?: boolean };
 
-export async function fetchApiYearBestsByNames(
-  names: string[],
+const BESTS_PATH = '/lifting-results/bests';
+
+type YearBests = ReturnType<typeof mapApiYearBests>;
+
+export const yearBestsByNames = Effect.fnUntraced(function* (
+  names: readonly string[],
   cutoffDate: string = getHistoryCutoffDate(YEAR_BESTS_YEARS),
   { latestWhenEmpty = false }: YearBestsOptions = {},
-): Promise<Record<string, ReturnType<typeof mapApiYearBests>>> {
-  if (names.length === 0) return {};
-  const byFoldedName = new Map<string, ReturnType<typeof mapApiYearBests>>();
-  const path = '/lifting-results/bests';
-  const batches = await promised(Effect.forEach(
+) {
+  const batches = yield* Effect.forEach(
     chunkValues(names, SMALL_ROWS_NAMES_CHUNK_SIZE),
-    (chunk) => requested({ path, fn: 'results:bests', kind: 'query', args: {
-      names: chunk, cutoffDate, latestWhenEmpty: latestWhenEmpty || undefined,
-    } }).pipe(
-      bestsRequests.withPermits(1),
-      Effect.flatMap((answer) => reading(() => parseNamedBests(assertArray(answer, path), path))),
-    ),
+    (chunk) =>
+      requested({
+        path: BESTS_PATH,
+        fn: 'results:bests',
+        kind: 'query',
+        args: { names: chunk, cutoffDate, latestWhenEmpty: latestWhenEmpty || undefined },
+      }).pipe(
+        bestsRequests.withPermits(1),
+        Effect.flatMap((answer) =>
+          reading(() =>
+            parseNamedBests(assertArray(answer, BESTS_PATH), BESTS_PATH).map(({ name, bests }) => [normalizeAthleteName(name), mapApiYearBests(bests)] as const),
+          ),
+        ),
+      ),
     { concurrency: BESTS_CONCURRENCY },
-  ));
-  for (const rows of batches) {
-    for (const { name, bests } of rows) {
-      byFoldedName.set(normalizeAthleteName(name), mapApiYearBests(bests));
-    }
-  }
-  const byName: Record<string, ReturnType<typeof mapApiYearBests>> = {};
+  );
+  const byFoldedName = new Map(batches.flat());
+  const byName: Record<string, YearBests> = {};
   for (const name of names) {
     const bests = byFoldedName.get(normalizeAthleteName(name));
     if (bests) byName[name] = bests;
   }
   return byName;
-}
+});
 
 const SEARCH_PATH = '/search';
 
