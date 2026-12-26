@@ -206,6 +206,14 @@ func checkPremiumReads() async throws {
     let reasons = [await api.lockedReason(), await api.lockedReason(), await api.lockedReason(), await signedOut.lockedReason()]
     try require(reasons == [.unreachable, .notSubscribed, .needsApp, .unconfirmed], "Wrong locked reasons: \(reasons)")
     try require(savedOffline(), "A confirmed account lost its saved data offline")
+    SubscriptionServer.replies = [
+        ("accessPass:pass", nil, denied),
+        ("entitlements:refresh", nil, ["status": "success", "value": ["active": false]]),
+    ]
+    async let first = api.lockedReason()
+    async let second = api.lockedReason()
+    let together = [await first, await second]
+    try require(together == [.notSubscribed, .notSubscribed], "Two questions asked at once disagreed: \(together)")
     try require(SubscriptionServer.replies.isEmpty, "Missing premium requests")
     print("PASS Siri verification, first retry, rotation and account change")
 }

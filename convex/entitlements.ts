@@ -188,7 +188,9 @@ export const releaseRefresh = internalMutation({
   args: { userId: v.string(), claimedAt: v.number() },
   handler: async (ctx, { userId, claimedAt }) => {
     const sync = await entitlementSync(ctx, userId);
-    if (sync?.lastClaimedAt === claimedAt && sync.verification === 'pending') {
+    if (!sync) return;
+    const predatesPendingChecks = sync.lastClaimedAt === undefined && sync.refreshRequestedAt === claimedAt;
+    if (predatesPendingChecks || (sync.lastClaimedAt === claimedAt && sync.verification === 'pending')) {
       await ctx.db.patch(sync._id, { refreshRequestedAt: undefined, verification: 'failed' });
     }
   },

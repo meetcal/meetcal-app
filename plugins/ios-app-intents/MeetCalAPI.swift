@@ -560,14 +560,18 @@ actor MeetCalAPI {
         if let held = heldPass, refused != nil || Date().timeIntervalSince1970 < held.until {
             return .success(held.pass)
         }
-        let pending = passFetches[token.tokenId] ?? Task { await self.fetchPass(with: token) }
-        passFetches[token.tokenId] = pending
-        let result = await pending.value
+        let result = await sharedPassFetch(with: token)
         guard currentToken()?.tokenId == token.tokenId else { return .failure(.needsApp) }
         if case .failure(.unreachable) = result, let held = heldPass, held.tokenId == token.tokenId {
             return .success(held.pass)
         }
         return result.map(\.pass)
+    }
+
+    private func sharedPassFetch(with token: SiriToken) async -> Result<HeldPass, PassRefusal> {
+        let pending = passFetches[token.tokenId] ?? Task { await self.fetchPass(with: token) }
+        passFetches[token.tokenId] = pending
+        return await pending.value
     }
 
     private func fetchPass(with token: SiriToken) async -> Result<HeldPass, PassRefusal> {
@@ -590,7 +594,7 @@ actor MeetCalAPI {
 
     func lockedReason() async -> PassRefusal {
         guard let token = currentToken() else { return .unconfirmed }
-        switch await fetchPass(with: token) {
+        switch await sharedPassFetch(with: token) {
         case .success: return .needsApp
         case .failure(let refusal): return refusal
         }

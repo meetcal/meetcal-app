@@ -173,7 +173,7 @@ answer decides what the gate shows:
 | 503, a network error, or a malformed answer | The error card, with Try Again |
 
 The site makes no entitlement decision of its own. Purchases happen in the mobile app only
-(`/subscription` sends users there); when the tab is shown again over the handoff, the gate asks
+(`/subscription` sends users there); when the tab is shown again over the handoff or the error card, the gate asks
 again (pass, then `entitlements:refresh`, then the pass), so a user who just subscribed in the app
 gets in without a reload.
 

@@ -189,6 +189,16 @@ describe('the stored entitlement', () => {
     expect(await claim(db.ctx, { userId: A, now: later + 1 })).toEqual({ claimed: true, claimedAt: later + 1 });
   });
 
+  it('gives back a failed check that was claimed before checks could be pending', async () => {
+    const claim = handlerOf<{ userId: string; now: number }, Record<string, unknown>>(claimRefresh);
+    const release = handlerOf<{ userId: string; claimedAt: number }, unknown>(releaseRefresh);
+    const db = fakeMutationCtx({ entitlement_syncs: [{ userId: A, syncedAt: 0, refreshRequestedAt: NOW }] });
+    await release(db.ctx, { userId: A, claimedAt: NOW - 1 });
+    expect(await claim(db.ctx, { userId: A, now: NOW + 1 })).toEqual({ claimed: false, active: false });
+    await release(db.ctx, { userId: A, claimedAt: NOW });
+    expect(await claim(db.ctx, { userId: A, now: NOW + 1 })).toEqual({ claimed: true, claimedAt: NOW + 1 });
+  });
+
   it('lets a refresh reach RevenueCat at most once an interval per user', async () => {
     const claim = handlerOf<{ userId: string; now: number }, Record<string, unknown>>(claimRefresh);
     const db = fakeMutationCtx();
