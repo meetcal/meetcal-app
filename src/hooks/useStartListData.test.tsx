@@ -19,14 +19,12 @@ import { rawStoredSchedule } from "@/test-support/stored-schedule";
 import { useScheduleData } from "./useScheduleData";
 import { useStartListData } from "./useStartListData";
 import { deferred, flushEffects } from "@/test-support/async";
+import { mockServerSchedule, mockStoredSchedule } from "@/test-support/mocked-schedules";
 
-const mockGetMeetSchedule = jest.fn<Promise<Schedule>, [string]>(async () => []);
-const mockFetchSchedule = jest.fn<Promise<Schedule>, [string]>();
-const { attempting: mockAttempting } = jest.requireActual<typeof import("@/lib/effects")>("@/lib/effects");
 jest.mock("@/lib/toast", () => ({ showToast: jest.fn() }));
 jest.mock("@/lib/database/meet-data-reads", () => ({
   storedMeetData: jest.fn(),
-  storedScheduleOrEmpty: (meet: string) => mockAttempting(() => mockGetMeetSchedule(meet)),
+  ...jest.requireActual<typeof import("@/test-support/mocked-schedules")>("@/test-support/mocked-schedules").mockedScheduleReads,
 }));
 jest.mock("@/lib/database/meet-data-saves", () => ({
   ...jest.requireActual("@/lib/database/meet-data-saves"),
@@ -38,7 +36,7 @@ jest.mock("@/lib/database/offline-store-index", () => ({
   meetAthletesTag: jest.fn(),
 }));
 jest.mock("@/lib/database/queries", () => ({ latestRoster: jest.fn() }));
-jest.mock("@/lib/api/meets-api", () => ({ meetSchedule: (meet: string) => mockAttempting(() => mockFetchSchedule(meet)) }));
+jest.mock("@/lib/api/meets-api", () => jest.requireActual<typeof import("@/test-support/mocked-schedules")>("@/test-support/mocked-schedules").mockedScheduleRequests);
 jest.mock("@/lib/networkUtils", () => ({
   isNetworkAvailable: jest.fn(),
   onReconnect: jest.fn(() => () => {}),
@@ -77,7 +75,7 @@ const rosterAsked = (meet: MeetName) =>
 
 function store(athletes: LiftResult[], schedule: Schedule, athletesSyncedAt: number) {
   jest.mocked(storedMeetData).mockReturnValue(Effect.succeed(stored(athletes, athletesSyncedAt)));
-  mockGetMeetSchedule.mockResolvedValue(schedule);
+  mockStoredSchedule.mockResolvedValue(schedule);
 }
 
 const cache = (athletesSyncedAt: number) => store(CACHED.athletes, CACHED.schedule, athletesSyncedAt);
@@ -112,7 +110,7 @@ beforeEach(async () => {
   jest.mocked(meetAthletesTag).mockReturnValue(Effect.succeed(null));
   jest.mocked(latestRoster).mockImplementation(rosterAsked);
   mockRoster.mockResolvedValue(FRESH.athletes);
-  mockFetchSchedule.mockResolvedValue(FRESH.schedule);
+  mockServerSchedule.mockResolvedValue(FRESH.schedule);
 });
 
 afterEach(() => {
@@ -210,7 +208,7 @@ describe("useStartListData", () => {
 
   it("keeps the cached half when only one fetch fails", async () => {
     cache(0);
-    mockFetchSchedule.mockRejectedValue(new Error("down"));
+    mockServerSchedule.mockRejectedValue(new Error("down"));
     await mount();
     expect(hook.athletes).toEqual(FRESH.athletes);
     expect(hook.schedule).toEqual(CACHED.schedule);
@@ -252,7 +250,7 @@ describe("useStartListData", () => {
       }, [schedule]);
       return null;
     };
-    mockFetchSchedule.mockResolvedValue(CACHED.schedule);
+    mockServerSchedule.mockResolvedValue(CACHED.schedule);
     act(() => {
       tree = create(
         <>
@@ -264,7 +262,7 @@ describe("useStartListData", () => {
     await flushEffects();
     expect(scheduleTab).toEqual(CACHED.schedule);
 
-    mockFetchSchedule.mockResolvedValue(FRESH.schedule);
+    mockServerSchedule.mockResolvedValue(FRESH.schedule);
     await act(async () => {
       await hook.refresh();
     });
@@ -275,7 +273,7 @@ describe("useStartListData", () => {
   it("does not toast a pull-to-refresh whose roster arrived", async () => {
     cache(Date.now());
     await mount();
-    mockFetchSchedule.mockRejectedValue(new Error("down"));
+    mockServerSchedule.mockRejectedValue(new Error("down"));
     await act(async () => {
       await hook.refresh();
     });
@@ -289,7 +287,7 @@ describe("useStartListData", () => {
       .mocked(storedMeetData)
       .mockReturnValueOnce(Effect.promise(() => meetA.promise))
       .mockReturnValue(Effect.succeed(stored([lifter("B")], Date.now())));
-    mockGetMeetSchedule.mockResolvedValue([day("2026-07-01")]);
+    mockStoredSchedule.mockResolvedValue([day("2026-07-01")]);
     await mount("Meet A");
     act(() => tree?.update(<Harness meet="Meet B" />));
     await flushEffects();
@@ -316,7 +314,7 @@ describe("useStartListData", () => {
   it("shows the saved roster when the stored schedule cannot be read", async () => {
     cache(0);
     const warned = jest.spyOn(console, "warn").mockImplementation(() => {});
-    mockGetMeetSchedule.mockRejectedValue(new Error("damaged"));
+    mockStoredSchedule.mockRejectedValue(new Error("damaged"));
     jest.mocked(isNetworkAvailable).mockResolvedValue(false);
     await mount();
     expect(hook.loading).toBe(false);

@@ -7,17 +7,10 @@ import type { SavedSession } from "@/lib/saved-sessions-store";
 import type { Schedule } from "@/types/schedule";
 import { itemAt } from "@/test-support/checked-access";
 import { flushEffects } from "@/test-support/async";
+import { mockServerSchedule, mockStoredSchedule } from "@/test-support/mocked-schedules";
 
-const mockGetMeetSchedule = jest.fn<Promise<Schedule>, [string]>();
-const mockFetchSchedule = jest.fn<Promise<Schedule>, [string]>();
-
-const { attempting: mockAttempting } = jest.requireActual<typeof import("@/lib/effects")>("@/lib/effects");
-jest.mock("@/lib/database/meet-data-reads", () => ({
-  storedScheduleOrEmpty: (meet: string) => mockAttempting(() => mockGetMeetSchedule(meet)),
-}));
-jest.mock("@/lib/api/meets-api", () => ({
-  meetSchedule: (meet: string) => mockAttempting(() => mockFetchSchedule(meet)),
-}));
+jest.mock("@/lib/database/meet-data-reads", () => jest.requireActual<typeof import("@/test-support/mocked-schedules")>("@/test-support/mocked-schedules").mockedScheduleReads);
+jest.mock("@/lib/api/meets-api", () => jest.requireActual<typeof import("@/test-support/mocked-schedules")>("@/test-support/mocked-schedules").mockedScheduleRequests);
 jest.mock("@/lib/networkUtils", () => ({
   onReconnect: jest.fn(() => () => {}),
   isNetworkAvailable: async () => true,
@@ -67,8 +60,8 @@ function Harness() {
 
 describe("useScheduleTimedSessions follows the background schedule sync (#397)", () => {
   it("moves a saved session to the start time the periodic sync fetched", async () => {
-    mockGetMeetSchedule.mockResolvedValue(scheduleAt("9:00 AM"));
-    mockFetchSchedule.mockResolvedValue(scheduleAt("9:00 AM"));
+    mockStoredSchedule.mockResolvedValue(scheduleAt("9:00 AM"));
+    mockServerSchedule.mockResolvedValue(scheduleAt("9:00 AM"));
     let tree!: ReturnType<typeof create>;
     await act(async () => {
       tree = create(<Harness />);
@@ -76,7 +69,7 @@ describe("useScheduleTimedSessions follows the background schedule sync (#397)",
     await flushEffects();
     expect(itemAt(captured, 0).startTime).toBe("9:00 AM");
 
-    mockFetchSchedule.mockResolvedValue(scheduleAt("11:00 AM"));
+    mockServerSchedule.mockResolvedValue(scheduleAt("11:00 AM"));
     await act(async () => {
       await new SyncManager(MEET).syncIfNeeded();
     });

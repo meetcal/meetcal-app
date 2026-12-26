@@ -9,12 +9,6 @@ import { subscribeTestUser } from "@/test-support/subscriber";
 
 beforeEach(subscribeTestUser);
 
-jest.mock("@/config/dev-mock-meet", () => ({
-  isMockedMeet: () => jest.requireActual<typeof import("effect/Effect")>("effect/Effect").succeed(false),
-  getMockSchedule: jest.fn(() => []),
-  getMockAthletesWithSession: jest.fn(() => []),
-}));
-
 const SCHEDULE_ROWS = [
   {
     date: "2099-06-20",

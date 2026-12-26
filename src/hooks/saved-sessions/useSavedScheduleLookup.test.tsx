@@ -10,22 +10,12 @@ import { jsonTransportStub } from "@/test-support/json-transport-stub";
 import { setApiTransportForTests } from "@/lib/api/transport";
 import { MEETS_LIST_CACHE_KEY } from "@/lib/database/meets-list-cache";
 import { flushEffects } from "@/test-support/async";
+import { mockStoredSchedule } from "@/test-support/mocked-schedules";
 
-const mockGetMeetSchedule = jest.fn<Promise<Schedule>, [string]>(async () => []);
-
-const { attempting: mockAttempting } = jest.requireActual<typeof import("@/lib/effects")>("@/lib/effects");
-jest.mock("@/lib/database/meet-data-reads", () => ({
-  storedScheduleOrEmpty: (meet: string) => mockAttempting(() => mockGetMeetSchedule(meet)),
-}));
+jest.mock("@/lib/database/meet-data-reads", () => jest.requireActual<typeof import("@/test-support/mocked-schedules")>("@/test-support/mocked-schedules").mockedScheduleReads);
 
 jest.mock("@/lib/networkUtils", () => ({
   onReconnect: jest.fn(() => () => {}),
-}));
-
-jest.mock("@/config/dev-mock-meet", () => ({
-  isMockedMeet: () => jest.requireActual<typeof import("effect/Effect")>("effect/Effect").succeed(false),
-  getMockSchedule: jest.fn(() => []),
-  getMockAthletesWithSession: jest.fn(() => []),
 }));
 
 const MEETS = ["Meet A", "Meet B", "Meet C", "Meet D", "Meet E", "Meet F"];
@@ -78,7 +68,7 @@ function Harness({
 beforeEach(async () => {
   requests = [];
   captured = null;
-  mockGetMeetSchedule.mockResolvedValue([]);
+  mockStoredSchedule.mockResolvedValue([]);
   clearHttpValidatorCache();
   await AsyncStorage.clear();
   await AsyncStorage.setItem(MEETS_LIST_CACHE_KEY, JSON.stringify(MEETS.map(cachedMeet)));
@@ -125,7 +115,7 @@ describe("useSavedScheduleLookup", () => {
   });
 
   it("serves the offline schedule when the network fails", async () => {
-    mockGetMeetSchedule.mockResolvedValue([
+    mockStoredSchedule.mockResolvedValue([
       {
         date: "Saturday, June 20",
         fullDate: "2099-06-20",

@@ -8,22 +8,16 @@ import {
   scheduleResource,
 } from "@/lib/database/schedule-resource";
 import { deferred } from "@/test-support/async";
+import { mockServerSchedule, mockStoredSchedule } from "@/test-support/mocked-schedules";
 
-const mockGetMeetSchedule = jest.fn<Promise<Schedule>, [string]>();
-const mockFetchSchedule = jest.fn<Promise<Schedule>, [string]>(async () => []);
 const mockGenerations = new Map<string, number>();
 
-const { attempting: mockAttempting } = jest.requireActual<typeof import("@/lib/effects")>("@/lib/effects");
-jest.mock("@/lib/database/meet-data-reads", () => ({
-  storedScheduleOrEmpty: (meet: string) => mockAttempting(() => mockGetMeetSchedule(meet)),
-}));
+jest.mock("@/lib/database/meet-data-reads", () => jest.requireActual<typeof import("@/test-support/mocked-schedules")>("@/test-support/mocked-schedules").mockedScheduleReads);
 jest.mock("@/lib/database/offline-store-index", () => ({
   ...jest.requireActual("@/lib/database/offline-store-index"),
   getMeetWriteGeneration: (meet: string) => mockGenerations.get(meet) ?? 0,
 }));
-jest.mock("@/lib/api/meets-api", () => ({
-  meetSchedule: (meet: string) => mockAttempting(() => mockFetchSchedule(meet)),
-}));
+jest.mock("@/lib/api/meets-api", () => jest.requireActual<typeof import("@/test-support/mocked-schedules")>("@/test-support/mocked-schedules").mockedScheduleRequests);
 
 const MEET = "Primed Meet" as MeetName;
 
@@ -52,7 +46,7 @@ describe("schedule resource priming", () => {
 
   beforeEach(() => {
     jest.useFakeTimers({ now: T0 });
-    mockGetMeetSchedule.mockReset();
+    mockStoredSchedule.mockReset();
     mockGenerations.clear();
     resetSchedulePrimeForTests();
   });
@@ -64,101 +58,101 @@ describe("schedule resource priming", () => {
   it("hands the cache read the schedule the launch already started reading", async () => {
     const stored = day("Primed");
     const read = deferred<Schedule>();
-    mockGetMeetSchedule.mockReturnValueOnce(read.promise);
+    mockStoredSchedule.mockReturnValueOnce(read.promise);
 
     primeScheduleCache(MEET);
-    expect(mockGetMeetSchedule).toHaveBeenCalledTimes(1);
+    expect(mockStoredSchedule).toHaveBeenCalledTimes(1);
 
     const cached = scheduleResource.loadCached(MEET);
     read.resolve(stored);
     await expect(cached).resolves.toEqual({ data: stored, lastUpdatedAt: null });
-    expect(mockGetMeetSchedule).toHaveBeenCalledTimes(1);
+    expect(mockStoredSchedule).toHaveBeenCalledTimes(1);
   });
 
   it("serves every reader of the meet while the prime is current", async () => {
-    mockGetMeetSchedule.mockResolvedValue(day("Primed"));
+    mockStoredSchedule.mockResolvedValue(day("Primed"));
     primeScheduleCache(MEET);
 
     await scheduleResource.loadCached(MEET);
     await scheduleResource.loadCached(MEET);
-    expect(mockGetMeetSchedule).toHaveBeenCalledTimes(1);
+    expect(mockStoredSchedule).toHaveBeenCalledTimes(1);
   });
 
   it("reads another meet from the store", async () => {
-    mockGetMeetSchedule.mockResolvedValueOnce(day("Primed"));
-    mockGetMeetSchedule.mockResolvedValueOnce(day("Other"));
+    mockStoredSchedule.mockResolvedValueOnce(day("Primed"));
+    mockStoredSchedule.mockResolvedValueOnce(day("Other"));
     primeScheduleCache(MEET);
 
     const cached = await scheduleResource.loadCached("Other Meet" as MeetName);
     expect(cached?.data[0]?.date).toBe("Other");
-    expect(mockGetMeetSchedule).toHaveBeenLastCalledWith("Other Meet");
+    expect(mockStoredSchedule).toHaveBeenLastCalledWith("Other Meet");
   });
 
   it("does not trust a prime once the meet has been written since it started", async () => {
-    mockGetMeetSchedule.mockResolvedValueOnce(day("Before the write"));
+    mockStoredSchedule.mockResolvedValueOnce(day("Before the write"));
     primeScheduleCache(MEET);
     bumpWrites(MEET);
-    mockGetMeetSchedule.mockResolvedValueOnce(day("After the write"));
+    mockStoredSchedule.mockResolvedValueOnce(day("After the write"));
 
     const cached = await scheduleResource.loadCached(MEET);
     expect(cached?.data[0]?.date).toBe("After the write");
-    expect(mockGetMeetSchedule).toHaveBeenCalledTimes(2);
+    expect(mockStoredSchedule).toHaveBeenCalledTimes(2);
   });
 
   it("does not trust a prime whose read overlapped a write that began after it was handed out", async () => {
     const read = deferred<Schedule>();
-    mockGetMeetSchedule.mockReturnValueOnce(read.promise);
+    mockStoredSchedule.mockReturnValueOnce(read.promise);
     primeScheduleCache(MEET);
 
     const cached = scheduleResource.loadCached(MEET);
     bumpWrites(MEET);
-    mockGetMeetSchedule.mockResolvedValueOnce(day("After the write"));
+    mockStoredSchedule.mockResolvedValueOnce(day("After the write"));
     read.resolve(day("Before the write"));
 
     await expect(cached).resolves.toMatchObject({ data: day("After the write") });
   });
 
   it("expires after its time to live", async () => {
-    mockGetMeetSchedule.mockResolvedValueOnce(day("Old prime"));
+    mockStoredSchedule.mockResolvedValueOnce(day("Old prime"));
     primeScheduleCache(MEET);
     jest.setSystemTime(T0 + SCHEDULE_PRIME_TTL_MS + 1);
-    mockGetMeetSchedule.mockResolvedValueOnce(day("Fresh read"));
+    mockStoredSchedule.mockResolvedValueOnce(day("Fresh read"));
 
     const cached = await scheduleResource.loadCached(MEET);
     expect(cached?.data[0]?.date).toBe("Fresh read");
   });
 
   it("falls back to the store when the primed read fails", async () => {
-    mockGetMeetSchedule.mockRejectedValueOnce(new Error("read failed"));
+    mockStoredSchedule.mockRejectedValueOnce(new Error("read failed"));
     primeScheduleCache(MEET);
-    mockGetMeetSchedule.mockResolvedValueOnce(day("Retried"));
+    mockStoredSchedule.mockResolvedValueOnce(day("Retried"));
 
     const cached = await scheduleResource.loadCached(MEET);
     expect(cached?.data[0]?.date).toBe("Retried");
   });
 
   it("reports no cache for a primed empty schedule, as for a stored one", async () => {
-    mockGetMeetSchedule.mockResolvedValueOnce([]);
+    mockStoredSchedule.mockResolvedValueOnce([]);
     primeScheduleCache(MEET);
 
     await expect(scheduleResource.loadCached(MEET)).resolves.toBeNull();
-    expect(mockGetMeetSchedule).toHaveBeenCalledTimes(1);
+    expect(mockStoredSchedule).toHaveBeenCalledTimes(1);
   });
 });
 
 describe("launch schedule read", () => {
   beforeEach(() => {
     jest.useRealTimers();
-    mockGetMeetSchedule.mockReset();
+    mockStoredSchedule.mockReset();
     mockGenerations.clear();
     resetSchedulePrimeForTests();
-    mockFetchSchedule.mockReset();
+    mockServerSchedule.mockReset();
   });
 
   it("starts the network read at launch, and the Schedule tab joins it instead of sending its own", async () => {
     const answer = deferred<Schedule>();
-    mockFetchSchedule.mockReturnValue(answer.promise);
-    mockGetMeetSchedule.mockResolvedValue([]);
+    mockServerSchedule.mockReturnValue(answer.promise);
+    mockStoredSchedule.mockResolvedValue([]);
     const listener = jest.fn();
     const unsubscribe = scheduleResource.subscribe(scheduleResource.getKey(MEET), listener);
 
@@ -168,18 +162,18 @@ describe("launch schedule read", () => {
     answer.resolve(day("Saturday"));
 
     await expect(tab).resolves.toMatchObject({ data: day("Saturday"), changed: true });
-    expect(mockFetchSchedule).toHaveBeenCalledTimes(1);
+    expect(mockServerSchedule).toHaveBeenCalledTimes(1);
     expect(listener).toHaveBeenCalledWith(expect.objectContaining({ data: day("Saturday") }));
     unsubscribe();
   });
 
   it("leaves a failed launch read for the tab to retry", async () => {
-    mockFetchSchedule.mockRejectedValueOnce(new Error("Network request failed")).mockResolvedValueOnce(day("Sunday"));
-    mockGetMeetSchedule.mockResolvedValue([]);
+    mockServerSchedule.mockRejectedValueOnce(new Error("Network request failed")).mockResolvedValueOnce(day("Sunday"));
+    mockStoredSchedule.mockResolvedValue([]);
 
     primeScheduleFetch(MEET);
     await new Promise((resolve) => setTimeout(resolve, 0));
     await expect(scheduleResource.revalidateWithCached(null, MEET)).resolves.toMatchObject({ data: day("Sunday") });
-    expect(mockFetchSchedule).toHaveBeenCalledTimes(2);
+    expect(mockServerSchedule).toHaveBeenCalledTimes(2);
   });
 });
