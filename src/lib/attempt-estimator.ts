@@ -1,3 +1,6 @@
+import { groupBy } from '../../convex/lib/groupBy';
+import { athleteLabel, numberedLabels } from '../../convex/lib/names';
+import { getAgeCategory } from '@/lib/start-list-utils';
 import { rowsForRequest } from '@/lib/athlete-results-route';
 import { distinctLifts } from '../../convex/lib/performances';
 import { hasNoMemberId } from '../../convex/lib/memberIds';
@@ -29,6 +32,7 @@ type LiftHistory = { best: number | null; jumps: MeasuredJumps; makeRate: number
 export interface AthleteAttemptEstimate {
   id: string;
   athleteName: string;
+  athleteLabel?: string;
   snatchEstimates: number[];
   cjEstimates: number[];
   snatchAttemptsOut: number | null;
@@ -199,22 +203,25 @@ function recentRowsByAthlete(rows: readonly AthleteMeetResult[]): Map<string, At
   return byName;
 }
 
-function estimateHistories(athletes: LiftResult[], results: readonly AthleteMeetResult[]) {
+function estimateProfiles(athletes: LiftResult[], results: readonly AthleteMeetResult[]) {
   const rows = recentRowsByAthlete(results);
-  const counts = new Map<string, number>();
-  for (const athlete of athletes) {
-    const key = normalizeAthleteName(athlete.name);
-    counts.set(key, (counts.get(key) ?? 0) + 1);
-  }
-  return athletes.map(({ name, memberId }) => {
-    const key = normalizeAthleteName(name);
-    const history = rows.get(key) ?? [];
-    const shared = (counts.get(key) ?? 0) > 1;
+  const names = groupBy(athletes, ({ name }) => normalizeAthleteName(name));
+  const members = groupBy(athletes, ({ memberId }) => memberId);
+  const sharedName = (name: string) => (names.get(normalizeAthleteName(name))?.length ?? 0) > 1;
+  const labels = numberedLabels(athletes.map(({ name, wso, age, club }) =>
+    sharedName(name) ? athleteLabel(name, wso, getAgeCategory(age), club) : name));
+  return athletes.map(({ name, memberId }, index) => {
+    const history = rows.get(normalizeAthleteName(name)) ?? [];
+    const shared = sharedName(name);
     const membership = memberId && !hasNoMemberId(memberId) ? memberId : undefined;
     const verified = history.some((row) => row.lifter_id || row.sole_lifter_id || row.matched_memberships?.length);
-    if (shared && !membership) return [];
-    const selected = rowsForRequest(history, { name, membership: verified || shared ? membership : undefined });
-    return distinctLifts(shared ? selected.filter((row) => row.lifter_id || row.sole_lifter_id) : selected);
+    const selected = shared && !membership ? [] : rowsForRequest(history, { name, membership: verified || shared ? membership : undefined });
+    const id = members.get(memberId)?.length === 1 && memberId ? memberId : `entry:${index}`;
+    return {
+      id,
+      label: labels[index],
+      rows: distinctLifts(shared ? selected.filter((row) => row.lifter_id || row.sole_lifter_id) : selected),
+    };
   });
 }
 
@@ -222,9 +229,9 @@ export function calculateEstimates(
   athletes: LiftResult[],
   athleteResults: AthleteMeetResult[],
 ): AthleteAttemptEstimate[] {
-  const rowsPerAthlete = estimateHistories(athletes, athleteResults);
+  const profiles = estimateProfiles(athletes, athleteResults);
   const estimated = (lift: Lift) =>
-    estimateLifts(rowsPerAthlete.map((rows) => liftHistory(rows, lift)), athletes, lift);
+    estimateLifts(profiles.map(({ rows }) => liftHistory(rows, lift)), athletes, lift);
   const snatches = estimated('snatch');
   const cleanAndJerks = estimated('cj');
 
@@ -232,10 +239,12 @@ export function calculateEstimates(
     athletes.flatMap((athlete, index): AthleteAttemptEstimate[] => {
       const snatch = snatches[index];
       const cj = cleanAndJerks[index];
-      if (!snatch || !cj) return [];
+      const profile = profiles[index];
+      if (!snatch || !cj || !profile) return [];
       return [
         {
-          id: athlete.memberId || athlete.name,
+          id: profile.id,
+          athleteLabel: profile.label,
           athleteName: athlete.name,
           snatchEstimates: snatch.weights,
           cjEstimates: cj.weights,

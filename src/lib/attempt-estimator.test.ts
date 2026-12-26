@@ -207,12 +207,22 @@ describe("attempts out", () => {
   it("tells two athletes with the same name apart", () => {
     const estimates = calculateEstimates(
       [
-        athlete({ memberId: "1", name: "Sam Lee", entryTotal: 100 }),
-        athlete({ memberId: "2", name: "Sam Lee", entryTotal: 300 }),
+        athlete({ memberId: "1", name: "Sam Lee", wso: "Carolina", age: 19, entryTotal: 100 }),
+        athlete({ memberId: "2", name: "Sam Lee", wso: "Florida", entryTotal: 300 }),
       ],
       [],
     );
     expect(estimates.map((estimate) => estimate.snatchAttemptsOut)).toEqual([0, 5]);
+    expect(estimates.map((estimate) => estimate.athleteLabel)).toEqual(["Sam Lee · Carolina · Junior", "Sam Lee · Florida · Senior"]);
+  });
+
+  it("keeps repeated placeholder entries independently expandable without exposing their membership keys", () => {
+    const entry = athlete({ memberId: "noid:sam", name: "Sam", wso: "Florida", club: "East" });
+    const estimates = calculateEstimates([entry, entry, { ...entry, club: "West" }, athlete({ name: "Ada" })], []);
+    expect(new Set(estimates.map(({ id }) => id))).toHaveProperty("size", 4);
+    expect(estimates.map(({ athleteLabel }) => athleteLabel)).toEqual([
+      "Sam · Florida · Senior · East #1", "Sam · Florida · Senior · East #2", "Sam · Florida · Senior · West", "Ada",
+    ]);
   });
 });
 

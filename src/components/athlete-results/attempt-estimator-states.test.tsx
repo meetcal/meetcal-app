@@ -201,23 +201,26 @@ describe("attempt estimator states", () => {
     act(() => tree.unmount());
   });
 
-  it("marks each athlete row with its expanded state", async () => {
-    jest.mocked(fetchAthletesWithSession).mockResolvedValue([athlete("Row Lifter")]);
-
+  it("identifies each namesake and expands only the tapped row, even with a shared placeholder", async () => {
+    const row = { ...athlete("Taylor Example"), wso: "Carolina", memberId: "noid:taylor-example" };
+    jest.mocked(fetchAthletesWithSession).mockResolvedValue([{ ...row, club: "East" }, { ...row, club: "West" }]);
     const tree = await render();
-    const row = () =>
-      tree.root.find(
+    const headings = () =>
+      tree.root.findAll(
         (node) =>
           node.props.accessibilityRole === "button" &&
           node.props.accessibilityState?.expanded !== undefined &&
           typeof node.props.onPress === "function",
+        { deep: false },
       );
-    expect(row().props.accessibilityState).toEqual({ expanded: false });
-
-    await act(async () => {
-      row().props.onPress();
-    });
-    expect(row().props.accessibilityState).toEqual({ expanded: true });
+    const shown = textOf(tree);
+    expect(shown).toContain("Taylor Example · Carolina · Senior · East");
+    expect(shown).toContain("Taylor Example · Carolina · Senior · West");
+    expect(shown).not.toContain(row.memberId);
+    const expanded = () => headings().map((button) => button.props.accessibilityState.expanded);
+    expect(expanded()).toEqual([false, false]);
+    await act(async () => { headings()[1]?.props.onPress(); });
+    expect(expanded()).toEqual([false, true]);
     act(() => tree.unmount());
   });
 });

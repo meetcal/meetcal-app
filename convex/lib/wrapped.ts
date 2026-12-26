@@ -4,12 +4,11 @@ import { FIRST_WRAPPED_YEAR, LAST_WRAPPED_YEAR } from './requestLimits';
 import { apiError, requireNonEmpty } from './validation';
 import type { ApiLiftingResult } from './results';
 import { distinctLifts, type LiftedRow, withinOneEdition } from './performances';
-import { normalizeName, wrappedLabelYear, WRAPPED_CHOICE_SEPARATOR } from './names';
+import { ATHLETE_LABEL_SEPARATOR, athleteLabel, normalizeName, numberedLabels, wrappedLabelYear } from './names';
 import { hasNamesakes } from './lifterKeys';
 import { selectAthlete } from './athleteChoice';
 import { LIFTERS_OF_NAME_MAX } from './boundedRead';
 import { groupOfAge } from './elite';
-import { groupBy } from './groupBy';
 import { titleCase } from './normalize';
 import type { SearchAnswer } from './nameSearch';
 import { isPlausibleResult } from './plausible';
@@ -184,7 +183,7 @@ export function wrappedRequest(args: { query: string; year: number; picked?: boo
   const year = wrappedYear(args.year);
   const pickedYear = args.pickedYear === undefined ? undefined : wrappedYear(args.pickedYear);
   const selection = args.picked ? args.query.trim() : '';
-  const separator = selection.indexOf(WRAPPED_CHOICE_SEPARATOR);
+  const separator = selection.indexOf(ATHLETE_LABEL_SEPARATOR);
   const name = separator > 0 ? selection.slice(0, separator) : args.query;
   return { name, labelYear: wrappedLabelYear(selection, year, pickedYear), selection: separator > 0 ? selection : null };
 }
@@ -192,19 +191,14 @@ export function wrappedRequest(args: { query: string; year: number; picked?: boo
 type Profile = { wso?: string; birthYear?: number };
 
 export function wrappedChoices(name: string, year: number, profiles: ReadonlyMap<string | undefined, Profile | null>) {
-  const labels = new Map<string | undefined, string>();
-  for (const [id, profile] of profiles) {
+  const ids = [...profiles.keys()];
+  const labels = numberedLabels(ids.map((id) => {
+    if (id === undefined) return `${name}${ATHLETE_LABEL_SEPARATOR}Other Results`;
+    const profile = profiles.get(id);
     const age = profile?.birthYear === undefined ? null : groupOfAge(year - profile.birthYear);
-    const wso = profile?.wso?.trim() || 'Unknown WSO';
-    const category = age === null ? 'Unknown Age Category' : titleCase(age);
-    labels.set(id, id === undefined ? 'Other Results' : [wso, category].join(WRAPPED_CHOICE_SEPARATOR));
-  }
-  const sameLabel = groupBy(labels.keys(), (id) => labels.get(id));
-  return [...labels].map(([id, label]) => {
-    const same = sameLabel.get(label) ?? [];
-    const ordinal = same.length > 1 ? ' #' + (same.indexOf(id) + 1) : '';
-    return { id, label: `${name}${WRAPPED_CHOICE_SEPARATOR}${label}${ordinal}` };
-  }).sort((a, b) => compareBytes(a.label, b.label));
+    return athleteLabel(name, profile?.wso, age === null ? null : titleCase(age));
+  }));
+  return ids.map((id, index) => ({ id, label: itemAt(labels, index) })).sort((a, b) => compareBytes(a.label, b.label));
 }
 
 export function wrappedPeople(history: readonly ApiLiftingResult[]) {
