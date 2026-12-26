@@ -57,7 +57,7 @@ const appSteps = (paths: readonly string[], tests: readonly string[]): VerifySte
     { name: 'Unused exports', command: ['bun', 'run', 'test:exports'] },
     ...(touched.length > 0 ? [{ name: 'Twin functions', command: ['bun', 'scripts/twins/run-twin-check.ts', ...touched] }] : []),
     { name: 'Chaos coverage', command: ['bun', 'scripts/chaos-coverage.ts'] },
-    ...(tests.length > 0 ? [{ name: `Unit tests (${tests.length} files)`, command: ['bunx', 'jest', '--ci', '--watchman=false', `--testTimeout=${LOCAL_GATE_TEST_TIMEOUT_MS}`, '--runTestsByPath', ...tests] }] : []),
+    ...(tests.length > 0 ? [{ name: `Unit tests (${tests.length} files)`, command: ['bunx', 'jest', '--ci', '--watchman=false', '--maxWorkers=1', `--testTimeout=${LOCAL_GATE_TEST_TIMEOUT_MS}`, '--runTestsByPath', ...tests] }] : []),
     ...(touchesSimulatedFunctions ? [{ name: 'Convex simulation', command: ['bun', 'run', 'test:simulation'] }] : []),
     ...(touchesScrapedRows ? [{ name: 'Golden scraper snapshots', command: ['bun', 'run', 'test:scrapers'] }] : []),
   ];

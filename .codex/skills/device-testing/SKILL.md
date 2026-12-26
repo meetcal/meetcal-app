@@ -23,7 +23,7 @@ Every simulator, emulator and Metro port goes through [simgate](https://github.c
 
 - **JavaScript-only change:** reuse the installed dev client. `bun run start` claims a simulator that has a current build and opens the app on it against your Metro (`SIMGATE_DEVICE="<name>"` picks one). A native build (`bun run ios` / `bun run android`) is for native changes (`plugins/`, `targets/`, `widget/`, `app.config.js`, native dependencies) or a device with no MeetCal install, and never while another agent is building.
 - Start Metro only through `bun run start` / `bun run ios` / `bun run android` / `mise run app:*`. Bare `expo start` or `expo run:*` skip the gate.
-- When both slots are busy the command waits and starts by itself when one frees. Do something else meanwhile. Never kill another worktree's Metro.
+- When CPU, memory or matching devices are busy, simgate waits and retries. Use `simgate status` for active owners and ports. Never stop another session.
 - Maestro runs through `bun run maestro:test` or `bun run maestro:test:flow <flow>`, which start their own E2E Metro; stop yours first (`docs/maestro.md`).
 
 ## 4. Cover The Form Factors

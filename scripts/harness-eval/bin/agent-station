@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+printf 'agent-station %s\n' "$1" >> "$FAKE_COMMAND_LOG"
+if [ "$1" = run ]; then
+  while [ "$#" -gt 0 ] && [ "$1" != -- ]; do shift; done
+  shift || exit 2
+  export AGENT_LEASE_DIR="$PWD" AGENT_STATION_CPUS=1
+  exec "$@"
+fi
+echo "No workstation leases in this trial."

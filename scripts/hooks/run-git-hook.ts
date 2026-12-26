@@ -1,3 +1,4 @@
+import { stationCommand } from '../check/agent-station';
 import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -27,7 +28,7 @@ const hookSteps = (stage: GitHookStage): CheckStep[] | null => {
 };
 
 const runStep = (step: CheckStep): number | string => {
-  const [program, ...args] = step.command;
+  const [program, ...args] = stationCommand(step.command);
   if (program === undefined) return 'the step has no command';
   const result = spawnSync(program, args, { cwd: step.cwd ? join(ROOT, step.cwd) : ROOT, stdio: ['ignore', 'inherit', 'inherit'] });
   if (result.error) return `${program} could not start: ${result.error.message}`;
@@ -49,6 +50,10 @@ const runHook = (stage: GitHookStage): number => {
   for (const step of steps) {
     console.error(`[${stage}] ${step.name}`);
     const outcome = runStep(step);
+    if (outcome === 75) {
+      console.error(`[${stage}] ${step.name} returned 75. Check available machine capacity before retrying.`);
+      return outcome;
+    }
     if (typeof outcome === 'string') failures.push(`${step.name} (${outcome})`);
     else if (outcome !== 0) failures.push(step.name);
   }

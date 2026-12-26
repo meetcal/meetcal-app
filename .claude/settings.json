@@ -1,0 +1,26 @@
+{
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "if command -v agent-station >/dev/null 2>&1; then agent-station session-start || true; fi",
+            "timeout": 8
+          }
+        ]
+      }
+    ],
+    "SessionEnd": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "if command -v agent-station >/dev/null 2>&1; then agent-station session-end || true; fi",
+            "timeout": 8
+          }
+        ]
+      }
+    ]
+  }
+}
