@@ -198,6 +198,10 @@ report as `club-results` (`group_results::report`); it computes nothing itself.
 
 ### Names and suggestions
 
+For Wrapped and compare, Convex distinguishes lifters with the same name by WSO and age category.
+Use the complete suggested label to select one. The shared Rust `WrappedRequest` keeps the original
+selection year when a comparison asks for another year. The label contains no year or membership ID.
+
 Meet, club and WSO names are exact. When a command finds nothing for one, `src/utils/names.rs`
 fetches the names MeetCal knows and suggests the closest: names containing the input first, then
 names matching most of its words, a word matching when it is the same, a prefix, or a typo or two
@@ -236,6 +240,11 @@ is always exported, so the keys never depend on the data. `clippy.toml` refuses
 working for them.
 
 ### Statistics
+
+`src/utils/performances.rs` counts repeated divisions once in search, progress and meet summaries.
+It uses the server's `performance_id` after filtering and keeps each division row available for display.
+With an older answer, matching attempts on the same day share a performance. Undated results also
+need a matching meet title. The original row order keeps the server's PR indexes valid.
 
 `src/utils/stats.rs` holds what the analysis commands share: parsing a division (`Open Men's
 89kg`, `Women's Masters (40-44) 69kg`) into gender, age category and class; Sinclair (the IWF's
