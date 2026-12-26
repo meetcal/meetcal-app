@@ -136,6 +136,8 @@ func checkInvalidAnswers() throws {
 }
 
 do {
+    try checkWatchSync()
+    print("PASS Watch snapshots, offline changes and acknowledgements")
     try checkQueries()
     try checkInvalidAnswers()
     print("PASS missing fields and malformed responses")

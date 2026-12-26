@@ -1,6 +1,6 @@
 import type { MeetName } from '@/data/types/meet';
 import type { SavedSession } from '@/lib/saved-sessions-store';
-import { buildSavedWidgetRows } from '@/utils/savedWidget';
+import { savedSessionRows } from '@/utils/savedWidget';
 import type { WatchSnapshot } from '@/utils/watchContract';
 
 export type WatchSnapshotContent = Omit<WatchSnapshot, 'sent_at_ms'>;
@@ -24,7 +24,7 @@ export function buildWatchSnapshotContent({
     user_id: userId,
     selected_meet: selectedMeet,
     time_zone: timeZone,
-    saved_sessions: buildSavedWidgetRows(shownSessions, timeZone),
+    saved_sessions: shownSessions.map(savedSessionRows(timeZone).rowFor),
     handled_changes: [...handledChangeIds],
   };
 }

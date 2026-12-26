@@ -51,7 +51,7 @@ struct WatchPendingChange: Codable, Equatable {
 
 struct WatchState: Codable, Equatable {
     private static let storageKey = "watchState"
-    static let maxPendingChanges = 100
+    static let changeBatchSize = 100
     private static let maxShownStarts = 24
 
     private(set) var snapshot: WatchSnapshot?
@@ -64,7 +64,7 @@ struct WatchState: Codable, Equatable {
         return meet
     }
 
-    var pendingChanges: [WatchChange] { pending.map(\.change) }
+    var pendingChanges: [WatchChange] { pending.prefix(Self.changeBatchSize).map(\.change) }
 
     static func stored(in defaults: UserDefaults = MeetCalShared.defaults) -> WatchState {
         guard let data = defaults.data(forKey: storageKey),
@@ -80,12 +80,12 @@ struct WatchState: Codable, Equatable {
 
     func savedSessions() -> [MeetCalSharedSavedSession] {
         guard let snapshot, let meet = selectedMeet else { return [] }
-        var rows = snapshot.saved_sessions
+        var rows: [WatchSessionKey: MeetCalSharedSavedSessionRow] = [:]
+        for row in snapshot.saved_sessions { rows[Self.key(of: row, meet: meet)] = row }
         for waiting in pending where waiting.change.meet == meet {
-            rows.removeAll { Self.key(of: $0, meet: meet) == waiting.key }
-            if waiting.change.op == .save { rows.append(waiting.row) }
+            rows[waiting.key] = waiting.change.op == .save ? waiting.row : nil
         }
-        return rows
+        return rows.values
             .map { MeetCalSharedSavedSession(row: $0) }
             .sorted { lhs, rhs in
                 let lhsStart = lhs.startAt ?? .distantFuture
@@ -107,7 +107,9 @@ struct WatchState: Codable, Equatable {
     }
 
     func isSaved(_ key: WatchSessionKey) -> Bool {
-        savedSessions().contains { Self.key(of: $0, meet: key.meet) == key }
+        if let waiting = pending.first(where: { $0.key == key }) { return waiting.change.op == .save }
+        guard let snapshot, selectedMeet == key.meet else { return false }
+        return snapshot.saved_sessions.contains { Self.key(of: $0, meet: key.meet) == key }
     }
 
     func isWaiting(_ key: WatchSessionKey) -> Bool {
@@ -138,15 +140,10 @@ struct WatchState: Codable, Equatable {
             ),
             row: row
         ))
-        pending = Array(pending.suffix(Self.maxPendingChanges))
     }
 
     private static func key(of row: MeetCalSharedSavedSessionRow, meet: String) -> WatchSessionKey {
         WatchSessionKey(meet: row.meet ?? meet, sessionNumber: row.session_number, platform: row.platform)
-    }
-
-    private static func key(of session: MeetCalSharedSavedSession, meet: String) -> WatchSessionKey {
-        WatchSessionKey(meet: session.meet ?? meet, sessionNumber: session.sessionNumber, platform: session.platform)
     }
 }
 

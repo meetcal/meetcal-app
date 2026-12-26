@@ -120,7 +120,7 @@ describe("useWatchSync", () => {
       user_id: "user_1",
       selected_meet: MEET,
       time_zone: "America/Denver",
-      saved_sessions: [{ id: session.id }],
+      saved_sessions: [{ session_number: session.sessionNumber, platform: session.platform }],
       handled_changes: [],
     });
   });
