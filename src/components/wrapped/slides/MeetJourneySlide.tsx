@@ -6,7 +6,7 @@ import { PosterArt, SlideText } from "@/components/wrapped/SlideText";
 import { useReveal } from "@/components/wrapped/useReveal";
 import { wrappedStyles } from "@/components/wrapped/wrapped-styles";
 import { WrappedPalette as ink } from "@/constants/Palette";
-import type { WrappedYear } from "@/hooks/useWrappedSearch";
+import type { WrappedYear } from "@/lib/wrapped-search";
 import { meetCount } from "@/lib/wrapped-slide-copy";
 import { formatImprovement } from "@/lib/wrapped-stats";
 

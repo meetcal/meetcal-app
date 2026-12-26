@@ -7,7 +7,7 @@ import { normalizeGender } from '../lib/normalize';
 import { hasNoMemberId, ONE_OFF_MEMBER_ID, placeholderMemberId } from '../lib/memberIds';
 import { normalizeName } from '../lib/names';
 import { exceedsShrink } from '../lib/shrinkGuard';
-import { acceptedEntries, halfSession, hasSession, rosterFieldsOf, rosterProblems, sameNameAndGender, sameUnnumberedLifter } from '../lib/roster';
+import { acceptedEntries, foldedNameAndGender, halfSession, hasSession, rosterFieldsOf, rosterProblems, sameUnnumberedLifter } from '../lib/roster';
 import { athletesFields, sessionScheduleFields, sport80EntrantFields } from '../schema';
 import { recordWrite } from './hints';
 import { apiError } from '../lib/validation';
@@ -101,6 +101,9 @@ export const upsertEntryAthletes = internalMutation({
     counts.rejected = rejected;
     if (counts.rejected) console.warn(`upsertEntryAthletes: ${meet}: ${counts.rejected} placeholder row(s) not stored`);
     const incomingKeys = new Set(accepted.map((row) => normalizeName(row.name)));
+    const byNumber = groupBy(existing, (a) => a.memberId);
+    const byName = groupBy(existing, (a) => foldedNameAndGender(normalizeName(a.name), a.gender));
+    const unnumbered = groupBy(existing.filter((a) => hasNoMemberId(a.memberId)), (a) => a.age);
     const claimed = new Set<string>();
     const oneOffIds = new Map<string, boolean>();
     const isOneOff = async (memberId: string) => {
@@ -121,26 +124,28 @@ export const upsertEntryAthletes = internalMutation({
       const gender = normalizeGender(row.gender);
       const nameKey = normalizeName(row.name);
       const idless = hasNoMemberId(row.memberId);
+      const numbered = byNumber.get(row.memberId) ?? [];
+      const namesakes = byName.get(foldedNameAndGender(nameKey, row.gender)) ?? [];
       let match: Doc<'athletes'> | undefined;
       if (idless) {
-        const sameName = existing.filter((a) => unclaimed(a) && sameNameAndGender(a, row));
+        const sameName = namesakes.filter(unclaimed);
         match = sameName.find((a) => hasNoMemberId(a.memberId));
         for (const a of sameName) {
           if (match) break;
           if (a.age === row.age && (await isOneOff(a.memberId))) match = a;
         }
       } else {
-        match = existing.find((a) => unclaimed(a) && a.memberId === row.memberId && normalizeName(a.name) === nameKey);
+        match = numbered.find((a) => unclaimed(a) && normalizeName(a.name) === nameKey);
       }
-      match ??= truncatedEntryRow(existing.filter(unclaimed), row, nameKey, gender, incomingKeys);
+      match ??= truncatedEntryRow((idless ? unnumbered.get(row.age) ?? [] : numbered).filter(unclaimed), row, nameKey, gender, incomingKeys);
       if (!match && !idless) {
-        const renamed = existing.filter((a) => unclaimed(a) && !hasSession(a) && a.memberId === row.memberId && !incomingKeys.has(normalizeName(a.name)));
+        const renamed = numbered.filter((a) => unclaimed(a) && !hasSession(a) && !incomingKeys.has(normalizeName(a.name)));
         if (renamed.length === 1) match = renamed[0];
       }
       if (!match && !idless) {
         const minted: Doc<'athletes'>[] = [];
-        for (const a of existing) {
-          if (!unclaimed(a) || hasSession(a) || !sameNameAndGender(a, row)) continue;
+        for (const a of namesakes) {
+          if (!unclaimed(a) || hasSession(a)) continue;
           if (Math.abs(a.age - row.age) > 1) continue;
           if (await isOneOff(a.memberId)) minted.push(a);
         }

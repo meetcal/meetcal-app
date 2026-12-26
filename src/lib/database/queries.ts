@@ -1,52 +1,52 @@
 import * as Effect from 'effect/Effect';
 import type * as Result from 'effect/Result';
 
-import type { AthleteMeetResult, LiftResult } from '@/data/types/athletes';
+import type { LiftResult } from '@/data/types/athletes';
 import { MeetName } from '@/data/types/meet';
 import {
   getMockAthletesWithSession,
   isMockedMeet,
 } from '@/config/dev-mock-meet';
 import type { ReadFailure } from '@/lib/api/meetcal-api';
-import { fetchApiAthletes, fetchApiAthletesWithSession, plainRoster, taggedRoster } from '@/lib/api/meets-api';
+import { plainRoster, sessionRoster, taggedRoster } from '@/lib/api/meets-api';
 import type { TaggedAnswer } from '@/lib/api/revalidated-reads';
-import { fetchApiRecentResultsByNames, searchApi } from '@/lib/api/results-api';
-import { thrownError } from '@/lib/effects';
+import { logged } from '@/lib/device-storage';
+import { promised, thrownError } from '@/lib/effects';
 
-const athletesWithSessionInFlight = new Map<string, Promise<LiftResult[]>>();
+type Flights<A> = Map<string, Promise<Result.Result<A, ReadFailure>>>;
 
-export async function fetchAthletesWithSession(
-  meet: MeetName,
-  sessionNumber?: number,
-  platform?: string,
-): Promise<LiftResult[]> {
-  if (__DEV__ && (await isMockedMeet(meet))) {
-    return getMockAthletesWithSession(meet, sessionNumber, platform);
-  }
+const joined = <A>(flights: Flights<A>, key: string, read: Effect.Effect<A, ReadFailure>): Effect.Effect<A, ReadFailure> =>
+  Effect.suspend(() => {
+    const flight =
+      flights.get(key) ??
+      Effect.runPromise(Effect.result(read)).finally(() => {
+        flights.delete(key);
+      });
+    flights.set(key, flight);
+    return Effect.promise(() => flight).pipe(Effect.flatMap(Effect.fromResult));
+  });
 
-  const key = `${meet}:${sessionNumber ?? ''}:${platform ?? ''}`;
-  const inFlight = athletesWithSessionInFlight.get(key);
-  if (inFlight) return inFlight;
+const mockedMeet = (meet: MeetName) => (__DEV__ ? Effect.promise(() => isMockedMeet(meet)) : Effect.succeed(false));
 
-  const request = fetchApiAthletesWithSession(meet, sessionNumber, platform)
-    .catch((error) => {
-      console.error('Error fetching athletes with session, falling back to fetchAthletes', { meet, error });
-      if (sessionNumber != null || platform) {
-        throw error;
-      }
-      return fetchAthletes(meet);
-    })
-    .finally(() => {
-      athletesWithSessionInFlight.delete(key);
-    });
+const sessionRostersInFlight: Flights<LiftResult[]> = new Map();
 
-  athletesWithSessionInFlight.set(key, request);
-  return request;
+const sessionRosterRead = Effect.fnUntraced(function* (meet: MeetName, sessionNumber: number, platform: string) {
+  if (yield* mockedMeet(meet)) return getMockAthletesWithSession(meet, sessionNumber, platform);
+  return yield* sessionRoster(meet, sessionNumber, platform).pipe(
+    Effect.tapError(logged(`Error fetching the athletes of session ${sessionNumber} ${platform} of ${meet}:`)),
+  );
+});
+
+export const latestSessionRoster = (meet: MeetName, sessionNumber: number, platform: string) =>
+  joined(sessionRostersInFlight, `${meet}:${sessionNumber}:${platform}`, sessionRosterRead(meet, sessionNumber, platform));
+
+export function fetchAthletesWithSession(meet: MeetName, sessionNumber: number, platform: string): Promise<LiftResult[]> {
+  return promised(latestSessionRoster(meet, sessionNumber, platform));
 }
 
 export type RosterAnswer = TaggedAnswer<LiftResult[]>;
 
-const rosterInFlight = new Map<string, Promise<Result.Result<RosterAnswer, ReadFailure>>>();
+const rostersInFlight: Flights<RosterAnswer> = new Map();
 
 const untaggedRoster = (meet: MeetName, sessionsFailure: ReadFailure) =>
   Effect.sync(() => {
@@ -57,41 +57,9 @@ const untaggedRoster = (meet: MeetName, sessionsFailure: ReadFailure) =>
   );
 
 const rosterRead = Effect.fnUntraced(function* (meet: MeetName, knownTag: string | null) {
-  if (__DEV__ && (yield* Effect.promise(() => isMockedMeet(meet)))) {
-    return { status: 'fresh', value: getMockAthletesWithSession(meet), tag: null } satisfies RosterAnswer;
-  }
+  if (yield* mockedMeet(meet)) return { status: 'fresh', value: getMockAthletesWithSession(meet), tag: null } satisfies RosterAnswer;
   return yield* taggedRoster(meet, knownTag).pipe(Effect.catch((failure) => untaggedRoster(meet, failure)));
 });
 
-export const latestRoster = (meet: MeetName, knownTag: string | null): Effect.Effect<RosterAnswer, ReadFailure> =>
-  Effect.suspend(() => {
-    const key = `${meet}\u0000${knownTag ?? ''}`;
-    const read =
-      rosterInFlight.get(key) ??
-      Effect.runPromise(Effect.result(rosterRead(meet, knownTag))).finally(() => {
-        rosterInFlight.delete(key);
-      });
-    rosterInFlight.set(key, read);
-    return Effect.promise(() => read).pipe(Effect.flatMap(Effect.fromResult));
-  });
-
-async function fetchAthletes(meet: MeetName): Promise<LiftResult[]> {
-  return fetchApiAthletes(meet);
-}
-
-export async function searchAthletesByName(query: string): Promise<string[]> {
-  try {
-    const response = await searchApi(query);
-    return response.suggestions;
-  } catch (error) {
-    console.error('Error in searchAthletesByName:', error);
-    throw error;
-  }
-}
-
-export async function fetchRecentAthleteHistoryForNames(
-  names: string[],
-  cutoffDate?: string,
-): Promise<AthleteMeetResult[]> {
-  return fetchApiRecentResultsByNames(names, cutoffDate);
-}
+export const latestRoster = (meet: MeetName, knownTag: string | null) =>
+  joined(rostersInFlight, `${meet}\u0000${knownTag ?? ''}`, rosterRead(meet, knownTag));

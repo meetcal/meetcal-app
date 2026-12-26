@@ -1,7 +1,8 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { clearAllAthleteHistory } from "@/lib/database/athlete-history-clears";
-import { ATHLETE_BESTS_EMPTY_TTL_MS, ATHLETE_BESTS_TTL_MS, getStoredAthleteBestsForNames, isAthleteBestsFresh, saveAthleteBestsBatch } from "@/lib/database/athlete-bests-store";
+import { ATHLETE_BESTS_EMPTY_TTL_MS, ATHLETE_BESTS_TTL_MS, isAthleteBestsFresh } from "@/lib/database/athlete-bests-store";
 import { clearStorage, failNextWriteOf, isStored, storeItem, storedKeys } from "@/test-support/stored";
+import { getStoredAthleteBestsForNames, saveAthleteBestsBatch } from "@/test-support/promised";
 
 let mockTrustedNow: () => Date | null = () => new Date();
 

@@ -1,8 +1,8 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import { getAllCachedLiftingResultsForAthletes } from "@/lib/database/athlete-history-store";
 import { initStore } from "@/lib/database/offline-store-index";
+import { liftingResultsStorageKey } from "@/lib/database/offline-storage-keys";
 import { clearStorage, failNextWriteOf, storeItem } from "@/test-support/stored";
-import { findAthleteNamesWithoutHistory, getAllCachedLiftingResultsForAthlete, saveAthleteHistoryBatch, saveMeetLiftingResults } from "@/test-support/promised";
+import { findAthleteNamesWithoutHistory, getAllCachedLiftingResultsForAthlete, getAllCachedLiftingResultsForAthletes, saveAthleteHistoryBatch, saveMeetLiftingResults } from "@/test-support/promised";
 
 const saveAthleteHistory = (name: string, results: Parameters<typeof saveAthleteHistoryBatch>[0][number]["results"]) =>
   saveAthleteHistoryBatch([{ name, results }]);
@@ -165,25 +165,53 @@ describe("getAllCachedLiftingResultsForAthletes", () => {
     await expect(getAllCachedLiftingResultsForAthlete(decomposed)).resolves.toEqual([expect.objectContaining({ name: decomposed })]);
   });
 
-  it("reads one athlete at a time, so only one history is unpacked in memory", async () => {
-    const names = ["Ann One", "Bea Two", "Cat Three"];
+  it("bounds the compressed data fetched at once and keeps one storage read in flight", async () => {
+    const names = Array.from({ length: 15 }, (_, i) => `Athlete ${i}`);
     await saveAthleteHistoryBatch(names.map((name) => ({ name, results: [row({ name })] })));
     let reading = 0;
     let mostAtOnce = 0;
-    const getItem = jest.mocked(AsyncStorage.getItem);
-    const readOne = getItem.getMockImplementation()!;
-    getItem.mockImplementation(async (key) => {
+    const getMany = jest.mocked(AsyncStorage.getMany).mockClear();
+    const read = getMany.getMockImplementation()!;
+    getMany.mockImplementation(async (keys) => {
       reading += 1;
       mostAtOnce = Math.max(mostAtOnce, reading);
-      await Promise.resolve();
+      const result = await read(keys);
       reading -= 1;
-      return readOne(key);
+      return result;
     });
 
-    await getAllCachedLiftingResultsForAthletes(names);
-    getItem.mockImplementation(readOne);
+    const histories = await getAllCachedLiftingResultsForAthletes(names);
+    getMany.mockImplementation(read);
 
+    expect(names.map((name) => histories[name]?.[0]?.name)).toEqual(names);
+    expect(Math.max(...getMany.mock.calls.map(([keys]) => keys.length))).toBeLessThan(names.length);
+    expect(getMany.mock.calls.length).toBeLessThan(names.length);
     expect(mostAtOnce).toBe(1);
+  });
+
+  it("skips irrelevant meet chunks and uses the replacement's names after a save", async () => {
+    await saveMeetLiftingResults("Meet A", [row({ name: "Ann One" })]);
+    const reads = jest.mocked(AsyncStorage.getMany).mockClear();
+    await expect(getAllCachedLiftingResultsForAthlete("Bea Two")).resolves.toEqual([]);
+    expect(reads).not.toHaveBeenCalled();
+    await saveMeetLiftingResults("Meet A", [row({ name: "Bea Two" })]);
+    await expect(getAllCachedLiftingResultsForAthlete("BEA TWO")).resolves.toEqual([expect.objectContaining({ name: "Bea Two" })]);
+  });
+
+  it("reads a meet an older build saved without names, and skips its chunks once the same results are saved again", async () => {
+    const results = [row({ name: "Ann One" })];
+    await saveMeetLiftingResults("Meet A", results);
+    const key = liftingResultsStorageKey("Meet A");
+    const { meetNames, ...olderManifest } = JSON.parse((await AsyncStorage.getItem(key)) ?? "{}");
+    expect(meetNames).toEqual(["ann one"]);
+    await AsyncStorage.setItem(key, JSON.stringify(olderManifest));
+    await expect(getAllCachedLiftingResultsForAthlete("Ann One")).resolves.toHaveLength(1);
+
+    await saveMeetLiftingResults("Meet A", results);
+    const reads = jest.mocked(AsyncStorage.getMany).mockClear();
+    await expect(getAllCachedLiftingResultsForAthlete("Bea Two")).resolves.toEqual([]);
+    expect(reads).not.toHaveBeenCalled();
+    await expect(getAllCachedLiftingResultsForAthlete("Ann One")).resolves.toHaveLength(1);
   });
 
   describe("when storage fails", () => {
@@ -199,6 +227,7 @@ describe("getAllCachedLiftingResultsForAthletes", () => {
     it("leaves out only the athlete whose history could not be read, without searching the meets for them", async () => {
       await saveMeetLiftingResults("Meet A", [row({ name: "Ann One" })]);
       await saveAthleteHistory("Bea Two", [row({ name: "Bea Two" })]);
+      jest.mocked(AsyncStorage.getMany).mockRejectedValueOnce(disk);
       jest.mocked(AsyncStorage.getItem).mockRejectedValueOnce(disk);
 
       const byName = await getAllCachedLiftingResultsForAthletes(["Ann One", "Bea Two"]);

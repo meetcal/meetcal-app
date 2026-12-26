@@ -12,7 +12,7 @@ import { meetAthletesTag } from "@/lib/database/offline-store-index";
 import { StorageFailed } from "@/lib/device-storage";
 import { reading } from "@/lib/api/meetcal-api";
 import { fetchApiSchedule } from "@/lib/api/meets-api";
-import { fetchAthletesWithSession, latestRoster } from "@/lib/database/queries";
+import { latestRoster } from "@/lib/database/queries";
 import { isNetworkAvailable, onReconnect } from "@/lib/networkUtils";
 import type { Schedule } from "@/types/schedule";
 import { FRESH_SNAPSHOT_TTL_MS, isSnapshotFresh } from "@/lib/athletes";
@@ -35,13 +35,14 @@ jest.mock("@/lib/database/offline-store-index", () => ({
   ...jest.requireActual("@/lib/database/offline-store-index"),
   meetAthletesTag: jest.fn(),
 }));
-jest.mock("@/lib/database/queries", () => ({ fetchAthletesWithSession: jest.fn(), latestRoster: jest.fn() }));
+jest.mock("@/lib/database/queries", () => ({ latestRoster: jest.fn() }));
 jest.mock("@/lib/api/meets-api", () => ({ fetchApiSchedule: jest.fn() }));
 jest.mock("@/lib/networkUtils", () => ({
   isNetworkAvailable: jest.fn(),
   onReconnect: jest.fn(() => () => {}),
 }));
 
+const mockRoster = jest.fn<Promise<LiftResult[]>, [string]>();
 const lifter = (name: string) => ({ name }) as unknown as LiftResult;
 const day = (fullDate: string): Schedule[number] => ({
   date: fullDate,
@@ -61,7 +62,7 @@ const stored = (athletes: LiftResult[], athletesSyncedAt: number): MeetData => (
 
 const rosterAsked = (meet: MeetName) =>
   Effect.promise(() =>
-    fetchAthletesWithSession(meet).then(
+    mockRoster(meet).then(
       (value) => () => value,
       (error: unknown) => () => {
         throw error;
@@ -108,7 +109,7 @@ beforeEach(async () => {
   jest.mocked(storedRosterCurrent).mockReturnValue(Effect.void);
   jest.mocked(meetAthletesTag).mockReturnValue(Effect.succeed(null));
   jest.mocked(latestRoster).mockImplementation(rosterAsked);
-  jest.mocked(fetchAthletesWithSession).mockResolvedValue(FRESH.athletes);
+  mockRoster.mockResolvedValue(FRESH.athletes);
   jest.mocked(fetchApiSchedule).mockResolvedValue(FRESH.schedule);
 });
 
@@ -141,7 +142,7 @@ describe("useStartListData", () => {
   it("is still loading, not an empty list, until the first request for a meet with nothing stored answers", async () => {
     store([], [], 0);
     let answer: (athletes: LiftResult[]) => void = () => {};
-    jest.mocked(fetchAthletesWithSession).mockReturnValue(
+    mockRoster.mockReturnValue(
       new Promise((resolve) => {
         answer = resolve;
       }),
@@ -156,14 +157,14 @@ describe("useStartListData", () => {
 
   it("reports a failed roster request with nothing cached as an error, not an unpublished list", async () => {
     store([], [], 0);
-    jest.mocked(fetchAthletesWithSession).mockRejectedValue(new Error("down"));
+    mockRoster.mockRejectedValue(new Error("down"));
     await mount();
     expect(hook.loadFailure).toBe("error");
   });
 
   it("keeps the saved roster on screen when the API answers with an empty one", async () => {
     cache(0);
-    jest.mocked(fetchAthletesWithSession).mockResolvedValue([]);
+    mockRoster.mockResolvedValue([]);
     await mount();
     expect(hook.athletes).toEqual(CACHED.athletes);
     expect(hook.loadFailure).toBeNull();
@@ -193,7 +194,7 @@ describe("useStartListData", () => {
     await mount();
     expect(hook.loading).toBe(false);
     expect(hook.athletes).toEqual(CACHED.athletes);
-    expect(fetchAthletesWithSession).not.toHaveBeenCalled();
+    expect(mockRoster).not.toHaveBeenCalled();
   });
 
   it("revalidates a stale snapshot and saves what came back", async () => {
@@ -229,7 +230,7 @@ describe("useStartListData", () => {
   it("tells the user when a pull-to-refresh gets the schedule but not the roster", async () => {
     cache(Date.now());
     await mount();
-    jest.mocked(fetchAthletesWithSession).mockRejectedValue(new Error("timeout"));
+    mockRoster.mockRejectedValue(new Error("timeout"));
     await act(async () => {
       await hook.refresh();
     });
@@ -335,10 +336,10 @@ describe("useStartListData", () => {
     cache(Date.now());
     await mount();
     const roster = deferred<LiftResult[]>();
-    jest.mocked(fetchAthletesWithSession).mockReturnValue(roster.promise);
+    mockRoster.mockReturnValue(roster.promise);
     act(() => void hook.refresh());
     await flushEffects();
-    expect(fetchAthletesWithSession).toHaveBeenCalledTimes(1);
+    expect(mockRoster).toHaveBeenCalledTimes(1);
     act(() => tree?.unmount());
     tree = undefined;
     roster.reject(new Error("timeout"));
@@ -368,7 +369,7 @@ describe("useStartListData", () => {
     const reconnected = jest.mocked(onReconnect).mock.calls.at(-1)?.[0];
     jest.mocked(isNetworkAvailable).mockResolvedValue(true);
     const pulled = deferred<LiftResult[]>();
-    jest.mocked(fetchAthletesWithSession).mockReturnValueOnce(pulled.promise);
+    mockRoster.mockReturnValueOnce(pulled.promise);
     act(() => void hook.refresh());
     await flushEffects();
     expect(hook.refreshing).toBe(true);
@@ -392,7 +393,7 @@ describe("useStartListData", () => {
     expect(hook.athletes).toEqual(FRESH.athletes);
     expect(reported).toHaveBeenCalledWith("Reading the stored roster hit a bug", bug);
 
-    jest.mocked(fetchAthletesWithSession).mockResolvedValue([lifter("Later")]);
+    mockRoster.mockResolvedValue([lifter("Later")]);
     await act(async () => {
       await hook.refresh();
     });

@@ -6,7 +6,7 @@ import { PlatformLifter } from "@/components/wrapped/slides/TitleSlide";
 import { useReveal } from "@/components/wrapped/useReveal";
 import { wrappedStyles } from "@/components/wrapped/wrapped-styles";
 import { WrappedPalette as ink } from "@/constants/Palette";
-import type { WrappedYear } from "@/hooks/useWrappedSearch";
+import type { WrappedYear } from "@/lib/wrapped-search";
 import { formatRate } from "@/lib/athlete-result-display";
 import { formatReferenceKg, MISSING_REFERENCE_VALUE } from "@/lib/reference-values";
 import { formatCounterValue, meetCount } from "@/lib/wrapped-slide-copy";
