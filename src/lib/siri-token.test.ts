@@ -1,5 +1,6 @@
 import * as fs from "fs";
 import * as path from "path";
+import * as SecureStore from "expo-secure-store";
 
 import { issueSiriToken, revokeApiToken } from "@/lib/api/siri-tokens-api";
 import {
@@ -118,6 +119,14 @@ describe("syncSiriToken", () => {
     await syncSiriToken(state({ userId: "user_b" }), clock);
     expect(revokeApiToken).toHaveBeenCalledWith("jwt-t0");
     expect(stored()).toEqual({ ...issued("t1"), userId: "user_b" });
+  });
+
+  it("invalidates and revokes the previous token even if keychain deletion fails", async () => {
+    store({ ...issued("t0"), userId: "user_a" });
+    jest.mocked(SecureStore.deleteItemAsync).mockRejectedValueOnce(new Error("delete failed"));
+    await syncSiriToken(state({ userId: null }), clock);
+    expect(revokeApiToken).toHaveBeenCalledWith("jwt-t0");
+    expect(stored()).toBeNull();
   });
 
   it("deletes the token on sign-out even when it cannot be ended (offline)", async () => {

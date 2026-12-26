@@ -86,7 +86,14 @@ function ShareResultsByClubScreenContent() {
     if (isLoading) return <CenteredLoading label="Loading clubs..." />;
     if (allClubs.length > 0) return <EmptyState title={`No Clubs Match "${clubQuery}"`} />;
     if (error || isOffline) {
-      return <LoadFailureState subject="Club List" isOffline={isOffline} onRetry={loadClubs} />;
+      return (
+        <LoadFailureState
+          subject="Club List"
+          isOffline={isOffline}
+          error={error}
+          onRetry={loadClubs}
+        />
+      );
     }
     return <EmptyState title="No Clubs Available" />;
   };

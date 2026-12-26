@@ -652,6 +652,11 @@ class StorageFaultCommand implements Command {
         if (consumed.has('lose-write')) for (const id of idsCoveredBy(this.inner)) excuse(m, id, { kind: 'any' });
       }
     }
+    if (consumed.has('corrupt-read')) {
+      for (const id of SESSION_IDS) excuse(m, id, { kind: 'any' });
+      for (const landing of h.inFlight) landing.orphaned = true;
+      m.revFloor = 0;
+    }
     await checkInvariants(m, h);
   }
   toString = () =>

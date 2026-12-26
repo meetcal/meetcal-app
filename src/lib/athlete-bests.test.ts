@@ -1,17 +1,32 @@
+import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
+
 import type { AthleteBests, AthleteMeetResult, LiftResult } from "@/data/types/athletes";
+import { promised } from "@/lib/effects";
 import { compareStartListAthletes } from "@/lib/start-list-utils";
 import { itemAt } from "@/test-support/checked-access";
 import { flushPromises } from "@/test-support/async";
 
+const mockBug = new TypeError("not a function");
+const mockAttempted = <A,>(work: () => Promise<A>) =>
+  jest.requireActual<typeof import("effect/Effect")>("effect/Effect").catch(
+    jest.requireActual<typeof import("@/lib/effects")>("@/lib/effects").attempting(work),
+    (failure) =>
+      failure.cause === mockBug
+        ? jest.requireActual<typeof import("effect/Effect")>("effect/Effect").die(mockBug)
+        : jest.requireActual<typeof import("effect/Effect")>("effect/Effect").fail(failure),
+  );
 const mockFetchApiYearBestsByNames = jest.fn();
 const mockLatestRows = jest.fn();
 
 jest.mock("@/lib/api/results-api", () => ({
   SMALL_ROWS_NAMES_CHUNK_SIZE: jest.requireActual("@/lib/api/results-api").SMALL_ROWS_NAMES_CHUNK_SIZE,
-  fetchApiYearBestsByNames: (names: string[], cutoffDate?: string, options?: { latestWhenEmpty?: boolean }) =>
-    jest
-      .requireActual("@/test-support/latest-bests")
-      .answerBestsOrLatest(names, cutoffDate, options, mockFetchApiYearBestsByNames, mockLatestRows),
+  yearBestsByNames: (names: string[], cutoffDate?: string, options?: { latestWhenEmpty?: boolean }) =>
+    mockAttempted(() =>
+      jest
+        .requireActual("@/test-support/latest-bests")
+        .answerBestsOrLatest(names, cutoffDate, options, mockFetchApiYearBestsByNames, mockLatestRows),
+    ),
 }));
 
 const mockGetAllCachedLiftingResultsForAthletes = jest.fn();
@@ -19,14 +34,12 @@ const mockGetStoredAthleteBestsForNames = jest.fn();
 const mockSaveAthleteBestsBatch = jest.fn();
 
 jest.mock("@/lib/database/athlete-history-store", () => ({
-  getAllCachedLiftingResultsForAthletes: (...args: any[]) =>
-    mockGetAllCachedLiftingResultsForAthletes(...args),
+  cachedResults: (...args: any[]) => mockAttempted(() => mockGetAllCachedLiftingResultsForAthletes(...args)),
 }));
 jest.mock("@/lib/database/athlete-bests-store", () => ({
   ...jest.requireActual("@/lib/database/athlete-bests-store"),
-  getStoredAthleteBestsForNames: (...args: any[]) =>
-    mockGetStoredAthleteBestsForNames(...args),
-  saveAthleteBestsBatch: (...args: any[]) => mockSaveAthleteBestsBatch(...args),
+  storedAthleteBests: (...args: any[]) => mockAttempted(() => mockGetStoredAthleteBestsForNames(...args)),
+  athleteBestsSaved: (...args: any[]) => mockAttempted(() => mockSaveAthleteBestsBatch(...args)),
 }));
 
 function answerWindow(bests: { bestSnatch: number; bestCJ: number; bestTotal: number }) {
@@ -63,7 +76,17 @@ function liftRow(overrides: Partial<AthleteMeetResult>): AthleteMeetResult {
   };
 }
 
-let athleteBests: typeof import("@/lib/athlete-bests");
+type ShownBests = Record<string, AthleteBests>;
+
+const loadingBests = ({ bestsLoaded, storedBestsFor }: typeof import("@/lib/athlete-bests")) => ({
+  loadBests: (names: readonly string[], { onDownloaded }: { onDownloaded?: (bests: ShownBests) => void } = {}) =>
+    promised(bestsLoaded(names, onDownloaded && ((found) => Effect.sync(() => onDownloaded(found))))),
+  readStoredBests: (names: readonly string[]) => promised(storedBestsFor(names)),
+  preloadYearBests: (names: readonly string[]) => void Effect.runFork(Effect.ignore(bestsLoaded(names))),
+  startLoading: (names: readonly string[]) => jest.requireActual<typeof Effect>("effect/Effect").runFork(bestsLoaded(names)),
+});
+
+let athleteBests: ReturnType<typeof loadingBests>;
 
 const bests = (snatch: number, cj: number, total: number): AthleteBests => ({
   snatch_best: snatch || null,
@@ -80,7 +103,7 @@ beforeEach(() => {
   mockGetAllCachedLiftingResultsForAthletes.mockResolvedValue({});
   mockSaveAthleteBestsBatch.mockResolvedValue(undefined);
   mockLatestRows.mockResolvedValue([]);
-  athleteBests = require("@/lib/athlete-bests");
+  athleteBests = loadingBests(require("@/lib/athlete-bests"));
 });
 
 describe("loadBests for one athlete", () => {
@@ -93,7 +116,7 @@ describe("loadBests for one athlete", () => {
     expect(mockLatestRows).not.toHaveBeenCalled();
     expect(mockSaveAthleteBestsBatch).toHaveBeenCalledWith({
       "Recent Athlete": { snatch_best: 100, cj_best: 120, total: 220 },
-    });
+    }, "lookup");
   });
 
   it("falls back to the MOST RECENT meet only (not career bests) for a stale athlete", async () => {
@@ -124,7 +147,7 @@ describe("loadBests for one athlete", () => {
     expect(mockLatestRows).toHaveBeenCalledWith(["Stale Athlete"]);
     expect(mockSaveAthleteBestsBatch).toHaveBeenCalledWith({
       "Stale Athlete": { snatch_best: 100, cj_best: 120, total: 220 },
-    });
+    }, "lookup");
   });
 
   it("answers no bests for a never-competed athlete and stores the API's \"no results\"", async () => {
@@ -136,7 +159,7 @@ describe("loadBests for one athlete", () => {
     expect(result).toEqual(bests(0, 0, 0));
     expect(mockSaveAthleteBestsBatch).toHaveBeenCalledWith({
       "Never Competed": { snatch_best: null, cj_best: null, total: null },
-    });
+    }, "lookup");
   });
 
   it("trusts a fresh stored \"no results\" without fetching", async () => {
@@ -201,6 +224,18 @@ describe("loadBests for one athlete", () => {
     expect(mockSaveAthleteBestsBatch).not.toHaveBeenCalled();
   });
 
+  it("prefers downloaded results to a stale stored \"no results\" when the lookup fails", async () => {
+    mockGetStoredAthleteBestsForNames.mockResolvedValue({
+      Newcomer: storedBests({ snatch_best: null, cj_best: null, total: null }, false),
+    });
+    mockFetchApiYearBestsByNames.mockRejectedValue(new Error("offline"));
+    mockGetAllCachedLiftingResultsForAthletes.mockResolvedValue({
+      Newcomer: [liftRow({ date: "2099-01-01", snatch_best: 60, cj_best: 80, total: 140 })],
+    });
+
+    await expect(bestsOf("Newcomer")).resolves.toEqual(bests(60, 80, 140));
+  });
+
   it("does not store an offline fallback derived from downloaded meets", async () => {
     mockFetchApiYearBestsByNames.mockRejectedValue(new Error("offline"));
     mockGetAllCachedLiftingResultsForAthletes.mockResolvedValue({
@@ -248,6 +283,73 @@ describe("bests shown while a lookup runs", () => {
     history.resolve({ Asked: [liftRow({ date: "2099-01-01", snatch_best: 100, cj_best: 120, total: 220 })] });
     await flushPromises();
     expect(onDownloaded).not.toHaveBeenCalled();
+  });
+});
+
+describe("a load whose screen closes", () => {
+  it("asks for nothing when it closes while the stored bests are read", async () => {
+    const stored = Promise.withResolvers<Record<string, never>>();
+    mockGetStoredAthleteBestsForNames.mockReturnValue(stored.promise);
+    const loading = athleteBests.startLoading(["Athlete A"]);
+    await Effect.runPromise(Fiber.interrupt(loading));
+    stored.resolve({});
+    await flushPromises();
+    expect(mockFetchApiYearBestsByNames).not.toHaveBeenCalled();
+  });
+
+  it("still keeps the answer of a request already sent", async () => {
+    const answer = Promise.withResolvers<unknown>();
+    mockFetchApiYearBestsByNames.mockReturnValue(answer.promise);
+    const loading = athleteBests.startLoading(["Athlete A"]);
+    await flushPromises();
+    await Effect.runPromise(Fiber.interrupt(loading));
+    answer.resolve({ "Athlete A": { bestSnatch: 90, bestCJ: 110, bestTotal: 200 } });
+    await flushPromises();
+    expect(mockSaveAthleteBestsBatch).toHaveBeenCalledTimes(1);
+    await expect(bestsOf("Athlete A")).resolves.toEqual(bests(90, 110, 200));
+    expect(mockFetchApiYearBestsByNames).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("a bug while bests load", () => {
+  let reported: jest.SpyInstance;
+  beforeEach(() => {
+    reported = jest.spyOn(console, "error").mockImplementation(() => {});
+  });
+  afterEach(() => reported.mockRestore());
+
+  it("in the request is reported and answered like a failed request", async () => {
+    mockFetchApiYearBestsByNames.mockRejectedValue(mockBug);
+    mockGetAllCachedLiftingResultsForAthletes.mockResolvedValue({
+      A: [liftRow({ date: "2099-01-01", snatch_best: 100, cj_best: 120, total: 220 })],
+    });
+    await expect(bestsOf("A")).resolves.toEqual(bests(100, 120, 220));
+    expect(reported).toHaveBeenCalledWith("Asking for athlete bests hit a bug", mockBug);
+  });
+
+  it("in the downloaded results is reported and keeps the other names' stored bests", async () => {
+    mockGetStoredAthleteBestsForNames.mockResolvedValue({
+      Stale: storedBests({ snatch_best: 50, cj_best: 60, total: 110 }, false),
+    });
+    mockFetchApiYearBestsByNames.mockRejectedValue(new Error("offline"));
+    mockGetAllCachedLiftingResultsForAthletes.mockRejectedValue(mockBug);
+    await expect(athleteBests.loadBests(["Stale", "A"])).resolves.toEqual({ Stale: bests(50, 60, 110) });
+    expect(reported).toHaveBeenCalledWith("Reading downloaded athlete bests hit a bug", mockBug);
+  });
+
+  it("in the stored bests is reported and fails the load", async () => {
+    mockGetStoredAthleteBestsForNames.mockRejectedValue(mockBug);
+    await expect(bestsOf("A")).rejects.toBe(mockBug);
+    expect(reported).toHaveBeenCalledWith("Loading athlete bests hit a bug", mockBug);
+  });
+
+  it("in storing the answer is logged and does not lose it", async () => {
+    const warned = jest.spyOn(console, "warn").mockImplementation(() => {});
+    answerWindow({ bestSnatch: 90, bestCJ: 110, bestTotal: 200 });
+    mockSaveAthleteBestsBatch.mockRejectedValue(mockBug);
+    await expect(bestsOf("A")).resolves.toEqual(bests(90, 110, 200));
+    expect(warned).toHaveBeenCalledWith("Could not store athlete bests:", mockBug);
+    warned.mockRestore();
   });
 });
 
@@ -427,7 +529,7 @@ describe("loadBests for a list", () => {
     expect(result.Bombed).toEqual(bests(80, 0, 0));
     expect(mockSaveAthleteBestsBatch).toHaveBeenCalledWith({
       Bombed: { snatch_best: 80, cj_best: null, total: null },
-    });
+    }, "lookup");
   });
 });
 
@@ -546,6 +648,22 @@ describe("preloadYearBests", () => {
 
     pending.resolve({ B: { bestSnatch: 90, bestCJ: 110, bestTotal: 200 } });
     await expect(session).resolves.toEqual({ B: bests(90, 110, 200), C: bests(1, 2, 3) });
+  });
+
+  it("answers every name of a batch it joins", async () => {
+    const pending = Promise.withResolvers<unknown>();
+    mockFetchApiYearBestsByNames.mockReturnValueOnce(pending.promise);
+
+    athleteBests.preloadYearBests(["A", "B"]);
+    await flushPromises();
+    const session = athleteBests.loadBests(["A", "B"]);
+    await flushPromises();
+    pending.resolve({
+      A: { bestSnatch: 1, bestCJ: 2, bestTotal: 3 },
+      B: { bestSnatch: 90, bestCJ: 110, bestTotal: 200 },
+    });
+    await expect(session).resolves.toEqual({ A: bests(1, 2, 3), B: bests(90, 110, 200) });
+    expect(mockFetchApiYearBestsByNames).toHaveBeenCalledTimes(1);
   });
 
   it("keeps a joined row's answer when the rest of the batch fails", async () => {

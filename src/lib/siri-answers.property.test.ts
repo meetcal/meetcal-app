@@ -39,6 +39,7 @@ const SCHEDULE_STEPS = `    init(meet: String, sessions: [SessionEntity], now: D
 const REFUSAL_STEPS = `        switch error {
         case MeetCalAPIError.functionFailed(status: 401), MeetCalAPIError.badStatus(401): return .needsApp
         case MeetCalAPIError.functionFailed(status: 403): return .notSubscribed
+        case MeetCalAPIError.functionFailed: return .unchecked
         default: return .unreachable
         }
 `;
@@ -47,16 +48,12 @@ const FAILED_ANSWER_STEPS = `        let title = title ?? feature.title
         switch error as? PassRefusal {
         case .notSubscribed:
             return lockedAnswer(feature)
+        case .unconfirmed:
+            return subscribeAnswer(feature, message: "Open MeetCal to subscribe or confirm your subscription, then ask again to see \\(feature.noun).", subtitle: nil)
         case .needsApp:
-            let message = "Open MeetCal, then ask again to see \\(feature.noun)."
-            let view = SnippetListView(
-                title: title,
-                subtitle: nil,
-                rows: [],
-                emptyMessage: message,
-                systemImage: feature.systemImage
-            )
-            return ("\\(message)", view)
+            return messageAnswer("Open MeetCal, then ask again to see \\(feature.noun).", title: title, feature: feature)
+        case .unchecked:
+            return messageAnswer("MeetCal couldn't check your subscription right now; please try again.", title: title, feature: feature)
         case .unreachable, nil:
             return (IntentFailure.dialog(), IntentFailure.view(title: title, systemImage: feature.systemImage))
         }
@@ -165,7 +162,7 @@ describe("the sessions Siri shows of a schedule (`ScheduleAnswer` in plugins/ios
 });
 
 describe("why Siri cannot read subscriber data", () => {
-  it("is a refused token for the pass's 401, no subscription for its 403, and otherwise the connection", () => {
+  it("is a refused token for the pass's 401, no subscription for its 403, unchecked for any other answer, and otherwise the connection", () => {
     expect(
       capture(
         readIntentSource("MeetCalAPI.swift"),
@@ -174,7 +171,7 @@ describe("why Siri cannot read subscriber data", () => {
     ).toBe(REFUSAL_STEPS);
   });
 
-  it("is answered with subscribing for no subscription, opening MeetCal for a refused token, and otherwise the connection", () => {
+  it("is answered with subscribing for no subscription, opening MeetCal for a refused token, trying again for an unchecked subscription, and otherwise the connection", () => {
     expect(capture(readIntentSource("Intents.swift"), /^ {4}static func failedAnswer\([^\n]*\n([\s\S]*?)^ {4}\}/m)).toBe(
       FAILED_ANSWER_STEPS,
     );

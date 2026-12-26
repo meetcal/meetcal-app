@@ -135,11 +135,95 @@ func checkInvalidAnswers() throws {
     try expectRejection("malformed nested results") { _ = try answer.rows() }
 }
 
+final class SubscriptionServer: URLProtocol, @unchecked Sendable {
+    static var token = SiriToken(token: "test", tokenId: UUID().uuidString, expiresAt: .greatestFiniteMagnitude)
+    static var replies: [(String, String?, Object)] = []
+
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override func stopLoading() {}
+
+    override func startLoading() {
+        do {
+            guard let input = request.httpBodyStream else { throw Failure(description: "Missing request body") }
+            input.open()
+            defer { input.close() }
+            let body = try JSONSerialization.jsonObject(with: input) as? Object
+            let args = body?["args"] as? Object
+            let (path, pass, reply) = Self.replies.removeFirst()
+            try require(body?["path"] as? String == path, "Expected \(path)")
+            try require(args?["pass"] as? String == pass, "Wrong pass for \(path)")
+            let authorization = request.value(forHTTPHeaderField: "Authorization")
+            try require(authorization == (pass == nil ? "Bearer \(Self.token.token)" : nil), "Wrong user for \(path)")
+            let data = try JSONSerialization.data(withJSONObject: reply)
+            client?.urlProtocol(self, didReceive: URLResponse(), cacheStoragePolicy: .notAllowed)
+            client?.urlProtocol(self, didLoad: data)
+            client?.urlProtocolDidFinishLoading(self)
+        } catch {
+            fatalError("Unexpected Siri request: \(error)")
+        }
+    }
+}
+
+func checkPremiumReads() async throws {
+    let config = URLSessionConfiguration.ephemeral
+    config.protocolClasses = [SubscriptionServer.self]
+    let api = MeetCalAPI(config: config, currentToken: { SubscriptionServer.token })
+    let denied: Object = ["status": "error", "errorData": ["status": 403]]
+    let pending: Object = ["status": "error", "errorData": ["status": 503]]
+    let standards = try bodies("reference:standards")[0]
+    let answer: Object = ["status": "success", "value": standards]
+    SubscriptionServer.replies = [
+        ("accessPass:pass", nil, denied),
+        ("entitlements:refresh", nil, pending),
+        ("accessPass:pass", nil, ["status": "success", "value": ["pass": "old", "rotatesAt": 1]]),
+        ("reference:standards", "old", denied),
+        ("accessPass:pass", nil, ["status": "success", "value": ["pass": "fresh", "rotatesAt": 2]]),
+        ("reference:standards", "fresh", answer),
+        ("accessPass:pass", nil, denied),
+        ("entitlements:refresh", nil, ["status": "success", "value": ["active": false]]),
+    ]
+    do {
+        _ = try await api.standards()
+        throw Failure(description: "Pending verification unlocked a Siri read")
+    } catch PassRefusal.unchecked {}
+    try require(try await api.standards().first?.standard_a == 210, "First retry after rotation did not recover")
+    SubscriptionServer.token = SiriToken(token: "other", tokenId: UUID().uuidString, expiresAt: .greatestFiniteMagnitude)
+    do {
+        _ = try await api.standards()
+        throw Failure(description: "Another account reused the pass or cached answer")
+    } catch PassRefusal.notSubscribed {}
+    SubscriptionServer.replies = [
+        ("accessPass:pass", nil, pending),
+        ("accessPass:pass", nil, denied),
+        ("entitlements:refresh", nil, ["status": "success", "value": ["active": false]]),
+        ("accessPass:pass", nil, ["status": "success", "value": ["pass": "restored", "rotatesAt": 3]]),
+    ]
+    let savedOffline = { MeetCalAPI.canReadSavedData(offline: true, token: SubscriptionServer.token) }
+    try require(!savedOffline(), "A refused account read saved data")
+    try require(!MeetCalAPI.canReadSavedData(offline: true, token: nil), "A signed-out reader read saved data")
+    let signedOut = MeetCalAPI(config: config, currentToken: { nil })
+    let reasons = [await api.lockedReason(), await api.lockedReason(), await api.lockedReason(), await signedOut.lockedReason()]
+    try require(reasons == [.unchecked, .notSubscribed, .needsApp, .unconfirmed], "Wrong locked reasons: \(reasons)")
+    try require(savedOffline(), "A confirmed account lost its saved data offline")
+    SubscriptionServer.replies = [
+        ("accessPass:pass", nil, denied),
+        ("entitlements:refresh", nil, ["status": "success", "value": ["active": false]]),
+    ]
+    async let first = api.lockedReason()
+    async let second = api.lockedReason()
+    let together = [await first, await second]
+    try require(together == [.notSubscribed, .notSubscribed], "Two questions asked at once disagreed: \(together)")
+    try require(SubscriptionServer.replies.isEmpty, "Missing premium requests")
+    print("PASS Siri verification, first retry, rotation and account change")
+}
+
 do {
     try checkWatchSync()
     print("PASS Watch snapshots, offline changes and acknowledgements")
     try checkQueries()
     try checkInvalidAnswers()
+    try await checkPremiumReads()
     print("PASS missing fields and malformed responses")
     print("Checked \(checked.count) Siri queries and \(answerCount) fixture answers.")
 } catch {

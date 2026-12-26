@@ -1,17 +1,17 @@
 import React, { useEffect, useState } from "react";
 import { act, create, type ReactTestInstance } from "react-test-renderer";
 
-import type { LiftResult } from "@/data/types/athletes";
+import type { AthleteBests, LiftResult } from "@/data/types/athletes";
 import { startListAthleteKey } from "@/lib/start-list-utils";
 import { ExpandedIdProvider } from "@/contexts/ExpandedIdContext";
 import { LAST_YEAR_BESTS_FAILED_TEXT } from "@/hooks/useLastYearBests";
-import { loadBests } from "@/lib/athlete-bests";
 import { ActivityIndicator, StyleSheet } from "react-native";
 import { AthleteItem, type AthleteRowProps } from "./AthleteItem";
+import { loadBests } from "@/test-support/athlete-bests";
 import { itemAt } from "@/test-support/checked-access";
 import { renderTree } from "@/test-support/render";
 
-jest.mock("@/lib/athlete-bests", () => ({ loadBests: jest.fn(async () => ({})) }));
+jest.mock("@/lib/athlete-bests", () => jest.requireActual("@/test-support/athlete-bests"));
 jest.mock("@/lib/start-list-utils", () => {
   const actual = jest.requireActual("@/lib/start-list-utils");
   return { ...actual, startListAthleteKey: jest.fn(actual.startListAthleteKey) };
@@ -105,7 +105,7 @@ beforeAll(() => {
 
 beforeEach(() => {
   jest.mocked(startListAthleteKey).mockClear();
-  jest.mocked(loadBests).mockClear();
+  loadBests.mockClear();
 });
 
 describe("AthleteItem", () => {
@@ -370,8 +370,7 @@ describe("AthleteItem entry facts", () => {
 describe("AthleteItem year bests", () => {
   it("stops the spinner and says so, without dashes, when the bests request fails", async () => {
     let rejectBests!: (error: Error) => void;
-    jest
-      .mocked(loadBests)
+    loadBests
       .mockImplementationOnce(() => new Promise((_, reject) => (rejectBests = reject)));
     const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
     const tree = mountRow(makeProps({ isSubscribed: true }));
@@ -395,9 +394,8 @@ describe("AthleteItem year bests", () => {
   });
 
   it("never shows a stale answer from a request started before the row was collapsed", async () => {
-    let resolveFirst!: (value: Awaited<ReturnType<typeof loadBests>>) => void;
-    jest
-      .mocked(loadBests)
+    let resolveFirst!: (value: Record<string, AthleteBests>) => void;
+    loadBests
       .mockImplementationOnce(() => new Promise((resolve) => (resolveFirst = resolve)))
       .mockImplementationOnce(() => new Promise(() => {}));
     const tree = mountRow(makeProps({ isSubscribed: true }));
@@ -419,8 +417,7 @@ describe("AthleteItem year bests", () => {
   });
 
   it("never shows the previous athlete's bests on a recycled row", async () => {
-    jest
-      .mocked(loadBests)
+    loadBests
       .mockImplementationOnce(async () => ({ "Jane Doe": { snatch_best: 80, cj_best: 101, total: 181 } }))
       .mockImplementationOnce(() => new Promise(() => {}));
     const tree = mountRow(makeProps({ isSubscribed: true }));
@@ -448,6 +445,15 @@ describe("AthleteItem year bests", () => {
 
   it("does not request bests for a collapsed row", async () => {
     const tree = mountRow(makeProps({ isSubscribed: true }));
+    await settle();
+    expect(loadBests).not.toHaveBeenCalled();
+    act(() => tree.unmount());
+  });
+
+  it("does not request bests for a row that closes before it has finished opening", async () => {
+    const tree = mountRow(makeProps({ isSubscribed: true }));
+    await toggleRow(tree);
+    await toggleRow(tree);
     await settle();
     expect(loadBests).not.toHaveBeenCalled();
     act(() => tree.unmount());

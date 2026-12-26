@@ -1,11 +1,9 @@
 import { itemAt } from '@/test-support/checked-access';
 import { clearHttpValidatorCache } from './revalidated-reads';
-import { fetchApiAthletesWithSession } from './meets-api';
-import { fetchApiYearBestsByNames } from './results-api';
 import { setApiTransportForTests, type ApiCall } from './transport';
 import type { MeetName } from '@/data/types/meet';
 import { subscribeTestUser } from '@/test-support/subscriber';
-import { fetchApiRosterTagged } from '@/test-support/promised';
+import { fetchApiAthletesWithSession, fetchApiRosterTagged, fetchApiYearBestsByNames } from '@/test-support/promised';
 
 beforeEach(subscribeTestUser);
 
@@ -25,11 +23,11 @@ function server(answer: (call: ApiCall) => unknown) {
 beforeEach(() => clearHttpValidatorCache());
 afterAll(() => setApiTransportForTests(null));
 
-describe('the meet roster read', () => {
+describe('the session roster read', () => {
   it('never sends ifNoneMatch to a server that does not tag the roster', async () => {
     const calls = server(() => ({ json: JSON.stringify(roster) }));
-    await fetchApiAthletesWithSession(MEET);
-    await fetchApiAthletesWithSession(MEET);
+    await fetchApiAthletesWithSession(MEET, 1, 'Red');
+    await fetchApiAthletesWithSession(MEET, 1, 'Red');
     expect(calls.map((call) => 'ifNoneMatch' in call.args && call.args.ifNoneMatch !== undefined)).toEqual([false, false]);
   });
 
@@ -37,17 +35,17 @@ describe('the meet roster read', () => {
     const calls = server((call) =>
       call.args.ifNoneMatch === '"r1"' ? { etag: '"r1"' } : { etag: '"r1"', json: JSON.stringify(roster) },
     );
-    const first = await fetchApiAthletesWithSession(MEET);
-    const second = await fetchApiAthletesWithSession(MEET);
+    const first = await fetchApiAthletesWithSession(MEET, 1, 'Red');
+    const second = await fetchApiAthletesWithSession(MEET, 1, 'Red');
     expect(itemAt(calls, 1).args.ifNoneMatch).toBe('"r1"');
     expect(second).toEqual(first);
     expect(second.map((athlete) => athlete.name)).toEqual(['A Lifter']);
   });
 
-  it('keeps a narrowed read apart from the whole roster', async () => {
+  it('keeps the reads of two sessions apart', async () => {
     const calls = server(() => ({ etag: '"r1"', json: JSON.stringify(roster) }));
-    await fetchApiAthletesWithSession(MEET);
-    await fetchApiAthletesWithSession(MEET, 1);
+    await fetchApiAthletesWithSession(MEET, 2, 'Red');
+    await fetchApiAthletesWithSession(MEET, 1, 'Red');
     expect(itemAt(calls, 1).args.ifNoneMatch).toBeUndefined();
     expect(itemAt(calls, 1).args.sessionNumber).toBe(1);
   });

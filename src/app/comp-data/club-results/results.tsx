@@ -57,6 +57,7 @@ function MeetResultsByClubScreenContent() {
   const {
     data: clubStats,
     isInitialLoading: isLoading,
+    error,
     refresh,
   } = useMutableResource({
     resource: clubMeetStatsResource,
@@ -127,7 +128,12 @@ function MeetResultsByClubScreenContent() {
         {isLoading ? (
           <CenteredLoading label="Loading statistics..." />
         ) : (
-          <LoadFailureState subject="Meet Recap" isOffline={isOffline} onRetry={loadStats} />
+          <LoadFailureState
+            subject="Meet Recap"
+            isOffline={isOffline}
+            error={error}
+            onRetry={loadStats}
+          />
         )}
       </ThemedView>
     );

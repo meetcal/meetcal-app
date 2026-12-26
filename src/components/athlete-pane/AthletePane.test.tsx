@@ -1,10 +1,11 @@
 import { AthletePane } from "@/components/athlete-pane/AthletePane";
 import { ANSWERED_PAGES_LIMIT } from "@/lib/athlete-results-load";
 import { LAST_YEAR_BESTS_FAILED_TEXT } from "@/hooks/useLastYearBests";
-import type { AthleteBests, AthleteLookup, AthleteMeetResult } from "@/data/types/athletes";
+import type { AthleteLookup, AthleteMeetResult } from "@/data/types/athletes";
 import type { AthleteRequest } from "@/lib/api/results-api";
 import type { LifterPick } from "@/lib/athlete-selection";
 import type { PremiumAccess } from "@/lib/premium-access";
+import { loadBests } from "@/test-support/athlete-bests";
 import { dropAndRestoreConnection } from "@/test-support/network";
 import React, { useState } from "react";
 import { StyleSheet } from "react-native";
@@ -16,7 +17,6 @@ const mockRecheck = jest.fn();
 const mockAttempted = <A,>(work: () => Promise<A>) => jest.requireActual<typeof import("@/lib/effects")>("@/lib/effects").attempting(work);
 const mockSave = jest.fn(async (..._args: unknown[]) => {});
 const mockFetch = jest.fn<Promise<AthleteLookup>, [AthleteRequest]>();
-const mockBests = jest.fn<Promise<Record<string, AthleteBests>>, [readonly string[]]>();
 
 jest.mock("@/contexts/ThemeContext", () => ({ useTheme: () => ({ currentTheme: "dark" }) }));
 jest.mock("@/contexts/SubscriptionContext", () => ({
@@ -25,9 +25,7 @@ jest.mock("@/contexts/SubscriptionContext", () => ({
 jest.mock("@/hooks/useRequirePremium", () => ({
   useRequirePremium: () => ({ access: mockAccess, requirePremium: mockRequirePremium }),
 }));
-jest.mock("@/lib/athlete-bests", () => ({
-  loadBests: (names: readonly string[]) => mockBests(names),
-}));
+jest.mock("@/lib/athlete-bests", () => jest.requireActual("@/test-support/athlete-bests"));
 jest.mock("@/lib/api/results-api", () => ({
   athleteLookup: (request: AthleteRequest) => mockAttempted(() => mockFetch(request)),
 }));
@@ -241,7 +239,7 @@ describe("AthletePane", () => {
       tree = create(element());
     });
     expect(mockFetch).not.toHaveBeenCalled();
-    expect(mockBests).not.toHaveBeenCalled();
+    expect(loadBests).not.toHaveBeenCalled();
     expect(text()).toContain("220kg");
 
     await press("Unlock with Premium");
@@ -282,7 +280,7 @@ describe("AthletePane", () => {
     expect(text()).toContain("Lifter b Open");
     expect(text()).toContain("193kg");
     expect(text()).not.toContain("210kg");
-    expect(mockBests).not.toHaveBeenCalled();
+    expect(loadBests).not.toHaveBeenCalled();
 
     await press("Choose Another Lifter");
     expect(text()).toContain("Texas");

@@ -5,6 +5,7 @@ import { exactAlarmsFromStatus, readExactAlarmStatus } from '@/lib/exact-alarms'
 import { devLog } from '@/lib/logger';
 import { getMeetSchedule } from '@/lib/database/meet-data-reads';
 import {
+  isPermissionGranted,
   readReminderPreference,
   type RemindersPolicy,
   resolveRemindersPolicy,
@@ -29,6 +30,7 @@ export const SESSION_REMINDER_KIND = 'session-reminder';
 const PAST_DATE_SLACK_DAYS = 1;
 
 export const MAX_PENDING_REMINDERS = 60;
+const IOS_NOTIFICATION_LIMIT = 64;
 
 export function reminderTriggerDate(sessionStart: Date): Date {
   return new Date(sessionStart.getTime() - NOTIFICATION_LEAD_MS);
@@ -155,6 +157,7 @@ export function planReminderSync({
 
 export interface ReminderSyncDeps {
   now: () => Date;
+  permissionGranted?: () => Promise<boolean>;
   clockSkewMs?: () => number | null;
   timeZoneFor: (meet: MeetName) => Promise<string | null>;
   readSchedule: (meet: MeetName) => Promise<ScheduleType>;
@@ -166,6 +169,7 @@ const armedSinceAppStart = new Set<string>();
 
 export const defaultReminderSyncDeps: ReminderSyncDeps = {
   now: () => new Date(),
+  permissionGranted: isPermissionGranted,
   clockSkewMs: () => reminderClockSkewMs(getServerClockSample()),
   timeZoneFor: meetTimeZoneOrNull,
   readSchedule: (meet) => getMeetSchedule(meet),
@@ -205,7 +209,10 @@ export async function resolveDesiredReminders(
       continue;
     }
 
-    const timeZone = await deps.timeZoneFor(meet);
+    const timeZone = await deps.timeZoneFor(meet).catch((error: unknown) => {
+      console.warn('Session reminders: meet zone unavailable', error);
+      return null;
+    });
 
     for (const session of timedSessions) {
       const startMs = sessionStartMs(session, timeZone);
@@ -241,8 +248,8 @@ export async function resolveDesiredReminders(
 async function scheduleReminder(
   { session, triggerAtMs, fireAtMs }: DesiredReminder,
   exactAlarms: boolean | null,
-): Promise<void> {
-  await scheduleNotification(
+): Promise<string | undefined> {
+  return scheduleNotification(
     'Session Reminder',
     `Session ${session.sessionNumber} ${session.platform} starts in 1 hour.`,
     new Date(fireAtMs),
@@ -272,14 +279,35 @@ export async function syncSessionReminders(
   deps: ReminderSyncDeps = defaultReminderSyncDeps,
 ): Promise<void> {
   try {
-    const policy = resolveRemindersPolicy(await readReminderPreference(), isSubscribed);
-    const scheduled = toScheduledReminders(await listScheduledNotifications());
+    let policy = await readReminderPreference().then(
+      (preference) => resolveRemindersPolicy(preference, isSubscribed),
+      (error: unknown) => {
+        console.warn('Session reminders: preference unavailable', error);
+        return isSubscribed === false ? 'off' as const : 'unknown' as const;
+      },
+    );
+    if (policy !== 'off' && deps.permissionGranted) {
+      const granted = await deps.permissionGranted().catch((error: unknown) => {
+        console.warn('Session reminders: permission unavailable', error);
+        return null;
+      });
+      if (granted === false) policy = 'off';
+      if (granted === null) policy = 'unknown';
+    }
+    const notifications = await listScheduledNotifications();
+    const scheduled = toScheduledReminders(notifications);
     const { desired, unresolvedIds } =
       policy === 'on'
         ? await resolveDesiredReminders(sessions, deps)
         : { desired: new Map<string, DesiredReminder>(), unresolvedIds: new Set<string>() };
     const exactAlarms = policy === 'on' && deps.exactAlarms ? await deps.exactAlarms() : null;
     const armedIds = deps.armedReminders?.() ?? null;
+    const limit = Platform.OS === 'ios'
+      ? Math.min(MAX_PENDING_REMINDERS, IOS_NOTIFICATION_LIMIT - (notifications.length - scheduled.length))
+      : MAX_PENDING_REMINDERS;
+    const retained = scheduled.filter(({ id }) => unresolvedIds.has(id)).length;
+    const ordered = [...desired.values()].sort((a, b) => a.triggerAtMs - b.triggerAtMs);
+    let available = limit - retained;
     const plan = planReminderSync({
       policy,
       scheduled,
@@ -290,17 +318,30 @@ export async function syncSessionReminders(
       armedIds,
     });
 
-    for (const id of plan.cancel) {
+    const occupied = new Set(scheduled.map(({ id }) => id));
+    const cancel = async (id: string) => {
       try {
         await cancelNotification(id);
+        occupied.delete(id);
+        armedIds?.delete(id);
       } catch (error) {
+        available -= 1;
         console.error(`Session reminders: could not cancel ${id}`, error);
       }
+    };
+    for (const id of plan.cancel) await cancel(id);
+    while (ordered.length > Math.max(0, available)) {
+      const { session } = ordered.pop()!;
+      desired.delete(session.id);
+      if (occupied.has(session.id)) await cancel(session.id);
     }
-    for (const reminder of plan.schedule) {
+    for (const reminder of plan.schedule.sort((a, b) => a.triggerAtMs - b.triggerAtMs)) {
+      const id = reminder.session.id;
+      if (!desired.has(id)) continue;
       try {
-        await scheduleReminder(reminder, exactAlarms);
-        armedIds?.add(reminder.session.id);
+        if (await scheduleReminder(reminder, exactAlarms)) {
+          armedIds?.add(id);
+        }
       } catch (error) {
         console.error(`Session reminders: could not schedule ${reminder.session.id}`, error);
       }

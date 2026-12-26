@@ -2,38 +2,47 @@ import React from "react";
 import { Animated, Pressable, ScrollView, Text } from "react-native";
 import { act, type ReactTestRenderer } from "react-test-renderer";
 import AttemptEstimatorScreen from "@/app/shared-screens/attempt-estimator";
-import {
-  fetchAthletesWithSession,
-  fetchRecentAthleteHistoryForNames,
-} from "@/lib/database/queries";
-import { getAllCachedLiftingResultsForAthletes } from "@/lib/database/athlete-history-store";
-import { getSessionAthletesFromMeetCache } from "@/lib/database/session-roster-cache";
+import type { AthleteMeetResult, LiftResult } from "@/data/types/athletes";
+import type { RosterMembers } from "@/lib/athletes";
+import { athleteHistoriesSaved } from "@/lib/database/athlete-history-store";
+import { meetAthletesSaved } from "@/lib/database/meet-data-saves";
 import { isNetworkAvailable } from "@/lib/networkUtils";
 import { flushEffects } from "@/test-support/async";
 import { renderTree } from "@/test-support/render";
+import { ATTEMPT_HISTORY_YEARS, getHistoryCutoffDate } from "@/utils/dateTime";
 
 void [Animated, Pressable, ScrollView];
 
 let mockParams = { meet: "test-meet", sessionNumber: "1", platform: "Red" };
+const mockAttempted = <A,>(work: () => Promise<A>) => jest.requireActual<typeof import("@/lib/effects")>("@/lib/effects").attempting(work);
+const mockStoredRoster = jest.fn<Promise<LiftResult[]>, [string, number, string]>(async () => []);
+const mockRosterSaved = jest.fn<Promise<void>, [string, number, string, LiftResult[]]>(async () => {});
+const mockStoredResults = jest.fn<Promise<Record<string, AthleteMeetResult[]>>, [string[]]>(async () => ({}));
+const mockSessionRoster = jest.fn<Promise<LiftResult[]>, [string, number, string]>();
+const mockRecentResults = jest.fn<Promise<AthleteMeetResult[]>, [string[], string, RosterMembers]>(async () => []);
 jest.mock("@/components/ui/SubscriptionGate", () => jest.requireActual("@/test-support/open-subscription-gate"));
 jest.mock("expo-router", () => ({
   Stack: { Screen: () => null },
   useLocalSearchParams: () => mockParams,
 }));
 jest.mock("@/lib/database/session-roster-cache", () => ({
-  getSessionAthletesFromMeetCache: jest.fn(async () => []),
-  saveSessionAthletes: jest.fn(async () => {}),
+  storedSessionRoster: (...args: [string, number, string]) => mockAttempted(() => mockStoredRoster(...args)),
+  sessionRosterSaved: (...args: [string, number, string, LiftResult[]]) => mockAttempted(() => mockRosterSaved(...args)),
 }));
 jest.mock("@/lib/database/athlete-history-store", () => ({
-  getAllCachedLiftingResultsForAthletes: jest.fn(async () => ({})),
+  cachedResults: (names: string[]) => mockAttempted(() => mockStoredResults(names)),
+  athleteHistoriesSaved: jest.fn(),
 }));
+jest.mock("@/lib/database/meet-data-saves", () => ({ meetAthletesSaved: jest.fn() }));
 jest.mock("@/lib/database/queries", () => ({
-  fetchAthletesWithSession: jest.fn(),
-  fetchRecentAthleteHistoryForNames: jest.fn(async () => []),
+  latestSessionRoster: (...args: [string, number, string]) => mockAttempted(() => mockSessionRoster(...args)),
+}));
+jest.mock("@/lib/api/results-api", () => ({
+  recentResults: (...args: [string[], string, RosterMembers]) => mockAttempted(() => mockRecentResults(...args)),
 }));
 jest.mock("@/lib/networkUtils", () => ({ isNetworkAvailable: jest.fn(async () => true) }));
 
-const athlete = (name: string, number = 1) => ({
+const athlete = (name: string, number = 1, platform: "Red" | "Blue" = "Red") => ({
   memberId: name,
   name,
   age: 25,
@@ -42,7 +51,7 @@ const athlete = (name: string, number = 1) => ({
   weightClass: "89kg",
   entryTotal: 250,
   adaptive: false,
-  session: { number, platform: "Red" as const },
+  session: { number, platform },
 });
 
 function textOf(tree: ReactTestRenderer): string {
@@ -66,13 +75,13 @@ describe("attempt estimator states", () => {
     jest.clearAllMocks();
     mockParams = { meet: "test-meet", sessionNumber: "1", platform: "Red" };
     jest.mocked(isNetworkAvailable).mockResolvedValue(true);
-    jest.mocked(getSessionAthletesFromMeetCache).mockResolvedValue([]);
-    jest.mocked(getAllCachedLiftingResultsForAthletes).mockResolvedValue({});
+    mockStoredRoster.mockResolvedValue([]);
+    mockStoredResults.mockResolvedValue({});
   });
 
   it("shows cached estimates while the network refresh is still running", async () => {
-    jest.mocked(getSessionAthletesFromMeetCache).mockResolvedValue([athlete("Cached Lifter")]);
-    jest.mocked(fetchAthletesWithSession).mockReturnValue(new Promise(() => {}));
+    mockStoredRoster.mockResolvedValue([athlete("Cached Lifter")]);
+    mockSessionRoster.mockReturnValue(new Promise(() => {}));
 
     const tree = await render();
 
@@ -82,8 +91,8 @@ describe("attempt estimator states", () => {
   });
 
   it("keeps cached estimates and says so when the refresh fails", async () => {
-    jest.mocked(getSessionAthletesFromMeetCache).mockResolvedValue([athlete("Cached Lifter")]);
-    jest.mocked(fetchAthletesWithSession).mockRejectedValue(new Error("timeout"));
+    mockStoredRoster.mockResolvedValue([athlete("Cached Lifter")]);
+    mockSessionRoster.mockRejectedValue(new Error("timeout"));
     jest.spyOn(console, "error").mockImplementation(() => {});
 
     const tree = await render();
@@ -95,21 +104,21 @@ describe("attempt estimator states", () => {
   });
 
   it("shows an error with Retry when nothing is cached and the fetch fails", async () => {
-    jest.mocked(fetchAthletesWithSession).mockRejectedValueOnce(new Error("timeout"));
+    mockSessionRoster.mockRejectedValueOnce(new Error("timeout"));
     jest.spyOn(console, "error").mockImplementation(() => {});
 
     const tree = await render();
     expect(textOf(tree)).toContain("Couldn't Load Estimates");
 
-    jest.mocked(fetchAthletesWithSession).mockResolvedValueOnce([athlete("Fresh Lifter")]);
+    mockSessionRoster.mockResolvedValueOnce([athlete("Fresh Lifter")]);
     const retry = tree.root.findByProps({ accessibilityLabel: "Retry loading estimates" });
     await act(async () => {
       retry.props.onPress();
     });
     await flushEffects();
 
-    expect(fetchAthletesWithSession).toHaveBeenCalledTimes(2);
-    expect(fetchRecentAthleteHistoryForNames).toHaveBeenCalledWith(
+    expect(mockSessionRoster).toHaveBeenCalledTimes(2);
+    expect(mockRecentResults).toHaveBeenCalledWith(
       ["Fresh Lifter"],
       expect.any(String),
       new Map([["fresh lifter", new Set(["Fresh Lifter"])]]),
@@ -120,7 +129,7 @@ describe("attempt estimator states", () => {
   });
 
   it("says the session is empty instead of showing only the disclaimer", async () => {
-    jest.mocked(fetchAthletesWithSession).mockResolvedValue([]);
+    mockSessionRoster.mockResolvedValue([]);
 
     const tree = await render();
 
@@ -131,27 +140,27 @@ describe("attempt estimator states", () => {
   });
 
   it("keeps cached estimates when the refresh answers with no athletes", async () => {
-    jest.mocked(getSessionAthletesFromMeetCache).mockResolvedValue([athlete("Cached Lifter")]);
-    jest.mocked(fetchAthletesWithSession).mockResolvedValue([]);
+    mockStoredRoster.mockResolvedValue([athlete("Cached Lifter")]);
+    mockSessionRoster.mockResolvedValue([]);
 
     const tree = await render();
 
     expect(textOf(tree)).toContain("Cached Lifter");
     expect(textOf(tree)).not.toContain("No Athletes in This Session");
     expect(textOf(tree)).not.toContain("Refreshing");
-    expect(fetchRecentAthleteHistoryForNames).toHaveBeenCalledTimes(1);
-    expect(jest.mocked(fetchRecentAthleteHistoryForNames)).toHaveBeenCalledWith(
+    expect(mockRecentResults).toHaveBeenCalledTimes(1);
+    expect(mockRecentResults).toHaveBeenCalledWith(
       ["Cached Lifter"], expect.any(String), new Map([["cached lifter", new Set(["Cached Lifter"])]]),
     );
     act(() => tree.unmount());
   });
 
   it("refetches when the fresh entrant has another membership under the cached name", async () => {
-    jest.mocked(getSessionAthletesFromMeetCache).mockResolvedValue([{ ...athlete("Sam Lee"), memberId: "111111" }]);
-    jest.mocked(fetchAthletesWithSession).mockResolvedValue([{ ...athlete("Sam Lee"), memberId: "222222" }]);
+    mockStoredRoster.mockResolvedValue([{ ...athlete("Sam Lee"), memberId: "111111" }]);
+    mockSessionRoster.mockResolvedValue([{ ...athlete("Sam Lee"), memberId: "222222" }]);
     const tree = await render();
-    expect(fetchRecentAthleteHistoryForNames).toHaveBeenCalledTimes(2);
-    expect(fetchRecentAthleteHistoryForNames).toHaveBeenLastCalledWith(
+    expect(mockRecentResults).toHaveBeenCalledTimes(2);
+    expect(mockRecentResults).toHaveBeenLastCalledWith(
       ["Sam Lee"], expect.any(String), new Map([["sam lee", new Set(["222222"])]]),
     );
     act(() => tree.unmount());
@@ -163,16 +172,16 @@ describe("attempt estimator states", () => {
     const tree = await render();
 
     expect(textOf(tree)).toContain("You're Offline");
-    expect(fetchAthletesWithSession).not.toHaveBeenCalled();
+    expect(mockSessionRoster).not.toHaveBeenCalled();
     act(() => tree.unmount());
   });
 
   it("never lets the previous session's refresh land after a session change", async () => {
-    jest.mocked(getSessionAthletesFromMeetCache).mockImplementation(async (_meet, session) =>
+    mockStoredRoster.mockImplementation(async (_meet, session) =>
       session === 1 ? [athlete("Session One Cached")] : [],
     );
     let resolveSessionOne!: (rows: ReturnType<typeof athlete>[]) => void;
-    jest.mocked(fetchAthletesWithSession).mockImplementation(async (_meet, session) =>
+    mockSessionRoster.mockImplementation(async (_meet, session) =>
       session === 1
         ? new Promise((resolve) => {
             resolveSessionOne = resolve;
@@ -203,7 +212,7 @@ describe("attempt estimator states", () => {
 
   it("identifies each namesake and expands only the tapped row, even with a shared placeholder", async () => {
     const row = { ...athlete("Taylor Example"), wso: "Carolina", memberId: "noid:taylor-example" };
-    jest.mocked(fetchAthletesWithSession).mockResolvedValue([{ ...row, club: "East" }, { ...row, club: "West" }]);
+    mockSessionRoster.mockResolvedValue([{ ...row, club: "East" }, { ...row, club: "West" }]);
     const tree = await render();
     const headings = () =>
       tree.root.findAll(
@@ -221,6 +230,68 @@ describe("attempt estimator states", () => {
     expect(expanded()).toEqual([false, false]);
     await act(async () => { headings()[1]?.props.onPress(); });
     expect(expanded()).toEqual([false, true]);
+    act(() => tree.unmount());
+  });
+});
+
+describe("attempt estimator history fetch", () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockParams = { meet: "test-meet", sessionNumber: "1", platform: "Red" };
+    mockStoredRoster.mockResolvedValue([]);
+  });
+
+  it("fetches history for the session's athletes only and never writes the full-history keys", async () => {
+    const inSession = [athlete("Session Lifter A"), athlete("Session Lifter B")];
+    mockSessionRoster.mockResolvedValue([
+      ...inSession,
+      athlete("Other Session Lifter", 2, "Blue"),
+      athlete("Other Platform Lifter", 1, "Blue"),
+    ]);
+    const historyRow = { name: "Session Lifter A", date: "2025-06-01" };
+    mockRecentResults.mockResolvedValue([historyRow as never]);
+
+    const tree = await render();
+
+    expect(mockSessionRoster.mock.calls).toEqual([["test-meet", 1, "Red"]]);
+    expect(mockRosterSaved.mock.calls).toEqual([["test-meet", 1, "Red", inSession]]);
+    expect(mockRecentResults.mock.calls).toEqual([
+      [["Session Lifter A", "Session Lifter B"], getHistoryCutoffDate(ATTEMPT_HISTORY_YEARS), expect.any(Map)],
+    ]);
+    expect(meetAthletesSaved).not.toHaveBeenCalled();
+    expect(athleteHistoriesSaved).not.toHaveBeenCalled();
+    act(() => tree.unmount());
+  });
+
+  it("still shows fresh estimates when the session cache write fails", async () => {
+    const warned = jest.spyOn(console, "warn").mockImplementation(() => {});
+    mockSessionRoster.mockResolvedValue([athlete("Session Lifter A")]);
+    mockRosterSaved.mockRejectedValueOnce(new Error("SQLITE_FULL"));
+
+    const tree = await render();
+
+    expect(mockRecentResults).toHaveBeenCalledWith(["Session Lifter A"], getHistoryCutoffDate(ATTEMPT_HISTORY_YEARS), expect.any(Map));
+    expect(textOf(tree)).toContain("Session Lifter A");
+    act(() => tree.unmount());
+    warned.mockRestore();
+  });
+
+  it("asks for no history once the screen has closed", async () => {
+    let answer!: (rows: ReturnType<typeof athlete>[]) => void;
+    mockSessionRoster.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+    const tree = await render();
+    act(() => tree.unmount());
+    answer([athlete("Session Lifter A")]);
+    await flushEffects();
+    expect(mockRecentResults).not.toHaveBeenCalled();
+  });
+
+  it("asks for nothing when the link names no session", async () => {
+    mockParams = { meet: "test-meet", sessionNumber: "", platform: "Red" };
+    const tree = await render();
+    expect(textOf(tree)).toContain("Missing session information.");
+    expect(mockStoredRoster).not.toHaveBeenCalled();
+    expect(mockSessionRoster).not.toHaveBeenCalled();
     act(() => tree.unmount());
   });
 });

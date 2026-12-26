@@ -1,8 +1,9 @@
 import * as fc from 'fast-check';
+import { ConvexError } from 'convex/values';
 import { expect, it, vi } from 'vitest';
 import { api, internal } from '../../convex/_generated/api';
-import { ENTITLEMENT_REFRESH_INTERVAL_MS, type EntitlementState } from '../../convex/entitlements';
-import { SUBSCRIPTION_ENTITLEMENT_ID } from '../../convex/lib/access';
+import type { EntitlementState } from '../../convex/entitlements';
+import { ENTITLEMENT_REFRESH_INTERVAL_MS, SUBSCRIPTION_ENTITLEMENT_ID } from '../../convex/lib/access';
 import {
   advanceClock,
   advanceClockThroughJobs,
@@ -193,7 +194,15 @@ const applyChange = async (t: ChaosBackend, revenueCat: RevenueCat, change: Worl
       await tolerateExpectedFailures(() => revenueCat.ask(() => t.action(internal.entitlements.sync, { userId })));
       return;
     case 'refresh':
-      await tolerateExpectedFailures(() => revenueCat.ask(() => t.withIdentity({ subject: userId }).action(api.entitlements.refresh, {})));
+      try {
+        await tolerateExpectedFailures(() => revenueCat.ask(() => t.withIdentity({ subject: userId }).action(api.entitlements.refresh, {})));
+      } catch (error) {
+        if (!(error instanceof ConvexError) || error.data.status !== 503) throw error;
+        const { syncs } = await storedEntitlements(t);
+        const claim = syncs.find((row) => row.userId === userId);
+        expect(['pending', 'failed']).toContain(claim?.verification);
+        if (claim?.verification === 'pending') expect(claim.lastClaimedAt).toBeGreaterThan(Date.now() - ENTITLEMENT_REFRESH_INTERVAL_MS);
+      }
       return;
   }
 };

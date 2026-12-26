@@ -1,52 +1,51 @@
-import { useCallback, useRef, useState } from "react";
-import { wrappedLabelYear } from "../../convex/lib/names";
-import { showToast } from "@/lib/toast";
+import { useAtomSet, useAtomValue } from "@effect/atom-react/Hooks";
+import { useCallback, useEffect, useRef, useState } from "react";
+
 import { useIsOffline } from "@/hooks/useIsOffline";
+import { useLatestRun } from "@/hooks/useLatestRun";
 import { useNameSearch } from "@/hooks/useNameSearch";
-import { fetchWrapped } from "@/lib/api/wrapped-api";
-import { toWrappedStats } from "@/lib/wrapped-stats";
-import type { WrappedStats } from "@/types/wrapped";
-
-export type WrappedYear = {
-  athleteName: string;
-  stats: WrappedStats;
-  yearSearched: number;
-};
-
-const MAX_NAME_SUGGESTIONS = 8;
+import { showToast } from "@/lib/toast";
+import { MAX_NAME_SUGGESTIONS, wrappedSearch } from "@/lib/wrapped-search";
 
 export function useWrappedSearch() {
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedYear, setSelectedYear] = useState(() => new Date().getFullYear());
-  const [loading, setLoading] = useState(false);
-  const [wrapped, setWrapped] = useState<WrappedYear | null>(null);
+  const [search] = useState(wrappedSearch);
+  const { loading, possibleNames, wrapped } = useAtomValue(search.view);
+  const change = useAtomSet(search.view);
+  const { run, stop } = useLatestRun();
   const { status, names, onQueryChange, cancelSearch } = useNameSearch({ limit: MAX_NAME_SUGGESTIONS });
-  const [possibleNames, setPossibleNames] = useState<{ names: string[]; year: number } | null>(null);
   const { isOffline } = useIsOffline();
   const searchInFlightRef = useRef(false);
-  const revision = useRef(0);
   const pickedYear = useRef<number | undefined>(undefined);
 
+  useEffect(() => stop, [stop]);
+
+  const forgetPossibleNames = useCallback(() => change((shown) => ({ ...shown, possibleNames: null })), [change]);
+
+  const dropSearch = useCallback(() => {
+    stop();
+    change((shown) => ({ ...shown, loading: false, possibleNames: null }));
+  }, [change, stop]);
+
   const onSearchTextChange = useCallback((text: string) => {
-    revision.current += 1;
     setSearchQuery(text);
-    setPossibleNames(null);
+    dropSearch();
     pickedYear.current = undefined;
     onQueryChange(text);
-  }, [onQueryChange]);
+  }, [dropSearch, onQueryChange]);
 
   const selectSuggestion = useCallback((name: string) => {
-    revision.current += 1;
     setSearchQuery(name);
-    setPossibleNames(null);
+    dropSearch();
     pickedYear.current = possibleNames?.year ?? selectedYear;
     cancelSearch();
-  }, [cancelSearch, possibleNames, selectedYear]);
+  }, [cancelSearch, dropSearch, possibleNames, selectedYear]);
 
   const closeSuggestions = useCallback(() => {
-    setPossibleNames(null);
+    forgetPossibleNames();
     cancelSearch();
-  }, [cancelSearch]);
+  }, [cancelSearch, forgetPossibleNames]);
 
   const searchAthlete = async () => {
     if (searchInFlightRef.current || isOffline) return;
@@ -57,64 +56,14 @@ export function useWrappedSearch() {
 
     searchInFlightRef.current = true;
     cancelSearch();
-    setPossibleNames(null);
-    setLoading(true);
-    const submitted = revision.current;
-    const year = selectedYear;
     try {
-      const normalizedName = searchQuery.trim();
-      const selected = pickedYear.current;
-      const selection = await fetchWrapped(normalizedName, year, selected);
-      if (submitted !== revision.current) return;
-
-      if (selection.kind === "none") {
-        showToast({
-          type: "info",
-          message: `No results found for ${searchQuery} in ${year}`,
-        });
-        return;
-      }
-      if (selection.kind === "narrow") {
-        showToast({
-          type: "info",
-          message: `Too many athletes match ${normalizedName}. Type more of the name.`,
-        });
-        return;
-      }
-      if (selection.kind === "tooManyResults") {
-        showToast({
-          type: "error",
-          message: `${selection.name} has more ${year} results than a Wrapped can hold.`,
-        });
-        return;
-      }
-      if (selection.kind === "ambiguous") {
-        setPossibleNames({ names: selection.names, year: wrappedLabelYear(normalizedName, year, selected) });
-        showToast({
-          type: "info",
-          message: selection.truncated
-            ? `Many athletes match ${normalizedName}. Pick one, or type more of the name.`
-            : `Several athletes match ${normalizedName}. Pick one.`,
-        });
-        return;
-      }
-
-      setWrapped({
-        athleteName: selection.name,
-        stats: toWrappedStats(selection.stats),
-        yearSearched: year,
-      });
-    } catch (error) {
-      if (submitted !== revision.current) return;
-      console.error("Error in searchAthlete:", error);
-      showToast({ type: "error", message: "An unexpected error occurred" });
+      await run(search.searched({ typed: searchQuery, year: selectedYear, pickedYear: pickedYear.current }));
     } finally {
       searchInFlightRef.current = false;
-      setLoading(false);
     }
   };
 
-  const closeWrapped = useCallback(() => setWrapped(null), []);
+  const closeWrapped = useCallback(() => change((shown) => ({ ...shown, wrapped: null })), [change]);
 
   return {
     searchQuery,

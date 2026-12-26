@@ -93,7 +93,14 @@ function ClubMeetsListScreenContent() {
       return <EmptyState title={`No Meets Match "${meetQuery}"`} message="Try a different search." />;
     }
     if (error || isOffline) {
-      return <LoadFailureState subject="Meet List" isOffline={isOffline} onRetry={loadMeets} />;
+      return (
+        <LoadFailureState
+          subject="Meet List"
+          isOffline={isOffline}
+          error={error}
+          onRetry={loadMeets}
+        />
+      );
     }
     return <EmptyState title={`No Meets Found for ${club}`} />;
   };

@@ -20,21 +20,26 @@ describe("resolvePremiumAccess", () => {
 
 describe("premiumActionFor", () => {
   it("proceeds when granted and opens the paywall only when denied", () => {
-    expect(premiumActionFor("granted")).toEqual({ kind: "proceed" });
-    expect(premiumActionFor("denied")).toEqual({ kind: "paywall" });
+    expect(premiumActionFor("granted", false)).toEqual({ kind: "proceed" });
+    expect(premiumActionFor("denied", false)).toEqual({ kind: "paywall" });
   });
 
   it.each(["checking", "unknown"] as const)(
     "never opens the paywall while %s; it tells the user instead",
     (access) => {
-      expect(premiumActionFor(access)).toEqual({
+      expect(premiumActionFor(access, false)).toEqual({
         kind: "notify",
-        toast: premiumPendingToast(access),
+        toast: premiumPendingToast(access, false),
       });
     },
   );
 
   it("says it is checking while the subscription is checked", () => {
-    expect(premiumPendingToast("checking").message).toMatch(/checking/i);
+    expect(premiumPendingToast("checking", false).message).toMatch(/checking/i);
+  });
+
+  it("blames the connection for an unknown subscription only when the device is offline", () => {
+    expect(premiumPendingToast("unknown", true).message).toContain("Connect to the internet");
+    expect(premiumPendingToast("unknown", false).message).not.toMatch(/connect|internet/i);
   });
 });

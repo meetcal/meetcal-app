@@ -60,7 +60,7 @@ jest.mock("@/contexts/SelectedMeetContext", () => ({
   useSelectedMeet: () => ({ availableMeets: mockMeets, isLoading: false }),
 }));
 
-jest.mock("@/lib/networkUtils", () => ({ isNetworkAvailable: async () => true }));
+jest.mock("@/lib/networkUtils", () => ({ isNetworkAvailable: async () => true, watchNetworkStatus: () => () => undefined }));
 
 const mockDownloadStandards = jest.fn(async () => {});
 jest.mock("@/lib/database/fetch-standards", () => ({

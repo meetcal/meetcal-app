@@ -1,32 +1,36 @@
-import type { AthleteBests, AthleteMeetResult } from "@/data/types/athletes";
-import { fetchApiYearBestsByNames, SMALL_ROWS_NAMES_CHUNK_SIZE } from "@/lib/api/results-api";
+import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
+import * as Result from "effect/Result";
+
+import type { AthleteBests } from "@/data/types/athletes";
+import { SMALL_ROWS_NAMES_CHUNK_SIZE, yearBestsByNames } from "@/lib/api/results-api";
 import { uniqueAthleteNames } from "@/lib/athletes";
 import {
-  getStoredAthleteBestsForNames,
+  athleteBestsSaved,
   hasAnyAthleteBest,
   recallBests,
   rememberBests,
-  saveAthleteBestsBatch,
+  storedAthleteBests,
   type StoredAthleteBests,
 } from "@/lib/database/athlete-bests-store";
-import { getAllCachedLiftingResultsForAthletes } from "@/lib/database/athlete-history-store";
+import { cachedResults } from "@/lib/database/athlete-history-store";
+import { logged } from "@/lib/device-storage";
+import { bugsAsFailures, bugsReported } from "@/lib/effects";
 import { bestWeights, deriveDownloadedBests, emptyBests } from "@/lib/year-bests";
 import { getHistoryCutoffDate, YEAR_BESTS_YEARS } from "@/utils/dateTime";
 
 const JOINABLE_LOOKUP_MAX_NAMES = SMALL_ROWS_NAMES_CHUNK_SIZE;
 
-type BestsByName = Record<string, AthleteBests>;
+export type BestsByName = Record<string, AthleteBests>;
 
-const joinableLookups = new Map<string, Promise<BestsByName>>();
+const joinableLookups = new Map<string, Lookup>();
 
 function usableBests(entry: StoredAthleteBests | undefined) {
   return entry?.legacy ? undefined : entry?.bests;
 }
 
-async function lookUpAthleteBests(names: string[]): Promise<BestsByName> {
-  const rows = await fetchApiYearBestsByNames(names, getHistoryCutoffDate(YEAR_BESTS_YEARS), {
-    latestWhenEmpty: true,
-  });
+const lookedUp = Effect.fnUntraced(function* (names: readonly string[]) {
+  const rows = yield* yearBestsByNames(names, getHistoryCutoffDate(YEAR_BESTS_YEARS), { latestWhenEmpty: true });
   const answered: BestsByName = {};
   const fetchedAt = Date.now();
   for (const name of names) {
@@ -35,51 +39,49 @@ async function lookUpAthleteBests(names: string[]): Promise<BestsByName> {
     answered[name] = bestWeights(row.bestSnatch, row.bestCJ, row.bestTotal);
     rememberBests(name, answered[name], fetchedAt);
   }
-  if (Object.keys(answered).length > 0) {
-    try {
-      await saveAthleteBestsBatch(answered);
-    } catch (error) {
-      console.warn("Could not store athlete bests:", error);
-    }
-  }
+  yield* athleteBestsSaved(answered, "lookup").pipe(bugsAsFailures, Effect.catch(logged("Could not store athlete bests:", "warn")));
   return answered;
-}
+}, bugsReported("Asking for athlete bests hit a bug"));
 
-function startLookup(names: string[]): Promise<BestsByName> {
-  const lookup = lookUpAthleteBests(names);
+type Lookup = Fiber.Fiber<BestsByName, Effect.Error<ReturnType<typeof lookedUp>>>;
+
+const lookupStarted = Effect.fnUntraced(function* (names: readonly string[]) {
+  const lookup: Lookup = yield* Effect.forkDetach(lookedUp(names), { startImmediately: true });
   if (names.length > JOINABLE_LOOKUP_MAX_NAMES) return lookup;
   for (const name of names) joinableLookups.set(name, lookup);
-  const forget = () => {
+  lookup.addObserver(() => {
     for (const name of names) joinableLookups.delete(name);
-  };
-  lookup.then(forget, forget);
+  });
   return lookup;
-}
+});
 
-function lookupsFor(names: readonly string[]): Map<Promise<BestsByName>, string[]> {
-  const lookups = new Map<Promise<BestsByName>, string[]>();
+const lookupsFor = Effect.fnUntraced(function* (names: readonly string[]) {
+  const lookups = new Map<Lookup, string[]>();
   const unasked: string[] = [];
   for (const name of names) {
     const running = joinableLookups.get(name);
     if (running) lookups.set(running, [...(lookups.get(running) ?? []), name]);
     else unasked.push(name);
   }
-  if (unasked.length > 0) lookups.set(startLookup(unasked), unasked);
-  return lookups;
-}
+  if (unasked.length > 0) lookups.set(yield* lookupStarted(unasked), unasked);
+  return Array.from(lookups);
+});
 
-async function downloadedHistory(names: string[]): Promise<Record<string, AthleteMeetResult[]>> {
-  try {
-    return await getAllCachedLiftingResultsForAthletes(names);
-  } catch {
-    return {};
-  }
-}
+const downloadedBests = (names: readonly string[]) =>
+  cachedResults(names).pipe(
+    Effect.map((history) => {
+      const bests: BestsByName = {};
+      for (const name of names) {
+        const rows = history[name] ?? [];
+        if (rows.length > 0) bests[name] = deriveDownloadedBests(rows);
+      }
+      return bests;
+    }),
+    bugsReported("Reading downloaded athlete bests hit a bug"),
+    Effect.catch(() => Effect.succeed<BestsByName>({})),
+  );
 
-async function fallbackBests(
-  names: readonly string[],
-  stored: Record<string, StoredAthleteBests>,
-): Promise<BestsByName> {
+const fallbackBests = Effect.fnUntraced(function* (names: readonly string[], stored: Record<string, StoredAthleteBests>) {
   const bests: BestsByName = {};
   const withoutStored: string[] = [];
   for (const name of names) {
@@ -87,26 +89,19 @@ async function fallbackBests(
     if (stale && hasAnyAthleteBest(stale)) bests[name] = stale;
     else withoutStored.push(name);
   }
-  if (withoutStored.length === 0) return bests;
-  const history = await downloadedHistory(withoutStored);
-  for (const name of withoutStored) {
-    const rows = history[name] ?? [];
-    if (rows.length > 0) bests[name] = deriveDownloadedBests(rows);
-  }
-  return bests;
-}
+  return withoutStored.length === 0 ? bests : { ...bests, ...(yield* downloadedBests(withoutStored)) };
+});
 
-export async function readStoredBests(names: readonly string[]): Promise<BestsByName> {
+export const storedBestsFor = Effect.fnUntraced(function* (names: readonly string[]) {
   const uniqueNames = uniqueAthleteNames(names);
-  if (uniqueNames.length === 0) return {};
-  const stored = await getStoredAthleteBestsForNames(uniqueNames);
-  return Object.fromEntries(uniqueNames.map((name) => [name, usableBests(stored[name]) ?? emptyBests()]));
-}
+  const stored = yield* storedAthleteBests(uniqueNames);
+  return Object.fromEntries(uniqueNames.map((name) => [name, usableBests(stored[name]) ?? emptyBests()])) satisfies BestsByName;
+});
 
-export async function loadBests(
+export const bestsLoaded = Effect.fnUntraced(function* <R = never>(
   names: readonly string[],
-  { onDownloaded }: { onDownloaded?: (bests: BestsByName) => void } = {},
-): Promise<BestsByName> {
+  onDownloaded?: (bests: BestsByName) => Effect.Effect<void, never, R>,
+) {
   const bests: BestsByName = {};
   const keepRemembered = (name: string): boolean => {
     const remembered = recallBests(name);
@@ -117,7 +112,7 @@ export async function loadBests(
   const notRemembered = uniqueAthleteNames(names).filter((name) => !keepRemembered(name));
   if (notRemembered.length === 0) return bests;
 
-  const stored = await getStoredAthleteBestsForNames(notRemembered);
+  const stored = yield* storedAthleteBests(notRemembered);
   const needingLookup = notRemembered.filter((name) => {
     const entry = stored[name];
     if (entry?.isFresh) rememberBests(name, entry.bests, entry.fetchedAt);
@@ -125,35 +120,34 @@ export async function loadBests(
   });
   if (needingLookup.length === 0) return bests;
 
-  const lookups = Array.from(lookupsFor(needingLookup));
+  const lookups = yield* lookupsFor(needingLookup);
   let isSettled = false;
-  const downloaded = onDownloaded && fallbackBests(needingLookup, stored);
-  void downloaded?.then((found) => {
-    if (!isSettled) onDownloaded?.(found);
-  });
-  const outcomes = await Promise.allSettled(lookups.map(([lookup]) => lookup));
-  isSettled = true;
-  const failures: unknown[] = [];
+  const downloading =
+    onDownloaded &&
+    (yield* fallbackBests(needingLookup, stored).pipe(
+      Effect.tap((found) => (isSettled ? Effect.void : onDownloaded(found))),
+      Effect.forkChild({ startImmediately: true }),
+    ));
+  const failures: Effect.Error<ReturnType<typeof lookedUp>>[] = [];
   const notAnswered: string[] = [];
-  outcomes.forEach((outcome, index) => {
-    if (outcome.status === "rejected") failures.push(outcome.reason);
-    for (const name of lookups[index]?.[1] ?? []) {
-      const answer = outcome.status === "fulfilled" ? outcome.value[name] : undefined;
-      if (answer) bests[name] = answer;
+  for (const [lookup, asked] of lookups) {
+    const answer = yield* Effect.result(Fiber.join(lookup));
+    if (Result.isFailure(answer)) failures.push(answer.failure);
+    for (const name of asked) {
+      const found = Result.isSuccess(answer) ? answer.success[name] : undefined;
+      if (found) bests[name] = found;
       else notAnswered.push(name);
     }
-  });
+  }
+  isSettled = true;
 
   if (notAnswered.length > 0) {
-    const fallback = await (downloaded ?? fallbackBests(notAnswered, stored));
+    const fallback = yield* downloading ? Fiber.join(downloading) : fallbackBests(notAnswered, stored);
     for (const name of notAnswered) {
       if (fallback[name]) bests[name] = fallback[name];
     }
   }
-  if (failures.length > 0 && Object.keys(bests).length === 0) throw failures[0];
+  const [failure] = failures;
+  if (failure && Object.keys(bests).length === 0) return yield* Effect.fail(failure);
   return bests;
-}
-
-export function preloadYearBests(names: readonly string[]): void {
-  loadBests(names).catch(() => {});
-}
+}, bugsReported("Loading athlete bests hit a bug"));

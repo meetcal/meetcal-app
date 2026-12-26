@@ -1,13 +1,15 @@
 import { clearHttpValidatorCache } from '@/lib/api/revalidated-reads';
 import { deleteSavedSession, deleteSavedSessions, fetchSavedSessions, putSavedSession } from '@/lib/api/saved-sessions-api';
 import { fetchApiAdaptiveRecords, fetchApiIntlRankingsTagged, fetchApiNationalRankingsTagged, fetchApiQualifyingTotalsTagged, fetchApiRecords, fetchApiStandardsTagged, fetchApiWsoAgeGroups, fetchApiWsoListTagged, fetchApiWsoRecordsTagged } from '@/lib/api/reference-api';
-import { fetchApiAthletes, fetchApiAthletesWithSession, fetchApiMeetByName, fetchApiMeets, fetchApiSchedule } from '@/lib/api/meets-api';
+import { fetchApiMeetByName, fetchApiMeets, fetchApiSchedule } from '@/lib/api/meets-api';
 import { fetchApiClubMeets, fetchApiClubMeetStats, fetchApiClubNamesTagged } from '@/lib/api/clubs-api';
-import { fetchApiRecentResultsByNames, fetchApiYearBestsByNames, NAMES_QUERY_CHUNK_SIZE, SMALL_ROWS_NAMES_CHUNK_SIZE, searchApi } from '@/lib/api/results-api';
+import { NAMES_QUERY_CHUNK_SIZE, SMALL_ROWS_NAMES_CHUNK_SIZE } from '@/lib/api/results-api';
 import { fetchUserPreferences, patchAutoUnsavePreference } from '@/lib/api/user-preferences-api';
 import { isolateApiTests } from '@/test-support/api-test-state';
 import { apiRequestsStarted, MeetCalApiError, MeetCalApiTimeoutError, request } from '@/lib/api/meetcal-api';
 import { refreshServerEntitlement, fetchAccessPass } from '@/lib/api/entitlement-api';
+import { loadAccessPass } from '@/lib/access-pass';
+import { SubscriptionUnchecked } from '@/lib/subscription-unchecked';
 import { issueSiriToken, revokeApiToken } from '@/lib/api/siri-tokens-api';
 import { callQuery, taggedAnswer } from '@/test-support/json-transport-stub';
 import { answer, apiFailure, installTransport, queueTransport } from '@/test-support/recording-transport';
@@ -20,13 +22,18 @@ import { SUBSCRIBER_PASS, subscribeTestUser } from '@/test-support/subscriber';
 import { freshAnswer } from '@/test-support/fresh-answer';
 import { athleteRow, meetRow, resultRow } from '@/test-support/wire-rows';
 import { deferred } from '@/test-support/async';
-import { fetchApiMeetPackageConditional, fetchApiResultsByNames } from '@/test-support/promised';
+import { setConnected } from '@/test-support/network';
+import { fetchApiAthletes, fetchApiAthletesWithSession, fetchApiMeetPackageConditional, fetchApiRecentResultsByNames, fetchApiResultsByNames, fetchApiYearBestsByNames, searchApi } from '@/test-support/promised';
 
 beforeEach(subscribeTestUser);
 isolateApiTests();
 
 function never(): Promise<never> {
   return new Promise<never>(() => {});
+}
+
+function failingAfter(ms: number, status: number): Promise<never> {
+  return new Promise((_, reject) => setTimeout(() => reject(apiFailure(status)), ms));
 }
 
 describe('meetcal API client', () => {
@@ -440,6 +447,35 @@ describe('meetcal API client error and auth boundaries', () => {
     expect(bests[`Athlete ${roster.length - 1}`]).toEqual({ bestSnatch: 1, bestCJ: 2, bestTotal: 3 });
   });
 
+  it('shares three bests requests across overlapping selections', async () => {
+    let active = 0;
+    let peak = 0;
+    installTransport(async () => {
+      active += 1;
+      peak = Math.max(peak, active);
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      active -= 1;
+      return [];
+    });
+    const roster = Array.from({ length: 800 }, (_, i) => `Athlete ${i}`);
+    await Promise.all([fetchApiYearBestsByNames(roster), fetchApiYearBestsByNames(roster.slice(200))]);
+    expect(peak).toBe(3);
+  });
+
+  it('stops the other bests requests when one fails', async () => {
+    const { transport } = installTransport(async ({ args }) => {
+      if (Array.isArray(args.names) && args.names[0] === 'Athlete 100') throw new Error('no answer');
+      return new Promise(() => {});
+    });
+    await expect(fetchApiYearBestsByNames(Array.from({ length: 600 }, (_, i) => `Athlete ${i}`))).rejects.toThrow('no answer');
+    const bests = transport.mock.calls.map(([call]) => call).filter(({ fn }) => fn === 'results:bests');
+    expect(bests.map(({ args, signal }) => [Array.isArray(args.names) && args.names[0], signal?.aborted])).toEqual([
+      ['Athlete 0', true],
+      ['Athlete 100', false],
+      ['Athlete 200', true],
+    ]);
+  });
+
   it('sorts a national start list by bests in 16 requests, not 40, and never over the API cap', async () => {
     const { dataCalls } = installTransport(answer([]));
     const roster = Array.from({ length: 1562 }, (_, i) => `Athlete ${i}`);
@@ -468,7 +504,7 @@ describe('meetcal API client error and auth boundaries', () => {
     expect(dataCalls()).toHaveLength(2);
   });
 
-  it('asks for one session of the roster, matches the platform client-side, and omits an absent filter', async () => {
+  it('asks for one session of the roster, and matches the platform client-side', async () => {
     const athlete = {
       member_id: '1', name: 'Athlete A', adaptive: false, age: 24, club: 'Club',
       entry_total: 250, gender: 'Men', weight_class: '73kg',
@@ -493,14 +529,8 @@ describe('meetcal API client error and auth boundaries', () => {
     expect(itemAt(dataCalls(), 0).args.sessionNumber).toBe(2);
     expect(itemAt(dataCalls(), 0).args.platform).toBeUndefined();
 
-    await fetchApiAthletesWithSession('Test Meet' as never);
-    expect(callQuery(itemAt(dataCalls(), 1))).toEqual({ meet: 'Test Meet' });
-
-    await fetchApiAthletesWithSession('Test Meet' as never, undefined, 'Gold');
-    expect(callQuery(itemAt(dataCalls(), 2))).toEqual({ meet: 'Test Meet', platform: 'Gold' });
-
     installTransport(answer({ athletes: [athlete] }));
-    await expect(fetchApiAthletesWithSession('Test Meet' as never)).rejects.toThrow(
+    await expect(fetchApiAthletesWithSession('Test Meet' as never, 2, 'Blue')).rejects.toThrow(
       '/meets/athletes-sessions expected an array response',
     );
   });
@@ -907,7 +937,7 @@ describe('JSON text answers', () => {
 
   it.each<[string, () => Promise<unknown>, string, (json: unknown) => unknown]>([
     ['fetchApiAthletes', () => fetchApiAthletes('Test Meet' as never), '/meets/athletes', (json) => ({ json })],
-    ['fetchApiAthletesWithSession', () => fetchApiAthletesWithSession('Test Meet' as never), '/meets/athletes-sessions', (json) => ({ json })],
+    ['fetchApiAthletesWithSession', () => fetchApiAthletesWithSession('Test Meet' as never, 2, 'Blue'), '/meets/athletes-sessions', (json) => ({ json })],
     ['fetchApiResultsByNames', () => fetchApiResultsByNames(['Athlete A']), '/lifting-results/by-names', (json) => ({ json })],
     ['fetchApiRecentResultsByNames', () => fetchApiRecentResultsByNames(['Athlete A']), '/lifting-results/recent', (json) => ({ json })],
     ['fetchApiRecords', () => fetchApiRecords(), '/data/records', (json) => ({ etag: '"t1"', json })],
@@ -983,6 +1013,46 @@ describe('premium reads and the access pass', () => {
     });
     await expect(fetchApiRecords()).resolves.toEqual([]);
     expect(dataCalls().map((call) => call.args.pass)).toEqual(['old', 'new']);
+  });
+
+  it('does not share a pending paid read or its late answer across accounts', async () => {
+    const started = deferred<void>();
+    const reply = deferred<unknown>();
+    const { dataCalls } = installTransport((call) => {
+      if (call.args.pass !== 'first') return answer([])(call);
+      started.resolve();
+      return reply.promise;
+    });
+    setAccessPassSource(async () => ({ pass: 'first', rotatesAt: Date.now() + 60_000 }));
+    const previous = fetchApiRecords();
+    await started.promise;
+    setAccessPassSource(async () => ({ pass: 'second', rotatesAt: Date.now() + 60_000 }));
+    const current = fetchApiRecords();
+    reply.resolve({ etag: '"old"', json: '[]' });
+    await expect(previous).rejects.toEqual(new TypeError('Network request failed'));
+    await expect(current).resolves.toEqual([]);
+    expect(dataCalls().map((call) => call.args.pass)).toEqual(['first', 'second']);
+  });
+
+  it('treats pending verification during rotation as temporary and uses the first confirmed pass', async () => {
+    let state = 'old';
+    setAccessPassSource(() => loadAccessPass(async () => 'token'));
+    const { dataCalls } = installTransport((call) => {
+      if (call.fn === 'accessPass:pass') {
+        if (state === 'pending') throw apiFailure(403);
+        return { pass: state, rotatesAt: Date.now() + 60_000 };
+      }
+      if (call.fn === 'entitlements:refresh') throw apiFailure(503);
+      if (call.args.pass === 'old') {
+        state = 'pending';
+        throw apiFailure(403);
+      }
+      return answer([])(call);
+    });
+    await expect(fetchApiRecords()).rejects.toThrow("MeetCal couldn't check your subscription right now");
+    state = 'confirmed';
+    await expect(fetchApiRecords()).resolves.toEqual([]);
+    expect(dataCalls().filter((call) => call.fn === 'reference:records').map((call) => call.args.pass)).toEqual(['old', 'confirmed']);
   });
 
   it('fails a refused read without sending it again when the source gives the refused pass back', async () => {
@@ -1070,6 +1140,74 @@ describe('premium reads and the access pass', () => {
     await jest.advanceTimersByTimeAsync(ACCESS_PASS_TIMEOUT_MS + ACCESS_PASS_LAST_WAIT_MS);
     await read;
     expect(dataCalls()).toEqual([]);
+  });
+
+  it.each<[string, (fn: string) => Promise<unknown>]>([
+    ['the pass query keeps answering 503 slowly', () => failingAfter(2500, 503)],
+    ['the subscription check never answers', (fn) => (fn === 'accessPass:pass' ? failingAfter(1500, 403) : never())],
+  ])('says the subscription could not be checked when a held pass is refused and %s', async (_how, check) => {
+    jest.useFakeTimers();
+    let holdsPass = false;
+    installTransport(
+      (call) => {
+        if (call.fn !== 'reference:records') return holdsPass ? check(call.fn) : { pass: 'held', rotatesAt: Date.now() + 86_400_000 };
+        if (holdsPass) throw apiFailure(403);
+        return { etag: '"r1"', json: '[]' };
+      },
+      undefined,
+      { retryReads: true },
+    );
+    setAccessPassSource(() => loadAccessPass(async () => 'clerk-token'));
+    await fetchApiRecords();
+    holdsPass = true;
+    const read = expect(fetchApiRecords()).rejects.toBeInstanceOf(SubscriptionUnchecked);
+    await jest.advanceTimersByTimeAsync(ACCESS_PASS_LAST_WAIT_MS);
+    await read;
+  });
+
+  it('asks again at the first retry after a check that never answered', async () => {
+    jest.useFakeTimers();
+    let isHealthy = false;
+    const { dataCalls } = installTransport((call) => {
+      if (call.fn === 'reference:records') return { etag: '"r1"', json: '[]' };
+      if (isHealthy) return { pass: 'fresh', rotatesAt: Date.now() + 86_400_000 };
+      return call.fn === 'accessPass:pass' ? failingAfter(500, 403) : never();
+    });
+    setAccessPassSource(() => loadAccessPass(async () => 'clerk-token'));
+    const read = expect(fetchApiRecords()).rejects.toBeInstanceOf(SubscriptionUnchecked);
+    await jest.advanceTimersByTimeAsync(ACCESS_PASS_TIMEOUT_MS + ACCESS_PASS_LAST_WAIT_MS);
+    await read;
+    isHealthy = true;
+    await expect(fetchApiRecords()).resolves.toEqual([]);
+    expect(dataCalls().at(-1)?.args.pass).toBe('fresh');
+  });
+
+  it("does not explain an account's read with the last account's late answer", async () => {
+    jest.useFakeTimers();
+    const lastToken = deferred<string>();
+    const { dataCalls } = installTransport((call) => (call.token === 'last-token' ? Promise.reject(apiFailure(503)) : never()));
+    setAccessPassSource(() => loadAccessPass(() => lastToken.promise));
+    void fetchApiRecords().catch(() => {});
+    await jest.advanceTimersByTimeAsync(200);
+    setAccessPassSource(null);
+    setAccessPassSource(() => loadAccessPass(async () => 'next-token'));
+    const read = expect(fetchApiRecords()).rejects.toEqual(new TypeError('Network request failed'));
+    lastToken.resolve('last-token');
+    await jest.advanceTimersByTimeAsync(ACCESS_PASS_TIMEOUT_MS + ACCESS_PASS_LAST_WAIT_MS);
+    await read;
+    expect(dataCalls().some((call) => call.token === 'last-token')).toBe(false);
+  });
+
+  it('blames the connection when the phone loses it during a check', async () => {
+    jest.useFakeTimers();
+    installTransport((call) => (call.fn === 'accessPass:pass' ? failingAfter(300, 403) : never()));
+    setAccessPassSource(() => loadAccessPass(async () => 'clerk-token'));
+    const read = expect(fetchApiRecords()).rejects.toEqual(new TypeError('Network request failed'));
+    await jest.advanceTimersByTimeAsync(5000);
+    setConnected(false);
+    await jest.advanceTimersByTimeAsync(ACCESS_PASS_LAST_WAIT_MS);
+    await read;
+    setConnected(true);
   });
 
   it('never sends a read the server gives no pass for, and fails it as the server would have', async () => {

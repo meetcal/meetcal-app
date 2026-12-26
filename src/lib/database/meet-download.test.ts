@@ -1,6 +1,7 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import * as Effect from "effect/Effect";
 
+import { setAccessPassSource } from "@/lib/api/premium-queries";
 import { setApiTransportForTests } from "@/lib/api/transport";
 import { athleteHistoryDownloaded, HISTORY_DEFERRED_RETRY_DELAY_MS, type HistoryPass } from "@/lib/database/athlete-history-download";
 import { HISTORY_REFRESH_TTL_MS, pendingNamesSaved } from "@/lib/database/history-download-state";
@@ -10,6 +11,7 @@ import { athletesStorageKey, ATHLETE_HISTORY_KEY_PREFIX, liftingResultsStorageKe
 import { PACKAGE_ETAG_STORAGE_KEY } from "@/lib/database/package-etags";
 import { PrefetchCancelledError, type StillWanted } from "@/lib/database/prefetch-requests";
 import { promised } from "@/lib/effects";
+import { SubscriptionUnchecked } from "@/lib/subscription-unchecked";
 import { installMeetServer, taggedPackage, type MeetServer } from "@/test-support/meet-server";
 import { apiFailure } from "@/test-support/recording-transport";
 import { clearStorage, failNextWriteOf, isStored, seedStorage, storedJson, storedKeys } from "@/test-support/stored";
@@ -97,7 +99,7 @@ describe("a history pass", () => {
   it("logs a refused batch with the error behind it", async () => {
     serve({ history: () => Promise.reject(apiFailure(500)) });
 
-    await expect(download({})).resolves.toBe(false);
+    await expect(download({})).resolves.toBe("failed");
 
     expect(logged).toHaveBeenCalledWith("Prefetch athlete history batch failed:", {
       meet: MEET,
@@ -110,7 +112,7 @@ describe("a history pass", () => {
     serve({ history: () => [lifted("Athlete A")] });
     failNextWriteOf(ATHLETE_HISTORY_KEY_PREFIX, "disk");
 
-    await expect(download({})).resolves.toBe(false);
+    await expect(download({})).resolves.toBe("failed");
 
     const [, { error }] = logged.mock.calls.find(([message]) => message === "Prefetch athlete history batch failed:")!;
     expect(error).toEqual(new Error("disk"));
@@ -133,14 +135,21 @@ describe("a history pass", () => {
     const downloaded = download({});
     await jest.advanceTimersByTimeAsync(HISTORY_DEFERRED_RETRY_DELAY_MS);
 
-    await expect(downloaded).resolves.toBe(true);
+    await expect(downloaded).resolves.toBe("saved");
     expect(askedAt[1]! - askedAt[0]!).toBe(HISTORY_DEFERRED_RETRY_DELAY_MS);
   });
 
   it("does not ask again for a batch the server was too busy to answer", async () => {
     const { historyBatches } = serve({ history: () => Promise.reject(new Error("Your request couldn't be completed. Try again later.")) });
-    await expect(download({})).resolves.toBe(false);
+    await expect(download({})).resolves.toBe("failed");
     expect(historyBatches()).toHaveLength(1);
+  });
+
+  it("says the subscription could not be checked, and keeps what is left, when no pass can be confirmed", async () => {
+    serve({});
+    setAccessPassSource(() => Promise.reject(new SubscriptionUnchecked()));
+    await expect(download({})).resolves.toBe("unchecked");
+    expect(storedJson(PENDING_KEY)).toMatchObject({ [MEET]: { names: ["Athlete A"] } });
   });
 
   it("records what is left only for a pass that is tracked", async () => {
@@ -153,7 +162,7 @@ describe("a history pass", () => {
 
   it("forgets an earlier unfinished pass once nothing is left to download", async () => {
     seedJson({ [PENDING_KEY]: { [MEET]: { names: ["Gone"], since: Date.now() } } });
-    await expect(download({ names: [], track: false, hadPending: true })).resolves.toBe(true);
+    await expect(download({ names: [], track: false, hadPending: true })).resolves.toBe("saved");
     expect(storedJson(PENDING_KEY)).toEqual({});
   });
 });
@@ -166,6 +175,12 @@ describe("a package that cannot be used", () => {
     serve({ packageForMeet: () => answer });
     await expect(prefetchMeetData(MEET)).rejects.toThrow(`Offline prefetch incomplete (${MEET}): meet_package`);
     expect(isStored(liftingResultsStorageKey(MEET))).toBe(false);
+  });
+
+  it("fails the download with the reason when the subscription could not be checked", async () => {
+    serve({});
+    setAccessPassSource(() => Promise.reject(new SubscriptionUnchecked()));
+    await expect(prefetchMeetData(MEET)).rejects.toBeInstanceOf(SubscriptionUnchecked);
   });
 
   it("stops the download of a meet cleared while its package request failed", async () => {

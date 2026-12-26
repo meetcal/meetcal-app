@@ -12,10 +12,9 @@ import { setApiTransportForTests } from '@/lib/api/transport';
 import { rowsForRequest } from '@/lib/athlete-results-route';
 import { athleteHistoriesSaved } from '@/lib/database/athlete-history-store';
 import {
-  fetchAthlete, getAllCachedLiftingResultsForAthlete, markMeetExplicitlyDownloaded, planAthleteHistory, runAthleteHistory, saveMeetAthletes,
+  fetchApiRecentResultsByNames, fetchAthlete, getAllCachedLiftingResultsForAthlete, markMeetExplicitlyDownloaded, planAthleteHistory, runAthleteHistory, saveMeetAthletes,
 } from '@/test-support/promised';
 import { calculateEstimates } from '@/lib/attempt-estimator';
-import { fetchRecentAthleteHistoryForNames } from '@/lib/database/queries';
 import { getHistoryCutoffDate, YEAR_BESTS_YEARS } from '@/utils/dateTime';
 import { deriveDownloadedBests, emptyBests } from '@/lib/year-bests';
 import { itemAt } from '@/test-support/checked-access';
@@ -103,7 +102,7 @@ it('carries a verified member’s unclaimed results into downloads and recent hi
   const results = await Effect.runPromise(resultsByNames([name], roster));
   await Effect.runPromise(athleteHistoriesSaved([{ name, results }]));
   const cached = await getAllCachedLiftingResultsForAthlete(name);
-  const recentRows = await fetchRecentAthleteHistoryForNames([name], '2000-01-01', roster);
+  const recentRows = await fetchApiRecentResultsByNames([name], '2000-01-01', roster);
   expect(online.rows.map((row) => row.meet)).toEqual(['Unclaimed']);
   for (const rows of [cached, recentRows]) {
     expect(rowsForRequest(rows, request).map((row) => row.meet)).toEqual(['Unclaimed']);
@@ -185,7 +184,7 @@ it('estimates each namesake from their own attempts, once per performance, onlin
   const results = await Effect.runPromise(resultsByNames([name], roster));
   await Effect.runPromise(athleteHistoriesSaved([{ name, results }]));
   const cached = await getAllCachedLiftingResultsForAthlete(name);
-  const recentRows = await fetchRecentAthleteHistoryForNames([name], '2000-01-01', roster);
+  const recentRows = await fetchApiRecentResultsByNames([name], '2000-01-01', roster);
   for (const rows of [cached, recentRows]) {
     expect(calculateEstimates(entrants, rows)).toMatchObject([
       { id: '111111', bestSnatch: 90, bestCJ: 100, averageSnatchIncrease: { first: 3 } },
@@ -262,7 +261,7 @@ it('refreshes the shared history for every downloaded meet without forgetting an
     const entrant = { memberId, name, age: 26, club: 'Example', gender: 'Women', weightClass: '63', entryTotal: 180, adaptive: false };
     await saveMeetAthletes(meet, [entrant]);
     const pass = await planAthleteHistory(meet, [name], { packageChanged: true, force: true });
-    expect(await runAthleteHistory(meet, pass)).toBe(true);
+    expect(await runAthleteHistory(meet, pass)).toBe('saved');
     await markMeetExplicitlyDownloaded(meet, true);
   };
   await download('Spring Open', '111111');

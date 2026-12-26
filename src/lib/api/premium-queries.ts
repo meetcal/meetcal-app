@@ -2,6 +2,8 @@ import * as Data from 'effect/Data';
 import * as Effect from 'effect/Effect';
 
 import { settledWithin } from '@/lib/api/network-policy';
+import { attempting } from '@/lib/effects';
+import { SubscriptionUnchecked } from '@/lib/subscription-unchecked';
 
 export const PREMIUM_QUERY_FUNCTIONS: ReadonlySet<string> = new Set([
   'reference:records',
@@ -39,9 +41,12 @@ export type AccessPass = { pass: string; rotatesAt: number };
 
 export const ACCESS_PASS_TIMEOUT_MS = 3000;
 export const ACCESS_PASS_LAST_WAIT_MS = 8000;
+export const ENTITLEMENT_CHECK_TIMEOUT_MS = ACCESS_PASS_LAST_WAIT_MS - 1000;
 export const ACCESS_PASS_RETRY_AFTER_MS = 30_000;
 export const ACCESS_PASS_MIN_HOLD_MS = 5 * 60 * 1000;
 export const ACCESS_PASS_READY_TIMEOUT_MS = 5000;
+
+export type PassProblem = 'refused' | 'unchecked' | 'unreachable';
 
 type PassSource = () => Promise<AccessPass | null>;
 
@@ -54,13 +59,14 @@ export type HeldPassStore = {
 export const ACCESS_PASS_RESTORE_TIMEOUT_MS = 1000;
 
 let source: PassSource | null = null;
+let generation = 0;
 let sourceDecision = openDecision();
 let readyTime: number | null = 0;
 let readyAt: Promise<number> = Promise.resolve(0);
 let held: { pass: string; until: number } | null = null;
 let fetching: { from: PassSource; startedAt: number; done: Promise<AccessPass | null> } | null = null;
 let skipUntil = 0;
-let serverRefusedPass = false;
+let passProblem: PassProblem = 'unreachable';
 let store: HeldPassStore | null = null;
 let restoring: Promise<void> | null = null;
 
@@ -81,15 +87,29 @@ export function resetAccessPassSourceForTests(): void {
   sourceDecision = openDecision();
 }
 
-class PassMissing extends Data.TaggedError('PassMissing')<{ message: string; entitled: boolean }> {}
+class PassMissing extends Data.TaggedError('PassMissing')<{ message: string; problem: PassProblem }> {}
+
+const PASS_MISSING_MESSAGES: Record<PassProblem, string> = {
+  refused: 'the reader has no subscription',
+  unchecked: 'the server could not check the subscription',
+  unreachable: 'no access pass arrived in time',
+};
 
 const passMissing = Effect.suspend(() => {
-  const entitled = source !== null && !serverRefusedPass;
-  return Effect.fail(new PassMissing({ message: entitled ? 'no access pass arrived in time' : 'the reader has no subscription', entitled }));
+  const problem = source === null ? 'refused' : passProblem;
+  return Effect.fail(new PassMissing({ message: PASS_MISSING_MESSAGES[problem], problem }));
 });
 
 export function awaitsAccessPassSource(): boolean {
   return !sourceDecision.made;
+}
+
+export function accessPassGeneration(): number {
+  return generation;
+}
+
+export function passCheckAnswered(askedIn: number): void {
+  if (askedIn === generation) passProblem = 'unchecked';
 }
 
 function keepStored(write: (target: HeldPassStore) => Promise<void>): void {
@@ -101,6 +121,7 @@ function keepStored(write: (target: HeldPassStore) => Promise<void>): void {
 }
 
 export function setAccessPassSource(next: PassSource | null, ready?: Promise<void>, heldStore?: HeldPassStore): void {
+  if (source !== null) generation += 1;
   source = next;
   store = next ? (heldStore ?? null) : null;
   if (ready === undefined) {
@@ -117,7 +138,7 @@ export function setAccessPassSource(next: PassSource | null, ready?: Promise<voi
   held = null;
   fetching = null;
   skipUntil = 0;
-  serverRefusedPass = false;
+  passProblem = 'unreachable';
   sourceDecision.make();
   if (store) {
     const restore = restoreHeldPass(next, store).finally(() => {
@@ -151,12 +172,12 @@ function keepPass(pass: AccessPass | null): void {
 }
 
 const fetchedFrom = (from: PassSource): Effect.Effect<AccessPass | null> =>
-  Effect.tryPromise(async () => await from()).pipe(
-    Effect.map((pass) => ({ pass, refused: pass === null })),
-    Effect.catch(() => Effect.succeed({ pass: null, refused: false })),
-    Effect.map(({ pass, refused }) => {
+  attempting(from).pipe(
+    Effect.map((pass): { pass: AccessPass | null; problem: PassProblem } => ({ pass, problem: pass === null ? 'refused' : 'unreachable' })),
+    Effect.catch(({ cause }) => Effect.succeed({ pass: null, problem: cause instanceof SubscriptionUnchecked ? ('unchecked' as const) : ('unreachable' as const) })),
+    Effect.map(({ pass, problem }) => {
       if (source === from) {
-        serverRefusedPass = refused;
+        passProblem = problem;
         keepPass(pass);
       }
       return pass;
@@ -166,7 +187,7 @@ const fetchedFrom = (from: PassSource): Effect.Effect<AccessPass | null> =>
 function fetchPass(from: PassSource): { startedAt: number; done: Promise<AccessPass | null> } {
   if (fetching?.from === from) return fetching;
   const startedAt = Date.now();
-  serverRefusedPass = false;
+  passProblem = 'unreachable';
   const done = Effect.runPromise(
     fetchedFrom(from).pipe(
       Effect.tap(() =>
@@ -203,10 +224,7 @@ export const accessPass = Effect.fnUntraced(function* ({ refused, retry = false 
     if (ready === null) return held?.pass ?? (yield* passMissing);
   }
   const { startedAt, done } = fetchPass(from);
-  const isLastChance = retry && refused === undefined;
-  const deadline = isLastChance
-    ? Date.now() + ACCESS_PASS_LAST_WAIT_MS
-    : (retry ? Date.now() : startedAt) + ACCESS_PASS_TIMEOUT_MS;
+  const deadline = retry ? Date.now() + ACCESS_PASS_LAST_WAIT_MS : startedAt + ACCESS_PASS_TIMEOUT_MS;
   const pass = yield* settledWithin(() => done, deadline - Date.now());
   if (source !== from) return yield* passMissing;
   return pass?.pass ?? held?.pass ?? (yield* passMissing);

@@ -9,8 +9,9 @@ import {
   type SavedSessionsActionDeps,
 } from "@/lib/saved-sessions-actions";
 import { createSerialQueue } from "@/lib/saved-sessions-queue";
+import { countPendingWrites, mergeServerSessions, readOutbox } from "@/lib/saved-sessions-outbox";
 import type { SavedSession } from "@/lib/saved-sessions-store";
-import { hasEditSince, readSessionEditTimes } from "@/lib/session-edit-times";
+import { hasEditSince, readSessionEditTimes, recordSessionEdits } from "@/lib/session-edit-times";
 import type { Schedule } from "@/types/schedule";
 
 jest.mock("@/lib/posthog", () => ({ posthog: { capture: jest.fn() } }));
@@ -70,14 +71,15 @@ describe("when a session was last edited", () => {
   let stored: SavedSession[] = [];
   const deps: SavedSessionsActionDeps = {
     userId: USER,
-    getToken: async () => null,
     queue: createSerialQueue(),
+    isActive: (id) => id === USER,
+    publishPending: (next) => { stored = next; },
     readStoredSessions: async () => stored,
-    publishSessions: (_, next) => { stored = next; },
     commitSessions: async (next) => {
       stored = next;
     },
     syncOutbox: async () => null,
+    reloadWithoutPruning: () => {},
   };
 
   beforeEach(async () => {
@@ -86,6 +88,19 @@ describe("when a session was last edited", () => {
   });
 
   const editTimes = async () => (await readSessionEditTimes(USER)).sessions;
+
+  it.each(["save", "remove", "reset", "reset all"])("never hides a %s after the list write fails", async (action) => {
+    stored = action === "save" ? [] : [session];
+    const before = stored;
+    const failed = { ...deps, commitSessions: async () => { throw new Error("disk full"); } };
+    const accepted = action === "save" ? await saveSession(failed, session)
+      : action === "remove" ? await removeSession(failed, session.id)
+      : await resetAllSessions(failed, action === "reset" ? MEET : undefined);
+    const pending = await readOutbox(USER);
+    expect(mergeServerSessions(before, pending)).toEqual(stored);
+    expect(countPendingWrites(pending)).toBe(accepted ? 1 : 0);
+    expect(stored).toEqual(accepted ? (action === "save" ? [session] : []) : before);
+  });
 
   it("is the time of a save or a removal, or the time the watch gave it", async () => {
     const before = Date.now();
@@ -116,7 +131,7 @@ describe("when a session was last edited", () => {
 
   it("keeps an older watch change from replacing a later edit", async () => {
     stored = [session];
-    await saveSession(deps, session, { editedAtMs: 300 });
+    await recordSessionEdits(USER, [session.id], 300);
     await expect(removeSession(deps, session.id, { editedAtMs: 200 })).resolves.toBe(false);
     expect(stored).toEqual([session]);
 

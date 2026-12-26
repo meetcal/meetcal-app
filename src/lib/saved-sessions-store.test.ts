@@ -3,13 +3,14 @@ import {
   clearSavedSessionsCache,
   commitStoredSessions,
   createSavedSessionsCache,
+  normalizeStoredSession,
+  parseStoredSessions,
   readStoredSessions,
   reloadStoredSessionsFallback,
   removeStoredSessions,
   type SavedSession,
   type SavedSessionsStore,
 } from "@/lib/saved-sessions-store";
-import { normalizeStoredSession, parseStoredSessions } from "@/lib/saved-sessions-codec";
 import { getSavedSessionsKey } from "@/utils/session";
 import { itemAt } from "@/test-support/checked-access";
 
@@ -187,17 +188,17 @@ describe("reloadStoredSessionsFallback", () => {
   it("publishes the stored list", async () => {
     await AsyncStorage.setItem(getSavedSessionsKey(USER), JSON.stringify([session()]));
     const { store, published } = makeStore();
-    await reloadStoredSessionsFallback(store, USER);
+    await reloadStoredSessionsFallback(store, USER, () => readStoredSessions(store, USER, true));
     expect(published).toEqual([[session()]]);
     expect(store.cache.owner).toBe(USER);
   });
 
-  it("publishes an empty list when storage fails", async () => {
+  it("does not cancel the device's reminders by publishing an empty list when storage fails", async () => {
     const errorSpy = jest.spyOn(console, "error").mockImplementation(() => {});
     getItem.mockRejectedValueOnce(new Error("disk"));
     const { store, published } = makeStore();
-    await reloadStoredSessionsFallback(store, USER);
-    expect(published).toEqual([[]]);
+    await reloadStoredSessionsFallback(store, USER, () => readStoredSessions(store, USER, true));
+    expect(published).toEqual([]);
     errorSpy.mockRestore();
   });
 
@@ -205,7 +206,7 @@ describe("reloadStoredSessionsFallback", () => {
     const errorSpy = jest.spyOn(console, "error").mockImplementation(() => {});
     getItem.mockRejectedValueOnce(new Error("disk"));
     const { store, published } = makeStore("user_2");
-    await reloadStoredSessionsFallback(store, USER);
+    await reloadStoredSessionsFallback(store, USER, () => readStoredSessions(store, USER, true));
     expect(published).toEqual([]);
     errorSpy.mockRestore();
   });

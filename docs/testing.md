@@ -32,7 +32,7 @@ Jest runs every file on a pinned *device* zone, set by `jest/device-timezone-env
 
 Use a US zone to catch UTC midnight read back as local (`new Date("2026-06-20").getDate()` is 19 in Los Angeles) and a far-east zone to catch local midnight read back as UTC. Files that depend on a zone assert it (`Intl.DateTimeFormat().resolvedOptions().timeZone`). To sweep the unpinned files through another zone: `JEST_DEVICE_TIME_ZONE=Asia/Kolkata bunx jest --ci --watchman=false`.
 
-Put tests next to the module they cover (`src/lib/api/meetcal-api.test.ts`, not a parallel `__tests__` tree). The exception is `src/app/`: Expo Router turns every file under `src/app/` into a route, so a test there is bundled into the app along with `react-test-renderer` and its `jest.mock` calls. Screen and route tests live in `src/components/<feature>/` and import the screen from `@/app/...` (for example `src/components/athlete-results/attempt-estimator-route.test.tsx`).
+Put tests next to the module they cover (`src/lib/api/meetcal-api.test.ts`, not a parallel `__tests__` tree). The exception is `src/app/`: Expo Router turns every file under `src/app/` into a route, so a test there is bundled into the app along with `react-test-renderer` and its `jest.mock` calls. Screen and route tests live in `src/components/<feature>/` and import the screen from `@/app/...` (for example `src/components/athlete-results/attempt-estimator-states.test.tsx`).
 
 ### ES module packages
 
@@ -44,7 +44,7 @@ Put tests next to the module they cover (`src/lib/api/meetcal-api.test.ts`, not 
 
 `mise run check`, `mise run app:test` and `mise run app:test:coverage` run Jest with a 20s default timeout (`LOCAL_GATE_TEST_TIMEOUT_MS` in `scripts/check/plan.ts`, and the same flag in `mise.toml`), because they run on a machine many agents share and a load average of 40 or more pushes ordinary tests past 5s. CI keeps Jest's 5s, so it stays the check that a test is fast; a test that hangs still fails locally. A file's own `jest.setTimeout` replaces that default, so a file that sets one sets at least 20s.
 
-Saved Sessions tests interrupt individual storage writes, restart with the persisted keys and compare the visible list with the pending writes. The auth hook tests use the real cache to distinguish an expired offline hint from sign-out during a network check. The verification script also selects tests that read native bridge, widget and fixture files as text.
+Saved Sessions tests interrupt individual storage writes, restart with the persisted keys and compare the visible list with the pending writes. `src/lib/saved-sessions-server.test.ts` runs the phone's queue and list load against the real handlers in `convex/users.ts`, with a tablet writing in between. The auth hook tests use the real cache to distinguish an expired offline hint from sign-out during a network check. The verification script also selects tests that read native bridge, widget and fixture files as text.
 
 ### Property and chaos tests
 

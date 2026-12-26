@@ -14,6 +14,7 @@ const GATE_FILES = /^(?:scripts\/check(?:-lock)?\.ts|scripts\/check\/.*|mise\.to
 export const APP_TESTS_READ_FROM_THE_WEBSITE_AND_CLI = [
   'web/src/utils/api/catalog.rs',
   'web/src/utils/api/meet_submissions.rs',
+  'web/src/utils/api/pass.rs',
   'web/src/pages/comp_data/ranking_divisions.json',
   'web/vercel.json',
   'cli/src/utils/access.rs',

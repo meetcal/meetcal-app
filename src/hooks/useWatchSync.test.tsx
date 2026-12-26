@@ -163,6 +163,16 @@ describe("useWatchSync", () => {
     expect(mockSend.mock.lastCall?.[0]).toMatchObject({ user_id: null, saved_sessions: [] });
   });
 
+  it("clears the previous owner's snapshot even when the next account cannot load", async () => {
+    await render();
+    mockSaved = { ...saved, userId: "user_2", isUserConfirmed: false, savedSessions: [] };
+    await render();
+    expect(mockSend.mock.lastCall?.[0]).toMatchObject({ user_id: "user_2", saved_sessions: [], handled_changes: [] });
+    mockSaved = { ...saved, userId: "user_2", savedSessions: [{ ...session, startTime: "11:00 AM" }] };
+    await render();
+    expect(mockSend.mock.lastCall?.[0]).toMatchObject({ user_id: "user_2", saved_sessions: [{ start_time: "11:00 AM" }] });
+  });
+
   it("applies a change the watch announces and tells the watch it was handled", async () => {
     await render();
     mockReceived = [removal];

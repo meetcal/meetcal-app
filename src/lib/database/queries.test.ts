@@ -1,24 +1,11 @@
-import {
-  fetchAthletesWithSession,
-  fetchRecentAthleteHistoryForNames,
-  searchAthletesByName,
-} from "@/lib/database/queries";
+import { fetchAthletesWithSession } from "@/lib/database/queries";
 import { deferred } from "@/test-support/async";
 
-const mockFetchApiAthletesWithSession = jest.fn();
-const mockFetchApiAthletes = jest.fn();
-const mockFetchApiRecentResultsByNames = jest.fn();
-const mockSearchApi = jest.fn();
+const mockSessionRoster = jest.fn();
+const mockAttempted = <A,>(work: () => Promise<A>) => jest.requireActual<typeof import("@/lib/effects")>("@/lib/effects").attempting(work);
 
 jest.mock("@/lib/api/meets-api", () => ({
-  fetchApiAthletesWithSession: (...args: unknown[]) =>
-    mockFetchApiAthletesWithSession(...args),
-  fetchApiAthletes: (...args: unknown[]) => mockFetchApiAthletes(...args),
-}));
-jest.mock("@/lib/api/results-api", () => ({
-  fetchApiRecentResultsByNames: (...args: unknown[]) =>
-    mockFetchApiRecentResultsByNames(...args),
-  searchApi: (...args: unknown[]) => mockSearchApi(...args),
+  sessionRoster: (...args: unknown[]) => mockAttempted(async () => mockSessionRoster(...args)),
 }));
 
 jest.mock("@/config/dev-mock-meet", () => ({
@@ -41,58 +28,37 @@ describe("fetchAthletesWithSession", () => {
     jest.restoreAllMocks();
   });
 
-  it("falls back to the plain roster only for a roster-wide request", async () => {
-    mockFetchApiAthletesWithSession.mockRejectedValue(new Error("sessions down"));
-    mockFetchApiAthletes.mockResolvedValue([{ name: "Athlete A" }]);
+  it("says which session failed, and fails with the request's error", async () => {
+    const down = new Error("sessions down");
+    mockSessionRoster.mockRejectedValue(down);
 
-    await expect(fetchAthletesWithSession("Test Meet")).resolves.toEqual([
-      { name: "Athlete A" },
-    ]);
-    expect(mockFetchApiAthletes).toHaveBeenCalledWith("Test Meet");
+    await expect(fetchAthletesWithSession("Test Meet", 1, "Red")).rejects.toBe(down);
+    expect(console.error).toHaveBeenCalledWith("Error fetching the athletes of session 1 Red of Test Meet:", down);
+  });
 
-    await expect(fetchAthletesWithSession("Test Meet", 1, "Red")).rejects.toThrow(
-      "sessions down",
-    );
-    expect(mockFetchApiAthletes).toHaveBeenCalledTimes(1);
+  it("asks again after a request has failed", async () => {
+    mockSessionRoster.mockRejectedValueOnce(new Error("sessions down")).mockResolvedValueOnce([]);
+
+    await expect(fetchAthletesWithSession("Test Meet", 1, "Red")).rejects.toThrow("sessions down");
+    await expect(fetchAthletesWithSession("Test Meet", 1, "Red")).resolves.toEqual([]);
   });
 
   it("dedupes in-flight requests per meet/session/platform", async () => {
     const pending = deferred<unknown[]>();
-    mockFetchApiAthletesWithSession.mockReturnValueOnce(pending.promise);
-    mockFetchApiAthletesWithSession.mockResolvedValueOnce([]);
+    mockSessionRoster.mockReturnValueOnce(pending.promise);
+    mockSessionRoster.mockResolvedValue([]);
 
     const a = fetchAthletesWithSession("Test Meet", 1, "Red");
     const b = fetchAthletesWithSession("Test Meet", 1, "Red");
-    const other = fetchAthletesWithSession("Test Meet", 2, "Red");
+    const otherSession = fetchAthletesWithSession("Test Meet", 2, "Red");
+    const otherPlatform = fetchAthletesWithSession("Test Meet", 1, "Blue");
+    const otherMeet = fetchAthletesWithSession("Other Meet", 1, "Red");
     await tick();
-    expect(mockFetchApiAthletesWithSession).toHaveBeenCalledTimes(2);
+    expect(mockSessionRoster).toHaveBeenCalledTimes(4);
 
     pending.resolve([{ name: "Athlete A" }]);
     await expect(a).resolves.toEqual([{ name: "Athlete A" }]);
     await expect(b).resolves.toEqual([{ name: "Athlete A" }]);
-    await expect(other).resolves.toEqual([]);
-  });
-});
-
-describe("history and bests facades", () => {
-  beforeEach(() => {
-    jest.clearAllMocks();
-  });
-
-  it("forwards names and cutoff to the recent-history endpoint", async () => {
-    mockFetchApiRecentResultsByNames.mockResolvedValue([]);
-    const roster = new Map([["athlete a", new Set(["111111"])]]);
-    await fetchRecentAthleteHistoryForNames(["Athlete A"], "2024-09-23", roster);
-    expect(mockFetchApiRecentResultsByNames).toHaveBeenCalledWith(["Athlete A"], "2024-09-23", roster);
-  });
-
-  it("returns suggestions from search and rethrows failures", async () => {
-    mockSearchApi.mockResolvedValueOnce({ suggestions: ["Athlete A"], results: [] });
-    await expect(searchAthletesByName("ath")).resolves.toEqual(["Athlete A"]);
-
-    jest.spyOn(console, "error").mockImplementation(() => {});
-    mockSearchApi.mockRejectedValueOnce(new Error("search down"));
-    await expect(searchAthletesByName("ath")).rejects.toThrow("search down");
-    jest.restoreAllMocks();
+    await expect(Promise.all([otherSession, otherPlatform, otherMeet])).resolves.toEqual([[], [], []]);
   });
 });

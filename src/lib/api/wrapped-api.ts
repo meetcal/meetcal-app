@@ -1,6 +1,8 @@
-import { assertHasFields, assertStringArray } from '@/lib/api/api-validators';
-import { readQuery } from '@/lib/api/meetcal-api';
+import * as Effect from 'effect/Effect';
+
 import { wrappedLabelYear } from '../../../convex/lib/names';
+import { assertHasFields, assertStringArray } from '@/lib/api/api-validators';
+import { reading, requested } from '@/lib/api/meetcal-api';
 
 export type ApiWrappedStats = {
   totalWeightLifted: number;
@@ -68,10 +70,8 @@ function readWrappedStats(value: unknown): ApiWrappedStats {
   };
 }
 
-export async function fetchWrapped(query: string, year: number, pickedYear?: number): Promise<ApiWrappedAnswer> {
-  const labelYear = wrappedLabelYear(query, year, pickedYear);
-  const args = { query, year, picked: pickedYear === undefined ? undefined : true, pickedYear: labelYear === year ? undefined : labelYear };
-  const answer = assertHasFields(await readQuery('/wrapped', 'results:wrapped', args), '/wrapped', ['kind']);
+function readWrappedAnswer(value: unknown): ApiWrappedAnswer {
+  const answer = assertHasFields(value, '/wrapped', ['kind']);
   switch (answer.kind) {
     case 'athlete':
       if (typeof answer.name !== 'string') throw new Error('/wrapped.name expected a string');
@@ -88,4 +88,12 @@ export async function fetchWrapped(query: string, year: number, pickedYear?: num
     default:
       throw new Error(`/wrapped returned an unknown kind ${JSON.stringify(answer.kind)}`);
   }
+}
+
+export function wrappedAnswer(query: string, year: number, pickedYear?: number) {
+  const labelYear = wrappedLabelYear(query, year, pickedYear);
+  const args = { query, year, picked: pickedYear === undefined ? undefined : true, pickedYear: labelYear === year ? undefined : labelYear };
+  return requested({ path: '/wrapped', fn: 'results:wrapped', kind: 'query', args }).pipe(
+    Effect.flatMap((answer) => reading(() => readWrappedAnswer(answer))),
+  );
 }

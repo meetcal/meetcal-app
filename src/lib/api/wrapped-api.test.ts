@@ -1,4 +1,4 @@
-import { fetchWrapped } from '@/lib/api/wrapped-api';
+import { fetchWrapped } from '@/test-support/promised';
 import { setAccessPassSource } from './premium-queries';
 import { isolateApiTests } from '@/test-support/api-test-state';
 import { installTransport } from '@/test-support/recording-transport';

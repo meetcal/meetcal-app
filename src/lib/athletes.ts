@@ -85,7 +85,7 @@ export function uniqueAthleteNames(athletes: readonly { name: string }[] | reado
   const names = new Set<string>();
   for (const athlete of athletes) {
     const name = typeof athlete === 'string' ? athlete : athlete.name;
-    if (name) names.add(name);
+    if (name?.trim()) names.add(name);
   }
   return Array.from(names);
 }

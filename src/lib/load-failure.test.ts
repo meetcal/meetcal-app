@@ -1,4 +1,5 @@
 import { emptyLoadFailure, loadFailureCopy } from "@/lib/load-failure";
+import { SubscriptionUnchecked } from "@/lib/subscription-unchecked";
 
 describe("emptyLoadFailure", () => {
   it("is only a failure when nothing is shown", () => {
@@ -19,6 +20,15 @@ describe("loadFailureCopy", () => {
       title: "Couldn't Load the Schedule",
       message: "Something went wrong while loading. Check your connection and try again.",
     });
+  });
+
+  it("names an unchecked subscription, not the connection, unless the device is offline", () => {
+    const { message } = new SubscriptionUnchecked();
+    const online = loadFailureCopy("Rankings Table", false, message);
+    expect(online.title).toBe("Can't Confirm Your Subscription");
+    expect(online.message).not.toMatch(/connection|internet/i);
+    expect(loadFailureCopy("Rankings Table", true, message).title).toBe("You're Offline");
+    expect(loadFailureCopy("Rankings Table", false, "Network request failed").message).toContain("Check your connection");
   });
 
   it("never reads as \"nothing published\"", () => {

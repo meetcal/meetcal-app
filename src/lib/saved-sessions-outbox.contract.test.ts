@@ -127,8 +127,8 @@ describe("outbox replay over the real API client", () => {
     const { device } = await readOutbox(USER);
     expect(device).toMatch(/^[A-Za-z0-9_-]{8,64}$/);
     expect(itemAt(sent, 0).args).toEqual({ meet: "Other Meet", device, ackThrough: resetRev - 1, rev: resetRev });
-    expect(itemAt(sent, 1).args).toEqual({ sessionId: "Test Meet-2-Red", device, ackThrough: resetRev - 1, rev: deleteRev });
-    expect(itemAt(sent, 2).args).toMatchObject({ device, ackThrough: resetRev - 1, rev: putRev });
+    expect(itemAt(sent, 1).args).toEqual({ sessionId: "Test Meet-2-Red", device, ackThrough: deleteRev - 1, rev: deleteRev });
+    expect(itemAt(sent, 2).args).toMatchObject({ device, ackThrough: putRev - 1, rev: putRev });
     expect(itemAt(sent, 2).args.sessionId).toBe("Test Meet/Finals-1-Red");
     expect(sent.every((call) => call.token === TOKEN)).toBe(true);
 
@@ -207,7 +207,7 @@ describe("outbox replay over the real API client", () => {
 
     const result = await flushOutbox(USER, async () => TOKEN);
 
-    expect(result.rejected.get("a")).toBe(rev);
+    expect([...result.rejected]).toEqual([rev]);
     expect(countPendingWrites(await readOutbox(USER))).toBe(0);
   });
 

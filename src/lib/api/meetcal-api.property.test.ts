@@ -4,10 +4,9 @@
 import * as fc from 'fast-check';
 
 import { clearHttpValidatorCache } from '@/lib/api/revalidated-reads';
-import { fetchApiAthletes, fetchApiAthletesWithSession, fetchApiMeets, fetchApiSchedule, fetchApiMeetByName } from '@/lib/api/meets-api';
-import { fetchApiRecentResultsByNames, searchApi } from '@/lib/api/results-api';
+import { fetchApiMeets, fetchApiSchedule, fetchApiMeetByName } from '@/lib/api/meets-api';
 import { sessionsFromApi } from '@/lib/saved-sessions-load';
-import { parseStoredSessions } from '@/lib/saved-sessions-codec';
+import { parseStoredSessions } from '@/lib/saved-sessions-store';
 import { fetchSavedSessions } from '@/lib/api/saved-sessions-api';
 import { fetchApiClubNamesTagged } from '@/lib/api/clubs-api';
 import { fetchApiRecords, fetchApiWsoAgeGroups } from '@/lib/api/reference-api';
@@ -29,7 +28,7 @@ import { calendarDateParts, MS_PER_HOUR, readWallClock, wallClockExists } from '
 import { itemAt } from '@/test-support/checked-access';
 import { subscribeTestUser } from '@/test-support/subscriber';
 import { freshAnswer } from '@/test-support/fresh-answer';
-import { fetchApiMeetPackageConditional, fetchApiResultsByNames } from '@/test-support/promised';
+import { fetchApiAthletes, fetchApiMeetPackageConditional, fetchApiRecentResultsByNames, fetchApiResultsByNames, fetchApiRosterTagged, searchApi } from '@/test-support/promised';
 
 beforeEach(subscribeTestUser);
 
@@ -460,7 +459,7 @@ describe('meetcal API boundary under corrupted payloads (properties)', () => {
         fc.boolean(),
         async (payload, withSession) => {
           serve(() => payload);
-          const invoke = withSession ? () => fetchApiAthletesWithSession('Meet') : () => fetchApiAthletes('Meet');
+          const invoke = withSession ? () => freshAnswer(fetchApiRosterTagged('Meet', null)) : () => fetchApiAthletes('Meet');
           await rejectsOrSatisfies(invoke, (athletes) => athletes.forEach((athlete) => expect(isLiftResult(athlete)).toBe(true)));
         },
       ),

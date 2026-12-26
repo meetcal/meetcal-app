@@ -1,13 +1,45 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
 import type { MeetName } from '@/data/types/meet';
-import { getSessionEditTimesKey, RESET_ALL_MEETS, withSessionStorage } from '@/lib/saved-sessions-storage';
-import { parseEditTimes, type SessionEditTimes } from '@/lib/saved-sessions-codec';
+import { createWriteChain } from '@/lib/data/write-chain';
+import { isAccountDeleted } from '@/lib/deleted-accounts';
+import { isRecord } from '@/lib/is-record';
+import { RESET_ALL_MEETS } from '@/lib/saved-sessions-outbox';
+import { writeSessionData } from '@/lib/saved-sessions-store';
 import { hasWatchBridge } from '@/utils/watchBridge';
 
 export const MAX_SESSION_EDIT_TIMES = 500;
 
-export type { SessionEditTimes };
+export interface SessionEditTimes {
+  sessions: Record<string, number>;
+  resets: Record<string, number>;
+}
+
+const enqueue = createWriteChain();
+
+export function getSessionEditTimesKey(userId: string): string {
+  return `@saved_session_edit_times_${userId}`;
+}
+
+function finiteTimes(value: unknown): Record<string, number> {
+  if (!isRecord(value)) return {};
+  return Object.fromEntries(
+    Object.entries(value).filter(
+      (entry): entry is [string, number] => typeof entry[1] === 'number' && Number.isFinite(entry[1]),
+    ),
+  );
+}
+
+function parseEditTimes(raw: string | null): SessionEditTimes {
+  if (!raw) return { sessions: {}, resets: {} };
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (!isRecord(parsed)) return { sessions: {}, resets: {} };
+    return { sessions: finiteTimes(parsed.sessions), resets: finiteTimes(parsed.resets) };
+  } catch {
+    return { sessions: {}, resets: {} };
+  }
+}
 
 function newest(times: Record<string, number>): Record<string, number> {
   return Object.fromEntries(
@@ -18,22 +50,39 @@ function newest(times: Record<string, number>): Record<string, number> {
 }
 
 export async function readSessionEditTimes(userId: string): Promise<SessionEditTimes> {
-  return withSessionStorage(userId, async () => parseEditTimes(await AsyncStorage.getItem(getSessionEditTimesKey(userId))));
+  return parseEditTimes(await AsyncStorage.getItem(getSessionEditTimesKey(userId)));
 }
 
-export type SessionEdit = { ids: readonly string[]; editedAtMs?: number } | { reset: MeetName | null };
+async function updateEditTimes(
+  userId: string,
+  update: (times: SessionEditTimes) => SessionEditTimes,
+): Promise<void> {
+  if (!hasWatchBridge()) return;
+  await enqueue(async () => {
+    const next = update(await readSessionEditTimes(userId));
+    if (isAccountDeleted(userId)) return;
+    const key = getSessionEditTimesKey(userId);
+    await writeSessionData(userId, key, JSON.stringify({ sessions: newest(next.sessions), resets: newest(next.resets) }));
+  });
+}
 
-export async function editedTimesForCommit(userId: string, edit: SessionEdit): Promise<string | undefined> {
-  if (!hasWatchBridge()) return undefined;
-  const { sessions, resets } = parseEditTimes(await AsyncStorage.getItem(getSessionEditTimesKey(userId)));
-  if ('reset' in edit) {
-    const key = edit.reset ?? RESET_ALL_MEETS;
-    resets[key] = Math.max(resets[key] ?? 0, Date.now());
-  } else {
-    const time = edit.editedAtMs ?? Date.now();
-    for (const id of edit.ids) sessions[id] = Math.max(sessions[id] ?? 0, time);
-  }
-  return JSON.stringify({ sessions: newest(sessions), resets: newest(resets) });
+export function recordSessionEdits(
+  userId: string,
+  sessionIds: readonly string[],
+  editedAtMs: number = Date.now(),
+): Promise<void> {
+  return updateEditTimes(userId, ({ sessions, resets }) => ({
+    sessions: { ...sessions, ...Object.fromEntries(sessionIds.map((id) => [id, Math.max(sessions[id] ?? 0, editedAtMs)])) },
+    resets,
+  }));
+}
+
+export function recordSessionsReset(userId: string, meet: MeetName | null, at = Date.now()): Promise<void> {
+  const key = meet ?? RESET_ALL_MEETS;
+  return updateEditTimes(userId, ({ sessions, resets }) => ({
+    sessions,
+    resets: { ...resets, [key]: Math.max(resets[key] ?? 0, at) },
+  }));
 }
 
 export function hasEditSince(

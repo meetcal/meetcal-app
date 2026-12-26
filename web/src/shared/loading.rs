@@ -43,7 +43,13 @@ where
     where
         Fut: Future<Output = Result<T>> + 'static,
     {
-        let key = Memo::new(move |_| key());
+        Self::keyed(Memo::new(move |_| key()), fetch)
+    }
+
+    pub(crate) fn keyed<Fut>(key: Memo<Option<K>>, fetch: impl Fn(K) -> Fut + 'static) -> Self
+    where
+        Fut: Future<Output = Result<T>> + 'static,
+    {
         let answer = RwSignal::new(None::<(K, Result<T, String>)>);
         let attempts = RwSignal::new(0_u64);
         let load = Self {

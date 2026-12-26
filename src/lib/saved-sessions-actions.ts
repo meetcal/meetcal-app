@@ -1,7 +1,6 @@
 import { LiftResult } from '@/data/types/athletes';
 import { MeetName } from '@/data/types/meet';
 import { readLatestSchedule } from '@/lib/database/latest-schedule';
-import { fetchSavedSessions } from '@/lib/api/saved-sessions-api';
 import { posthog } from '@/lib/posthog';
 import {
   mergeSessionBatch,
@@ -10,32 +9,125 @@ import {
   upsertSession,
 } from '@/lib/saved-sessions-list';
 import {
+  countPendingWrites,
+  currentDeliverySeq,
+  deliveriesSince,
+  discardUncommittedRemovals,
+  finishLocalEdit,
   type FlushResult,
   markResetPending,
   markSessionBatch,
   markSessionDelete,
   markSessionPut,
+  mergeServerSessions,
   readOutbox,
-  requeueDamagedChanges,
-  tokenBelongsTo,
+  RESET_ALL_MEETS,
 } from '@/lib/saved-sessions-outbox';
 import {
   hasEditSince,
   readSessionEditTimes,
+  recordSessionEdits,
+  recordSessionsReset,
 } from '@/lib/session-edit-times';
 import type { SerialQueue } from '@/lib/saved-sessions-queue';
-import { isQueueDamaged } from '@/lib/saved-sessions-storage';
-import type { SavedSession } from '@/lib/saved-sessions-store';
+import { type LocalEdit, type SavedSession, UnconfirmedSessionWrite } from '@/lib/saved-sessions-store';
 import type { Schedule as ScheduleType } from '@/types/schedule';
 
 export interface SavedSessionsActionDeps {
-  getToken: () => Promise<string | null>;
   userId: string | null;
   queue: SerialQueue;
-  readStoredSessions: () => Promise<SavedSession[]>;
-  publishSessions: (userId: string, nextSessions: SavedSession[]) => void;
+  isActive: (userId: string) => boolean;
+  publishPending: (sessions: SavedSession[]) => void;
+  readStoredSessions: (force?: boolean) => Promise<SavedSession[]>;
   commitSessions: (nextSessions: SavedSession[]) => Promise<void>;
   syncOutbox: () => Promise<FlushResult | null>;
+  reloadWithoutPruning: () => void;
+}
+
+async function projectEdit(
+  deps: SavedSessionsActionDeps,
+  userId: string,
+  sessions: SavedSession[],
+  edit: LocalEdit,
+  nextRev: number,
+  isRetry = false,
+): Promise<boolean> {
+  try {
+    if (!deps.isActive(userId)) return false;
+    await deps.commitSessions(sessions);
+    if (!deps.isActive(userId)) return false;
+    try {
+      if ('ids' in edit) await recordSessionEdits(userId, edit.ids, edit.at);
+      else await recordSessionsReset(userId, edit.reset, edit.at);
+    } catch (error) {
+      if (!isRetry) throw error;
+      console.error('Saved sessions: could not record when an edit happened; sending it anyway', error);
+    }
+    await finishLocalEdit(userId, nextRev);
+    return true;
+  } catch (error) {
+    console.error('Saved sessions: queued edit still needs local sync', error);
+    if (deps.isActive(userId)) deps.publishPending(sessions);
+    return false;
+  }
+}
+
+async function stageEdit<T extends number | number[]>(
+  deps: SavedSessionsActionDeps,
+  userId: string,
+  sessions: SavedSession[],
+  edit: LocalEdit,
+  enqueue: () => Promise<T>,
+): Promise<T | null> {
+  if (!deps.isActive(userId)) throw new Error('Saved sessions: account changed');
+  let revisions: T;
+  try {
+    revisions = await enqueue();
+  } catch (error) {
+    if (!(error instanceof UnconfirmedSessionWrite)) throw error;
+    if (deps.isActive(userId)) deps.publishPending(sessions);
+    return null;
+  }
+  const last = typeof revisions === 'number' ? revisions : revisions[revisions.length - 1]!;
+  await projectEdit(deps, userId, sessions, edit, last + 1);
+  return revisions;
+}
+
+export async function recoverSessions(
+  deps: SavedSessionsActionDeps,
+  userId: string,
+  force = false,
+): Promise<SavedSession[]> {
+  const [stored, outbox] = await Promise.all([deps.readStoredSessions(force), readOutbox(userId)]);
+  if (!deps.isActive(userId)) throw new Error('Saved sessions: account changed');
+  if (!outbox.local) {
+    if (!outbox.marksLocalEdits) await discardUncommittedRemovals(userId, outbox, stored);
+    const queued = outbox.marksLocalEdits ? outbox : await readOutbox(userId);
+    return countPendingWrites(queued) > 0 ? mergeServerSessions(stored, queued) : stored;
+  }
+  const sessions = mergeServerSessions(stored, outbox);
+  if (!(await projectEdit(deps, userId, sessions, outbox.local, outbox.nextRev, true))) {
+    throw new Error('Saved sessions: local sync pending');
+  }
+  return sessions;
+}
+
+const MAX_EDIT_WAITS = 5;
+
+async function syncQueued(deps: SavedSessionsActionDeps): Promise<ReadonlySet<number>> {
+  const rejected = new Set<number>();
+  try {
+    for (let attempt = 0; attempt < MAX_EDIT_WAITS; attempt += 1) {
+      const flush = await deps.syncOutbox();
+      for (const rev of flush?.rejected ?? []) rejected.add(rev);
+      if (!flush?.waitingForEdit) break;
+      await deps.queue.run(async () => undefined);
+    }
+  } catch (error) {
+    console.error('Saved sessions: sync failed after queueing', error);
+  }
+  if (rejected.size > 0) deps.reloadWithoutPruning();
+  return rejected;
 }
 
 export interface SessionEditOptions {
@@ -53,14 +145,18 @@ interface RecordedSave {
 }
 
 function captureSessionSaved(session: SavedSession, isUpdate: boolean): void {
-  posthog.capture('session_saved', {
-    meet: session.meet,
-    session_number: session.sessionNumber,
-    platform: session.platform,
-    weight_class: session.weightClass,
-    is_update: isUpdate,
-    athlete_count: session.athleteNames?.length ?? 0,
-  });
+  try {
+    posthog.capture('session_saved', {
+      meet: session.meet,
+      session_number: session.sessionNumber,
+      platform: session.platform,
+      weight_class: session.weightClass,
+      is_update: isUpdate,
+      athlete_count: session.athleteNames?.length ?? 0,
+    });
+  } catch (error) {
+    console.warn('Could not record session_saved', error);
+  }
 }
 
 async function wasEditedLater(
@@ -73,25 +169,24 @@ async function wasEditedLater(
   return hasEditSince(await readSessionEditTimes(userId), sessionId, meet, options.editedAtMs);
 }
 
-async function revertRefusedSaves(
+async function syncSaves(
   deps: SavedSessionsActionDeps,
   userId: string,
   saves: readonly RecordedSave[],
-  flush: FlushResult | null,
 ): Promise<RecordedSave[]> {
-  const refused = saves.filter(
-    (save) => flush?.rejected.get(save.updatedSession.id) === save.rev,
-  );
+  const rejected = await syncQueued(deps);
+  const refused = saves.filter((save) => rejected.has(save.rev));
   if (refused.length === 0) return refused;
   for (const save of refused) {
     console.error(`Saved sessions: server refused ${save.updatedSession.id}`);
   }
   await deps.queue.run(async () => {
     const outbox = await readOutbox(userId);
+    if (!deps.isActive(userId)) return;
     let sessions = await deps.readStoredSessions();
     let changed = false;
     for (const save of refused) {
-      if (outbox.sessions[save.updatedSession.id]) continue;
+      if ((outbox.sessions[save.updatedSession.id]?.rev ?? 0) > save.rev) continue;
       const next = revertRefusedSave(sessions, save.updatedSession, save.previousSession);
       if (next) {
         sessions = next;
@@ -117,11 +212,12 @@ export async function saveSession(
 
   try {
     const recorded = await queue.run(async () => {
+      const storedSessions = await recoverSessions(deps, userId);
       if (await wasEditedLater(userId, session.id, session.meet, options)) return null;
-      const storedSessions = await deps.readStoredSessions();
       const upsert = upsertSession(storedSessions, session);
-      const rev = await markSessionPut(userId, upsert.updatedSession, upsert.nextSessions, options?.editedAtMs);
-      deps.publishSessions(userId, upsert.nextSessions);
+      const edit = { ids: [session.id], at: options?.editedAtMs ?? Date.now() };
+      const rev = await stageEdit(deps, userId, upsert.nextSessions, edit, () =>
+        markSessionPut(userId, upsert.updatedSession, edit));
       return {
         updatedSession: upsert.updatedSession,
         previousSession: upsert.previousSession,
@@ -130,17 +226,39 @@ export async function saveSession(
       };
     });
     if (!recorded) return false;
-    const { isUpdate, ...save } = recorded;
+    const { isUpdate, rev, ...save } = recorded;
 
     if (!options?.silent) captureSessionSaved(save.updatedSession, isUpdate);
 
-    const flush = await deps.syncOutbox();
-    const refused = await revertRefusedSaves(deps, userId, [save], flush);
+    if (rev === null) return options?.editedAtMs === undefined;
+    const refused = await syncSaves(deps, userId, [{ ...save, rev }]);
     return refused.length === 0;
   } catch (error) {
     console.error('Error saving session:', error);
     return false;
   }
+}
+
+async function syncRemoval(
+  deps: SavedSessionsActionDeps,
+  userId: string,
+  key: string,
+  rev: number | null,
+  removed: SavedSession[],
+): Promise<boolean> {
+  const start = currentDeliverySeq();
+  if (rev === null || !(await syncQueued(deps)).has(rev)) return true;
+  await deps.queue.run(async () => {
+    const outbox = await readOutbox(userId);
+    if (!deps.isActive(userId)) return;
+    const current = await deps.readStoredSessions();
+    const kept = new Set(current.map(({ id }) => id));
+    const missing = removed.filter(({ id }) => !kept.has(id));
+    const deliveries = deliveriesSince(userId, start);
+    const refused = deliveries.findIndex((entry) => entry.kind === 'refused' && entry.target === key);
+    await deps.commitSessions(mergeServerSessions([...current, ...missing], outbox, deliveries.slice(refused + 1)));
+  });
+  return false;
 }
 
 export async function removeSession(
@@ -153,22 +271,22 @@ export async function removeSession(
 
   try {
     const removed = await deps.queue.run(async () => {
-      const currentSessions = await deps.readStoredSessions();
+      const currentSessions = await recoverSessions(deps, userId);
       const found = currentSessions.find(session => session.id === sessionId);
       const meet = found?.meet ?? (await readOutbox(userId)).sessions[sessionId]?.meet;
-      if (meet && (await wasEditedLater(userId, sessionId, meet, options))) return false;
-      if (meet) {
-        const next = currentSessions.filter(session => session.id !== sessionId);
-        await markSessionDelete(userId, sessionId, meet, next, options?.editedAtMs);
-        deps.publishSessions(userId, next);
+      if (!meet) {
+        await recordSessionEdits(userId, [sessionId], options?.editedAtMs);
+        return null;
       }
-      return true;
+      if (await wasEditedLater(userId, sessionId, meet, options)) return false;
+      const edit = { ids: [sessionId], at: options?.editedAtMs ?? Date.now() };
+      const next = currentSessions.filter(session => session.id !== sessionId);
+      const rev = await stageEdit(deps, userId, next, edit, () => markSessionDelete(userId, sessionId, meet, edit));
+      return { rev, found };
     });
-    if (!removed) return false;
-
-    await deps.syncOutbox();
-
-    return true;
+    if (!removed) return removed === null;
+    if (removed.rev === null) return options?.editedAtMs === undefined;
+    return await syncRemoval(deps, userId, sessionId, removed.rev, removed.found ? [removed.found] : []);
   } catch (error) {
     console.error('Error removing session:', error);
     return false;
@@ -200,15 +318,17 @@ export async function saveAllFromAthletes(
     if (total === 0) return { total, saved: 0 };
 
     const recorded = await deps.queue.run(async () => {
-      const { saves, next } = mergeSessionBatch(await deps.readStoredSessions(), rows);
-      const recorded = await markSessionBatch(userId, saves, next);
-      deps.publishSessions(userId, next);
-      return recorded;
+      const { saves, next: sessions } = mergeSessionBatch(await recoverSessions(deps, userId), rows);
+      const edit = { ids: rows.map((row) => row.id), at: Date.now() };
+      const revs = await stageEdit(deps, userId, sessions, edit, () =>
+        markSessionBatch(userId, saves.map((save) => save.updatedSession), edit));
+      return { saves, revs };
     });
-    for (const save of recorded) captureSessionSaved(save.updatedSession, save.isUpdate);
+    const { saves, revs } = recorded;
+    for (const save of saves) captureSessionSaved(save.updatedSession, save.isUpdate);
 
-    const flush = await deps.syncOutbox();
-    const refused = await revertRefusedSaves(deps, userId, recorded, flush);
+    if (!revs) return { total, saved: total };
+    const refused = await syncSaves(deps, userId, saves.map((save, index) => ({ ...save, rev: revs[index]! })));
     return { total, saved: total - refused.length };
   } catch (error) {
     console.error('Error saving sessions:', error);
@@ -223,12 +343,6 @@ export function describeSaveSessionsFailure(result: SaveSessionsResult): string 
   return `Saved ${result.saved} of ${result.total} sessions. The rest could not be saved.`;
 }
 
-async function serverSaveTimes({ getToken }: SavedSessionsActionDeps, userId: string): Promise<Map<string, number>> {
-  const token = await getToken();
-  if (!token || !tokenBelongsTo(token, userId)) throw new Error('Saved sessions: sign in to rebuild a damaged queue');
-  return new Map((await fetchSavedSessions(token)).map((row) => [row.session_id, row.updated_at]));
-}
-
 export async function resetAllSessions(
   deps: SavedSessionsActionDeps,
   meet?: MeetName,
@@ -237,16 +351,14 @@ export async function resetAllSessions(
   if (!userId) return false;
   const target = meet ?? null;
   try {
-    const savedOnServer = target && (await isQueueDamaged(userId)) ? await serverSaveTimes(deps, userId) : new Map<string, number>();
-    await deps.queue.run(async () => {
-      await requeueDamagedChanges(userId, savedOnServer);
-      const currentSessions = await deps.readStoredSessions();
+    const reset = await deps.queue.run(async () => {
+      const currentSessions = await recoverSessions(deps, userId);
+      const edit = { reset: target, at: Date.now() };
       const next = target ? currentSessions.filter(s => s.meet !== target) : [];
-      await markResetPending(userId, target, next);
-      deps.publishSessions(userId, next);
+      const rev = await stageEdit(deps, userId, next, edit, () => markResetPending(userId, target, edit));
+      return { rev, removed: currentSessions.filter(s => !target || s.meet === target) };
     });
-    await deps.syncOutbox();
-    return true;
+    return await syncRemoval(deps, userId, target ?? RESET_ALL_MEETS, reset.rev, reset.removed);
   } catch (error) {
     console.error('Error resetting sessions:', error);
     return false;

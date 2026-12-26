@@ -143,7 +143,12 @@ with `event`, `gender`, `ageCategory`), and fill those three selects from
 address downloads only its rows; the weight class and the sort stay on the page. A choice the
 categories do not offer reads as no filter. The Meet Center shows one of Schedule, Start List and Full Results
 at a time, chosen by a segmented control and kept in the address (`section`), and folds the meet
-names for search once per catalog, not per keystroke.
+names for search once per catalog, not per keystroke. It downloads a section when the visitor opens it,
+or a moment earlier: on a press, or when the pointer moves on its button or focus stays there for
+`SECTION_INTENT_DWELL`. A pointer that rests where the button appears, or passes over it, downloads
+nothing. A touch counts as a press as soon as it lands, so a scroll that starts on a button downloads that
+section: waiting to tell the two apart would delay every tap. An opened section is kept until the meet
+changes, and a hover, focus or press on one meet downloads nothing when that meet is shown again.
 
 ## Sign-in and the subscription gate
 
@@ -173,7 +178,7 @@ answer decides what the gate shows:
 | 503, a network error, or a malformed answer | The error card, with Try Again |
 
 The site makes no entitlement decision of its own. Purchases happen in the mobile app only
-(`/subscription` sends users there); when the tab is shown again over the handoff, the gate asks
+(`/subscription` sends users there); when the tab is shown again over the handoff or the error card, the gate asks
 again (pass, then `entitlements:refresh`, then the pass), so a user who just subscribed in the app
 gets in without a reload.
 

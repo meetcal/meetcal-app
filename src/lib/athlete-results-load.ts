@@ -12,7 +12,7 @@ import { viewAtom } from '@/lib/data/view-atom';
 import { cachedAthleteResults } from '@/lib/database/athlete-history-store';
 import { browsedResults, browsedResultsSaved } from '@/lib/database/browsed-athlete-results';
 import { logged } from '@/lib/device-storage';
-import { bugsAsFailures, bugsReported } from '@/lib/effects';
+import { bugsAsFailures, bugsReported, caught, thrownError } from '@/lib/effects';
 import type { AthleteMeetResult } from '@/types/athlete-results';
 import { getHistoryCutoffDate, YEAR_BESTS_YEARS } from '@/utils/dateTime';
 
@@ -59,12 +59,12 @@ export type AthleteResultsView = {
   athleteResults: AthleteMeetResult[];
   details: ApiDetails | null;
   choice: AthleteChoice | null;
-  loadFailed: boolean;
+  loadError: string | null;
   rowsSource: ShownResultsSource | null;
   loadOutcome: AthleteResultsOutcome | null;
 };
 
-type ShownResults = Omit<AthleteResultsView, 'loadFailed' | 'loadOutcome'>;
+type ShownResults = Omit<AthleteResultsView, 'loadError' | 'loadOutcome'>;
 
 export type AnsweredPages = Map<string, ShownResults>;
 
@@ -87,7 +87,7 @@ const rowsShown = (athleteResults: AthleteMeetResult[], rowsSource: ShownResults
 
 const choiceShown = (choice: AthleteChoice): ShownResults => ({ ...NOTHING_SHOWN, loading: false, choice });
 
-const loadStarted = (shown: ShownResults): AthleteResultsView => ({ ...shown, loadFailed: false, loadOutcome: null });
+const loadStarted = (shown: ShownResults): AthleteResultsView => ({ ...shown, loadError: null, loadOutcome: null });
 
 export const noAthleteResults = (): AthleteResults => ({ view: viewAtom(loadStarted(NOTHING_SHOWN)), loaded: () => Effect.void });
 
@@ -137,7 +137,7 @@ export function athleteResultsOf(request: AthleteRequest, answered: AnsweredPage
     const source = yield* sourceOnScreen;
     if (source !== null) return yield* change({ loading: false, loadOutcome: keptOutcome(source) });
     yield* logged('Error fetching athlete results:')(failure);
-    yield* change({ loading: false, loadFailed: true, loadOutcome: 'failed' });
+    yield* change({ loading: false, loadError: caught(thrownError(failure)).message, loadOutcome: 'failed' });
   });
 
   return {

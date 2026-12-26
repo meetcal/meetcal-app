@@ -3,6 +3,7 @@ import {
   refreshOfflineDownloads,
   REFRESH_FAILURES_LISTED,
 } from "@/lib/database/offline-refresh";
+import { SUBSCRIPTION_UNCHECKED_MESSAGE } from "@/lib/subscription-unchecked";
 
 const mockIsNetworkAvailable = jest.fn<Promise<boolean>, []>(async () => true);
 jest.mock("@/lib/networkUtils", () => ({
@@ -65,6 +66,7 @@ describe("refreshOfflineDownloads", () => {
       refreshed: ["Standards", "Meet A"],
       failed: ["Records", "Meet B"],
       connectionLost: false,
+      subscriptionUnchecked: false,
     });
     expect(mockPrefetchMeetData).toHaveBeenCalledWith("Meet A", { forceHistoryRefresh: true });
     expect(mockMark.mock.calls).toEqual([["Meet A", "2099-06-22"]]);
@@ -86,7 +88,7 @@ describe("refreshOfflineDownloads", () => {
 
     const result = await refreshOfflineDownloads([], [{ name: "Meet A" }, { name: "Meet B" }]);
 
-    expect(result).toEqual({ status: "done", refreshed: [], failed: ["Meet A", "Meet B"], connectionLost: false });
+    expect(result).toEqual({ status: "done", refreshed: [], failed: ["Meet A", "Meet B"], connectionLost: false, subscriptionUnchecked: false });
     expect(console.error).toHaveBeenCalledWith(expect.any(String), { item: "Meet A", error: mockRecordingBug });
   });
 
@@ -120,13 +122,14 @@ describe("refreshOfflineDownloads", () => {
       refreshed: [],
       failed: ["A", "B", "Meet A"],
       connectionLost: true,
+      subscriptionUnchecked: false,
     });
   });
 });
 
 describe("describeOfflineRefresh", () => {
-  const done = (refreshed: string[], failed: string[], connectionLost = false) =>
-    describeOfflineRefresh({ status: "done", refreshed, failed, connectionLost });
+  const done = (refreshed: string[], failed: string[], connectionLost = false, subscriptionUnchecked = false) =>
+    describeOfflineRefresh({ status: "done", refreshed, failed, connectionLost, subscriptionUnchecked });
 
   it("says complete only when everything refreshed", () => {
     expect(done(["A"], []).title).toBe("Refresh Complete");
@@ -134,6 +137,16 @@ describe("describeOfflineRefresh", () => {
     expect(done([], ["B"]).title).toBe("Refresh Failed");
     expect(done([], []).title).toBe("Nothing to Refresh");
     expect(describeOfflineRefresh({ status: "offline" }).title).toBe("You're Offline");
+  });
+
+  it("blames the connection only when the subscription check was not what failed", () => {
+    expect(done([], ["B"]).message).toContain("check your connection");
+    for (const { message } of [done([], ["B"], false, true), done(["A"], ["B"], false, true)]) {
+      expect(message).toContain("Couldn't refresh B.");
+      expect(message).toContain(SUBSCRIPTION_UNCHECKED_MESSAGE);
+      expect(message).not.toMatch(/connection/i);
+    }
+    expect(done([], ["B"], true, true).message).toContain("The connection was lost.");
   });
 
   it("names one failure, several, and caps a long list", () => {
