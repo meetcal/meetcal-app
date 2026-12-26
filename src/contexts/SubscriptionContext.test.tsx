@@ -500,7 +500,7 @@ describe("SubscriptionProvider", () => {
     });
   });
 
-  it("keeps an open paywall in place while the launch refresh runs", async () => {
+  async function mountLapsedSubscriber(): Promise<{ current: Value }> {
     mockSecureStore.set(
       SECURE_KEY,
       JSON.stringify({ appUserId: "rc_user", isSubscribed: true, subscriptionType: "quarterly", timestamp: Date.now() }),
@@ -509,12 +509,27 @@ describe("SubscriptionProvider", () => {
     await act(async () => jest.mocked(Purchases.addCustomerInfoUpdateListener).mock.lastCall?.[0](customerInfo(null)));
     await flushEffects();
     expect(value.current.isSubscribed).toBe(false);
+    return value;
+  }
+
+  it("keeps an open paywall in place while the launch refresh runs", async () => {
+    const value = await mountLapsedSubscriber();
 
     const refresh = deferred<ReturnType<typeof customerInfo>>();
     mockGetCustomerInfo.mockReturnValueOnce(refresh.promise);
     await runInitialRefresh();
     expect(value.current).toMatchObject({ isSubscribed: false, isLoading: false });
     await act(async () => refresh.resolve(customerInfo(null)));
+  });
+
+  it("does not call a buyer free when the launch refresh replaces the purchase's check and fails", async () => {
+    const value = await mountLapsedSubscriber();
+
+    mockGetCustomerInfo.mockReturnValueOnce(new Promise(() => {}));
+    await act(async () => value.current.recheckSubscription());
+    mockGetCustomerInfo.mockRejectedValueOnce(new Error("store down"));
+    await runInitialRefresh();
+    expect(value.current).toMatchObject({ isSubscribed: null, isLoading: false });
   });
 
   describe("racing answers", () => {

@@ -117,7 +117,7 @@ export function SubscriptionProvider({ children }: { children: React.ReactNode }
       console.error('Failed to check subscription status:', error);
     }
     const isConfirmedFree = confirmedEntitlement?.isSubscribed === false && confirmedEntitlement.appUserId === (await currentAppUserId());
-    publish(generation, inBackground && isConfirmedFree ? status : await readStoredStatus(account));
+    publish(generation, inBackground && !isLoading && isConfirmedFree ? status : await readStoredStatus(account));
   });
 
   const followAccount = useEffectEvent(async (previous: string | null | undefined, account: string | null) => {
