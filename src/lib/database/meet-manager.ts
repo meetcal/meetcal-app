@@ -21,7 +21,7 @@ import { ATTEMPT_HISTORY_YEARS, getHistoryCutoffDate } from '@/utils/dateTime';
 import { devLog } from '@/lib/logger';
 import { packageEtagSaved } from './package-etags';
 import { captureClearEpoch, isClearRunning, waitForClears, wasClearedSince, type ClearEpoch } from './offline-clears';
-import { PrefetchCancelledError, criticalPrefetchRequests, fullPrefetchRequests, isMeetBeingOpened, isNotCancelled, unlessClearedSince, type FullPrefetchRequest, type StillWanted } from './prefetch-requests';
+import { PrefetchCancelledError, criticalPrefetchRequests, fullPrefetchRequests, isMeetBeingOpened, isNotCancelled, unlessClearedSince, type CriticalPrefetchRequest, type FullPrefetchRequest, type StillWanted } from './prefetch-requests';
 import { meetAccessTouched, oldMeetDataCleanedUp } from './meet-cache-eviction';
 import { packagePairRefreshed } from './meet-package-pair';
 import { isOfflineCopy } from './meet-package-health';
@@ -34,8 +34,6 @@ const FULL_PREFETCH_DELAY_MS = 5000;
 export const ROSTER_PREFETCH_AFTER_FIRST_SCREEN_MS = 300;
 
 export const ROSTER_PREFETCH_MAX_DEFER_MS = 3000;
-
-const rosterExpediters = new Map<MeetName, Latch.Latch>();
 
 const rosterTurn = (firstScreen: Promise<unknown>, expedited: Latch.Latch) =>
   Effect.raceAllFirst([
@@ -191,8 +189,7 @@ const rosterSyncedInTurn = Effect.fnUntraced(function* (meet: MeetName, startedA
   yield* rosterSynced(meet, startedAt);
 });
 
-const criticalMeetPrefetched = Effect.fnUntraced(function* (meet: MeetName, rosterWait: Effect.Effect<void> | null) {
-  const startedAt = captureClearEpoch();
+const criticalMeetPrefetched = Effect.fnUntraced(function* (meet: MeetName, startedAt: ClearEpoch, rosterWait: Effect.Effect<void> | null) {
   const turn = rosterWait && (yield* Effect.forkChild(rosterWait, { startImmediately: true }));
   if (!(yield* Effect.promise(() => isNetworkAvailable()))) return false;
 
@@ -220,6 +217,7 @@ const criticalMeetPrefetched = Effect.fnUntraced(function* (meet: MeetName, rost
     if (Result.isFailure(schedule) && Result.isFailure(roster)) yield* Effect.fail(incomplete);
   }
 
+  if (wasClearedSince(meet, startedAt)) return false;
   yield* meetAccessTouched(meet);
   yield* oldMeetDataCleanedUp;
   return isRefreshed;
@@ -227,19 +225,22 @@ const criticalMeetPrefetched = Effect.fnUntraced(function* (meet: MeetName, rost
 
 export function prefetchCriticalMeetData(meet: MeetName, { rosterAfter }: WarmMeetOptions = {}): Promise<boolean> {
   const inFlight = criticalPrefetchRequests.get(meet);
-  if (inFlight) {
-    if (!rosterAfter) rosterExpediters.get(meet)?.openUnsafe();
-    return inFlight;
+  if (inFlight && !wasClearedSince(meet, inFlight.startedAt)) {
+    if (!rosterAfter) inFlight.rosterExpedited.openUnsafe();
+    return inFlight.promise;
   }
 
-  const expedited = Latch.makeUnsafe();
-  if (rosterAfter) rosterExpediters.set(meet, expedited);
-  const request = promised(criticalMeetPrefetched(meet, rosterAfter ? rosterTurn(rosterAfter, expedited) : null)).finally(() => {
-    criticalPrefetchRequests.delete(meet);
-    rosterExpediters.delete(meet);
-  });
+  const startedAt = captureClearEpoch();
+  const rosterExpedited = Latch.makeUnsafe();
+  const request: CriticalPrefetchRequest = {
+    startedAt,
+    rosterExpedited,
+    promise: promised(criticalMeetPrefetched(meet, startedAt, rosterAfter ? rosterTurn(rosterAfter, rosterExpedited) : null)).finally(() => {
+      if (criticalPrefetchRequests.get(meet) === request) criticalPrefetchRequests.delete(meet);
+    }),
+  };
   criticalPrefetchRequests.set(meet, request);
-  return request;
+  return request.promise;
 }
 
 const downloadRefreshedLater = Effect.fnUntraced(function* (meet: MeetName) {

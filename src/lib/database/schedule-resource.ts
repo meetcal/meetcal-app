@@ -61,9 +61,10 @@ export async function fetchSchedule(meet: MeetName): Promise<Schedule> {
   const epoch = captureClearEpoch();
   if (isClearRunning(meet)) throw new Error("Meet is being cleared");
   if (__DEV__ && (await isMockedMeet(meet))) return getMockSchedule(meet);
-  const schedule = await fetchApiSchedule(meet, packageRevision(meet));
+  const revision = packageRevision(meet);
+  const schedule = await fetchApiSchedule(meet, revision);
   if (wasClearedSince(meet, epoch)) throw new Error("Meet was cleared");
-  return schedule;
+  return packageRevision(meet) === revision ? schedule : getMeetSchedule(meet);
 }
 
 function storedSchedule(raw: string | null): Schedule | null {

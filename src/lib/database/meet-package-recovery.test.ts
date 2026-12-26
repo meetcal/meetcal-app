@@ -15,6 +15,7 @@ import { renderHook, renderTree } from '@/test-support/render';
 import { subscribeTestUser } from '@/test-support/subscriber';
 import { athleteRow, resultRow } from '@/test-support/wire-rows';
 import { refreshCalendarEvents } from '@/utils/calendar';
+import { clearAllAthleteHistory } from './athlete-history-clears';
 import { clearMeetData } from './meet-data-clears';
 import { isMeetExplicitlyDownloaded } from './meet-downloads-registry';
 import { prefetchCriticalMeetData, prefetchMeetData } from './meet-manager';
@@ -722,4 +723,51 @@ it('calls a browsed roster current again after a first download stopped before i
   await prefetchCriticalMeetData(browsed);
   const { lastSyncTime, athletesSyncedAt } = await getMeetData(browsed);
   expect(Math.min(lastSyncTime, athletesSyncedAt)).toBeGreaterThan(2_000);
+});
+
+it('fills the selected meet again when Clear Cache cancels its warm-up', async () => {
+  const browsed = 'Browsed Open';
+  const early = deferred<void>();
+  const slow = installMeetServer({
+    schedule: async () => early.promise.then(() => publicSchedule(143)),
+    roster: async () => early.promise.then(() => publicRoster(143)),
+  }, { retryReads: false });
+  const warming = prefetchCriticalMeetData(browsed);
+  await until(() => slow.asked().length >= 2);
+  await clearAllAthleteHistory();
+  const refilling = prefetchCriticalMeetData(browsed);
+  early.resolve();
+  expect([await warming, await refilling]).toEqual([false, true]);
+  const { schedule, athletes } = await getMeetData(browsed);
+  expect([schedule?.length, athletes.length]).toEqual([1, 1]);
+});
+
+it('does not call a shipped download synced after checking only its schedule', async () => {
+  installMeetServer({ schedule: () => publicSchedule(143), roster: () => publicRoster(143) });
+  await prefetchCriticalMeetData(meet);
+  await storeAsShippedBuild();
+  installMeetServer({ packageForMeet: withoutPass, schedule: () => publicSchedule(143), roster: refused, plainRoster: refused }, { retryReads: false });
+  await new SyncManager(meet).syncIfNeeded().catch(() => undefined);
+  expect(await getDownloadSyncTime(meet)).toBe(2_000);
+});
+
+it('completes a download whose stored results are damaged when the server empties the package', async () => {
+  const chunk = storedKeys().find((key) => key.startsWith(`${liftingResultsStorageKey(meet)}__chunk_`)) ?? '';
+  storeItem(chunk, 'AAAA');
+  jest.spyOn(console, 'warn').mockImplementation(() => {});
+  installMeetServer({ packageForMeet: () => taggedPackage([], '"empty"', { athletes: [], schedule: [], meet_results: [] }), history: () => [result(143)] });
+  await prefetchMeetData(meet);
+  expect(await snapshot()).toEqual(['9:00 AM', 143, 143]);
+  expect(await getDownloadSyncTime(meet)).toBeGreaterThan(0);
+});
+
+it('leaves the newer schedule on the Schedule tab when an older answer lands after a sync', async () => {
+  const early = deferred<ReturnType<typeof publicSchedule>>();
+  installMeetServer({ packageForMeet: () => fixture(146), history: () => [result(146)], schedule: () => early.promise }, { retryReads: false });
+  const scheduleTab = renderHook(() => useScheduleData(meet));
+  await flushEffects();
+  await act(() => prefetchMeetData(meet));
+  early.resolve(publicSchedule(143));
+  await flushEffects();
+  expect(scheduleTab.current.schedule[0]?.sessions[0]?.startTime).toBe('11:00 AM');
 });

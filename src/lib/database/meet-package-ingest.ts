@@ -5,7 +5,7 @@ import { normalizeAthleteName, uniqueAthleteNames } from '@/lib/athletes';
 import { storedMeetData, storedMeetResults } from '@/lib/database/meet-data-reads';
 import { athleteBestsSaved } from '@/lib/database/athlete-bests-store';
 import { meetLiftingResultsSaved } from '@/lib/database/meet-data-saves';
-import { liftingResultsCleared } from './lifting-results-blob';
+import { liftingResultsCleared, readableLiftingResults } from './lifting-results-blob';
 import { liftingResultsStorageKey } from './offline-storage-keys';
 import { isSchedule } from '@/lib/schedule-shape';
 import { losesRows, packageSnapshotSaved } from './meet-package-store';
@@ -14,7 +14,7 @@ import { type ApiMeetPackage, freshMeetPackage, type FreshMeetPackage, meetPacka
 import { reading } from '@/lib/api/meetcal-api';
 import { readApiAthletes, readApiLiftingResult } from '@/lib/api/api-athlete-mappers';
 import { mapApiSchedule } from '@/lib/api/api-meet-mappers';
-import { decoding, storage } from '@/lib/device-storage';
+import { decoding, loggedAs, storage } from '@/lib/device-storage';
 import { packageEtagCleared, storedPackageEtag } from './package-etags';
 import { namesWithChangedPackageData, packageYearBests, storedYearBests, yearBestsSaved } from './package-bests-snapshot';
 import { pendingNamesSaved } from './history-download-state';
@@ -85,6 +85,12 @@ const changedNamesRecorded = Effect.fnUntraced(function* (meet: MeetName, { resu
   return (yield* pendingNamesSaved(meet, changed)) ? changed : null;
 });
 
+const resultsToKeep = (meet: MeetName) =>
+  readableLiftingResults(liftingResultsStorageKey(meet)).pipe(
+    Effect.map((stored) => stored.length),
+    Effect.catchTag('StoredUnreadable', loggedAs(0, 'Dropping meet results that cannot be read:', 'warn')),
+  );
+
 export const meetPackageIngested = Effect.fnUntraced(function* (
   meet: MeetName,
   fresh: FreshMeetPackage,
@@ -104,16 +110,15 @@ export const meetPackageIngested = Effect.fnUntraced(function* (
     });
   }
   const { schedule, athletes } = keepsStored ? { schedule: stored.schedule ?? [], athletes: stored.athletes } : rows;
-  const keepsResults = keepsStored && results.length === 0;
-  const resultCount = keepsResults ? (yield* storedMeetResults(meet)).length : results.length;
+  const keptResults = keepsStored && results.length === 0 ? yield* resultsToKeep(meet) : 0;
   const changedNames = findChanges ? yield* changedNamesRecorded(meet, rows) : null;
 
-  yield* packageSnapshotSaved(meet, { schedule, athletes, etag: fresh.etag, resultCount, bestNames: Object.keys(yearBests) }, revision);
+  yield* packageSnapshotSaved(meet, { schedule, athletes, etag: fresh.etag, resultCount: keptResults || results.length, bestNames: Object.keys(yearBests) }, revision);
   if (previous && !scheduleResource.isEqual(previous, schedule)) moveCalendarEvents(meet, previous, schedule);
   yield* storage(async () => requireStored(await scheduleResource.publishFresh(schedule, meet)));
 
   if (results.length > 0) yield* meetLiftingResultsSaved(meet, results);
-  else if (!keepsResults) yield* liftingResultsCleared(liftingResultsStorageKey(meet));
+  else if (!keptResults) yield* liftingResultsCleared(liftingResultsStorageKey(meet));
 
   yield* athleteBestsSaved(yearBests);
   yield* yearBestsSaved(meet, yearBests);

@@ -21,6 +21,7 @@ const storedScheduleListed = Effect.fnUntraced(function* (meetId: string, now: n
 });
 
 const scheduleVerified = Effect.fnUntraced(function* (meetId: string, now: number, minIntervalMs: number) {
+  if (yield* isOfflineCopy(meetId)) return false;
   const entry = (yield* offlineStore).meets[meetId];
   if (!entry) return yield* inMeetTurn(meetId, storedScheduleListed(meetId, now));
   const age = now - entry.lastSyncTime;
