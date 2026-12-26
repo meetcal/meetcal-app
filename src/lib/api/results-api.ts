@@ -1,4 +1,5 @@
 import * as Effect from 'effect/Effect';
+import * as Semaphore from 'effect/Semaphore';
 
 import { normalizeAthleteName } from '@/lib/athletes';
 import type { AthleteMeetResult } from '@/data/types/athletes';
@@ -10,6 +11,9 @@ import { readApiLiftingResult, readAthleteLookup, mapApiYearBests, parseNamedBes
 export const NAMES_QUERY_CHUNK_SIZE = 40;
 
 export const SMALL_ROWS_NAMES_CHUNK_SIZE = 100;
+
+const BESTS_CONCURRENCY = 3;
+const bestsRequests = Semaphore.makeUnsafe(BESTS_CONCURRENCY);
 
 function chunkValues<T>(values: readonly T[], size: number): T[][] {
   if (values.length === 0) return [];
@@ -50,19 +54,25 @@ export const yearBestsByNames = Effect.fnUntraced(function* (
   cutoffDate: string = getHistoryCutoffDate(YEAR_BESTS_YEARS),
   { latestWhenEmpty = false }: YearBestsOptions = {},
 ) {
-  const byFoldedName = new Map<string, YearBests>();
-  for (const chunk of chunkValues(names, SMALL_ROWS_NAMES_CHUNK_SIZE)) {
-    const answer = yield* requested({
-      path: BESTS_PATH,
-      fn: 'results:bests',
-      kind: 'query',
-      args: { names: chunk, cutoffDate, latestWhenEmpty: latestWhenEmpty || undefined },
-    });
-    const answered = yield* reading(() =>
-      parseNamedBests(assertArray(answer, BESTS_PATH), BESTS_PATH).map(({ name, bests }) => [normalizeAthleteName(name), mapApiYearBests(bests)] as const),
-    );
-    for (const [foldedName, bests] of answered) byFoldedName.set(foldedName, bests);
-  }
+  const batches = yield* Effect.forEach(
+    chunkValues(names, SMALL_ROWS_NAMES_CHUNK_SIZE),
+    (chunk) =>
+      requested({
+        path: BESTS_PATH,
+        fn: 'results:bests',
+        kind: 'query',
+        args: { names: chunk, cutoffDate, latestWhenEmpty: latestWhenEmpty || undefined },
+      }).pipe(
+        bestsRequests.withPermits(1),
+        Effect.flatMap((answer) =>
+          reading(() =>
+            parseNamedBests(assertArray(answer, BESTS_PATH), BESTS_PATH).map(({ name, bests }) => [normalizeAthleteName(name), mapApiYearBests(bests)] as const),
+          ),
+        ),
+      ),
+    { concurrency: BESTS_CONCURRENCY },
+  );
+  const byFoldedName = new Map(batches.flat());
   const byName: Record<string, YearBests> = {};
   for (const name of names) {
     const bests = byFoldedName.get(normalizeAthleteName(name));

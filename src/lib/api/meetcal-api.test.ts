@@ -440,6 +440,35 @@ describe('meetcal API client error and auth boundaries', () => {
     expect(bests[`Athlete ${roster.length - 1}`]).toEqual({ bestSnatch: 1, bestCJ: 2, bestTotal: 3 });
   });
 
+  it('shares three bests requests across overlapping selections', async () => {
+    let active = 0;
+    let peak = 0;
+    installTransport(async () => {
+      active += 1;
+      peak = Math.max(peak, active);
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      active -= 1;
+      return [];
+    });
+    const roster = Array.from({ length: 800 }, (_, i) => `Athlete ${i}`);
+    await Promise.all([fetchApiYearBestsByNames(roster), fetchApiYearBestsByNames(roster.slice(200))]);
+    expect(peak).toBe(3);
+  });
+
+  it('stops the other bests requests when one fails', async () => {
+    const { transport } = installTransport(async ({ args }) => {
+      if (Array.isArray(args.names) && args.names[0] === 'Athlete 100') throw new Error('no answer');
+      return new Promise(() => {});
+    });
+    await expect(fetchApiYearBestsByNames(Array.from({ length: 600 }, (_, i) => `Athlete ${i}`))).rejects.toThrow('no answer');
+    const bests = transport.mock.calls.map(([call]) => call).filter(({ fn }) => fn === 'results:bests');
+    expect(bests.map(({ args, signal }) => [Array.isArray(args.names) && args.names[0], signal?.aborted])).toEqual([
+      ['Athlete 0', true],
+      ['Athlete 100', false],
+      ['Athlete 200', true],
+    ]);
+  });
+
   it('sorts a national start list by bests in 16 requests, not 40, and never over the API cap', async () => {
     const { dataCalls } = installTransport(answer([]));
     const roster = Array.from({ length: 1562 }, (_, i) => `Athlete ${i}`);
