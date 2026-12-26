@@ -3,9 +3,7 @@ import {
   utcCalendarDate,
 } from "@/utils/dateTime";
 import { parseMeetCalendarDay } from "@/utils/timezone";
-import {
-  formatDistanceToNow,
-} from "date-fns";
+import { formatDistanceToNow } from "date-fns/formatDistanceToNow";
 
 export type DownloadStatus = {
   isDownloaded: boolean;

@@ -21,11 +21,16 @@ export type ExportedBundle = {
 export type BundleBudget = {
   maxBytes: number;
   bannedPackages: readonly string[];
+  bannedEntryPoints: readonly RegExp[];
 };
 
 export const IOS_BUNDLE_BUDGET: BundleBudget = {
   maxBytes: IOS_HERMES_BUNDLE_BUDGET_BYTES,
   bannedPackages: PACKAGES_BANNED_FROM_THE_IOS_BUNDLE,
+  bannedEntryPoints: [
+    /\/node_modules\/date-fns\/index\.[cm]?js$/,
+    /\/node_modules\/convex\/dist\/(?:cjs|esm)\/(?:browser|server)\/index\.js$/,
+  ],
 };
 
 export function packageOfSource(source: string): string | null {
@@ -48,6 +53,9 @@ export function bundleProblems(bundle: ExportedBundle, budget: BundleBudget): st
   for (const source of bundle.sources) {
     const name = packageOfSource(source);
     if (name !== null && banned.has(name)) found.set(name, (found.get(name) ?? 0) + 1);
+    if (budget.bannedEntryPoints.some((pattern) => pattern.test(source))) {
+      problems.push(`The iOS bundle includes ${source}. Import only the modules the app uses.`);
+    }
   }
   for (const [name, files] of found) {
     problems.push(`The iOS bundle includes ${name} (${files} ${files === 1 ? 'file' : 'files'}), which must stay out of it.`);

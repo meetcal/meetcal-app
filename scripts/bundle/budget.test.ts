@@ -38,6 +38,22 @@ describe('bundleProblems', () => {
     ]);
   });
 
+  it('rejects whole entry points even under budget but allows the formatter and HTTP dependencies', () => {
+    const indexes = [
+      '/node_modules/date-fns/index.js',
+      '/node_modules/convex/dist/cjs/browser/index.js',
+      '/node_modules/a/node_modules/convex/dist/esm/server/index.js',
+    ];
+    const sources = [
+      ...indexes,
+      '/node_modules/date-fns/formatDistanceToNow.js',
+      '/node_modules/convex/dist/cjs/browser/http_client.js',
+      '/node_modules/convex/dist/cjs/server/api.js',
+      '/node_modules/convex/dist/cjs/values/index.js',
+    ];
+    expect(bundleProblems({ bytes: 1, sources }, IOS_BUNDLE_BUDGET)).toEqual(indexes.map((source) => expect.stringContaining(source)));
+  });
+
   it('fails each banned package once, counting its files, and not a package whose name only starts the same', () => {
     const sources = [
       ...appSources,
