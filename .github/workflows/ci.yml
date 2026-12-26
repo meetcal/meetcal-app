@@ -63,15 +63,9 @@ jobs:
       - name: Golden scraper snapshots
         run: bun run test:scrapers
 
-  unit:
-    name: Jest shard ${{ matrix.shard }}
+  test:
+    name: Unit tests
     runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        shard: [1, 2]
-    outputs:
-      shards: ${{ strategy.job-total }}
     steps:
       - uses: actions/checkout@v4
 
@@ -88,18 +82,11 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: ~/.cache/jest
-          key: jest-${{ runner.os }}-${{ matrix.shard }}-${{ hashFiles('bun.lock', 'package.json', 'babel.config.js', 'jest/**', 'patches/**') }}-${{ github.sha }}
-          restore-keys: jest-${{ runner.os }}-${{ matrix.shard }}-${{ hashFiles('bun.lock', 'package.json', 'babel.config.js', 'jest/**', 'patches/**') }}-
+          key: jest-${{ runner.os }}-${{ hashFiles('bun.lock', 'package.json', 'babel.config.js', 'jest/**', 'patches/**') }}-${{ github.sha }}
+          restore-keys: jest-${{ runner.os }}-${{ hashFiles('bun.lock', 'package.json', 'babel.config.js', 'jest/**', 'patches/**') }}-
 
       - name: Unit tests and coverage
-        run: bun run test:ci --maxWorkers=100% --coverage --coverageReporters=json --shard=${{ matrix.shard }}/${{ strategy.job-total }} --cacheDirectory="$HOME/.cache/jest"
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: jest-${{ matrix.shard }}
-          path: coverage/coverage-final.json
-          if-no-files-found: error
-          retention-days: 30
+        run: bun run test:coverage --maxWorkers=100% --cacheDirectory="$HOME/.cache/jest"
 
       - name: Save Jest's transform cache
         if: github.event_name != 'pull_request'
@@ -107,34 +94,6 @@ jobs:
         with:
           path: ~/.cache/jest
           key: ${{ steps.jest_cache.outputs.cache-primary-key }}
-
-  test:
-    name: Unit tests
-    needs: unit
-    if: ${{ !cancelled() }}
-    runs-on: ubuntu-latest
-    steps:
-      - name: Require every shard to pass
-        if: needs.unit.result != 'success'
-        run: exit 1
-
-      - uses: actions/checkout@v4
-
-      - name: Setup Bun
-        uses: oven-sh/setup-bun@v2
-        with:
-          bun-version: 1.4.0
-
-      - name: Install dependencies
-        run: bun install --frozen-lockfile
-
-      - uses: actions/download-artifact@v4
-        with:
-          pattern: jest-*
-          path: coverage
-
-      - name: Merge coverage
-        run: bun jest/merge-coverage.js ${{ needs.unit.outputs.shards }}
 
       - name: Coverage inventory
         run: bun .codex/skills/review-code-performance-tests/scripts/report-coverage-gaps.ts
