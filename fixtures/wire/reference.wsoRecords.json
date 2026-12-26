@@ -15,8 +15,16 @@
           "total_record": 210,
           "weight_class": "64kg",
           "wso": "Carolina",
-          "snatch_by": null,
-          "cj_by": null,
+          "snatch_by": {
+            "name": "Wso Holder",
+            "date": "2025-05-05",
+            "location": "Raleigh"
+          },
+          "cj_by": {
+            "name": "Standard",
+            "date": null,
+            "location": null
+          },
           "total_by": {
             "name": "Wso Holder",
             "date": "2025-05-05",

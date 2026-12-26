@@ -226,9 +226,10 @@ await routeQuery(page, "results:search", (args) => nameSuggestions([String(args.
 - `routeMutation(page, fn, answer)` and `routeAction(page, fn, answer)` do the same for
   mutations and actions.
 - Every value is compared with the function's recorded answers in `fixtures/wire/`
-  (`assertRecordedKeys` in `support/wire.ts`): a key all of them have and the value lacks, or
-  one none of them has, fails the test with the function's name, at any depth. A function
-  without a fixture cannot be mocked. So start from a recorded row: `wireRow(fn, overrides)`
+  by `assertRecordedKeys` in `support/wire.ts`. It checks required and unknown keys, answer
+  kinds, arrays, scalar types, nulls and the contents of embedded JSON strings. When a valid
+  value has no example yet, add a case to the shared fixtures and record the Convex answer.
+  A function without a fixture cannot be mocked. Start with `wireRow(fn, overrides)`
   and `wireAnswer(fn, args)`, or the rows built from them in `support/answers.ts` (`meetRow`,
   `resultRow`, `resultsOf`), and write only the values the test checks.
 - `errorAnswer(message)` is a function that ran and failed. It, `retryableResponse`,

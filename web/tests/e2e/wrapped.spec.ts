@@ -2,6 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { nameSuggestions, wrappedChoice, wrappedOf } from "./support/answers";
 import { mockAuth, mockSubscribedUser, routeQuery } from "./support/api";
 import { openApp } from "./support/app";
+import { wireAnswer } from "./support/wire";
 
 const TOP_MEET = "Athletic Lab Weightlifting Club 2026 March Madness Weightlifting Meet";
 const recapOf = (name: string) =>
@@ -78,6 +79,29 @@ test("picking one of several matching athletes asks again for that exact name", 
   await expect(listbox).toBeHidden();
   await expect(page.locator(".athlete-suggestions")).toBeHidden();
   await expect(athlete).toHaveAttribute("aria-expanded", "false");
+});
+
+test("public Wrapped sends the selected WSO and age category back unchanged", async ({ page }) => {
+  await mockAuth(page, { signedIn: false });
+  await routeSuggestions(page);
+  const selected = "Jordan Twin · Unknown WSO · Youth (2026)";
+  const calls = await routeWrapped(page, (args) => wireAnswer("results:wrapped", args));
+  await openApp(page, "/wrapped");
+  await build(page, "Jordan Twin");
+  const choices = page.getByRole("group", { name: "Matching athletes" });
+  await expect(choices.getByRole("button")).toHaveText([
+    "Jordan Twin · Carolina · Masters (2026)",
+    "Jordan Twin · Other Results (2026)",
+    selected,
+  ]);
+  await choices.getByRole("button", { name: selected }).click();
+  await expect(page.getByRole("heading", { name: "2026 Wrapped — Jordan Twin" })).toBeVisible();
+  await expect(page.locator(".data-metric-grid")).toContainText("184kg");
+  await expect(page.locator(".data-metric-grid")).toContainText("+34kg");
+  expect(calls).toEqual([
+    { query: "Jordan Twin", year: 2026 },
+    { query: selected, year: 2026, picked: true },
+  ]);
 });
 
 test("a cut list of matching athletes asks to type more of the name", async ({ page }) => {

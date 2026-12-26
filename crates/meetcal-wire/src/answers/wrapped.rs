@@ -77,8 +77,26 @@ mod tests {
                 "athlete",
                 "none",
                 "tooManyResults",
-                "narrow"
+                "narrow",
+                "ambiguous",
+                "athlete",
             ]
         );
+        let [
+            ..,
+            WrappedAnswer::Ambiguous { names, .. },
+            WrappedAnswer::Athlete { name, stats },
+        ] = answers.as_slice()
+        else {
+            panic!("Missing shared name and selection");
+        };
+        assert!(
+            names
+                .iter()
+                .any(|label| label == "Jordan Twin · Carolina · Masters (2026)")
+        );
+        assert_eq!(name, "Jordan Twin");
+        assert_eq!(stats.total_meets, 2);
+        assert_eq!(stats.improvement_from_first, Some(34.0));
     }
 }

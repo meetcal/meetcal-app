@@ -95,6 +95,47 @@
       "body": {
         "kind": "narrow"
       }
+    },
+    {
+      "args": {
+        "query": "Jordan Twin",
+        "year": 2026
+      },
+      "body": {
+        "kind": "ambiguous",
+        "names": [
+          "Jordan Twin · Carolina · Masters (2026)",
+          "Jordan Twin · Other Results (2026)",
+          "Jordan Twin · Unknown WSO · Youth (2026)"
+        ],
+        "truncated": false
+      }
+    },
+    {
+      "args": {
+        "query": "Jordan Twin · Unknown WSO · Youth (2026)",
+        "year": 2026,
+        "picked": true
+      },
+      "body": {
+        "kind": "athlete",
+        "name": "Jordan Twin",
+        "stats": {
+          "totalWeightLifted": 650,
+          "totalMeets": 2,
+          "makePercentage": 66.66666666666666,
+          "attemptsTaken": 12,
+          "bestSnatch": 82,
+          "bestCleanJerk": 102,
+          "bestTotal": 184,
+          "averageTotal": 167,
+          "topMeet": "Spring Twin Open",
+          "improvementFromFirst": 34,
+          "longestMakeStreak": 3,
+          "favoriteAttempt": 1,
+          "yearRank": "Rising Star"
+        }
+      }
     }
   ]
 }

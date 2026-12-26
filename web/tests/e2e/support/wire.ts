@@ -3,7 +3,8 @@ import { join } from "node:path";
 
 export type Fields = Record<string, unknown>;
 type Fixture = { function: string; encoding: "value" | "jsonText"; answers: Array<{ args: Fields; body: unknown }> };
-type KeySets = Map<string, string[][]>;
+type Shapes = { types: Map<string, Set<string>>; keys: Map<string, string[][]> };
+const emptyShapes = (): Shapes => ({ types: new Map(), keys: new Map() });
 
 const FIXTURES = join(process.cwd(), "../fixtures/wire");
 const loaded = new Map<string, Fixture>();
@@ -43,46 +44,62 @@ export function wireRow(fn: string, overrides: Fields = {}, at = "", args: Field
   return { ...row, ...overrides };
 }
 
-function parsedJson(value: string): unknown {
-  if (!/^\s*[[{]/.test(value)) return undefined;
-  try {
-    return JSON.parse(value);
-  } catch {
-    return undefined;
-  }
+function typeOf(value: unknown): string {
+  if (value === null) return "null";
+  if (Array.isArray(value)) return "array";
+  if (isFields(value) && typeof value.kind === "string") return `object<${value.kind}>`;
+  return typeof value;
 }
 
-function collectKeySets(value: unknown, path: string, into: KeySets) {
+function collectShapes(value: unknown, path: string, into: Shapes) {
+  const types = into.types.get(path) ?? new Set<string>();
+  types.add(typeOf(value));
+  into.types.set(path, types);
   if (Array.isArray(value)) {
-    for (const item of value) collectKeySets(item, `${path}[]`, into);
+    for (const item of value) collectShapes(item, `${path}[]`, into);
   } else if (isFields(value)) {
     const here = typeof value.kind === "string" ? `${path}<${value.kind}>` : path;
-    into.set(here, [...(into.get(here) ?? []), Object.keys(value)]);
-    for (const [key, field] of Object.entries(value)) collectKeySets(field, `${here}.${key}`, into);
-  } else if (typeof value === "string") {
-    const parsed = parsedJson(value);
-    if (parsed !== undefined) collectKeySets(parsed, path, into);
+    const keys = into.keys.get(here) ?? [];
+    keys.push(Object.keys(value));
+    into.keys.set(here, keys);
+    for (const [key, field] of Object.entries(value)) collectShapes(field, `${here}.${key}`, into);
+  } else if (typeof value === "string" && path.endsWith(".json")) {
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(value);
+    } catch {
+      types.add("invalid JSON");
+      return;
+    }
+    collectShapes(parsed, `${path} (decoded)`, into);
   }
 }
 
-const recordedKeys = new Map<string, KeySets>();
+const recordedShapes = new Map<string, Shapes>();
 
-function recordedKeySets(fn: string): KeySets {
-  const known = recordedKeys.get(fn);
+function shapesOf(fn: string): Shapes {
+  const known = recordedShapes.get(fn);
   if (known) return known;
-  const recorded: KeySets = new Map();
-  for (const { body } of fixtureOf(fn).answers) collectKeySets(body, "", recorded);
-  recordedKeys.set(fn, recorded);
+  const recorded = emptyShapes();
+  for (const { body } of fixtureOf(fn).answers) collectShapes(body, "", recorded);
+  recordedShapes.set(fn, recorded);
   return recorded;
 }
 
 export function assertRecordedKeys(fn: string, answer: unknown) {
-  const recorded = recordedKeySets(fn);
-  const mocked: KeySets = new Map();
-  collectKeySets(answer, "", mocked);
+  const recorded = shapesOf(fn);
+  const mocked = emptyShapes();
+  collectShapes(answer, "", mocked);
   const problems = new Set<string>();
-  for (const [path, keySets] of mocked) {
-    const known = recorded.get(path);
+  for (const [path, types] of mocked.types) {
+    const known = recorded.types.get(path);
+    if (!known) continue;
+    for (const type of types) {
+      if (!known.has(type)) problems.add(`${path || "the answer"} is ${type}, expected ${[...known].join(" or ")}`);
+    }
+  }
+  for (const [path, keySets] of mocked.keys) {
+    const known = recorded.keys.get(path);
     if (!known) continue;
     const allowed = new Set(known.flat());
     const required = [...allowed].filter((key) => known.every((keys) => keys.includes(key)));
