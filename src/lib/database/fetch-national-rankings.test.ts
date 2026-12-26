@@ -8,6 +8,7 @@ import { jsonTransportStub } from "@/test-support/json-transport-stub";
 import { setApiTransportForTests } from "@/lib/api/transport";
 import { subscribeTestUser } from "@/test-support/subscriber";
 import { writeBoundedCacheEntry } from "@/test-support/promised";
+import { promised } from "@/lib/effects";
 
 beforeEach(subscribeTestUser);
 
@@ -43,7 +44,7 @@ describe("nationalRankingsResource", () => {
       { name: null, total: 230, rank: 4 },
     ]);
 
-    const result = await nationalRankingsResource.revalidate("Open Men's 89kg");
+    const result = await promised(nationalRankingsResource.revalidate("Open Men's 89kg"));
 
     expect(result.data).toEqual([
       { id: 0, name: "Athlete A", total: 250, rank: 1 },
@@ -51,11 +52,11 @@ describe("nationalRankingsResource", () => {
       { id: 2, name: "Athlete B", total: 240, rank: 2 },
     ]);
     expect(result.lastUpdatedAt).toBe(2);
-    await expect(nationalRankingsResource.loadCached("Open Men's 89kg")).resolves.toEqual({
+    await expect(promised(nationalRankingsResource.loadCached("Open Men's 89kg"))).resolves.toEqual({
       data: result.data,
       lastUpdatedAt: 2,
     });
-    await expect(nationalRankingsResource.loadCached("Open Women's 71kg")).resolves.toEqual({
+    await expect(promised(nationalRankingsResource.loadCached("Open Women's 71kg"))).resolves.toEqual({
       data: [],
       lastUpdatedAt: 2,
     });
@@ -79,36 +80,36 @@ describe("nationalRankingsResource", () => {
     );
     mockGetJson.mockRejectedValue(new Error("network failed"));
 
-    await expect(nationalRankingsResource.loadCached("Open Women's 71kg")).resolves.toEqual({
+    await expect(promised(nationalRankingsResource.loadCached("Open Women's 71kg"))).resolves.toEqual({
       data: [{ id: 0, name: "Cached Athlete", total: 220, rank: 1 }],
       lastUpdatedAt: 1,
     });
-    const cachedWithoutRanks = await nationalRankingsResource.loadCached("Open Men's 89kg");
+    const cachedWithoutRanks = await promised(nationalRankingsResource.loadCached("Open Men's 89kg"));
     expect(cachedWithoutRanks?.data.map(({ rank }) => rank)).toEqual([1, 2, 2, 4]);
-    await expect(nationalRankingsResource.loadCached("Open Men's 102kg")).resolves.toBeNull();
+    await expect(promised(nationalRankingsResource.loadCached("Open Men's 102kg"))).resolves.toBeNull();
     const before = await AsyncStorage.getItem(OFFLINE_CACHE_KEYS.nationalRankings);
-    await expect(nationalRankingsResource.revalidate("Open Women's 71kg")).rejects.toThrow();
+    await expect(promised(nationalRankingsResource.revalidate("Open Women's 71kg"))).rejects.toThrow();
     await expect(AsyncStorage.getItem(OFFLINE_CACHE_KEYS.nationalRankings)).resolves.toBe(before);
   });
 
   it("keeps the saved rankings when an answer comes without ranks", async () => {
     mockGetJson.mockResolvedValueOnce([{ name: "Athlete A", total: 250, rank: 1 }]);
-    const saved = await nationalRankingsResource.revalidate("Open Men's 89kg");
+    const saved = await promised(nationalRankingsResource.revalidate("Open Men's 89kg"));
     mockGetJson.mockResolvedValue([{ name: "Athlete A", total: 250 }]);
 
-    await expect(nationalRankingsResource.revalidate("Open Men's 89kg")).rejects.toThrow("missing fields: rank");
-    await expect(nationalRankingsResource.loadCached("Open Men's 89kg")).resolves.toMatchObject({ data: saved.data });
+    await expect(promised(nationalRankingsResource.revalidate("Open Men's 89kg"))).rejects.toThrow("missing fields: rank");
+    await expect(promised(nationalRankingsResource.loadCached("Open Men's 89kg"))).resolves.toMatchObject({ data: saved.data });
   });
 
   it(`keeps only the ${MAX_CACHED_RANKING_CLASSES} most recently viewed classes`, async () => {
     mockGetJson.mockResolvedValue([{ name: "Athlete A", total: 250, rank: 1 }]);
     for (let i = 0; i <= MAX_CACHED_RANKING_CLASSES; i += 1) {
-      await nationalRankingsResource.revalidate(`Class ${i}`);
+      await promised(nationalRankingsResource.revalidate(`Class ${i}`));
     }
-    await expect(nationalRankingsResource.loadCached("Class 0")).resolves.toBeNull();
-    await expect(nationalRankingsResource.loadCached("Class 1")).resolves.not.toBeNull();
+    await expect(promised(nationalRankingsResource.loadCached("Class 0"))).resolves.toBeNull();
+    await expect(promised(nationalRankingsResource.loadCached("Class 1"))).resolves.not.toBeNull();
     await expect(
-      nationalRankingsResource.loadCached(`Class ${MAX_CACHED_RANKING_CLASSES}`),
+      promised(nationalRankingsResource.loadCached(`Class ${MAX_CACHED_RANKING_CLASSES}`)),
     ).resolves.not.toBeNull();
   });
 });

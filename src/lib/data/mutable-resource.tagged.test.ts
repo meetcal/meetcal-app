@@ -1,5 +1,6 @@
 import { type TaggedFresh } from "@/lib/data/mutable-resource";
 import { createPromisedResource } from "@/test-support/promised-resource";
+import { promised } from "@/lib/effects";
 
 type Rows = { rows: number[] };
 
@@ -27,7 +28,7 @@ describe("tagged revalidation", () => {
       cached,
       answer: { status: "unchanged" },
     });
-    const result = await resource.revalidate();
+    const result = await promised(resource.revalidate());
     expect(fetch).toHaveBeenCalledWith('"v1"');
     expect(result).toEqual({ data: { rows: [1] }, changed: false, lastUpdatedAt: 10, source: "network", tag: '"v1"' });
     expect(result.data).toBe(cached.data);
@@ -40,7 +41,7 @@ describe("tagged revalidation", () => {
       cached: null,
       answer: { status: "fresh", data: { rows: [2] }, tag: '"v2"' },
     });
-    const result = await resource.revalidate();
+    const result = await promised(resource.revalidate());
     expect(fetch).toHaveBeenCalledWith(null);
     expect(result).toMatchObject({ data: { rows: [2] }, changed: true, tag: '"v2"' });
     expect(persist).toHaveBeenCalledWith({ rows: [2] }, '"v2"');
@@ -51,7 +52,7 @@ describe("tagged revalidation", () => {
       cached: { data: { rows: [1] }, lastUpdatedAt: 10, tag: '"v1"' },
       answer: { status: "fresh", data: { rows: [2] }, tag: '"v2"' },
     });
-    const result = await resource.revalidate();
+    const result = await promised(resource.revalidate());
     expect(result).toMatchObject({ data: { rows: [2] }, changed: true, lastUpdatedAt: 99, tag: '"v2"' });
     expect(persist).toHaveBeenCalledWith({ rows: [2] }, '"v2"');
   });
@@ -62,7 +63,7 @@ describe("tagged revalidation", () => {
       answer: { status: "fresh", data: { rows: [1] }, tag: '"v1"' },
       isEqual: () => true,
     });
-    const result = await resource.revalidate();
+    const result = await promised(resource.revalidate());
     expect(result).toMatchObject({ changed: false, tag: '"v1"', stored: true });
     expect(persist).toHaveBeenCalledWith({ rows: [1] }, '"v1"');
   });
@@ -72,7 +73,7 @@ describe("tagged revalidation", () => {
       cached: { data: { rows: [1] }, lastUpdatedAt: 10, tag: '"v1"' },
       answer: { status: "fresh", data: { rows: [1] }, tag: '"v1"' },
     });
-    const result = await resource.revalidate();
+    const result = await promised(resource.revalidate());
     expect(result.changed).toBe(false);
     expect(isEqual).not.toHaveBeenCalled();
     expect(persist).not.toHaveBeenCalled();
@@ -80,7 +81,7 @@ describe("tagged revalidation", () => {
 
   it("rejects an unchanged answer to a read that held nothing", async () => {
     const { resource } = taggedResource({ cached: null, answer: { status: "unchanged" } });
-    await expect(resource.revalidate()).rejects.toThrow("answered unchanged with nothing cached");
+    await expect(promised(resource.revalidate())).rejects.toThrow("answered unchanged with nothing cached");
   });
 
   it("tells subscribers about an unchanged answer, so every mounted copy settles", async () => {
@@ -92,7 +93,7 @@ describe("tagged revalidation", () => {
     });
     const listener = jest.fn();
     resource.subscribe("tagged-subscribed", listener);
-    await resource.revalidate();
+    await promised(resource.revalidate());
     expect(listener).toHaveBeenCalledWith(expect.objectContaining({ data: cached.data, changed: false, tag: '"v1"' }));
   });
 });

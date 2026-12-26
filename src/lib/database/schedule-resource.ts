@@ -11,8 +11,8 @@ import { storedScheduleOrEmpty } from "@/lib/database/meet-data-reads";
 import { meetSaveRecorded, scheduleVerified } from "@/lib/database/meet-data-saves";
 import { scheduleStorageKey } from "@/lib/database/offline-storage-keys";
 import { getMeetWriteGeneration, inMeetTurn } from "@/lib/database/offline-store-index";
-import { storage, storedText } from "@/lib/device-storage";
-import { bugsAsFailures } from "@/lib/effects";
+import { StorageFailed, storage, storedText } from "@/lib/device-storage";
+import { bugsAsFailures, caught, thrownError } from "@/lib/effects";
 import { devLog } from "@/lib/logger";
 import { isSchedule, scheduleShapeProblem } from "@/lib/schedule-shape";
 import type { Schedule } from "@/types/schedule";
@@ -120,12 +120,15 @@ export const scheduleResource = createMutableResource<Schedule, [MeetName]>({
   markVerified: (meet) => scheduleVerified(meet),
 });
 
-export function requireStored(result: ResourceRevalidation<Schedule>): void {
-  if (result.stored === false) throw result.storeError;
-}
+export const storeRequired = ({ stored, storeError }: ResourceRevalidation<Schedule>): Effect.Effect<void, StorageFailed> =>
+  stored === false ? Effect.fail(new StorageFailed(caught(storeError))) : Effect.void;
 
 export function primeScheduleFetch(meet: string): void {
-  scheduleResource.revalidate(meet).catch((error: unknown) => {
-    devLog("Launch schedule read failed; the Schedule tab asks again", { meet, error });
-  });
+  Effect.runFork(
+    scheduleResource.revalidate(meet).pipe(
+      Effect.catch((failure) =>
+        Effect.sync(() => devLog("Launch schedule read failed; the Schedule tab asks again", { meet, error: thrownError(failure) })),
+      ),
+    ),
+  );
 }

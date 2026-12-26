@@ -1,4 +1,5 @@
 import { createPromisedResource } from "@/test-support/promised-resource";
+import { promised } from "@/lib/effects";
 
 describe("createMutableResource", () => {
   it("persists fresh data when it differs from cached data", async () => {
@@ -19,7 +20,7 @@ describe("createMutableResource", () => {
       },
     });
 
-    const result = await resource.revalidate();
+    const result = await promised(resource.revalidate());
 
     expect(result.changed).toBe(true);
     expect(result.data).toEqual({ value: 2 });
@@ -41,7 +42,7 @@ describe("createMutableResource", () => {
       },
     });
 
-    const result = await resource.revalidate();
+    const result = await promised(resource.revalidate());
 
     expect(result.changed).toBe(false);
     expect(result.data).toEqual({ value: 1 });
@@ -63,7 +64,7 @@ describe("createMutableResource", () => {
       },
     });
 
-    const result = await resource.revalidate();
+    const result = await promised(resource.revalidate());
 
     expect(result).toMatchObject({ stored: false, storeError: diskFull });
 
@@ -90,7 +91,7 @@ describe("createMutableResource", () => {
       keepCached: (_cached, fresh) => fresh.length === 0,
     });
 
-    const result = await resource.revalidate();
+    const result = await promised(resource.revalidate());
 
     expect(result).toEqual({ data: [1, 2], changed: false, lastUpdatedAt: 10, source: "network", tag: null });
     expect(persist).not.toHaveBeenCalled();
@@ -109,7 +110,7 @@ describe("createMutableResource", () => {
       keepCached: () => true,
     });
 
-    const result = await resource.revalidate();
+    const result = await promised(resource.revalidate());
 
     expect(result.data).toEqual([]);
     expect(result.changed).toBe(true);
@@ -133,7 +134,7 @@ describe("createMutableResource", () => {
     it("is stored and handed to every subscriber when it changed", async () => {
       const { resource, persist, markVerified, listener } = resourceHolding({ value: 1 });
 
-      await expect(resource.publishFresh({ value: 2 }, "key")).resolves.toMatchObject({ changed: true, stored: true });
+      await expect(promised(resource.publishFresh({ value: 2 }, "key"))).resolves.toMatchObject({ changed: true, stored: true });
 
       expect(persist).toHaveBeenCalledWith({ value: 2 }, "key");
       expect(markVerified).not.toHaveBeenCalled();
@@ -143,7 +144,7 @@ describe("createMutableResource", () => {
     it("only marks the stored copy current when it is the same", async () => {
       const { resource, persist, markVerified } = resourceHolding({ value: 1 });
 
-      await expect(resource.publishFresh({ value: 1 }, "key")).resolves.toMatchObject({ changed: false });
+      await expect(promised(resource.publishFresh({ value: 1 }, "key"))).resolves.toMatchObject({ changed: false });
 
       expect(persist).not.toHaveBeenCalled();
       expect(markVerified).toHaveBeenCalledWith("key");
@@ -153,7 +154,7 @@ describe("createMutableResource", () => {
       const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
       const { resource, markVerified } = resourceHolding({ value: 1 });
       markVerified.mockRejectedValueOnce(new Error("SQLITE_FULL"));
-      await expect(resource.revalidate("key")).resolves.toMatchObject({ changed: false, data: { value: 1 } });
+      await expect(promised(resource.revalidate("key"))).resolves.toMatchObject({ changed: false, data: { value: 1 } });
       warn.mockRestore();
     });
   });
@@ -179,8 +180,8 @@ describe("createMutableResource", () => {
     });
 
     const [first, second] = await Promise.all([
-      resource.revalidate(),
-      resource.revalidate(),
+      promised(resource.revalidate()),
+      promised(resource.revalidate()),
     ]);
 
     expect(first.data).toEqual({ value: 3 });

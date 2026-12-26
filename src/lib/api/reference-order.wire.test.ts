@@ -6,6 +6,7 @@ import { itemAt } from '@/test-support/checked-access';
 import { isClockCall } from '@/test-support/json-transport-stub';
 import { subscribeTestUser } from '@/test-support/subscriber';
 import { setApiTransportForTests } from './transport';
+import { promised } from '@/lib/effects';
 
 jest.mock('@/lib/networkUtils', () => ({ isNetworkAvailable: jest.fn(async () => true) }));
 
@@ -28,19 +29,19 @@ describe("the app keeps the server's weight-class order (fixtures/wire)", () => 
 
   it('lists records as the server sent them', async () => {
     serve('reference:records');
-    const { data } = await federationRecordsResource.revalidate('USAW');
+    const { data } = await promised(federationRecordsResource.revalidate('USAW'));
     expect(weightClasses(data.Senior?.Men)).toEqual(SERVER_ORDER);
   });
 
   it('lists standards as the server sent them', async () => {
     serve('reference:standards');
-    const { data } = await standardsResource.revalidate();
+    const { data } = await promised(standardsResource.revalidate());
     expect(weightClasses(data.junior?.men)).toEqual(['88kg', ...SERVER_ORDER]);
   });
 
   it('lists WSO records as the server sent them', async () => {
     serve('reference:wsoRecords');
-    const { data } = await wsoRecordsResource.revalidate('Carolina', 'Senior', 'Men');
+    const { data } = await promised(wsoRecordsResource.revalidate('Carolina', 'Senior', 'Men'));
     expect(weightClasses(data.Senior?.Men)).toEqual(SERVER_ORDER);
   });
 });

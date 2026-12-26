@@ -10,6 +10,7 @@ import { isolateApiTests } from '@/test-support/api-test-state';
 import { fetchAthletesWithSession, fetchRosterTagged } from '@/test-support/promised';
 import { answer, installTransport } from '@/test-support/recording-transport';
 import { clearStorage } from '@/test-support/stored';
+import { promised } from '@/lib/effects';
 
 isolateApiTests();
 
@@ -27,7 +28,7 @@ describe('a meet mocked in development', () => {
   it('shows its mock schedule, session athletes and start list without asking the server', async () => {
     const { transport } = installTransport(answer([]));
 
-    expect((await scheduleResource.revalidate(MOCKED)).data).toEqual(getMockSchedule(MOCKED));
+    expect((await promised(scheduleResource.revalidate(MOCKED))).data).toEqual(getMockSchedule(MOCKED));
     await expect(fetchAthletesWithSession(MOCKED, 1, 'Red')).resolves.toEqual(getMockAthletesWithSession(MOCKED, 1, 'Red'));
     await expect(fetchRosterTagged(MOCKED, null)).resolves.toMatchObject({ value: getMockAthletesWithSession(MOCKED) });
     expect(transport).not.toHaveBeenCalled();
@@ -37,7 +38,7 @@ describe('a meet mocked in development', () => {
     const { dataCalls } = installTransport(answer([]));
 
     await expect(fetchAthletesWithSession(OTHER, 1, 'Red')).resolves.toEqual([]);
-    await scheduleResource.revalidate(OTHER);
+    await promised(scheduleResource.revalidate(OTHER));
     expect(dataCalls().map((call) => call.fn)).toEqual(['meets:athletesSessions', 'meets:schedule']);
   });
 });

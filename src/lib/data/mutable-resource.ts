@@ -3,7 +3,8 @@ import * as Effect from "effect/Effect";
 import * as Result from "effect/Result";
 
 import { accessPassGeneration } from "@/lib/api/premium-queries";
-import { bugsAsFailures, promised, thrownError } from "@/lib/effects";
+import { joined, type Flights } from "@/lib/data/flights";
+import { bugsAsFailures, thrownError } from "@/lib/effects";
 import { isRecord } from "@/lib/is-record";
 
 export type ResourceSource = "cache" | "network";
@@ -59,14 +60,14 @@ export type ResourceRevalidation<T> = {
 
 export type MutableResource<T, TParams extends readonly unknown[]> = {
   getKey: (...params: TParams) => string;
-  loadCached: (...params: TParams) => Promise<ResourceCacheEntry<T> | null>;
-  revalidate: (...params: TParams) => Promise<ResourceRevalidation<T>>;
+  loadCached: (...params: TParams) => Loading<ResourceCacheEntry<T> | null>;
+  revalidate: (...params: TParams) => Loading<ResourceRevalidation<T>>;
   revalidateWithCached(
     cached: ResourceCacheEntry<T> | null,
     ...params: TParams
-  ): Promise<ResourceRevalidation<T>>;
-  revalidateShown(shown: ResourceCacheEntry<T>, ...params: TParams): Promise<ResourceRevalidation<T>>;
-  publishFresh(data: T, ...params: TParams): Promise<ResourceRevalidation<T>>;
+  ): Loading<ResourceRevalidation<T>>;
+  revalidateShown(shown: ResourceCacheEntry<T>, ...params: TParams): Loading<ResourceRevalidation<T>>;
+  publishFresh(data: T, ...params: TParams): Loading<ResourceRevalidation<T>>;
   subscribe: (key: string, listener: (result: ResourceRevalidation<T>) => void) => () => void;
   isEqual(left: T, right: T): boolean;
 };
@@ -133,14 +134,12 @@ class AccountChanged extends Data.TaggedError("AccountChanged")<{ message: strin
 
 const asked = <A>(work: () => Loading<A>) => Effect.suspend(work).pipe(bugsAsFailures);
 
-type InFlight<T> = Promise<ResourceRevalidation<T>>;
-
 export function createMutableResource<T, TParams extends readonly unknown[]>(
   config: MutableResourceConfig<T, TParams>,
 ): MutableResource<T, TParams> {
   const isEqual = config.isEqual ?? defaultIsEqual<T>;
   const source = asTagged(config.source);
-  const inFlightRequests = new Map<string, InFlight<T>>();
+  const inFlightRequests: Flights<ResourceRevalidation<T>, Error> = new Map();
   const listeners = new Map<string, Set<(result: ResourceRevalidation<T>) => void>>();
 
   const generation = config.publicRead ? () => 0 : accessPassGeneration;
@@ -275,17 +274,12 @@ export function createMutableResource<T, TParams extends readonly unknown[]>(
     cached: ResourceCacheEntry<T> | null | undefined,
     origin: ComparisonOrigin,
     params: TParams,
-  ): InFlight<T> => {
-    const key = config.getKey(...params);
-    const owner = generation();
-    const flight = `${owner}:${key}`;
-    const existingRequest = inFlightRequests.get(flight);
-    if (existingRequest) return existingRequest;
-
-    const request = promised(revalidated(key, cached, origin, params, owner)).finally(() => inFlightRequests.delete(flight));
-    inFlightRequests.set(flight, request);
-    return request;
-  };
+  ) =>
+    asked(() => {
+      const key = config.getKey(...params);
+      const owner = generation();
+      return joined(inFlightRequests, `${owner}:${key}`, revalidated(key, cached, origin, params, owner).pipe(bugsAsFailures));
+    });
 
   const freshPublished = Effect.fnUntraced(function* (data: T, params: TParams) {
     const owner = generation();
@@ -294,11 +288,11 @@ export function createMutableResource<T, TParams extends readonly unknown[]>(
 
   return {
     getKey: (...params) => config.getKey(...params),
-    loadCached: async (...params) => promised(cachedEntry(params, generation())),
-    revalidate: async (...params) => revalidateAgainst(undefined, "disk", params),
-    revalidateWithCached: async (cached, ...params) => revalidateAgainst(cached, "disk", params),
-    revalidateShown: async (shown, ...params) => revalidateAgainst(shown, "screen", params),
-    publishFresh: async (data, ...params) => promised(freshPublished(data, params)),
+    loadCached: (...params) => asked(() => cachedEntry(params, generation())),
+    revalidate: (...params) => revalidateAgainst(undefined, "disk", params),
+    revalidateWithCached: (cached, ...params) => revalidateAgainst(cached, "disk", params),
+    revalidateShown: (shown, ...params) => revalidateAgainst(shown, "screen", params),
+    publishFresh: (data, ...params) => asked(() => freshPublished(data, params)),
     subscribe: (key, listener) => {
       let keyListeners = listeners.get(key);
       if (!keyListeners) {

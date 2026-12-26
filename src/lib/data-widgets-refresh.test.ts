@@ -1,3 +1,5 @@
+import * as Effect from "effect/Effect";
+
 import {
   afterLaunchSettles,
   createDataWidgetRefresher,
@@ -6,9 +8,11 @@ import {
   resetLaunchWaitForTests,
   DATA_WIDGET_REFRESH_MIN_INTERVAL_MS,
   DATA_WIDGET_SOURCE_MAX_AGE_MS,
-  readWidgetSource,
+  dataWidgetSource,
+  widgetSource,
   type DataWidgetRefreshDeps,
 } from "@/lib/data-widgets-refresh";
+import { attempting, promised } from "@/lib/effects";
 import type { MutableResource } from "@/lib/data/mutable-resource";
 import {
   buildLockedDataWidgetPayloads,
@@ -17,7 +21,11 @@ import {
   type DataWidgetSourceData,
   type WidgetSettings,
 } from "@/utils/dataWidgets";
+import { flushPromises } from "@/test-support/async";
 import { itemAt } from "@/test-support/checked-access";
+import { qualifyingTotalsResource } from "@/lib/database/fetch-qualifying-totals";
+import { standardsResource } from "@/lib/database/fetch-standards";
+import { intlRankingsResource } from "@/lib/database/fetchIntlRankings";
 
 const source: DataWidgetSourceData = {
   totalsData: {
@@ -414,7 +422,7 @@ describe("createDataWidgetRefresher", () => {
   });
 });
 
-describe("readWidgetSource", () => {
+describe("widgetSource", () => {
   const now = 10 * DATA_WIDGET_SOURCE_MAX_AGE_MS;
 
   function resource(
@@ -423,14 +431,16 @@ describe("readWidgetSource", () => {
   ): MutableResource<string, []> {
     return {
       getKey: () => "key",
-      loadCached: jest.fn(async () => cached),
+      loadCached: jest.fn(() => Effect.succeed(cached)),
       revalidate: jest.fn(),
-      revalidateWithCached: jest.fn(async () => ({
-        data: await revalidate(),
-        changed: true,
-        lastUpdatedAt: now,
-        source: "network" as const,
-      })),
+      revalidateWithCached: jest.fn(() =>
+        attempting(async () => ({
+          data: await revalidate(),
+          changed: true,
+          lastUpdatedAt: now,
+          source: "network" as const,
+        })),
+      ),
       revalidateShown: jest.fn(),
       publishFresh: jest.fn(),
       subscribe: jest.fn(() => () => {}),
@@ -440,7 +450,7 @@ describe("readWidgetSource", () => {
 
   it("uses a fresh cached copy without a network request", async () => {
     const r = resource({ data: "cached", lastUpdatedAt: now - 1 }, async () => "fresh");
-    await expect(readWidgetSource(r, now, new Map())).resolves.toBe("cached");
+    await expect(promised(widgetSource(r, now, new Map()))).resolves.toBe("cached");
     expect(r.revalidateWithCached).not.toHaveBeenCalled();
   });
 
@@ -449,7 +459,7 @@ describe("readWidgetSource", () => {
       { data: "cached", lastUpdatedAt: now - DATA_WIDGET_SOURCE_MAX_AGE_MS },
       async () => "fresh",
     );
-    await expect(readWidgetSource(r, now, new Map())).resolves.toBe("fresh");
+    await expect(promised(widgetSource(r, now, new Map()))).resolves.toBe("fresh");
   });
 
   it("does not refetch an unchanged table on every refresh once its stamp is old", async () => {
@@ -457,11 +467,11 @@ describe("readWidgetSource", () => {
     const r = resource(stale, async () => "same");
     const log = new Map<string, number>();
 
-    await expect(readWidgetSource(r, now, log)).resolves.toBe("same");
-    await expect(readWidgetSource(r, now + 60_000, log)).resolves.toBe("same");
+    await expect(promised(widgetSource(r, now, log))).resolves.toBe("same");
+    await expect(promised(widgetSource(r, now + 60_000, log))).resolves.toBe("same");
     expect(r.revalidateWithCached).toHaveBeenCalledTimes(1);
 
-    await expect(readWidgetSource(r, now + DATA_WIDGET_SOURCE_MAX_AGE_MS, log)).resolves.toBe("same");
+    await expect(promised(widgetSource(r, now + DATA_WIDGET_SOURCE_MAX_AGE_MS, log))).resolves.toBe("same");
     expect(r.revalidateWithCached).toHaveBeenCalledTimes(2);
   });
 
@@ -470,7 +480,7 @@ describe("readWidgetSource", () => {
       throw new Error("Offline");
     });
     const log = new Map<string, number>();
-    await readWidgetSource(r, now, log);
+    await promised(widgetSource(r, now, log));
     expect(log.size).toBe(0);
   });
 
@@ -478,14 +488,52 @@ describe("readWidgetSource", () => {
     const r = resource({ data: "cached", lastUpdatedAt: null }, async () => {
       throw new Error("Offline");
     });
-    await expect(readWidgetSource(r, now, new Map())).resolves.toBe("cached");
+    await expect(promised(widgetSource(r, now, new Map()))).resolves.toBe("cached");
+  });
+
+  it("compares the server's answer with the stored copy it read", async () => {
+    const stale = { data: "cached", lastUpdatedAt: null };
+    const r = resource(stale, async () => "fresh");
+    await promised(widgetSource(r, now, new Map()));
+    expect(r.revalidateWithCached).toHaveBeenCalledWith(stale);
+  });
+
+  it("asks the server when the stored copy cannot be read", async () => {
+    const r = { ...resource(null, async () => "fresh"), loadCached: () => Effect.fail(new Error("disk")) };
+    await expect(promised(widgetSource(r, now, new Map()))).resolves.toBe("fresh");
   });
 
   it("is null with neither cache nor network", async () => {
     const r = resource(null, async () => {
       throw new Error("Offline");
     });
-    await expect(readWidgetSource(r, now, new Map())).resolves.toBeNull();
+    await expect(promised(widgetSource(r, now, new Map()))).resolves.toBeNull();
+  });
+});
+
+describe("dataWidgetSource", () => {
+  const TABLES = [qualifyingTotalsResource, standardsResource, intlRankingsResource];
+
+  afterEach(() => jest.restoreAllMocks());
+
+  it.each([0, 1, 2])("is nothing, not a partial set, when table %i cannot be read", async (missing) => {
+    TABLES.forEach((table, index) => {
+      jest.spyOn(table, "loadCached").mockReturnValue(Effect.succeed(null));
+      jest
+        .spyOn(table, "revalidateWithCached")
+        .mockReturnValue(index === missing ? Effect.fail(new Error("Offline")) : Effect.succeed({ data: [{}] } as never));
+    });
+    await expect(promised(dataWidgetSource(0))).resolves.toBeNull();
+  });
+
+  it("asks for the three tables at the same time", async () => {
+    const waiting = TABLES.map((table) => {
+      jest.spyOn(table, "loadCached").mockReturnValue(Effect.succeed(null));
+      return jest.spyOn(table, "revalidateWithCached").mockReturnValue(Effect.never);
+    });
+    void promised(dataWidgetSource(0));
+    await flushPromises();
+    waiting.forEach((asked) => expect(asked).toHaveBeenCalledTimes(1));
   });
 });
 
