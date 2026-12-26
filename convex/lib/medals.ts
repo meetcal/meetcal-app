@@ -31,6 +31,8 @@ const GROUP_KEYS: Record<GroupKind, (entry: RosterEntry) => string> = {
   wso: (entry) => normalizeName(entry.wso ?? ''),
 };
 
+export const groupKeyOf = (entry: RosterEntry, kind: GroupKind): string => GROUP_KEYS[kind](entry) || JSON.stringify(['no group', GROUP_KEYS.club(entry)]);
+
 const areAlike = <T>(entries: readonly T[], identityOf: (entry: T) => string): boolean => new Set(entries.map(identityOf)).size === 1;
 
 export const areInOneGroup = (entries: readonly RosterEntry[], kind: GroupKind): boolean => areAlike(entries, GROUP_KEYS[kind]);
