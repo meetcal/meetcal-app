@@ -68,7 +68,7 @@ describe("per-session roster caches", () => {
     jest.mocked(AsyncStorage.getItem).mockRejectedValueOnce(disk);
 
     await expect(getSessionAthletesFromMeetCache("Merge Meet" as never, 12, "Red")).resolves.toEqual([]);
-    expect(logged).toHaveBeenCalledWith("Error getting session athletes from meet package:", disk);
+    expect(logged).toHaveBeenCalledWith("Error getting session athletes from meet cache:", disk);
     logged.mockRestore();
   });
 

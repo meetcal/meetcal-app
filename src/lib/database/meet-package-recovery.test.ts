@@ -2,6 +2,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Effect from 'effect/Effect';
 import { createElement, useEffect } from 'react';
 import { act } from 'react-test-renderer';
+import { useAttemptEstimates } from '@/hooks/useAttemptEstimates';
 import { useScheduleData } from '@/hooks/useScheduleData';
 import { useStartListData } from '@/hooks/useStartListData';
 import { setApiTransportForTests } from '@/lib/api/transport';
@@ -207,6 +208,20 @@ it('does not write a session roster that was requested before a clear', async ()
   await clearMeetData(meet);
   await saveSessionAthletes(meet, 1, 'Blue', [athlete], requestedAt);
   expect(await AsyncStorage.getItem(getSessionAthletesKey(meet, 1, 'Blue'))).toBeNull();
+});
+
+it('does not store session athletes the estimator asked for before a clear', async () => {
+  await clearMeetData(meet);
+  const answer = deferred<ReturnType<typeof publicRoster>>();
+  const server = installMeetServer({ roster: () => answer.promise }, { retryReads: false });
+  renderHook(() => useAttemptEstimates({ meet, sessionNumber: 1, platform: 'Blue', hasValidParams: true }));
+  await flushEffects();
+  expect(server.asked()).toEqual(['meets:athletesSessions']);
+  await clearMeetData(meet);
+  answer.resolve(publicRoster(143));
+  await flushEffects();
+  expect(server.asked()).toEqual(['meets:athletesSessions', 'results:recent']);
+  expect(storedItem(getSessionAthletesKey(meet, 1, 'Blue'))).toBeUndefined();
 });
 
 it('drops the old results when the corrected package has none', async () => {

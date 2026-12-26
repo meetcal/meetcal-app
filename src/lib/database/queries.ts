@@ -62,7 +62,7 @@ const rosterRead = Effect.fnUntraced(function* (meet: MeetName, knownTag: string
   return yield* taggedRoster(meet, knownTag, joinScope).pipe(Effect.catch((failure) => untaggedRoster(meet, failure)));
 });
 
-export const latestRoster = (meet: MeetName, knownTag: string | null) =>
+export const latestRoster = (meet: MeetName, knownTag: string | null): Effect.Effect<RosterAnswer, ReadFailure> =>
   Effect.suspend(() => {
     const joinScope = packageRevision(meet);
     return joined(rostersInFlight, `${joinScope}:${meet}\u0000${knownTag ?? ''}`, rosterRead(meet, knownTag, joinScope));

@@ -459,7 +459,7 @@ describe("useStartListData", () => {
     ["the new rows", () => FRESH.athletes, FRESH],
     ["the stored rows when the server has no roster", () => [], CACHED],
   ])("shows %s, and stores nothing, when it cannot tell whether the meet is saved offline", async (_case, roster, expected) => {
-    jest.mocked(fetchAthletesWithSession).mockResolvedValue(roster());
+    mockRoster.mockResolvedValue(roster());
     cache(0);
     const readItem = jest.mocked(AsyncStorage.getItem).getMockImplementation()!;
     jest.mocked(AsyncStorage.getItem).mockImplementation(async (key) => {
