@@ -38,8 +38,13 @@ function ResultsPlaceholder({
           <ActivityIndicator size="large" color={colors.secondaryText} />
           <LoadingLabel label="" style={[styles.loadingLabel, { color: colors.secondaryText }]} />
         </View>
-      ) : results.loadFailed ? (
-        <LoadFailureState subject="Results List" isOffline={isOffline} onRetry={results.retryLoad} />
+      ) : results.loadError !== null ? (
+        <LoadFailureState
+          subject="Results List"
+          isOffline={isOffline}
+          error={results.loadError}
+          onRetry={results.retryLoad}
+        />
       ) : (
         <View style={styles.emptyStateContainer}>
           <ThemedText style={[styles.emptyStateText, { color: colors.secondaryText }]}>

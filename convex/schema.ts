@@ -386,6 +386,9 @@ export default defineSchema({
     userId: v.string(),
     syncedAt: v.number(),
     refreshRequestedAt: v.optional(v.number()),
+    lastClaimedAt: v.optional(v.number()),
+    syncedClaim: v.optional(v.number()),
+    verification: v.optional(v.union(v.literal('pending'), v.literal('failed'))),
   }).index('by_userId', ['userId']),
 
   access_passes: defineTable({

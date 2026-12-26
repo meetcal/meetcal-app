@@ -112,6 +112,7 @@ async function saveMeetSchedule(meet: string, schedule: Schedule): Promise<void>
 }
 
 export const scheduleResource = createMutableResource<Schedule, [MeetName]>({
+  publicRead: true,
   getKey: (meet) => `schedule:${meet}`,
   requestScope: (meet) => `${captureClearEpoch()}:${packageRevision(meet)}`,
   loadCached: async (meet) => {

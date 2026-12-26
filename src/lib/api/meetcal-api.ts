@@ -4,7 +4,8 @@ import * as Result from 'effect/Result';
 
 import { caught, promised, type Caught } from '@/lib/effects';
 import { isRecord } from '@/lib/is-record';
-import { accessPass, awaitsAccessPassSource, isPremiumCall } from '@/lib/api/premium-queries';
+import { accessPass, accessPassGeneration, awaitsAccessPassSource, isPremiumCall, passCheckAnswered, type PassProblem } from '@/lib/api/premium-queries';
+import { SubscriptionUnchecked } from '@/lib/subscription-unchecked';
 import {
   REQUEST_INACTIVITY_TIMEOUT_MS,
   startInactivityTimer,
@@ -82,24 +83,34 @@ export const isPassRefusal = (failure: unknown) => failure instanceof MeetCalApi
 
 const failWhenOffline = Effect.promise(() => isNetworkAvailable()).pipe(Effect.flatMap((online) => (online ? Effect.void : Effect.fail(connectionFailure()))));
 
+const withoutPass = (refusal: ApiFailure) => Effect.catch(({ problem }: { problem: PassProblem }): Effect.Effect<never, ApiFailure> => {
+  if (problem === 'refused') return Effect.fail(refusal);
+  if (problem === 'unreachable') return Effect.fail(connectionFailure());
+  return failWhenOffline.pipe(Effect.andThen(Effect.fail(requestDropped(new SubscriptionUnchecked()))));
+});
+
 const passAfterWaiting = (call: ApiCall) =>
   failWhenOffline.pipe(
-    Effect.andThen(accessPass({ retry: true }).pipe(Effect.mapError(({ entitled }) => (entitled ? connectionFailure() : accessPassRequired(call))))),
+    Effect.andThen(accessPass({ retry: true }).pipe(withoutPass(accessPassRequired(call)))),
   );
 
 export const requested = Effect.fnUntraced(function* (call: ApiCall, timeoutMs: number = REQUEST_INACTIVITY_TIMEOUT_MS) {
   if (call.kind !== 'query' || call.token || !isPremiumCall(call.fn, call.args)) return yield* sentWithPolicy(call, timeoutMs);
   const sample = e2eAnswer(call.fn);
   if (sample) return sample;
-  const sentWith = (pass: string) => sentWithPolicy({ ...call, args: { ...call.args, pass } }, timeoutMs);
+  const generation = accessPassGeneration();
   if (awaitsAccessPassSource()) yield* failWhenOffline;
   const held = yield* Effect.result(accessPass());
+  if (generation !== accessPassGeneration()) return yield* Effect.fail(connectionFailure());
+  const sentWith = (pass: string) => sentWithPolicy({ ...call, args: { ...call.args, pass } }, timeoutMs, generation).pipe(
+    Effect.flatMap((answer) => generation === accessPassGeneration() ? Effect.succeed(answer) : Effect.fail(connectionFailure())),
+  );
   if (Result.isFailure(held)) return yield* sentWith(yield* passAfterWaiting(call));
   const pass = held.success;
   return yield* sentWith(pass).pipe(
-    Effect.catchIf(isPassRefusal, (refusal) =>
+    Effect.catchIf((failure) => generation === accessPassGeneration() && isPassRefusal(failure), (refusal) =>
       accessPass({ refused: pass, retry: true }).pipe(
-        Effect.mapError(() => refusal),
+        withoutPass(refusal),
         Effect.flatMap((fresh) => (fresh === pass ? Effect.fail(refusal) : sentWith(fresh))),
       ),
     ),
@@ -114,9 +125,18 @@ function readFailureFacts(failure: ApiFailure): ReadFailureFacts {
   return { status: failure instanceof MeetCalApiError ? failure.status : null, timedOut: failure instanceof MeetCalApiTimeoutError };
 }
 
-function sentWithPolicy(call: ApiCall, timeoutMs: number): Effect.Effect<unknown, ApiFailure> {
-  if (call.kind !== 'query' || !retriesReads()) return sent(call, timeoutMs);
-  return withReadRetries(sent(call, timeoutMs), { classify: readFailureFacts, isOnline: isNetworkAvailable });
+const ACCESS_PASS_FUNCTION = 'accessPass:pass';
+
+function sentWithPolicy(call: ApiCall, timeoutMs: number, generation?: number): Effect.Effect<unknown, ApiFailure> {
+  const askedIn = accessPassGeneration();
+  const noted = (failure: ApiFailure) => Effect.sync(() => {
+    if (call.fn === ACCESS_PASS_FUNCTION && failure instanceof MeetCalApiError) passCheckAnswered(askedIn);
+  });
+  const attempt = Effect.suspend(() => generation !== undefined && generation !== accessPassGeneration()
+    ? Effect.fail(connectionFailure())
+    : sent(call, timeoutMs).pipe(Effect.tapError(noted)));
+  if (call.kind !== 'query' || !retriesReads()) return attempt;
+  return withReadRetries(attempt, { classify: readFailureFacts, isOnline: isNetworkAvailable });
 }
 
 function now(): number {
@@ -188,6 +208,7 @@ export function userCall(
   kind: ApiCall['kind'],
   token: string,
   args: Record<string, unknown> = {},
+  timeoutMs?: number,
 ): Promise<unknown> {
-  return request({ path, fn, kind, args, token });
+  return request({ path, fn, kind, args, token }, timeoutMs);
 }

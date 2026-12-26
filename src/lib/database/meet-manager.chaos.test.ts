@@ -429,9 +429,9 @@ describe('offline meet download under transport and storage chaos', () => {
   });
 
   it.each([
-    ['tries a batch again whose pass could not be fetched', () => Promise.reject(new Error('Network request failed')), true],
-    ['gives up on a batch whose pass the server refused', () => Promise.resolve(null), false],
-  ])('%s', async (_title, failedPassFetch, downloads) => {
+    ['tries a batch again whose pass could not be fetched', () => Promise.reject(new Error('Network request failed')), 'saved'],
+    ['gives up on a batch whose pass the server refused', () => Promise.resolve(null), 'failed'],
+  ])('%s', async (_title, failedPassFetch, outcome) => {
     const names = [athleteName(1)];
     const fetchesForTheFirstTry = 2;
     let fetches = 0;
@@ -446,12 +446,12 @@ describe('offline meet download under transport and storage chaos', () => {
       const history = await planAthleteHistory(MEET, names, { packageChanged: true, force: true });
       const download = runAthleteHistory(MEET, history);
       await jest.advanceTimersByTimeAsync(HISTORY_DEFERRED_RETRY_DELAY_MS + SERVER_LATENCY_MS);
-      await expect(download).resolves.toBe(downloads);
+      await expect(download).resolves.toBe(outcome);
     } finally {
       state.chaos.restore();
     }
-    expect(state.chaos.calls.filter(({ call }) => call.fn === BY_NAMES)).toHaveLength(downloads ? 1 : 0);
-    expect(await historyComplete(names)).toBe(downloads);
+    expect(state.chaos.calls.filter(({ call }) => call.fn === BY_NAMES)).toHaveLength(outcome === 'saved' ? 1 : 0);
+    expect(await historyComplete(names)).toBe(outcome === 'saved');
   });
 
   it('a warmed meet whose batch gets no answer twice asks twice and marks nothing complete', async () => {

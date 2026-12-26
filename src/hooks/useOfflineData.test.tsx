@@ -6,6 +6,7 @@ import { BROWSE_CACHE_KEYS, OFFLINE_CACHE_KEYS } from "@/lib/database/offline-ca
 import { resetOfflineActivityForTests } from "@/lib/database/offline-activity";
 import { downloadMeetForOffline } from "@/lib/database/offline-datasets";
 import { useOfflineData } from "@/hooks/useOfflineData";
+import { SUBSCRIPTION_UNCHECKED_MESSAGE, SubscriptionUnchecked } from "@/lib/subscription-unchecked";
 import { describeDownloadStatus, isRowStatusKnown } from "@/utils/offline";
 import { deferred, flushEffects } from "@/test-support/async";
 import { renderTree } from "@/test-support/render";
@@ -236,6 +237,18 @@ describe("useOfflineData refresh all", () => {
     });
     expect(mockClearAllAthleteHistory).not.toHaveBeenCalled();
     expect(alertSpy.mock.calls.at(-1)?.[0]).toBe("Refresh Complete");
+    act(() => tree.unmount());
+  });
+});
+
+describe("useOfflineData download", () => {
+  it.each([
+    [new SubscriptionUnchecked(), "Can't Confirm Your Subscription", SUBSCRIPTION_UNCHECKED_MESSAGE],
+    [new Error("Network request failed"), "Download Failed", "Check your connection and available storage, then try again."],
+  ])("gives the reason a download failed: %s", async (error, title, message) => {
+    const tree = await mount();
+    await act(() => captured!.handleDownload("standards", () => Promise.reject(error)));
+    expect(alertSpy).toHaveBeenLastCalledWith(title, message);
     act(() => tree.unmount());
   });
 });

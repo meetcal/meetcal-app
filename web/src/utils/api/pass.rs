@@ -25,7 +25,15 @@ pub(super) async fn send_with_pass(
     args: &Value,
     timeout: Duration,
 ) -> Result<QueryResponse> {
+    let generation = ACCESS_PASS_STATE.with_borrow(|state| state.generation);
+    let check_user = || {
+        if ACCESS_PASS_STATE.with_borrow(|state| state.generation) != generation {
+            return Err(anyhow!(ACCESS_UNAVAILABLE_MESSAGE));
+        }
+        Ok(())
+    };
     let held = current_pass().await;
+    check_user()?;
     if held.is_none() && is_offline() {
         let failure = Failure::Unreachable("offline without an access pass".to_owned());
         return Err(transport_error(function, &failure));
@@ -34,7 +42,13 @@ pub(super) async fn send_with_pass(
         function,
         held,
         async |refused| renewed_pass(refused.as_deref()).await,
-        async |pass| post_within(endpoint, function, &with_pass(args, &pass), None, timeout).await,
+        async |pass| {
+            check_user()?;
+            let response =
+                post_within(endpoint, function, &with_pass(args, &pass), None, timeout).await?;
+            check_user()?;
+            Ok(response)
+        },
     )
     .await
 }
@@ -58,8 +72,10 @@ pub(super) async fn read_with_pass(
     if !is_pass_refused(&response) {
         return Ok(response);
     }
-    let Ok(fresh) = renew(Some(held)).await else {
-        return Ok(response);
+    let fresh = match renew(Some(held)).await {
+        Ok(fresh) => fresh,
+        Err(PassRefusal::Unavailable(message)) => return Err(anyhow!(message)),
+        Err(PassRefusal::SignedOut | PassRefusal::SubscriptionRequired) => return Ok(response),
     };
     leptos::logging::warn!(
         "Convex refused the access pass for {function}; reading again with a fresh one"
@@ -303,15 +319,12 @@ async fn recalled_pass() -> Option<String> {
         .ok()?
         .as_f64()?;
     ACCESS_PASS_STATE.with_borrow_mut(|state| {
-        if state.generation != generation || state.held.is_some() {
-            return;
+        if state.generation != generation {
+            return None;
         }
-        state.held = Some(HeldPass {
-            pass: pass.clone(),
-            until,
-        });
-    });
-    Some(pass)
+        let held = state.held.get_or_insert(HeldPass { pass, until });
+        Some(held.pass.clone())
+    })
 }
 
 pub(super) async fn renewed_pass(refused: Option<&str>) -> Result<String, PassRefusal> {
@@ -352,7 +365,7 @@ pub(super) fn start_pass_fetch() -> (PassFetch, f64) {
         let now = js_sys::Date::now();
         ACCESS_PASS_STATE.with_borrow_mut(|state| {
             if state.generation != generation {
-                return;
+                return Err(PassRefusal::SignedOut);
             }
             state.fetching = None;
             match &fetched {
@@ -369,8 +382,8 @@ pub(super) fn start_pass_fetch() -> (PassFetch, f64) {
                 }
                 Err(_) => state.failed_at = Some(now),
             }
-        });
-        fetched.map(|pass| pass.pass)
+            fetched.map(|pass| pass.pass)
+        })
     }
     .boxed_local()
     .shared();

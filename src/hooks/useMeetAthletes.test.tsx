@@ -8,6 +8,8 @@ import { runMeetClear } from '@/lib/database/offline-clears';
 import { deferred } from '@/test-support/async';
 import { renderHook } from '@/test-support/render';
 import type { LiftResult } from '@/data/types/athletes';
+import { setAccessPassSource } from '@/lib/api/premium-queries';
+import { subscribeTestUser } from '@/test-support/subscriber';
 
 jest.mock('@/lib/networkUtils', () => ({
   onReconnect: jest.fn(() => () => {}),
@@ -35,6 +37,24 @@ it('does not decode the full meet again after the session cache reader returns e
   expect(current.athletes).toEqual([]);
   expect(current.isLoading).toBe(false);
   expect(current.loadError).toBeNull();
+  act(() => { tree.unmount(); });
+});
+
+it('loads a public start list for a subscriber who signs out meanwhile', async () => {
+  subscribeTestUser();
+  const answer = deferred<LiftResult[]>();
+  jest.mocked(fetchAthletesWithSession).mockReturnValueOnce(answer.promise);
+  let current!: ReturnType<typeof useSessionAthletes>;
+  function Harness() {
+    current = useSessionAthletes('Signed Out Meet', 1, 'Red');
+    return null;
+  }
+  let tree!: ReturnType<typeof create>;
+  await act(async () => { tree = create(<Harness />); });
+  setAccessPassSource(null);
+  await act(async () => { answer.resolve([]); });
+  expect(current.loadError).toBeNull();
+  expect(current.isLoading).toBe(false);
   act(() => { tree.unmount(); });
 });
 

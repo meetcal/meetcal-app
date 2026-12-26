@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { clubMeets, nameSuggestions } from "./support/answers";
-import { errorAnswer, mockAuth, routeQuery } from "./support/api";
+import { errorAnswer, mockAuth, routeAction, routeQuery } from "./support/api";
 import { expectStays, heldAnswer } from "./support/timing";
 import { wireRow } from "./support/wire";
 
@@ -72,6 +72,10 @@ test("signed in without the subscription, Convex's refusal shows the paywall, wh
   expect(reads).toEqual([]);
 });
 
+const returnToTab = async (page: Page) => {
+  await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange", { bubbles: true })));
+};
+
 test("an unpaid user who subscribes in the app gets in on returning to the tab: refresh, then the pass, then the data", async ({ page }) => {
   const { server, accessCalls } = await mockAuth(page, { serverEntitled: false, refreshGrants: false });
   await routeQuery(page, "reference:records", () => []);
@@ -81,9 +85,40 @@ test("an unpaid user who subscribes in the app gets in on returning to the tab: 
   expect(accessCalls).toEqual(["pass", "refresh"]);
 
   server.refreshGrants = true;
-  await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange", { bubbles: true })));
-  await expect(page.getByRole("heading", { level: 1, name: "Records" })).toBeVisible();
+  await returnToTab(page);
+  await expect(page.getByRole("cell", { name: "No records match these filters." })).toBeVisible();
   expect(accessCalls).toEqual(["pass", "refresh", "pass", "refresh", "pass"]);
+});
+
+const recoveries: Record<string, (page: Page) => Promise<void>> = {
+  "pressing Try Again": (page) => page.getByRole("button", { name: "Try Again" }).click(),
+  "returning to the tab": returnToTab,
+};
+
+for (const [how, recover] of Object.entries(recoveries)) test(`a returning buyer sees no paywall while verification is pending and gets in on ${how}`, async ({ page }) => {
+  const { server } = await mockAuth(page, { serverEntitled: false, refreshGrants: false });
+  const reads = countDataReads(page);
+  const verification = heldAnswer();
+  await page.goto("/standards");
+  await expect(paywall(page)).toBeVisible();
+  await routeAction(page, "entitlements:refresh", async () => {
+    await verification.held;
+    return errorAnswer("Server Error", { status: 503, error: "subscription verification pending" });
+  });
+  await returnToTab(page);
+  await expect(page.getByText("Checking your access")).toBeAttached();
+  await expect(paywall(page)).toHaveCount(0);
+  verification.release();
+  await expect(accessError(page)).toBeVisible();
+  expect(reads).toEqual([]);
+  server.entitled = true;
+  await routeQuery(page, "reference:standards", ({ pass }) => {
+    expect(pass).toBe(server.pass);
+    return [];
+  });
+  await recover(page);
+  await expect(page.getByRole("cell", { name: "No standards match these filters." })).toBeVisible();
+  expect(reads).toEqual(["reference:standards"]);
 });
 
 test("a pass Convex refuses as signed out (401) shows the sign-in, not the paywall", async ({ page }) => {

@@ -4,6 +4,7 @@ import * as Result from 'effect/Result';
 import { attempting, bugsAsFailures, promised, thrownError } from '@/lib/effects';
 import { isNetworkAvailable } from '@/lib/networkUtils';
 import { meetDownloaded } from '@/lib/database/offline-datasets';
+import { SUBSCRIPTION_UNCHECKED_MESSAGE, SubscriptionUnchecked } from '@/lib/subscription-unchecked';
 import type { ClearEpoch } from './offline-clears';
 import { PrefetchCancelledError } from './prefetch-requests';
 
@@ -25,6 +26,7 @@ export type OfflineRefreshResult =
       refreshed: string[];
       failed: string[];
       connectionLost: boolean;
+      subscriptionUnchecked: boolean;
     };
 
 export const REFRESH_FAILURES_LISTED = 5;
@@ -45,6 +47,7 @@ export const offlineDownloadsRefreshed = Effect.fnUntraced(function* (
 
   const refreshed: string[] = [];
   const failed: string[] = [];
+  let subscriptionUnchecked = false;
   for (const [index, step] of steps.entries()) {
     const outcome = yield* Effect.result(bugsAsFailures(step.refreshed));
     if (Result.isSuccess(outcome)) {
@@ -54,13 +57,14 @@ export const offlineDownloadsRefreshed = Effect.fnUntraced(function* (
     const error = thrownError(outcome.failure);
     if (error instanceof PrefetchCancelledError) continue;
     console.error('Offline refresh item failed:', { item: step.title, error });
+    subscriptionUnchecked ||= error instanceof SubscriptionUnchecked;
     failed.push(step.title);
     if (yield* isOnline) continue;
     const skipped = steps.slice(index + 1).map(({ title }) => title);
-    return { status: 'done', refreshed, failed: [...failed, ...skipped], connectionLost: true } satisfies OfflineRefreshResult;
+    return { status: 'done', refreshed, failed: [...failed, ...skipped], connectionLost: true, subscriptionUnchecked } satisfies OfflineRefreshResult;
   }
 
-  return { status: 'done', refreshed, failed, connectionLost: false } satisfies OfflineRefreshResult;
+  return { status: 'done', refreshed, failed, connectionLost: false, subscriptionUnchecked } satisfies OfflineRefreshResult;
 });
 
 export function refreshOfflineDownloads(
@@ -88,7 +92,7 @@ export function describeOfflineRefresh(result: OfflineRefreshResult): {
     };
   }
 
-  const { refreshed, failed, connectionLost } = result;
+  const { refreshed, failed, connectionLost, subscriptionUnchecked } = result;
   if (failed.length === 0) {
     if (refreshed.length === 0) {
       return {
@@ -101,11 +105,8 @@ export function describeOfflineRefresh(result: OfflineRefreshResult): {
 
   const lead = connectionLost ? 'The connection was lost. ' : '';
   const incomplete = `Couldn't refresh ${listTitles(failed)}. Some offline data may be incomplete.`;
-  if (refreshed.length === 0) {
-    return {
-      title: 'Refresh Failed',
-      message: `${lead}${incomplete} Check your connection and available storage, then try again.`,
-    };
-  }
-  return { title: 'Refresh Incomplete', message: `${lead}${incomplete}` };
+  const title = refreshed.length === 0 ? 'Refresh Failed' : 'Refresh Incomplete';
+  if (subscriptionUnchecked && !connectionLost) return { title, message: `${incomplete} ${SUBSCRIPTION_UNCHECKED_MESSAGE}` };
+  const advice = refreshed.length === 0 ? ' Check your connection and available storage, then try again.' : '';
+  return { title, message: `${lead}${incomplete}${advice}` };
 }

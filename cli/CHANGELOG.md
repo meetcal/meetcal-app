@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- A pending or failed subscription check no longer tells subscribers to buy again.
+
 ## 4.2.0
 
 ### Changed

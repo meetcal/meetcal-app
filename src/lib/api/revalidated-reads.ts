@@ -4,6 +4,7 @@ import type * as Result from 'effect/Result';
 import { HTTP_VALIDATOR_CACHE_LIMIT, usableEtag, ValidatorCache, type ValidatorEntry } from '@/lib/api/http-cache';
 import { assertObject } from '@/lib/api/api-validators';
 import { decodeJsonText, reading, requested, type ReadFailure } from '@/lib/api/meetcal-api';
+import { accessPassGeneration, isPremiumCall } from '@/lib/api/premium-queries';
 import { promised } from '@/lib/effects';
 
 type ConditionalAnswer =
@@ -55,7 +56,8 @@ export const revalidated = <T>(
   { keyArgs = args, knownTag = null, joinScope = 0 }: RevalidateOptions = {},
 ): Effect.Effect<TaggedAnswer<T>, ReadFailure> =>
   Effect.suspend(() => {
-    const key = stableKey(fn, keyArgs);
+    const scope = isPremiumCall(fn, args) ? `${accessPassGeneration()}:` : '';
+    const key = scope + stableKey(fn, keyArgs);
     const flightKey = `${joinScope}:${key}\u0000${knownTag ?? ''}`;
     const joined = revalidationsInFlight.get(flightKey);
     if (joined) return Effect.promise(() => joined).pipe(Effect.flatMap(Effect.fromResult), Effect.flatMap(({ shared }) => validatedShare(shared, validate)));

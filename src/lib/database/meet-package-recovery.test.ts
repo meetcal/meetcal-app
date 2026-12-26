@@ -5,8 +5,10 @@ import { act } from 'react-test-renderer';
 import { useAttemptEstimates } from '@/hooks/useAttemptEstimates';
 import { useScheduleData } from '@/hooks/useScheduleData';
 import { useStartListData } from '@/hooks/useStartListData';
+import { setAccessPassSource } from '@/lib/api/premium-queries';
 import { setApiTransportForTests } from '@/lib/api/transport';
 import { isNetworkAvailable, onReconnect } from '@/lib/networkUtils';
+import { SubscriptionUnchecked } from '@/lib/subscription-unchecked';
 import { deferred, flushEffects, until } from '@/test-support/async';
 import { installMeetServer, taggedPackage } from '@/test-support/meet-server';
 import { clearStorage, failNextWriteOf, removeStoredItem, seedStorage, storedItem, storedItems, storedJson, storedKeys, storeItem, whileRemovalsFail } from '@/test-support/stored';
@@ -659,6 +661,29 @@ it('syncs again on the next reconnect when the package was refused and the publi
     await flushEffects();
     await flushEffects();
     expect(await snapshot()).toEqual(['11:00 AM', 146, 146]);
+  } finally {
+    manager.stopSync();
+  }
+});
+
+it('keeps the pair current while the subscription cannot be checked, and finishes on the next reconnect', async () => {
+  const manager = new SyncManager(meet);
+  installMeetServer({ schedule: () => publicSchedule(146), roster: () => publicRoster(146) }, { retryReads: false });
+  setAccessPassSource(() => Promise.reject(new SubscriptionUnchecked()));
+  manager.start();
+  try {
+    const reconnect = jest.mocked(onReconnect).mock.calls.at(-1)?.[0];
+    await expect(manager.syncIfNeeded()).rejects.toBeInstanceOf(SubscriptionUnchecked);
+    expect(await snapshot()).toEqual(['11:00 AM', 146, 146]);
+    expect(await getAllCachedLiftingResultsForAthlete(name)).toMatchObject([{ total: 143 }]);
+
+    subscribeTestUser();
+    installMeetServer({ packageForMeet: () => fixture(146), history: () => [result(146)] }, { retryReads: false });
+    const sync = jest.spyOn(manager, 'syncIfNeeded');
+    reconnect?.();
+    await sync.mock.results[0]?.value;
+    expect(await getAllCachedLiftingResultsForAthlete(name)).toMatchObject([{ total: 146 }]);
+    expect(await getDownloadSyncTime(meet)).toBeGreaterThan(0);
   } finally {
     manager.stopSync();
   }

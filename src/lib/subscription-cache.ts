@@ -3,7 +3,7 @@ import * as SecureStore from 'expo-secure-store';
 
 import { isRecord } from '@/lib/is-record';
 import { readOldFormat } from '@/lib/old-formats';
-import { currentAppUserId } from '@/lib/store-entitlement';
+import { currentAppUserId, type AppAccount } from '@/lib/store-entitlement';
 import {
   isSubscribedPlan,
   simulatedPlan,
@@ -58,20 +58,21 @@ async function moveLegacySubscription(appUserId: string | null): Promise<StoredS
   return moved;
 }
 
-async function readStoredSubscription(): Promise<StoredSubscription | null> {
-  const appUserId = await currentAppUserId();
+async function readStoredSubscription(account: AppAccount): Promise<StoredSubscription | null> {
+  const appUserId = account ?? (await currentAppUserId());
+  if (appUserId === null) return null;
   const stored = parseStoredSubscription(await SecureStore.getItemAsync(SUBSCRIPTION_CACHE_KEY));
   if (stored) {
-    return appUserId !== null && stored.appUserId !== appUserId ? null : stored;
+    return stored.appUserId === appUserId ? stored : null;
   }
   return readOldFormat('subscriptionCacheInAsyncStorage', () => moveLegacySubscription(appUserId));
 }
 
-export async function readStoredStatus(): Promise<SubscriptionStatus> {
-  if (simulatedPlan() !== null) return UNKNOWN_SUBSCRIPTION;
+export async function readStoredStatus(account: AppAccount): Promise<SubscriptionStatus> {
+  if (simulatedPlan() !== null || account === null) return UNKNOWN_SUBSCRIPTION;
   try {
-    const stored = await readStoredSubscription();
-    if (!stored) return UNKNOWN_SUBSCRIPTION;
+    const stored = await readStoredSubscription(account);
+    if (!stored?.isSubscribed) return UNKNOWN_SUBSCRIPTION;
     return {
       kind: 'known',
       isSubscribed: stored.isSubscribed,
