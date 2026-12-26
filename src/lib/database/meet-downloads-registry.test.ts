@@ -5,13 +5,12 @@ import {
   allDownloadsForgotten,
   downloadEndDatesUpdated,
   getExplicitlyDownloadedMeetIds,
-  isMeetExplicitlyDownloaded,
 } from "@/lib/database/meet-downloads-registry";
 import { initStore } from "@/lib/database/offline-store-index";
 import { promised } from "@/lib/effects";
 import { clearStorage, storedItem, storeItem, whileFirstReads } from "@/test-support/stored";
 import { storeSchedule } from "@/test-support/stored-schedule";
-import { getExplicitMeetDownloadEntries, markMeetExplicitlyDownloaded, savePackageEtag } from "@/test-support/promised";
+import { getExplicitMeetDownloadEntries, isMeetExplicitlyDownloaded, markMeetExplicitlyDownloaded, savePackageEtag } from "@/test-support/promised";
 
 let mockTrustedNow: () => Date | null = () => new Date();
 
