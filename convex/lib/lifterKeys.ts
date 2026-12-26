@@ -3,7 +3,7 @@ import { groupBy } from './groupBy';
 
 export type LifterKey = string;
 
-export type CountedRow = { lifter_id?: string; sole_lifter_id?: string };
+export type CountedRow = { lifter_id?: string; sole_lifter_id?: string; matched_to_name?: true };
 
 const lifterKeyOf = (lifterId: string): LifterKey => `lifter:${lifterId}`;
 
@@ -18,6 +18,7 @@ export const countedRowKey = (row: CountedRow & { name: string }): LifterKey => 
 export function soleLifter(history: Iterable<CountedRow>): string | null {
   const ids = new Set<string>();
   for (const row of history) {
+    if (row.matched_to_name) return null;
     const lifter = countedLifterOf(row);
     if (lifter !== null) ids.add(lifter);
   }

@@ -1,8 +1,9 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { initStore } from "@/lib/database/offline-store-index";
+import type { AthleteMeetResult } from "@/data/types/athletes";
 import { liftingResultsStorageKey } from "@/lib/database/offline-storage-keys";
 import { clearStorage, failNextWriteOf, storeItem } from "@/test-support/stored";
-import { findAthleteNamesWithoutHistory, getAllCachedLiftingResultsForAthlete, getAllCachedLiftingResultsForAthletes, saveAthleteHistoryBatch, saveMeetLiftingResults } from "@/test-support/promised";
+import { findAthleteNamesWithoutHistory, getAllCachedLiftingResultsForAthlete, getAllCachedLiftingResultsForAthletes, markMeetScheduleVerified, saveAthleteHistoryBatch, saveMeetLiftingResults } from "@/test-support/promised";
 
 const saveAthleteHistory = (name: string, results: Parameters<typeof saveAthleteHistoryBatch>[0][number]["results"]) =>
   saveAthleteHistoryBatch([{ name, results }]);
@@ -77,6 +78,34 @@ describe("getAllCachedLiftingResultsForAthletes", () => {
     const byName = await getAllCachedLiftingResultsForAthletes(["Jane Doe"]);
 
     expect(byName["Jane Doe"]).toHaveLength(2);
+  });
+
+  it("lists both results of one event once when two saved meets hold them", async () => {
+    const pair = [row({ total: 143 }), row({ total: 251 })];
+    await saveMeetLiftingResults("Meet A", pair);
+    await saveMeetLiftingResults("Meet B", pair);
+    const history = await getAllCachedLiftingResultsForAthlete("Jane Doe");
+    expect(history).toMatchObject([{ total: 143 }, { total: 251 }]);
+  });
+
+  it("takes an event's rows from the meet whose results were saved last, so an older copy never joins a linked or corrected one", async () => {
+    const saveAt = async (meet: string, day: number, rows: AthleteMeetResult[]) => {
+      jest.spyOn(Date, "now").mockReturnValue(Date.UTC(2026, 8, day));
+      await saveMeetLiftingResults(meet, rows);
+    };
+    const totals = async () => (await getAllCachedLiftingResultsForAthlete("Jane Doe")).map((r) => [r.total, r.lifter_id]);
+    await saveAt("Meet A", 1, [row({ total: 143 }), row({ total: 251 })]);
+    await saveAt("Meet B", 2, [row({ lifter_id: "10", total: 143 }), row({ lifter_id: "20", total: 251 })]);
+    await markMeetScheduleVerified("Meet A", Date.UTC(2026, 8, 3));
+    expect(await totals()).toEqual([[143, "10"], [251, "20"]]);
+    await saveAt("Meet A", 4, [row({ total: 140 })]);
+    expect(await totals()).toEqual([[140, undefined]]);
+  });
+
+  it("lists an event once when it was retitled between two saves", async () => {
+    await saveMeetLiftingResults("Meet A", [row({ meet: "Riverbend Open 2026", total: 140 })]);
+    await saveMeetLiftingResults("Meet B", [row({ meet: "Riverbend Open", total: 140 })]);
+    expect(await getAllCachedLiftingResultsForAthlete("Jane Doe")).toHaveLength(1);
   });
 
   it("de-duplicates the same row cached under two meets", async () => {

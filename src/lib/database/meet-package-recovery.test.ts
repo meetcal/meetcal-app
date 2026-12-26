@@ -745,6 +745,24 @@ it('repairs a shipped download without a schedule once a public refresh confirms
   expect(await getDownloadSyncTime(meet)).toBeGreaterThan(2_000);
 });
 
+it('downloads a corrected history again after a sync that could neither list it as pending nor finish', async () => {
+  installMeetServer({ packageForMeet: () => fixture(146), history: () => [result(146)] });
+  const setItem = jest.mocked(AsyncStorage.setItem);
+  const write = setItem.getMockImplementation()!;
+  const resultsBefore = storedItem(liftingResultsStorageKey(meet));
+  const failing = new Set(['@meet_history_pending_v1', 'meetcal_offline_store', '@meet_package_etag_v1']);
+  setItem.mockImplementation((key, value) => {
+    const isBeforeResults = key === 'meetcal_offline_store' && storedItem(liftingResultsStorageKey(meet)) === resultsBefore;
+    return !isBeforeResults && failing.delete(key) ? Promise.reject(new Error('disk')) : write(key, value);
+  });
+  await expect(prefetchMeetData(meet)).rejects.toThrow('meet_package');
+  expect([...failing]).toEqual([]);
+  await prefetchMeetData(meet);
+  expect(await getDownloadSyncTime(meet)).toBeGreaterThan(0);
+  expect(await getMeetLiftingResults(meet)).toMatchObject([{ total: 146 }]);
+  expect(await getAllCachedLiftingResultsForAthlete(name)).toMatchObject([{ total: 146 }]);
+});
+
 it('downloads every history again when the pending list is damaged', async () => {
   storeItem('@meet_history_pending_v1', '{');
   installMeetServer({ packageForMeet: () => ({ etag: '"143"' }), history: () => [result(147)] });

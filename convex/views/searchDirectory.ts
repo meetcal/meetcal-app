@@ -7,6 +7,7 @@ import { internalAction, internalMutation, internalQuery, type ActionCtx, type M
 import { internal } from '../_generated/api';
 import type { Id } from '../_generated/dataModel';
 import { normalizeName } from '../lib/names';
+import { listedResults } from '../lib/results';
 import { compareCollated } from '../lib/sort';
 import { RESULT_NAMES_VIEW, SEARCH_SHARD_PREFIX, SEARCH_SHARD_SIZES_VIEW, searchShardKey } from '../lib/viewKeys';
 import { deleteViewsWithPrefix, jsonChunks, readViewJsonAnyAge, readViewTextAnyAge, textChunks, writeView } from '../lib/views';
@@ -31,12 +32,13 @@ export const syncResultNames = internalMutation({
     const removed: string[] = [];
     for (const name of new Set(names)) {
       const hasResult =
-        (await ctx.db
-          .query('lifting_results')
-          .withIndex('by_nameKey_and_date', (q) => q.eq('nameKey', normalizeName(name)))
-          // oxlint-disable-next-line convex/no-filter-in-query -- the index holds the folded name; this keeps the exact spelling within that one key's range
-          .filter((q) => q.eq(q.field('name'), name))
-          .first()) !== null;
+        (await listedResults(
+          ctx.db
+            .query('lifting_results')
+            .withIndex('by_nameKey_and_date', (q) => q.eq('nameKey', normalizeName(name)))
+            // oxlint-disable-next-line convex/no-filter-in-query -- the index holds the folded name; this keeps the exact spelling within that one key's range
+            .filter((q) => q.eq(q.field('name'), name)),
+        ).first()) !== null;
       if (hasResult && !directory.has(name)) {
         directory.add(name);
         added.push(name);

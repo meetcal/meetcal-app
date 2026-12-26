@@ -8,6 +8,7 @@ import { apiRowOf, countedRowKey, type CountedRow } from './lifterKeys';
 import { normalizeGender } from './normalize';
 import { federationOfRow, isShownByDefault, type FederationFilter } from './federations';
 import { isPlausibleResult } from './plausible';
+import { listedResults, unresolvedResult } from './results';
 import { narrowedByAgeAndGender } from './referenceFilters';
 import { compareBytes, compareCollated, sortByWeightClass } from './sort';
 import { apiError } from './validation';
@@ -125,18 +126,19 @@ export async function nationalRankingPage(ctx: QueryCtx, federation: string, age
   return { rows: bestTotalPerAthlete(rows), cursor: page.continueCursor, isDone: page.isDone };
 }
 
-function rankable<T extends Parameters<typeof isPlausibleResult>[0]>(row: T): row is T & { total: number } {
-  return typeof row.total === 'number' && row.total > 0 && isPlausibleResult(row);
+function rankable<T extends Parameters<typeof isPlausibleResult>[0] & Parameters<typeof unresolvedResult>[0]>(row: T): row is T & { total: number } {
+  return !unresolvedResult(row) && typeof row.total === 'number' && row.total > 0 && isPlausibleResult(row);
+}
+
+export function keepBestTotal<T extends LinkedTotal>(best: Map<string, T>, row: T) {
+  const key = countedRowKey(row);
+  const existing = best.get(key);
+  if (!existing || existing.total < row.total || (existing.total === row.total && compareBytes(row.name, existing.name) < 0)) best.set(key, row);
 }
 
 export function bestTotalPerAthlete<T extends LinkedTotal>(rows: Iterable<T>): T[] {
   const best = new Map<string, T>();
-  for (const row of rows) {
-    const key = countedRowKey(row);
-    const existing = best.get(key);
-    if (existing && existing.total >= row.total) continue;
-    best.set(key, row);
-  }
+  for (const row of rows) keepBestTotal(best, row);
   return Array.from(best.values()).sort((a, b) => b.total - a.total || compareBytes(a.name, b.name));
 }
 
@@ -237,17 +239,13 @@ const RANKING_FEDERATIONS: ReadonlySet<string> = new Set(['USAW', 'USAMW']);
 
 export async function requireKnownRankingClass(ctx: QueryCtx, federation: string, ageCategory: string): Promise<void> {
   if (!RANKING_FEDERATIONS.has(federation)) {
-    const anyInFederation = await ctx.db
-      .query('lifting_results')
-      .withIndex('by_federation_age_and_date', (q) => q.eq('federation', federation))
-      .first();
+    const anyInFederation = await listedResults(ctx.db.query('lifting_results').withIndex('by_federation_age_and_date', (q) => q.eq('federation', federation))).first();
     if (anyInFederation === null) throw apiError(404, `unknown federation '${federation}'`);
   }
   if (isRankingDivision(ageCategory)) return;
-  const anyInClass = await ctx.db
-    .query('lifting_results')
-    .withIndex('by_federation_age_and_date', (q) => q.eq('federation', federation).eq('age', ageCategory))
-    .first();
+  const anyInClass = await listedResults(
+    ctx.db.query('lifting_results').withIndex('by_federation_age_and_date', (q) => q.eq('federation', federation).eq('age', ageCategory)),
+  ).first();
   if (anyInClass === null) throw apiError(404, `unknown age category '${ageCategory}' for ${federation}`);
 }
 
@@ -364,7 +362,7 @@ export async function computeAdaptiveRecords(
 
   const byClass = new Map<string, AdaptiveRecord>();
   for (const row of rows) {
-    if (!isShownByDefault(row.federation)) continue;
+    if (!isShownByDefault(row.federation) || unresolvedResult(row)) continue;
     const age = row.age ?? '';
     if (!matchesGender(age, gender)) continue;
     const weightClass = classNamedIn(age, 'firstOutsideParentheses');

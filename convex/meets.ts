@@ -1,3 +1,4 @@
+import { listedInSource } from './lib/results';
 import { linkedResultTitles, resultTitlesOf, sessionRosterDocs } from './lib/meetReads';
 import { isAnything, isString } from './lib/json';
 import { MEETS_MAX, readAll } from './lib/boundedRead';
@@ -214,7 +215,7 @@ async function attendanceFacts(ctx: QueryCtx, meet: string, budget: DocumentBudg
         .take(limit),
     );
     if (page === null) return null;
-    results.push(...page.filter((row) => isShownByDefault(row.federation)));
+    results.push(...page.filter((row) => isShownByDefault(row.federation) && listedInSource(row)));
   }
   const registrations = await takeWithinBudget(budget, (limit) =>
     ctx.db

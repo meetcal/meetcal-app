@@ -86,7 +86,9 @@ const changedNamesRecorded = Effect.fnUntraced(function* (meet: MeetName, { resu
   const changed = yield* decoding(() =>
     Array.from(namesWithChangedPackageData({ results, storedResults, yearBests, storedBests })),
   );
-  return (yield* pendingNamesSaved(meet, changed)) ? changed : null;
+  if (yield* pendingNamesSaved(meet, changed)) return changed;
+  yield* packageEtagCleared(meet);
+  return null;
 });
 
 const resultsToKeep = (meet: MeetName) =>

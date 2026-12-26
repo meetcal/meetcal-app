@@ -1,3 +1,4 @@
+import * as Data from 'effect/Data';
 import * as Effect from 'effect/Effect';
 import { clubAthleteCounts, computeStats, previousBests, statsPreviousBestKeys, statsViewItems, type PreviousBest } from '../lib/clubStats';
 import { rosterDocs } from '../lib/meetReads';
@@ -10,14 +11,13 @@ import { internal } from '../_generated/api';
 import { athletesWithSessions, computeMeetResults, computeRoster, computeScheduleRows, computeTimelines, meetByName, packageAthlete, packageStaticText, plainRoster, toApiMeet, type TimelinesView } from '../lib/meetData';
 import { storedTimelinesWithChanges } from '../lib/changedTimelines';
 import { normalizeName } from '../lib/names';
-import { countedRowKey } from '../lib/lifterKeys';
-import { ADAPTIVE_RECORDS_SEASON_START, computeAdaptiveRecords, clubNamesPage, computeIntlRankings, type LinkedTotal, nationalRankingOf, nationalRankingPage, computeStandards, computeWsoList, computeWsoRows } from '../lib/referenceData';
+import { ADAPTIVE_RECORDS_SEASON_START, computeAdaptiveRecords, clubNamesPage, computeIntlRankings, keepBestTotal, type LinkedTotal, nationalRankingOf, nationalRankingPage, computeStandards, computeWsoList, computeWsoRows } from '../lib/referenceData';
 import { writeQualifyingTotalsViews, writeRecordsViews } from '../lib/referenceViews';
 import { compareBytes } from '../lib/sort';
 import { sourceVersions } from '../schema';
 import { everyFederation } from '../lib/federations';
-import { adaptiveKey, ADAPTIVE_VIEW_GENDERS, MEET_PART_SOURCES, meetKey, meetSessionKey, meetSessionPrefix, natKey, REF_VIEWS, VIEW_SOURCES, wsoKey } from '../lib/viewKeys';
-import { deleteViewsWithPrefix, jsonChunks, snapshotVersions, textChunks, writeView, type SourceTable, type SourceVersion } from '../lib/views';
+import { adaptiveKey, ADAPTIVE_VIEW_GENDERS, MEET_PART_SOURCES, meetKey, meetSessionKey, meetSessionPrefix, natHintKey, natKey, REF_VIEWS, VIEW_SOURCES, wsoKey } from '../lib/viewKeys';
+import { deleteViewsWithPrefix, jsonChunks, snapshotVersions, textChunks, viewHeader, writeView, type SourceTable, type SourceVersion } from '../lib/views';
 import { clubLabels, clubSpellingGroups } from '../lib/clubs';
 
 const TIMELINE_YEARS = 3;
@@ -28,30 +28,37 @@ const rankedTotals = v.array(v.object({ name: v.string(), total: v.number(), lif
 
 export const natPage = internalQuery({
   args: { ...natArgs, cursor: v.union(v.string(), v.null()) },
-  returns: v.object({ rows: rankedTotals, cursor: v.string(), isDone: v.boolean(), sources: sourceVersions }),
+  returns: v.object({ rows: rankedTotals, cursor: v.string(), isDone: v.boolean(), sources: sourceVersions, revision: v.union(v.string(), v.null()) }),
   handler: async (ctx, { federation, ageCategory, cursor }) => {
     const sources = await snapshotVersions(ctx, VIEW_SOURCES.nat);
-    return { ...(await nationalRankingPage(ctx, federation, ageCategory, cursor)), sources };
+    const hint = await ctx.db.query('view_hints').withIndex('by_kind_key', (q) => q.eq('kind', 'nat').eq('key', natHintKey(federation, ageCategory))).first();
+    const revision = hint ? `${hint._id}:${hint.seq ?? 0}` : null;
+    return { ...(await nationalRankingPage(ctx, federation, ageCategory, cursor)), sources, revision };
   },
 });
 
-type NatPage = { rows: LinkedTotal[]; cursor: string; isDone: boolean; sources: SourceVersion[] };
+type NatPage = { rows: LinkedTotal[]; cursor: string; isDone: boolean; sources: SourceVersion[]; revision: string | null };
 
-const readNat = Effect.fnUntraced(function* (ctx: ActionCtx, args: { federation: string; ageCategory: string }) {
+class RankingChanged extends Data.TaggedError('RankingChanged')<{ message: string }> {}
+
+const readNatOnce = Effect.fnUntraced(function* (ctx: ActionCtx, args: { federation: string; ageCategory: string }) {
   const best = new Map<string, LinkedTotal>();
   let cursor: string | null = null;
   let sources: SourceVersion[] | null = null;
+  let revision: string | null = null;
   for (;;) {
     const page: NatPage = yield* attempting((): Promise<NatPage> => ctx.runQuery(internal.views.natPage, { ...args, cursor }));
+    if (cursor === null) revision = page.revision;
+    else if (revision !== page.revision) return yield* new RankingChanged({ message: `Results changed while reading ${args.federation} ${args.ageCategory}; retry the ranking` });
     sources ??= page.sources;
-    for (const row of page.rows) {
-      const key = countedRowKey(row);
-      if ((best.get(key)?.total ?? -Infinity) < row.total) best.set(key, row);
-    }
+    for (const row of page.rows) keepBestTotal(best, row);
     if (page.isDone) return { rows: nationalRankingOf(best.values()), sources };
     cursor = page.cursor;
   }
 });
+
+const readNat = (ctx: ActionCtx, args: { federation: string; ageCategory: string }) =>
+  readNatOnce(ctx, args).pipe(Effect.retry({ while: (error) => error instanceof RankingChanged, times: 1 }));
 
 export const computeNat = internalAction({
   args: natArgs,
@@ -64,7 +71,10 @@ export const storeNat = internalMutation({
   args: { ...natArgs, chunks: v.array(v.string()), count: v.number(), sources: sourceVersions },
   returns: v.number(),
   handler: async (ctx, { federation, ageCategory, chunks, count, sources }) => {
-    await writeView(ctx, natKey(federation, ageCategory), chunks, sources);
+    const key = natKey(federation, ageCategory);
+    const published = await viewHeader(ctx, key);
+    if (published?.sources?.some((prior) => sources.some((next) => next.table === prior.table && next.version < prior.version))) return 0;
+    await writeView(ctx, key, chunks, sources);
     return count;
   },
 });

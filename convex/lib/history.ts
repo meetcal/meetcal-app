@@ -5,9 +5,11 @@ import type { Doc } from '../_generated/dataModel';
 import { mapInBatches } from './concurrency';
 import { isShownByDefault } from './federations';
 import { genderNamedByWords } from './gender';
+import { countedLifterOf } from './lifterKeys';
+import { sharedByHand } from './lifters';
 import { sharedAffiliation, WCH_FEDERATION } from './wch';
 import { isRecordProvince } from './wsoSources';
-import { bestsSince, compareNewestFirst, toApiLiftingResult, type ApiLiftingResult, isApiLiftingResults, type YearBests } from './results';
+import { bestsSince, compareNewestFirst, toApiLiftingResult, unresolvedResult, type ApiLiftingResult, isApiLiftingResults, type YearBests } from './results';
 
 export const HISTORY_READY = 'athlete_history_ready';
 
@@ -19,7 +21,7 @@ export async function historiesReady(ctx: QueryCtx): Promise<boolean> {
   return (row?.version ?? 0) > 0;
 }
 
-export async function historyRows(ctx: QueryCtx, key: string): Promise<Doc<'lifting_results'>[]> {
+async function storedRows(ctx: QueryCtx, key: string): Promise<Doc<'lifting_results'>[]> {
   return await readAll(
     ctx.db
       .query('lifting_results')
@@ -29,11 +31,19 @@ export async function historyRows(ctx: QueryCtx, key: string): Promise<Doc<'lift
   );
 }
 
+const settled = (rows: readonly Doc<'lifting_results'>[]) => rows.filter((row) => !unresolvedResult(row));
+
+export async function historyRows(ctx: QueryCtx, key: string): Promise<Doc<'lifting_results'>[]> {
+  return settled(await storedRows(ctx, key));
+}
+
 export async function computeHistory(ctx: QueryCtx, key: string): Promise<ApiLiftingResult[]> {
-  const rows = (await historyRows(ctx, key)).sort(compareNewestFirst);
+  const stored = await storedRows(ctx, key);
+  const rows = settled(stored).sort(compareNewestFirst);
   const province = unambiguousProvince(rows);
   return rows.map((row) => {
     const result = toApiLiftingResult(row);
+    if (countedLifterOf(result) === null && sharedByHand(row, stored)) result.matched_to_name = true;
     if (province && row.federation === WCH_FEDERATION && row.wchProvince === province) result.province = province;
     return result;
   });

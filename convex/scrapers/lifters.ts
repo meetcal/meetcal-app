@@ -19,7 +19,7 @@ import type { RequestError } from './lib/http';
 import { parsing, runScraper, SourceUnreadable, storing } from './lib/sourceError';
 import { Sport80, Sport80HttpError, type RankingsReading, type Sport80Error } from './lib/sport80Api';
 import { federationOfSiteId, sourceIdOf, sport80FederationArg, sport80FederationOf, SPORT80_FEDERATIONS, type Sport80Federation } from '../lib/sport80Sites';
-import { formatAthleteResults, lifterSighting, rankingClasses, rankingClassIds, type LifterSighting, type RankingClass } from './parse/sport80';
+import { formatAthleteResults, lifterSighting, rankingClasses, rankingClassIds, resultValues, type LifterSighting, type RankingClass } from './parse/sport80';
 import { clusterByDate } from '../lib/resultDates';
 import { groupBy } from '../lib/groupBy';
 
@@ -116,7 +116,7 @@ function readableHistory(athleteId: string, items: Record<string, unknown>[]): S
   const results: SourceResult[] = [];
   for (const row of rows) {
     if (row.name === null || row.age === null) continue;
-    results.push({ date: row.date, meet: row.meet, age: row.age, total: row.total ?? 0, snatchBest: row.snatchBest ?? 0, cjBest: row.cjBest ?? 0 });
+    results.push({ date: row.date, meet: row.meet, age: row.age, ...resultValues(row) });
   }
   if (rows.length > 0 && results.length === 0) throw new Error(`none of its ${rows.length} history rows readable (payload changed?)`);
   return results;

@@ -37,6 +37,12 @@ export function medalGroupOf(division: string | undefined, entry: Pick<RosterEnt
   return entry ? `${normalizeGender(entry.gender)}\u0000${entry.weightClass}\u0000${named}` : null;
 }
 
+export function onlyMedalGroupOf(division: string | undefined, entries: readonly Pick<RosterEntry, 'gender' | 'weightClass'>[]): string | null {
+  const [first, ...others] = entries;
+  const group = medalGroupOf(division, first);
+  return others.every((entry) => medalGroupOf(division, entry) === group) ? group : null;
+}
+
 function attemptOf(best: number, attempts: readonly (number | undefined)[]): number {
   const index = best > 0 ? attempts.indexOf(best) : -1;
   return index === -1 ? 4 : index + 1;

@@ -378,10 +378,30 @@ describe('a result re-sync and its lifter link', () => {
     expect(rows('lifting_results')[0]).toMatchObject({ total: 165, soleLifterId: '20730' });
   });
 
-  it('keeps the link of a result that comes twice in one batch', async () => {
+  it('never transfers a link to one of two conflicting corrections by input order', async () => {
     const { ctx, rows } = fakeMutationCtx({ lifting_results: [result({ lifterId: '20730', lifterMatch: 'history' })] });
-    expect(await upsertResults(ctx, { rows: [{ ...incoming, total: 165 }, { ...incoming, total: 166 }] })).toMatchObject({ updated: 2 });
-    expect(rows('lifting_results')).toEqual([expect.objectContaining({ total: 166, lifterId: '20730', lifterMatch: 'history' })]);
+    const pair = [{ ...incoming, total: 165 }, { ...incoming, total: 166 }];
+    expect(await upsertResults(ctx, { rows: pair })).toMatchObject({ inserted: 2, ambiguous: 3 });
+    expect(rows('lifting_results').map((r) => [r.total, r.lifterId])).toEqual([[163, undefined], [165, undefined], [166, undefined]]);
+    expect(await upsertResults(ctx, { rows: pair.reverse() })).toMatchObject({ inserted: 0, updated: 0, unchanged: 2, ambiguous: 3 });
+  });
+
+  it('links a conflicting result only when a history holds its body weight too, never by fit alone', async () => {
+    const { ctx, rows } = fakeMutationCtx({ lifters: [lifter('20730')] });
+    const first = { ...incoming, bodyWeight: 83 };
+    const second = { ...incoming, bodyWeight: 84 };
+    const relink = (weighed: Row = {}) => link(ctx, { names: [{ nameKey: 'taylor johnson', histories: [history('20730', [sourceRow(weighed)])] }] });
+    await upsertResults(ctx, { rows: [first, second] });
+    expect(await relink()).toMatchObject({ history: 0, unlinked: 2 });
+    expect(await relink({ bodyWeight: 83 })).toMatchObject({ history: 1, unlinked: 1 });
+    const correction = { ...second, total: 165, cjBest: 95 };
+    expect(await upsertResults(ctx, { rows: [correction, first] })).toMatchObject({ updated: 1, unchanged: 1 });
+    expect(await relink({ bodyWeight: 83 })).toMatchObject({ changed: 0, history: 1, unlinked: 1 });
+    expect(rows('lifting_results').map((r) => [r.total, r.lifterId, r.soleLifterId])).toEqual([[163, '20730', undefined], [165, undefined, undefined]]);
+    expect(await upsertResults(ctx, { rows: [first, correction] })).toMatchObject({ unchanged: 2, ambiguous: 1 });
+    expect(await upsertResults(ctx, { rows: [second, first] })).toMatchObject({ updated: 1, unchanged: 1, ambiguous: 1 });
+    expect(rows('lifting_results').map((r) => r.lifterId)).toEqual(['20730', undefined]);
+    expect(await relink()).toMatchObject({ changed: 1, unlinked: 2 });
   });
 });
 
