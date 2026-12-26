@@ -1,6 +1,7 @@
 import { hasNoMemberId, isPlaceholderMemberId } from './memberIds';
 import { normalizeName } from './names';
 import { normalizeGender } from './normalize';
+import type { Sport80Entrant } from './scheduleBuilderTypes';
 import { currentWeightClasses } from './referenceData';
 import { bareWeightClass } from './weightClass';
 
@@ -30,6 +31,20 @@ export function foldedNameAndGender(foldedName: string, gender: string): string 
 
 export function sameNameAndGender(a: { name: string; gender: string }, b: { name: string; gender: string }): boolean {
   return foldedNameAndGender(normalizeName(a.name), a.gender) === foldedNameAndGender(normalizeName(b.name), b.gender);
+}
+
+export function rosterFieldsOf({ memberId, name, age, club, gender, weightClass, entryTotal, wso }: Sport80Entrant, knownMemberId = memberId) {
+  const region = wso?.trim();
+  return {
+    memberId: hasNoMemberId(memberId) && !hasNoMemberId(knownMemberId) ? knownMemberId : memberId,
+    name,
+    age,
+    club,
+    gender: normalizeGender(gender),
+    weightClass,
+    entryTotal,
+    ...(region ? { wso: region } : {}),
+  };
 }
 
 type NamedLifter = { memberId: string; name: string; gender: string };

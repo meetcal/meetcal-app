@@ -154,25 +154,47 @@ describe('whether a schedule is published', () => {
 
 describe('drafts', () => {
   it('saves, lists, reads and deletes only the signed-in user’s drafts', async () => {
-    const { as } = server();
+    const { as, db } = server();
     const edits = [{ kind: 'swapSessions', session: 1, withSession: 2 }];
-    expect(await as('user_a')(saveDraft, { meet: MEET, options: options(), edits })).toEqual({ meet: MEET, updatedAt: NOW });
+    expect(await as('user_a')(saveDraft, { meet: MEET, options: options(), edits, expectedDraft: null })).toEqual({ meet: MEET, updatedAt: NOW });
     expect(await as('user_a')(drafts)).toEqual([{ meet: MEET, updatedAt: NOW }]);
     expect(await as('user_b')(drafts)).toEqual([]);
     expect(await as('user_a')(draft, { meet: MEET })).toEqual({ meet: MEET, options: options(), edits, basis: { base: 'entries', baseVersion: null }, updatedAt: NOW });
-    await as('user_a')(saveDraft, { meet: MEET, options: options(), edits, base: 'published', baseVersion: 'pub_1' });
-    expect(await as('user_a')(draft, { meet: MEET })).toMatchObject({ basis: { base: 'published', baseVersion: 'pub_1' } });
+    await db.insert('schedule_revisions', { meet: MEET, revision: 1 });
+    expect(await failureOf(as('user_a')(saveDraft, { meet: MEET, options: options(), edits, baseVersion: null, expectedDraft: NOW }))).toMatchObject({ status: 409 });
+    await as('user_a')(saveDraft, { meet: MEET, options: options(), edits, base: 'published', baseVersion: '1', expectedDraft: NOW });
+    expect(await as('user_a')(draft, { meet: MEET })).toMatchObject({ basis: { base: 'published', baseVersion: '1' } });
     expect(await as('user_b')(draft, { meet: MEET })).toBeNull();
-    expect(await as('user_b')(deleteDraft, { meet: MEET })).toEqual({ deleted: false });
-    expect(await as('user_a')(deleteDraft, { meet: MEET })).toEqual({ deleted: true });
+    expect(await as('user_b')(deleteDraft, { meet: MEET, expectedDraft: null })).toEqual({ deleted: false });
+    expect(await as('user_a')(deleteDraft, { meet: MEET, expectedDraft: NOW + 1 })).toEqual({ deleted: true });
     expect(await as('user_a')(draft, { meet: MEET })).toBeNull();
   });
 
-  it('updates one draft per meet in place', async () => {
+  it('accepts a repeat of the save it already holds, and refuses competing saves, late requests and blind writes, including across deletion and recreation in the same millisecond', async () => {
     const { as, rows } = server();
-    await as('user_a')(saveDraft, { meet: MEET, options: options(), edits: [] });
-    await as('user_a')(saveDraft, { meet: MEET, options: { ...options(), platforms: ['Red', 'Blue'] }, edits: [] });
+    const call = as('user_a');
+    const work = { meet: MEET, options: options(), edits: [] };
+    const create = { ...work, expectedDraft: null };
+    const blue = { ...work, options: { ...options(), platforms: ['Red', 'Blue'] }, expectedDraft: NOW };
+    await call(saveDraft, create);
+    await call(saveDraft, blue);
+    expect(await call(saveDraft, blue)).toEqual({ meet: MEET, updatedAt: NOW + 1 });
+    expect(rows('schedule_drafts')).toMatchObject([{ updatedAt: NOW + 1 }]);
+    expect(await failureOf(call(saveDraft, { ...blue, expectedDraft: undefined }))).toMatchObject({ status: 409 });
+    for (const args of [work, create, { ...work, edits: [{ kind: 'swapSessions', session: 1, withSession: 2 }], expectedDraft: NOW }]) {
+      expect(await failureOf(call(saveDraft, args))).toMatchObject({ status: 409 });
+    }
+    for (const args of [{ meet: MEET }, { meet: MEET, expectedDraft: NOW }]) {
+      expect(await failureOf(call(deleteDraft, args))).toMatchObject({ status: 409 });
+    }
     expect(rows('schedule_drafts').map((r) => (r.options as { platforms: string[] }).platforms)).toEqual([['Red', 'Blue']]);
+    await call(deleteDraft, { meet: MEET, expectedDraft: NOW + 1 });
+    expect(await call(drafts)).toEqual([]);
+    expect(await call(draft, { meet: MEET, withRevision: true })).toEqual({ saved: null, revision: NOW + 2 });
+    for (const args of [create, blue, work]) expect(await failureOf(call(saveDraft, args))).toMatchObject({ status: 409 });
+    await call(saveDraft, { ...work, expectedDraft: NOW + 2 });
+    expect(await failureOf(call(saveDraft, blue))).toMatchObject({ status: 409 });
+    expect(await call(drafts)).toEqual([{ meet: MEET, updatedAt: NOW + 3 }]);
   });
 
   it('needs sign-in and caps how many a user keeps', async () => {
@@ -180,7 +202,7 @@ describe('drafts', () => {
     const { as } = server({ schedule_drafts: held });
     expect(await failureOf(as(null)(saveDraft, { meet: MEET, options: options(), edits: [] }))).toEqual({ status: 401, error: 'unauthorized' });
     expect(await failureOf(as(null)(drafts))).toEqual({ status: 401, error: 'unauthorized' });
-    expect(await failureOf(as('user_a')(saveDraft, { meet: MEET, options: options(), edits: [] }))).toEqual({
+    expect(await failureOf(as('user_a')(saveDraft, { meet: MEET, options: options(), edits: [], expectedDraft: null }))).toEqual({
       status: 429,
       error: `at most ${MAX_DRAFTS_PER_USER} saved schedules; delete one first`,
       max: MAX_DRAFTS_PER_USER,

@@ -13,7 +13,7 @@ import { checkContactEmail } from './lib/meetSubmissions';
 import { buildFromPublished } from './lib/scheduleBuilder';
 import type { BuiltSchedule } from './lib/scheduleBuilderTypes';
 import { unlistedRemovals, type RosterChanges } from './lib/scheduleRosterDiff';
-import { baseVersionValidator, builderEditValidator, builderOptionsValidator, scheduleBaseValidator } from './lib/scheduleBuilderOptions';
+import { baseVersionValidator, builderEditValidator, builderOptionsValidator, scheduleBaseValidator, type BuilderWork } from './lib/scheduleBuilderOptions';
 import { meetByName } from './lib/meetData';
 import {
   lockedEditProblem,
@@ -33,14 +33,13 @@ import { randomHex, sha256Hex } from './lib/tokens';
 import { apiError } from './lib/validation';
 import { errorMessage } from './lib/errors';
 import { isRecord } from './lib/json';
-import { buildOn, checked, isPublished, publishedMeetOf, requireMeet, scheduleVersion, type BaseBuild } from './scheduleBuilder';
+import { buildOn, checked, checkedDraft, checkedVersion, expectedDraftValidator, isPublished, previewHashOf, publishedMeetOf, REFRESH_BUILDER, requireMeet, sameWork, scheduleVersion, type BaseBuild } from './scheduleBuilder';
 
 const USER_PUBLICATIONS_READ = 50;
 const PENDING_LIST_MAX = 50;
 const MEET_PUBLICATIONS_READ = 50;
 const EXPIRE_BATCH = 100;
 
-export const STALE_BASE = "Someone else published this meet's schedule since you opened it. Open it again to see their changes.";
 export const STALE_APPROVAL = "The meet's schedule changed after this one was made, so approving it would undo that change. Its publisher can open the builder again and republish.";
 export const BASE_GONE = "This schedule was made on the meet's published schedule, which is no longer on MeetCal, so it can't be approved.";
 
@@ -95,6 +94,14 @@ async function recentOfUser(ctx: QueryCtx, userId: string): Promise<Doc<'schedul
 
 const NO_SCHEDULE: BuiltSchedule = { athletes: 0, sessions: [], warnings: [] };
 
+async function publicationsForMeet(ctx: QueryCtx, userId: string, meet: string) {
+  return ctx.db
+    .query('schedule_publications')
+    .withIndex('by_userId_and_meet_and_createdAt', (q) => q.eq('userId', userId).eq('meet', meet))
+    .order('desc')
+    .take(USER_PUBLICATIONS_READ);
+}
+
 const namesOf = (changes: RosterChanges): ChangeNames => ({ added: changes.add.map((entrant) => entrant.name), removed: changes.remove.map((removal) => removal.name) });
 
 type Review = { schedule: BuiltSchedule; changes: ChangeNames; problem: string | null };
@@ -111,20 +118,36 @@ async function reviewOf(ctx: QueryCtx, publication: Doc<'schedule_publications'>
   const version = await scheduleVersion(ctx, meet.name);
   if (isStale(publication, version)) return { schedule: NO_SCHEDULE, changes: stored, problem: STALE_APPROVAL };
   const built = await buildOn(ctx, meet, publication.base ?? 'entries', publication.options, publication.edits);
-  return { schedule: built.schedule, changes: namesOf(built.changes), problem: approvalProblem(built, publication, version) };
+  const problem = await approvalProblem(built, publication);
+  return problem ? { schedule: NO_SCHEDULE, changes: stored, problem } : { schedule: built.schedule, changes: namesOf(built.changes), problem };
 }
 
 const isStale = (publication: Pick<Doc<'schedule_publications'>, 'baseVersion'>, version: string | null) => (publication.baseVersion ?? null) !== version;
 
-function approvalProblem(built: BaseBuild, publication: Pick<Doc<'schedule_publications'>, 'baseVersion'>, version: string | null): string | null {
-  if (isStale(publication, version)) return STALE_APPROVAL;
-  if (built.base !== 'published') return null;
-  const stillListed = unlistedRemovals(built.schedule);
-  return lockedEditProblem(built.schedule.locked) ?? (stillListed.length > 0 ? stillListedProblem(stillListed) : null);
+async function approvalProblem(built: BaseBuild, publication: Doc<'schedule_publications'>): Promise<string | null> {
+  if (built.base === 'published') {
+    const locked = lockedEditProblem(built.schedule.locked);
+    if (locked) return locked;
+    const stillListed = unlistedRemovals(built.schedule);
+    if (stillListed.length > 0) return stillListedProblem(stillListed);
+  }
+  return publication.previewHash === await previewHashOf(built) ? null : 'The submitted preview can no longer be verified. Ask the publisher to review and submit the schedule again.';
 }
 
-async function writeBuild(ctx: MutationCtx, meet: string, built: BaseBuild, options: Doc<'schedule_publications'>['options']): Promise<number> {
-  return (await writeBuiltSchedule(ctx, meet, publishedSchedule(built.schedule), built.changes, options)).revision;
+async function writeBuild(ctx: MutationCtx, meet: string, built: BaseBuild, { options, edits, base, baseVersion }: BuilderWork): Promise<number> {
+  return (await writeBuiltSchedule(ctx, meet, publishedSchedule(built.schedule), built.changes, { options, edits, base, baseVersion })).revision;
+}
+
+type Outcome = { status: 'live' | 'pending'; sessions: number; athletes: number; version: string | null };
+
+async function answerAlreadyGiven(ctx: QueryCtx, [latest, before]: Doc<'schedule_publications'>[], sent: BuilderWork & { contactEmail?: string | null; expectedPublication?: string | null; previewHash?: string }): Promise<Outcome | null> {
+  if (!latest || (latest.status !== 'live' && latest.status !== 'pending')) return null;
+  const repeated = sent.expectedPublication === (before?._id ?? null) && sent.previewHash === latest.previewHash && (latest.status === 'live' || (sent.contactEmail ?? null) === (latest.contactEmail ?? null)) && sameWork(sent, latest);
+  const left = latest.status === 'live' ? String(Number(latest.baseVersion ?? 0) + 1) : (latest.baseVersion ?? null);
+  const version = await scheduleVersion(ctx, latest.meet);
+  if (!repeated || version !== left) return null;
+  const { schedule, problem } = await reviewOf(ctx, latest);
+  return problem ? null : { status: latest.status, sessions: schedule.sessions.length, athletes: schedule.athletes, version };
 }
 
 export const publish = mutation({
@@ -134,20 +157,25 @@ export const publish = mutation({
     edits: v.array(builderEditValidator),
     base: v.optional(scheduleBaseValidator),
     baseVersion: v.optional(baseVersionValidator),
+    expectedDraft: expectedDraftValidator,
+    expectedPublication: v.optional(v.union(v.string(), v.null())),
+    previewHash: v.optional(v.string()),
     contactEmail: v.optional(v.union(v.string(), v.null())),
   },
-  handler: async (ctx, { meet, options, edits, base, baseVersion, contactEmail }): Promise<{ status: 'live' | 'pending'; sessions: number; athletes: number; version: string | null }> => {
+  handler: async (ctx, { meet, options, edits, base, baseVersion, expectedDraft, expectedPublication, previewHash, contactEmail }): Promise<Outcome> => {
     const userId = await requireUserId(ctx);
     checked(options, edits, base);
     const email = checkContactEmail(contactEmail);
     const row = await requireOpenMeet(ctx, meet);
+    const previous = await publicationsForMeet(ctx, userId, row.name);
+    const given = await answerAlreadyGiven(ctx, previous, { options, edits, base, baseVersion, contactEmail: email, expectedPublication, previewHash });
+    if (given) return given;
     const now = Date.now();
     const recent = await recentOfUser(ctx, userId);
     if (recent.filter((p) => p.createdAt > now - DAY_MS).length >= MAX_PUBLISHES_PER_DAY) {
       throw apiError(429, `at most ${MAX_PUBLISHES_PER_DAY} schedule publishes a day`, { max: MAX_PUBLISHES_PER_DAY });
     }
-    const opened = await scheduleVersion(ctx, row.name);
-    if ((baseVersion ?? null) !== opened) throw apiError(409, STALE_BASE);
+    const opened = await checkedVersion(ctx, row.name, baseVersion);
     const built = await buildOn(ctx, row, base ?? 'entries', options, edits);
     const schedule = built.schedule;
     const problem = (built.base === 'published' ? lockedEditProblem(built.schedule.locked) : null) ?? publishProblem(schedule, row);
@@ -155,10 +183,14 @@ export const publish = mutation({
     const live = await isOrganizer(ctx, row.name, userId);
     const stillListed = !live && built.base === 'published' ? unlistedRemovals(built.schedule) : [];
     if (stillListed.length > 0) throw apiError(400, stillListedProblem(stillListed));
-    const version = live ? String(await writeBuild(ctx, row.name, built, options)) : opened;
+    if (previewHash === undefined || expectedPublication === undefined) throw apiError(409, REFRESH_BUILDER);
+    await checkedDraft(ctx, userId, row.name, expectedDraft);
+    if ((previous[0]?._id ?? null) !== expectedPublication) throw apiError(409, 'Another schedule was submitted. Reopen this meet to check it before publishing.');
+    if (previewHash !== await previewHashOf(built)) throw apiError(409, 'The preview changed. Reopen this meet and review the schedule before publishing.');
+    const version = live ? String(await writeBuild(ctx, row.name, built, { options, edits, base, baseVersion })) : opened;
     const names = namesOf(built.changes);
-    for (const earlier of recent) {
-      if (earlier.meet === row.name && earlier.status === 'pending') await ctx.db.patch(earlier._id, { status: 'superseded', decidedAt: now, reviewTokenHash: undefined });
+    for (const earlier of previous) {
+      if (earlier.status === 'pending') await ctx.db.patch(earlier._id, { status: 'superseded', decidedAt: now, reviewTokenHash: undefined });
     }
     const status = live ? 'live' : 'pending';
     const publicationId = await ctx.db.insert('schedule_publications', {
@@ -169,6 +201,7 @@ export const publish = mutation({
       edits,
       base: built.base,
       baseVersion: opened,
+      previewHash,
       ...(names.added.length > 0 ? { added: [...names.added] } : {}),
       ...(names.removed.length > 0 ? { removed: [...names.removed] } : {}),
       status,
@@ -184,7 +217,7 @@ export const publications = query({
   args: { meet: v.string() },
   handler: async (ctx, { meet }) => {
     const userId = await requireUserId(ctx);
-    const recent = (await recentOfUser(ctx, userId)).filter((p) => p.meet === meet);
+    const recent = await publicationsForMeet(ctx, userId, meet);
     return {
       organizer: await isOrganizer(ctx, meet, userId),
       publications: recent.map(({ _id, status, createdAt, decidedAt }) => ({ id: _id, status, createdAt, decidedAt: decidedAt ?? null })),
@@ -198,8 +231,8 @@ export const emailContent = internalQuery({
     const publication = await ctx.db.get(publicationId);
     if (!publication) return null;
     const { meet, status, contactEmail, userId, emailedAt } = publication;
-    const { schedule, changes } = await reviewOf(ctx, publication);
-    return { meet, status, contactEmail, userId, emailedAt, schedule, changes, lastLiveAt: await lastLiveAt(ctx, meet), hasSchedule: await hasSchedule(ctx, meet) };
+    const { schedule, changes, problem } = await reviewOf(ctx, publication);
+    return { meet, status, contactEmail, userId, emailedAt, schedule, changes, problem, lastLiveAt: await lastLiveAt(ctx, meet), hasSchedule: await hasSchedule(ctx, meet) };
   },
 });
 
@@ -271,11 +304,11 @@ async function decide(ctx: MutationCtx, publication: Doc<'schedule_publications'
   const version = await scheduleVersion(ctx, meet.name);
   if (isStale(publication, version)) throw apiError(409, STALE_APPROVAL);
   const built = await buildOn(ctx, meet, publication.base ?? 'entries', publication.options, publication.edits);
-  const refused = approvalProblem(built, publication, version);
+  const refused = await approvalProblem(built, publication);
   if (refused) throw apiError(409, refused);
   const problem = publishProblem(built.schedule, meet);
   if (problem) throw apiError(409, `it can't go live now: ${problem}`);
-  await writeBuild(ctx, publication.meet, built, publication.options);
+  await writeBuild(ctx, publication.meet, built, publication);
   if (!(await isOrganizer(ctx, publication.meet, publication.userId))) {
     await ctx.db.insert('meet_organizers', { meet: publication.meet, userId: publication.userId, approvedAt: now });
   }

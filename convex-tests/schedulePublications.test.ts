@@ -8,7 +8,8 @@ import { EMAIL_RETRY_DELAYS_MS, sendEmail } from '../convex/lib/email';
 import { sha256Hex } from '../convex/lib/tokens';
 import { handlerOf } from './support/fakeDb';
 import { failureOf } from './support/errors';
-import { builderMeet } from './support/scheduleBuilder';
+import { builderMeet, previewed } from './support/scheduleBuilder';
+import { defaults, deleteDraft, preview, saveDraft } from '../convex/scheduleBuilder';
 import { fakeServer } from './support/server';
 
 jest.mock('../convex/lib/email', () => ({ ...jest.requireActual('../convex/lib/email'), sendEmail: jest.fn() }));
@@ -98,10 +99,14 @@ describe('what a publish writes', () => {
   });
 });
 
+async function submit(store: ReturnType<typeof server>, extra: Args = {}, user = 'user_a') {
+  return store.as(user)(publish, await previewed(store, user, { meet: MEET, options: options(), edits: [], ...extra }));
+}
+
 describe('publish', () => {
   it('holds a first publish for review without changing the meet, and emails it', async () => {
     const store = server();
-    expect(await store.as('user_a')(publish, { meet: MEET, options: options(), edits: [], contactEmail: 'coach@example.com' })).toEqual({ status: 'pending', sessions: 2, athletes: 3, version: null });
+    expect(await submit(store, { contactEmail: 'coach@example.com' })).toEqual({ status: 'pending', sessions: 2, athletes: 3, version: null });
     expect(store.rows('session_schedule')).toEqual([]);
     expect(sessionsOf(store).every(([, session]) => session === null)).toBe(true);
     expect(store.rows('schedule_publications').map((p) => [p.status, p.contactEmail])).toEqual([['pending', 'coach@example.com']]);
@@ -111,16 +116,80 @@ describe('publish', () => {
 
   it("supersedes the same user's earlier pending publish of the meet", async () => {
     const store = server();
-    await store.as('user_a')(publish, { meet: MEET, options: options(), edits: [] });
-    await store.as('user_a')(publish, { meet: MEET, options: options({ platforms: ['Red', 'Blue'] }), edits: [] });
+    const first = await previewed(store, 'user_a', { meet: MEET, options: options(), edits: [] });
+    await store.as('user_a')(publish, first);
+    await submit(store, { options: options({ platforms: ['Red', 'Blue'] }) });
+    expect(await failureOf(store.as('user_a')(publish, first))).toMatchObject({ status: 409 });
     expect(store.rows('schedule_publications').map((p) => p.status)).toEqual(['superseded', 'pending']);
+  });
+
+  it('keeps a pending publish as sent when a repeat corrects the contact email', async () => {
+    const store = server();
+    const request = await previewed(store, 'user_a', { meet: MEET, options: options(), edits: [], contactEmail: 'coahc@example.com' });
+    await store.as('user_a')(publish, request);
+    expect(await store.as('user_a')(publish, request)).toMatchObject({ status: 'pending' });
+    expect(await failureOf(store.as('user_a')(publish, { ...request, contactEmail: 'coach@example.com' }))).toMatchObject({ status: 409 });
+    await submit(store, { contactEmail: 'coach@example.com' });
+    expect(store.rows('schedule_publications').map((p) => [p.status, p.contactEmail])).toEqual([['superseded', 'coahc@example.com'], ['pending', 'coach@example.com']]);
+  });
+
+  it('never publishes a deleted draft or changes a submitted preview when the draft is deleted afterwards', async () => {
+    const args = { meet: MEET, options: options(), edits: [] };
+    for (const first of ['delete', 'publish']) {
+      const store = server();
+      const call = store.as('user_a');
+      await call(saveDraft, { ...args, expectedDraft: null });
+      const request = { ...await previewed(store, 'user_a', args), expectedDraft: NOW };
+      if (first === 'publish') await call(publish, request);
+      await call(deleteDraft, { meet: MEET, expectedDraft: NOW });
+      if (first === 'publish') expect(await call(publish, request)).toMatchObject({ status: 'pending', sessions: 2, athletes: 3 });
+      else expect(await failureOf(call(publish, request))).toMatchObject({ status: 409 });
+      expect(store.rows('schedule_publications')).toHaveLength(first === 'publish' ? 1 : 0);
+      expect(store.rows('session_schedule')).toEqual([]);
+    }
+  });
+
+  it('answers a repeated live publish without publishing again, and records the work the live version came from', async () => {
+    const store = server({ meet_organizers: [{ meet: MEET, userId: 'user_a', approvedAt: 1 }] });
+    const call = store.as('user_a');
+    const work = { meet: MEET, options: options({ platforms: ['Red', 'Blue'], maxAthletesPerPlatform: 1 }), edits: [{ kind: 'swapSessions', session: 1, withSession: 2 }] };
+    await call(saveDraft, { ...work, expectedDraft: null });
+    const request = { ...await previewed(store, 'user_a', work), expectedDraft: NOW };
+    const answer = await call(publish, request);
+    const written = [store.rows('session_schedule'), sessionsOf(store)];
+    expect(await call(publish, request)).toEqual(answer);
+    expect([store.rows('session_schedule'), sessionsOf(store)]).toEqual(written);
+    expect(store.rows('schedule_publications')).toHaveLength(1);
+    expect(await call(defaults, { meet: MEET })).toMatchObject({ version: '1', published: { source: { options: work.options, edits: work.edits, basis: { base: 'entries', baseVersion: null } } } });
+    expect(await failureOf(call(publish, { ...request, edits: [] }))).toMatchObject({ status: 409 });
+  });
+
+  it('refuses blind publishing and changed assignments at submission, review and approval even when the totals still fit', async () => {
+    const store = server();
+    const args = { meet: MEET, options: options(), edits: [] };
+    const call = store.as('user_a');
+    expect(await failureOf(call(publish, args))).toMatchObject({ status: 409 });
+    const original = await previewed(store, 'user_a', args);
+    const id = String(store.docs('athletes')[0]?._id);
+    await store.db.patch(id, { gender: 'Men' });
+    expect(await failureOf(call(publish, original))).toMatchObject({ status: 409 });
+    await submit(store);
+    const publicationId = String(store.docs('schedule_publications')[0]?._id);
+    const token = { id: publicationId, tokenHash: 'review' };
+    await call(setReviewToken, { publicationId, tokenHash: token.tokenHash, expiresAt: NOW + 5000 });
+    await store.db.patch(id, { gender: 'Women' });
+    expect(await call(reviewByToken, token)).toMatchObject({ problem: expect.any(String), schedule: { sessions: [] } });
+    expect(await failureOf(call(decideByToken, { ...token, decision: 'approve' }))).toMatchObject({ status: 409 });
+    expect(await failureOf(call(approve, { publicationId }))).toMatchObject({ status: 409 });
+    expect(store.rows('session_schedule')).toEqual([]);
+    expect(store.rows('meet_organizers')).toEqual([]);
   });
 
   it("puts an organizer's publish live at once", async () => {
     const store = server({ meet_organizers: [{ meet: MEET, userId: 'user_a', approvedAt: 1 }] });
-    const answer = await store.as('user_a')(publish, { meet: MEET, options: options(), edits: [] });
+    const answer = await submit(store);
     expect(answer).toEqual({ status: 'live', sessions: 2, athletes: 3, version: '1' });
-    expect(store.rows('schedule_revisions')).toEqual([{ meet: MEET, revision: 1, options: options() }]);
+    expect(store.rows('schedule_revisions')).toEqual([{ meet: MEET, revision: 1, options: options(), edits: [] }]);
     expect(sessionsOf(store)).toEqual([
       ['Ann', 1, 'Red'],
       ['Bea', 1, 'Red'],
@@ -136,7 +205,7 @@ describe('publish', () => {
   it('places each of two entrants who share a membership number and name', async () => {
     const twins = [athlete('Sam Lee', 'Women', '58', 70, { memberId: 'placeholder-sam' }), athlete('Sam Lee', 'Women', '63', 90, { memberId: 'placeholder-sam' })];
     const store = server({ athletes: twins, meet_organizers: [{ meet: MEET, userId: 'user_a', approvedAt: 1 }] });
-    await store.as('user_a')(publish, { meet: MEET, options: options({ maxAthletesPerPlatform: 1 }), edits: [] });
+    await submit(store, { options: options({ maxAthletesPerPlatform: 1 }) });
     expect(sessionsOf(store)).toEqual([
       ['Sam Lee', 1, 'Red'],
       ['Sam Lee', 2, 'Red'],
@@ -156,8 +225,28 @@ describe('publish', () => {
 });
 
 describe('review', () => {
+  it('writes exactly the reviewed times, labels, platforms and placements after an edit', async () => {
+    const store = server();
+    const args = { meet: MEET, options: options({ platforms: ['Red', 'Blue'], maxAthletesPerPlatform: 1 }), edits: [{ kind: 'swapSessions', session: 1, withSession: 2 }] };
+    const call = store.as('user_a');
+    const board = await call(preview, args) as { previewHash: string; sessions: { number: number; date: string; startTime: string; weighInTime: string; groups: { label: string; platform: string; athletes: { name: string }[] }[] }[] };
+    expect(board).toMatchObject({ warnings: [] });
+    expect(board.sessions[0]?.groups.flatMap((g) => g.athletes.map((a) => a.name))).toEqual(['Cal']);
+    await call(publish, { ...args, previewHash: board.previewHash, expectedDraft: null, expectedPublication: null });
+    const publicationId = String(store.docs('schedule_publications')[0]?._id);
+    const token = { id: publicationId, tokenHash: 'review' };
+    await call(setReviewToken, { publicationId, tokenHash: token.tokenHash, expiresAt: NOW + 5000 });
+    const review = await call(reviewByToken, token) as { schedule: { sessions: unknown[] } };
+    expect(board.sessions).toMatchObject(review.schedule.sessions);
+    expect(await call(decideByToken, { ...token, decision: 'approve' })).toMatchObject({ status: 'approved' });
+    expect(store.rows('session_schedule')).toEqual(board.sessions.flatMap(({ number, date, startTime, weighInTime, groups }) =>
+      groups.map(({ platform, label }) => ({ meet: MEET, sessionId: number, date, startTime, weighInTime, platform, weightClass: label }))));
+    expect(sessionsOf(store)).toEqual(board.sessions.flatMap(({ number, groups }) =>
+      groups.flatMap(({ platform, athletes }) => athletes.map(({ name }) => [name, number, platform]))).sort());
+  });
+
   async function pendingPublication(store: ReturnType<typeof server>, extra: Partial<BuilderOptions> = {}) {
-    await store.as('user_a')(publish, { meet: MEET, options: options(extra), edits: [] });
+    await submit(store, { options: options(extra) });
     const [row] = store.docs('schedule_publications');
     return String(row?._id);
   }
@@ -283,7 +372,7 @@ describe('email', () => {
 
   it('sends a pending publish with a review link whose token only its hash is kept for', async () => {
     const store = server();
-    await store.as('user_a')(publish, { meet: MEET, options: options(), edits: [], contactEmail: 'coach@example.com' });
+    await submit(store, { contactEmail: 'coach@example.com' });
     const [row] = store.docs('schedule_publications');
     await store.action(email, { publicationId: row?._id, attempt: 0 });
     const [to, subject, html, extra] = sendEmailMock.mock.calls[0] ?? [];
@@ -299,9 +388,9 @@ describe('email', () => {
 
   it("says when a pending publish would replace an organizer's live schedule", async () => {
     const store = server({ meet_organizers: [{ meet: MEET, userId: 'user_a', approvedAt: 1 }] });
-    await store.as('user_a')(publish, { meet: MEET, options: options(), edits: [] });
+    await submit(store);
     expect(await failureOf(store.as('user_b')(publish, { meet: MEET, options: options(), edits: [] }))).toMatchObject({ status: 409 });
-    await store.as('user_b')(publish, { meet: MEET, options: options(), edits: [], baseVersion: '1' });
+    await submit(store, { baseVersion: '1' }, 'user_b');
     const pendingRow = store.docs('schedule_publications').find((p) => p.status === 'pending');
     await store.action(email, { publicationId: pendingRow?._id, attempt: 0 });
     const html = String(sendEmailMock.mock.calls[0]?.[2]);
@@ -312,7 +401,7 @@ describe('email', () => {
   it('says when a pending publish would replace a schedule loaded some other way', async () => {
     const loaded = [{ meet: MEET, date: '2027-03-06', sessionId: 1, startTime: '10:00:00', weighInTime: '08:00:00', platform: 'Red', weightClass: '' }];
     const store = server({ session_schedule: loaded });
-    await store.as('user_a')(publish, { meet: MEET, options: options(), edits: [] });
+    await submit(store);
     const [row] = store.docs('schedule_publications');
     await store.action(email, { publicationId: row?._id, attempt: 0 });
     expect(String(sendEmailMock.mock.calls[0]?.[2])).toContain("Approving replaces the meet's current schedule");
@@ -320,7 +409,7 @@ describe('email', () => {
 
   it("tells you about an organizer's live publish, without a link", async () => {
     const store = server({ meet_organizers: [{ meet: MEET, userId: 'user_a', approvedAt: 1 }] });
-    await store.as('user_a')(publish, { meet: MEET, options: options(), edits: [] });
+    await submit(store);
     const [row] = store.docs('schedule_publications');
     await store.action(email, { publicationId: row?._id, attempt: 0 });
     expect(sendEmailMock.mock.calls[0]?.[1]).toBe('Schedule updated: Turkey Cup');
@@ -329,7 +418,7 @@ describe('email', () => {
 
   it('retries a failed send, and sends nothing without an address', async () => {
     const store = server();
-    await store.as('user_a')(publish, { meet: MEET, options: options(), edits: [] });
+    await submit(store);
     const [row] = store.docs('schedule_publications');
     const down = new Error('OneSignal down');
     sendEmailMock.mockRejectedValueOnce(down);
@@ -346,7 +435,7 @@ describe('email', () => {
 
   it('fails with the original error after the last retry, and names a missing site address', async () => {
     const store = server();
-    await store.as('user_a')(publish, { meet: MEET, options: options(), edits: [] });
+    await submit(store);
     const publicationId = store.docs('schedule_publications')[0]?._id;
     const down = new Error('OneSignal down');
     sendEmailMock.mockRejectedValueOnce(down);

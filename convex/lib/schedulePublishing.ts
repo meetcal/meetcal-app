@@ -89,6 +89,7 @@ export type PublicationEmailContent = {
   userId: string;
   schedule: BuiltSchedule;
   changes: ChangeNames;
+  problem?: string | null;
   lastLiveAt: number | null;
   hasSchedule: boolean;
   reviewUrl?: string;
@@ -129,7 +130,9 @@ function changeLines({ added, removed }: ChangeNames): string {
 export function renderPublicationEmail(content: PublicationEmailContent): { subject: string; html: string } {
   const from = content.contactEmail ? escapeHtml(content.contactEmail) : 'no email given';
   const warnings = content.schedule.warnings.length ? `<p>Warnings:</p><ul>${content.schedule.warnings.map((w) => `<li>${escapeHtml(w.message)}</li>`).join('')}</ul>` : '';
-  const summary = `<p>${escapeHtml(content.meet)}: ${content.schedule.athletes} athletes in ${content.schedule.sessions.length} sessions, from ${from} (${escapeHtml(content.userId)}).</p>${changeLines(content.changes)}${warnings}<ul>${sessionLines(content.schedule)}</ul>`;
+  const size = content.problem ? '' : `: ${content.schedule.athletes} athletes in ${content.schedule.sessions.length} sessions`;
+  const problem = content.problem ? `<p><strong>${escapeHtml(content.problem)}</strong></p>` : '';
+  const summary = `<p>${escapeHtml(content.meet)}${size}, from ${from} (${escapeHtml(content.userId)}).</p>${problem}${changeLines(content.changes)}${warnings}<ul>${sessionLines(content.schedule)}</ul>`;
   if (content.status === 'live') {
     return { subject: `Schedule updated: ${content.meet}`, html: `<p>The meet's organizer published a new schedule. It is live.</p>${summary}` };
   }
@@ -175,15 +178,15 @@ export function renderReviewPage(content: ReviewPageContent): string {
     userId: content.userId,
     schedule: content.schedule,
     changes: content.changes,
+    problem: content.problem,
     lastLiveAt: content.lastLiveAt,
     hasSchedule: content.hasSchedule,
   });
   const hidden = `<input type="hidden" name="id" value="${escapeHtml(content.publicationId)}"><input type="hidden" name="token" value="${escapeHtml(content.token)}">`;
   const approve = content.problem === null ? '<button name="decision" value="approve">Approve</button>' : '';
-  const problem = content.problem === null ? '' : `<p><strong>${escapeHtml(content.problem)}</strong></p>`;
   const actions =
     content.status === 'pending'
-      ? `${problem}<form method="post">${hidden}${approve}<button name="decision" value="reject">Reject</button></form>`
+      ? `<form method="post">${hidden}${approve}<button name="decision" value="reject">Reject</button></form>`
       : `<p>This schedule is already ${escapeHtml(content.status)}.</p>`;
   return page(`Review: ${content.meet}`, `<h1>Review Schedule</h1>${html}${actions}`);
 }
