@@ -1,5 +1,5 @@
 import React from "react";
-import { Text } from "react-native";
+import { RefreshControl, Text } from "react-native";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import ScheduleScreen from "@/app/(tabs)/(index)/index";
 import type { MeetsListState } from "@/lib/meets-list-state";
@@ -51,7 +51,11 @@ jest.mock("@/components/saved/NextSessionCard", () => ({ NextSessionCard: () => 
 jest.mock("@/lib/toast", () => ({ showToast: jest.fn() }));
 jest.mock("@/components/ui/EmptyState", () => {
   const { Text: MockText } = jest.requireActual<typeof import("react-native")>("react-native");
-  return { EmptyState: ({ title }: { title: string }) => <MockText>{title}</MockText> };
+  return {
+    EmptyState: ({ title, onActionPress }: { title: string; onActionPress: () => void }) => (
+      <MockText onPress={onActionPress}>{title}</MockText>
+    ),
+  };
 });
 jest.mock("@/contexts/SavedSessionsContext", () => ({
   useSavedSessions: () => ({ savedSessions: [] }),
@@ -64,20 +68,24 @@ let mockMeet: {
   meetDetails: { time: { timeZoneIdentifier: string; abbreviation: string } } | null;
 } = { isLoading: false, selectedMeet: null, meetDetails: null };
 let mockAvailableMeets: unknown[] = [];
+const mockRefreshAvailableMeets = jest.fn(async () => {});
 jest.mock("@/contexts/SelectedMeetContext", () => ({
   useSelectedMeet: () => ({
     ...mockMeet,
     availableMeets: mockAvailableMeets,
     setSelectedMeet: jest.fn(),
-    refreshAvailableMeets: jest.fn(async () => {}),
+    refreshAvailableMeets: mockRefreshAvailableMeets,
   }),
 }));
 
-let mockSchedule: { schedule: unknown[]; isLoading: boolean } = { schedule: [], isLoading: false };
+let mockSchedule: { schedule: unknown[]; isLoading: boolean; loadError: string | null } = {
+  schedule: [],
+  isLoading: false,
+  loadError: null,
+};
 jest.mock("@/hooks/useScheduleData", () => ({
   useScheduleData: () => ({
     ...mockSchedule,
-    loadError: null,
     initialScrollIndex: 0,
     refreshSchedule: jest.fn(async () => {}),
   }),
@@ -126,7 +134,7 @@ describe("Schedule onboarding", () => {
     mockOnboardingMounts = 0;
     mockOnboardingUnmounts = 0;
     mockMeet = { isLoading: false, selectedMeet: null, meetDetails: null };
-    mockSchedule = { schedule: [], isLoading: false };
+    mockSchedule = { schedule: [], isLoading: false, loadError: null };
   });
 
   it("stays mounted while a meet and its schedule load under it", async () => {
@@ -146,11 +154,11 @@ describe("Schedule onboarding", () => {
       selectedMeet: "Nationals",
       meetDetails: { time: { timeZoneIdentifier: "America/New_York", abbreviation: "EDT" } },
     };
-    mockSchedule = { schedule: [], isLoading: true };
+    mockSchedule = { schedule: [], isLoading: true, loadError: null };
     await rerender(renderer);
     expect(texts(renderer)).toContain("Loading schedule...");
 
-    mockSchedule = { schedule: [], isLoading: false };
+    mockSchedule = { schedule: [], isLoading: false, loadError: null };
     await rerender(renderer);
 
     expect(texts(renderer)).toContain("Onboarding");
@@ -165,12 +173,17 @@ describe("the Schedule tab and the meets list", () => {
     meetDetails: { time: { timeZoneIdentifier: "America/New_York", abbreviation: "EDT" } },
   };
 
-  const openTab = async () => {
+  const mountTab = async () => {
     let renderer!: ReactTestRenderer;
     await act(async () => {
       renderer = create(<ScheduleScreen />);
     });
     await flushEffects();
+    return renderer;
+  };
+
+  const openTab = async () => {
+    const renderer = await mountTab();
     const shown = texts(renderer);
     act(() => renderer.unmount());
     return shown;
@@ -178,11 +191,25 @@ describe("the Schedule tab and the meets list", () => {
 
   beforeEach(() => {
     mockMeet = { isLoading: false, selectedMeet: null, meetDetails: null };
-    mockSchedule = { schedule: [], isLoading: false };
+    mockSchedule = { schedule: [], isLoading: false, loadError: null };
     mockAvailableMeets = [];
     mockIsOffline = false;
     mockPickerState.mockClear();
     mockStartupReport.mockClear();
+    mockRefreshAvailableMeets.mockClear();
+  });
+
+  it.each<[string, MeetsListState, (tab: ReactTestRenderer) => void]>([
+    ["Retry", "failed", (tab) => tab.root.findByProps({ children: "Couldn't Load the Meets List" }).props.onPress()],
+    ["Try Again", "ready", (tab) => tab.root.findByProps({ children: "No Meets Available" }).props.onPress()],
+    ["a pull", "failed", (tab) => tab.root.findByType(RefreshControl).props.onRefresh()],
+  ])("asks for the meets again on %s", async (_case, meetsState, ask) => {
+    mockMeet = { ...mockMeet, meetsState };
+    const tab = await mountTab();
+    expect(mockRefreshAvailableMeets).not.toHaveBeenCalled();
+    await act(async () => ask(tab));
+    expect(mockRefreshAvailableMeets).toHaveBeenCalledTimes(1);
+    act(() => tab.unmount());
   });
 
   it.each<[MeetsListState, boolean, string]>([
@@ -204,11 +231,13 @@ describe("the Schedule tab and the meets list", () => {
     expect(await openTab()).toContain("No Meets Available");
   });
 
-  it.each<[string, Partial<typeof mockMeet>, boolean]>([
-    ["the list failed and no meet is open", { meetsState: "failed" }, true],
-    ["the list answered with no meets", { meetsState: "ready" }, false],
-    ["the list failed under an open meet", { meetsState: "failed", ...NATIONALS }, false],
-  ])("reports to the startup timing when %s", async (_case, meet, loadFailed) => {
+  it.each<[string, Partial<typeof mockMeet>, string | null, boolean]>([
+    ["the list failed and no meet is open", { meetsState: "failed" }, null, true],
+    ["the list answered with no meets", { meetsState: "ready" }, null, false],
+    ["the list failed under an open meet", { meetsState: "failed", ...NATIONALS }, null, false],
+    ["the schedule of an open meet failed", { meetsState: "ready", ...NATIONALS }, "down", true],
+  ])("reports to the startup timing when %s", async (_case, meet, loadError, loadFailed) => {
+    mockSchedule = { ...mockSchedule, loadError };
     mockMeet = { ...mockMeet, ...meet };
     await openTab();
     expect(mockStartupReport).toHaveBeenLastCalledWith(expect.objectContaining({ loadFailed }));
