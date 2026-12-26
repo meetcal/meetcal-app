@@ -11,7 +11,7 @@ import { normalizeFederation } from '../lib/normalize';
 import { sourceIdOf, sport80FederationArg } from '../lib/sport80Sites';
 import { sameEditionDates } from '../lib/dates';
 import { normalizeName } from '../lib/names';
-import { resultKey, sameResultValues, unresolvedResult, type ResultValues } from '../lib/results';
+import { listedInSource, matchedToName, resultKey, sameResultValues, unresolvedResult, type ResultValues } from '../lib/results';
 import { compareBytes } from '../lib/sort';
 import { natHintKey } from '../lib/viewKeys';
 import { clearedColumns, exceedsShrink, RESULT_COLUMNS } from '../lib/shrinkGuard';
@@ -128,8 +128,9 @@ function editionWrites(incoming: IncomingResult[], stored: StoredResult[], merge
     return { row, match };
   });
   const changed = available.filter(({ match }) => !match);
+  const listedFirst = (rows: StoredResult[]) => (rows.some(listedInSource) ? rows.filter(listedInSource) : rows);
   const sameLifts = changed.flatMap((entry) => {
-    const copies = [...remaining].filter((old) => sameSourceResult(old, entry.row));
+    const copies = listedFirst([...remaining].filter((old) => sameSourceResult(old, entry.row)));
     const rivals = changed.filter((other) => sameSourceResult(other.row, entry.row));
     return copies.length === 1 && rivals.length === 1 ? [{ entry, old: itemAt(copies, 0) }] : [];
   });
@@ -138,10 +139,10 @@ function editionWrites(incoming: IncomingResult[], stored: StoredResult[], merge
     remaining.delete(old);
   }
   const unmatched = available.filter(({ match }) => !match);
-  if (unmatched.length === 1 && remaining.size === 1) {
-    const [only] = remaining;
+  const [only, ...others] = listedFirst([...remaining]);
+  if (unmatched.length === 1 && only && others.length === 0) {
     itemAt(unmatched, 0).match = only;
-    remaining.clear();
+    remaining.delete(only);
   }
   const writes = available.map(({ row, match }) => {
     const next = match && merge ? merge(row, match) : row;
@@ -263,6 +264,7 @@ export async function deleteResultRows(ctx: MutationCtx, rows: readonly Doc<'lif
   for (const row of rows) {
     hints.push(...resultHints(row));
     await ctx.db.delete(row._id);
+    if (matchedToName(row)) await queueRelink(ctx, normalizeName(row.name));
   }
   if (hints.length > 0) {
     await writeHistories(ctx, athleteKeys(hints));

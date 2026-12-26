@@ -41,7 +41,7 @@ type NatPage = { rows: LinkedTotal[]; cursor: string; isDone: boolean; sources: 
 
 class RankingChanged extends Data.TaggedError('RankingChanged')<{ message: string }> {}
 
-const readNat = Effect.fnUntraced(function* (ctx: ActionCtx, args: { federation: string; ageCategory: string }) {
+const readNatOnce = Effect.fnUntraced(function* (ctx: ActionCtx, args: { federation: string; ageCategory: string }) {
   const best = new Map<string, LinkedTotal>();
   let cursor: string | null = null;
   let sources: SourceVersion[] | null = null;
@@ -56,6 +56,9 @@ const readNat = Effect.fnUntraced(function* (ctx: ActionCtx, args: { federation:
     cursor = page.cursor;
   }
 });
+
+const readNat = (ctx: ActionCtx, args: { federation: string; ageCategory: string }) =>
+  readNatOnce(ctx, args).pipe(Effect.retry({ while: (error) => error instanceof RankingChanged, times: 1 }));
 
 export const computeNat = internalAction({
   args: natArgs,

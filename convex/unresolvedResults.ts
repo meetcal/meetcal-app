@@ -6,14 +6,14 @@ import { internalAction, internalMutation, internalQuery, type ActionCtx, type M
 import { deleteResultRows, markSoleLifters, queueRelink, resultHints } from './ingest';
 import { recordWrite } from './ingest/hints';
 import { sourcesFailed } from './lib/cronAlerts';
-import { DAY_MS } from './lib/dates';
+import { DAY_MS, sameEditionDates } from './lib/dates';
 import { attempting, runHandler } from './lib/effects';
 import { writeHistories } from './lib/history';
 import { candidateLifters, rowsOfName } from './lib/lifterCandidates';
 import { fitsDivision, liftersForResult } from './lib/lifters';
 import { eventResultDocs } from './lib/meetReads';
 import { normalizeName } from './lib/names';
-import { AMBIGUOUS_RESULTS_STEPS, sameResultValues, unresolvedResult, type ResultValues } from './lib/results';
+import { AMBIGUOUS_RESULTS_STEPS, resultKey, sameResultValues, unresolvedResult, type ResultValues } from './lib/results';
 import { RESULT_COLUMNS } from './lib/shrinkGuard';
 
 export const UNRESOLVED_PAGE_ROWS = 1000;
@@ -121,7 +121,15 @@ export const remove = internalMutation({
   handler: async (ctx, { resultId }): Promise<{ deleted: number }> => {
     const row = await resultToSettle(ctx, resultId);
     if (row.identityConflict !== 'unmatched') throw new Error(`the source still lists result ${resultId}, so its next read would store it again: match it instead`);
-    return { deleted: await deleteResultRows(ctx, [row]) };
+    const deleted = await deleteResultRows(ctx, [row]);
+    const left = (await eventResultDocs(ctx, row.eventId)).filter((other) => resultKey(other) === resultKey(row) && sameEditionDates(other.date, row.date));
+    const [only] = left;
+    if (left.length === 1 && only?.identityConflict === 'collision') {
+      await ctx.db.patch(only._id, { identityConflict: undefined });
+      await queueRelink(ctx, normalizeName(only.name));
+      await refresh(ctx, only);
+    }
+    return { deleted };
   },
 });
 

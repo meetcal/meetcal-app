@@ -456,7 +456,7 @@ it('relinks a corrected row whichever way its lifter was found, and one no lifte
   }
 });
 
-it('keeps the last complete ranking if the same division changes between pages and refreshes both ends', async () => {
+it('starts a ranking over when its division changes between pages, and keeps the last complete one if that happens again', async () => {
   const t = await backend();
   const division = { federation: 'USAW', ageCategory: age };
   const last = { ...first, name: 'Zoe Last', date: '2026-09-13', snatchBest: 65, total: 145 };
@@ -468,12 +468,17 @@ it('keeps the last complete ranking if the same division changes between pages a
   await t.mutation(internal.ingest.upsertLiftingResults, { rows: [early, last] });
   await t.action(internal.views.buildNat, division);
   const before = await t.query(api.reference.nationalRankings, ranking);
-  let pages = 0;
-  await expect(withActionSteps(async (step) => {
-    if (step.name !== 'views:natPage' || ++pages !== 2) return;
-    await t.mutation(internal.ingest.upsertLiftingResults, { rows: [{ ...corrected, date: early.date }, { ...last, snatchBest: 62, total: 142 }] });
-  }, () => t.action(internal.views.buildNat, division))).rejects.toThrow('Results changed');
+  const buildWhileChanged = (changedAtPage: number[], total: number) => {
+    let pages = 0;
+    return withActionSteps(async (step) => {
+      if (step.name !== 'views:natPage' || !changedAtPage.includes(++pages)) return;
+      const shift = pages;
+      await t.mutation(internal.ingest.upsertLiftingResults, { rows: [{ ...corrected, date: early.date }, { ...last, snatchBest: total - 80 + shift, total: total + shift }] });
+    }, () => t.action(internal.views.buildNat, division));
+  };
+  await expect(buildWhileChanged([2, 4], 150)).rejects.toThrow('Results changed');
   expect(await t.query(api.reference.nationalRankings, ranking)).toEqual(before);
+  await buildWhileChanged([2], 140);
   await runAllJobsInScheduledOrder(t, 100);
   const after = await t.query(api.reference.nationalRankings, { ...ranking, ifNoneMatch: before.etag });
   expect(JSON.parse(after.json ?? 'null')).toEqual([{ name, total: 146, rank: 1 }, { name: 'Zoe Last', total: 142, rank: 2 }, ...names.map((name) => ({ name, total: 140, rank: 3 }))]);
@@ -689,6 +694,45 @@ it('counts a result matched to someone else with that person\'s other unlinked r
   });
   await enter(t, [{ meet: later.meet, name, memberId: '', club: 'Summit WL' }]);
   expect(await clubStatsAt(t, later.meet, 'Summit WL')).toMatchObject({ athlete_results: [{ total: 260, is_pr: true }] });
+});
+
+it('counts the one listed result again as soon as a person removes the twin its meet dropped', async () => {
+  const t = await backend();
+  await t.mutation(internal.ingest.upsertLiftingResults, { rows: [first, heavier] });
+  await t.mutation(internal.ingest.upsertLiftingResults, { rows: [first] });
+  const ranked = async () => JSON.parse((await t.query(api.reference.nationalRankings, ranking)).json ?? 'null').map((row: { total: number }) => row.total);
+  expect(await ranked()).toEqual([]);
+  const dropped = (await t.query(internal.unresolvedResults.ofEvent, { eventId: first.eventId })).find((row) => row.state === 'left the table');
+  await t.mutation(internal.unresolvedResults.remove, { resultId: dropped!.resultId });
+  await runAllJobsInScheduledOrder(t, 100);
+  expect(await ranked()).toEqual([143]);
+  expect(JSON.parse((await t.query(api.results.byNames, { names: [name], pass })).json)).toMatchObject([{ total: 143 }]);
+  expect(await t.query(internal.lifters.queuedRelinks, {})).toEqual(['avery vale']);
+});
+
+it('marks a name\'s other results with its one lifter again once the result matched to someone else is withdrawn', async () => {
+  const t = await matchedToAnother();
+  const other = { ...first, eventId: '910009', meet: 'Lakeside Open', date: '2026-10-01', snatchBest: 64, total: 144 };
+  await t.mutation(internal.ingest.upsertLiftingResults, { rows: [other] });
+  await t.mutation(internal.ingest.linkLifterResults, linkedTo('10', [first]));
+  const soles = () => t.run(async (ctx) => (await ctx.db.query('lifting_results').collect()).filter((row) => row.total === 144).map((row) => row.soleLifterId ?? 'none'));
+  expect(await soles()).toEqual(['none']);
+  await t.mutation(internal.ingest.pruneEventResults, { eventId: first.eventId, keep: [{ meet, name: 'Zoe Last', age, date: first.date }], allowShrink: true });
+  expect(await t.query(internal.lifters.queuedRelinks, {})).toEqual(['avery vale']);
+  await t.run(async (ctx) => { await ctx.db.insert('lifting_results', { ...first, nameKey: 'avery vale', lifterId: '10', lifterMatch: 'history' }); });
+  await t.mutation(internal.ingest.linkLifterResults, linkedTo('10', [first]));
+  expect(await soles()).toEqual(['10']);
+});
+
+it('corrects a listed row in place beside a row its meet dropped, without adding another for a person to remove', async () => {
+  const t = await backend();
+  await t.mutation(internal.ingest.upsertLiftingResults, { rows: [{ ...first, bodyWeight: 57.1 }, first, heavier] });
+  await t.mutation(internal.ingest.upsertLiftingResults, { rows: [first, heavier] });
+  for (const rows of [[{ ...first, bodyWeight: 58.4 }, heavier], [heavier, { ...first, bodyWeight: 58.5 }], [heavier, { ...corrected, bodyWeight: 58.5 }]]) {
+    expect(await t.mutation(internal.ingest.upsertLiftingResults, { rows })).toMatchObject({ inserted: 0, updated: 1 });
+  }
+  const stored = await t.run(async (ctx) => (await ctx.db.query('lifting_results').collect()).map((row) => [row.bodyWeight, row.total, row.identityConflict]));
+  expect(stored.sort()).toEqual([[57.1, 143, 'unmatched'], [58.5, 146, 'collision'], [60.1, 251, 'collision']]);
 });
 
 it('sends a name that stays unresolved to the back of the relink queue', async () => {
