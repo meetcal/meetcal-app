@@ -1,84 +1,21 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Effect from 'effect/Effect';
-import { ConvexError } from 'convex/values';
-import { fakeServer } from '../../convex-tests/support/server';
 import { MAX_SAVED_SESSIONS_PER_USER } from '../../convex/lib/requestLimits';
-import { deleteSavedSession, deleteSavedSessions, putSavedSession, savedSessions } from '../../convex/users';
-import type { LiftResult } from '@/data/types/athletes';
+import { putSavedSession } from '../../convex/users';
 import { setApiTransportForTests } from '@/lib/api/transport';
-import { getSavedSessionsOutboxKey, outboxFlushed } from '@/lib/saved-sessions-outbox';
-import { createSerialQueue } from '@/lib/saved-sessions-queue';
-import { createSavedSessionsCache, type SavedSession, sessionsCommitted, storedSessions } from '@/lib/saved-sessions-store';
+import { getSavedSessionsOutboxKey } from '@/lib/saved-sessions-outbox';
 import { deferred } from '@/test-support/async';
 import { itemAt } from '@/test-support/checked-access';
 import { fetchSavedSessions, readStoredSessions } from '@/test-support/promised';
 import { flushOutbox, markResetPending, markSessionDelete, markSessionPut, readOutbox } from '@/test-support/promised-outbox';
-import { loadSavedSessions, removeSession, saveAllFromAthletes, saveSession } from '@/test-support/promised-saved-sessions';
-import { apiFailure } from '@/test-support/recording-transport';
+import { removeSession, saveSession } from '@/test-support/promised-saved-sessions';
+import { device, installServer, meet, sessionNumbered, token, userId } from '@/test-support/saved-sessions-phone';
 
 jest.mock('@/lib/posthog', () => ({ posthog: { capture: jest.fn() } }));
 jest.mock('@/lib/database/latest-schedule', () => ({
   latestSchedule: () => jest.requireActual<typeof import('effect/Effect')>('effect/Effect').succeed({ schedule: [] }),
 }));
 jest.mock('@/utils/watchBridge', () => ({ hasWatchBridge: () => true }));
-
-const userId = 'test-athlete';
-const token = `header.${Buffer.from(JSON.stringify({ sub: userId })).toString('base64url')}.sig`;
-const meet = 'Example Open';
-const handlers: Record<string, unknown> = {
-  'users:savedSessions': savedSessions,
-  'users:putSavedSession': putSavedSession,
-  'users:deleteSavedSession': deleteSavedSession,
-  'users:deleteSavedSessions': deleteSavedSessions,
-};
-
-function installServer(waitOnList?: () => Promise<void>, afterWrite?: () => void) {
-  const call = fakeServer().as(userId);
-  setApiTransportForTests(async (request) => {
-    if (request.kind === 'clock') return Date.now();
-    if (request.token !== token) throw new Error('Wrong account');
-    const answer = await call(handlers[request.fn], request.args).catch((error: unknown) => {
-      throw error instanceof ConvexError ? apiFailure(error.data.status, error.data) : error;
-    });
-    if (request.fn === 'users:savedSessions') await waitOnList?.();
-    else afterWrite?.();
-    return answer;
-  });
-  return call;
-}
-
-function device() {
-  let visible: SavedSession[] = [];
-  const store = {
-    cache: createSavedSessionsCache(),
-    isActive: (owner: string) => owner === userId,
-    publish: (next: SavedSession[]) => { visible = next; },
-  };
-  const getToken = async () => token;
-  const deps = {
-    store, userId, getToken, verified: true, queue: createSerialQueue(),
-    readStoredSessions: (force = false) => storedSessions(store, userId, force),
-    commitSessions: (next: SavedSession[]) => sessionsCommitted(store, userId, next),
-    isActive: store.isActive,
-    publishPending: store.publish,
-    reloadWithoutPruning: () => {},
-    syncOutbox: () => outboxFlushed(userId, getToken),
-    refreshPendingCount: () => Effect.void,
-    pruneStartedSessions: Effect.void,
-    unconfirmedEdits: new Map(),
-    setAuthExpired: jest.fn(), setIsLoading: jest.fn(), setSyncFailed: jest.fn(),
-  };
-  return {
-    ...deps,
-    list: () => visible,
-    load: () => loadSavedSessions(deps),
-    bulk: (count: number, start = 1) => saveAllFromAthletes(deps, Array.from({ length: count }, (_, i): LiftResult => ({
-      name: `Person ${start + i}`, memberId: String(start + i), age: 21, club: 'Club', adaptive: false,
-      weightClass: '69', entryTotal: 100, gender: 'Women',
-      session: { number: start + i, platform: 'Red', date: '2099-06-20', startTime: '9:00 AM' },
-    })), meet),
-  };
-}
 
 beforeEach(async () => {
   await AsyncStorage.clear();
@@ -97,13 +34,16 @@ it.each(['save', 'remove', 'reset'])('refetches after a %s retry overtakes a lis
   const release = deferred();
   let reads = 0;
   let loseReply = false;
-  const call = installServer(async () => {
-    if (++reads === 2) {
-      fetching.resolve();
-      await release.promise;
-    }
-  }, () => {
-    if (loseReply) throw new Error('reply lost after server commit');
+  const call = installServer({
+    afterList: async () => {
+      if (++reads === 2) {
+        fetching.resolve();
+        await release.promise;
+      }
+    },
+    afterWrite: () => {
+      if (loseReply) throw new Error('reply lost after server commit');
+    },
   });
   const phone = device();
   await phone.load();
@@ -133,11 +73,13 @@ it('re-reads a stale list when deliveries overtake the replay log', async () => 
   const fetching = deferred();
   const release = deferred();
   let reads = 0;
-  installServer(async () => {
-    if (++reads === 2) {
-      fetching.resolve();
-      await release.promise;
-    }
+  installServer({
+    afterList: async () => {
+      if (++reads === 2) {
+        fetching.resolve();
+        await release.promise;
+      }
+    },
   });
   const phone = device();
   await phone.load();
@@ -152,17 +94,14 @@ it('re-reads a stale list when deliveries overtake the replay log', async () => 
   expect(await fetchSavedSessions(token)).toHaveLength(count);
 });
 
-const sessionNumbered = (number: number): SavedSession => ({
-  id: `Example-Open-${number}-Red`, meet, sessionNumber: number, platform: 'Red',
-  weightClass: '69', startTime: '9:00 AM', weighInTime: '7:00 AM', date: '2099-06-20',
-});
-
 it('sends every save made while earlier ones are still being sent', async () => {
   const count = 12;
   let next = 2;
   const phone = device();
-  installServer(undefined, () => {
-    if (next <= count) void markSessionPut(userId, sessionNumbered(next++)).then(() => flushOutbox(userId, phone.getToken));
+  installServer({
+    afterWrite: () => {
+      if (next <= count) void markSessionPut(userId, sessionNumbered(next++)).then(() => flushOutbox(userId, phone.getToken));
+    },
   });
   await markSessionPut(userId, sessionNumbered(1));
   expect(await flushOutbox(userId, phone.getToken)).toMatchObject({ delivered: count, remaining: 0 });

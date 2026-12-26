@@ -1487,6 +1487,22 @@ describe("destructive writes: resets, removals and batch saves", () => {
     });
   });
 
+  it("says so at once when a save is made long after sign-in did not come back", async () => {
+    await mountWithTwoMeets();
+    mockClerkUser = null;
+    jest.useFakeTimers({ doNotFake: ["nextTick", "setImmediate", "queueMicrotask", "Date", "performance"] });
+    try {
+      const hook = await mountHook();
+      await act(async () => { await jest.advanceTimersByTimeAsync(SIGN_IN_GRACE_MS); });
+      expect(hook.current.savedSessions).toHaveLength(2);
+      expect(hook.current.syncFailed).toBe(false);
+      await act(async () => { await hook.current.saveSession(makeSession("b")); });
+      expect(hook.current.syncFailed).toBe(true);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
   it("takes a refused save off the list when undoing it could not be stored", async () => {
     const hook = await mountWithTwoMeets();
     const write = jest.mocked(AsyncStorage.setItem);
