@@ -35,7 +35,7 @@ describe("getAnnouncementForVersion", () => {
     const features = [
       "An athlete's history beside the start list on wide screens",
       "Calendar reminders stay on when a session's time changes",
-      "More reliable meets offline",
+      "Downloaded meets work more reliably offline",
       "Bug fixes and performance improvements",
     ];
     expect(getAnnouncementForVersion("6.5.0", "ios")?.features).toEqual(["Apple Watch app with your saved sessions and the schedule", ...features]);

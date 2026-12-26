@@ -20,7 +20,7 @@ const VERSION_ANNOUNCEMENTS: Record<string, Omit<VersionAnnouncement, 'version'>
     features: [
       'An athlete\'s history beside the start list on wide screens',
       'Calendar reminders stay on when a session\'s time changes',
-      'More reliable meets offline',
+      'Downloaded meets work more reliably offline',
       'Bug fixes and performance improvements',
     ],
   },
