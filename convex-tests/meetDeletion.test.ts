@@ -1,5 +1,5 @@
 import { deleteMeets } from '../convex/ingest';
-import schema from '../convex/schema';
+import { tableColumns } from './support/tableColumns';
 import { meetViewsPrefix } from '../convex/lib/viewKeys';
 import { fakeMutationCtx, handlerOf } from './support/fakeDb';
 
@@ -160,7 +160,7 @@ describe('deleting a meet', () => {
 
   it('covers every table with a meet field, apart from results, rankings and the write order of saved sessions', () => {
     const KEPT = ['intl_rankings', 'lifting_results', 'saved_session_resets', 'wch_result_files'];
-    const holdsMeet = Object.entries(schema.tables).flatMap(([table, { validator }]) => (validator.kind === 'object' && 'meet' in validator.fields ? [table] : []));
+    const holdsMeet = tableColumns.flatMap(({ table, columns }) => (columns.includes('meet') ? [table] : []));
     expect(holdsMeet.filter((table) => !Object.hasOwn(COUNTS, table)).sort()).toEqual(KEPT);
   });
 });

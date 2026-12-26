@@ -43,9 +43,13 @@
               {
                 "date": "2026-11-14",
                 "firstStart": "09:00"
+              },
+              {
+                "date": "2026-11-15",
+                "firstStart": "09:00"
               }
             ],
-            "sessionMinutes": 240,
+            "sessionMinutes": 120,
             "breakMinutes": 0,
             "maxAthletesPerPlatform": 15,
             "maxSessionsPerDay": null,
@@ -56,6 +60,84 @@
             "grouping": "weightClass",
             "separateAgeGroups": true,
             "order": "womenThenMen"
+          },
+          "source": {
+            "options": {
+              "days": [
+                {
+                  "date": "2026-11-14",
+                  "firstStart": "09:00"
+                },
+                {
+                  "date": "2026-11-15",
+                  "firstStart": "09:00"
+                }
+              ],
+              "sessionMinutes": 120,
+              "breakMinutes": 0,
+              "maxAthletesPerPlatform": 15,
+              "maxSessionsPerDay": null,
+              "platforms": [
+                "Red",
+                "Blue"
+              ],
+              "grouping": "weightClass",
+              "separateAgeGroups": true,
+              "order": "womenThenMen"
+            },
+            "edits": [
+              {
+                "kind": "moveAthlete",
+                "athlete": "200001|ana builder",
+                "fromSession": 1,
+                "fromPlatform": "Red",
+                "occurrence": 0,
+                "toSession": 1,
+                "toPlatform": "Blue"
+              },
+              {
+                "kind": "moveAthlete",
+                "athlete": "200001|ana builder",
+                "toSession": 1,
+                "toPlatform": "Red"
+              },
+              {
+                "kind": "moveClass",
+                "fromSession": 1,
+                "fromPlatform": "Red",
+                "weightClass": "58",
+                "toSession": 1,
+                "toPlatform": "Blue"
+              },
+              {
+                "kind": "swapSessions",
+                "session": 1,
+                "withSession": 2
+              },
+              {
+                "kind": "setSessionTime",
+                "session": 1,
+                "date": "2026-11-14",
+                "startTime": "10:00"
+              },
+              {
+                "kind": "addAthlete",
+                "athlete": "200005|eve builder",
+                "toSession": 1,
+                "toPlatform": "Red"
+              },
+              {
+                "kind": "removeAthlete",
+                "athlete": "200004|dee builder",
+                "fromSession": 1,
+                "fromPlatform": "Red",
+                "occurrence": 0
+              }
+            ],
+            "basis": {
+              "base": "published",
+              "baseVersion": "2"
+            }
           }
         }
       }

@@ -229,13 +229,15 @@ struct DraftArgs<'a> {
     #[serde(flatten)]
     schedule: ScheduleArgs<'a>,
     base_version: Option<&'a str>,
+    expected_draft: Option<f64>,
 }
 
 impl<'a> DraftArgs<'a> {
-    fn new(meet: &'a str, work: &'a Work) -> Self {
+    fn new(meet: &'a str, work: &'a Work, expected_draft: Option<f64>) -> Self {
         Self {
             schedule: ScheduleArgs::new(meet, work),
             base_version: work.basis.base_version.as_deref(),
+            expected_draft,
         }
     }
 }
@@ -327,8 +329,23 @@ pub(crate) async fn builder_drafts() -> Result<Vec<DraftSummary>> {
     Ok(signed_in_call(Endpoint::Query, BUILDER_DRAFTS, NoArgs {}).await??)
 }
 
-pub(crate) async fn builder_draft(meet: &str) -> Result<Option<SavedDraft>> {
-    Ok(signed_in_call(Endpoint::Query, BUILDER_DRAFT, MeetArgs { meet }).await??)
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ReadDraft<'a> {
+    meet: &'a str,
+    with_revision: bool,
+}
+
+pub(crate) async fn builder_draft(meet: &str) -> Result<DraftSnapshot> {
+    Ok(signed_in_call(
+        Endpoint::Query,
+        BUILDER_DRAFT,
+        ReadDraft {
+            meet,
+            with_revision: true,
+        },
+    )
+    .await??)
 }
 
 #[derive(Deserialize)]
@@ -337,15 +354,44 @@ struct DraftSaved {
     updated_at: f64,
 }
 
-pub(crate) async fn save_builder_draft(meet: &str, work: &Work) -> Result<f64> {
-    let args = DraftArgs::new(meet, work);
-    let saved: DraftSaved = signed_in_call(Endpoint::Mutation, BUILDER_SAVE_DRAFT, args).await??;
-    Ok(saved.updated_at)
+pub(crate) async fn save_builder_draft(
+    meet: &str,
+    work: &Work,
+    expected: Option<f64>,
+) -> Result<Option<f64>> {
+    let args = DraftArgs::new(meet, work, expected);
+    match signed_in_call::<DraftSaved>(Endpoint::Mutation, BUILDER_SAVE_DRAFT, args).await? {
+        Ok(saved) => Ok(Some(saved.updated_at)),
+        Err(error) if error.code.as_deref() == Some("draft_changed") => Ok(None),
+        Err(error) => Err(error.into()),
+    }
 }
 
-pub(crate) async fn delete_builder_draft(meet: &str) -> Result<()> {
-    signed_in_call::<Value>(Endpoint::Mutation, BUILDER_DELETE_DRAFT, MeetArgs { meet }).await??;
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct DeleteDraft<'a> {
+    meet: &'a str,
+    expected_draft: f64,
+}
+
+pub(crate) async fn delete_builder_draft(draft: &DraftSummary) -> Result<()> {
+    signed_in_call::<Value>(
+        Endpoint::Mutation,
+        BUILDER_DELETE_DRAFT,
+        DeleteDraft {
+            meet: &draft.meet,
+            expected_draft: draft.updated_at,
+        },
+    )
+    .await??;
     Ok(())
+}
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct Reviewed {
+    pub preview_hash: String,
+    pub expected_publication: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -353,16 +399,21 @@ pub(crate) async fn delete_builder_draft(meet: &str) -> Result<()> {
 struct PublishArgs<'a> {
     #[serde(flatten)]
     draft: DraftArgs<'a>,
+    #[serde(flatten)]
+    reviewed: Reviewed,
     contact_email: Option<&'a str>,
 }
 
 pub(crate) async fn publish_schedule(
     meet: &str,
     work: &Work,
+    expected_draft: Option<f64>,
+    reviewed: Reviewed,
     contact_email: Option<&str>,
 ) -> Result<PublishOutcome> {
     let args = PublishArgs {
-        draft: DraftArgs::new(meet, work),
+        draft: DraftArgs::new(meet, work, expected_draft),
+        reviewed,
         contact_email,
     };
     signed_in_call(Endpoint::Mutation, SCHEDULE_PUBLISH, args)
@@ -470,16 +521,20 @@ mod tests {
             json!({ "meet": "Turkey Cup", "options": options, "edits": edits, "base": "published", "format": "csv" })
         );
         assert_eq!(
-            serde_json::to_value(DraftArgs::new("Turkey Cup", &work)).unwrap(),
-            json!({ "meet": "Turkey Cup", "options": options, "edits": edits, "base": "published", "baseVersion": "p2" })
+            serde_json::to_value(DraftArgs::new("Turkey Cup", &work, None)).unwrap(),
+            json!({ "meet": "Turkey Cup", "options": options, "edits": edits, "base": "published", "baseVersion": "p2", "expectedDraft": null })
         );
         assert_eq!(
             serde_json::to_value(PublishArgs {
-                draft: DraftArgs::new("Turkey Cup", &work),
+                draft: DraftArgs::new("Turkey Cup", &work, Some(123.0)),
+                reviewed: Reviewed {
+                    preview_hash: "board".to_owned(),
+                    expected_publication: None
+                },
                 contact_email: None,
             })
             .unwrap(),
-            json!({ "meet": "Turkey Cup", "options": options, "edits": edits, "base": "published", "baseVersion": "p2", "contactEmail": null })
+            json!({ "meet": "Turkey Cup", "options": options, "edits": edits, "base": "published", "baseVersion": "p2", "expectedDraft": 123.0, "previewHash": "board", "expectedPublication": null, "contactEmail": null })
         );
     }
 }

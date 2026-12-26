@@ -53,11 +53,12 @@ impl Defaults {
         }
     }
 
-    pub(crate) fn publish(&mut self, live: &Work) {
+    pub(crate) fn publish(&mut self, live: &Work, source: Option<Work>) {
         self.version.clone_from(&live.basis.base_version);
         self.published = Some(PublishedSchedule {
             version: live.basis.base_version.clone(),
             options: live.options.clone(),
+            source,
         });
     }
 }
@@ -162,6 +163,27 @@ impl LocalWork {
     }
 }
 
+impl SetAside {
+    pub(crate) fn browser_copy(self, saved_at: f64) -> LocalWork {
+        LocalWork {
+            work: self.kept,
+            saved_at,
+            draft_updated_at: self.kept_revision,
+            unsaved: true,
+        }
+    }
+
+    pub(crate) fn carried_onto(self, defaults: &Defaults) -> Option<Self> {
+        let published = defaults.published.as_ref()?;
+        let kept = self.offered.clone();
+        Some(Self {
+            offered: published.without_live_edits(self.offered)?,
+            kept,
+            ..self
+        })
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Newer {
     Draft,
@@ -229,6 +251,51 @@ pub(crate) struct Start {
     pub built: bool,
     pub notice: Option<&'static str>,
     pub baseline: Baseline,
+    pub set_aside: Option<SetAside>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct SetAside {
+    pub offered: Work,
+    pub kept: Work,
+    pub kept_revision: Option<f64>,
+    pub draft_seen: Option<f64>,
+}
+
+impl PublishedSchedule {
+    fn without_live_edits(&self, mut work: Work) -> Option<Work> {
+        let source = self
+            .source
+            .as_ref()
+            .filter(|source| source.basis == work.basis);
+        if source.is_some_and(|source| {
+            source.options == work.options && source.edits.starts_with(&work.edits)
+        }) {
+            return None;
+        }
+        if work.basis.base == ScheduleBase::Published {
+            let live = source.map_or(&[][..], |source| &source.edits);
+            let shared = live
+                .iter()
+                .zip(&work.edits)
+                .take_while(|(live, kept)| live == kept)
+                .count();
+            work.edits.drain(..shared);
+            for live in live.iter().skip(shared) {
+                if !matches!(live, BuilderEdit::SetSessionTime { .. })
+                    && let Some(at) = work.edits.iter().position(|kept| kept == live)
+                {
+                    work.edits.remove(at);
+                }
+            }
+            if work.edits.is_empty() {
+                return None;
+            }
+            work.options.clone_from(&self.options);
+        }
+        work.basis.base_version.clone_from(&self.version);
+        Some(work)
+    }
 }
 
 pub(crate) const STALE_WORK_NOTICE: &str = "Your saved schedule was made before this meet’s schedule last changed, so the builder opens on the schedule as it is now.";
@@ -256,6 +323,10 @@ pub(crate) fn starting_point(
         .is_some_and(|(draft, local)| {
             local.unsaved && !defaults.fits(&local.work.basis) && !local.work.matches(&draft.work)
         });
+    let replaced = local
+        .as_ref()
+        .filter(|_| replaces_unsaved_work)
+        .map(|local| (local.work.clone(), local.draft_updated_at));
     let newest = match (draft, local) {
         (Some(draft), Some(local)) if newer_of(defaults, &draft, &local) != Newer::Draft => {
             let edits_that_draft =
@@ -278,18 +349,45 @@ pub(crate) fn starting_point(
     let fits = newest
         .as_ref()
         .is_some_and(|(work, _)| defaults.fits(&work.basis));
+    let draft_seen = newest
+        .as_ref()
+        .and_then(|(_, baseline)| baseline.draft_updated_at);
+    let left_to_offer = defaults.published.as_ref().and_then(|published| {
+        let stale = newest
+            .as_ref()
+            .filter(|_| !fits)
+            .map(|(work, _)| (work.clone(), draft_seen));
+        [replaced, stale]
+            .into_iter()
+            .flatten()
+            .find_map(|(kept, kept_revision)| {
+                Some(SetAside {
+                    offered: published.without_live_edits(kept.clone())?,
+                    kept,
+                    kept_revision,
+                    draft_seen,
+                })
+            })
+    });
+    let opens_the_same_work = fits
+        && left_to_offer
+            .as_ref()
+            .zip(newest.as_ref())
+            .is_some_and(|(left, (work, _))| left.offered.matches(work));
+    let set_aside = left_to_offer.filter(|_| !opens_the_same_work);
+    let says_replaced = replaces_unsaved_work && !opens_the_same_work;
     let notice = match (&newest, &defaults.published) {
-        (_, Some(_)) if fits => replaces_unsaved_work.then_some(NEWER_DRAFT_NOTICE),
-        (_, None) if fits => replaces_unsaved_work.then_some(UNPUBLISHED_CHANGES_NOTICE),
+        (_, Some(_)) if fits => says_replaced.then_some(NEWER_DRAFT_NOTICE),
+        (_, None) if fits => says_replaced.then_some(UNPUBLISHED_CHANGES_NOTICE),
         (Some(_), Some(_)) => Some(STALE_WORK_NOTICE),
         (Some(_), None) => Some(UNPUBLISHED_WORK_NOTICE),
         (None, _) => None,
     };
     let baseline = Baseline {
         work: None,
-        draft_updated_at: newest
+        draft_updated_at: set_aside
             .as_ref()
-            .and_then(|(_, baseline)| baseline.draft_updated_at),
+            .map_or(draft_seen, |aside| aside.kept_revision),
     };
     let unedited = |options: &BuilderOptions, basis| Work {
         options: options.clone(),
@@ -309,6 +407,7 @@ pub(crate) fn starting_point(
             built: true,
             notice,
             baseline,
+            set_aside,
         },
         (_, Some(published)) => {
             let work = unedited(&published.options, published_basis(published));
@@ -320,6 +419,7 @@ pub(crate) fn starting_point(
                 work,
                 built: true,
                 notice,
+                set_aside,
             }
         }
         (_, None) => Start {
@@ -327,6 +427,7 @@ pub(crate) fn starting_point(
             built: false,
             notice,
             baseline,
+            set_aside,
         },
     }
 }
@@ -994,6 +1095,7 @@ mod tests {
         let defaults = meet_defaults(Some(PublishedSchedule {
             version: Some("p2".to_owned()),
             options: options(),
+            source: None,
         }));
         let on = |version: &str, session_minutes: u32| Work {
             basis: published_on(version),
@@ -1013,6 +1115,7 @@ mod tests {
         let defaults = meet_defaults(Some(PublishedSchedule {
             version: Some("p2".to_owned()),
             options: options(),
+            source: None,
         }));
         let on = |version: &str, session_minutes: u32| Work {
             basis: published_on(version),
@@ -1026,10 +1129,10 @@ mod tests {
             let local = LocalWork::new(work, &older, 1.0);
             let start = starting_point(&defaults, Some(draft_of(on("p2", 60), 100.0)), Some(local));
             assert_eq!(start.work.options.session_minutes, 60);
-            start.notice
+            (start.notice, start.set_aside)
         };
-        assert_eq!(opened_over(on("p1", 100)), Some(NEWER_DRAFT_NOTICE));
-        assert_eq!(opened_over(on("p1", 90)), None);
+        assert_eq!(opened_over(on("p1", 100)), (Some(NEWER_DRAFT_NOTICE), None));
+        assert_eq!(opened_over(on("p1", 90)), (None, None));
         assert_eq!(
             starting_point(&defaults, Some(draft_of(on("p2", 60), 100.0)), None).notice,
             None
@@ -1051,6 +1154,7 @@ mod tests {
         let mut defaults = meet_defaults(Some(PublishedSchedule {
             version: Some("p1".to_owned()),
             options: options(),
+            source: None,
         }));
         let on = |version: &str, session_minutes: u32| Work {
             basis: published_on(version),
@@ -1058,7 +1162,7 @@ mod tests {
         };
         let draft = draft_of(on("p1", 90), 100.0);
         let live = on("p2", 100);
-        defaults.publish(&live);
+        defaults.publish(&live, None);
         let published = Baseline {
             work: Some(live.clone()),
             draft_updated_at: Some(100.0),
@@ -1113,6 +1217,7 @@ mod tests {
                 built: false,
                 notice: None,
                 baseline: Baseline::default(),
+                set_aside: None,
             }
         );
         let draft = draft_of(lasting(90), 100.0);
@@ -1147,6 +1252,7 @@ mod tests {
         let defaults = meet_defaults(Some(PublishedSchedule {
             version: Some("p2".to_owned()),
             options: published_options.clone(),
+            source: None,
         }));
         let edit = BuilderEdit::SwapSessions {
             session: 1,
@@ -1178,7 +1284,12 @@ mod tests {
         assert_eq!(rebuilt.work.edits, vec![edit.clone()]);
         assert_eq!(rebuilt.notice, None);
         for stale in [published_on("p1"), entries_basis()] {
+            let base = stale.base;
             let start = starting_point(&defaults, None, Some(work(stale)));
+            let set_aside = start.set_aside.unwrap().offered;
+            assert_eq!(set_aside.edits, vec![edit.clone()]);
+            assert_eq!(set_aside.basis.base, base);
+            assert!(defaults.fits(&set_aside.basis));
             assert_eq!(start.work.basis, published_on("p2"));
             assert!(start.work.edits.is_empty());
             assert_eq!(start.notice, Some(STALE_WORK_NOTICE));
@@ -1189,6 +1300,7 @@ mod tests {
         assert_eq!(gone.work.basis.base_version.as_deref(), Some("p3"));
         assert!(!gone.built && gone.work.edits.is_empty());
         assert_eq!(gone.notice, Some(UNPUBLISHED_WORK_NOTICE));
+        assert_eq!(gone.set_aside, None);
         let entries_work = starting_point(&unpublished, None, Some(work(from_scratch)));
         assert_eq!(
             entries_work.work.basis,
@@ -1209,6 +1321,197 @@ mod tests {
         }))
         .unwrap();
         assert_eq!(saved.work.basis, published_on("p2"));
+    }
+
+    #[test]
+    fn work_set_aside_is_offered_without_the_edits_that_are_already_live() {
+        let swap = |session: u32| BuilderEdit::SwapSessions {
+            session,
+            with_session: session + 1,
+        };
+        let work = |base: ScheduleBase, sessions: &[u32]| Work {
+            options: options(),
+            edits: sessions.iter().copied().map(swap).collect(),
+            basis: Basis {
+                base,
+                base_version: Some("p1".to_owned()),
+            },
+        };
+        let mut current = options();
+        current.session_minutes += 30;
+        let offered = |source: Option<Work>, kept: Work| {
+            let defaults = meet_defaults(Some(PublishedSchedule {
+                version: Some("p2".to_owned()),
+                options: current.clone(),
+                source,
+            }));
+            let local = LocalWork::new(
+                kept,
+                &Baseline {
+                    work: None,
+                    draft_updated_at: Some(100.0),
+                },
+                1.0,
+            );
+            let saved_elsewhere = SavedDraft {
+                updated_at: 200.0,
+                work: work(ScheduleBase::Published, &[5]),
+            };
+            let start = starting_point(&defaults, Some(saved_elsewhere), Some(local));
+            start.set_aside.map(|aside| {
+                assert_eq!(aside.draft_seen, Some(200.0));
+                assert_eq!(aside.kept.basis.base_version.as_deref(), Some("p1"));
+                assert!(defaults.fits(&aside.offered.basis));
+                (
+                    start.baseline.draft_updated_at,
+                    aside.offered.options,
+                    aside.offered.edits,
+                )
+            })
+        };
+        use ScheduleBase::{Entries, Published};
+        let kept = |edits: &[u32]| {
+            let edits = edits.iter().copied().map(swap).collect();
+            Some((Some(100.0), current.clone(), edits))
+        };
+        let other_browsers_draft = Some((Some(200.0), current.clone(), vec![swap(5)]));
+        let live = Some(work(Published, &[1, 3]));
+        assert_eq!(
+            offered(live.clone(), work(Published, &[1, 3, 7])),
+            kept(&[7])
+        );
+        assert_eq!(offered(live.clone(), work(Published, &[1, 7])), kept(&[7]));
+        assert_eq!(offered(live.clone(), work(Published, &[7])), kept(&[7]));
+        assert_eq!(
+            offered(Some(work(Published, &[3])), work(Published, &[1, 3])),
+            kept(&[1])
+        );
+        for already_live in [&[1, 3][..], &[1]] {
+            assert_eq!(
+                offered(live.clone(), work(Published, already_live)),
+                other_browsers_draft
+            );
+        }
+        let rebuilt = Some(work(Entries, &[1, 3]));
+        assert_eq!(
+            offered(rebuilt.clone(), work(Entries, &[1])),
+            other_browsers_draft
+        );
+        assert_eq!(
+            offered(rebuilt, work(Entries, &[1, 7])),
+            Some((Some(100.0), options(), vec![swap(1), swap(7)]))
+        );
+    }
+
+    #[test]
+    fn a_session_retimed_twice_is_offered_at_the_time_its_browser_last_set() {
+        let on = |version: &str, times: &[&str]| Work {
+            options: options(),
+            edits: times
+                .iter()
+                .map(|time| BuilderEdit::SetSessionTime {
+                    session: 1,
+                    date: "2026-11-14".to_owned(),
+                    start_time: (*time).to_owned(),
+                })
+                .collect(),
+            basis: published_on(version),
+        };
+        let offered = |live: &[&str], kept: &[&str]| {
+            let defaults = meet_defaults(Some(PublishedSchedule {
+                version: Some("p2".to_owned()),
+                options: options(),
+                source: Some(on("p1", live)),
+            }));
+            let local = LocalWork::new(on("p1", kept), &Baseline::default(), 1.0);
+            starting_point(&defaults, None, Some(local))
+                .set_aside
+                .map(|aside| aside.offered)
+        };
+        assert_eq!(
+            offered(&["10:00"], &["09:00", "10:00"]),
+            Some(on("p2", &["09:00", "10:00"]))
+        );
+        assert_eq!(
+            offered(&["09:00", "10:00"], &["10:00", "09:00"]),
+            Some(on("p2", &["10:00", "09:00"]))
+        );
+        assert_eq!(
+            offered(&["09:00"], &["09:00", "10:00"]),
+            Some(on("p2", &["10:00"]))
+        );
+        assert_eq!(offered(&["09:00", "10:00"], &["09:00"]), None);
+    }
+
+    #[test]
+    fn nothing_is_set_aside_when_the_draft_already_holds_it() {
+        let swap = BuilderEdit::SwapSessions {
+            session: 1,
+            with_session: 2,
+        };
+        let on = |version: &str, edits: &[BuilderEdit]| Work {
+            options: options(),
+            edits: edits.to_vec(),
+            basis: published_on(version),
+        };
+        let defaults = meet_defaults(Some(PublishedSchedule {
+            version: Some("p2".to_owned()),
+            options: options(),
+            source: None,
+        }));
+        let opened_over = |draft: Work| {
+            let local = LocalWork::new(
+                on("p1", std::slice::from_ref(&swap)),
+                &Baseline::default(),
+                1.0,
+            );
+            let start = starting_point(&defaults, Some(draft_of(draft, 100.0)), Some(local));
+            (start.notice, start.set_aside.is_some())
+        };
+        assert_eq!(
+            opened_over(on("p2", std::slice::from_ref(&swap))),
+            (None, false)
+        );
+        assert_eq!(
+            opened_over(on("p2", &[swap.clone(), swap.clone()])),
+            (Some(NEWER_DRAFT_NOTICE), true)
+        );
+    }
+
+    #[test]
+    fn publishing_carries_set_aside_edits_onto_the_new_version_without_the_published_ones() {
+        let swap = |session: u32| BuilderEdit::SwapSessions {
+            session,
+            with_session: session + 1,
+        };
+        let on = |version: &str, sessions: &[u32]| Work {
+            options: options(),
+            edits: sessions.iter().copied().map(swap).collect(),
+            basis: published_on(version),
+        };
+        let mut defaults = meet_defaults(Some(PublishedSchedule {
+            version: Some("p2".to_owned()),
+            options: options(),
+            source: None,
+        }));
+        defaults.publish(&on("p3", &[]), Some(on("p2", &[1])));
+        let carried = |sessions: &[u32]| {
+            let aside = SetAside {
+                offered: on("p2", sessions),
+                kept: on("p1", sessions),
+                kept_revision: None,
+                draft_seen: None,
+            };
+            aside.carried_onto(&defaults).map(|aside| {
+                let offered = aside.offered.clone();
+                let reopened = starting_point(&defaults, None, Some(aside.browser_copy(1.0)));
+                assert_eq!(reopened.set_aside.unwrap().offered, offered);
+                offered
+            })
+        };
+        assert_eq!(carried(&[1, 7]), Some(on("p3", &[7])));
+        assert_eq!(carried(&[7]), Some(on("p3", &[7])));
+        assert_eq!(carried(&[1]), None);
     }
 
     #[test]
