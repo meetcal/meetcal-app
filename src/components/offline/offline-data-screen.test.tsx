@@ -108,8 +108,9 @@ jest.mock("@/lib/database/meet-downloads-registry", () =>
 );
 const SYNCED_AT = Date.UTC(2099, 5, 1);
 let mockSyncTime: number | null = SYNCED_AT;
+const mockGetDownloadSyncTime = jest.fn(async () => mockSyncTime);
 jest.mock("@/lib/database/meet-package-health", () => ({
-  getDownloadSyncTime: async () => mockSyncTime,
+  getDownloadSyncTime: () => mockGetDownloadSyncTime(),
 }));
 
 type AlertButton = { text: string; onPress?: () => unknown };
@@ -151,9 +152,14 @@ async function pressRow(tree: ReactTestRenderer, title: string) {
   await flushEffects();
 }
 
-async function pressLabelled(tree: ReactTestRenderer, label: string) {
+function labelled(tree: ReactTestRenderer, label: string) {
   const [pressable] = tree.root.findAll((node) => node.props.accessibilityLabel === label && typeof node.props.onPress === "function");
   if (!pressable) throw new Error(`nothing to press is labelled ${label}`);
+  return pressable;
+}
+
+async function pressLabelled(tree: ReactTestRenderer, label: string) {
+  const pressable = labelled(tree, label);
   await act(async () => {
     await pressable.props.onPress();
   });
@@ -177,6 +183,7 @@ beforeEach(async () => {
   mockIsSubscriptionLoading = false;
   mockScreenOptions = {};
   mockSyncTime = SYNCED_AT;
+  mockGetDownloadSyncTime.mockImplementation(async () => mockSyncTime);
   mockDownloadedMeets = new Set(["Meet A"]);
   mockMeets = MEETS;
   mockGetExplicitlyDownloadedMeetIds.mockImplementation(async () => new Set(mockDownloadedMeets));
@@ -323,6 +330,54 @@ describe("OfflineDataScreen", () => {
     expect(mockPrefetchMeetData.mock.calls).toEqual([["Meet A", undefined]]);
     expect(alertSpy).not.toHaveBeenCalled();
     expect(texts()).toEqual(["Meet A", expect.stringMatching(/^Last synced /)]);
+    act(() => tree.unmount());
+  });
+
+  it("offers no Retry on a status it could not read", async () => {
+    mockSyncTime = null;
+    const tree = await mount();
+    const texts = () => row(tree, "Meet A").findAllByType(Text).map((text) => text.props.children);
+    expect(texts()).toContain("Retry");
+
+    mockGetExplicitlyDownloadedMeetIds.mockRejectedValueOnce(new Error("storage unavailable"));
+    await pressLabelled(tree, "Meet A, Download incomplete, Retry");
+
+    expect(texts()).toEqual(["Meet A", "Couldn't read offline data"]);
+    act(() => tree.unmount());
+
+    mockGetDownloadSyncTime.mockRejectedValue(new Error("storage unavailable"));
+    const reopened = await mount();
+    expect(row(reopened, "Meet A").findAllByType(Text).map((text) => text.props.children)).toEqual(["Meet A", "Couldn't read offline data"]);
+    act(() => reopened.unmount());
+  });
+
+  it("holds Retry and the removal of an incomplete download while it downloads and while Refresh All runs", async () => {
+    mockSyncTime = null;
+    const gate = deferred();
+    mockPrefetchMeetData.mockImplementation(() => gate.promise);
+    const tree = await mount();
+    const areHeld = () => ["Meet A, Download incomplete, Retry", "Remove Meet A"].map((label) => labelled(tree, label).props.disabled);
+    expect(areHeld()).toEqual([false, false]);
+
+    await act(async () => {
+      void labelled(tree, "Meet A, Download incomplete, Retry").props.onPress();
+    });
+    expect(areHeld()).toEqual([true, true]);
+    expect(labelled(tree, "Meet A, Download incomplete, Retry").props.accessibilityState).toEqual({ disabled: true, busy: true });
+    await act(async () => gate.resolve());
+    await flushEffects();
+    expect(areHeld()).toEqual([false, false]);
+
+    const refreshGate = deferred();
+    mockPrefetchMeetData.mockImplementation(() => refreshGate.promise);
+    act(() => headerItem("Refresh All Offline Data").onPress());
+    await act(async () => {
+      void lastAlertButtons().find((b) => b.text === "Refresh All")?.onPress?.();
+    });
+    await flushEffects();
+    expect(areHeld()).toEqual([true, true]);
+    await act(async () => refreshGate.resolve());
+    await flushEffects();
     act(() => tree.unmount());
   });
 

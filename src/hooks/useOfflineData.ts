@@ -124,7 +124,7 @@ export const useOfflineData = () => {
           console.error("Download failed:", error);
           Alert.alert(
             "Download Failed",
-            "Please check your connection and try again.",
+            "Check your connection and available storage, then try again.",
           );
         } finally {
           releaseOfflineItem(id);

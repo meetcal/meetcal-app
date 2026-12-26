@@ -110,6 +110,8 @@ function OfflineDataContent() {
                     <Pressable
                       onPress={confirmRefreshAll}
                       disabled={rowsDisabled}
+                      accessibilityRole="button"
+                      accessibilityLabel="Refresh All Offline Data"
                       style={({ pressed }) => [
                         styles.headerButton,
                         pressed && { opacity: 0.7 },
@@ -128,6 +130,8 @@ function OfflineDataContent() {
                     <Pressable
                       onPress={confirmDeleteAll}
                       disabled={isRefreshingAll || isDeletingAll}
+                      accessibilityRole="button"
+                      accessibilityLabel="Delete All Offline Data"
                       style={({ pressed }) => [
                         styles.headerButton,
                         pressed && { opacity: 0.7 },
@@ -188,7 +192,7 @@ function OfflineDataContent() {
                   disabled={rowsDisabled || !isRowReady(status)}
                   colors={colors}
                   onDownload={download}
-                  onRetry={isDownloadIncomplete(status) ? download : undefined}
+                  onRetry={statusesLoad === "loaded" && isDownloadIncomplete(status) ? download : undefined}
                   onDelete={() =>
                     handleDelete(meet.name, id, () => clearMeetData(meet.name))
                   }

@@ -45,6 +45,11 @@ function DownloadRow({
       >
         {subtitle}
       </ThemedText>
+      {onRetry && !isDownloading && (
+        <ThemedText style={[styles.retryText, { color: colors.link }]}>
+          Retry
+        </ThemedText>
+      )}
     </View>
   );
   const action = (
@@ -71,14 +76,10 @@ function DownloadRow({
           disabled={disabled || isDownloading}
           accessibilityRole="button"
           accessibilityLabel={`${title}, ${subtitle}, Retry`}
+          accessibilityState={{ disabled: disabled || isDownloading, busy: isDownloading }}
           style={({ pressed }) => [styles.retry, pressed && styles.disabled]}
         >
           {details}
-          {!isDownloading && (
-            <ThemedText style={[styles.retryText, { color: colors.link }]}>
-              Retry
-            </ThemedText>
-          )}
         </Pressable>
         <Pressable
           onPress={onDelete}
@@ -133,9 +134,6 @@ const styles = StyleSheet.create({
   },
   retry: {
     flex: 1,
-    flexDirection: "row",
-    alignItems: "center",
-    marginRight: 20,
   },
   retryText: {
     fontSize: 15,
