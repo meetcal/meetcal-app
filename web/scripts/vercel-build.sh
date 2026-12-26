@@ -27,14 +27,4 @@ echo "${trunk_sha256}  ${trunk_archive}" | sha256sum -c -
 tar -xzf "${trunk_archive}" -C "${trunk_dir}" trunk
 export PATH="${trunk_dir}:${PATH}"
 
-posthog_api_key="${POSTHOG_API_KEY:-${EXPO_PUBLIC_POSTHOG_API_KEY:-}}"
-posthog_host="${POSTHOG_HOST:-${EXPO_PUBLIC_POSTHOG_HOST:-https://us.i.posthog.com}}"
-
-cat > public/posthog-env.js <<EOF
-window.__MEETCAL_POSTHOG_CONFIG__ = {
-  apiKey: "${posthog_api_key}",
-  apiHost: "${posthog_host}"
-};
-EOF
-
 trunk build --release --locked
