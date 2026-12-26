@@ -9,6 +9,8 @@ import { downloadWSORecordsForOffline } from '@/lib/database/fetch-wso-records';
 import { downloadIntlRankingsForOffline } from '@/lib/database/fetchIntlRankings';
 import { downloadRecorded } from '@/lib/database/meet-downloads-registry';
 import { prefetchMeetData } from '@/lib/database/meet-manager';
+import { captureClearEpoch, type ClearEpoch } from './offline-clears';
+import { unlessClearedSince } from './prefetch-requests';
 import { cacheCleared, getOfflineCacheSyncedAt, OFFLINE_CACHE_KEYS } from '@/lib/database/offline-cache';
 import { totalTally, type ClearTally } from '@/lib/device-storage';
 import { attempting, promised } from '@/lib/effects';
@@ -64,9 +66,20 @@ export function clearOfflineDatasets(): Promise<ClearTally> {
   return promised(Effect.forEach(OFFLINE_DATASETS, ({ cacheKey }) => cacheCleared(cacheKey)).pipe(Effect.map(totalTally)));
 }
 
-export const meetDownloaded = (meet: { name: MeetName; endDate?: string | null }, options?: { forceHistoryRefresh?: boolean }) =>
-  attempting(() => prefetchMeetData(meet.name, options)).pipe(Effect.andThen(downloadRecorded(meet.name, meet.endDate ?? undefined)));
+export const meetDownloaded = (
+  meet: { name: MeetName; endDate?: string | null },
+  requestedAt: ClearEpoch,
+  options?: { forceHistoryRefresh?: boolean },
+) => {
+  const wanted = unlessClearedSince(meet.name, requestedAt);
+  return wanted.pipe(
+    Effect.andThen(attempting(() => prefetchMeetData(meet.name, options))),
+    Effect.andThen(wanted),
+    Effect.andThen(downloadRecorded(meet.name, meet.endDate ?? undefined)),
+    Effect.andThen(wanted),
+  );
+};
 
 export function downloadMeetForOffline(meet: { name: MeetName; endDate?: string | null }): Promise<void> {
-  return promised(meetDownloaded(meet));
+  return promised(meetDownloaded(meet, captureClearEpoch()));
 }

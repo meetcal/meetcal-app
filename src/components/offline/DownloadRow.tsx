@@ -9,6 +9,7 @@ function DownloadRow({
   isDownloaded,
   isDownloading,
   onDownload,
+  onRetry,
   onDelete,
   colors,
   disabled = false,
@@ -18,6 +19,7 @@ function DownloadRow({
   isDownloaded: boolean;
   isDownloading: boolean;
   onDownload: () => void;
+  onRetry?: () => void;
   onDelete: () => void;
   disabled?: boolean;
   colors: {
@@ -33,6 +35,72 @@ function DownloadRow({
   const iconName = isDownloaded ? "trash" : "arrow.down.circle";
   const iconColor = isDownloaded ? colors.danger : colors.link;
 
+  const details = (
+    <View style={styles.rowText}>
+      <ThemedText style={[styles.rowTitle, { color: colors.text }]}>
+        {title}
+      </ThemedText>
+      <ThemedText
+        style={[styles.rowSubtitle, { color: colors.secondaryText }]}
+      >
+        {subtitle}
+      </ThemedText>
+      {onRetry && (
+        <ThemedText
+          style={[
+            styles.retryText,
+            { color: colors.link },
+            isDownloading && styles.disabled,
+          ]}
+        >
+          Retry
+        </ThemedText>
+      )}
+    </View>
+  );
+  const action = (
+    <View style={styles.rowAction}>
+      {isDownloading ? (
+        <ActivityIndicator size="small" color={colors.link} />
+      ) : (
+        <IconSymbol name={iconName} size={18} color={iconColor} />
+      )}
+    </View>
+  );
+
+  if (onRetry) {
+    return (
+      <View
+        style={[
+          styles.row,
+          { borderBottomColor: colors.border },
+          disabled && styles.disabled,
+        ]}
+      >
+        <Pressable
+          onPress={onRetry}
+          disabled={disabled || isDownloading}
+          accessibilityRole="button"
+          accessibilityLabel={`${title}, ${subtitle}, Retry`}
+          accessibilityState={{ disabled: disabled || isDownloading, busy: isDownloading }}
+          style={({ pressed }) => [styles.retry, pressed && styles.disabled]}
+        >
+          {details}
+        </Pressable>
+        <Pressable
+          onPress={onDelete}
+          disabled={disabled || isDownloading}
+          accessibilityRole="button"
+          accessibilityLabel={`Remove ${title}`}
+          hitSlop={14}
+          style={({ pressed }) => pressed && styles.disabled}
+        >
+          {action}
+        </Pressable>
+      </View>
+    );
+  }
+
   return (
     <Pressable
       onPress={isDownloaded ? onDelete : onDownload}
@@ -45,23 +113,8 @@ function DownloadRow({
         disabled && styles.disabled,
       ]}
     >
-      <View style={styles.rowText}>
-        <ThemedText style={[styles.rowTitle, { color: colors.text }]}>
-          {title}
-        </ThemedText>
-        <ThemedText
-          style={[styles.rowSubtitle, { color: colors.secondaryText }]}
-        >
-          {subtitle}
-        </ThemedText>
-      </View>
-      <View style={styles.rowAction}>
-        {isDownloading ? (
-          <ActivityIndicator size="small" color={colors.link} />
-        ) : (
-          <IconSymbol name={iconName} size={18} color={iconColor} />
-        )}
-      </View>
+      {details}
+      {action}
     </Pressable>
   );
 }
@@ -84,6 +137,13 @@ const styles = StyleSheet.create({
     flex: 1,
     paddingRight: 12,
     gap: 4,
+  },
+  retry: {
+    flex: 1,
+  },
+  retryText: {
+    fontSize: 15,
+    fontWeight: "600",
   },
   rowTitle: {
     fontSize: 16,

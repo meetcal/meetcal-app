@@ -111,9 +111,11 @@ describe("cached athlete bests", () => {
     await saveAthleteBestsBatch({ [name]: earlier });
     expect(await Effect.runPromise(bestsLoaded([{ name }]))).toEqual({ [name]: earlier });
     await Effect.runPromise(meetPackageIngested(PACKAGE_MEET.name, {
-      meet: PACKAGE_MEET, schedule: [], athletes: [{ ...athleteRow, name }], meet_results: [],
-      year_bests_by_name: { [name.toUpperCase()]: { best_snatch: 0, best_cj: 0, best_total: 0 } },
-    }));
+      etag: "package", package: {
+        meet: PACKAGE_MEET, schedule: [], athletes: [{ ...athleteRow, name }], meet_results: [],
+        year_bests_by_name: { [name.toUpperCase()]: { best_snatch: 0, best_cj: 0, best_total: 0 } },
+      },
+    }, 0));
     expect(await getStoredAthleteBestsForNames([name])).toMatchObject({
       [name]: { bests: { snatch_best: null, cj_best: null, total: null }, isFresh: false },
     });

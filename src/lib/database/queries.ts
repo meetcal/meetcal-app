@@ -12,6 +12,7 @@ import type { TaggedAnswer } from '@/lib/api/revalidated-reads';
 import { joined, type Flights } from '@/lib/data/flights';
 import { logged } from '@/lib/device-storage';
 import { thrownError } from '@/lib/effects';
+import { packageRevision } from './meet-package-store';
 
 const sessionRostersInFlight: Flights<LiftResult[], ReadFailure> = new Map();
 
@@ -25,7 +26,7 @@ const sessionRosterRead = Effect.fnUntraced(function* (meet: MeetName, sessionNu
 export const latestSessionRoster = (meet: MeetName, sessionNumber: number, platform: string) =>
   joined(sessionRostersInFlight, `${meet}:${sessionNumber}:${platform}`, sessionRosterRead(meet, sessionNumber, platform));
 
-export type RosterAnswer = TaggedAnswer<LiftResult[]>;
+export type RosterAnswer = TaggedAnswer<LiftResult[]> & { withoutTimes?: boolean };
 
 const rostersInFlight: Flights<RosterAnswer, ReadFailure> = new Map();
 
@@ -34,13 +35,16 @@ const untaggedRoster = (meet: MeetName, sessionsFailure: ReadFailure) =>
     console.error('Error fetching athletes with session, falling back to fetchAthletes', { meet, error: thrownError(sessionsFailure) });
   }).pipe(
     Effect.andThen(plainRoster(meet)),
-    Effect.map((value): RosterAnswer => ({ status: 'fresh', value, tag: null })),
+    Effect.map((value): RosterAnswer => ({ status: 'fresh', value, tag: null, withoutTimes: true })),
   );
 
-const rosterRead = Effect.fnUntraced(function* (meet: MeetName, knownTag: string | null) {
+const rosterRead = Effect.fnUntraced(function* (meet: MeetName, knownTag: string | null, joinScope: number) {
   if (yield* isMockedMeet(meet)) return { status: 'fresh', value: getMockAthletesWithSession(meet), tag: null } satisfies RosterAnswer;
-  return yield* taggedRoster(meet, knownTag).pipe(Effect.catch((failure) => untaggedRoster(meet, failure)));
+  return yield* taggedRoster(meet, knownTag, joinScope).pipe(Effect.catch((failure) => untaggedRoster(meet, failure)));
 });
 
-export const latestRoster = (meet: MeetName, knownTag: string | null) =>
-  joined(rostersInFlight, `${meet}\u0000${knownTag ?? ''}`, rosterRead(meet, knownTag));
+export const latestRoster = (meet: MeetName, knownTag: string | null): Effect.Effect<RosterAnswer, ReadFailure> =>
+  Effect.suspend(() => {
+    const joinScope = packageRevision(meet);
+    return joined(rostersInFlight, `${joinScope}:${meet}\u0000${knownTag ?? ''}`, rosterRead(meet, knownTag, joinScope));
+  });

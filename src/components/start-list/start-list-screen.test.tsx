@@ -231,7 +231,7 @@ beforeEach(() => {
   mockWindow.width = 393;
   mockRequireAuth.mockImplementation(() => true);
   jest.mocked(storedMeetData).mockImplementation((meet) =>
-    Effect.succeed({ athletes: ROSTERS[meet] ?? [], schedule: [], athletesSyncedAt: 0, lastSyncTime: 0 }),
+    Effect.succeed({ athletes: ROSTERS[meet] ?? [], schedule: [], hasPackage: false, athletesSyncedAt: 0, lastSyncTime: 0 }),
   );
   jest.spyOn(Alert, "alert").mockImplementation(() => {});
   jest.spyOn(console, "info").mockImplementation(() => {});

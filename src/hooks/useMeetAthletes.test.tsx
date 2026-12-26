@@ -2,9 +2,11 @@ import React from 'react';
 import { act, create } from 'react-test-renderer';
 import { useSessionAthletes } from './useMeetAthletes';
 import { storedMeetData } from '@/lib/database/meet-data-reads';
+import { runMeetClear } from '@/lib/database/offline-clears';
+import { deferred } from '@/test-support/async';
+import { renderHook } from '@/test-support/render';
 import type { LiftResult } from '@/data/types/athletes';
 import { setAccessPassSource } from '@/lib/api/premium-queries';
-import { deferred } from '@/test-support/async';
 import { subscribeTestUser } from '@/test-support/subscriber';
 
 jest.mock('@/lib/networkUtils', () => ({
@@ -135,4 +137,20 @@ it('keeps loading while nothing is stored, then shows only the athletes of the s
   expect(current.isLoading).toBe(false);
   expect(current.athletes.map(({ name }) => name)).toEqual(['Lifter A']);
   act(() => { tree.unmount(); });
+});
+
+it('neither shows nor saves session athletes that were asked for before the meet was cleared', async () => {
+  jest.spyOn(console, 'error').mockImplementation(() => {});
+  const answer = deferred<LiftResult[]>();
+  mockSave.mockClear();
+  mockFetch.mockReturnValueOnce(answer.promise);
+  const session = renderHook(() => useSessionAthletes('Cleared Meet', 5, 'Red'));
+  await act(async () => {});
+  await act(async () => {
+    await runMeetClear('Cleared Meet', async () => {});
+    answer.resolve([{ name: 'Late Lifter', session: { number: 5, platform: 'Red' } } as unknown as LiftResult]);
+  });
+  expect(session.current.athletes).toEqual([]);
+  expect(mockSave).not.toHaveBeenCalled();
+  jest.restoreAllMocks();
 });

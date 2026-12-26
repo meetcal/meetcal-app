@@ -1,12 +1,15 @@
 import * as Data from 'effect/Data';
 import * as Effect from 'effect/Effect';
+import type * as Latch from 'effect/Latch';
 
 import { MeetName } from '@/data/types/meet';
 import { registerInFlightPrefetchSettler, wasClearedSince, type ClearEpoch } from './offline-clears';
 
-export const criticalPrefetchRequests = new Map<MeetName, Promise<void>>();
+export type CriticalPrefetchRequest = { promise: Promise<boolean>; startedAt: ClearEpoch; rosterExpedited: Latch.Latch };
 
-export type FullPrefetchRequest = { promise: Promise<void>; startedAt: ClearEpoch };
+export const criticalPrefetchRequests = new Map<MeetName, CriticalPrefetchRequest>();
+
+export type FullPrefetchRequest = { promise: Promise<void>; startedAt: ClearEpoch; account: number };
 
 export const fullPrefetchRequests = new Map<MeetName, FullPrefetchRequest>();
 

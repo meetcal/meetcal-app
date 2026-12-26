@@ -39,12 +39,16 @@ export function selectDownloadableMeets<
   });
 }
 
+export const isDownloadIncomplete = (status: DownloadStatus | undefined) =>
+  status !== undefined && status.isDownloaded && !status.lastSynced && !status.isUnreadable;
+
 export function describeDownloadStatus(
   load: DownloadStatusesLoad,
   status: DownloadStatus | undefined,
 ): string {
   if (load === "failed" || (load === "loaded" && status?.isUnreadable)) return "Couldn't read offline data";
   if (load === "loading" || !status) return "Checking…";
+  if (isDownloadIncomplete(status)) return "Download incomplete";
   if (!status.lastSynced) return "Not downloaded yet";
   return `Last synced ${formatDistanceToNow(new Date(status.lastSynced), { addSuffix: true })}`;
 }

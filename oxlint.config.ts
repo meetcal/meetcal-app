@@ -4,6 +4,7 @@ import { defineConfig, type DummyRuleMap, type OxlintOverride } from 'oxlint';
 import casts from './lint-casts.cjs';
 import colors from './lint-colors.cjs';
 import dates from './lint-dates.cjs';
+import effects from './lint-effects.cjs';
 import errors from './lint-errors.cjs';
 import commentPolicy from './comment-policy.cjs';
 import labels from './lint-labels.cjs';
@@ -17,6 +18,7 @@ const MEETCAL_RULE_MODULES = [
   'lint-casts.cjs',
   'lint-colors.cjs',
   'lint-dates.cjs',
+  'lint-effects.cjs',
   'lint-errors.cjs',
   'lint-labels.cjs',
   'lint-layers.cjs',
@@ -174,6 +176,7 @@ const PRODUCTION_SOURCE_OVERRIDES: OxlintOverride[] = [
     rules: { [dates.ONE_DATE_PARSER_RULE]: 'error' },
   },
   { files: APP_SOURCE, excludeFiles: [...TESTS, ...TEST_SUPPORT], rules: { [labels.TITLE_CASE_LABEL_RULE]: 'error' } },
+  { files: APP_SOURCE, rules: { [effects.GENERATORS_RUN_BY_EFFECT_RULE]: 'error' } },
   { files: TYPED_SOURCES, excludeFiles: TESTS, rules: { [errors.NO_MESSAGE_COMPARE_RULE]: 'error' } },
   { files: TYPED_SOURCES, excludeFiles: TESTS, rules: { [layers.LAYER_ORDER_RULE]: 'error' } },
   { files: CONVEX_SOURCE, excludeFiles: ['convex/_generated/**'], rules: { 'import/no-cycle': ['error', { ignoreTypes: true }] } },

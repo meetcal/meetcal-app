@@ -8,7 +8,7 @@ import { clearAllAthleteHistory, orphanedHistoryPruned } from "@/lib/database/at
 import { HISTORY_DEFERRED_RETRY_DELAY_MS } from "@/lib/database/athlete-history-download";
 import { implicitMeetDataCleared } from "@/lib/database/meet-data-clears";
 import { prefetchMeetData } from "@/lib/database/meet-manager";
-import { ATHLETE_HISTORY_KEY_PREFIX, athletesStorageKey, scheduleStorageKey } from "@/lib/database/offline-storage-keys";
+import { ATHLETE_HISTORY_KEY_PREFIX, packageStorageKey } from "@/lib/database/offline-storage-keys";
 import { initStore } from "@/lib/database/offline-store-index";
 import { PACKAGE_ETAG_STORAGE_KEY } from "@/lib/database/package-etags";
 import { itemAt } from "@/test-support/checked-access";
@@ -17,7 +17,7 @@ import { apiFailure } from "@/test-support/recording-transport";
 import { clearStorage, failNextWriteOf, storedJson } from "@/test-support/stored";
 import { subscribeTestUser } from "@/test-support/subscriber";
 import { resultRow } from "@/test-support/wire-rows";
-import { findAthleteNamesWithoutHistory, getAllCachedLiftingResultsForAthlete, markHistorySynced, planAthleteHistory, writePendingHistory } from "@/test-support/promised";
+import { findAthleteNamesWithoutHistory, getAllCachedLiftingResultsForAthlete, getMeetData, markHistorySynced, planAthleteHistory, writePendingHistory } from "@/test-support/promised";
 
 jest.mock("@/lib/database/meet-data-clears", () => {
   const actual = jest.requireActual("@/lib/database/meet-data-clears");
@@ -144,8 +144,8 @@ describe("full athlete history download", () => {
     }
 
     it.each([
-      ["roster", athletesStorageKey("Recovery Meet A")],
-      ["schedule", scheduleStorageKey("Recovery Meet A")],
+      ["schedule and roster", packageStorageKey("Recovery Meet A")],
+      ["package index", "meetcal_offline_store"],
     ])("re-runs the whole ingest, history included, after a SQLITE_FULL cleanup for the %s", async (_name, failingKey) => {
       const row = lifted("Athlete A", "2025-01-01");
       const steps: string[] = [];
@@ -160,14 +160,15 @@ describe("full athlete history download", () => {
 
       expect(steps).toEqual(["clear", "prune", "history"]);
       expect(orphanedHistoryPruned).toHaveBeenCalledWith({ keepNames: ["Athlete A"] });
-      expect(storedJson(athletesStorageKey("Recovery Meet A"))).toMatchObject([{ name: "Athlete A" }]);
-      expect(storedJson(scheduleStorageKey("Recovery Meet A"))).toHaveLength(1);
+      const saved = await getMeetData("Recovery Meet A");
+      expect(saved.athletes).toMatchObject([{ name: "Athlete A" }]);
+      expect(saved.schedule).toHaveLength(1);
       await expect(storedHistory("Athlete A")).resolves.toEqual([readApiLiftingResult(row)]);
       expect(storedJson(PACKAGE_ETAG_STORAGE_KEY)).toEqual({ "Recovery Meet A": '"retry"' });
     });
 
     it("keeps the re-ingested package's ETag but reports failure when history fails too", async () => {
-      serveTwoPackages(athletesStorageKey("Recovery Meet B"), () => {
+      serveTwoPackages(packageStorageKey("Recovery Meet B"), () => {
         failNextWriteOf(ATHLETE_HISTORY_KEY_PREFIX);
         return [lifted("Athlete A", "2025-01-01")];
       });

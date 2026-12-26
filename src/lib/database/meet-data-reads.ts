@@ -10,10 +10,12 @@ import { promised } from '@/lib/effects';
 import { offlineStore } from './offline-store-index';
 import { athletesStorageKey, liftingResultsStorageKey, scheduleStorageKey } from './offline-storage-keys';
 import { storedLiftingResults } from './lifting-results-blob';
+import { storedPackage, usablePackage } from './meet-package-store';
 
 export interface MeetData {
   schedule: Schedule | null;
   athletes: LiftResult[];
+  hasPackage: boolean;
   lastSyncTime: number;
   athletesSyncedAt: number;
 }
@@ -27,8 +29,13 @@ export const athletesFromPayload = (payload: string) =>
 const storedRoster = <E>(meetId: string, read: (payload: string) => Effect.Effect<LiftResult[], E>) =>
   storedText(athletesStorageKey(meetId)).pipe(Effect.flatMap((payload) => (payload ? read(payload) : Effect.succeed<LiftResult[]>([]))));
 
+const browsedAthletes = (meetId: string) =>
+  storedRoster(meetId, (payload) =>
+    athletesFromPayload(payload).pipe(Effect.catch(loggedAs<LiftResult[]>([], 'Error reading stored athletes:'))),
+  );
+
 export const storedAthletes = (meetId: string) =>
-  storedRoster(meetId, athletesFromPayload).pipe(Effect.catch(loggedAs<LiftResult[]>([], 'Error reading stored athletes:')));
+  usablePackage(meetId).pipe(Effect.flatMap((pkg) => (pkg ? Effect.succeed(pkg.athletes) : browsedAthletes(meetId))));
 
 export function completeRoster(payload: string): LiftResult[] | null {
   const parsed: unknown = JSON.parse(payload);
@@ -37,14 +44,17 @@ export function completeRoster(payload: string): LiftResult[] | null {
   return athletes.length === parsed.length ? athletes : null;
 }
 
-export const readableAthletes = (meetId: string) =>
-  storedRoster(meetId, (payload) =>
+export const readableAthletes = Effect.fnUntraced(function* (meetId: string) {
+  const pkg = yield* storedPackage(meetId);
+  if (pkg) return pkg.athletes;
+  return yield* storedRoster(meetId, (payload) =>
     decoding(() => {
       const athletes = completeRoster(payload);
       if (!athletes) throw new Error(`The stored roster of ${meetId} has rows that cannot be read`);
       return athletes;
     }),
   );
+});
 
 function parseSchedule(payload: string): Schedule | null {
   const parsed: unknown = JSON.parse(payload);
@@ -53,7 +63,7 @@ function parseSchedule(payload: string): Schedule | null {
   return null;
 }
 
-export const storedSchedule = Effect.fnUntraced(function* (meetId: string) {
+const browsedSchedule = Effect.fnUntraced(function* (meetId: string) {
   const payload = yield* storedText(scheduleStorageKey(meetId));
   if (!payload) return null;
   return yield* decoding(() => parseSchedule(payload)).pipe(
@@ -61,21 +71,31 @@ export const storedSchedule = Effect.fnUntraced(function* (meetId: string) {
   );
 });
 
+export const storedSchedule = (meetId: string) =>
+  usablePackage(meetId).pipe(Effect.flatMap((pkg) => (pkg ? Effect.succeed(pkg.schedule) : browsedSchedule(meetId))));
+
 export const storedMeetData = Effect.fnUntraced(
   function* (meetId: MeetName) {
-    const [store, schedule, athletes] = yield* Effect.all([offlineStore, storedSchedule(meetId), storedAthletes(meetId)], {
-      concurrency: 'unbounded',
-    });
+    const [store, pkg] = yield* Effect.all([offlineStore, usablePackage(meetId)], { concurrency: 'unbounded' });
     const entry = store.meets[meetId];
+    const lostItsPackage = pkg === null && entry?.packageSyncedAt !== undefined;
+    const [schedule, athletes] = pkg
+      ? [pkg.schedule, pkg.athletes]
+      : yield* Effect.all([browsedSchedule(meetId), browsedAthletes(meetId)], { concurrency: 'unbounded' });
     return {
+      hasPackage: pkg !== null,
       schedule,
       athletes,
-      lastSyncTime: entry?.lastSyncTime ?? 0,
-      athletesSyncedAt: entry?.athletesSyncedAt ?? 0,
+      lastSyncTime: lostItsPackage ? 0 : (entry?.packageSyncedAt ?? entry?.lastSyncTime ?? 0),
+      athletesSyncedAt: lostItsPackage ? 0 : (entry?.athletesSyncedAt ?? 0),
     };
   },
   (work) => work.pipe(Effect.tapError(logged('Error getting meet data:'))),
 );
+
+export async function getLastSyncTime(meetId: MeetName): Promise<number | null> {
+  return (await promised(storedMeetData(meetId))).lastSyncTime || null;
+}
 
 export const storedMeetResults = (meetId: MeetName) =>
   storedLiftingResults(liftingResultsStorageKey(meetId)).pipe(

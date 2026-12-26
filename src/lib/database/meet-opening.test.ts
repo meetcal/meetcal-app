@@ -30,7 +30,7 @@ const serve = (server: Parameters<typeof installMeetServer>[0] = {}) =>
 
 const storedNames = async () => (await getMeetData(MEET)).athletes.map(({ name }) => name);
 
-async function settled(work: Promise<void>): Promise<void> {
+async function settled(work: Promise<unknown>): Promise<unknown> {
   let isRunning = true;
   const stop = () => {
     isRunning = false;

@@ -128,7 +128,7 @@ function bestsFor(ofMember: ParsedBests | null, ofName: ParsedBests | null): Par
   return ofMember.own || ofMember.fetchedAt >= ofName.fetchedAt ? ofMember : ofName;
 }
 
-export const storedAthleteBests = Effect.fnUntraced(function* (athletes: readonly BestsOwner[], now: number = Date.now()) {
+export const storedBests = Effect.fnUntraced(function* (athletes: readonly BestsOwner[], now: number) {
   const owners = uniqueBestsOwners(athletes).filter(({ name }) => normalizeAthleteName(name).length > 0);
   const payloads = yield* storedTexts([...new Set(owners.flatMap((owner) => [storageKeyOf(owner), storageKeyOf({ name: owner.name })]))]);
   const legacyKeys = new Map<string, string>();
@@ -147,4 +147,9 @@ export const storedAthleteBests = Effect.fnUntraced(function* (athletes: readonl
     if (stored) byOwner[bestsKey(owner)] = { ...stored, isFresh: isAthleteBestsFresh(stored.bests, stored.fetchedAt, now) };
   }
   return byOwner;
-}, Effect.catch(loggedAs<Record<string, StoredAthleteBests>>({}, 'Error getting cached athlete bests:')));
+});
+
+export const storedAthleteBests = (athletes: readonly BestsOwner[], now: number = Date.now()) =>
+  storedBests(athletes, now).pipe(
+    Effect.catch(loggedAs<Record<string, StoredAthleteBests>>({}, 'Error getting cached athlete bests:')),
+  );

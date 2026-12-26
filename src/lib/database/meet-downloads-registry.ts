@@ -8,7 +8,8 @@ import { promised } from '@/lib/effects';
 import { toMeetCalendarDate } from '@/utils/dateTime';
 import { storedSchedule } from './meet-data-reads';
 import { listedEndDates } from './meets-list-cache';
-import { LIFTING_RESULTS_KEY_PREFIX, meetIdOfStorageKey } from './offline-storage-keys';
+import { LIFTING_RESULTS_KEY_PREFIX, PACKAGE_KEY_PREFIX, meetIdOfStorageKey } from './offline-storage-keys';
+import { meetsWithYearBests } from './package-bests-snapshot';
 import { storedPackageEtags } from './package-etags';
 
 const EXPLICIT_MEET_DOWNLOADS_KEY = 'meetcal_explicit_meet_downloads';
@@ -58,8 +59,8 @@ const lastScheduledDay = (meetId: string) =>
   );
 
 const meetsWithStoredPackages = Effect.gen(function* () {
-  const resultsKeys = (yield* allStorageKeys).filter((key) => key.startsWith(LIFTING_RESULTS_KEY_PREFIX));
-  const meetIds = new Set([...Object.keys(yield* storedPackageEtags), ...resultsKeys.flatMap((key) => meetIdOfStorageKey(key) ?? [])]);
+  const resultsKeys = (yield* allStorageKeys).filter((key) => key.startsWith(LIFTING_RESULTS_KEY_PREFIX) || key.startsWith(PACKAGE_KEY_PREFIX));
+  const meetIds = new Set([...Object.keys(yield* storedPackageEtags), ...(yield* meetsWithYearBests), ...resultsKeys.flatMap((key) => meetIdOfStorageKey(key) ?? [])]);
   const listed = yield* listedEndDates;
   const downloads: ExplicitMeetDownloads = {};
   for (const meetId of meetIds) downloads[meetId] = downloadedUntil(listed.get(meetId) ?? (yield* lastScheduledDay(meetId)));
@@ -110,7 +111,7 @@ export const downloadEndDatesUpdated = (endDates: ReadonlyMap<string, string>) =
   inTurn(explicitDownloadsWrites, endDatesUpdated(endDates));
 
 export const explicitlyDownloaded = (meetId: MeetName) =>
-  storedDownloads.pipe(
+  downloadsRebuiltIfDamaged.pipe(
     Effect.map((downloads) => Boolean(downloads[meetId])),
     Effect.catch(loggedAs(false, 'Could not read whether the meet was downloaded:', 'warn')),
   );

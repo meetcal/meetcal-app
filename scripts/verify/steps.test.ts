@@ -62,7 +62,9 @@ describe('verdict', () => {
   });
 
   it('says that a file every unit test loads needs the whole suite', () => {
-    expect(checksLeftToGitHub(['jest.setup.js'], 0)).toEqual(['every unit test, since each one loads jest.setup.js']);
+    expect(checksLeftToGitHub(['jest.setup.js', 'metro/plain-effect-yields.js'], 0)).toEqual([
+      'every unit test, since each one loads jest.setup.js and metro/plain-effect-yields.js',
+    ]);
     expect(checksLeftToGitHub(['src/lib/logger.ts'], 0)).toEqual([]);
   });
 

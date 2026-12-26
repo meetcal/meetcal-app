@@ -2,6 +2,8 @@ import { useCallback, useMemo, useState } from "react";
 import { MeetName } from "@/data/types/meet";
 import { Schedule } from "@/types/schedule";
 import { calculateInitialPage } from "@/utils/dateTime";
+import { refreshPackagePair } from "@/lib/database/meet-package-pair";
+import { captureClearEpoch } from "@/lib/database/offline-clears";
 import { scheduleResource } from "@/lib/database/schedule-resource";
 import { useMutableResource } from "@/hooks/useMutableResource";
 import type { ResourceSource } from "@/lib/data/mutable-resource";
@@ -39,8 +41,13 @@ export function useScheduleData(
   });
 
   const refreshSchedule = useCallback(async () => {
+    if (selectedMeet) {
+      refreshPackagePair(selectedMeet, captureClearEpoch()).catch((failure: unknown) => {
+        console.warn("Could not refresh the downloaded schedule and roster", failure);
+      });
+    }
     await refresh();
-  }, [refresh]);
+  }, [refresh, selectedMeet]);
 
   const initialScrollIndex = useMemo(() => {
     if (!schedule.length) return 0;

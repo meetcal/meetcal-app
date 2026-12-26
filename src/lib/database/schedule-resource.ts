@@ -11,6 +11,9 @@ import { storedScheduleOrEmpty } from "@/lib/database/meet-data-reads";
 import { meetSaveRecorded, scheduleVerified } from "@/lib/database/meet-data-saves";
 import { scheduleStorageKey } from "@/lib/database/offline-storage-keys";
 import { getMeetWriteGeneration, inMeetTurn } from "@/lib/database/offline-store-index";
+import { captureClearEpoch, isClearRunning, waitForClears, wasClearedSince } from "./offline-clears";
+import { isOfflineCopy } from "./meet-package-health";
+import { packageRevision } from "./meet-package-store";
 import { StorageFailed, storage, storedText } from "@/lib/device-storage";
 import { bugsAsFailures, caught, thrownError } from "@/lib/effects";
 import { devLog } from "@/lib/logger";
@@ -54,9 +57,23 @@ const primedSchedule = Effect.fnUntraced(function* (prime: SchedulePrime) {
   return prime.generation === getMeetWriteGeneration(prime.meet) ? schedule : null;
 });
 
-const latestSchedule = Effect.fnUntraced(function* (meet: MeetName) {
+const shownWithoutStoring = new WeakSet<Schedule>();
+
+export const latestSchedule = Effect.fnUntraced(function* (meet: MeetName) {
   if (yield* isMockedMeet(meet)) return getMockSchedule(meet);
-  return yield* meetSchedule(meet);
+  let isOvertakenByClear = isClearRunning(meet);
+  for (;;) {
+    yield* Effect.promise(() => waitForClears(meet));
+    const epoch = captureClearEpoch();
+    const revision = packageRevision(meet);
+    const schedule = yield* meetSchedule(meet, revision);
+    const isCleared = wasClearedSince(meet, epoch);
+    if (!isCleared && packageRevision(meet) === revision) {
+      if (isOvertakenByClear) shownWithoutStoring.add(schedule);
+      return schedule;
+    }
+    isOvertakenByClear ||= isCleared;
+  }
 });
 
 function storedSchedule(raw: string | null): Schedule | null {
@@ -69,21 +86,21 @@ function storedSchedule(raw: string | null): Schedule | null {
   }
 }
 
-function moveCalendarEvents(meet: string, previousRaw: string | null, next: Schedule): void {
-  const previous = storedSchedule(previousRaw);
-  if (!previous) return;
+export function moveCalendarEvents(meet: string, previous: Schedule, next: Schedule): void {
   refreshCalendarEvents(meet, previous, next).catch((error: unknown) => {
     console.warn("Calendar: could not move events to the new schedule", error);
   });
 }
 
 const scheduleStored = Effect.fnUntraced(function* (meet: string, schedule: Schedule) {
+  if (isClearRunning(meet) || (yield* isOfflineCopy(meet))) return;
   const scheduleKey = scheduleStorageKey(meet);
   const next = JSON.stringify(schedule);
   const previous = yield* storedText(scheduleKey);
   if (previous !== next) {
     yield* storage(() => AsyncStorage.setItem(scheduleKey, next));
-    moveCalendarEvents(meet, previous, schedule);
+    const before = storedSchedule(previous);
+    if (before) moveCalendarEvents(meet, before, schedule);
   }
   yield* meetSaveRecorded(meet, "schedule", () => ({ lastSyncTime: Date.now() }));
 });
@@ -96,6 +113,12 @@ const scheduleSaved = Effect.fnUntraced(function* (meet: string, schedule: Sched
   yield* inMeetTurn(meet, scheduleStored(meet, schedule));
 });
 
+const scheduleKept = Effect.fnUntraced(function* (schedule: Schedule, meet: MeetName) {
+  if (schedule.length === 0) return null;
+  if (!shownWithoutStoring.has(schedule)) yield* scheduleSaved(meet, schedule);
+  return { data: schedule, lastUpdatedAt: Date.now() };
+});
+
 const cachedSchedule = Effect.fnUntraced(function* (meet: MeetName) {
   const prime = currentPrime(meet, Date.now());
   const schedule = (prime && (yield* primedSchedule(prime))) || (yield* storedScheduleOrEmpty(meet));
@@ -105,14 +128,12 @@ const cachedSchedule = Effect.fnUntraced(function* (meet: MeetName) {
 export const scheduleResource = createMutableResource<Schedule, [MeetName]>({
   publicRead: true,
   getKey: (meet) => `schedule:${meet}`,
+  requestScope: (meet) => `${captureClearEpoch()}:${packageRevision(meet)}`,
   loadCached: cachedSchedule,
   source: {
     kind: "plain",
     fetch: latestSchedule,
-    persist: (data, meet) =>
-      data.length === 0
-        ? Effect.succeed(null)
-        : scheduleSaved(meet, data).pipe(Effect.map(() => ({ data, lastUpdatedAt: Date.now() }))),
+    persist: scheduleKept,
   },
   isEqual: defaultIsEqual,
   isPublishable: (data) => data.length > 0,

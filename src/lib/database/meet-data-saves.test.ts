@@ -1,6 +1,7 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { clearMeetData } from "@/lib/database/meet-data-clears";
 import { getMeetSchedule } from "@/lib/database/meet-data-reads";
+import { captureClearEpoch } from "@/lib/database/offline-clears";
 import { getMeetWriteGeneration, initStore } from "@/lib/database/offline-store-index";
 import { itemAt } from "@/test-support/checked-access";
 import { storeSchedule } from "@/test-support/stored-schedule";
@@ -107,14 +108,14 @@ describe("offline-store athlete lifting results", () => {
       gender: "Women", weightClass: "71kg", entryTotal: 200, adaptive: false,
       session: { number: 4, platform: "Red" },
     };
-    await saveSessionAthletes("Test Meet", 4, "Red", [athlete] as never);
+    await saveSessionAthletes("Test Meet", 4, "Red", [athlete] as never, captureClearEpoch());
     const sessionKey = storedKeys().find((key) =>
       key.includes("session_athletes") && key.endsWith(":4:red"),
     );
     expect(sessionKey).toBeDefined();
     const payload = storedItem(sessionKey!);
 
-    await saveSessionAthletes("Test Meet", 4, "Red", []);
+    await saveSessionAthletes("Test Meet", 4, "Red", [], captureClearEpoch());
 
     expect(storedItem(sessionKey!)).toBe(payload);
     await expect(

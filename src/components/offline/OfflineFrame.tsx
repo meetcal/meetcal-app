@@ -2,7 +2,7 @@ import { IconSymbol } from '@/components/ui/IconSymbol';
 import { useSelectedMeet } from '@/contexts/SelectedMeetContext';
 import { WindowInsetsProvider } from '@/contexts/WindowInsetsContext';
 import { useIsOffline } from '@/hooks/useIsOffline';
-import { getLastSyncTime } from '@/lib/database/offline-store-index';
+import { getLastSyncTime } from '@/lib/database/meet-data-reads';
 import { offlineBannerText } from '@/utils/offlineBanner';
 import React, { useEffect, useMemo, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';

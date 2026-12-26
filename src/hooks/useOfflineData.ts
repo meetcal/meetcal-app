@@ -15,7 +15,8 @@ import { clearBrowseCaches } from "@/lib/database/offline-cache";
 import { clearAllAthleteHistory } from "@/lib/database/athlete-history-clears";
 import { clearAllMeetData } from "@/lib/database/meet-data-clears";
 import { getExplicitlyDownloadedMeetIds } from "@/lib/database/meet-downloads-registry";
-import { getLastSyncTime } from "@/lib/database/offline-store-index";
+import { getDownloadSyncTime } from "@/lib/database/meet-package-health";
+import { captureClearEpoch } from "@/lib/database/offline-clears";
 import { totalTally } from "@/lib/device-storage";
 import { SUBSCRIPTION_UNCHECKED_TITLE, SubscriptionUnchecked } from "@/lib/subscription-unchecked";
 import {
@@ -88,7 +89,7 @@ export const useOfflineData = () => {
         const downloadedMeetIds = await getExplicitlyDownloadedMeetIds();
         for (const meet of availableMeets) {
           const isDownloaded = downloadedMeetIds.has(meet.name);
-          const syncedAt = isDownloaded ? await readSyncTime(meet.name, () => getLastSyncTime(meet.name)) : null;
+          const syncedAt = isDownloaded ? await readSyncTime(meet.name, () => getDownloadSyncTime(meet.name)) : null;
           nextStatuses[getMeetDownloadId(meet.name)] =
             syncedAt === "unreadable"
               ? { isDownloaded, lastSynced: null, isUnreadable: true }
@@ -125,7 +126,7 @@ export const useOfflineData = () => {
           if (error instanceof SubscriptionUnchecked) Alert.alert(SUBSCRIPTION_UNCHECKED_TITLE, error.message);
           else Alert.alert(
             "Download Failed",
-            "Please check your connection and try again.",
+            "Check your connection and available storage, then try again.",
           );
         } finally {
           releaseOfflineItem(id);
@@ -174,6 +175,7 @@ export const useOfflineData = () => {
         if (!claimBulkAction("refresh")) return;
 
         try {
+          const requestedAt = captureClearEpoch();
           const statuses = await loadStatuses();
           const result = await refreshOfflineDownloads(
             OFFLINE_DATASETS.filter(({ id }) => statuses[id]?.isDownloaded || statuses[id]?.isUnreadable),
@@ -183,6 +185,7 @@ export const useOfflineData = () => {
                   statuses[getMeetDownloadId(meet.name)]?.isDownloaded,
               )
               .map((meet) => ({ name: meet.name, endDate: meet.dates?.end })),
+            requestedAt,
           );
           const { title, message } = describeOfflineRefresh(result);
           Alert.alert(title, message);
@@ -190,7 +193,7 @@ export const useOfflineData = () => {
           console.error("Refresh all failed:", error);
           Alert.alert(
             "Refresh Failed",
-            "Please check your connection and try again. Your downloaded data has been kept.",
+            "Please try again. Your downloaded data has been kept.",
           );
         } finally {
           releaseOfflineBulk("refresh");

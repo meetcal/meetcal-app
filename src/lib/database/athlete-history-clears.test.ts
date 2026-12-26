@@ -5,7 +5,7 @@ import { PACKAGE_ETAG_STORAGE_KEY } from "@/lib/database/package-etags";
 import { initStore } from "@/lib/database/offline-store-index";
 import { normalizeAthleteName } from "@/lib/athletes";
 import { clearStorage, isStored, removeStoredItem, storeItem, storedItem, storedKeys } from "@/test-support/stored";
-import { clearExpiredDownloadedMeets, findAthleteNamesWithoutHistory, getAllCachedLiftingResultsForAthlete, getMeetData, getStoredAthleteBestsForNames, markHistorySynced, markMeetExplicitlyDownloaded, pruneOrphanedAthleteHistory, saveAthleteBestsBatch, saveAthleteHistoryBatch, saveMeetAthletes, saveMeetLiftingResults, writePackageBestsSnapshot, writePendingHistory } from "@/test-support/promised";
+import { clearExpiredDownloadedMeets, findAthleteNamesWithoutHistory, getAllCachedLiftingResultsForAthlete, getMeetData, getStoredAthleteBestsForNames, markHistorySynced, markMeetExplicitlyDownloaded, pruneOrphanedAthleteHistory, saveAthleteBestsBatch, saveAthleteHistoryBatch, saveMeetAthletes, saveMeetLiftingResults, savePackageSnapshot, writePackageBestsSnapshot, writePendingHistory } from "@/test-support/promised";
 
 const saveAthleteHistory = (name: string, results: Parameters<typeof saveAthleteHistoryBatch>[0][number]["results"]) =>
   saveAthleteHistoryBatch([{ name, results }]);
@@ -129,14 +129,14 @@ describe("clearAllAthleteHistory", () => {
     expect(isStored(PACKAGE_ETAG_STORAGE_KEY)).toBe(false);
   });
 
-  it("reports which athletes have no history blob, reading manifests only", async () => {
+  it("checks manifests and their chunks in batches for missing history", async () => {
     await saveAthleteHistory("Jane Doe", [row()]);
     jest.clearAllMocks();
 
     await expect(
       findAthleteNamesWithoutHistory(["Jane Doe", "  jane   DOE ", "John Smith", ""]),
     ).resolves.toEqual(["John Smith"]);
-    expect(AsyncStorage.getMany).toHaveBeenCalledTimes(1);
+    expect(AsyncStorage.getMany).toHaveBeenCalledTimes(2);
     expect(AsyncStorage.getItem).not.toHaveBeenCalled();
     await expect(findAthleteNamesWithoutHistory([])).resolves.toEqual([]);
   });
@@ -193,6 +193,18 @@ describe("athlete history pruning", () => {
     await expect(getMeetData("Kept" as never)).resolves.toMatchObject({
       athletes: [expect.objectContaining({ name: "Shared" }), expect.objectContaining({ name: "Only Kept" })],
     });
+  });
+
+  it("keeps the history of an athlete whose other meet is stored only as a package", async () => {
+    await saveMeetAthletes("Cleared", [athlete("Cleared", "Shared"), athlete("Cleared", "Only Cleared")] as never);
+    await saveAthleteHistoryBatch(["Shared", "Only Cleared"].map((name) => ({ name, results: [row(name)] })));
+    await savePackageSnapshot("Packaged", { schedule: [], athletes: [athlete("Packaged", "Shared")] as never, etag: null, resultCount: 0, bestNames: [] }, 0);
+    storeItem("meetcal_offline_store", JSON.stringify({ meets: { Cleared: { lastSyncTime: 1 } } }));
+
+    await clearMeetData("Cleared" as never);
+
+    expect(keysFor("shared")).toHaveLength(2);
+    expect(keysFor("only cleared")).toEqual([]);
   });
 
   describe("when a stored meet cannot be read", () => {
