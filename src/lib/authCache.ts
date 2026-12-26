@@ -109,7 +109,7 @@ export async function getCachedAuthState(): Promise<AuthCacheData | null> {
 
     if (!isAuthCacheData(parsed)) {
       console.warn('Invalid auth cache data structure, clearing cache');
-      await clearAuthCache();
+      await removeCachedHint(readRevision);
       return null;
     }
 
@@ -124,7 +124,7 @@ export async function getCachedAuthState(): Promise<AuthCacheData | null> {
 
     if (isExpired) {
       devLog('Auth cache expired (older than 7 days)');
-      await clearAuthCache();
+      await removeCachedHint(readRevision);
       return null;
     }
 
@@ -145,9 +145,14 @@ export async function getCachedAuthState(): Promise<AuthCacheData | null> {
   return inFlightRead;
 }
 
-export async function clearAuthCache() {
+export function clearAuthCache() {
   pendingVerification = undefined;
+  return removeCachedHint();
+}
+
+async function removeCachedHint(expectedRevision?: number) {
   await writesAndClearsInOrder(async () => {
+    if (expectedRevision !== undefined && mutationRevision !== expectedRevision) return;
     mutationRevision += 1;
     lastPersistedSignature = null;
     lastPersistedAt = 0;

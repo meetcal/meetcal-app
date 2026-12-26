@@ -172,6 +172,18 @@ describe("auth cache", () => {
     expect(mockStore.has("auth_state_cache")).toBe(true);
   });
 
+  it.each(["expired", "invalid"])("keeps a live verification during cleanup of an %s hint", async (kind) => {
+    const stale = { userId: "old", isSignedIn: true, timestamp: Date.now() - 8 * 86_400_000 };
+    mockStore.set("auth_state_cache", JSON.stringify(kind === "expired" ? stale : { userId: "old" }));
+    const connectivity = deferred<boolean>();
+    const refresh = refreshAuthCacheForVerifiedUser("current", () => connectivity.promise);
+    expect(await getCachedAuthState()).toBeNull();
+    expect(mockStore.has("auth_state_cache")).toBe(false);
+    connectivity.resolve(true);
+    await refresh;
+    expect(await getCachedAuthState()).toMatchObject({ userId: "current", isSignedIn: true });
+  });
+
   it("slides the expiry for a verified user only while online", async () => {
     const stale = Date.now() - 6 * 24 * 60 * 60 * 1000;
     mockStore.set(
