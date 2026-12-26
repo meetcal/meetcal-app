@@ -34,8 +34,22 @@ func checkWatchSync() throws {
     defer { defaults.removePersistentDomain(forName: suite) }
     state.store(in: defaults)
     state = WatchState.stored(in: defaults)
-    let first = state.pendingChanges.map(\.id)
-    state.apply(received(2000, Array(rows.prefix(100)), first), at: now)
+    var waiting = state
+    let first = waiting.nextBatch().map(\.id)
+    waiting.apply(received(1500, []), at: now)
+    waiting.store(in: defaults)
+    waiting = WatchState.stored(in: defaults)
+    try require(waiting.pending.count == 101, "An empty acknowledgement lost waiting edits")
+    try require(waiting.nextBatch().first?.session_number == 101, "A blocked meet starved the next batch on restart")
+    var partial = state
+    _ = partial.nextBatch()
+    partial.apply(received(1600, [rows[0]], [first[0]]), at: now)
+    try require(partial.pending.count == 100 && partial.nextBatch().first?.session_number == 101,
+                "A partial acknowledgement kept a later edit out of the next batch")
+    var latest = state
+    try require(latest.nextBatch(prioritizingLatest: true).first?.session_number == 101, "A new toggle must reach the phone immediately")
+    let handled = state.nextBatch().map(\.id)
+    state.apply(received(2000, Array(rows.prefix(100)), handled), at: now)
     try require(state.pendingChanges.map(\.session_number) == [101], "The next batch did not survive restart")
     let last = state.pendingChanges.map(\.id)
     state.apply(received(1500, [], last), at: now)

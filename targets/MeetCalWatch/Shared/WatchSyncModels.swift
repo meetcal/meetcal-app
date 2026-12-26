@@ -66,6 +66,17 @@ struct WatchState: Codable, Equatable {
 
     var pendingChanges: [WatchChange] { pending.prefix(Self.changeBatchSize).map(\.change) }
 
+    mutating func nextBatch(prioritizingLatest: Bool = false) -> [WatchChange] {
+        guard pending.count > Self.changeBatchSize else { return pendingChanges }
+        if prioritizingLatest, let latest = pending.popLast() {
+            pending.insert(latest, at: 0)
+        }
+        let batch = Array(pending.prefix(Self.changeBatchSize))
+        pending.removeFirst(batch.count)
+        pending.append(contentsOf: batch)
+        return batch.map(\.change)
+    }
+
     static func stored(in defaults: UserDefaults = MeetCalShared.defaults) -> WatchState {
         guard let data = defaults.data(forKey: storageKey),
               let state = try? JSONDecoder().decode(WatchState.self, from: data)
