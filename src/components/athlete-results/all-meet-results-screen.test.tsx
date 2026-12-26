@@ -2,8 +2,7 @@ import React from "react";
 import { FlatList, TextInput } from "react-native";
 import { act, create } from "react-test-renderer";
 import AllMeetResultsScreen from "@/app/comp-data/all-meet-results";
-import { NAME_SEARCH_DEBOUNCE_MS } from "@/hooks/useNameSearch";
-import { searchAthletesByName } from "@/lib/database/queries";
+import { NAME_SEARCH_DEBOUNCE_MS } from "@/lib/athlete-name-search";
 import { RECONNECT_REFETCH_JITTER_MAX_MS } from "@/lib/networkUtils";
 import { posthog } from "@/lib/posthog";
 import { dropAndRestoreConnection, setConnected } from "@/test-support/network";
@@ -14,9 +13,12 @@ jest.mock("expo-router", () => ({
   useRouter: () => ({ push: jest.fn() }),
 }));
 jest.mock("@/lib/posthog", () => ({ posthog: { capture: jest.fn() } }));
-jest.mock("@/lib/database/queries", () => ({ searchAthletesByName: jest.fn() }));
+const mockAttempted = <A,>(work: () => Promise<A>) => jest.requireActual<typeof import("@/lib/effects")>("@/lib/effects").attempting(work);
+const mockSearch = jest.fn<Promise<string[]>, [string]>();
+jest.mock("@/lib/api/results-api", () => ({
+  athleteSearch: (query: string) => mockAttempted(async () => ({ suggestions: await mockSearch(query) })),
+}));
 
-const mockSearch = jest.mocked(searchAthletesByName);
 
 let tree!: ReturnType<typeof create>;
 
