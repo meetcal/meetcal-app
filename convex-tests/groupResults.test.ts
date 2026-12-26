@@ -108,6 +108,27 @@ describe('results:groupYears', () => {
     }
   });
 
+  it.each([true, false])('does not give an unlinked result to two groups (verified memberships %s)', async (verified) => {
+    const shared = lifted(sharedName, 'Open Results', '2026-03-01', [70, 0, 0], [90, 0, 0]);
+    const seed = {
+      meet_result_titles: [{ meet: 'Open', title: 'Open Results' }],
+      lifter_names: ['a', 'b'].map((athleteId) => ({ athleteId, nameKey: 'alex kim' })),
+      lifter_memberships: verified ? [{ membership: '111111', athleteId: 'a' }, { membership: '222222', athleteId: 'b' }] : [],
+      lifting_results: [shared],
+    };
+    const first = entered(sharedName, 'Open', { memberId: '111111' });
+    const second = entered(' ALEX   KIM ', 'Open', { memberId: '222222', club: OTHER_CLUB, wso: 'Florida' });
+    const { years, ranked } = world({ ...seed, athletes: [first, second] });
+    for (const group of [{ club: CLUB }, { wso: 'Carolina' }, { club: OTHER_CLUB }, { wso: 'Florida' }]) {
+      expect(await years({ ...group, medals: true, topLifters: true })).toEqual({ years: [], top_lifters: [] });
+      expect((await ranked(group)).rows).toEqual([]);
+    }
+    const unique = world({ ...seed, athletes: [first, first] });
+    expect((await unique.years({ club: CLUB, medals: true })).years).toMatchObject([
+      { results: 1, best_total: 160, medals: { gold: 1 } },
+    ]);
+  });
+
   it('uses each namesake’s own roster weight class when a division omits the class', async () => {
     const { years } = namesakes('Open', '69');
     for (const club of [CLUB, OTHER_CLUB]) {

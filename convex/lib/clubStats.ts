@@ -11,8 +11,7 @@ import { toApiLiftingResult } from './results';
 import { yearOf } from './dates';
 import { meetByName } from './meetData';
 import { rankedResultOf } from './placings';
-import { bareWeightClass, classNamedIn } from './weightClass';
-import { bestRowOf, countMedals, inRosterOrder, medalFor, medalGroupOf, placeLifters, type Medal, type Placing, type Placings } from './medals';
+import { bestRowOf, countMedals, inRosterOrder, rosterEntryFor, medalFor, medalGroupOf, placeLifters, type Medal, type Placing, type Placings } from './medals';
 import { athleteGenderLabel } from './normalize';
 import { compareBytes, compareCollated } from './sort';
 import { TIMELINE_READ_BATCH, meetResultDocs, rosterDocs } from './meetReads';
@@ -88,13 +87,6 @@ async function statsEntries(ctx: QueryCtx, meet: string): Promise<StatsEntry[]> 
     });
   }
   return joined;
-}
-
-function rosterEntryFor(entries: readonly Doc<'athletes'>[], age: string | undefined): Doc<'athletes'> | undefined {
-  if (entries.length <= 1) return entries[0];
-  const weightClass = age === undefined ? null : classNamedIn(age, 'atTheEnd');
-  const inClass = weightClass === null ? [] : entries.filter((entry) => bareWeightClass(entry.weightClass) === weightClass);
-  return new Set(inClass.map((entry) => clubKey(entry.club))).size === 1 ? inClass[0] : entries[0];
 }
 
 const wantedOf = ({ key, lifter, row }: StatsEntry): PreviousBestWanted => ({ key, before: row.date, lifter });

@@ -1,14 +1,17 @@
 import { v } from 'convex/values';
 import { internalQuery } from './_generated/server';
 import { isShownByDefault } from './lib/federations';
-import type { GroupPage } from './lib/groupReads';
+import { GROUP_TITLE_BATCH, type GroupPage } from './lib/groupReads';
 import { type Registration, withTotalPrs } from './lib/groupStats';
 import { toCompactRow } from './lib/leaderboard';
 import { liftersOfEntries, membershipCapacity } from './lib/lifterHistory';
 import { countedLifterOf } from './lib/lifterKeys';
 import { DOCUMENTS_ONE_QUERY_MAY_READ } from './lib/readBudget';
 import { NAMES_OF_LIFTER_MAX } from './lib/boundedRead';
-import { meetResultTitles } from './lib/meetReads';
+import { normalizeName } from './lib/names';
+import { groupBy } from './lib/groupBy';
+import { rosterEntryFor } from './lib/medals';
+import { meetResultTitles, rosterDocs } from './lib/meetReads';
 import { readShownHistories } from './lib/nameSearch';
 import { clubSpellings } from './reference';
 
@@ -39,8 +42,15 @@ export const registrations = internalQuery({
 
 export const resultTitles = internalQuery({
   args: { meets: v.array(v.string()) },
-  handler: async (ctx, { meets }): Promise<string> =>
-    JSON.stringify(await Promise.all(meets.map(async (meet) => [meet, await meetResultTitles(ctx, meet)]))),
+  handler: async (ctx, { meets }): Promise<string> => {
+    if (meets.length > GROUP_TITLE_BATCH) throw new Error('Too many group rosters in one read');
+    return JSON.stringify(await Promise.all(meets.map(async (meet) => {
+      const [titles, roster] = await Promise.all([meetResultTitles(ctx, meet), rosterDocs(ctx, meet)]);
+      const byName = groupBy(roster, (entry) => normalizeName(entry.name));
+      const ambiguous = [...byName].flatMap(([key, entries]) => rosterEntryFor(entries) ? [] : [key]);
+      return [meet, [titles, ambiguous]];
+    })));
+  },
 });
 
 export const histories = internalQuery({

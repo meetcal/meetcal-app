@@ -20,12 +20,21 @@ export type Registration = [name: string, meet: string, lifter: string | null];
 
 export class GroupMembers {
   private readonly namesByTitle = new Map<string, Map<string, Set<string | null>>>();
+  private readonly ambiguous = new Map<string, Set<string>>();
   private readonly foldedTitles = new Map<string, string>();
 
-  constructor(registrations: Iterable<Registration>, titlesByMeet: ReadonlyMap<string, readonly string[]>) {
+  constructor(registrations: Iterable<Registration>, meets: ReadonlyMap<string, [string[], string[]]>) {
+    for (const [meet, [titles, shared]] of meets) {
+      for (const title of [meet, ...titles]) {
+        const key = this.folded(title);
+        const names = this.ambiguous.get(key) ?? new Set<string>();
+        for (const name of shared) names.add(name);
+        this.ambiguous.set(key, names);
+      }
+    }
     for (const [name, meet, lifter] of registrations) {
       const key = normalizeName(name);
-      for (const title of new Set([meet, ...(titlesByMeet.get(meet) ?? [])].map((each) => this.folded(each)))) {
+      for (const title of new Set([meet, ...(meets.get(meet)?.[0] ?? [])].map((each) => this.folded(each)))) {
         const names = this.namesByTitle.get(title) ?? new Map<string, Set<string | null>>();
         const lifters = names.get(key) ?? new Set<string | null>();
         lifters.add(lifter);
@@ -44,10 +53,14 @@ export class GroupMembers {
   }
 
   entered(row: RankedFields, shared: boolean): boolean {
-    const entered = this.namesByTitle.get(this.folded(row.meet))?.get(normalizeName(row.name));
+    const title = this.folded(row.meet);
+    const name = normalizeName(row.name);
+    const entered = this.namesByTitle.get(title)?.get(name);
     if (!entered) return false;
     const id = countedLifterOf(row);
-    return entered.has(id) || (!shared && (id === null || entered.has(null)));
+    if (id !== null && entered.has(id)) return true;
+    if (shared || this.ambiguous.get(title)?.has(name)) return false;
+    return id === null || entered.has(null);
   }
 }
 

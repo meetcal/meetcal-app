@@ -5,14 +5,26 @@ import { normalizeName } from './names';
 import { normalizeGender } from './normalize';
 import { isPlausibleResult } from './plausible';
 import { compareCollated } from './sort';
-import { classNamedIn } from './weightClass';
+import { clubKey } from './clubs';
+import { rosterPersonKey } from './lifterKeys';
+import { bareWeightClass, classNamedIn } from './weightClass';
 
 export type RankedResult = Pick<
   Doc<'lifting_results'>,
   'date' | 'bodyWeight' | 'snatch1' | 'snatch2' | 'snatch3' | 'snatchBest' | 'cj1' | 'cj2' | 'cj3' | 'cjBest' | 'total'
 >;
 
-export type RosterEntry = Pick<Doc<'athletes'>, 'name' | 'gender' | 'weightClass' | 'club'>;
+export type RosterEntry = Pick<Doc<'athletes'>, 'name' | 'gender' | 'weightClass' | 'club'> & { memberId?: string; wso?: string };
+
+export function rosterEntryFor<T extends RosterEntry>(entries: readonly T[], age?: string): T | undefined {
+  if (entries.length <= 1) return entries[0];
+  const weightClass = age === undefined ? null : classNamedIn(age, 'atTheEnd');
+  const inClass = weightClass === null ? [] : entries.filter((entry) => bareWeightClass(entry.weightClass) === weightClass);
+  const candidates = inClass.length > 0 ? inClass : entries;
+  const people = new Set(candidates.map((entry) =>
+    JSON.stringify([rosterPersonKey(entry), clubKey(entry.club), normalizeName(entry.wso ?? ''), normalizeGender(entry.gender)])));
+  return people.size === 1 ? candidates[0] : undefined;
+}
 
 type RankedLift = 'snatch' | 'cj' | 'total';
 

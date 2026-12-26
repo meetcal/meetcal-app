@@ -1,4 +1,4 @@
-import { countMedals, divisionNamesItsClass, inRosterOrder, medalGroupOf, placeLifters, type MedalCounts, type RankedResult, type RosterEntry } from './medals';
+import { countMedals, divisionNamesItsClass, inRosterOrder, rosterEntryFor, medalGroupOf, placeLifters, type MedalCounts, type RankedResult, type RosterEntry } from './medals';
 import { groupBy } from './groupBy';
 import { yearOf } from './dates';
 import { countedKey, countedLifterOf, countedRowKey, entriesOfLifter, soleLiftersAmong } from './lifterKeys';
@@ -47,8 +47,8 @@ export function editionMedals(
       const sole = soleLiftersAmong(edition);
       const groupOf = (row: ApiLiftingResult) => {
         const key = normalizeName(row.name);
-        const [entry] = entriesOfLifter(entries.get(key) ?? [], countedLifterOf(row), sole.get(key) ?? null, (item) => item.lifter ?? null, true);
-        const group = medalGroupOf(row.age, entry);
+        const candidates = entriesOfLifter(entries.get(key) ?? [], countedLifterOf(row), sole.get(key) ?? null, (item) => item.lifter ?? null, true);
+        const group = medalGroupOf(row.age, rosterEntryFor(candidates, row.age));
         return group === null ? null : JSON.stringify([normalizeName(row.meet), group]);
       };
       const placed = placeLifters(edition, { groupOf, lifterOf: countedRowKey, resultOf: rankedResultOf });

@@ -311,6 +311,13 @@ describe('club meet stats for two lifters of one name (#247)', () => {
     expect(clubStats(rows, 'Club Y', 1).athlete_results.map((r) => [r.weight_class, r.total, r.total_medal])).toEqual([['89', 300, 'gold']]);
   });
 
+  it('keeps one result out of both clubs when neither identity nor class settles the owner', async () => {
+    const [first, performance] = lifter('Club X', '89', "Open Men's 89kg", 110, 140);
+    const [second] = lifter('Club Y', '89', "Open Men's 89kg", 130, 170);
+    const ctx = fakeCtx({ athletes: [first, second], lifting_results: [performance] });
+    expect((await computeStats(ctx, 'Open')).rows).toEqual([]);
+  });
+
   it('takes the class match when its club is spelled two ways (one club)', async () => {
     const [x] = lifter('Club X', '61', "Open Men's 61kg", 0, 0);
     const [y, yResult] = lifter('ONG Weightlifting', '89', "Open Men's 89kg", 130, 170);
@@ -379,11 +386,11 @@ describe('club meet stats for two lifters of one name (#247)', () => {
     expect(clubStats(rows, 'Club X', 1).total_prs).toBe(1);
   });
 
-  it('falls back to the first entry when no class matches', async () => {
+  it('leaves a result unassigned when neither of two clubs matches its class', async () => {
     const [x] = lifter('Club X', '+109', "Open Men's 109+kg", 150, 190);
     const [y] = lifter('Club Y', '89', "Open Men's 89kg", 0, 0);
     const [, other] = lifter('Club Z', '96', "Open Men's 96kg", 140, 170);
-    expect(((await computeStats(fakeCtx({ athletes: [x, y], lifting_results: [other] }), 'Open')).rows).map((r) => r.club)).toEqual(['Club X']);
+    expect((await computeStats(fakeCtx({ athletes: [x, y], lifting_results: [other] }), 'Open')).rows).toEqual([]);
   });
 });
 
