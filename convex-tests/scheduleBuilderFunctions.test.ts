@@ -170,7 +170,7 @@ describe('drafts', () => {
     expect(await as('user_a')(draft, { meet: MEET })).toBeNull();
   });
 
-  it('accepts a repeat of the save it already holds, and refuses competing saves, late requests and blind writes, including across deletion and recreation in the same millisecond', async () => {
+  it('accepts a repeat of the save it already holds, and refuses competing saves, late requests and writes without a revision, including across deletion and recreation in the same millisecond', async () => {
     const { as, rows } = server();
     const call = as('user_a');
     const work = { meet: MEET, options: options(), edits: [] };

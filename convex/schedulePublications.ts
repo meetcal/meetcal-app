@@ -33,7 +33,7 @@ import { randomHex, sha256Hex } from './lib/tokens';
 import { apiError } from './lib/validation';
 import { errorMessage } from './lib/errors';
 import { isRecord } from './lib/json';
-import { buildOn, checked, checkedDraft, checkedVersion, expectedDraftValidator, isPublished, previewHashOf, publishedMeetOf, REFRESH_BUILDER, requireMeet, sameWork, scheduleVersion, type BaseBuild } from './scheduleBuilder';
+import { buildOn, checked, checkedDraft, checkedVersion, expectedDraftValidator, isPublished, previewHashOf, publishedMeetOf, requireMeet, sameWork, scheduleVersion, type BaseBuild } from './scheduleBuilder';
 
 const USER_PUBLICATIONS_READ = 50;
 const PENDING_LIST_MAX = 50;
@@ -183,10 +183,10 @@ export const publish = mutation({
     const live = await isOrganizer(ctx, row.name, userId);
     const stillListed = !live && built.base === 'published' ? unlistedRemovals(built.schedule) : [];
     if (stillListed.length > 0) throw apiError(400, stillListedProblem(stillListed));
-    if (previewHash === undefined || expectedPublication === undefined) throw apiError(409, REFRESH_BUILDER);
     await checkedDraft(ctx, userId, row.name, expectedDraft);
-    if ((previous[0]?._id ?? null) !== expectedPublication) throw apiError(409, 'Another schedule was submitted. Reopen this meet to check it before publishing.');
-    if (previewHash !== await previewHashOf(built)) throw apiError(409, 'The preview changed. Reopen this meet and review the schedule before publishing.');
+    if (expectedPublication !== undefined && (previous[0]?._id ?? null) !== expectedPublication) throw apiError(409, 'Another schedule was submitted. Reopen this meet to check it before publishing.');
+    const builtHash = await previewHashOf(built);
+    if (previewHash !== undefined && previewHash !== builtHash) throw apiError(409, 'The preview changed. Reopen this meet and review the schedule before publishing.');
     const version = live ? String(await writeBuild(ctx, row.name, built, { options, edits, base, baseVersion })) : opened;
     const names = namesOf(built.changes);
     for (const earlier of previous) {
@@ -201,7 +201,7 @@ export const publish = mutation({
       edits,
       base: built.base,
       baseVersion: opened,
-      previewHash,
+      previewHash: builtHash,
       ...(names.added.length > 0 ? { added: [...names.added] } : {}),
       ...(names.removed.length > 0 ? { removed: [...names.removed] } : {}),
       status,

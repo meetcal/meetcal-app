@@ -222,15 +222,18 @@ async function draftOf(ctx: QueryCtx, userId: string, meet: string) {
 }
 
 export const expectedDraftValidator = v.optional(v.union(v.number(), v.null()));
-export const REFRESH_BUILDER = 'Open Schedule Builder in a new tab before saving, deleting or publishing. Keep this tab open for your edits.';
+const REFRESH_BUILDER = 'Open Schedule Builder in a new tab before saving, deleting or publishing. Keep this tab open for your edits.';
 
 function draftRevision(row: Doc<'schedule_drafts'> | null) {
   return row && ('deletedAt' in row ? row.deletedAt : row.updatedAt);
 }
 
 export async function checkedDraft(ctx: QueryCtx, userId: string, meet: string, expected: number | null | undefined) {
-  if (expected === undefined) throw apiError(409, REFRESH_BUILDER);
   const row = await draftOf(ctx, userId, meet);
+  if (expected === undefined) {
+    if (row?.revisionChecked) throw apiError(409, REFRESH_BUILDER);
+    return row;
+  }
   if (draftRevision(row) !== expected) throw apiError(409, 'Your saved draft changed or was deleted. Reopen this meet to check it before continuing.', { code: 'draft_changed' });
   return row;
 }
@@ -284,17 +287,21 @@ export const saveDraft = mutation({
     const userId = await requireUserId(ctx);
     checked(options, edits, base);
     const row = await requireMeet(ctx, meet);
-    await checkedVersion(ctx, row.name, baseVersion);
+    const revisionChecked = expectedDraft !== undefined;
+    if (revisionChecked) await checkedVersion(ctx, row.name, baseVersion);
     await checkedOn(ctx, row.name, base ?? 'entries', options);
     const stored = await draftOf(ctx, userId, row.name);
     const alreadySaved = stored && 'updatedAt' in stored && sameWork(stored, { options, edits, base, baseVersion });
-    if (alreadySaved && expectedDraft !== undefined) return { meet: row.name, updatedAt: stored.updatedAt };
+    if (alreadySaved && revisionChecked) {
+      if (!stored.revisionChecked) await ctx.db.patch(stored._id, { revisionChecked });
+      return { meet: row.name, updatedAt: stored.updatedAt };
+    }
     const existing = await checkedDraft(ctx, userId, row.name, expectedDraft);
     if ((!existing || 'deletedAt' in existing) && (await activeDrafts(ctx, userId)).length >= MAX_DRAFTS_PER_USER) {
       throw apiError(429, `at most ${MAX_DRAFTS_PER_USER} saved schedules; delete one first`, { max: MAX_DRAFTS_PER_USER });
     }
-    const updatedAt = Math.max(Date.now(), (expectedDraft ?? 0) + 1);
-    const saved = { userId, meet: row.name, options, edits, base: base ?? 'entries', baseVersion: baseVersion ?? null, updatedAt };
+    const updatedAt = Math.max(Date.now(), (draftRevision(existing) ?? 0) + 1);
+    const saved = { userId, meet: row.name, options, edits, base: base ?? 'entries', baseVersion: baseVersion ?? null, updatedAt, revisionChecked };
     if (existing) await ctx.db.replace(existing._id, saved);
     else await ctx.db.insert('schedule_drafts', saved);
     return { meet: row.name, updatedAt };
@@ -308,7 +315,7 @@ export const deleteDraft = mutation({
     requireNonEmpty('meet', meet);
     const existing = await checkedDraft(ctx, userId, meet, expectedDraft);
     if (!existing || 'deletedAt' in existing) return { deleted: false };
-    await ctx.db.replace(existing._id, { userId, meet, deletedAt: Math.max(Date.now(), existing.updatedAt + 1) });
+    await ctx.db.replace(existing._id, { userId, meet, deletedAt: Math.max(Date.now(), existing.updatedAt + 1), revisionChecked: expectedDraft !== undefined });
     return { deleted: true };
   },
 });

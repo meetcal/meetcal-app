@@ -330,8 +330,9 @@ export default defineSchema({
       base: v.optional(scheduleBaseValidator),
       baseVersion: v.optional(baseVersionValidator),
       updatedAt: v.number(),
+      revisionChecked: v.optional(v.boolean()),
     }),
-    v.object({ userId: v.string(), meet: v.string(), deletedAt: v.number() }),
+    v.object({ userId: v.string(), meet: v.string(), deletedAt: v.number(), revisionChecked: v.optional(v.boolean()) }),
   ))
     .index('by_meet', ['meet'])
     .index('by_userId_and_meet', ['userId', 'meet'])
