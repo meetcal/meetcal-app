@@ -10,6 +10,7 @@ import {
   type PremiumAccess,
 } from "@/lib/premium-access";
 import { useAuthGuard } from "@/hooks/useAuthGuard";
+import { useIsOffline } from "@/hooks/useIsOffline";
 import type { AuthGuardOptions } from "@/utils/authGuard";
 
 export interface RequirePremiumOptions extends AuthGuardOptions {
@@ -19,6 +20,7 @@ export interface RequirePremiumOptions extends AuthGuardOptions {
 export function useRequirePremium() {
   const { requireAuth } = useAuthGuard();
   const { isSubscribed, isLoading } = useSubscription();
+  const { isOffline } = useIsOffline();
   const router = useRouter();
   const access: PremiumAccess = resolvePremiumAccess({
     isSubscribed,
@@ -29,7 +31,7 @@ export function useRequirePremium() {
     (options: RequirePremiumOptions): boolean => {
       if (!requireAuth(options)) return false;
 
-      const action = premiumActionFor(access);
+      const action = premiumActionFor(access, isOffline);
       if (action.kind === "proceed") return true;
       if (action.kind === "paywall") {
         router.push({
@@ -41,7 +43,7 @@ export function useRequirePremium() {
       showToast(action.toast);
       return false;
     },
-    [access, requireAuth, router],
+    [access, isOffline, requireAuth, router],
   );
 
   const requireCalendarExport = useCallback(

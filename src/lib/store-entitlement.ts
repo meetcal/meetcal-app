@@ -2,6 +2,7 @@ import Purchases from 'react-native-purchases';
 
 import type { ConfirmedEntitlement } from '@/lib/confirmed-entitlement';
 import { isNetworkAvailable } from '@/lib/networkUtils';
+import { signInToPurchases, signOutOfPurchases } from '@/lib/purchases-account';
 import {
   isSubscribedPlan,
   planFromCustomerInfo,
@@ -10,6 +11,8 @@ import {
 } from '@/lib/subscription-status';
 
 const MAX_IDENTITY_ATTEMPTS = 3;
+
+export type AppAccount = string | null | undefined;
 
 export type StoreEntitlement = { plan: StorePlan; confirmation: ConfirmedEntitlement | null };
 
@@ -26,7 +29,12 @@ export async function canReadEntitlement(): Promise<boolean> {
   return simulatedPlan() !== null || (await isNetworkAvailable());
 }
 
-export async function readEntitlement(): Promise<StoreEntitlement> {
+async function matchPurchasesAccount(account: AppAccount, isCurrent: () => boolean): Promise<void> {
+  if (account === null) await signOutOfPurchases(isCurrent);
+  else if (account !== undefined && (await currentAppUserId()) !== account) await signInToPurchases(account, isCurrent);
+}
+
+export async function readEntitlement(account: AppAccount, isCurrent: () => boolean): Promise<StoreEntitlement> {
   const simulated = simulatedPlan();
   if (simulated !== null) {
     return {
@@ -36,13 +44,13 @@ export async function readEntitlement(): Promise<StoreEntitlement> {
   }
 
   for (let attempt = 0; attempt < MAX_IDENTITY_ATTEMPTS; attempt += 1) {
+    await matchPurchasesAccount(account, isCurrent);
     const requestedFor = await currentAppUserId();
     const plan = planFromCustomerInfo(await Purchases.getCustomerInfo());
     const appUserId = await currentAppUserId();
-    if (requestedFor === appUserId) {
-      const confirmation = appUserId === null ? null : { appUserId, isSubscribed: isSubscribedPlan(plan) };
-      return { plan, confirmation };
+    if (appUserId !== null && requestedFor === appUserId && (account ?? appUserId) === appUserId) {
+      return { plan, confirmation: { appUserId, isSubscribed: isSubscribedPlan(plan) } };
     }
   }
-  throw new Error('RevenueCat user kept changing during the subscription check');
+  throw new Error('Could not confirm the RevenueCat user during the subscription check');
 }

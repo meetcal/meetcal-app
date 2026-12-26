@@ -5,7 +5,7 @@ import * as Option from 'effect/Option';
 import * as Result from 'effect/Result';
 import { internal } from './_generated/api';
 import { action, httpAction, internalAction, internalMutation, internalQuery, type ActionCtx, type MutationCtx } from './_generated/server';
-import { entitlementIsActive, isMeetCalToken, SUBSCRIPTION_ENTITLEMENT_ID, isDeletedUser } from './lib/access';
+import { entitlementIsActive, entitlementSync, isMeetCalToken, SUBSCRIPTION_ENTITLEMENT_ID, isDeletedUser, refreshThrottled, requireSettledRefresh, verificationPending } from './lib/access';
 import { attempting, computing, requestSignal, runHandler, thrownError } from './lib/effects';
 import { isRecord } from './lib/json';
 import { apiError } from './lib/validation';
@@ -13,7 +13,6 @@ import { constantTimeEqual } from './lib/webhookSignature';
 
 const REVENUECAT_SUBSCRIBERS_URL = 'https://api.revenuecat.com/v1/subscribers/';
 export const REVENUECAT_TIMEOUT_MS = 10_000;
-export const ENTITLEMENT_REFRESH_INTERVAL_MS = 60_000;
 export const MAX_WEBHOOK_USER_IDS = 20;
 export const MAX_USER_ID_LENGTH = 256;
 
@@ -108,18 +107,26 @@ const fetchEntitlement = Effect.fnUntraced(function* (userId: string) {
   return yield* computing(() => entitlementFromSubscriber(body, Date.now(), process.env.REVENUECAT_COUNT_SANDBOX === 'true'));
 }, Effect.scoped);
 
-const syncEntitlement = Effect.fnUntraced(function* (ctx: Pick<ActionCtx, 'runMutation'>, userId: string) {
+type EntitlementAnswer = EntitlementState & { settled: boolean };
+
+const NO_ENTITLEMENT: EntitlementAnswer = { active: false, expiresAt: null, productId: null, settled: true };
+
+const claimInBackground = (ctx: Pick<ActionCtx, 'runMutation'>, userId: string) =>
+  attempting((): Promise<RefreshClaim> => ctx.runMutation(internal.entitlements.claimRefresh, { userId, background: true }));
+
+const askedAndStored = Effect.fnUntraced(function* (ctx: Pick<ActionCtx, 'runMutation'>, userId: string, claimedAt: number) {
   const askedAt = Date.now();
-  const state = yield* fetchEntitlement(userId);
-  yield* attempting(() => ctx.runMutation(internal.entitlements.store, { userId, ...state, syncedAt: askedAt }));
-  return state;
+  const claim = { userId, claimedAt };
+  return yield* fetchEntitlement(userId).pipe(
+    Effect.flatMap((state) => attempting((): Promise<EntitlementAnswer> => ctx.runMutation(internal.entitlements.store, { ...claim, ...state, syncedAt: askedAt }))),
+    Effect.tapError(() => attempting(() => ctx.runMutation(internal.entitlements.releaseRefresh, claim))),
+  );
 });
 
-const syncRow = (ctx: MutationCtx, userId: string) =>
-  ctx.db
-    .query('entitlement_syncs')
-    .withIndex('by_userId', (q) => q.eq('userId', userId))
-    .unique();
+const syncEntitlement = Effect.fnUntraced(function* (ctx: Pick<ActionCtx, 'runMutation'>, userId: string, claiming: ReturnType<typeof claimInBackground> = claimInBackground(ctx, userId)) {
+  const claim = yield* claiming;
+  return claim.claimed ? yield* askedAndStored(ctx, userId, claim.claimedAt) : NO_ENTITLEMENT;
+});
 
 const entitlementRow = (ctx: MutationCtx, userId: string) =>
   ctx.db
@@ -134,41 +141,58 @@ export const store = internalMutation({
     expiresAt: v.union(v.number(), v.null()),
     productId: v.union(v.string(), v.null()),
     syncedAt: v.number(),
+    claimedAt: v.optional(v.number()),
   },
-  handler: async (ctx, { userId, syncedAt, ...state }) => {
-    if (await isDeletedUser(ctx, userId)) return;
-    const sync = await syncRow(ctx, userId);
-    if (sync && sync.syncedAt > syncedAt) return;
-    if (sync) await ctx.db.patch(sync._id, { syncedAt });
-    else await ctx.db.insert('entitlement_syncs', { userId, syncedAt });
-    const row = await entitlementRow(ctx, userId);
+  handler: async (ctx, { userId, syncedAt, claimedAt, ...state }): Promise<EntitlementAnswer> => {
+    if (await isDeletedUser(ctx, userId)) return NO_ENTITLEMENT;
+    const [sync, row] = await Promise.all([entitlementSync(ctx, userId), entitlementRow(ctx, userId)]);
+    const isLatestClaim = sync?.lastClaimedAt === claimedAt;
+    const verification = isLatestClaim ? undefined : sync?.verification;
+    const settled = verification === undefined;
+    if (row && sync && (sync.syncedAt > syncedAt || (sync.syncedAt === syncedAt && (claimedAt ?? 0) < (sync.syncedClaim ?? 0)))) {
+      if (sync.verification !== verification) await ctx.db.patch(sync._id, { verification });
+      return { active: row.active, expiresAt: row.expiresAt, productId: row.productId, settled };
+    }
+    if (sync) await ctx.db.patch(sync._id, { syncedAt, syncedClaim: claimedAt, verification });
+    else await ctx.db.insert('entitlement_syncs', { userId, syncedAt, syncedClaim: claimedAt });
     if (!row) await ctx.db.insert('entitlements', { userId, ...state });
     else if (row.active !== state.active || row.expiresAt !== state.expiresAt || row.productId !== state.productId) {
       await ctx.db.patch(row._id, state);
     }
+    return { ...state, settled };
   },
 });
 
+type RefreshClaim = { claimed: true; claimedAt: number } | { claimed: false; active: boolean };
+
 export const claimRefresh = internalMutation({
-  args: { userId: v.string(), now: v.number() },
-  handler: async (ctx, { userId, now }): Promise<{ claimed: true; claimedAt: number } | { claimed: false; active: boolean }> => {
+  args: { userId: v.string(), now: v.optional(v.number()), background: v.optional(v.boolean()) },
+  handler: async (ctx, { userId, now = Date.now(), background }): Promise<RefreshClaim> => {
     if (await isDeletedUser(ctx, userId)) return { claimed: false, active: false };
-    const sync = await syncRow(ctx, userId);
-    if (sync?.refreshRequestedAt !== undefined && now - sync.refreshRequestedAt < ENTITLEMENT_REFRESH_INTERVAL_MS) {
+    const sync = await entitlementSync(ctx, userId);
+    if (!background) {
       const row = await entitlementRow(ctx, userId);
-      return { claimed: false, active: row !== null && entitlementIsActive(row, now) };
+      const active = row !== null && entitlementIsActive(row, now);
+      if (!active) requireSettledRefresh(sync, now);
+      if (refreshThrottled(sync, active, now)) return { claimed: false, active };
     }
-    if (sync) await ctx.db.patch(sync._id, { refreshRequestedAt: now });
-    else await ctx.db.insert('entitlement_syncs', { userId, syncedAt: 0, refreshRequestedAt: now });
-    return { claimed: true, claimedAt: now };
+    const claimedAt = Math.max(now, (sync?.lastClaimedAt ?? 0) + 1);
+    const claim = { lastClaimedAt: claimedAt, refreshRequestedAt: background ? sync?.refreshRequestedAt : now, verification: 'pending' } as const;
+    if (sync) await ctx.db.patch(sync._id, claim);
+    else await ctx.db.insert('entitlement_syncs', { userId, syncedAt: 0, ...claim });
+    return { claimed: true, claimedAt };
   },
 });
 
 export const releaseRefresh = internalMutation({
   args: { userId: v.string(), claimedAt: v.number() },
   handler: async (ctx, { userId, claimedAt }) => {
-    const sync = await syncRow(ctx, userId);
-    if (sync?.refreshRequestedAt === claimedAt) await ctx.db.patch(sync._id, { refreshRequestedAt: undefined });
+    const sync = await entitlementSync(ctx, userId);
+    if (!sync) return;
+    const predatesPendingChecks = sync.lastClaimedAt === undefined && sync.refreshRequestedAt === claimedAt;
+    if (predatesPendingChecks || (sync.lastClaimedAt === claimedAt && sync.verification === 'pending')) {
+      await ctx.db.patch(sync._id, { refreshRequestedAt: undefined, verification: 'failed' });
+    }
   },
 });
 
@@ -183,15 +207,17 @@ const signedInUser = Effect.fnUntraced(function* (ctx: Pick<ActionCtx, 'auth' | 
   return live ? userId : yield* Effect.fail(apiError(401, 'unauthorized'));
 });
 
-const refreshCaller = Effect.fnUntraced(function* (ctx: Pick<ActionCtx, 'auth' | 'runQuery' | 'runMutation'>) {
-  const userId = yield* signedInUser(ctx);
-  const claim = yield* attempting(() => ctx.runMutation(internal.entitlements.claimRefresh, { userId, now: Date.now() }));
+export const refreshUser = Effect.fnUntraced(function* (ctx: Pick<ActionCtx, 'runMutation'>, userId: string): Effect.fn.Return<{ active: boolean }, unknown> {
+  const claim = yield* attempting(() => ctx.runMutation(internal.entitlements.claimRefresh, { userId }));
   if (!claim.claimed) return { active: claim.active };
-  const { claimedAt } = claim;
-  const state = yield* syncEntitlement(ctx, userId).pipe(
-    Effect.tapError(() => attempting(() => ctx.runMutation(internal.entitlements.releaseRefresh, { userId, claimedAt }))),
-  );
-  return { active: entitlementIsActive(state, Date.now()) };
+  const answer = yield* askedAndStored(ctx, userId, claim.claimedAt);
+  const active = entitlementIsActive(answer, Date.now());
+  if (!active && !answer.settled) return yield* Effect.fail(verificationPending());
+  return { active };
+});
+
+const refreshCaller = Effect.fnUntraced(function* (ctx: Pick<ActionCtx, 'auth' | 'runQuery' | 'runMutation'>) {
+  return yield* refreshUser(ctx, yield* signedInUser(ctx));
 });
 
 export const refresh = action({
@@ -201,7 +227,7 @@ export const refresh = action({
 
 export const sync = internalAction({
   args: { userId: v.string() },
-  handler: (ctx, { userId }): Promise<EntitlementState> => runHandler(syncEntitlement(ctx, userId)),
+  handler: (ctx, { userId }): Promise<EntitlementAnswer> => runHandler(syncEntitlement(ctx, userId)),
 });
 
 const updateNamedUsers = Effect.fnUntraced(function* (ctx: Pick<ActionCtx, 'runMutation'>, request: Request) {
@@ -213,9 +239,13 @@ const updateNamedUsers = Effect.fnUntraced(function* (ctx: Pick<ActionCtx, 'runM
   if (!constantTimeEqual(request.headers.get('authorization') ?? '', expected)) return new Response('unauthorized', { status: 401 });
   const body = yield* Effect.option(attempting(async (): Promise<unknown> => JSON.parse(await request.text())));
   if (Option.isNone(body)) return new Response('body is not JSON', { status: 400 });
-  let failed = false;
+  const claims: { userId: string; claiming: ReturnType<typeof claimInBackground> }[] = [];
   for (const userId of webhookUserIds(body.value)) {
-    const answer = yield* Effect.result(syncEntitlement(ctx, userId));
+    claims.push({ userId, claiming: Effect.fromResult(yield* Effect.result(claimInBackground(ctx, userId))) });
+  }
+  let failed = false;
+  for (const { userId, claiming } of claims) {
+    const answer = yield* Effect.result(syncEntitlement(ctx, userId, claiming));
     if (Result.isSuccess(answer)) continue;
     failed = true;
     console.error('revenuecat webhook: could not update an entitlement', thrownError(answer.failure));
@@ -255,10 +285,7 @@ export const syncedSince = internalQuery({
   handler: async (ctx, { userIds, since }): Promise<string[]> => {
     const done: string[] = [];
     for (const userId of userIds) {
-      const sync = await ctx.db
-        .query('entitlement_syncs')
-        .withIndex('by_userId', (q) => q.eq('userId', userId))
-        .unique();
+      const sync = await entitlementSync(ctx, userId);
       if (sync && sync.syncedAt >= since) done.push(userId);
     }
     return done;

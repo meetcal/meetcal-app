@@ -13,9 +13,10 @@ import { cachedResults } from '@/lib/database/athlete-history-store';
 import { latestSessionRoster } from '@/lib/database/queries';
 import { sessionRosterSaved, storedSessionRoster } from '@/lib/database/session-roster-cache';
 import { logged } from '@/lib/device-storage';
-import { bugsAsFailures, bugsReported } from '@/lib/effects';
+import { bugsAsFailures, bugsReported, thrownError } from '@/lib/effects';
 import { isNetworkAvailable } from '@/lib/networkUtils';
 import { earlyHistoryStarted, historyForNames } from '@/lib/session-history';
+import { SubscriptionUnchecked } from '@/lib/subscription-unchecked';
 import { ATTEMPT_HISTORY_YEARS, getHistoryCutoffDate } from '@/utils/dateTime';
 
 export type AttemptEstimatesView = {
@@ -84,7 +85,7 @@ export function attemptEstimatesOf({ meet, sessionNumber, platform }: EstimatedS
   });
 
   const loadFailed = (failure: unknown) =>
-    logged('Error loading data:')(failure).pipe(Effect.andThen(change({ loadIssue: 'failed' })));
+    logged('Error loading data:')(failure).pipe(Effect.andThen(change({ loadIssue: thrownError(failure) instanceof SubscriptionUnchecked ? 'unchecked' : 'failed' })));
 
   return {
     view,

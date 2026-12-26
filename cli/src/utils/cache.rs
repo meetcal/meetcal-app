@@ -178,7 +178,11 @@ impl Cache {
     }
 
     pub(crate) fn keep_pass(&self, pass: &StoredPass) {
-        if self.pass().is_some_and(|held| held.pass != pass.pass) {
+        if self.pass().is_none_or(|held| {
+            held.pass != pass.pass
+                || held.token_id != pass.token_id
+                || held.deployment != pass.deployment
+        }) {
             self.forget_premium_answers();
         }
         let Ok(text) = serde_json::to_vec(pass) else {

@@ -1,5 +1,6 @@
 import { fetchAccessPass, refreshServerEntitlement } from '@/lib/api/entitlement-api';
-import { MeetCalApiError } from '@/lib/api/meetcal-api';
+import { MeetCalApiError, MeetCalApiTimeoutError } from '@/lib/api/meetcal-api';
+import { SubscriptionUnchecked } from '@/lib/subscription-unchecked';
 import * as SecureStore from 'expo-secure-store';
 
 import { ACCESS_PASS_STORAGE_KEY, loadAccessPass, parseStoredAccessPass, storedAccessPassFor } from './access-pass';
@@ -52,7 +53,19 @@ describe('loadAccessPass', () => {
     await expect(loadAccessPass(async () => 'token')).resolves.toBeNull();
   });
 
-  it('passes on any other failure', async () => {
+  it.each([500, 503])('says the subscription could not be checked when the server answers %s', async (status) => {
+    jest.mocked(fetchAccessPass).mockRejectedValueOnce(refused());
+    jest.mocked(refreshServerEntitlement).mockRejectedValueOnce(new MeetCalApiError(`entitlement failed with ${status}`, status, ''));
+    await expect(loadAccessPass(async () => 'token')).rejects.toBeInstanceOf(SubscriptionUnchecked);
+  });
+
+  it('says the subscription could not be checked when the server is still checking after the wait', async () => {
+    jest.mocked(fetchAccessPass).mockRejectedValueOnce(refused());
+    jest.mocked(refreshServerEntitlement).mockRejectedValueOnce(new MeetCalApiTimeoutError('POST', '/users/me/entitlement', 7000));
+    await expect(loadAccessPass(async () => 'token')).rejects.toBeInstanceOf(SubscriptionUnchecked);
+  });
+
+  it('passes on a request that got no answer', async () => {
     jest.mocked(fetchAccessPass).mockRejectedValueOnce(new Error('offline'));
     await expect(loadAccessPass(async () => 'token')).rejects.toThrow('offline');
     expect(refreshServerEntitlement).not.toHaveBeenCalled();

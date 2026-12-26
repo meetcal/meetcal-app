@@ -66,8 +66,13 @@ async function revokeQuietly(stored: IssuedApiToken, now: number): Promise<void>
 }
 
 async function endStoredToken(stored: StoredSiriToken, now: number): Promise<void> {
-  await revokeQuietly(stored, now);
-  await SecureStore.deleteItemAsync(SIRI_TOKEN_KEY, STORE_OPTIONS);
+  try {
+    await SecureStore.deleteItemAsync(SIRI_TOKEN_KEY, STORE_OPTIONS);
+  } catch {
+    await SecureStore.setItemAsync(SIRI_TOKEN_KEY, 'null', STORE_OPTIONS);
+  } finally {
+    await revokeQuietly(stored, now);
+  }
 }
 
 async function sync(state: SiriTokenState, now: number): Promise<void> {

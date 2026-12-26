@@ -66,15 +66,15 @@ impl AccessContext {
         self.show(AccessState::Unchecked);
     }
 
-    fn recheck_unpaid(self) {
+    fn recheck_on_return(self) {
         let visible = web_sys::window()
             .and_then(|window| window.document())
             .is_some_and(|document| !document.hidden());
-        if !visible || !self.gate_open() || self.state.get_untracked() != AccessState::Unpaid {
+        if !visible || !self.gate_open() || !rechecks_on_return(&self.state.get_untracked()) {
             return;
         }
         if let AuthState::SignedIn(user_id) = self.auth.state.get_untracked() {
-            self.check(user_id, false);
+            self.check(user_id, true);
         }
     }
 
@@ -158,6 +158,10 @@ fn access_for(result: Result<(), PassRefusal>) -> AccessState {
     }
 }
 
+fn rechecks_on_return(state: &AccessState) -> bool {
+    matches!(state, AccessState::Unpaid | AccessState::Error(_))
+}
+
 fn keeps_the_page_on_a_background_check(result: &Result<(), PassRefusal>) -> bool {
     matches!(result, Err(PassRefusal::Unavailable(_)))
 }
@@ -191,7 +195,7 @@ pub fn SubscriptionGate(page: DataPageLink, children: ChildrenFn) -> impl IntoVi
     Effect::new(move |_| {
         tab_shown.set_value(Some(window_event_listener(
             leptos::ev::visibilitychange,
-            move |_| access.recheck_unpaid(),
+            move |_| access.recheck_on_return(),
         )));
     });
     access.open_gates.update_value(|open| *open += 1);
@@ -341,6 +345,22 @@ mod tests {
             recheck_on_open(&AccessState::Error("offline".to_owned()), None, 0.0),
             Recheck::Showing
         );
+    }
+
+    #[test]
+    fn returning_to_the_tab_checks_again_after_a_refusal_or_a_failed_check() {
+        assert!(rechecks_on_return(&AccessState::Unpaid));
+        assert!(rechecks_on_return(&AccessState::Error(
+            "pending".to_owned()
+        )));
+        for settled in [
+            AccessState::Unchecked,
+            AccessState::Checking,
+            AccessState::SignedOut,
+            AccessState::Paid,
+        ] {
+            assert!(!rechecks_on_return(&settled));
+        }
     }
 
     #[test]

@@ -10,6 +10,7 @@ describe("noEstimatesCopy", () => {
 
   it("tells a failed load apart from an empty session", () => {
     expect(noEstimatesCopy("failed").title).toBe("Couldn't Load Estimates");
+    expect(noEstimatesCopy("unchecked").title).toBe("Can't Confirm Your Subscription");
     expect(noEstimatesCopy(null)).toEqual({
       title: "No Athletes in This Session",
       message: "The start list has no athletes for this session and platform yet.",

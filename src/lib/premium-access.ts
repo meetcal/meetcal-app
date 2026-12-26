@@ -1,3 +1,4 @@
+import { SUBSCRIPTION_UNCHECKED_MESSAGE } from "@/lib/subscription-unchecked";
 import type { ToastOptions } from "@/lib/toast";
 
 export type PremiumAccess = "granted" | "denied" | "checking" | "unknown";
@@ -28,16 +29,19 @@ const CHECKING_TOAST: ToastOptions = {
   message: "Checking your subscription. Try again in a moment.",
 };
 
-const UNKNOWN_TOAST: ToastOptions = {
+const UNKNOWN_TOAST: ToastOptions = { type: "info", message: SUBSCRIPTION_UNCHECKED_MESSAGE };
+
+const UNKNOWN_OFFLINE_TOAST: ToastOptions = {
   type: "info",
   message: "Can't confirm your subscription right now. Connect to the internet and try again.",
 };
 
-export function premiumPendingToast(access: "checking" | "unknown"): ToastOptions {
-  return access === "checking" ? CHECKING_TOAST : UNKNOWN_TOAST;
+export function premiumPendingToast(access: "checking" | "unknown", isOffline: boolean): ToastOptions {
+  if (access === "checking") return CHECKING_TOAST;
+  return isOffline ? UNKNOWN_OFFLINE_TOAST : UNKNOWN_TOAST;
 }
 
-export function premiumActionFor(access: PremiumAccess): PremiumAction {
+export function premiumActionFor(access: PremiumAccess, isOffline: boolean): PremiumAction {
   switch (access) {
     case "granted":
       return { kind: "proceed" };
@@ -45,6 +49,6 @@ export function premiumActionFor(access: PremiumAccess): PremiumAction {
       return { kind: "paywall" };
     case "checking":
     case "unknown":
-      return { kind: "notify", toast: premiumPendingToast(access) };
+      return { kind: "notify", toast: premiumPendingToast(access, isOffline) };
   }
 }

@@ -4,6 +4,7 @@ import * as AtomRegistry from 'effect/reactivity/AtomRegistry';
 
 import type { AthleteMeetResult, LiftResult } from '@/data/types/athletes';
 import { attemptEstimatesOf, type AttemptEstimatesView } from '@/lib/attempt-estimates-load';
+import { SubscriptionUnchecked } from '@/lib/subscription-unchecked';
 import { ATTEMPT_HISTORY_YEARS, getHistoryCutoffDate } from '@/utils/dateTime';
 import { deferred } from '@/test-support/async';
 
@@ -201,6 +202,11 @@ describe('loading attempt estimates', () => {
     expect(screen.names()).toEqual(['Stored Lifter']);
     expect(screen.shown()).toMatchObject({ loading: false, refreshing: false, loadIssue: 'failed' });
     expect(errors).toHaveBeenCalledWith('Error loading data:', new Error('down'));
+  });
+
+  it('says the subscription could not be checked when that is why a request failed', async () => {
+    const { shown } = await settledWith({ history: () => Promise.reject(new SubscriptionUnchecked()) });
+    expect(shown().loadIssue).toBe('unchecked');
   });
 
   it.each<[keyof Steps, string, AttemptEstimatesView['loadIssue'], string[]]>([

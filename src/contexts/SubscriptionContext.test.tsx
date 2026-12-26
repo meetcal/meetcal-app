@@ -20,6 +20,17 @@ jest.mock("expo-secure-store", () => ({
   }),
 }));
 
+type Auth = { isLoaded: boolean; userId: string | null };
+let mockAuth: Auth;
+let mockSetAuth: (next: Auth) => void;
+jest.mock("@clerk/expo", () => ({
+  useAuth: () => {
+    const [auth, setAuth] = jest.requireActual<typeof React>("react").useState(mockAuth);
+    mockSetAuth = setAuth;
+    return auth;
+  },
+}));
+
 jest.mock("react-native-purchases", () => ({
   __esModule: true,
   default: {
@@ -28,6 +39,9 @@ jest.mock("react-native-purchases", () => ({
     removeCustomerInfoUpdateListener: jest.fn(),
     getAppUserID: jest.fn(async () => "rc_user"),
     restorePurchases: jest.fn(),
+    isAnonymous: jest.fn(),
+    logIn: jest.fn(),
+    logOut: jest.fn(),
   },
 }));
 
@@ -105,6 +119,7 @@ describe("SubscriptionProvider", () => {
     jest.spyOn(console, "error").mockImplementation(() => {});
     jest.spyOn(console, "warn").mockImplementation(() => {});
     jest.spyOn(console, "log").mockImplementation(() => {});
+    mockAuth = { isLoaded: false, userId: null };
     mockSecureStore.clear();
     await AsyncStorage.clear();
     setConnected(true);
@@ -364,6 +379,7 @@ describe("SubscriptionProvider", () => {
       mockGetCustomerInfo.mockReturnValue(new Promise(() => {}));
       const value = await mountProvider();
       expect(value.current.isSubscribed).toBeNull();
+      mockGetCustomerInfo.mockResolvedValue(customerInfo("meetcal_quarterly"));
 
       await act(async () => {
         await listener()(customerInfo("meetcal_quarterly"));
@@ -378,6 +394,57 @@ describe("SubscriptionProvider", () => {
         isSubscribed: true,
         subscriptionType: "quarterly",
       });
+    });
+
+    it.each([
+      ["keeps a confirmed free plan, and so an open paywall,", null, { isSubscribed: false, isLoading: false }],
+      ["stops calling the user free", "meetcal_lifetime", { isSubscribed: null, isLoading: true }],
+    ])("%s while it checks an update that names %s", async (_what, plan, during) => {
+      mockGetCustomerInfo.mockResolvedValue(customerInfo(null));
+      const value = await mountProvider();
+      const answer = deferred<ReturnType<typeof customerInfo>>();
+      mockGetCustomerInfo.mockReturnValueOnce(answer.promise as never);
+      await act(async () => listener()(customerInfo(plan)));
+      expect(value.current).toMatchObject(during);
+      await act(async () => answer.resolve(customerInfo(plan)));
+      await flushEffects();
+      expect(value.current).toMatchObject({ isSubscribed: plan !== null, isLoading: false });
+    });
+
+    it.each([
+      ["keeps a confirmed free plan", "rc_user", false],
+      ["forgets another user's free plan", "other", null],
+    ])("%s when the check an update started fails", async (_what, currentUser, isSubscribed) => {
+      mockGetCustomerInfo.mockResolvedValue(customerInfo(null));
+      const value = await mountProvider();
+      const identity = jest.mocked(Purchases.getAppUserID);
+      identity.mockResolvedValue(currentUser);
+      mockGetCustomerInfo.mockRejectedValueOnce(new Error("store unavailable"));
+      try {
+        await act(async () => listener()(customerInfo(null)));
+        await flushEffects();
+        expect(value.current).toMatchObject({ isSubscribed, isLoading: false });
+      } finally {
+        identity.mockResolvedValue("rc_user");
+      }
+    });
+
+    it("keeps a listener answer unknown when neither the store nor the cache can establish ownership", async () => {
+      const stored = JSON.stringify({ appUserId: "rc_user", isSubscribed: true, subscriptionType: "lifetime", timestamp: Date.now() });
+      mockSecureStore.set(SECURE_KEY, stored);
+      const value = await mountProvider();
+      const identity = jest.mocked(Purchases.getAppUserID);
+      identity.mockRejectedValue(new Error("unavailable"));
+      mockGetCustomerInfo.mockResolvedValue(customerInfo("meetcal_quarterly"));
+      try {
+        await act(async () => listener()(customerInfo("meetcal_quarterly")));
+        await flushEffects();
+        expect(value.current.isSubscribed).toBeNull();
+        expect(value.current.confirmedEntitlement).toBeNull();
+        expect(mockSecureStore.get(SECURE_KEY)).toBe(stored);
+      } finally {
+        identity.mockResolvedValue("rc_user");
+      }
     });
 
     it("publishes an empty entitlement as free, over a subscribed cache", async () => {
@@ -427,8 +494,42 @@ describe("SubscriptionProvider", () => {
       await flushEffects();
 
       expect(value.current.confirmedEntitlement).toEqual({ appUserId: "free_user", isSubscribed: false });
+      expect(value.current.isSubscribed).toBe(false);
+      expect(JSON.parse(mockSecureStore.get(SECURE_KEY) ?? "null")).toMatchObject({ appUserId: "free_user", isSubscribed: false });
       getAppUserID.mockResolvedValue("rc_user");
     });
+  });
+
+  async function mountLapsedSubscriber(): Promise<{ current: Value }> {
+    mockSecureStore.set(
+      SECURE_KEY,
+      JSON.stringify({ appUserId: "rc_user", isSubscribed: true, subscriptionType: "quarterly", timestamp: Date.now() }),
+    );
+    const value = await mountProvider();
+    await act(async () => jest.mocked(Purchases.addCustomerInfoUpdateListener).mock.lastCall?.[0](customerInfo(null)));
+    await flushEffects();
+    expect(value.current.isSubscribed).toBe(false);
+    return value;
+  }
+
+  it("keeps an open paywall in place while the launch refresh runs", async () => {
+    const value = await mountLapsedSubscriber();
+
+    const refresh = deferred<ReturnType<typeof customerInfo>>();
+    mockGetCustomerInfo.mockReturnValueOnce(refresh.promise);
+    await runInitialRefresh();
+    expect(value.current).toMatchObject({ isSubscribed: false, isLoading: false });
+    await act(async () => refresh.resolve(customerInfo(null)));
+  });
+
+  it("does not call a buyer free when the launch refresh replaces the purchase's check and fails", async () => {
+    const value = await mountLapsedSubscriber();
+
+    mockGetCustomerInfo.mockReturnValueOnce(new Promise(() => {}));
+    await act(async () => value.current.recheckSubscription());
+    mockGetCustomerInfo.mockRejectedValueOnce(new Error("store down"));
+    await runInitialRefresh();
+    expect(value.current).toMatchObject({ isSubscribed: null, isLoading: false });
   });
 
   describe("racing answers", () => {
@@ -453,6 +554,7 @@ describe("SubscriptionProvider", () => {
       expect(mockGetCustomerInfo).toHaveBeenCalledTimes(1);
 
       appUserId = "user_a";
+      mockGetCustomerInfo.mockResolvedValue(customerInfo("meetcal_lifetime"));
       await act(async () => {
         await listener()(customerInfo("meetcal_lifetime"));
       });
@@ -656,6 +758,36 @@ describe("SubscriptionProvider", () => {
     expect(console.error).not.toHaveBeenCalled();
   });
 
+  it("confirms a successful restore for the account that started it", async () => {
+    const value = await mountProvider();
+    (Purchases.restorePurchases as jest.Mock).mockResolvedValueOnce(customerInfo("meetcal_lifetime"));
+    await act(async () => {
+      expect(await value.current.restorePurchases()).toBe(true);
+    });
+    expect(value.current.isSubscribed).toBe(true);
+    expect(value.current.confirmedEntitlement).toEqual({ appUserId: "rc_user", isSubscribed: true });
+  });
+
+  it("does not publish a restore that completes after an account switch", async () => {
+    const value = await mountProvider();
+    const pending = deferred<ReturnType<typeof customerInfo>>();
+    (Purchases.restorePurchases as jest.Mock).mockReturnValueOnce(pending.promise);
+    let result!: Promise<boolean>;
+    await act(async () => {
+      result = value.current.restorePurchases();
+    });
+    expect(value.current.isLoading).toBe(true);
+    expect(value.current.isSubscribed).toBeNull();
+    (Purchases.getAppUserID as jest.Mock).mockResolvedValueOnce("other");
+    await act(async () => {
+      pending.resolve(customerInfo("meetcal_lifetime"));
+      expect(await result).toBe(false);
+    });
+    expect(value.current.isSubscribed).toBeNull();
+    expect(value.current.isLoading).toBe(false);
+    expect(JSON.parse(mockSecureStore.get(SECURE_KEY) ?? "null")).toMatchObject({ isSubscribed: false });
+  });
+
   it("reports a failed restore as not subscribed and keeps the current state", async () => {
     (Purchases.restorePurchases as jest.Mock).mockRejectedValue(new Error("store down"));
     setConnected(false);
@@ -669,5 +801,120 @@ describe("SubscriptionProvider", () => {
     expect(restored).toBe(false);
     expect(value.current.isSubscribed).toBeNull();
     expect(mockSecureStore.has(SECURE_KEY)).toBe(false);
+  });
+
+  describe("account changes", () => {
+    const ANONYMOUS = "$RCAnonymousID:1";
+    const plans = new Map([["user_a", "meetcal_quarterly"], ["user_b", "meetcal_lifetime"]]);
+    let store: { user: string; isDown: boolean; cachedFor?: string };
+
+    beforeEach(() => {
+      store = { user: "user_a", isDown: false };
+      mockAuth = { isLoaded: true, userId: "user_a" };
+      const answer = () => {
+        if (store.isDown && store.cachedFor !== store.user) throw new Error("store down");
+        store.cachedFor = store.user;
+        return customerInfo(plans.get(store.user) ?? null);
+      };
+      jest.mocked(Purchases.getAppUserID).mockImplementation(async () => store.user);
+      jest.mocked(Purchases.isAnonymous).mockImplementation(async () => store.user === ANONYMOUS);
+      jest.mocked(Purchases.logOut).mockImplementation(async () => {
+        store.user = ANONYMOUS;
+        return answer();
+      });
+      jest.mocked(Purchases.logIn).mockImplementation(async (user) => {
+        if (store.isDown) throw new Error("store down");
+        store.user = user;
+        return { customerInfo: answer(), created: false };
+      });
+      mockGetCustomerInfo.mockImplementation(async () => answer());
+    });
+
+    afterEach(() => {
+      jest.mocked(Purchases.getAppUserID).mockImplementation(async () => "rc_user");
+    });
+
+    async function switchTo(userId: string | null): Promise<void> {
+      await act(async () => mockSetAuth({ isLoaded: false, userId: null }));
+      await flushEffects();
+      await act(async () => mockSetAuth({ isLoaded: true, userId }));
+      await flushEffects();
+    }
+
+    it("forgets the last user's subscription on sign-out while the store is down", async () => {
+      const value = await mountProvider();
+      expect(value.current.isSubscribed).toBe(true);
+
+      store.isDown = true;
+      await switchTo(null);
+
+      expect(value.current).toMatchObject({ isSubscribed: null, isLoading: false, confirmedEntitlement: null });
+    });
+
+    it("forgets the last user's subscription on sign-out offline, before RevenueCat signs out", async () => {
+      const value = await mountProvider();
+      setConnected(false);
+      await switchTo(null);
+      expect(store.user).toBe("user_a");
+      expect(value.current).toMatchObject({ isSubscribed: null, isLoading: false });
+
+      setConnected(true);
+      await reconnect();
+      expect(value.current.isSubscribed).toBe(false);
+    });
+
+    it("drops the stored subscription when the app starts signed out with RevenueCat still on the last user", async () => {
+      store.isDown = true;
+      mockAuth = { isLoaded: false, userId: null };
+      mockSecureStore.set(
+        SECURE_KEY,
+        JSON.stringify({ appUserId: "user_a", isSubscribed: true, subscriptionType: "quarterly", timestamp: Date.now() }),
+      );
+      const value = await mountProvider();
+      expect(value.current.isSubscribed).toBe(true);
+      await switchTo(null);
+      expect(value.current.isSubscribed).toBeNull();
+    });
+
+    it("never calls a subscriber who signed in during an outage free, and finds the subscription on the first healthy retry", async () => {
+      store.user = ANONYMOUS;
+      mockAuth = { isLoaded: true, userId: null };
+      const value = await mountProvider();
+      expect(value.current.isSubscribed).toBe(false);
+
+      store.isDown = true;
+      await switchTo("user_b");
+      expect(value.current).toMatchObject({ isSubscribed: null, isLoading: false });
+
+      store.isDown = false;
+      await act(async () => value.current.recheckSubscription());
+      await flushEffects();
+      expect(value.current).toMatchObject({ isSubscribed: true, subscriptionType: "lifetime" });
+      expect(value.current.confirmedEntitlement).toEqual({ appUserId: "user_b", isSubscribed: true });
+    });
+
+    it("does not sign the store back in to an account the user left during its check", async () => {
+      const value = await mountProvider();
+      const slow = deferred<ReturnType<typeof customerInfo>>();
+      mockGetCustomerInfo.mockReturnValueOnce(slow.promise);
+      await act(async () => value.current.recheckSubscription());
+      await switchTo("user_b");
+      jest.mocked(Purchases.logIn).mockClear();
+
+      await act(async () => slow.resolve(customerInfo("meetcal_quarterly")));
+      await flushEffects();
+
+      expect(Purchases.logIn).not.toHaveBeenCalled();
+      expect(value.current.confirmedEntitlement).toEqual({ appUserId: "user_b", isSubscribed: true });
+    });
+
+    it("checks the signed-in account when sign-in loads after the store answered for someone else", async () => {
+      store.user = ANONYMOUS;
+      mockAuth = { isLoaded: false, userId: null };
+      const value = await mountProvider();
+      expect(value.current.isSubscribed).toBe(false);
+      await switchTo("user_b");
+      expect(value.current).toMatchObject({ isSubscribed: true, subscriptionType: "lifetime" });
+    });
   });
 });

@@ -39,10 +39,10 @@ function AthleteResultsContent() {
   );
   const insets = useSafeAreaInsets();
   const results = useAthleteResults(request);
-  const { details, loadFailed, rowsSource, loadOutcome } = results;
+  const { details, loadError, rowsSource, loadOutcome } = results;
   useScreenTiming("athlete-results", {
     source: loadOutcome === "shown" ? "network" : rowsSource === null ? null : "cache",
-    failed: loadFailed,
+    failed: loadError !== null,
   });
 
   const chooseLifter = useCallback(

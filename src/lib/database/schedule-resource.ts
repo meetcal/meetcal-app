@@ -95,6 +95,7 @@ async function saveMeetSchedule(meet: string, schedule: Schedule): Promise<void>
 }
 
 export const scheduleResource = createMutableResource<Schedule, [MeetName]>({
+  publicRead: true,
   getKey: (meet) => `schedule:${meet}`,
   loadCached: async (meet) => {
     const prime = currentPrime(meet, Date.now());

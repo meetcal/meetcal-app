@@ -6,12 +6,14 @@ import {
   ACCESS_PASS_READY_TIMEOUT_MS,
   ACCESS_PASS_RESTORE_TIMEOUT_MS,
   ACCESS_PASS_RETRY_AFTER_MS,
+  ACCESS_PASS_LAST_WAIT_MS,
   ACCESS_PASS_TIMEOUT_MS,
   accessPass,
   PREMIUM_QUERY_FUNCTIONS,
   setAccessPassSource,
   isPremiumCall,
 } from './premium-queries';
+import { SubscriptionUnchecked } from '@/lib/subscription-unchecked';
 import { passForRead } from '@/test-support/subscriber';
 import { flushPromises } from '@/test-support/async';
 
@@ -40,15 +42,19 @@ describe('premium queries', () => {
 describe('a read that gets no pass', () => {
   const missing = () => Effect.runPromise(Effect.flip(accessPass()));
 
-  it('says whether the reader has a subscription that could still give one', async () => {
+  it('says whether the reader was refused, could not be checked or got no answer', async () => {
     setAccessPassSource(null);
-    await expect(missing()).resolves.toMatchObject({ _tag: 'PassMissing', entitled: false });
+    await expect(missing()).resolves.toMatchObject({ _tag: 'PassMissing', problem: 'refused' });
     setAccessPassSource(async () => null);
-    await expect(missing()).resolves.toMatchObject({ entitled: false });
+    await expect(missing()).resolves.toMatchObject({ problem: 'refused' });
+    setAccessPassSource(async () => {
+      throw new SubscriptionUnchecked();
+    });
+    await expect(missing()).resolves.toMatchObject({ problem: 'unchecked' });
     setAccessPassSource(async () => {
       throw new Error('Network request failed');
     });
-    await expect(missing()).resolves.toMatchObject({ entitled: true });
+    await expect(missing()).resolves.toMatchObject({ problem: 'unreachable' });
   });
 });
 
@@ -109,11 +115,11 @@ describe('accessPass', () => {
     await passForRead();
     let settled = false;
     const first = passForRead({ refused: 'p1', retry: true });
-    await jest.advanceTimersByTimeAsync(ACCESS_PASS_TIMEOUT_MS - 1000);
+    await jest.advanceTimersByTimeAsync(ACCESS_PASS_LAST_WAIT_MS - 1000);
     const second = passForRead({ refused: 'p1', retry: true }).finally(() => (settled = true));
     await jest.advanceTimersByTimeAsync(1000);
     await expect(first).resolves.toBeUndefined();
-    await jest.advanceTimersByTimeAsync(ACCESS_PASS_TIMEOUT_MS - 1001);
+    await jest.advanceTimersByTimeAsync(ACCESS_PASS_LAST_WAIT_MS - 1001);
     expect(settled).toBe(false);
     await jest.advanceTimersByTimeAsync(1);
     await expect(second).resolves.toBeUndefined();

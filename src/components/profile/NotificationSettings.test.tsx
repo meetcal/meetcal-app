@@ -135,7 +135,7 @@ describe("NotificationSettings", () => {
     expect(Alert.alert).not.toHaveBeenCalled();
     expect(mockPush).not.toHaveBeenCalled();
     expect(showToast).toHaveBeenCalledWith(
-      expect.objectContaining({ message: expect.stringMatching(/confirm your subscription/) }),
+      expect.objectContaining({ message: expect.stringMatching(/couldn't check your subscription/) }),
     );
   });
 

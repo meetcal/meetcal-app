@@ -8,6 +8,8 @@ import { fetchUserPreferences, patchAutoUnsavePreference } from '@/lib/api/user-
 import { isolateApiTests } from '@/test-support/api-test-state';
 import { apiRequestsStarted, MeetCalApiError, MeetCalApiTimeoutError, request } from '@/lib/api/meetcal-api';
 import { refreshServerEntitlement, fetchAccessPass } from '@/lib/api/entitlement-api';
+import { loadAccessPass } from '@/lib/access-pass';
+import { SubscriptionUnchecked } from '@/lib/subscription-unchecked';
 import { issueSiriToken, revokeApiToken } from '@/lib/api/siri-tokens-api';
 import { callQuery, taggedAnswer } from '@/test-support/json-transport-stub';
 import { answer, apiFailure, installTransport, queueTransport } from '@/test-support/recording-transport';
@@ -20,6 +22,7 @@ import { SUBSCRIBER_PASS, subscribeTestUser } from '@/test-support/subscriber';
 import { freshAnswer } from '@/test-support/fresh-answer';
 import { athleteRow, meetRow, resultRow } from '@/test-support/wire-rows';
 import { deferred } from '@/test-support/async';
+import { setConnected } from '@/test-support/network';
 import { fetchApiAthletes, fetchApiAthletesWithSession, fetchApiMeetPackageConditional, fetchApiRecentResultsByNames, fetchApiResultsByNames, fetchApiYearBestsByNames, searchApi } from '@/test-support/promised';
 
 beforeEach(subscribeTestUser);
@@ -27,6 +30,10 @@ isolateApiTests();
 
 function never(): Promise<never> {
   return new Promise<never>(() => {});
+}
+
+function failingAfter(ms: number, status: number): Promise<never> {
+  return new Promise((_, reject) => setTimeout(() => reject(apiFailure(status)), ms));
 }
 
 describe('meetcal API client', () => {
@@ -1003,6 +1010,46 @@ describe('premium reads and the access pass', () => {
     expect(dataCalls().map((call) => call.args.pass)).toEqual(['old', 'new']);
   });
 
+  it('does not share a pending paid read or its late answer across accounts', async () => {
+    const started = deferred<void>();
+    const reply = deferred<unknown>();
+    const { dataCalls } = installTransport((call) => {
+      if (call.args.pass !== 'first') return answer([])(call);
+      started.resolve();
+      return reply.promise;
+    });
+    setAccessPassSource(async () => ({ pass: 'first', rotatesAt: Date.now() + 60_000 }));
+    const previous = fetchApiRecords();
+    await started.promise;
+    setAccessPassSource(async () => ({ pass: 'second', rotatesAt: Date.now() + 60_000 }));
+    const current = fetchApiRecords();
+    reply.resolve({ etag: '"old"', json: '[]' });
+    await expect(previous).rejects.toEqual(new TypeError('Network request failed'));
+    await expect(current).resolves.toEqual([]);
+    expect(dataCalls().map((call) => call.args.pass)).toEqual(['first', 'second']);
+  });
+
+  it('treats pending verification during rotation as temporary and uses the first confirmed pass', async () => {
+    let state = 'old';
+    setAccessPassSource(() => loadAccessPass(async () => 'token'));
+    const { dataCalls } = installTransport((call) => {
+      if (call.fn === 'accessPass:pass') {
+        if (state === 'pending') throw apiFailure(403);
+        return { pass: state, rotatesAt: Date.now() + 60_000 };
+      }
+      if (call.fn === 'entitlements:refresh') throw apiFailure(503);
+      if (call.args.pass === 'old') {
+        state = 'pending';
+        throw apiFailure(403);
+      }
+      return answer([])(call);
+    });
+    await expect(fetchApiRecords()).rejects.toThrow("MeetCal couldn't check your subscription right now");
+    state = 'confirmed';
+    await expect(fetchApiRecords()).resolves.toEqual([]);
+    expect(dataCalls().filter((call) => call.fn === 'reference:records').map((call) => call.args.pass)).toEqual(['old', 'confirmed']);
+  });
+
   it('fails a refused read without sending it again when the source gives the refused pass back', async () => {
     setAccessPassSource(async () => ({ pass: 'old', rotatesAt: Date.now() + 60_000 }));
     const { dataCalls } = installTransport(() => {
@@ -1088,6 +1135,74 @@ describe('premium reads and the access pass', () => {
     await jest.advanceTimersByTimeAsync(ACCESS_PASS_TIMEOUT_MS + ACCESS_PASS_LAST_WAIT_MS);
     await read;
     expect(dataCalls()).toEqual([]);
+  });
+
+  it.each<[string, (fn: string) => Promise<unknown>]>([
+    ['the pass query keeps answering 503 slowly', () => failingAfter(2500, 503)],
+    ['the subscription check never answers', (fn) => (fn === 'accessPass:pass' ? failingAfter(1500, 403) : never())],
+  ])('says the subscription could not be checked when a held pass is refused and %s', async (_how, check) => {
+    jest.useFakeTimers();
+    let holdsPass = false;
+    installTransport(
+      (call) => {
+        if (call.fn !== 'reference:records') return holdsPass ? check(call.fn) : { pass: 'held', rotatesAt: Date.now() + 86_400_000 };
+        if (holdsPass) throw apiFailure(403);
+        return { etag: '"r1"', json: '[]' };
+      },
+      undefined,
+      { retryReads: true },
+    );
+    setAccessPassSource(() => loadAccessPass(async () => 'clerk-token'));
+    await fetchApiRecords();
+    holdsPass = true;
+    const read = expect(fetchApiRecords()).rejects.toBeInstanceOf(SubscriptionUnchecked);
+    await jest.advanceTimersByTimeAsync(ACCESS_PASS_LAST_WAIT_MS);
+    await read;
+  });
+
+  it('asks again at the first retry after a check that never answered', async () => {
+    jest.useFakeTimers();
+    let isHealthy = false;
+    const { dataCalls } = installTransport((call) => {
+      if (call.fn === 'reference:records') return { etag: '"r1"', json: '[]' };
+      if (isHealthy) return { pass: 'fresh', rotatesAt: Date.now() + 86_400_000 };
+      return call.fn === 'accessPass:pass' ? failingAfter(500, 403) : never();
+    });
+    setAccessPassSource(() => loadAccessPass(async () => 'clerk-token'));
+    const read = expect(fetchApiRecords()).rejects.toBeInstanceOf(SubscriptionUnchecked);
+    await jest.advanceTimersByTimeAsync(ACCESS_PASS_TIMEOUT_MS + ACCESS_PASS_LAST_WAIT_MS);
+    await read;
+    isHealthy = true;
+    await expect(fetchApiRecords()).resolves.toEqual([]);
+    expect(dataCalls().at(-1)?.args.pass).toBe('fresh');
+  });
+
+  it("does not explain an account's read with the last account's late answer", async () => {
+    jest.useFakeTimers();
+    const lastToken = deferred<string>();
+    const { dataCalls } = installTransport((call) => (call.token === 'last-token' ? Promise.reject(apiFailure(503)) : never()));
+    setAccessPassSource(() => loadAccessPass(() => lastToken.promise));
+    void fetchApiRecords().catch(() => {});
+    await jest.advanceTimersByTimeAsync(200);
+    setAccessPassSource(null);
+    setAccessPassSource(() => loadAccessPass(async () => 'next-token'));
+    const read = expect(fetchApiRecords()).rejects.toEqual(new TypeError('Network request failed'));
+    lastToken.resolve('last-token');
+    await jest.advanceTimersByTimeAsync(ACCESS_PASS_TIMEOUT_MS + ACCESS_PASS_LAST_WAIT_MS);
+    await read;
+    expect(dataCalls().some((call) => call.token === 'last-token')).toBe(false);
+  });
+
+  it('blames the connection when the phone loses it during a check', async () => {
+    jest.useFakeTimers();
+    installTransport((call) => (call.fn === 'accessPass:pass' ? failingAfter(300, 403) : never()));
+    setAccessPassSource(() => loadAccessPass(async () => 'clerk-token'));
+    const read = expect(fetchApiRecords()).rejects.toEqual(new TypeError('Network request failed'));
+    await jest.advanceTimersByTimeAsync(5000);
+    setConnected(false);
+    await jest.advanceTimersByTimeAsync(ACCESS_PASS_LAST_WAIT_MS);
+    await read;
+    setConnected(true);
   });
 
   it('never sends a read the server gives no pass for, and fails it as the server would have', async () => {
