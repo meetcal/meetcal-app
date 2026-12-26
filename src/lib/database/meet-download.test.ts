@@ -168,6 +168,24 @@ describe("a history pass", () => {
     expect(passes).toBeGreaterThan(1);
   });
 
+  it("names a write that failed after a batch whose subscription could not be checked", async () => {
+    const names = Array.from({ length: NAMES_QUERY_CHUNK_SIZE + 1 }, (_, index) => `Athlete ${index}`);
+    let checks = 0;
+    const answers = [
+      () => Promise.reject(new TypeError("Network request failed")),
+      () => Promise.reject(new TypeError("Network request failed")),
+      () => Promise.reject(apiFailure(403)),
+      () => [lifted(`Athlete ${NAMES_QUERY_CHUNK_SIZE}`)],
+    ];
+    const { historyBatches } = serve({ history: () => answers.shift()?.() ?? [] });
+    setAccessPassSource(() => (++checks === 2 ? Promise.reject(new SubscriptionUnchecked()) : Promise.resolve({ pass: `pass ${checks}`, rotatesAt: Date.now() + 86_400_000 })));
+    failNextWriteOf(ATHLETE_HISTORY_KEY_PREFIX, "disk");
+
+    await expect(download({ names })).resolves.toBe("failed");
+    expect(historyBatches()).toHaveLength(4);
+    expect(checks).toBeGreaterThan(1);
+  });
+
   it("records what is left only for a pass that is tracked", async () => {
     serve({ history: () => Promise.reject(apiFailure(500)) });
     await download({ track: false });

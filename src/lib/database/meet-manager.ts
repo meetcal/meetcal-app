@@ -69,7 +69,7 @@ export async function prefetchMeetData(
     const superseded = wasClearedSince(meet, inFlight.startedAt) || inFlight.account !== accessPassGeneration();
     if (!superseded && (!options.forceHistoryRefresh || waitedForOne)) return inFlight.promise;
     await inFlight.promise.catch(() => undefined);
-    waitedForOne = true;
+    waitedForOne ||= !superseded;
   }
 
   const entry: FullPrefetchRequest = {

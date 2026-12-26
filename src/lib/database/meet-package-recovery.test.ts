@@ -673,15 +673,18 @@ it('starts its own download when the account changed during the one under way', 
     asked += 1;
     return answer.promise;
   };
-  installMeetServer({ packageForMeet, history: () => [result(146)] }, { retryReads: false });
+  const server = installMeetServer({ packageForMeet, history: () => [result(146)] }, { retryReads: false });
   const earlier = prefetchMeetData(meet).catch((error: unknown) => error);
   await until(() => asked === 1);
   subscribeTestUser();
   const own = prefetchMeetData(meet);
+  const forced = prefetchMeetData(meet, { forceHistoryRefresh: true });
   answer.resolve(fixture(146));
 
   expect(await earlier).toBeInstanceOf(Error);
   await expect(own).resolves.toBeUndefined();
+  await expect(forced).resolves.toBeUndefined();
+  expect(server.historyBatches()).toEqual([[name], [name]]);
   expect(await snapshot()).toEqual(['11:00 AM', 146, 146]);
 });
 
