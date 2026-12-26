@@ -10,7 +10,7 @@ import { subscribeTestUser } from "@/test-support/subscriber";
 beforeEach(subscribeTestUser);
 
 jest.mock("@/config/dev-mock-meet", () => ({
-  isMockedMeet: jest.fn(async () => false),
+  isMockedMeet: () => jest.requireActual<typeof import("effect/Effect")>("effect/Effect").succeed(false),
   getMockSchedule: jest.fn(() => []),
   getMockAthletesWithSession: jest.fn(() => []),
 }));

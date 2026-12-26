@@ -82,11 +82,12 @@ export const storedMeetResults = (meetId: MeetName) =>
     Effect.catch(loggedAs<AthleteMeetResult[]>([], 'Error getting meet lifting results:')),
   );
 
-export function getMeetSchedule(meetId: string): Promise<Schedule> {
-  return promised(
-    storedSchedule(meetId).pipe(
-      Effect.map((schedule) => schedule ?? []),
-      Effect.catch(loggedAs<Schedule>([], 'Error getting meet schedule:')),
-    ),
+export const storedScheduleOrEmpty = (meetId: string) =>
+  storedSchedule(meetId).pipe(
+    Effect.map((schedule) => schedule ?? []),
+    Effect.catch(loggedAs<Schedule>([], 'Error getting meet schedule:')),
   );
+
+export function getMeetSchedule(meetId: string): Promise<Schedule> {
+  return promised(storedScheduleOrEmpty(meetId));
 }

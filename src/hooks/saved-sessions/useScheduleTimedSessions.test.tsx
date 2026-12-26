@@ -11,11 +11,12 @@ import { flushEffects } from "@/test-support/async";
 const mockGetMeetSchedule = jest.fn<Promise<Schedule>, [string]>();
 const mockFetchSchedule = jest.fn<Promise<Schedule>, [string]>();
 
+const { attempting: mockAttempting } = jest.requireActual<typeof import("@/lib/effects")>("@/lib/effects");
 jest.mock("@/lib/database/meet-data-reads", () => ({
-  getMeetSchedule: (meet: string) => mockGetMeetSchedule(meet),
+  storedScheduleOrEmpty: (meet: string) => mockAttempting(() => mockGetMeetSchedule(meet)),
 }));
 jest.mock("@/lib/api/meets-api", () => ({
-  fetchApiSchedule: (meet: string) => mockFetchSchedule(meet),
+  meetSchedule: (meet: string) => mockAttempting(() => mockFetchSchedule(meet)),
 }));
 jest.mock("@/lib/networkUtils", () => ({
   onReconnect: jest.fn(() => () => {}),

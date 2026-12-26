@@ -12,7 +12,7 @@ jest.mock('@/lib/api/meets-api', () => ({
 }));
 jest.mock('@/config/dev-mock-meet', () => ({
   ...jest.requireActual('@/config/dev-mock-meet'),
-  isMockedMeet: async () => false,
+  isMockedMeet: () => jest.requireActual<typeof import('effect/Effect')>('effect/Effect').succeed(false),
 }));
 
 const MEET = 'Roster Meet' as MeetName;

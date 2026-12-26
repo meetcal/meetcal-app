@@ -2,7 +2,7 @@ import { readWireFixture, wireAnswer, type WireAnswer } from '../../../convex-te
 import { clubMeetStatsFromApi } from '@/lib/database/fetch-club-stats';
 import { fetchAccessPass, refreshServerEntitlement } from './entitlement-api';
 import { generateMeetSubmissionUploadUrl, submitMeet } from './meet-submissions-api';
-import { fetchApiMeetByName, fetchApiMeets, fetchApiSchedule } from './meets-api';
+import { fetchApiMeetByName } from './meets-api';
 import { clearHttpValidatorCache } from './revalidated-reads';
 import { deleteSavedSession, deleteSavedSessions, fetchSavedSessions, putSavedSession, type SavedSessionWriteRevision } from './saved-sessions-api';
 import { resetServerClockForTests } from './server-clock';
@@ -12,7 +12,7 @@ import { isClockCall } from '@/test-support/json-transport-stub';
 import { setApiTransportForTests, type ApiCall } from './transport';
 import { subscribeTestUser } from '@/test-support/subscriber';
 import { freshAnswer } from '@/test-support/fresh-answer';
-import { fetchApiAdaptiveRecords, fetchApiAthletes, fetchApiAthletesWithSession, fetchApiClubMeets, fetchApiClubMeetStats, fetchApiClubNamesTagged, fetchApiIntlRankingsTagged, fetchApiMeetPackageConditional, fetchApiNationalRankingsTagged, fetchApiQualifyingTotalCategories, fetchApiQualifyingTotalsTagged, fetchApiRecentResultsByNames, fetchApiRecordCategories, fetchApiRecords, fetchApiResultsByNames, fetchApiRosterTagged, fetchApiStandardsTagged, fetchApiWsoAgeGroups, fetchApiWsoListTagged, fetchApiWsoRecordsTagged, fetchApiYearBestsByNames, fetchAthlete, fetchWrapped, searchApi } from '@/test-support/promised';
+import { fetchApiAdaptiveRecords, fetchApiAthletes, fetchApiAthletesWithSession, fetchApiClubMeets, fetchApiClubMeetStats, fetchApiClubNamesTagged, fetchApiIntlRankingsTagged, fetchApiMeetPackageConditional, fetchApiMeets, fetchApiNationalRankingsTagged, fetchApiQualifyingTotalCategories, fetchApiQualifyingTotalsTagged, fetchApiRecentResultsByNames, fetchApiRecordCategories, fetchApiRecords, fetchApiResultsByNames, fetchApiRosterTagged, fetchApiSchedule, fetchApiStandardsTagged, fetchApiWsoAgeGroups, fetchApiWsoListTagged, fetchApiWsoRecordsTagged, fetchApiYearBestsByNames, fetchAthlete, fetchWrapped, searchApi } from '@/test-support/promised';
 
 beforeEach(subscribeTestUser);
 

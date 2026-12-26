@@ -3,13 +3,13 @@ import * as Effect from 'effect/Effect';
 import { filterSessionAthletes } from '@/lib/athletes';
 import { LiftResult } from '@/data/types/athletes';
 import { Meet, MeetName } from '@/data/types/meet';
-import type { Schedule } from '@/types/schedule';
 import { getTrustedNow } from '@/lib/api/server-clock';
-import { freshValue, getRevalidated, revalidated, type TaggedAnswer } from '@/lib/api/revalidated-reads';
+import { freshlyRead, freshValue, revalidated, type TaggedAnswer } from '@/lib/api/revalidated-reads';
 import { mapApiMeet, mapApiSchedule, validateApiMeetDetails, validateApiMeets, validateApiSchedule } from '@/lib/api/api-meet-mappers';
-import { MeetCalApiError, decodeJsonText, reading, requested } from '@/lib/api/meetcal-api';
+import { MeetCalApiError, decodeJsonText, reading, requested, type ReadFailure } from '@/lib/api/meetcal-api';
 import { assertArray } from '@/lib/api/api-validators';
 import { readApiAthletes } from '@/lib/api/api-athlete-mappers';
+import { promised } from '@/lib/effects';
 
 function meetsWindowNow(): number {
   const hourMs = 60 * 60 * 1000;
@@ -17,25 +17,28 @@ function meetsWindowNow(): number {
   return Math.floor(now / hourMs) * hourMs;
 }
 
-export async function fetchApiMeets(): Promise<Meet[]> {
-  const rows = await getRevalidated('/meets', 'meets:list', { now: meetsWindowNow() }, validateApiMeets, {});
-  return rows.map((row) => mapApiMeet(row));
+export const meetsList = Effect.suspend(() =>
+  freshlyRead('/meets', 'meets:list', { now: meetsWindowNow() }, validateApiMeets, {}).pipe(
+    Effect.flatMap((rows) => reading(() => rows.map((row) => mapApiMeet(row)))),
+  ),
+);
+
+const isMeetUnknown = (failure: ReadFailure) => failure instanceof MeetCalApiError && failure.status === 404;
+
+export const meetByName = (meet: string) =>
+  freshlyRead('/meets/details', 'meets:details', { meet }, validateApiMeetDetails).pipe(
+    Effect.flatMap((row) => reading(() => mapApiMeet(row))),
+    Effect.catchIf(isMeetUnknown, () => Effect.succeed(null)),
+  );
+
+export function fetchApiMeetByName(meet: string): Promise<Meet | null> {
+  return promised(meetByName(meet));
 }
 
-export async function fetchApiMeetByName(meet: string): Promise<Meet | null> {
-  try {
-    const row = await getRevalidated('/meets/details', 'meets:details', { meet }, validateApiMeetDetails);
-    return row ? mapApiMeet(row) : null;
-  } catch (error) {
-    if (error instanceof MeetCalApiError && error.status === 404) return null;
-    throw error;
-  }
-}
-
-export async function fetchApiSchedule(meet: MeetName): Promise<Schedule> {
-  const rows = await getRevalidated('/meets/schedule', 'meets:schedule', { meet }, validateApiSchedule);
-  return mapApiSchedule(rows);
-}
+export const meetSchedule = (meet: MeetName) =>
+  freshlyRead('/meets/schedule', 'meets:schedule', { meet }, validateApiSchedule).pipe(
+    Effect.flatMap((rows) => reading(() => mapApiSchedule(rows))),
+  );
 
 const PLAIN_ROSTER_PATH = '/meets/athletes';
 

@@ -8,6 +8,7 @@ import { useSavedSessions } from "@/hooks/useSavedSessions";
 import { flushEffects } from "@/test-support/async";
 
 let mockUser: { id: string } | null = null;
+const { attempting: mockAttempting } = jest.requireActual<typeof import("@/lib/effects")>("@/lib/effects");
 jest.mock("@clerk/expo", () => {
   const getToken = async () => null;
   return {
@@ -39,12 +40,11 @@ const mockGetCachedMeets = jest.fn<Promise<Meet[]>, []>();
 const mockFetchApiMeets = jest.fn<Promise<Meet[]>, []>();
 const mockFetchApiMeetByName = jest.fn<Promise<Meet | null>, [string]>();
 jest.mock("@/lib/database/meets-list-cache", () => ({
-  getCachedMeets: () => mockGetCachedMeets(),
-  setCachedMeets: async () => {},
-  getCachedMeetByName: async () => null,
+  cachedMeets: jest.requireActual<typeof import("@/lib/effects")>("@/lib/effects").attempting(() => mockGetCachedMeets()),
+  meetsListSaved: () => mockAttempting(async () => {}),
 }));
 jest.mock("@/lib/api/meets-api", () => ({
-  fetchApiMeets: () => mockFetchApiMeets(),
+  meetsList: jest.requireActual<typeof import("@/lib/effects")>("@/lib/effects").attempting(() => mockFetchApiMeets()),
   fetchApiMeetByName: (name: string) => mockFetchApiMeetByName(name),
 }));
 jest.mock("@/lib/api/server-clock", () => ({

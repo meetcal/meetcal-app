@@ -5,7 +5,6 @@ import { AppState, type AppStateStatus } from "react-native";
 import { SIGN_IN_GRACE_MS, useSavedSessions } from "@/hooks/useSavedSessions";
 import { clearLocalUserData } from "@/lib/account-deletion";
 import { clearAccountDeleted } from "@/lib/deleted-accounts";
-import { fetchApiSchedule } from "@/lib/api/meets-api";
 import {
   NOTIFICATION_ENABLED_KEY,
   cancelNotification,
@@ -16,7 +15,6 @@ import { setRemindersEnabled } from "@/lib/reminder-preference";
 import { deleteSavedSession, deleteSavedSessions, fetchSavedSessions, putSavedSession } from "@/lib/api/saved-sessions-api";
 import { fetchUserPreferences } from "@/lib/api/user-preferences-api";
 import { MeetCalApiError } from "@/lib/api/meetcal-api";
-import { getMeetSchedule } from "@/lib/database/meet-data-reads";
 import { clearMeetConfigCache } from "@/data/meets/config";
 import { fetchMeetByName } from "@/lib/database/meets-fetch";
 import { clearSavedWidget, syncSavedWidget } from "@/utils/savedWidget";
@@ -94,12 +92,16 @@ jest.mock("@/contexts/SelectedMeetContext", () => ({
   }),
 }));
 
+const mockGetMeetSchedule = jest.fn<Promise<Schedule>, [string]>(async () => []);
+const mockFetchSchedule = jest.fn<Promise<Schedule>, [string]>();
+const { attempting: mockAttempting } = jest.requireActual<typeof import("@/lib/effects")>("@/lib/effects");
 jest.mock("@/lib/api/meets-api", () => ({
-  fetchApiSchedule: jest.fn(),
+  meetSchedule: (meet: string) => mockAttempting(() => mockFetchSchedule(meet)),
 }));
 
 jest.mock("@/lib/database/meet-data-reads", () => ({
-  getMeetSchedule: jest.fn(async () => []),
+  getMeetSchedule: (meet: string) => mockGetMeetSchedule(meet),
+  storedScheduleOrEmpty: (meet: string) => mockAttempting(() => mockGetMeetSchedule(meet)),
 }));
 
 jest.mock("@/lib/authCache", () => ({
@@ -181,7 +183,6 @@ const mockDeleteSavedSession = deleteSavedSession as jest.MockedFunction<
 const mockDeleteSavedSessions = deleteSavedSessions as jest.MockedFunction<
   typeof deleteSavedSessions
 >;
-const mockGetMeetSchedule = jest.mocked(getMeetSchedule);
 
 beforeEach(() => {
   clearMeetConfigCache();
@@ -198,7 +199,6 @@ const mockListScheduled = listScheduledNotifications as jest.MockedFunction<
   typeof listScheduledNotifications
 >;
 
-const mockFetchSchedule = jest.mocked(fetchApiSchedule);
 
 const SCHEDULE: Schedule = [
   {

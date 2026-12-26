@@ -1,0 +1,65 @@
+import { mapApiMeet, validateApiMeetDetails } from '@/lib/api/api-meet-mappers';
+import { fetchMeetByName } from '@/lib/database/meets-fetch';
+import { isNetworkAvailable } from '@/lib/networkUtils';
+import { isolateApiTests } from '@/test-support/api-test-state';
+import { setCachedMeets } from '@/test-support/promised';
+import { answer, apiFailure, installTransport } from '@/test-support/recording-transport';
+import { clearStorage } from '@/test-support/stored';
+import { meetRow } from '@/test-support/wire-rows';
+
+jest.mock('@/lib/networkUtils', () => ({ ...jest.requireActual('@/lib/networkUtils'), isNetworkAvailable: jest.fn() }));
+
+isolateApiTests();
+
+const NAME = 'Meet A';
+
+const listed = () => mapApiMeet(validateApiMeetDetails(meetRow(NAME, 'Listed Hall')));
+
+describe('fetchMeetByName', () => {
+  beforeEach(() => {
+    clearStorage();
+    jest.mocked(isNetworkAvailable).mockResolvedValue(true);
+  });
+
+  it('answers a listed meet without a request', async () => {
+    await setCachedMeets([listed()]);
+    const { transport } = installTransport(answer(meetRow(NAME)));
+
+    await expect(fetchMeetByName(NAME)).resolves.toMatchObject({ venue: { name: 'Listed Hall' } });
+    expect(transport).not.toHaveBeenCalled();
+  });
+
+  it('asks the server for a meet that is not listed', async () => {
+    installTransport(answer(meetRow(NAME)));
+    await expect(fetchMeetByName(NAME)).resolves.toMatchObject({ name: NAME, venue: { name: 'Hall' } });
+  });
+
+  it('answers no meet for an unlisted one without a connection, and asks nothing', async () => {
+    jest.mocked(isNetworkAvailable).mockResolvedValue(false);
+    const { transport } = installTransport(answer(meetRow(NAME)));
+
+    await expect(fetchMeetByName(NAME)).resolves.toBeNull();
+    expect(transport).not.toHaveBeenCalled();
+  });
+
+  it('answers no meet when the server does not know it', async () => {
+    installTransport(() => {
+      throw apiFailure(404);
+    });
+    await expect(fetchMeetByName(NAME)).resolves.toBeNull();
+  });
+
+  it('looks in the list once more after a failed request, and logs the failure', async () => {
+    const error = jest.spyOn(console, 'error').mockImplementation(() => {});
+    const failure = new Error('refused');
+    installTransport(async () => {
+      await setCachedMeets([listed()]);
+      throw failure;
+    });
+
+    await expect(fetchMeetByName(NAME)).resolves.toMatchObject({ venue: { name: 'Listed Hall' } });
+    expect(error.mock.calls[0]?.[0]).toBe('Error in fetchMeetByName:');
+    expect(error.mock.calls[0]?.[1]).toBe(failure);
+    error.mockRestore();
+  });
+});

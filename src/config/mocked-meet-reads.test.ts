@@ -1,0 +1,42 @@
+import {
+  disableMockMeetData,
+  enableMockMeetData,
+  getMockAthletesWithSession,
+  getMockSchedule,
+} from '@/config/dev-mock-meet';
+import type { MeetName } from '@/data/types/meet';
+import { scheduleResource } from '@/lib/database/schedule-resource';
+import { isolateApiTests } from '@/test-support/api-test-state';
+import { fetchAthletesWithSession } from '@/test-support/promised';
+import { answer, installTransport } from '@/test-support/recording-transport';
+import { clearStorage } from '@/test-support/stored';
+
+isolateApiTests();
+
+const MOCKED = 'Mocked Meet' as MeetName;
+const OTHER = 'Other Meet' as MeetName;
+
+describe('a meet mocked in development', () => {
+  beforeEach(async () => {
+    clearStorage();
+    await enableMockMeetData(MOCKED);
+  });
+
+  afterEach(disableMockMeetData);
+
+  it('shows its mock schedule and session athletes without asking the server', async () => {
+    const { transport } = installTransport(answer([]));
+
+    expect((await scheduleResource.revalidate(MOCKED)).data).toEqual(getMockSchedule(MOCKED));
+    await expect(fetchAthletesWithSession(MOCKED, 1, 'Red')).resolves.toEqual(getMockAthletesWithSession(MOCKED, 1, 'Red'));
+    expect(transport).not.toHaveBeenCalled();
+  });
+
+  it('leaves every other meet to the server', async () => {
+    const { dataCalls } = installTransport(answer([]));
+
+    await expect(fetchAthletesWithSession(OTHER, 1, 'Red')).resolves.toEqual([]);
+    await scheduleResource.revalidate(OTHER);
+    expect(dataCalls().map((call) => call.fn)).toEqual(['meets:athletesSessions', 'meets:schedule']);
+  });
+});

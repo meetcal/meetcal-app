@@ -5,7 +5,6 @@ import { HTTP_VALIDATOR_CACHE_LIMIT, usableEtag, ValidatorCache, type ValidatorE
 import { assertObject } from '@/lib/api/api-validators';
 import { decodeJsonText, reading, requested, type ReadFailure } from '@/lib/api/meetcal-api';
 import { accessPassGeneration, isPremiumCall } from '@/lib/api/premium-queries';
-import { promised } from '@/lib/effects';
 
 type ConditionalAnswer =
   | { status: 'full'; body: unknown; etag: string | null }
@@ -150,7 +149,3 @@ export const freshlyRead = <T>(
   validate: (json: unknown) => T,
   keyArgs: Record<string, unknown> = args,
 ) => revalidated(path, fn, args, validate, { keyArgs }).pipe(Effect.flatMap((answer) => reading(() => freshValue(answer, path))));
-
-export function getRevalidated<T>(...asked: Parameters<typeof freshlyRead<T>>): Promise<T> {
-  return promised(freshlyRead(...asked));
-}

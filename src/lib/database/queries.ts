@@ -26,12 +26,10 @@ const joined = <A>(flights: Flights<A>, key: string, read: Effect.Effect<A, Read
     return Effect.promise(() => flight).pipe(Effect.flatMap(Effect.fromResult));
   });
 
-const mockedMeet = (meet: MeetName) => (__DEV__ ? Effect.promise(() => isMockedMeet(meet)) : Effect.succeed(false));
-
 const sessionRostersInFlight: Flights<LiftResult[]> = new Map();
 
 const sessionRosterRead = Effect.fnUntraced(function* (meet: MeetName, sessionNumber: number, platform: string) {
-  if (yield* mockedMeet(meet)) return getMockAthletesWithSession(meet, sessionNumber, platform);
+  if (yield* isMockedMeet(meet)) return getMockAthletesWithSession(meet, sessionNumber, platform);
   return yield* sessionRoster(meet, sessionNumber, platform).pipe(
     Effect.tapError(logged(`Error fetching the athletes of session ${sessionNumber} ${platform} of ${meet}:`)),
   );
@@ -53,7 +51,7 @@ const untaggedRoster = (meet: MeetName, sessionsFailure: ReadFailure) =>
   );
 
 const rosterRead = Effect.fnUntraced(function* (meet: MeetName, knownTag: string | null) {
-  if (yield* mockedMeet(meet)) return { status: 'fresh', value: getMockAthletesWithSession(meet), tag: null } satisfies RosterAnswer;
+  if (yield* isMockedMeet(meet)) return { status: 'fresh', value: getMockAthletesWithSession(meet), tag: null } satisfies RosterAnswer;
   return yield* taggedRoster(meet, knownTag).pipe(Effect.catch((failure) => untaggedRoster(meet, failure)));
 });
 
