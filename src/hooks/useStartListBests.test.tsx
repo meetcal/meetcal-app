@@ -87,6 +87,19 @@ describe("useYearBestsForSort", () => {
     expect(warning.mock.calls).toEqual([["StartList: Failed to load athlete bests", down]]);
   });
 
+  it("asks for nothing more once the list has closed while waiting for the lookup it joined", async () => {
+    const athletes = [lifter("Jane"), lifter("John")];
+    const pending = Promise.withResolvers<Record<string, AthleteBests>>();
+    loadBests.mockReturnValue(pending.promise);
+    act(() => {
+      tree = create(<BestsHarness athletes={athletes.slice(0, 1)} enabled />);
+    });
+    act(() => tree.update(<BestsHarness athletes={athletes} enabled />));
+    act(() => tree.unmount());
+    await act(async () => pending.resolve(scores(athletes.slice(0, 1), 210)));
+    expect(loadBests).toHaveBeenCalledTimes(1);
+  });
+
   it("asks again when the sort is turned off and on", async () => {
     const athletes = [lifter("Jane")];
     loadBests.mockResolvedValue(scores(athletes, 210));
