@@ -4,7 +4,8 @@ import type { ApiLiftingResult } from './results';
 import { distinctLifts, type LiftedRow, withinOneEdition } from './performances';
 import { normalizeName } from './names';
 import { hasNamesakes } from './lifterKeys';
-import { MAX_ATHLETE_CHOICES, selectAthlete } from './athleteChoice';
+import { selectAthlete } from './athleteChoice';
+import { LIFTERS_OF_NAME_MAX } from './boundedRead';
 import { groupOfAge } from './elite';
 import { groupBy } from './groupBy';
 import { titleCase } from './normalize';
@@ -198,6 +199,9 @@ export function wrappedChoices(name: string, year: number, profiles: ReadonlyMap
 }
 
 export function wrappedPeople(history: readonly ApiLiftingResult[]) {
-  const ids = [...new Set(history.map((row) => row.lifter_id))].sort();
-  return { ids: ids.slice(0, MAX_ATHLETE_CHOICES), truncated: ids.length > MAX_ATHLETE_CHOICES };
+  const holders = new Set(history.map((row) => row.lifter_id));
+  const hasUnlinked = holders.delete(undefined);
+  const ids = [...holders].sort().slice(0, LIFTERS_OF_NAME_MAX);
+  if (hasUnlinked) ids.push(undefined);
+  return { ids, truncated: holders.size > LIFTERS_OF_NAME_MAX };
 }

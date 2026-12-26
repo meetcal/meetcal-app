@@ -10,7 +10,8 @@ import { NAMES_QUERY_CHUNK_SIZE, resultsByNames } from '@/lib/api/results-api';
 import { MeetCalApiError, type ReadFailure } from '@/lib/api/meetcal-api';
 import { thrownError } from '@/lib/effects';
 import { storedAthletes } from './meet-data-reads';
-import type { StillWanted } from './prefetch-requests';
+import { downloadedMeetIds } from './meet-downloads-registry';
+import { fullPrefetchRequests, type StillWanted } from './prefetch-requests';
 import { historyDownloadPlanned, historySynced, historySyncedAt, pendingHistory, pendingHistorySaved } from './history-download-state';
 
 const HISTORY_DOWNLOAD_BATCH_SIZE = NAMES_QUERY_CHUNK_SIZE;
@@ -55,16 +56,28 @@ const batchDownloaded = Effect.fnUntraced(function* (meet: MeetName, batch: read
 }, (work, meet, batch) =>
   work.pipe(Effect.catchDefect((bug) => batchFailureLogged(meet, batch, bug).pipe(Effect.as('failed' as const)))));
 
+const downloadRoster = Effect.fnUntraced(function* (meet: MeetName, names: readonly string[], stillWanted: StillWanted) {
+  const roster: DownloadRoster = new Map();
+  const wanted = new Set(names.map(normalizeAthleteName));
+  const downloaded = yield* downloadedMeetIds;
+  const meets = new Set([meet, ...downloaded, ...fullPrefetchRequests.keys()]);
+  for (const title of meets) {
+    yield* stillWanted;
+    for (const { name, memberId } of yield* storedAthletes(title)) {
+      if (!memberId?.trim()) continue;
+      const key = normalizeAthleteName(name);
+      if (!wanted.has(key)) continue;
+      const ids = roster.get(key) ?? new Set<string>();
+      ids.add(memberId);
+      roster.set(key, ids);
+    }
+  }
+  return roster;
+});
+
 const namesNotDownloaded = Effect.fnUntraced(function* (meet: MeetName, athleteNames: readonly string[], stillWanted: StillWanted) {
   if (!athleteNames.length) return [];
-  const roster: DownloadRoster = new Map();
-  for (const { name, memberId } of yield* storedAthletes(meet)) {
-    if (!memberId?.trim()) continue;
-    const key = normalizeAthleteName(name);
-    const ids = roster.get(key) ?? new Set<string>();
-    ids.add(memberId);
-    roster.set(key, ids);
-  }
+  const roster = yield* downloadRoster(meet, athleteNames, stillWanted);
   const failed: string[] = [];
   const deferred: string[][] = [];
   for (let i = 0; i < athleteNames.length; i += HISTORY_DOWNLOAD_BATCH_SIZE) {

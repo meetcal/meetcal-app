@@ -10,6 +10,8 @@ import { resultsByNames } from '@/lib/api/results-api';
 import { setApiTransportForTests } from '@/lib/api/transport';
 import { rowsForRequest } from '@/lib/athlete-results-route';
 import { athleteHistoriesSaved, getAllCachedLiftingResultsForAthlete } from '@/lib/database/athlete-history-store';
+import { saveMeetAthletes } from '@/lib/database/meet-data-saves';
+import { markMeetExplicitlyDownloaded, planAthleteHistory, runAthleteHistory } from '@/test-support/promised';
 import { fetchAthleteResults } from '@/lib/database/queries';
 import { deriveDownloadedBests, emptyBests } from '@/lib/year-bests';
 import { subscribeTestUser } from '@/test-support/subscriber';
@@ -138,4 +140,25 @@ it('keeps every division and PR offset while counting attempts once in the app, 
   const stats = wrappedStats(performances);
   expect(stats.attemptsTaken).toBe(12);
   expect(stats.makePercentage).toBeCloseTo(200 / 3);
+});
+
+it('refreshes the shared history for every downloaded meet without forgetting another roster’s verified entry', async () => {
+  installHistory();
+  const download = async (meet: string, memberId: string) => {
+    const entrant = { memberId, name, age: 26, club: 'Example', gender: 'Women', weightClass: '63', entryTotal: 180, adaptive: false };
+    await saveMeetAthletes(meet, [entrant]);
+    const pass = await planAthleteHistory(meet, [name], { packageChanged: true, force: true });
+    expect(await runAthleteHistory(meet, pass)).toBe(true);
+    await markMeetExplicitlyDownloaded(meet, true);
+  };
+  await download('Spring Open', '111111');
+  await download('Fall Open', '222222');
+  const own = async (membership: string) =>
+    rowsForRequest(await getAllCachedLiftingResultsForAthlete(name), { name, membership }).map((row) => row.total);
+  expect(await own('111111')).toEqual([190]);
+  expect(await own('222222')).toEqual([200]);
+  await markMeetExplicitlyDownloaded('Spring Open', false);
+  await download('Fall Open', '222222');
+  expect(await own('111111')).toEqual([]);
+  expect(await own('222222')).toEqual([200]);
 });

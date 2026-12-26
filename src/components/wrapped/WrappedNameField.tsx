@@ -76,7 +76,7 @@ export function WrappedNameField({ search, scrollPageBy }: WrappedNameFieldProps
                 accessibilityLabel={name}
               >
                 <IconSymbol name="magnifyingglass" size={14} color={WhiteAlpha[35]} />
-                <Text style={styles.rowText} numberOfLines={1}>{name}</Text>
+                <Text style={styles.rowText} numberOfLines={didYouMean ? undefined : 1}>{name}</Text>
               </Pressable>
             ))}
           </ScrollView>

@@ -23,9 +23,11 @@ export function useWrappedSearch() {
   const [possibleNames, setPossibleNames] = useState<string[] | null>(null);
   const { isOffline } = useIsOffline();
   const searchInFlightRef = useRef(false);
+  const revision = useRef(0);
   const pickedNameRef = useRef<string | null>(null);
 
   const onSearchTextChange = useCallback((text: string) => {
+    revision.current += 1;
     setSearchQuery(text);
     setPossibleNames(null);
     pickedNameRef.current = null;
@@ -33,6 +35,7 @@ export function useWrappedSearch() {
   }, [onQueryChange]);
 
   const selectSuggestion = useCallback((name: string) => {
+    revision.current += 1;
     setSearchQuery(name);
     setPossibleNames(null);
     pickedNameRef.current = name;
@@ -55,10 +58,12 @@ export function useWrappedSearch() {
     cancelSearch();
     setPossibleNames(null);
     setLoading(true);
+    const submitted = revision.current;
     const year = selectedYear;
     try {
       const normalizedName = searchQuery.trim();
       const selection = await fetchWrapped(normalizedName, year, pickedNameRef.current === normalizedName);
+      if (submitted !== revision.current) return;
 
       if (selection.kind === "none") {
         showToast({
@@ -82,7 +87,7 @@ export function useWrappedSearch() {
         return;
       }
       if (selection.kind === "ambiguous") {
-        setPossibleNames(selection.names.slice(0, MAX_NAME_SUGGESTIONS));
+        setPossibleNames(selection.names);
         showToast({
           type: "info",
           message: selection.truncated
@@ -98,6 +103,7 @@ export function useWrappedSearch() {
         yearSearched: year,
       });
     } catch (error) {
+      if (submitted !== revision.current) return;
       console.error("Error in searchAthlete:", error);
       showToast({ type: "error", message: "An unexpected error occurred" });
     } finally {

@@ -17,6 +17,7 @@ import { searchApi } from "@/lib/api/results-api";
 import { NAME_SEARCH_DEBOUNCE_MS } from "@/hooks/useNameSearch";
 import { showToast } from "@/lib/toast";
 import { itemAt } from "@/test-support/checked-access";
+import { deferred } from "@/test-support/async";
 
 jest.mock("react-native/Libraries/Utilities/useWindowDimensions", () => ({
   __esModule: true,
@@ -259,15 +260,32 @@ describe("WeightliftingWrappedScreen athlete selection", () => {
 
   it("resubmits the full WSO and age category choice and shows only the selected athlete's name", async () => {
     const year = new Date().getFullYear();
-    const choice = `Jane Smith · Ohio · Junior (${year})`;
-    wrappedAnswers({ kind: "ambiguous", names: [choice, `Jane Smith · Texas · Senior (${year})`], truncated: false });
+    const choice = `Jane Smith · Tennessee-Kentucky · Junior (${year})`;
+    const others = Array.from({ length: 8 }, (_, i) => `Jane Smith · Texas · Senior #${i + 1} (${year})`);
+    wrappedAnswers({ kind: "ambiguous", names: [...others, choice], truncated: false });
     await submit("Jane Smith");
+    const label = itemAt(tree.root.findAllByType(Text).filter((node) => node.props.children === choice), 0);
+    expect(label.props.numberOfLines).toBeUndefined();
     pickShown(choice);
 
     wrappedAnswers(athleteAnswer("Jane Smith"));
     await submitBox();
     expect(jest.mocked(fetchWrapped)).toHaveBeenLastCalledWith(choice, year, true);
     expect(texts()).toContain("JANE SMITH");
+  });
+
+  it("does not show a previous athlete’s Wrapped after the name was edited mid-request", async () => {
+    const answer = deferred<WrappedAnswer>();
+    jest.mocked(fetchWrapped).mockReturnValueOnce(answer.promise);
+    act(() => { input().props.onChangeText("Jane Smith"); });
+    await act(async () => { void input().props.onSubmitEditing(); });
+    act(() => { input().props.onChangeText("Alex Smith"); });
+    await act(async () => { answer.resolve(athleteAnswer("Jane Smith")); });
+    expect(tree.root.findAllByType(FlatList)).toHaveLength(0);
+    expect(input().props.value).toBe("Alex Smith");
+    wrappedAnswers(athleteAnswer("Alex Smith"));
+    await submitBox();
+    expect(texts()).toContain("ALEX SMITH");
   });
 
   it("sends picked: false once the picked name is edited", async () => {
