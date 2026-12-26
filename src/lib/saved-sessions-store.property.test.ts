@@ -3,12 +3,12 @@ import * as fc from 'fast-check';
 
 import {
   createSavedSessionsCache,
-  parseStoredSessions,
   readStoredSessions,
   reloadStoredSessionsFallback,
   type SavedSession,
   type SavedSessionsStore,
 } from '@/lib/saved-sessions-store';
+import { parseStoredSessions } from '@/lib/saved-sessions-codec';
 import { corruptedArb, hostileStringArb, hostileValueArb } from '@/test-support/arbitraries';
 import { faultPlanArb, installStorageChaos, storageFaultArb } from '@/test-support/chaos';
 import { getSavedSessionsKey } from '@/utils/session';

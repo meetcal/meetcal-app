@@ -12,7 +12,6 @@ import { deleteSavedSession, deleteSavedSessions, putSavedSession, type SavedSes
 import { MeetCalApiError, MeetCalApiTimeoutError } from '@/lib/api/meetcal-api';
 import { devWarn } from '@/lib/logger';
 
-export { MAX_SAVED_SESSION_ATHLETE_NAMES } from '../../convex/lib/requestLimits';
 
 const MAX_FLUSH_PASSES = 5;
 

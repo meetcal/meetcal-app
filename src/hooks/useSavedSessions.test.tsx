@@ -25,9 +25,9 @@ import {
   countPendingWrites,
   flushOutbox,
   markSessionPut,
-  MAX_SAVED_SESSION_ATHLETE_NAMES,
   readOutbox,
 } from "@/lib/saved-sessions-outbox";
+import { MAX_SAVED_SESSION_ATHLETE_NAMES } from "../../convex/lib/requestLimits";
 import { MAX_RECONCILE_FETCHES } from "@/lib/saved-sessions-load";
 import type { LiftResult } from "@/data/types/athletes";
 import type { Schedule } from "@/types/schedule";

@@ -13,13 +13,13 @@ import {
   markResetPending,
   markSessionDelete,
   markSessionPut,
-  MAX_SAVED_SESSION_ATHLETE_NAMES,
   mergeServerSessions,
   newDeviceId,
   readOutbox,
   tokenBelongsTo,
   toSavedSessionBody,
 } from "@/lib/saved-sessions-outbox";
+import { MAX_SAVED_SESSION_ATHLETE_NAMES } from "../../convex/lib/requestLimits";
 import { itemAt, valueAt } from "@/test-support/checked-access";
 
 jest.mock("@/lib/api/meetcal-api", () => {

@@ -5,7 +5,6 @@ import { withSessionStorage } from '@/lib/saved-sessions-storage';
 import { getSavedSessionsKey } from '@/utils/session';
 
 export type { SavedSession } from '@/lib/saved-sessions-codec';
-export { normalizeStoredSession, parseStoredSessions } from '@/lib/saved-sessions-codec';
 
 export interface SavedSessionsCache {
   owner: string | null;

@@ -1,5 +1,5 @@
 import { sessionsFromApi } from '@/lib/saved-sessions-load';
-import { parseStoredSessions } from '@/lib/saved-sessions-store';
+import { parseStoredSessions } from '@/lib/saved-sessions-codec';
 /**
  * @jest-environment-options {"deviceTimeZone": "Pacific/Chatham"}
  */

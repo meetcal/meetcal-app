@@ -3,14 +3,13 @@ import {
   clearSavedSessionsCache,
   commitStoredSessions,
   createSavedSessionsCache,
-  normalizeStoredSession,
-  parseStoredSessions,
   readStoredSessions,
   reloadStoredSessionsFallback,
   removeStoredSessions,
   type SavedSession,
   type SavedSessionsStore,
 } from "@/lib/saved-sessions-store";
+import { normalizeStoredSession, parseStoredSessions } from "@/lib/saved-sessions-codec";
 import { getSavedSessionsKey } from "@/utils/session";
 import { itemAt } from "@/test-support/checked-access";
 

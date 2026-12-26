@@ -68,7 +68,6 @@ export async function fetchSavedSessions(token: string): Promise<ApiSavedSession
 }
 
 export type { SavedSessionWriteRevision };
-export { MAX_SAVED_SESSION_DEVICE_LEN } from '../../../convex/lib/requestLimits';
 
 type Acknowledgement = { superseded?: boolean };
 
