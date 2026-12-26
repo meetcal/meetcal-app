@@ -237,7 +237,6 @@ test("meet center joins details, schedule, start list, and full results", async 
   await expect(page.locator(".atlas-hook")).toHaveText("Coaching athletes for this meet? Plan their meet prep in Atlas. Start Free");
   await expect(meetHook).toHaveAttribute("href", "https://atlas.meetcal.app/start?plan=free&utm_source=meetcal&utm_medium=web_meet_page&utm_campaign=atlas_meet_coach_free&utm_content=test-meet");
   await expect(meetHook).toHaveAttribute("target", "_blank");
-  await expect(meetHook).toHaveAttribute("data-ph-capture-attribute-utm_medium", "web_meet_page");
 
   await page.getByRole("button", { name: "Start List", exact: true }).click();
   await expect(page).toHaveURL(/\/meet-center\?meet=Test%20Meet&section=start-list$/);
@@ -297,7 +296,6 @@ test("club and WSO dashboards expose meet performance metrics", async ({ page })
   const startFree = page.getByRole("link", { name: "Start Free" });
   await expect(page.locator(".atlas-hook")).toHaveText("Coaching athletes at this meet? Program their peak in Atlas. Start Free");
   await expect(startFree).toHaveAttribute("href", "https://atlas.meetcal.app/start?plan=free&utm_source=meetcal&utm_medium=web_coach_view&utm_campaign=atlas_coach_free&utm_content=test-meet");
-  await expect(startFree).toHaveAttribute("data-ph-capture-attribute-utm_campaign", "atlas_coach_free");
 
   await routeQuery(page, "meets:list", () => []);
   await routeQuery(page, "meets:completed", () => [{ ...completedMeet, name: "Older Meet", start_date: "2025-03-01", end_date: "2025-03-01" }, completedMeet]);

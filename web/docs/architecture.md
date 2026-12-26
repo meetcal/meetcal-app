@@ -403,8 +403,8 @@ Each route needs a document that search engines and link previews can read befor
   the files' content hash to the folder's name, rewrites the glue's imports to match, and names the
   glue by its own content hash again; both can then be cached for a year. It writes the content-hashed
   `app-bootstrap-<hash>.js` (which loads the Wasm, then removes the prerendered page and
-  `#app-loading`, or turns `#app-loading` into an error with a retry when the load fails, and
-  starts PostHog once the app has mounted), adds `modulepreload` for the glue and the auth bridge
+  `#app-loading`, or turns `#app-loading` into an error with a retry when the load fails),
+  adds `modulepreload` for the glue and the auth bridge
   and `preload` for the Wasm, so all three download with the HTML, and renders every line of
   `shells/routes.txt` into its document (`index.html`, `404.html`, `dist/seo/<name>.html`), each
   with its own title, description, canonical URL and robots directive and its route's shell. The
@@ -448,8 +448,7 @@ instead; `/submit-meet`, which the header links to, has its own spec.
 Vercel's project `meetcal-web` builds this folder (project root `web/`), with "Include source files
 outside of the Root Directory in the Build Step" on so that it finds `../crates/meetcal-wire/`, with
 `scripts/vercel-build.sh`: it installs Rust, downloads Trunk's prebuilt Linux binary from its GitHub
-release and stops the build unless the archive has the SHA-256 the script pins, writes
-`public/posthog-env.js` from `POSTHOG_API_KEY`, and runs `trunk build --release --locked` into
+release and stops the build unless the archive has the SHA-256 the script pins, then runs `trunk build --release --locked` into
 `dist/`, which builds both apps. Production deploys from
 `master`, but only when asked: `vercel.json` turns off Vercel's Git deployments
 (`"git": { "deploymentEnabled": false }`), so neither a push, a pull request nor a merge builds
@@ -460,16 +459,11 @@ this folder (the project's root directory is `web/`): link the checkout once wit
 `--prod`. Vercel's dashboard (Deployments, then Create Deployment on `master`) deploys too. `vercel.json` also sets the security headers,
 including the CSP, for every response.
 
-Analytics: once the app has mounted, the bootstrap loads `public/posthog-env.js` and
-`public/posthog-init.js` when the browser is idle, which start PostHog with the key the build
-wrote: autocapture, pageviews and web vitals, without surveys or dead-click capture. A page's address can hold a
-lifter's name (`?athlete=`) or a login code (`/link?code=`), so `before_send` drops the query and
-the fragment of every MeetCal address in an event, and a captured click names its element by
-tag, class and place only, in both forms PostHog sends it (a list, or the one string its server asks
-for). `before_send` does not see PostHog's feature-flag request, which also carries the first address,
-so that request is off, as is session recording. `tests/config/analytics.test.mjs` holds all of it.
+Page addresses can include athlete names, membership numbers and sign-in codes. Neither the
+site nor the Schedule Builder loads PostHog. The production content security policy also blocks
+PostHog scripts and event requests. Mobile analytics are separate.
 
 Caching (`vercel.json`): every content-hashed file (both apps' glue and Wasm, which
 `/meetcal-web-(.*)` covers, the stylesheet, the bootstraps and everything under `/snippets/`) is `immutable` for a year, and a config test checks
 each hashed file in `dist/` against the rules. Images, icons and the manifest are cached for a day,
-the PostHog files for an hour, and the HTML revalidates on every visit.
+and the HTML revalidates on every visit.

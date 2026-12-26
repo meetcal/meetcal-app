@@ -23,6 +23,20 @@ test("production CSP allows the Wasm app and authentication bootstrap", async ({
   expect(await violations()).toEqual([]);
 });
 
+test("the website and Schedule Builder keep private links out of PostHog", async ({ page }) => {
+  await mockAuth(page, { signedIn: false });
+  const analytics: string[] = [];
+  await page.route(/\/posthog-[^/]+\.js|\.posthog\.com\//i, (route) => {
+    analytics.push(new URL(route.request().url()).pathname);
+    return route.abort();
+  });
+  for (const path of ["/results?athlete=Test+Athlete&membership=12345", "/link?code=TEST-1234", "/schedule-builder?meet=Test+Meet"]) {
+    await openApp(page, path);
+    await page.waitForLoadState("networkidle");
+  }
+  expect(analytics).toEqual([]);
+});
+
 test("an auth SDK file that fails its integrity check never runs", async ({ page }) => {
   await page.addInitScript(() => {
     window.__addedScripts = [];

@@ -102,7 +102,8 @@ can't be read, a computer whose clock is wrong, a double press of Add, and acces
 from it; `UPDATE_SHELLS=1 cargo test --test shells` rewrites `shells/`. The config tests
 (`npm run test:config`, after a build) check that every page in `dist/` carries its route's shell
 and the preloads, that every content-hashed file is `immutable` and nothing else is, and that the
-bootstrap starts analytics only after the app mounts. `src/utils/api/tests.rs` also reads
+production CSP excludes PostHog. `tests/e2e/security.spec.ts` checks both apps for analytics
+requests on links with query parameters. `src/utils/api/tests.rs` also reads
 `../convex/` to check that exactly the queries whose function takes `ifNoneMatch` send one.
 
 ## Browser checks

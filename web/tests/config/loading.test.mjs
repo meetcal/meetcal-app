@@ -249,6 +249,5 @@ test("each app's bootstrap loads its own Wasm and reports a failed load instead 
     assert.match(bootstrap, /catch \(error\)/);
     assert.match(bootstrap, /couldn\\u2019t load/);
     assert.match(bootstrap, /location\.reload\(\)/);
-    assert.match(bootstrap, /startAnalytics\(\);\n\} catch/, "analytics must start only once the app has mounted");
   }
 });
