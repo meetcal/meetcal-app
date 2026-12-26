@@ -11,6 +11,7 @@ import { MEETS_LIST_CACHE_KEY } from "@/lib/database/meets-list-cache";
 import { BROWSE_CACHE_KEYS } from "@/lib/database/offline-cache";
 import * as Effect from "effect/Effect";
 import * as meetDataClears from "@/lib/database/meet-data-clears";
+import { failNextWriteOf } from "@/test-support/stored";
 import { getExplicitMeetDownloadEntries, markMeetExplicitlyDownloaded } from "@/test-support/promised";
 
 const mockPrefetchMeetData = jest.fn(async (_meet: string, _options?: unknown) => {});
@@ -173,6 +174,28 @@ describe("clearCachedMeetData", () => {
 
     expect(mockAwaitServerClock).toHaveBeenCalled();
     expect(mockPrefetchMeetData.mock.calls.map(([meet]) => meet)).toEqual(["Upcoming"]);
+  });
+
+  it("downloads an ended meet again while no server clock says it is over", async () => {
+    await markMeetExplicitlyDownloaded("Ended" as never, true, { endDate: "2020-01-01" });
+    await clearCachedMeetData(deps());
+    expect(mockPrefetchMeetData.mock.calls.map(([meet]) => meet)).toEqual(["Ended"]);
+  });
+
+  it("counts a download that could not be recorded as failed, and still refreshes the selected meet", async () => {
+    await markMeetExplicitlyDownloaded("Meet A" as never, true);
+    mockPrefetchMeetData.mockImplementation(async () => failNextWriteOf("meetcal_explicit_meet_downloads"));
+    const d = deps();
+
+    await expect(clearCachedMeetData(d)).resolves.toEqual({ status: "downloads-failed", failed: ["Meet A"] });
+
+    expect(d.refreshSelectedMeet).toHaveBeenCalledTimes(1);
+  });
+
+  it("releases the lock when a step throws something nobody expected", async () => {
+    mockAwaitServerClock.mockRejectedValueOnce(new Error("bug"));
+    await expect(clearCachedMeetData(deps())).rejects.toThrow("bug");
+    expect(getOfflineActivity().bulk).toBeNull();
   });
 
   it("says which downloads could not be re-downloaded instead of reporting success", async () => {

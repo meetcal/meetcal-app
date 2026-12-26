@@ -1,4 +1,4 @@
-import * as Effect from 'effect/Effect';
+import { attempting } from '@/lib/effects';
 
 type DownloadsMock = {
   ids: () => Promise<Set<string>>;
@@ -7,5 +7,5 @@ type DownloadsMock = {
 
 export const mockedDownloads = (mocks: () => DownloadsMock) => ({
   getExplicitlyDownloadedMeetIds: () => mocks().ids(),
-  downloadRecorded: (meet: string, endDate?: string) => Effect.promise(() => mocks().record(meet, true, { endDate })),
+  downloadRecorded: (meet: string, endDate?: string) => attempting(() => mocks().record(meet, true, { endDate })),
 });

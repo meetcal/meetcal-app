@@ -17,7 +17,7 @@ jest.mock("@/lib/database/meet-manager", () => ({
 const mockMark = jest.fn(async (..._args: unknown[]) => {});
 jest.mock("@/lib/database/meet-downloads-registry", () => ({
   downloadRecorded: (...args: unknown[]) =>
-    jest.requireActual<typeof import("effect/Effect")>("effect/Effect").promise(() => mockMark(...args)),
+    jest.requireActual<typeof import("@/lib/effects")>("@/lib/effects").attempting(() => mockMark(...args)),
 }));
 
 beforeEach(() => {
