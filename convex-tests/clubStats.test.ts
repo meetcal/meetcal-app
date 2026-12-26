@@ -385,6 +385,31 @@ describe('club meet stats for two lifters of one name (#247)', () => {
     expect(wsoStats(rows, athletes as never, 'Ohio')).toMatchObject({ total_athletes: 1, total_weight_lifted: 580, gold_medals: 6, members: [{ total: 300 }, { total: 280 }] });
   });
 
+  it('lists a lifter whose club entered them under two WSOs once in the club and once in each WSO', async () => {
+    const x = { name: 'John Smith', meet: 'Open', club: 'Club X', wso: 'Ohio', gender: 'M', weightClass: '89', memberId: '57' };
+    const athletes = [x, { ...x, wso: 'Texas' }];
+    const lifting_results = [{ ...result('John Smith', 130, 170), age: "Open Men's 89kg", lifterId: 'L1' }];
+    const tables = { athletes, lifting_results, lifter_memberships: [{ membership: '57', athleteId: 'L1' }], lifter_names: [{ nameKey: 'john smith', athleteId: 'L1' }] };
+    const { rows } = await computeStats(fakeCtx(tables), 'Open');
+    for (const report of [clubStats(rows, 'Club X', 1), wsoStats(rows, athletes as never, 'Ohio'), wsoStats(rows, athletes as never, 'Texas')]) {
+      expect(report).toMatchObject({ athlete_results: [{ total: 300 }], total_weight_lifted: 300, gold_medals: 3 });
+    }
+  });
+
+  it.each([true, false])('keeps a result under a classless division with the club its other division names, when the second club has its own result: %s', async (hasOwn) => {
+    const x = { name: 'John Smith', meet: 'Open', club: 'Club X', wso: 'Ohio', gender: 'M', weightClass: '89', memberId: '57' };
+    const athletes = [x, { ...x, club: 'Club Y', weightClass: '96' }];
+    const lifting_results = [
+      ...["Open Men's 89kg", 'Masters'].map((age) => ({ ...result('John Smith', 130, 170), age, lifterId: 'L1' })),
+      ...(hasOwn ? [{ ...result('John Smith', 120, 160), age: "Open Men's 96kg", lifterId: 'L1' }] : []),
+    ];
+    const tables = { athletes, lifting_results, lifter_memberships: [{ membership: '57', athleteId: 'L1' }], lifter_names: [{ nameKey: 'john smith', athleteId: 'L1' }] };
+    const { rows } = await computeStats(fakeCtx(tables), 'Open');
+    expect(clubStats(rows, 'Club X', 1).athlete_results.map(({ total }) => total)).toEqual([300]);
+    expect(clubStats(rows, 'Club Y', 1).athlete_results.map(({ total }) => total)).toEqual(hasOwn ? [280] : []);
+    expect(wsoStats(rows, athletes as never, 'Ohio').members.map(({ total }) => total)).toEqual([300, hasOwn ? 280 : null]);
+  });
+
   it.each([
     { what: 'one class in one WSO', second: {}, age: "Open Men's 89kg", isLinked: true },
     { what: 'one class in two WSOs', second: { wso: 'Texas' }, age: "Open Men's 89kg", isLinked: true },

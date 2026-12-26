@@ -17,9 +17,9 @@ export type RankedResult = Pick<
 
 export type RosterEntry = Pick<Doc<'athletes'>, 'name' | 'gender' | 'weightClass' | 'club'> & { memberId?: string; wso?: string };
 
-function entriesInClass<T extends RosterEntry>(entries: readonly T[], age: string | undefined): readonly T[] {
-  const weightClass = age === undefined ? null : classNamedIn(age, 'atTheEnd');
-  const inClass = weightClass === null ? [] : entries.filter((entry) => bareWeightClass(entry.weightClass) === weightClass);
+function entriesInClasses<T extends RosterEntry>(entries: readonly T[], divisions: readonly string[]): readonly T[] {
+  const classes = new Set(divisions.map((division) => classNamedIn(division, 'atTheEnd')).filter((named) => named !== null));
+  const inClass = entries.filter((entry) => classes.has(bareWeightClass(entry.weightClass)));
   return inClass.length > 0 ? inClass : entries;
 }
 
@@ -39,7 +39,7 @@ export const areInOneGroup = (entries: readonly RosterEntry[], kind: GroupKind):
 const personEntered = (entry: RosterEntry) => JSON.stringify([rosterPersonKey(entry), GROUP_KEYS.club(entry), GROUP_KEYS.wso(entry), normalizeGender(entry.gender)]);
 
 export function rosterEntryFor<T extends RosterEntry>(entries: readonly T[], age?: string): T | undefined {
-  const candidates = entriesInClass(entries, age);
+  const candidates = entriesInClasses(entries, age === undefined ? [] : [age]);
   return areAlike(candidates, personEntered) ? candidates[0] : undefined;
 }
 
@@ -47,8 +47,8 @@ export type Credit<T> = { athlete: T; onlyCredits?: GroupKind };
 
 const isOneMember = (entries: readonly RosterEntry[]): boolean => entries.every(({ memberId }) => memberId && !hasNoMemberId(memberId)) && areAlike(entries, rosterPersonKey);
 
-export function creditsFor<T extends RosterEntry>(entries: readonly T[], age: string | undefined, areOfOneLifter: boolean): Credit<T>[] {
-  const candidates = entriesInClass(entries, age);
+export function creditsFor<T extends RosterEntry>(entries: readonly T[], divisions: readonly string[], areOfOneLifter: boolean): Credit<T>[] {
+  const candidates = entriesInClasses(entries, divisions);
   if (areOfOneLifter || isOneMember(candidates)) {
     return [...groupBy(candidates, (entry) => JSON.stringify([GROUP_KEYS.club(entry), GROUP_KEYS.wso(entry)])).values()].flatMap(([athlete]) => (athlete ? [{ athlete }] : []));
   }
