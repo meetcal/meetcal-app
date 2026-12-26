@@ -11,7 +11,7 @@ import type { ReadFailure } from '@/lib/api/meetcal-api';
 import { plainRoster, sessionRoster, taggedRoster } from '@/lib/api/meets-api';
 import type { TaggedAnswer } from '@/lib/api/revalidated-reads';
 import { logged } from '@/lib/device-storage';
-import { promised, thrownError } from '@/lib/effects';
+import { thrownError } from '@/lib/effects';
 
 type Flights<A> = Map<string, Promise<Result.Result<A, ReadFailure>>>;
 
@@ -39,10 +39,6 @@ const sessionRosterRead = Effect.fnUntraced(function* (meet: MeetName, sessionNu
 
 export const latestSessionRoster = (meet: MeetName, sessionNumber: number, platform: string) =>
   joined(sessionRostersInFlight, `${meet}:${sessionNumber}:${platform}`, sessionRosterRead(meet, sessionNumber, platform));
-
-export function fetchAthletesWithSession(meet: MeetName, sessionNumber: number, platform: string): Promise<LiftResult[]> {
-  return promised(latestSessionRoster(meet, sessionNumber, platform));
-}
 
 export type RosterAnswer = TaggedAnswer<LiftResult[]>;
 

@@ -13,10 +13,11 @@ import {
   wsoRecordsResource,
   wsoToShow,
 } from "@/lib/database/fetch-wso-records";
-import { getOfflineCache, OFFLINE_CACHE_KEYS } from "@/lib/database/offline-cache";
+import { OFFLINE_CACHE_KEYS } from "@/lib/database/offline-cache";
 import type { RecordsData } from "@/types/records";
 import { valueAt } from "@/test-support/checked-access";
 import { subscribeTestUser } from "@/test-support/subscriber";
+import { getOfflineCache } from "@/test-support/promised";
 
 beforeEach(subscribeTestUser);
 
@@ -260,5 +261,14 @@ describe("the WSO the screen shows", () => {
     await expect(readRememberedWso()).resolves.toBe("Ohio");
     await AsyncStorage.setItem(LAST_WSO_STORAGE_KEY, " ");
     await expect(readRememberedWso()).resolves.toBeNull();
+  });
+
+  it("warns when the WSO cannot be remembered, and lets the screen go on", async () => {
+    const warned = jest.spyOn(console, "warn").mockImplementation(() => {});
+    const full = new Error("SQLITE_FULL");
+    jest.mocked(AsyncStorage.setItem).mockRejectedValueOnce(full);
+    await rememberWso("Ohio");
+    expect(warned).toHaveBeenCalledWith("Could not remember the WSO", full);
+    warned.mockRestore();
   });
 });

@@ -1,4 +1,5 @@
-import { createMutableResource, type TaggedFresh } from "@/lib/data/mutable-resource";
+import { type TaggedFresh } from "@/lib/data/mutable-resource";
+import { createPromisedResource } from "@/test-support/promised-resource";
 
 type Rows = { rows: number[] };
 
@@ -10,7 +11,7 @@ function taggedResource(options: {
   const fetch = jest.fn(async (_knownTag: string | null) => options.answer);
   const persist = jest.fn(async (data: Rows, tag: string | null) => ({ data, lastUpdatedAt: 99, tag }));
   const isEqual = jest.fn(options.isEqual ?? (() => false));
-  const resource = createMutableResource<Rows, []>({
+  const resource = createPromisedResource<Rows, []>({
     getKey: () => `tagged-${Math.random()}`,
     loadCached: async () => options.cached,
     source: { kind: "tagged", fetch, persist },
@@ -84,7 +85,7 @@ describe("tagged revalidation", () => {
 
   it("tells subscribers about an unchanged answer, so every mounted copy settles", async () => {
     const cached = { data: { rows: [1] }, lastUpdatedAt: 10, tag: '"v1"' };
-    const resource = createMutableResource<Rows, []>({
+    const resource = createPromisedResource<Rows, []>({
       getKey: () => "tagged-subscribed",
       loadCached: async () => cached,
       source: { kind: "tagged", fetch: async () => ({ status: "unchanged" }), persist: async () => null },

@@ -1,18 +1,21 @@
-import { createMutableResource, type MutableResourceConfig, type ResourceCacheEntry, type TaggedFresh } from "@/lib/data/mutable-resource";
+import * as Effect from "effect/Effect";
+
+import { createMutableResource, type ResourceCacheEntry, type TaggedFresh } from "@/lib/data/mutable-resource";
+import { createPromisedResource, type PromisedConfig } from "@/test-support/promised-resource";
 
 type Rows = { rows: number[] };
-type Tagged = Extract<MutableResourceConfig<Rows, []>["source"], { kind: "tagged" }>;
+type Tagged = Extract<PromisedConfig<Rows, []>["source"], { kind: "tagged" }>;
 
 const KEY = "rows";
 const disk = new Error("disk");
 const cached: ResourceCacheEntry<Rows> = { data: { rows: [1] }, lastUpdatedAt: 10, tag: '"v1"' };
 const UNCHANGED: TaggedFresh<Rows> = { status: "unchanged" };
 
-function resourceOf({ answer = UNCHANGED, persist = async () => null, ...config }: Partial<MutableResourceConfig<Rows, []>> & {
+function resourceOf({ answer = UNCHANGED, persist = async () => null, ...config }: Partial<PromisedConfig<Rows, []>> & {
   answer?: TaggedFresh<Rows>;
   persist?: Tagged["persist"];
 }) {
-  return createMutableResource<Rows, []>({
+  return createPromisedResource<Rows, []>({
     getKey: () => KEY,
     loadCached: async () => cached,
     source: { kind: "tagged", fetch: async () => answer, persist },
@@ -42,6 +45,20 @@ describe("a revalidation whose storage fails", () => {
     expect(result).toMatchObject({ stored: false, changed: true, data: { rows: [2] } });
     expect(result.storeError).toBe(disk);
     expect(loggedError()).toBe(disk);
+  });
+
+  it("serves fresh data when a bug in the code that stores it throws", async () => {
+    const bug = new TypeError("not a function");
+    const resource = createMutableResource<Rows, []>({
+      getKey: () => KEY,
+      loadCached: () => Effect.succeed(null),
+      source: {
+        kind: "plain",
+        fetch: () => Effect.succeed({ rows: [2] }),
+        persist: () => Effect.sync(() => { throw bug; }),
+      },
+    });
+    await expect(resource.revalidate()).resolves.toMatchObject({ stored: false, data: { rows: [2] }, storeError: bug });
   });
 
   it("still counts the data as stored when only its new tag cannot be recorded", async () => {

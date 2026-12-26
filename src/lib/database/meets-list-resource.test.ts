@@ -1,5 +1,6 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 
+import { MeetCalApiTimeoutError } from "@/lib/api/meetcal-api";
 import { fetchApiMeets } from "@/lib/api/meets-api";
 import { getCachedMeets, MEETS_LIST_CACHE_KEY } from "@/lib/database/meets-list-cache";
 import { meetsListResource } from "@/lib/database/meets-list-resource";
@@ -97,5 +98,21 @@ describe("meetsListResource", () => {
     expect(fetchApiMeets).not.toHaveBeenCalled();
     expect(reported).not.toHaveBeenCalled();
     reported.mockRestore();
+  });
+
+  it("warns once about a read that timed out, and does not report it as an error", async () => {
+    const reported = jest.spyOn(console, "error").mockImplementation(() => {});
+    const warned = jest.spyOn(console, "warn").mockImplementation(() => {});
+    jest.mocked(fetchApiMeets).mockImplementation(async () => {
+      throw new MeetCalApiTimeoutError("GET", "/meets", 1);
+    });
+
+    await expect(meetsListResource.revalidate()).rejects.toBeInstanceOf(MeetCalApiTimeoutError);
+    await expect(meetsListResource.revalidate()).rejects.toBeInstanceOf(MeetCalApiTimeoutError);
+
+    expect(warned).toHaveBeenCalledTimes(1);
+    expect(reported).not.toHaveBeenCalled();
+    reported.mockRestore();
+    warned.mockRestore();
   });
 });

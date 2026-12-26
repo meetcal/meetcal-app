@@ -1,6 +1,22 @@
 import * as Effect from 'effect/Effect';
 
+import { clubMeets, clubMeetStats, clubNamesTagged } from '@/lib/api/clubs-api';
 import { freshMeetPackage, meetPackageUnlessUnchanged } from '@/lib/api/meet-package-api';
+import {
+  adaptiveRecords,
+  allRecords,
+  intlRankingsTagged,
+  nationalRankingsTagged,
+  qualifyingTotalCategories,
+  qualifyingTotalsTagged,
+  recordCategories,
+  recordsTagged,
+  standardsTagged,
+  wsoAgeGroups,
+  wsoListTagged,
+  wsoRecordsTagged,
+} from '@/lib/api/reference-api';
+import { revalidated, type TaggedAnswer } from '@/lib/api/revalidated-reads';
 import { athleteLookup, athleteSearch, recentResults, resultsByNames, yearBestsByNames } from '@/lib/api/results-api';
 import { wrappedAnswer } from '@/lib/api/wrapped-api';
 import { plainRoster, sessionRoster, taggedRoster } from '@/lib/api/meets-api';
@@ -16,9 +32,21 @@ import { downloadForgotten, downloadRecorded, recordedDownloads } from '@/lib/da
 import { storedMeetData, storedMeetResults } from '@/lib/database/meet-data-reads';
 import { meetAthletesSaved, meetLiftingResultsSaved, storedRosterCurrent } from '@/lib/database/meet-data-saves';
 import { meetAthletesSyncedAt, meetAthletesTag, meetEntryUpdated } from '@/lib/database/offline-store-index';
+import {
+  boundedCacheEntry,
+  boundedCacheEntryRemoved,
+  boundedCacheEntryWritten,
+  boundedCacheKeys,
+  offlineCopy,
+  offlineCopySaved,
+  type OfflineCacheEntry,
+} from '@/lib/database/offline-cache';
+import type { ReadCached } from '@/lib/database/cached-shapes';
 import { storedYearBests, yearBestsSaved } from '@/lib/database/package-bests-snapshot';
 import { packageEtagCleared, packageEtagSaved, storedPackageEtag } from '@/lib/database/package-etags';
-import { latestRoster } from '@/lib/database/queries';
+import { latestRoster, latestSessionRoster } from '@/lib/database/queries';
+import { sessionRosterSaved, storedSessionRoster } from '@/lib/database/session-roster-cache';
+import { networkRequired } from '@/lib/database/tagged-read';
 import { promised } from '@/lib/effects';
 
 const promising =
@@ -87,3 +115,33 @@ const freshAnswer = (meet: string, historyCutoffDate: string) =>
 
 export const fetchApiMeetPackageConditional = (meet: string, historyCutoffDate = '2024-01-01', ifNoneMatch?: string | null) =>
   promised(ifNoneMatch ? meetPackageUnlessUnchanged(meet, historyCutoffDate, ifNoneMatch) : freshAnswer(meet, historyCutoffDate));
+
+export const fetchApiRecords = promising(() => allRecords);
+export const fetchApiRecordsTagged = promising(recordsTagged);
+export const fetchApiRecordCategories = promising(() => recordCategories);
+export const fetchApiQualifyingTotalCategories = promising(() => qualifyingTotalCategories);
+export const fetchApiQualifyingTotalsTagged = promising(qualifyingTotalsTagged);
+export const fetchApiStandardsTagged = promising(standardsTagged);
+export const fetchApiIntlRankingsTagged = promising(intlRankingsTagged);
+export const fetchApiNationalRankingsTagged = promising(nationalRankingsTagged);
+export const fetchApiWsoRecordsTagged = promising(wsoRecordsTagged);
+export const fetchApiWsoListTagged = promising(wsoListTagged);
+export const fetchApiWsoAgeGroups = promising(wsoAgeGroups);
+export const fetchApiAdaptiveRecords = promising(adaptiveRecords);
+export const fetchApiClubNamesTagged = promising(clubNamesTagged);
+export const fetchApiClubMeets = promising(clubMeets);
+export const fetchApiClubMeetStats = promising(clubMeetStats);
+export const revalidateTagged = <T>(...asked: Parameters<typeof revalidated<T>>): Promise<TaggedAnswer<T>> => promised(revalidated(...asked));
+
+export const getOfflineCache = <T>(key: string, read: ReadCached<T>): Promise<OfflineCacheEntry<T> | null> => promised(offlineCopy(key, read));
+export const setOfflineCache = <T>(key: string, data: T, tag?: string | null) => promised(offlineCopySaved(key, data, tag));
+export const readBoundedCacheEntry = <T>(cacheKey: string, entryKey: string, read: ReadCached<T>) =>
+  promised(boundedCacheEntry(cacheKey, entryKey, read));
+export const readBoundedCacheKeys = promising(boundedCacheKeys);
+export const writeBoundedCacheEntry = <T>(...asked: Parameters<typeof boundedCacheEntryWritten<T>>) => promised(boundedCacheEntryWritten(...asked));
+export const removeBoundedCacheEntry = promising(boundedCacheEntryRemoved);
+export const requireNetwork = promising(() => networkRequired);
+
+export const fetchAthletesWithSession = promising(latestSessionRoster);
+export const getSessionAthletesFromMeetCache = promising(storedSessionRoster);
+export const saveSessionAthletes = promising(sessionRosterSaved);

@@ -6,8 +6,6 @@ import * as fc from 'fast-check';
 import { clearHttpValidatorCache } from '@/lib/api/revalidated-reads';
 import { fetchApiMeets, fetchApiSchedule, fetchApiMeetByName } from '@/lib/api/meets-api';
 import { fetchSavedSessions } from '@/lib/api/saved-sessions-api';
-import { fetchApiClubNamesTagged } from '@/lib/api/clubs-api';
-import { fetchApiRecords, fetchApiWsoAgeGroups } from '@/lib/api/reference-api';
 import { formatApiTime, mapApiMeet, mapApiSchedule, normalizePlatform, readApiMeet, validateApiSchedule, type ApiMeet, type ApiScheduleRow } from '@/lib/api/api-meet-mappers';
 import { readApiAthlete, readApiAthletes, readApiLiftingResult, mapApiYearBests, type ApiAthleteWithSession, type ApiLiftingResult, type ApiYearBests } from '@/lib/api/api-athlete-mappers';
 import { MeetCalApiTimeoutError } from '@/lib/api/meetcal-api';
@@ -26,7 +24,7 @@ import { calendarDateParts, MS_PER_HOUR, readWallClock, wallClockExists } from '
 import { itemAt } from '@/test-support/checked-access';
 import { subscribeTestUser } from '@/test-support/subscriber';
 import { freshAnswer } from '@/test-support/fresh-answer';
-import { fetchApiAthletes, fetchApiMeetPackageConditional, fetchApiRecentResultsByNames, fetchApiResultsByNames, fetchApiRosterTagged, searchApi } from '@/test-support/promised';
+import { fetchApiAthletes, fetchApiClubNamesTagged, fetchApiMeetPackageConditional, fetchApiRecentResultsByNames, fetchApiRecords, fetchApiResultsByNames, fetchApiRosterTagged, fetchApiWsoAgeGroups, searchApi } from '@/test-support/promised';
 
 beforeEach(subscribeTestUser);
 
