@@ -1480,6 +1480,22 @@ it('corrects a listed row in place beside a row its meet dropped, without adding
   expect(stored.sort()).toEqual([[57.1, 143, 'unmatched'], [58.5, 146, 'collision'], [60.1, 251, 'collision']]);
 });
 
+it.each([['Junior first', "Junior Women's 63kg"], ['Open first', age]])('counts the last listed row of a name again whichever division its dropped twins are removed from first: %s', async (_order, startWith) => {
+  const t = await backend();
+  const junior = (row: typeof first) => ({ ...row, age: "Junior Women's 63kg" });
+  const asked = () => t.query(internal.unresolvedResults.ofEvent, { eventId: first.eventId });
+  const zoe = { ...first, name: 'Zoe Last' };
+  await t.mutation(internal.ingest.upsertLiftingResults, { rows: [first, heavier, junior(first), junior(heavier), zoe] });
+  await t.mutation(internal.ingest.upsertLiftingResults, { rows: [junior(heavier), zoe] });
+  await t.mutation(internal.ingest.pruneEventResults, { eventId: first.eventId, keep: [junior(heavier), zoe].map(({ meet: title, name: lifter, age: division, date }) => ({ meet: title, name: lifter, age: division, date })) });
+  const dropped = (await asked()).filter((row) => row.state === 'left the table');
+  expect(dropped).toHaveLength(3);
+  const inOrder = [...dropped.filter((row) => row.division === startWith), ...dropped.filter((row) => row.division !== startWith)];
+  for (const { resultId } of inOrder) await t.mutation(internal.unresolvedResults.remove, { resultId });
+  expect(await asked()).toEqual([]);
+  expect(JSON.parse((await t.query(api.results.byNames, { names: [name], pass })).json)).toMatchObject([{ age: "Junior Women's 63kg", total: 251 }]);
+});
+
 it('sends a name that stays unresolved to the back of the relink queue', async () => {
   const t = await backend();
   await t.mutation(internal.ingest.upsertLifters, { sightings: [sighting('10')] });

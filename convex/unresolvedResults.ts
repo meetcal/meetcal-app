@@ -130,14 +130,14 @@ export const remove = internalMutation({
     const repeats = personSettles(row) && editionItRepeats(row, await rowsOfName(ctx, nameKey)) !== undefined;
     if (row.identityConflict !== 'unmatched' && !repeats) throw new Error(`the source still lists result ${resultId}, so its next read would store it again: match it instead`);
     const deleted = await deleteResultRows(ctx, [row]);
-    const stored = await eventResultDocs(ctx, row.eventId);
-    const left = stored.filter((other) => resultKey(other) === resultKey(row) && sameEditionDates(other.date, row.date));
-    const [only] = left;
-    const named = stored.filter((other) => normalizeName(other.name) === nameKey);
-    if (left.length === 1 && only?.identityConflict === 'collision' && !repeatsWaitingResult(only, named)) {
+    const named = (await eventResultDocs(ctx, row.eventId)).filter((other) => normalizeName(other.name) === nameKey);
+    const edition = named.filter((other) => sameEditionDates(other.date, row.date));
+    const alone = edition.filter((other) => !edition.some((twin) => twin !== other && resultKey(twin) === resultKey(other)));
+    const released = alone.filter((only) => only.identityConflict === 'collision' && !repeatsWaitingResult(only, named));
+    if (released.length > 0) await queueRelink(ctx, nameKey);
+    for (const only of released) {
       const alsoRepeats = unresolvedResult(only) && editionItRepeats(only, await rowsOfName(ctx, nameKey)) !== undefined;
       await ctx.db.patch(only._id, { identityConflict: alsoRepeats ? 'waiting' : undefined });
-      await queueRelink(ctx, nameKey);
       await refresh(ctx, only);
     }
     return { deleted };
