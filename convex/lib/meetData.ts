@@ -3,6 +3,7 @@ import { ATHLETE_RESULTS_MAX, readAll } from './boundedRead';
 import { meetResultDocs, rosterDocs, sessionDocs, TIMELINE_READ_BATCH } from './meetReads';
 import type { QueryCtx } from '../_generated/server';
 import { isoDateOf } from './dates';
+import { groupBy } from './groupBy';
 import type { Doc } from '../_generated/dataModel';
 import { mapInBatches } from './concurrency';
 import { normalizeName } from './names';
@@ -212,13 +213,7 @@ function scheduleKey(sessionId: number, platform: string): string {
 }
 
 export function joinRoster(athletes: Doc<'athletes'>[], schedule: readonly ApiScheduleRow[]): RosterItem[] {
-  const bySession = new Map<string, ApiScheduleRow[]>();
-  for (const row of schedule) {
-    const key = scheduleKey(row.session_id, row.platform);
-    const list = bySession.get(key);
-    if (list) list.push(row);
-    else bySession.set(key, [row]);
-  }
+  const bySession = groupBy(schedule, (row) => scheduleKey(row.session_id, row.platform));
   const byName = [...athletes].sort((a, b) => compareCollated(a.name, b.name));
   const rowsOfAthlete = (athlete: Doc<'athletes'>) => (hasSession(athlete) ? (bySession.get(scheduleKey(athlete.sessionNumber!, athlete.sessionPlatform!)) ?? []) : []);
   return liftersAtRows(byName, rowsOfAthlete).map(({ athlete, row: s, j }) => ({

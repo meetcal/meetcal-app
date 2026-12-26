@@ -1,6 +1,7 @@
 import { yearOf } from './dates';
-import { attemptCounts } from './attempts';
+import { attemptCounts, attemptsOf } from './attempts';
 import type { Gender } from './gender';
+import { groupBy } from './groupBy';
 import { parseDivision, plausible, rowQpoints, rowSinclair } from './leaderboard';
 import { normalizeName } from './names';
 import type { ApiLiftingResult } from './results';
@@ -23,7 +24,7 @@ export type EditionSummary = {
 const bitsOf = (value: number) => (Object.is(value, -0) ? '-0' : String(value));
 
 function performanceKey(row: ApiLiftingResult): string {
-  const lifts = [row.body_weight, row.snatch1, row.snatch2, row.snatch3, row.cj1, row.cj2, row.cj3].map(bitsOf);
+  const lifts = [row.body_weight, ...attemptsOf(row)].map(bitsOf);
   return JSON.stringify([normalizeName(row.name), row.date, lifts]);
 }
 
@@ -38,10 +39,6 @@ export function onePerPerformance(rows: readonly ApiLiftingResult[]): ApiLifting
 
 export function bombedOut(row: ApiLiftingResult): boolean {
   return row.snatch_best <= 0 || row.cj_best <= 0 || row.total <= 0;
-}
-
-function attemptsOf(row: ApiLiftingResult): number[] {
-  return [row.snatch1, row.snatch2, row.snatch3, row.cj1, row.cj2, row.cj3];
 }
 
 function makeRate(rows: readonly ApiLiftingResult[]): number | null {
@@ -84,14 +81,7 @@ export function summarizeEdition(meet: string, year: string, rows: readonly ApiL
 }
 
 export function editionSummaries(meet: string, rows: readonly ApiLiftingResult[]): EditionSummary[] {
-  const byYear = new Map<string, ApiLiftingResult[]>();
-  for (const row of rows) {
-    const year = yearOf(row.date);
-    const edition = byYear.get(year);
-    if (edition) edition.push(row);
-    else byYear.set(year, [row]);
-  }
-  return [...byYear.entries()].map(([year, edition]) => summarizeEdition(meet, year, edition));
+  return [...groupBy(rows, (row) => yearOf(row.date))].map(([year, edition]) => summarizeEdition(meet, year, edition));
 }
 
 export function newestEditionFirst(a: EditionSummary, b: EditionSummary): number {

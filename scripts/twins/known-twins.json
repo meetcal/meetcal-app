@@ -1,6 +1,5 @@
 [
   ["convex/lib/history.ts#isMark", "convex/lib/meetData.ts#isTimelinePoint"],
-  ["convex/lib/meetSummary.ts#attemptsOf", "convex/lib/wrapped.ts#attemptsOf"],
   ["convex/lib/referenceFilters.ts#foldedFilter", "convex/lib/wrapped.ts#meetKey"],
   ["convex/mcpWorker.ts#sha256Of", "convex/scrapers/lib/wchDownload.ts#digest"],
   ["convex/scrapers/parse/homeNationRecords.ts#cell", "convex/scrapers/parse/wchRecords.ts#cellText"],
