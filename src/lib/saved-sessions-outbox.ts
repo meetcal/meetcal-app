@@ -31,8 +31,17 @@ export interface SavedSessionsOutbox {
   device?: string;
   local?: LocalEdit;
   marksLocalEdits?: true;
-  displaced?: Record<string, PendingSessionEntry & { by: number }>;
+  displaced?: DisplacedWrite[];
 }
+
+interface DisplacedWrite {
+  by: number;
+  key: string;
+  rev: number;
+  entry?: PendingSessionEntry;
+}
+
+const MAX_DISPLACED_WRITES = 200;
 
 export interface FlushResult {
   authExpired: boolean;
@@ -93,6 +102,15 @@ function parseEntry(entry: unknown): PendingSessionEntry | null {
   return { op, rev, meet: entryMeet, ...(body ? { session: body } : {}) };
 }
 
+function parseDisplaced(value: unknown): DisplacedWrite | null {
+  if (!isRecord(value) || typeof value.by !== 'number' || typeof value.key !== 'string') return null;
+  const entry = parseEntry(value.entry);
+  if (value.entry !== undefined && !entry) return null;
+  const rev = entry?.rev ?? value.rev;
+  if (typeof rev !== 'number' || !Number.isInteger(rev) || rev >= value.by) return null;
+  return { by: value.by, key: value.key, rev, ...(entry ? { entry } : {}) };
+}
+
 function parseOutbox(raw: string | null): SavedSessionsOutbox {
   if (!raw) return emptyOutbox();
   try {
@@ -124,14 +142,8 @@ function parseOutbox(raw: string | null): SavedSessionsOutbox {
     const local = parseLocalEdit(parsed.local);
     const outbox: SavedSessionsOutbox = { sessions, resets, nextRev, ...(device ? { device } : {}), ...(local ? { local } : {}) };
     if (parsed.marksLocalEdits === true) outbox.marksLocalEdits = true;
-    if (isRecord(parsed.displaced)) {
-      for (const [id, value] of Object.entries(parsed.displaced)) {
-        if (!isRecord(value) || typeof value.by !== 'number') continue;
-        const entry = parseEntry(value);
-        if (!entry || !(entry.rev < value.by)) continue;
-        outbox.displaced ??= {};
-        outbox.displaced[id] = { ...entry, by: value.by };
-      }
+    if (Array.isArray(parsed.displaced)) {
+      outbox.displaced = parsed.displaced.map(parseDisplaced).filter((write) => write !== null);
     }
     return outbox;
   } catch {
@@ -209,23 +221,36 @@ export function markSessionBatch(userId: string, sessions: SavedSession[], local
   return updateOutbox(userId, (outbox) => sessions.map((session) => queuePut(outbox, session)), local);
 }
 
+function displace(outbox: SavedSessionsOutbox, write: DisplacedWrite): void {
+  outbox.displaced = [...(outbox.displaced ?? []), write].slice(-MAX_DISPLACED_WRITES);
+}
+
 function displaceEntry(outbox: SavedSessionsOutbox, id: string, by: number): void {
   const entry = outbox.sessions[id];
-  if (entry) {
-    outbox.displaced ??= {};
-    outbox.displaced[id] = { ...entry, by };
-  }
+  if (entry) displace(outbox, { by, key: id, rev: entry.rev, entry });
   delete outbox.sessions[id];
 }
 
 function settleDisplaced(outbox: SavedSessionsOutbox, rev: number, refused: boolean): void {
-  for (const [id, { by, ...prior }] of Object.entries(outbox.displaced ?? {})) {
-    if (by !== rev) continue;
-    if (refused && !outbox.sessions[id] && !isCoveredByReset(prior.meet, prior.rev, outbox)) {
-      outbox.sessions[id] = prior;
+  const writes = outbox.displaced ?? [];
+  const replacedBy = writes.find((write) => write.rev === rev)?.by;
+  const replaced = writes.filter((write) => write.by === rev);
+  outbox.displaced = writes.filter((write) => write.rev !== rev && write.by !== rev);
+  for (const write of replaced) {
+    if (!refused) {
+      settleDisplaced(outbox, write.rev, false);
+      continue;
     }
-    delete outbox.displaced?.[id];
+    const by = replacedBy ?? newerQueuedRev(outbox, write);
+    if (by !== undefined) displace(outbox, { ...write, by });
+    else if (write.entry) outbox.sessions[write.key] = write.entry;
+    else outbox.resets[write.key] = write.rev;
   }
+}
+
+function newerQueuedRev(outbox: SavedSessionsOutbox, { key, rev, entry }: DisplacedWrite): number | undefined {
+  const queued = entry ? [outbox.sessions[key]?.rev, ...resetRevsFor(entry.meet, outbox)] : resetRevsFor(key, outbox);
+  return queued.find((other) => other !== undefined && other > rev);
 }
 
 export function markSessionDelete(userId: string, sessionId: string, meet: string, local?: LocalEdit): Promise<number> {
@@ -240,15 +265,16 @@ export function markSessionDelete(userId: string, sessionId: string, meet: strin
 export function markResetPending(userId: string, meet: string | null, local?: LocalEdit): Promise<number> {
   return updateOutbox(userId, (outbox) => {
     const rev = takeRev(outbox);
-    for (const [id, prior] of Object.entries(outbox.displaced ?? {})) {
-      if (meet === null || prior.meet === meet) delete outbox.displaced?.[id];
-    }
     for (const [id, entry] of Object.entries(outbox.sessions)) {
       if (meet !== null && entry.meet !== meet) continue;
       if (local) displaceEntry(outbox, id, rev);
       else delete outbox.sessions[id];
     }
-    if (meet === null) outbox.resets = {};
+    for (const [key, prior] of Object.entries(outbox.resets)) {
+      if (meet !== null && key !== meet) continue;
+      if (local) displace(outbox, { by: rev, key, rev: prior });
+      delete outbox.resets[key];
+    }
     outbox.resets[meet ?? RESET_ALL_MEETS] = rev;
     return rev;
   }, local);
@@ -256,21 +282,16 @@ export function markResetPending(userId: string, meet: string | null, local?: Lo
 
 export function clearSessionPending(userId: string, sessionId: string, rev: number, refused = false): Promise<void> {
   return updateOutbox(userId, (outbox) => {
-    if (outbox.displaced?.[sessionId]?.rev === rev) delete outbox.displaced[sessionId];
-    if (outbox.sessions[sessionId]?.rev === rev) {
-      delete outbox.sessions[sessionId];
-      settleDisplaced(outbox, rev, refused);
-    }
+    if (outbox.sessions[sessionId]?.rev === rev) delete outbox.sessions[sessionId];
+    settleDisplaced(outbox, rev, refused);
   });
 }
 
 function clearResetPending(userId: string, meet: string | null, rev: number, refused: boolean): Promise<void> {
   return updateOutbox(userId, (outbox) => {
     const key = meet ?? RESET_ALL_MEETS;
-    if (outbox.resets[key] === rev) {
-      delete outbox.resets[key];
-      settleDisplaced(outbox, rev, refused);
-    }
+    if (outbox.resets[key] === rev) delete outbox.resets[key];
+    settleDisplaced(outbox, rev, refused);
   });
 }
 

@@ -273,9 +273,9 @@ export function useSavedSessions() {
     isActive: store.isActive,
     getToken: () => getTokenRef.current(),
     readStoredSessions: () => readStoredSessions(),
-    removeSession,
+    removeSession: (sessionId) => removeSessionFor({ ...actionDeps, reload: () => {} }, sessionId),
     readSchedule: getMeetSchedule,
-  }), [clerkUserId, readStoredSessions, removeSession, store]);
+  }), [actionDeps, clerkUserId, readStoredSessions, store]);
 
   const runLoad = useCallback(() => loadSavedSessionsFor({
     ...actionDeps,

@@ -50,13 +50,19 @@ async function projectEdit(
   sessions: SavedSession[],
   edit: LocalEdit,
   nextRev: number,
+  isRetry = false,
 ): Promise<boolean> {
   try {
     if (!deps.isActive(userId)) return false;
     await deps.commitSessions(sessions);
     if (!deps.isActive(userId)) return false;
-    if ('ids' in edit) await recordSessionEdits(userId, edit.ids, edit.at);
-    else await recordSessionsReset(userId, edit.reset, edit.at);
+    try {
+      if ('ids' in edit) await recordSessionEdits(userId, edit.ids, edit.at);
+      else await recordSessionsReset(userId, edit.reset, edit.at);
+    } catch (error) {
+      if (!isRetry) throw error;
+      console.error('Saved sessions: could not record when an edit happened; sending it anyway', error);
+    }
     await finishLocalEdit(userId, nextRev);
     return true;
   } catch (error) {
@@ -95,12 +101,12 @@ export async function recoverSessions(
   const [stored, outbox] = await Promise.all([deps.readStoredSessions(force), readOutbox(userId)]);
   if (!deps.isActive(userId)) throw new Error('Saved sessions: account changed');
   if (!outbox.local) {
-    if (outbox.marksLocalEdits) return countPendingWrites(outbox) > 0 ? mergeServerSessions(stored, outbox) : stored;
-    await discardUncommittedRemovals(userId, outbox, stored);
-    return stored;
+    if (!outbox.marksLocalEdits) await discardUncommittedRemovals(userId, outbox, stored);
+    const queued = outbox.marksLocalEdits ? outbox : await readOutbox(userId);
+    return countPendingWrites(queued) > 0 ? mergeServerSessions(stored, queued) : stored;
   }
   const sessions = mergeServerSessions(stored, outbox);
-  if (!(await projectEdit(deps, userId, sessions, outbox.local, outbox.nextRev))) {
+  if (!(await projectEdit(deps, userId, sessions, outbox.local, outbox.nextRev, true))) {
     throw new Error('Saved sessions: local sync pending');
   }
   return sessions;
@@ -224,7 +230,7 @@ export async function saveSession(
 
     if (!options?.silent) captureSessionSaved(save.updatedSession, isUpdate);
 
-    if (rev === null) return true;
+    if (rev === null) return options?.editedAtMs === undefined;
     const refused = await syncSaves(deps, userId, [{ ...save, rev }]);
     return refused.length === 0;
   } catch (error) {
@@ -279,6 +285,7 @@ export async function removeSession(
       return { rev, found };
     });
     if (!removed) return removed === null;
+    if (removed.rev === null) return options?.editedAtMs === undefined;
     return await syncRemoval(deps, userId, sessionId, removed.rev, removed.found ? [removed.found] : []);
   } catch (error) {
     console.error('Error removing session:', error);
