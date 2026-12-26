@@ -2,6 +2,7 @@ import fs from "fs";
 import path from "path";
 
 import { SUBSCRIPTION_UNCHECKED_MESSAGE } from "@/lib/subscription-unchecked";
+import { readFromProject } from "@/test-support/project-files";
 
 const ROOT = path.join(__dirname, "..", "..");
 
@@ -110,7 +111,7 @@ describe("premium surfaces", () => {
 
   it("the app, Siri and the website say the same when the subscription could not be checked", () => {
     expect(intents).toContain(`"${SUBSCRIPTION_UNCHECKED_MESSAGE}"`);
-    expect(read("web/src/utils/api/pass.rs")).toContain(`"${SUBSCRIPTION_UNCHECKED_MESSAGE.replace(/\.$/, "")}"`);
+    expect(readFromProject("web", "src/utils/api/pass.rs")).toContain(`"${SUBSCRIPTION_UNCHECKED_MESSAGE.replace(/\.$/, "")}"`);
   });
 
   it("the premium tables are only fetched by the gated lookups", () => {

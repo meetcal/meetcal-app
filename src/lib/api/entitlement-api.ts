@@ -1,11 +1,11 @@
-import { type AccessPass } from '@/lib/api/premium-queries';
+import { ENTITLEMENT_CHECK_TIMEOUT_MS, type AccessPass } from '@/lib/api/premium-queries';
 import { requireToken, userCall } from '@/lib/api/meetcal-api';
 import { assertHasFields } from '@/lib/api/api-validators';
 
 export async function refreshServerEntitlement(token: string): Promise<{ active: boolean }> {
   const authToken = requireToken(token, 'refreshServerEntitlement');
   const row = assertHasFields(
-    await userCall('/users/me/entitlement', 'entitlements:refresh', 'action', authToken),
+    await userCall('/users/me/entitlement', 'entitlements:refresh', 'action', authToken, {}, ENTITLEMENT_CHECK_TIMEOUT_MS),
     '/users/me/entitlement',
     ['active'],
   );

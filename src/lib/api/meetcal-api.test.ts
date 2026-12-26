@@ -22,6 +22,7 @@ import { SUBSCRIBER_PASS, subscribeTestUser } from '@/test-support/subscriber';
 import { freshAnswer } from '@/test-support/fresh-answer';
 import { athleteRow, meetRow, resultRow } from '@/test-support/wire-rows';
 import { deferred } from '@/test-support/async';
+import { setConnected } from '@/test-support/network';
 import { fetchApiAthletes, fetchApiAthletesWithSession, fetchApiMeetPackageConditional, fetchApiRecentResultsByNames, fetchApiResultsByNames, searchApi } from '@/test-support/promised';
 
 beforeEach(subscribeTestUser);
@@ -1128,6 +1129,35 @@ describe('premium reads and the access pass', () => {
     const read = expect(fetchApiRecords()).rejects.toBeInstanceOf(SubscriptionUnchecked);
     await jest.advanceTimersByTimeAsync(ACCESS_PASS_LAST_WAIT_MS);
     await read;
+  });
+
+  it('asks again at the first retry after a check that never answered', async () => {
+    jest.useFakeTimers();
+    let isHealthy = false;
+    const { dataCalls } = installTransport((call) => {
+      if (call.fn === 'reference:records') return { etag: '"r1"', json: '[]' };
+      if (isHealthy) return { pass: 'fresh', rotatesAt: Date.now() + 86_400_000 };
+      return call.fn === 'accessPass:pass' ? failingAfter(500, 403) : never();
+    });
+    setAccessPassSource(() => loadAccessPass(async () => 'clerk-token'));
+    const read = expect(fetchApiRecords()).rejects.toBeInstanceOf(SubscriptionUnchecked);
+    await jest.advanceTimersByTimeAsync(ACCESS_PASS_TIMEOUT_MS + ACCESS_PASS_LAST_WAIT_MS);
+    await read;
+    isHealthy = true;
+    await expect(fetchApiRecords()).resolves.toEqual([]);
+    expect(dataCalls().at(-1)?.args.pass).toBe('fresh');
+  });
+
+  it('blames the connection when the phone loses it during a check', async () => {
+    jest.useFakeTimers();
+    installTransport((call) => (call.fn === 'accessPass:pass' ? failingAfter(300, 403) : never()));
+    setAccessPassSource(() => loadAccessPass(async () => 'clerk-token'));
+    const read = expect(fetchApiRecords()).rejects.toEqual(new TypeError('Network request failed'));
+    await jest.advanceTimersByTimeAsync(5000);
+    setConnected(false);
+    await jest.advanceTimersByTimeAsync(ACCESS_PASS_LAST_WAIT_MS);
+    await read;
+    setConnected(true);
   });
 
   it('never sends a read the server gives no pass for, and fails it as the server would have', async () => {

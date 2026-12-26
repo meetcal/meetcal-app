@@ -79,14 +79,15 @@ function accessPassRequired(call: ApiCall): MeetCalApiError {
   return new MeetCalApiError(`${call.kind} ${call.path} failed with 401`, 401, body);
 }
 
-const withoutPass = (refusal: ApiFailure) => Effect.mapError(({ problem }: { problem: PassProblem }): ApiFailure => {
-  if (problem === 'refused') return refusal;
-  return problem === 'unchecked' ? requestDropped(new SubscriptionUnchecked()) : connectionFailure();
-});
-
 const isPassRefusal = (failure: ApiFailure) => failure instanceof MeetCalApiError && (failure.status === 401 || failure.status === 403);
 
 const failWhenOffline = Effect.promise(() => isNetworkAvailable()).pipe(Effect.flatMap((online) => (online ? Effect.void : Effect.fail(connectionFailure()))));
+
+const withoutPass = (refusal: ApiFailure) => Effect.catch(({ problem }: { problem: PassProblem }): Effect.Effect<never, ApiFailure> => {
+  if (problem === 'refused') return Effect.fail(refusal);
+  if (problem === 'unreachable') return Effect.fail(connectionFailure());
+  return failWhenOffline.pipe(Effect.andThen(Effect.fail(requestDropped(new SubscriptionUnchecked()))));
+});
 
 const passAfterWaiting = (call: ApiCall) =>
   failWhenOffline.pipe(
@@ -203,6 +204,7 @@ export function userCall(
   kind: ApiCall['kind'],
   token: string,
   args: Record<string, unknown> = {},
+  timeoutMs?: number,
 ): Promise<unknown> {
-  return request({ path, fn, kind, args, token });
+  return request({ path, fn, kind, args, token }, timeoutMs);
 }

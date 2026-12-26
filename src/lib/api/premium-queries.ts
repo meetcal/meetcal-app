@@ -41,6 +41,7 @@ export type AccessPass = { pass: string; rotatesAt: number };
 
 export const ACCESS_PASS_TIMEOUT_MS = 3000;
 export const ACCESS_PASS_LAST_WAIT_MS = 8000;
+export const ENTITLEMENT_CHECK_TIMEOUT_MS = ACCESS_PASS_LAST_WAIT_MS - 1000;
 export const ACCESS_PASS_RETRY_AFTER_MS = 30_000;
 export const ACCESS_PASS_MIN_HOLD_MS = 5 * 60 * 1000;
 export const ACCESS_PASS_READY_TIMEOUT_MS = 5000;
