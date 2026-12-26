@@ -4,7 +4,7 @@ use serde_json::json;
 
 use crate::utils::backend::{FunctionError, queries, query};
 use crate::utils::cell::Cell;
-use crate::utils::format::date_range;
+use crate::utils::format::{address_parts, date_range};
 use crate::utils::names::{NameKind, not_found};
 use crate::utils::output::{self, Report, Rows, column, export_only};
 use meetcal_wire::answers::Meet;
@@ -65,25 +65,13 @@ pub(crate) fn report(meet: &Meet) -> Report {
     Report::new().list("meet", Rows::one(columns, cells))
 }
 
-pub(crate) fn is_unknown_meet(error: &anyhow::Error) -> bool {
+fn is_unknown_meet(error: &anyhow::Error) -> bool {
     FunctionError::status_of(error) == Some(404)
 }
 
-pub(crate) fn address(meet: &Meet) -> String {
-    let state_zip = [meet.venue_state.trim(), meet.venue_zip.trim()]
-        .into_iter()
-        .filter(|part| !part.is_empty())
-        .collect::<Vec<_>>()
-        .join(" ");
-    [
-        meet.venue_street.trim(),
-        meet.venue_city.trim(),
-        state_zip.as_str(),
-    ]
-    .into_iter()
-    .filter(|part| !part.is_empty())
-    .collect::<Vec<_>>()
-    .join(", ")
+fn address(meet: &Meet) -> String {
+    let state_zip = address_parts(&[&meet.venue_state, &meet.venue_zip], " ");
+    address_parts(&[&meet.venue_street, &meet.venue_city, &state_zip], ", ")
 }
 
 #[cfg(test)]
@@ -111,18 +99,13 @@ mod tests {
     fn address_joins_the_parts_it_has() {
         let mut meet = Meet {
             name: "Test Meet".to_string(),
-            federation: "USAW".to_string(),
-            status: "upcoming".to_string(),
             start_date: "2026-10-03".to_string(),
             end_date: "2026-10-03".to_string(),
-            time_zone: "America/New_York".to_string(),
-            venue_name: "Arena".to_string(),
             venue_street: "1 Main St".to_string(),
             venue_city: "Orlando".to_string(),
             venue_state: "FL".to_string(),
             venue_zip: "32801".to_string(),
-            venue_map_pdf_url: None,
-            venue_map_apple_url: None,
+            ..Meet::default()
         };
         assert_eq!(address(&meet), "1 Main St, Orlando, FL 32801");
         meet.venue_street.clear();
