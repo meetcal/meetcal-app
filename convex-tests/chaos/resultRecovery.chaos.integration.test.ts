@@ -652,6 +652,45 @@ it('keeps the known lifter\'s club, bests and member page free of a result match
   expect(await elite()).toEqual([]);
 });
 
+const enter = (t: Awaited<ReturnType<typeof backend>>, rows: { meet: string; name: string; memberId: string; club: string }[]) => t.run(async (ctx) => {
+  for (const row of rows) await ctx.db.insert('athletes', { ...row, age: 25, wso: 'Fixture', gender: 'Women', weightClass: '63kg', entryTotal: 0, adaptive: false });
+});
+const clubStatsAt = (t: Awaited<ReturnType<typeof backend>>, at: string, club: string) => t.query(api.reference.clubMeetStats, { meet: at, club, pass });
+
+it('counts one lifter once under two spellings of their name at a meet', async () => {
+  const t = await backend();
+  const zoe = { ...first, name: 'Zoe Last', snatchBest: 60, total: 140 };
+  const other = 'Avery Vale-Smith';
+  await t.mutation(internal.ingest.upsertLiftingResults, { rows: [first, { ...first, name: other }, zoe] });
+  await t.run(async (ctx) => {
+    await ctx.db.insert('lifter_memberships', { membership: '500010', athleteId: '10' });
+    for (const row of await ctx.db.query('lifting_results').collect()) if (row.name !== zoe.name) await ctx.db.patch(row._id, { lifterId: '10', lifterMatch: 'history' });
+  });
+  await t.mutation(internal.ingest.upsertLifters, { sightings: [sighting('10'), { ...sighting('10'), name: other }] });
+  await enter(t, [{ meet, name, memberId: '500010', club: 'Harbor WL' }, { meet, name: other, memberId: '500010', club: 'Harbor WL' }, { meet, name: zoe.name, memberId: '500099', club: 'Lakeside WL' }]);
+  expect(await clubStatsAt(t, meet, 'Harbor WL')).toMatchObject({ total_weight_lifted: 143, athlete_results: [{ total: 143, total_medal: 'gold' }] });
+  expect(await clubStatsAt(t, meet, 'Lakeside WL')).toMatchObject({ athlete_results: [{ total: 140, total_medal: 'silver' }] });
+});
+
+it('counts a result matched to someone else with that person\'s other unlinked results', async () => {
+  const t = await matchedToAnother();
+  const juniors = { ...heavier, age: "Junior Women's 63kg" };
+  const prior = { ...heavier, eventId: '900000', meet: 'Earlier Open', date: '2026-02-13', snatchBest: 130, total: 270 };
+  await t.mutation(internal.ingest.upsertLiftingResults, { rows: [prior, juniors] });
+  await t.run((ctx) => ctx.db.insert('lifter_memberships', { membership: '500010', athleteId: '10' }));
+  await enter(t, [{ meet, name, memberId: '500010', club: 'Harbor WL' }]);
+  expect(await clubStatsAt(t, meet, 'Harbor WL')).toMatchObject({ total_weight_lifted: 143, athlete_results: [{ total: 143 }] });
+  await enter(t, [{ meet, name, memberId: '', club: 'Summit WL' }]);
+  expect(await clubStatsAt(t, meet, 'Summit WL')).toMatchObject({ total_weight_lifted: 251, athlete_results: [{ total: 251, is_pr: false }] });
+  const later = { ...heavier, eventId: '910002', meet: 'Lakeside Open', date: '2026-10-01', snatchBest: 120, total: 260 };
+  await t.mutation(internal.ingest.upsertLiftingResults, { rows: [later] });
+  await t.run(async (ctx) => {
+    for (const row of await ctx.db.query('lifting_results').collect()) if (row.meet === prior.meet) await ctx.db.delete(row._id);
+  });
+  await enter(t, [{ meet: later.meet, name, memberId: '', club: 'Summit WL' }]);
+  expect(await clubStatsAt(t, later.meet, 'Summit WL')).toMatchObject({ athlete_results: [{ total: 260, is_pr: true }] });
+});
+
 it('sends a name that stays unresolved to the back of the relink queue', async () => {
   const t = await backend();
   await t.mutation(internal.ingest.upsertLifters, { sightings: [sighting('10')] });
