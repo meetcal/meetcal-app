@@ -57,7 +57,7 @@ Run before opening or updating a PR that touches this folder:
 | Gate | Command | Pass when |
 |---|---|---|
 | Rust | `mise run check-all` (without `mise`, `bun run verify` from the root runs the same Cargo checks) | Exit 0 |
-| Release build | `CLERK_PUBLISHABLE_KEY=pk_test_e2e mise exec -- trunk build --release --locked` | Exit 0 |
+| Release build | `CLERK_PUBLISHABLE_KEY=pk_test_e2e POSTHOG_API_KEY=phc_test_placeholder mise exec -- trunk build --release --locked` | Exit 0 |
 | Config | `npm run test:config` | Exit 0 |
 | Browser tests | `npm run typecheck` then `npm run test:e2e` | Exit 0; WebKit runs in CI if it is not installed locally |
 

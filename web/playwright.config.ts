@@ -23,6 +23,10 @@ export default defineConfig({
     : "list",
   use: {
     baseURL,
+    storageState: {
+      cookies: [],
+      origins: [{ origin: baseURL, localStorage: [{ name: "meetcal:website-analytics:v1", value: "decline" }] }],
+    },
     screenshot: "only-on-failure",
     trace: "on-first-retry",
   },

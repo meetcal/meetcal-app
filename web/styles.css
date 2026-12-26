@@ -54,6 +54,8 @@
 
 html {
     -webkit-text-size-adjust: 100%;
+    --analytics-height: 0px;
+    scroll-padding-bottom: var(--analytics-height);
 }
 
 body {
@@ -160,7 +162,7 @@ body::before {
 .app-prerendered:not(:empty) ~ .app-loading {
     position: fixed;
     right: 12px;
-    bottom: 12px;
+    bottom: calc(12px + var(--analytics-height));
     left: 12px;
     z-index: 20;
     min-height: 0;
@@ -2007,19 +2009,117 @@ main > div:has(> h4) > p {
 
 .footer-legal {
     display: flex;
+    flex-wrap: wrap;
     justify-content: center;
     gap: 4px;
 }
 
-.footer-legal a {
+.footer-legal :is(a, button) {
     padding: 8px 11px;
     font-size: 0.85rem;
     color: var(--footer-muted);
     transition: color 0.15s ease;
 }
 
-.footer-legal a:hover {
+.footer-legal :is(a, button):hover {
     color: #fff;
+}
+
+body > .analytics-preferences {
+    display: block;
+    margin: 0 auto;
+    padding: 12px;
+    color: var(--text-secondary);
+    font-size: 0.85rem;
+}
+
+@media screen {
+    body { padding-bottom: var(--analytics-height); }
+}
+
+.analytics-banner:not([hidden]) {
+    position: fixed;
+    inset: auto 0 0;
+    z-index: 15;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    gap: 32px;
+    max-height: 80dvh;
+    overflow: auto;
+    padding: 16px 48px max(16px, env(safe-area-inset-bottom));
+    border-top: 1px solid var(--border);
+    background: var(--card);
+    box-shadow: 0 -5px 24px rgba(0, 0, 0, 0.08);
+    font-size: 0.9rem;
+    line-height: 1.45;
+}
+
+.analytics-banner strong {
+    font-size: 1rem;
+    letter-spacing: -0.02em;
+}
+
+.analytics-banner p {
+    max-width: 68ch;
+    margin: 4px 0 0;
+    color: var(--text-secondary);
+}
+
+.analytics-banner a {
+    color: var(--text);
+    white-space: nowrap;
+    text-decoration: underline;
+    text-underline-offset: 3px;
+}
+
+.analytics-banner [aria-live]:not(:empty) {
+    margin-top: 6px;
+    font-weight: 600;
+}
+
+.analytics-actions {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 10px;
+}
+
+.analytics-actions button {
+    min-height: 44px;
+    padding: 0 22px;
+    border-radius: 999px;
+    color: #fff;
+    background: var(--accent-deep);
+    font-weight: 650;
+}
+
+.analytics-actions button:hover { background: var(--accent-ink); }
+
+.analytics-close {
+    position: absolute;
+    top: 4px;
+    right: 4px;
+    width: 44px;
+    height: 44px;
+    color: var(--text-secondary);
+    font-size: 1.4rem;
+}
+
+.analytics-close:hover { color: var(--text); }
+
+@media (max-width: 740px) {
+    .analytics-banner:not([hidden]) {
+        display: grid;
+        gap: 14px;
+        padding-inline: 20px;
+    }
+
+    .analytics-banner strong {
+        display: block;
+        padding-right: 32px;
+    }
+
+    .analytics-actions button { padding: 0 8px; }
 }
 
 @media (max-width: 880px) {

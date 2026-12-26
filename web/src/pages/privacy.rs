@@ -15,7 +15,7 @@ pub fn PrivacyPolicy() -> impl IntoView {
                 <h1>"Privacy Policy"</h1>
 
                 <div>
-                    <p>"Effective Date: October 12, 2026"</p>
+                    <p>"Effective Date: December 26, 2026"</p>
 
                     <h2>"1. Overview"</h2>
 
@@ -37,7 +37,13 @@ pub fn PrivacyPolicy() -> impl IntoView {
                         <li>"Messages and other information you provide when contacting us for support or exercising a privacy right."</li>
                     </ul>
 
-                    <p>"We and our analytics provider may use cookies, local storage, or similar technologies to maintain sessions, remember settings, measure usage, and understand product performance. MeetCal does not currently provide a separate analytics preference control on the website. Browser or device privacy controls may limit some storage or tracking, but they may not prevent all analytics collection and can affect some features."</p>
+                    <p>"We and our analytics provider may use cookies, local storage, or similar technologies to maintain sessions, remember settings, measure usage, and understand product performance."</p>
+
+                    <p>"Website analytics are off by default. If you select Accept, we share page names and app store clicks with PostHog to improve MeetCal. We do not send search terms or sign-in codes, use tracking cookies, or record your sessions for website analytics. PostHog receives your IP address and browser headers when it processes these requests."</p>
+
+                    <p>"We save your choice in this browser’s local storage. To change it, open Cookie Preferences in the website footer. Select Decline to stop future analytics requests. This choice does not affect analytics in the mobile app."</p>
+
+                    <p>"Browser or device privacy controls may limit some storage or tracking, but they may not prevent all analytics collection and can affect some features."</p>
 
                     <h2>"3. How We Use Information"</h2>
 
