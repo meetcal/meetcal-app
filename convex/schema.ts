@@ -342,6 +342,7 @@ export default defineSchema({
     meet: v.string(),
     userId: v.string(),
     previewHash: v.optional(v.string()),
+    revisionChecked: v.optional(v.boolean()),
     contactEmail: v.optional(v.string()),
     options: builderOptionsValidator,
     edits: v.array(builderEditValidator),

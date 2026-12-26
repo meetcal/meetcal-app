@@ -208,6 +208,17 @@ describe('publish', () => {
     expect(await failureOf(call(saveDraft, work))).toMatchObject(refused);
 
     expect(await call(approve, { publicationId: String(submitted?._id) })).toMatchObject({ status: 'approved' });
+    expect(await store.as('user_b')(saveDraft, work)).toMatchObject({ meet: MEET });
+  });
+
+  it('keeps a submission that sent its revisions from being replaced by a site that sends none', async () => {
+    const store = server();
+    await submit(store);
+    expect(await failureOf(store.as('user_a')(publish, { meet: MEET, options: options({ platforms: ['Red', 'Blue'] }), edits: [], baseVersion: null }))).toMatchObject({
+      status: 409,
+      error: expect.stringContaining('new tab'),
+    });
+    expect(store.rows('schedule_publications')).toMatchObject([{ status: 'pending', options: options() }]);
   });
 
   it("puts an organizer's publish live at once", async () => {

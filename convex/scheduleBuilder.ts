@@ -222,7 +222,7 @@ async function draftOf(ctx: QueryCtx, userId: string, meet: string) {
 }
 
 export const expectedDraftValidator = v.optional(v.union(v.number(), v.null()));
-const REFRESH_BUILDER = 'Open Schedule Builder in a new tab before saving, deleting or publishing. Keep this tab open for your edits.';
+export const REFRESH_BUILDER = 'Open Schedule Builder in a new tab before saving, deleting or publishing. Keep this tab open for your edits.';
 
 function draftRevision(row: Doc<'schedule_drafts'> | null) {
   return row && ('deletedAt' in row ? row.deletedAt : row.updatedAt);
