@@ -1,12 +1,5 @@
-import type * as Effect from 'effect/Effect';
-
-import { promised } from '@/lib/effects';
 import * as savedSessionsOutbox from '@/lib/saved-sessions-outbox';
-
-const promising =
-  <Asked extends readonly unknown[], A, E>(work: (...asked: Asked) => Effect.Effect<A, E>) =>
-  (...asked: Asked): Promise<A> =>
-    promised(work(...asked));
+import { promising } from '@/test-support/promising';
 
 export const promisedOutbox = (outbox: typeof savedSessionsOutbox) => ({
   ...outbox,
@@ -18,6 +11,7 @@ export const promisedOutbox = (outbox: typeof savedSessionsOutbox) => ({
   clearSessionPending: promising(outbox.pendingSessionCleared),
   finishLocalEdit: promising(outbox.localEditFinished),
   adoptPreOutboxSessions: promising(outbox.preOutboxSessionsAdopted),
+  requeueLostSessions: promising(outbox.lostSessionsRequeued),
   flushOutbox: promising(outbox.outboxFlushed),
 });
 
@@ -32,5 +26,6 @@ export const {
   clearSessionPending,
   finishLocalEdit,
   adoptPreOutboxSessions,
+  requeueLostSessions,
   flushOutbox,
 } = promisedOutbox(savedSessionsOutbox);

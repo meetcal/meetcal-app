@@ -7,7 +7,7 @@ import type { SavedSession } from "@/lib/saved-sessions-store";
 import { mockDeleteSavedSession as mockDelete, mockDeleteSavedSessions as mockDeleteAll, mockPutSavedSession as mockPut } from "@/test-support/mocked-saved-sessions-api";
 import { MeetCalApiError } from "@/lib/api/meetcal-api";
 import { capAthleteNames, countPendingWrites, getSavedSessionsOutboxKey, mergeServerSessions, RESET_ALL_MEETS, sessionPutQueued, toSavedSessionBody } from "@/lib/saved-sessions-outbox";
-import { adoptPreOutboxSessions, clearSessionPending, finishLocalEdit, flushOutbox, markResetPending, markSessionBatch, markSessionDelete, markSessionPut, readOutbox } from "@/test-support/promised-outbox";
+import { adoptPreOutboxSessions, clearSessionPending, finishLocalEdit, flushOutbox, markResetPending, markSessionBatch, markSessionDelete, markSessionPut, readOutbox, requeueLostSessions } from "@/test-support/promised-outbox";
 import { newDeviceId } from "@/lib/device-id";
 import { describeTokenClaims, tokenBelongsTo } from "@/lib/token-claims";
 import { itemAt, valueAt } from "@/test-support/checked-access";
@@ -234,6 +234,20 @@ describe("install id for the server's write ordering", () => {
       { device: expect.any(String), rev: newer, ackThrough: older - 1 },
       { device: expect.any(String), rev: older, ackThrough: older - 1 },
     ]);
+  });
+
+  it("does not report an edit as answered while an older one still waits to be sent", async () => {
+    const waiting = await markSessionPut(USER, session("a"));
+    const next = await markSessionPut(USER, session("b"));
+    mockPut.mockRejectedValueOnce(new MeetCalApiError("unavailable", 500, ""));
+
+    expect(await flushOutbox(USER, getToken)).toMatchObject({ delivered: 1, remaining: 1 });
+
+    expect(mockPut).toHaveBeenLastCalledWith(TOKEN, "b", expect.anything(), {
+      device: expect.any(String),
+      rev: next,
+      ackThrough: waiting - 1,
+    });
   });
 
   it("holds the queue when storage will not keep the id", async () => {
@@ -761,6 +775,26 @@ describe("flushOutbox", () => {
 
     expect(mockDeleteAll).toHaveBeenCalledTimes(1);
     expect(result.remaining).toBe(2);
+  });
+
+  it("sends the other sessions from before the outbox when the server refuses one", async () => {
+    await adoptPreOutboxSessions(USER, true, [session("refused"), session("fine")]);
+    mockPut.mockRejectedValueOnce(new MeetCalApiError("too long", 400, ""));
+
+    expect(await flushOutbox(USER, getToken)).toMatchObject({ delivered: 1, remaining: 0 });
+
+    expect(mockPut.mock.calls.map(([, id]) => id)).toEqual(["refused", "fine"]);
+    expect((await readOutbox(USER)).sessions).toEqual({ refused: expect.objectContaining({ adopted: "refused" }) });
+  });
+
+  it("keeps an edit made after the queue was lost when the older copy is queued again", async () => {
+    const rev = await markSessionPut(USER, session("a", { notes: "newer" }));
+
+    await requeueLostSessions(USER, [session("a", { notes: "older" }), session("b")]);
+
+    const { sessions } = await readOutbox(USER);
+    expect(sessions.a).toMatchObject({ rev, session: { notes: "newer" } });
+    expect(sessions.b).toMatchObject({ op: "put", adopted: "unsent" });
   });
 
   it("keeps a refused session from before the outbox on this device when the first write of that fails", async () => {

@@ -55,11 +55,7 @@ import { networkRequired } from '@/lib/database/tagged-read';
 import { promised } from '@/lib/effects';
 import { sessionsCommitted, storedSessions, storedSessionsRemoved } from '@/lib/saved-sessions-store';
 import { sessionEditsRecorded, sessionEditTimes, sessionsResetRecorded } from '@/lib/session-edit-times';
-
-const promising =
-  <Asked extends readonly unknown[], A, E>(work: (...asked: Asked) => Effect.Effect<A, E>) =>
-  (...asked: Asked): Promise<A> =>
-    promised(work(...asked));
+import { promising } from '@/test-support/promising';
 
 export const saveAthleteHistoryBatch = promising(athleteHistoriesSaved);
 export const findAthleteNamesWithoutHistory = promising(namesWithoutHistory);

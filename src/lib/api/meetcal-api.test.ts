@@ -771,6 +771,8 @@ describe('meetcal API client error and auth boundaries', () => {
       await expect(deleteSavedSessions('clerk-token', 'Meet')).rejects.toThrow('deleteSavedSessions');
       installTransport(answer({ deleted_count: '4' }));
       await expect(deleteSavedSessions('clerk-token')).rejects.toThrow('deleteSavedSessions');
+      installTransport(answer({ deleted_count: -1 }));
+      await expect(deleteSavedSessions('clerk-token')).rejects.toThrow('deleteSavedSessions');
       installTransport(answer([]));
       await expect(deleteSavedSessions('clerk-token')).rejects.toThrow('expected an object response');
     });
