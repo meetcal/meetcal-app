@@ -1807,6 +1807,27 @@ describe("destructive writes: resets, removals and batch saves", () => {
     expect(hook.current.syncFailed).toBe(false);
   });
 
+  it.each([true, false])("keeps showing an unconfirmed removal when the list read it interrupted fails (stored: %s)", async (lands) => {
+    const hook = await mountWithTwoMeets();
+    let fail = () => {};
+    mockFetchSavedSessions.mockImplementationOnce(() => new Promise((_resolve, reject) => { fail = () => reject(new Error("offline")); }));
+    let loading = Promise.resolve();
+    await act(async () => { loading = hook.current.loadSavedSessions(); });
+    await flushEffects();
+    const write = jest.mocked(AsyncStorage.setItem);
+    const original = write.getMockImplementation()!;
+    write.mockImplementationOnce(async (key, value) => {
+      if (lands) await original(key, value);
+      const error = new Error("storage unavailable");
+      for (let i = 0; i < 3; i += 1) jest.mocked(AsyncStorage.getItem).mockRejectedValueOnce(error);
+      throw error;
+    });
+    await act(async () => { expect(await hook.current.removeSession("Test-Meet-1-Red")).toBe(true); });
+    await act(async () => { fail(); await loading; });
+    expect(hook.current.savedSessions.map(({ id }) => id)).toEqual(["Other-Meet-1-Red"]);
+    expect(hook.current.syncFailed).toBe(true);
+  });
+
   it("shows the stored list after switching accounts while a removal still cannot be stored", async () => {
     const hook = await mountWithTwoMeets();
     const write = jest.mocked(AsyncStorage.setItem);

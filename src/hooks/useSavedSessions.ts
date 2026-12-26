@@ -201,14 +201,16 @@ export function useSavedSessions() {
     try {
       const outbox = await readOutbox(activeUserId);
       if (activeUserIdRef.current !== activeUserId) return;
-      pendingWriteCountRef.current = countPendingWrites(outbox) + (outbox.refusedRev === undefined ? 0 : 1);
+      const unsent = countPendingWrites(outbox);
+      const reloadReportsRefusal = unsent === 0 && Boolean(clerkUserId);
+      pendingWriteCountRef.current = unsent + (outbox.refusedRev === undefined ? 0 : 1);
       if (pendingWriteCountRef.current === 0) setHasUnsentWrites(showsUnconfirmedEditRef.current);
-      else if (!syncExpected && !isAwaitingSignInRef.current && !outbox.local && !isFlushing(activeUserId)) setHasUnsentWrites(true);
+      else if (!syncExpected && !reloadReportsRefusal && !isAwaitingSignInRef.current && !outbox.local && !isFlushing(activeUserId)) setHasUnsentWrites(true);
     } catch (error) {
       console.error('Saved sessions: could not read the outbox', error);
       if (activeUserIdRef.current === activeUserId) setHasUnsentWrites(pendingWriteCountRef.current > 0 || showsUnconfirmedEditRef.current);
     }
-  }, [activeUserId]);
+  }, [activeUserId, clerkUserId]);
 
   useEffect(() => {
     isAwaitingSignInRef.current = !clerkUserId;
@@ -243,7 +245,7 @@ export function useSavedSessions() {
       pendingWriteCountRef.current = result.remaining;
       if (result.authExpired) setAuthExpired(true);
       else if (result.delivered > 0) setAuthExpired(false);
-      await refreshPendingCount(result.remaining === 0);
+      await refreshPendingCount();
     }
     return result;
   }, [activeUserId, clerkUserId, mutationQueue, readStoredSessions, refreshPendingCount, store]);
