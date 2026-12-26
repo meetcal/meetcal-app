@@ -6,11 +6,11 @@ import {
   fetchAthletesWithSession,
   fetchRecentAthleteHistoryForNames,
 } from "@/lib/database/queries";
-import { saveAthleteHistoryBatch } from "@/lib/database/athlete-history-store";
 import { saveMeetAthletes } from "@/lib/database/meet-data-saves";
 import { saveSessionAthletes } from "@/lib/database/session-roster-cache";
 import { ATTEMPT_HISTORY_YEARS, getHistoryCutoffDate } from "@/utils/dateTime";
 import { flushEffects } from "@/test-support/async";
+import { athleteHistoriesSaved } from "@/lib/database/athlete-history-store";
 
 void [Animated, Pressable, ScrollView];
 
@@ -25,7 +25,7 @@ jest.mock("@/lib/database/session-roster-cache", () => ({
 }));
 jest.mock("@/lib/database/athlete-history-store", () => ({
   getAllCachedLiftingResultsForAthletes: jest.fn(async () => ({})),
-  saveAthleteHistoryBatch: jest.fn(async () => 0),
+  athleteHistoriesSaved: jest.fn(),
 }));
 jest.mock("@/lib/database/meet-data-saves", () => ({ saveMeetAthletes: jest.fn(async () => {}) }));
 jest.mock("@/lib/database/queries", () => ({
@@ -83,7 +83,7 @@ describe("attempt estimator history fetch", () => {
       getHistoryCutoffDate(ATTEMPT_HISTORY_YEARS),
     );
 
-    expect(saveAthleteHistoryBatch).not.toHaveBeenCalled();
+    expect(athleteHistoriesSaved).not.toHaveBeenCalled();
 
     await act(async () => {
       tree.unmount();

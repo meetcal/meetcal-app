@@ -1,5 +1,5 @@
 import { MeetCalApiTimeoutError } from '@/lib/api/meetcal-api';
-import { fetchApiMeetPackageConditional, MEET_PACKAGE_INCLUDE, MEET_PACKAGE_TIMEOUT_MS } from '@/lib/api/meet-package-api';
+import { MEET_PACKAGE_INCLUDE, MEET_PACKAGE_TIMEOUT_MS } from '@/lib/api/meet-package-api';
 import { REQUEST_INACTIVITY_TIMEOUT_MS } from '@/lib/api/network-policy';
 import { resetServerClockForTests } from '@/lib/api/server-clock';
 import { setApiTransportForTests } from '@/lib/api/transport';
@@ -7,6 +7,7 @@ import { taggedAnswer } from '@/test-support/json-transport-stub';
 import { answer, installTransport } from '@/test-support/recording-transport';
 import { SUBSCRIBER_PASS, subscribeTestUser } from '@/test-support/subscriber';
 import { athleteRow, PACKAGE_MEET, resultRow } from '@/test-support/wire-rows';
+import { fetchApiMeetPackageConditional } from '@/test-support/promised';
 
 describe('the meet package', () => {
   beforeEach(() => {

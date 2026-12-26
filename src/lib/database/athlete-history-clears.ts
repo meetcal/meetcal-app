@@ -91,7 +91,7 @@ export const historyExclusiveToRosterPruned = Effect.fnUntraced(function* (
   return yield* athletesRemoved(storageKeys, exclusive);
 });
 
-const orphanedHistoryPruned = Effect.fnUntraced(function* (keepNames: readonly string[]) {
+const orphansPruned = Effect.fnUntraced(function* (keepNames: readonly string[]) {
   const storageKeys = yield* storage(() => AsyncStorage.getAllKeys());
   const withStoredData = athleteNamesWithStoredDataInListing(storageKeys);
   if (withStoredData.size === 0) return 0;
@@ -108,11 +108,8 @@ const orphanedHistoryPruned = Effect.fnUntraced(function* (keepNames: readonly s
   return yield* athletesRemoved(storageKeys, orphaned);
 });
 
-export function pruneOrphanedAthleteHistory(options?: { keepNames?: readonly string[] }): Promise<number> {
-  return promised(
-    orphanedHistoryPruned(options?.keepNames ?? []).pipe(Effect.catch(loggedAs(0, 'Error pruning orphaned athlete history:'))),
-  );
-}
+export const orphanedHistoryPruned = (options?: { keepNames?: readonly string[] }) =>
+  orphansPruned(options?.keepNames ?? []).pipe(Effect.catch(loggedAs(0, 'Error pruning orphaned athlete history:')));
 
 const allHistoryRemoved = Effect.gen(function* () {
   const keys = yield* storage(() => AsyncStorage.getAllKeys());

@@ -1,15 +1,13 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
+import * as Effect from "effect/Effect";
+
 import { readApiLiftingResult } from "@/lib/api/api-athlete-mappers";
 import { READ_MAX_ATTEMPTS, READ_RETRY_MAX_DELAY_MS } from "@/lib/api/network-policy";
 import { setApiTransportForTests } from "@/lib/api/transport";
-import { clearAllAthleteHistory, pruneOrphanedAthleteHistory } from "@/lib/database/athlete-history-clears";
-import { HISTORY_DEFERRED_RETRY_DELAY_MS, planAthleteHistory } from "@/lib/database/athlete-history-download";
-import { markHistorySynced, writePendingHistory } from "@/lib/database/history-download-state";
-import {
-  findAthleteNamesWithoutHistory,
-  getAllCachedLiftingResultsForAthlete,
-} from "@/lib/database/athlete-history-store";
-import { clearImplicitMeetData } from "@/lib/database/meet-data-clears";
+import { clearAllAthleteHistory, orphanedHistoryPruned } from "@/lib/database/athlete-history-clears";
+import { HISTORY_DEFERRED_RETRY_DELAY_MS } from "@/lib/database/athlete-history-download";
+import { getAllCachedLiftingResultsForAthlete } from "@/lib/database/athlete-history-store";
+import { implicitMeetDataCleared } from "@/lib/database/meet-data-clears";
 import { prefetchMeetData } from "@/lib/database/meet-manager";
 import { ATHLETE_HISTORY_KEY_PREFIX, athletesStorageKey, scheduleStorageKey } from "@/lib/database/offline-storage-keys";
 import { initStore } from "@/lib/database/offline-store-index";
@@ -20,15 +18,16 @@ import { apiFailure } from "@/test-support/recording-transport";
 import { clearStorage, failNextWriteOf, storedJson } from "@/test-support/stored";
 import { subscribeTestUser } from "@/test-support/subscriber";
 import { resultRow } from "@/test-support/wire-rows";
+import { findAthleteNamesWithoutHistory, markHistorySynced, planAthleteHistory, writePendingHistory } from "@/test-support/promised";
 
 jest.mock("@/lib/database/meet-data-clears", () => {
   const actual = jest.requireActual("@/lib/database/meet-data-clears");
-  return { ...actual, clearImplicitMeetData: jest.fn(actual.clearImplicitMeetData) };
+  return { ...actual, implicitMeetDataCleared: jest.fn(actual.implicitMeetDataCleared) };
 });
 
 jest.mock("@/lib/database/athlete-history-clears", () => {
   const actual = jest.requireActual("@/lib/database/athlete-history-clears");
-  return { ...actual, pruneOrphanedAthleteHistory: jest.fn(actual.pruneOrphanedAthleteHistory) };
+  return { ...actual, orphanedHistoryPruned: jest.fn(actual.orphanedHistoryPruned) };
 });
 
 const lifted = (name: string, date: string) => ({ ...resultRow, event_id: `${name} ${date}`, name, date });
@@ -71,7 +70,7 @@ describe("full athlete history download", () => {
     const pass = await planAthleteHistory(meet, roster, { packageChanged: true, changedNames: ["Athlete B"], force: false });
     getItem.mockImplementation(readStored);
 
-    expect(pass).toMatchObject({ names: roster, fullRefresh: true, recorded: true });
+    expect(pass).toMatchObject({ names: roster, fullRefresh: true, hadPending: true, recorded: true });
     expect(storedJson(HISTORY_PENDING_KEY)).toMatchObject({ [meet]: { names: roster } });
   });
 
@@ -151,8 +150,8 @@ describe("full athlete history download", () => {
     ])("re-runs the whole ingest, history included, after a SQLITE_FULL cleanup for the %s", async (_name, failingKey) => {
       const row = lifted("Athlete A", "2025-01-01");
       const steps: string[] = [];
-      jest.mocked(clearImplicitMeetData).mockImplementationOnce(async () => void steps.push("clear"));
-      jest.mocked(pruneOrphanedAthleteHistory).mockImplementationOnce(async () => steps.push("prune"));
+      jest.mocked(implicitMeetDataCleared).mockImplementationOnce(() => Effect.sync(() => void steps.push("clear")));
+      jest.mocked(orphanedHistoryPruned).mockImplementationOnce(() => Effect.sync(() => steps.push("prune")));
       serveTwoPackages(failingKey, () => {
         steps.push("history");
         return [row];
@@ -161,7 +160,7 @@ describe("full athlete history download", () => {
       await prefetchMeetData("Recovery Meet A");
 
       expect(steps).toEqual(["clear", "prune", "history"]);
-      expect(pruneOrphanedAthleteHistory).toHaveBeenCalledWith({ keepNames: ["Athlete A"] });
+      expect(orphanedHistoryPruned).toHaveBeenCalledWith({ keepNames: ["Athlete A"] });
       expect(storedJson(athletesStorageKey("Recovery Meet A"))).toMatchObject([{ name: "Athlete A" }]);
       expect(storedJson(scheduleStorageKey("Recovery Meet A"))).toHaveLength(1);
       await expect(storedHistory("Athlete A")).resolves.toEqual([readApiLiftingResult(row)]);

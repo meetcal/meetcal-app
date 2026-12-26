@@ -4,7 +4,7 @@ import { clearHttpValidatorCache } from '@/lib/api/revalidated-reads';
 import { deleteSavedSession, fetchSavedSessions } from '@/lib/api/saved-sessions-api';
 import { fetchApiAthletes, fetchApiMeetByName, fetchApiMeets } from '@/lib/api/meets-api';
 import { fetchApiClubMeets } from '@/lib/api/clubs-api';
-import { fetchApiMeetPackageConditional, MEET_PACKAGE_TIMEOUT_MS } from '@/lib/api/meet-package-api';
+import { MEET_PACKAGE_TIMEOUT_MS } from '@/lib/api/meet-package-api';
 import { fetchApiWsoRecordsTagged, type ApiWsoRecordRow } from '@/lib/api/reference-api';
 import { fetchApiYearBestsByNames } from '@/lib/api/results-api';
 import { MeetCalApiError, MeetCalApiTimeoutError } from '@/lib/api/meetcal-api';
@@ -23,6 +23,7 @@ import {
 import { itemAt } from '@/test-support/checked-access';
 import { subscribeTestUser } from '@/test-support/subscriber';
 import { freshAnswer } from '@/test-support/fresh-answer';
+import { fetchApiMeetPackageConditional } from '@/test-support/promised';
 
 beforeEach(subscribeTestUser);
 

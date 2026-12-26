@@ -1,17 +1,17 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import { clearAllAthleteHistory, pruneOrphanedAthleteHistory } from "@/lib/database/athlete-history-clears";
+import { clearAllAthleteHistory } from "@/lib/database/athlete-history-clears";
 import { clearAllMeetData, clearMeetData } from "@/lib/database/meet-data-clears";
 import { clearExpiredDownloadedMeets } from "@/lib/database/downloaded-meet-expiry";
-import { findAthleteNamesWithoutHistory, getAllCachedLiftingResultsForAthlete, saveAthleteHistoryBatch } from "@/lib/database/athlete-history-store";
-import { markHistorySynced, writePendingHistory } from "@/lib/database/history-download-state";
+import { getAllCachedLiftingResultsForAthlete } from "@/lib/database/athlete-history-store";
 import { PACKAGE_ETAG_STORAGE_KEY } from "@/lib/database/package-etags";
 import { getStoredAthleteBestsForNames, saveAthleteBestsBatch } from "@/lib/database/athlete-bests-store";
 import { markMeetExplicitlyDownloaded } from "@/lib/database/meet-downloads-registry";
 import { getMeetData } from "@/lib/database/meet-data-reads";
 import { initStore } from "@/lib/database/offline-store-index";
-import { saveMeetAthletes, saveMeetLiftingResults } from "@/lib/database/meet-data-saves";
+import { saveMeetAthletes } from "@/lib/database/meet-data-saves";
 import { normalizeAthleteName } from "@/lib/athletes";
 import { clearStorage, isStored, removeStoredItem, storeItem, storedItem, storedKeys } from "@/test-support/stored";
+import { findAthleteNamesWithoutHistory, markHistorySynced, pruneOrphanedAthleteHistory, saveAthleteHistoryBatch, saveMeetLiftingResults, writePendingHistory } from "@/test-support/promised";
 
 const saveAthleteHistory = (name: string, results: Parameters<typeof saveAthleteHistoryBatch>[0][number]["results"]) =>
   saveAthleteHistoryBatch([{ name, results }]);

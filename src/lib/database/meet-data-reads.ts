@@ -81,13 +81,10 @@ export function getMeetData(meetId: MeetName): Promise<MeetData> {
   return promised(storedMeetData(meetId));
 }
 
-export function getMeetLiftingResults(meetId: MeetName): Promise<AthleteMeetResult[]> {
-  return promised(
-    storedLiftingResults(liftingResultsStorageKey(meetId)).pipe(
-      Effect.catch(loggedAs<AthleteMeetResult[]>([], 'Error getting meet lifting results:')),
-    ),
+export const storedMeetResults = (meetId: MeetName) =>
+  storedLiftingResults(liftingResultsStorageKey(meetId)).pipe(
+    Effect.catch(loggedAs<AthleteMeetResult[]>([], 'Error getting meet lifting results:')),
   );
-}
 
 export function getMeetSchedule(meetId: string): Promise<Schedule> {
   return promised(

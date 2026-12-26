@@ -5,7 +5,6 @@ import { MeetName } from '@/data/types/meet';
 import { normalizeAthleteName } from '@/lib/athletes';
 import { createWriteChain, inTurn } from '@/lib/data/write-chain';
 import { logged, loggedAs, removeStored, storedText, storeJson, type StorageFailed } from '@/lib/device-storage';
-import { promised } from '@/lib/effects';
 
 const HISTORY_SYNCED_AT_KEY = '@meet_history_synced_at_v1';
 
@@ -37,9 +36,7 @@ function parseSyncedAt(raw: string | null): Record<string, number> {
 
 const storedSyncedAt = storedText(HISTORY_SYNCED_AT_KEY).pipe(Effect.map(parseSyncedAt));
 
-export function readHistorySyncedAt(): Promise<Record<string, number>> {
-  return promised(storedSyncedAt.pipe(Effect.catch(() => Effect.succeed({}))));
-}
+export const historySyncedAt = storedSyncedAt.pipe(Effect.catch(() => Effect.succeed<Record<string, number>>({})));
 
 export function pruneHistorySyncedAt(
   stamps: Record<string, number>,
@@ -59,11 +56,8 @@ const syncMarked = Effect.fnUntraced(function* (meet: MeetName) {
   yield* storeJson(HISTORY_SYNCED_AT_KEY, stamps);
 });
 
-export function markHistorySynced(meet: MeetName): Promise<void> {
-  return promised(
-    inTurn(historyStateWrites, syncMarked(meet)).pipe(Effect.catch(logged('Could not record athlete history sync time:', 'warn'))),
-  );
-}
+export const historySynced = (meet: MeetName) =>
+  inTurn(historyStateWrites, syncMarked(meet)).pipe(Effect.catch(logged('Could not record athlete history sync time:', 'warn')));
 
 function parsePendingHistory(raw: string | null): Record<string, PendingHistory> {
   const out: Record<string, PendingHistory> = {};
@@ -78,9 +72,7 @@ function parsePendingHistory(raw: string | null): Record<string, PendingHistory>
 
 const storedPendingHistory = storedText(HISTORY_PENDING_KEY).pipe(Effect.map(parsePendingHistory));
 
-export function readPendingHistory(): Promise<Record<string, PendingHistory> | 'unreadable'> {
-  return promised(storedPendingHistory.pipe(Effect.catch(() => Effect.succeed('unreadable' as const))));
-}
+export const pendingHistory = storedPendingHistory.pipe(Effect.catch(() => Effect.succeed('unreadable' as const)));
 
 export function prunePendingHistory(
   pending: Record<string, PendingHistory>,
@@ -93,12 +85,10 @@ export function prunePendingHistory(
   return kept;
 }
 
-const recorded = (change: Effect.Effect<void, StorageFailed>): Promise<boolean> =>
-  promised(
-    inTurn(historyStateWrites, change).pipe(
-      Effect.as(true),
-      Effect.catch(loggedAs(false, 'Could not record pending athlete history:', 'warn')),
-    ),
+const recorded = (change: Effect.Effect<void, StorageFailed>) =>
+  inTurn(historyStateWrites, change).pipe(
+    Effect.as(true),
+    Effect.catch(loggedAs(false, 'Could not record pending athlete history:', 'warn')),
   );
 
 const pendingReplaced = Effect.fnUntraced(function* (meet: MeetName, entry: PendingHistory | null) {
@@ -110,9 +100,7 @@ const pendingReplaced = Effect.fnUntraced(function* (meet: MeetName, entry: Pend
   yield* storeJson(HISTORY_PENDING_KEY, next);
 });
 
-export function writePendingHistory(meet: MeetName, entry: PendingHistory | null): Promise<boolean> {
-  return recorded(pendingReplaced(meet, entry));
-}
+export const pendingHistorySaved = (meet: MeetName, entry: PendingHistory | null) => recorded(pendingReplaced(meet, entry));
 
 const pendingNamesAdded = Effect.fnUntraced(function* (meet: MeetName, names: readonly string[]) {
   const now = Date.now();
@@ -124,22 +112,21 @@ const pendingNamesAdded = Effect.fnUntraced(function* (meet: MeetName, names: re
   yield* storeJson(HISTORY_PENDING_KEY, next);
 });
 
-export async function addPendingHistoryNames(meet: MeetName, names: readonly string[]): Promise<boolean> {
-  return names.length === 0 || recorded(pendingNamesAdded(meet, names));
-}
+export const pendingNamesSaved = (meet: MeetName, names: readonly string[]) =>
+  names.length === 0 ? Effect.succeed(true) : recorded(pendingNamesAdded(meet, names));
 
 export const historyStateForgotten = inTurn(historyStateWrites, removeStored(HISTORY_SYNCED_AT_KEY, HISTORY_PENDING_KEY));
 
-export async function planHistoryDownload(input: {
+export const historyDownloadPlanned = Effect.fnUntraced(function* <E>(input: {
   rosterNames: readonly string[];
-  findMissing: (names: readonly string[]) => Promise<string[]>;
+  missingNames: Effect.Effect<string[], E>;
   pending: PendingHistory | undefined;
   syncedAt: number;
   packageChanged: boolean;
   changedNames?: readonly string[] | null;
   force: boolean;
   now: number;
-}): Promise<{ names: string[]; fullRefresh: boolean; since: number; track: boolean }> {
+}) {
   const { rosterNames, pending, now } = input;
   const changedNames = input.packageChanged ? input.changedNames ?? null : null;
   const wholeRoster = { names: [...rosterNames], fullRefresh: true, since: now, track: true };
@@ -162,15 +149,15 @@ export async function planHistoryDownload(input: {
     const names = new Set<string>();
     addOnRoster(names, pending.names);
     addOnRoster(names, changedNames ?? []);
-    for (const name of await input.findMissing(rosterNames)) names.add(name);
+    for (const name of yield* input.missingNames) names.add(name);
     return { names: Array.from(names), fullRefresh: pending.full !== false, since: pending.since, track: true };
   }
   if (fullSyncDue) return wholeRoster;
   if (changedNames !== null) {
     const names = new Set<string>();
     addOnRoster(names, changedNames);
-    for (const name of await input.findMissing(rosterNames)) names.add(name);
+    for (const name of yield* input.missingNames) names.add(name);
     return { names: Array.from(names), fullRefresh: false, since: now, track: true };
   }
-  return { names: await input.findMissing(rosterNames), fullRefresh: false, since: now, track: false };
-}
+  return { names: yield* input.missingNames, fullRefresh: false, since: now, track: false };
+});
