@@ -1,15 +1,20 @@
 import * as Effect from 'effect/Effect';
+import * as Semaphore from 'effect/Semaphore';
 
 import { normalizeAthleteName } from '@/lib/athletes';
+import { promised } from '@/lib/effects';
 import type { AthleteMeetResult } from '@/data/types/athletes';
 import { ATTEMPT_HISTORY_YEARS, getHistoryCutoffDate, YEAR_BESTS_YEARS } from '@/utils/dateTime';
 import { assertArray, assertHasFields, assertStringArray } from '@/lib/api/api-validators';
-import { decodeJsonText, reading, readQuery, requested } from '@/lib/api/meetcal-api';
+import { decodeJsonText, reading, requested } from '@/lib/api/meetcal-api';
 import { readApiLiftingResult, readAthleteLookup, mapApiYearBests, parseNamedBests } from '@/lib/api/api-athlete-mappers';
 
 export const NAMES_QUERY_CHUNK_SIZE = 40;
 
 export const SMALL_ROWS_NAMES_CHUNK_SIZE = 100;
+
+const BESTS_CONCURRENCY = 3;
+const bestsRequests = Semaphore.makeUnsafe(BESTS_CONCURRENCY);
 
 function chunkValues<T>(values: readonly T[], size: number): T[][] {
   if (values.length === 0) return [];
@@ -48,16 +53,19 @@ export async function fetchApiYearBestsByNames(
 ): Promise<Record<string, ReturnType<typeof mapApiYearBests>>> {
   if (names.length === 0) return {};
   const byFoldedName = new Map<string, ReturnType<typeof mapApiYearBests>>();
-  for (const chunk of chunkValues(names, SMALL_ROWS_NAMES_CHUNK_SIZE)) {
-    const rows = assertArray(
-      await readQuery('/lifting-results/bests', 'results:bests', {
-        names: chunk,
-        cutoffDate,
-        latestWhenEmpty: latestWhenEmpty || undefined,
-      }),
-      '/lifting-results/bests',
-    );
-    for (const { name, bests } of parseNamedBests(rows, '/lifting-results/bests')) {
+  const path = '/lifting-results/bests';
+  const batches = await promised(Effect.forEach(
+    chunkValues(names, SMALL_ROWS_NAMES_CHUNK_SIZE),
+    (chunk) => requested({ path, fn: 'results:bests', kind: 'query', args: {
+      names: chunk, cutoffDate, latestWhenEmpty: latestWhenEmpty || undefined,
+    } }).pipe(
+      bestsRequests.withPermits(1),
+      Effect.flatMap((answer) => reading(() => parseNamedBests(assertArray(answer, path), path))),
+    ),
+    { concurrency: BESTS_CONCURRENCY },
+  ));
+  for (const rows of batches) {
+    for (const { name, bests } of rows) {
       byFoldedName.set(normalizeAthleteName(name), mapApiYearBests(bests));
     }
   }
