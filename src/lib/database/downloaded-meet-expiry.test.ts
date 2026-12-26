@@ -1,10 +1,11 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { clearExpiredDownloadedMeets, hasMeetEnded } from "@/lib/database/downloaded-meet-expiry";
-import { getExplicitlyDownloadedMeetIds, markMeetExplicitlyDownloaded } from "@/lib/database/meet-downloads-registry";
+import { getExplicitlyDownloadedMeetIds } from "@/lib/database/meet-downloads-registry";
 import { getMeetData } from "@/lib/database/meet-data-reads";
 import { initStore } from "@/lib/database/offline-store-index";
 import { saveMeetAthletes } from "@/lib/database/meet-data-saves";
 import { clearStorage, removeStoredItem, storeItem, storedItem } from "@/test-support/stored";
+import { markMeetExplicitlyDownloaded } from "@/test-support/promised";
 
 let mockTrustedNow: () => Date | null = () => new Date();
 let mockAwaitServerClock = async (): Promise<void> => {};

@@ -123,6 +123,10 @@ const allHistoryRemoved = Effect.gen(function* () {
   for (const removal of removals) yield* Effect.fromResult(removal);
 });
 
+export const allAthleteHistoryCleared = inTurn(runHistoryClear, allHistoryRemoved).pipe(
+  Effect.catch(logged('Error clearing athlete history:')),
+);
+
 export function clearAllAthleteHistory(): Promise<void> {
-  return promised(inTurn(runHistoryClear, allHistoryRemoved).pipe(Effect.catch(logged('Error clearing athlete history:'))));
+  return promised(allAthleteHistoryCleared);
 }

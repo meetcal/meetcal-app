@@ -65,10 +65,9 @@ jest.mock("@/lib/database/meet-data-clears", () => ({
   clearMeetData: (meet: string, options?: unknown) => mockClearMeetData(meet, options),
   clearAllMeetData: () => mockClearAllMeetData(),
 }));
-jest.mock("@/lib/database/meet-downloads-registry", () => ({
-  getExplicitlyDownloadedMeetIds: () => mockGetExplicitlyDownloadedMeetIds(),
-  markMeetExplicitlyDownloaded: (...args: unknown[]) => mockMarkMeetExplicitlyDownloaded(...args),
-}));
+jest.mock("@/lib/database/meet-downloads-registry", () =>
+  jest.requireActual<typeof import("@/test-support/mocked-downloads")>("@/test-support/mocked-downloads").mockedDownloads(() => ({ ids: mockGetExplicitlyDownloadedMeetIds, record: mockMarkMeetExplicitlyDownloaded })),
+);
 jest.mock("@/lib/database/offline-store-index", () => ({ getLastSyncTime: async () => 1 }));
 
 type Hook = ReturnType<typeof useOfflineData>;

@@ -217,6 +217,8 @@ export const BROWSE_CACHE_KEYS = [
   OFFLINE_CACHE_KEYS.qualifyingTotalCategories,
 ] as const;
 
+export const browseCachesCleared = Effect.forEach(BROWSE_CACHE_KEYS, (key) => inCacheTurn(key, cleared(key)), { discard: true });
+
 export function clearBrowseCaches(): Promise<void> {
-  return promised(Effect.forEach(BROWSE_CACHE_KEYS, (key) => inCacheTurn(key, cleared(key)), { discard: true }));
+  return promised(browseCachesCleared);
 }

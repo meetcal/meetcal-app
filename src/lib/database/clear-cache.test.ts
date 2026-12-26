@@ -9,8 +9,10 @@ import {
 import { clearCachedMeetData, clearCacheToast } from "@/lib/database/clear-cache";
 import { MEETS_LIST_CACHE_KEY } from "@/lib/database/meets-list-cache";
 import { BROWSE_CACHE_KEYS } from "@/lib/database/offline-cache";
+import * as Effect from "effect/Effect";
 import * as meetDataClears from "@/lib/database/meet-data-clears";
-import { getExplicitMeetDownloadEntries, markMeetExplicitlyDownloaded } from "@/lib/database/meet-downloads-registry";
+import { failNextWriteOf } from "@/test-support/stored";
+import { getExplicitMeetDownloadEntries, markMeetExplicitlyDownloaded } from "@/test-support/promised";
 
 const mockPrefetchMeetData = jest.fn(async (_meet: string, _options?: unknown) => {});
 let mockTrustedNow: Date | null = null;
@@ -174,6 +176,28 @@ describe("clearCachedMeetData", () => {
     expect(mockPrefetchMeetData.mock.calls.map(([meet]) => meet)).toEqual(["Upcoming"]);
   });
 
+  it("downloads an ended meet again while no server clock says it is over", async () => {
+    await markMeetExplicitlyDownloaded("Ended" as never, true, { endDate: "2020-01-01" });
+    await clearCachedMeetData(deps());
+    expect(mockPrefetchMeetData.mock.calls.map(([meet]) => meet)).toEqual(["Ended"]);
+  });
+
+  it("counts a download that could not be recorded as failed, and still refreshes the selected meet", async () => {
+    await markMeetExplicitlyDownloaded("Meet A" as never, true);
+    mockPrefetchMeetData.mockImplementation(async () => failNextWriteOf("meetcal_explicit_meet_downloads"));
+    const d = deps();
+
+    await expect(clearCachedMeetData(d)).resolves.toEqual({ status: "downloads-failed", failed: ["Meet A"] });
+
+    expect(d.refreshSelectedMeet).toHaveBeenCalledTimes(1);
+  });
+
+  it("releases the lock when a step throws something nobody expected", async () => {
+    mockAwaitServerClock.mockRejectedValueOnce(new Error("bug"));
+    await expect(clearCachedMeetData(deps())).rejects.toThrow("bug");
+    expect(getOfflineActivity().bulk).toBeNull();
+  });
+
   it("says which downloads could not be re-downloaded instead of reporting success", async () => {
     await markMeetExplicitlyDownloaded("Meet A" as never, true, { endDate: "2099-06-20" });
     await markMeetExplicitlyDownloaded("Meet B" as never, true, { endDate: "2099-07-01" });
@@ -212,7 +236,7 @@ describe("clearCachedMeetData", () => {
   });
 
   it("reports meets it could not clear instead of success", async () => {
-    jest.spyOn(meetDataClears, "clearAllMeetData").mockResolvedValueOnce({ failed: 2 });
+    jest.replaceProperty(meetDataClears, "everyMeetCleared", Effect.succeed({ failed: 2 }));
 
     const outcome = await clearCachedMeetData(deps());
 
@@ -222,6 +246,39 @@ describe("clearCachedMeetData", () => {
       message: "Some cached meet data could not be cleared. Try Clear Cache again.",
     });
     expect(getOfflineActivity().bulk).toBeNull();
+  });
+
+  it("counts every download as failed when the connection drops before they are downloaded again", async () => {
+    await markMeetExplicitlyDownloaded("Meet A" as never, true);
+    mockIsNetworkAvailable.mockResolvedValueOnce(true).mockResolvedValue(false);
+
+    await expect(clearCachedMeetData(deps())).resolves.toEqual({ status: "downloads-failed", failed: ["Meet A"] });
+    expect(mockPrefetchMeetData).not.toHaveBeenCalled();
+  });
+
+  it("checks the connection only once when nothing was downloaded", async () => {
+    await clearCachedMeetData(deps());
+    expect(mockIsNetworkAvailable).toHaveBeenCalledTimes(1);
+  });
+
+  it("reports the meets list's error when both refreshes fail", async () => {
+    const error = new Error("list");
+    const outcome = await clearCachedMeetData({
+      refreshAvailableMeets: () => Promise.reject(error),
+      refreshSelectedMeet: () => Promise.reject(new Error("selected")),
+    });
+    expect(outcome).toEqual({ status: "refresh-failed", error: expect.anything() });
+    expect((outcome as { error: unknown }).error).toBe(error);
+  });
+
+  it("releases the lock and clears nothing when the list of downloads cannot be read", async () => {
+    await seedDownloads();
+    jest.mocked(AsyncStorage.getItem).mockRejectedValueOnce(new Error("disk"));
+
+    await expect(clearCachedMeetData(deps())).rejects.toThrow("disk");
+
+    expect(getOfflineActivity().bulk).toBeNull();
+    await expect(AsyncStorage.getItem(HISTORY_KEY)).resolves.toBe("blob");
   });
 
   it.each(["refreshAvailableMeets", "refreshSelectedMeet"] as const)(

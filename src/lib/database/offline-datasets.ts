@@ -1,3 +1,5 @@
+import * as Effect from 'effect/Effect';
+
 import type { MeetName } from '@/data/types/meet';
 import { downloadAdaptiveRecordsForOffline } from '@/lib/database/fetch-adaptive-records';
 import { downloadQualifyingTotalsForOffline } from '@/lib/database/fetch-qualifying-totals';
@@ -5,9 +7,10 @@ import { downloadRecordsForOffline } from '@/lib/database/fetch-records';
 import { downloadStandardsForOffline } from '@/lib/database/fetch-standards';
 import { downloadWSORecordsForOffline } from '@/lib/database/fetch-wso-records';
 import { downloadIntlRankingsForOffline } from '@/lib/database/fetchIntlRankings';
-import { markMeetExplicitlyDownloaded } from '@/lib/database/meet-downloads-registry';
+import { downloadRecorded } from '@/lib/database/meet-downloads-registry';
 import { prefetchMeetData } from '@/lib/database/meet-manager';
 import { clearOfflineCache, getOfflineCacheSyncedAt, OFFLINE_CACHE_KEYS } from '@/lib/database/offline-cache';
+import { attempting, promised } from '@/lib/effects';
 import type { DownloadStatus } from '@/utils/offline';
 
 type OfflineDataset = {
@@ -60,10 +63,9 @@ export async function clearOfflineDatasets(): Promise<void> {
   await Promise.all(OFFLINE_DATASETS.map(({ cacheKey }) => clearOfflineCache(cacheKey)));
 }
 
-export async function downloadMeetForOffline(
-  meet: { name: MeetName; endDate?: string | null },
-  options?: { forceHistoryRefresh?: boolean },
-): Promise<void> {
-  await prefetchMeetData(meet.name, options);
-  await markMeetExplicitlyDownloaded(meet.name, true, { endDate: meet.endDate ?? undefined });
+export const meetDownloaded = (meet: { name: MeetName; endDate?: string | null }, options?: { forceHistoryRefresh?: boolean }) =>
+  attempting(() => prefetchMeetData(meet.name, options)).pipe(Effect.andThen(downloadRecorded(meet.name, meet.endDate ?? undefined)));
+
+export function downloadMeetForOffline(meet: { name: MeetName; endDate?: string | null }): Promise<void> {
+  return promised(meetDownloaded(meet));
 }

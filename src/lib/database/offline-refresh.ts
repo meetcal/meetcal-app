@@ -1,5 +1,9 @@
+import * as Effect from 'effect/Effect';
+import * as Result from 'effect/Result';
+
+import { attempting, promised, thrownError } from '@/lib/effects';
 import { isNetworkAvailable } from '@/lib/networkUtils';
-import { downloadMeetForOffline } from '@/lib/database/offline-datasets';
+import { meetDownloaded } from '@/lib/database/offline-datasets';
 
 export type RefreshableDownload = {
   id: string;
@@ -23,49 +27,42 @@ export type OfflineRefreshResult =
 
 export const REFRESH_FAILURES_LISTED = 5;
 
-type RefreshStep = { title: string; run: () => Promise<void> };
+const isOnline = Effect.promise(() => isNetworkAvailable());
 
-export async function refreshOfflineDownloads(
+export const offlineDownloadsRefreshed = Effect.fnUntraced(function* (
   items: readonly RefreshableDownload[],
   meets: readonly RefreshableMeet[],
-): Promise<OfflineRefreshResult> {
-  if (!(await isNetworkAvailable())) {
-    return { status: 'offline' };
-  }
+) {
+  if (!(yield* isOnline)) return { status: 'offline' } satisfies OfflineRefreshResult;
 
-  const steps: RefreshStep[] = [
-    ...items.map((item) => ({ title: item.title, run: item.download })),
-    ...meets.map((meet) => ({
-      title: meet.name,
-      run: () => downloadMeetForOffline(meet, { forceHistoryRefresh: true }),
-    })),
+  const steps = [
+    ...items.map(({ title, download }) => ({ title, refreshed: attempting(download) })),
+    ...meets.map((meet) => ({ title: meet.name, refreshed: meetDownloaded(meet, { forceHistoryRefresh: true }) })),
   ];
 
   const refreshed: string[] = [];
   const failed: string[] = [];
-  let connectionLost = false;
-
   for (const [index, step] of steps.entries()) {
-    try {
-      await step.run();
+    const outcome = yield* Effect.result(step.refreshed);
+    if (Result.isSuccess(outcome)) {
       refreshed.push(step.title);
-    } catch (error) {
-      console.error('Offline refresh item failed; previous copy kept:', {
-        item: step.title,
-        error,
-      });
-      failed.push(step.title);
-      if (!(await isNetworkAvailable())) {
-        connectionLost = true;
-        for (const skipped of steps.slice(index + 1)) {
-          failed.push(skipped.title);
-        }
-        break;
-      }
+      continue;
     }
+    console.error('Offline refresh item failed; previous copy kept:', { item: step.title, error: thrownError(outcome.failure) });
+    failed.push(step.title);
+    if (yield* isOnline) continue;
+    const skipped = steps.slice(index + 1).map(({ title }) => title);
+    return { status: 'done', refreshed, failed: [...failed, ...skipped], connectionLost: true } satisfies OfflineRefreshResult;
   }
 
-  return { status: 'done', refreshed, failed, connectionLost };
+  return { status: 'done', refreshed, failed, connectionLost: false } satisfies OfflineRefreshResult;
+});
+
+export function refreshOfflineDownloads(
+  items: readonly RefreshableDownload[],
+  meets: readonly RefreshableMeet[],
+): Promise<OfflineRefreshResult> {
+  return promised(offlineDownloadsRefreshed(items, meets));
 }
 
 function listTitles(titles: readonly string[]): string {

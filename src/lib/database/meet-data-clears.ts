@@ -114,8 +114,10 @@ const allMeetDataCleared = Effect.gen(function* () {
   return { failed };
 });
 
+export const everyMeetCleared = allMeetDataCleared.pipe(Effect.catch(loggedAs({ failed: 1 }, 'Error clearing all meet data:')));
+
 export function clearAllMeetData(): Promise<{ failed: number }> {
-  return promised(allMeetDataCleared.pipe(Effect.catch(loggedAs({ failed: 1 }, 'Error clearing all meet data:'))));
+  return promised(everyMeetCleared);
 }
 
 const implicitMeetsCleared = Effect.fnUntraced(function* (exceptMeet: MeetName | undefined, skip: (meet: MeetName) => boolean) {
