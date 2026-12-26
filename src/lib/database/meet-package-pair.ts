@@ -66,7 +66,7 @@ const packagePairRefreshedOnce = Effect.fnUntraced(function* (meet: MeetName, st
   if (Result.isFailure(schedule) || roster.success?.status !== 'fresh' || roster.success.withoutTimes) return null;
 
   const pair: MeetPair = { schedule: schedule.success.data, athletes: roster.success.value };
-  if (losesRows(stored.shown, pair)) return { schedule: stored.shown.schedule ?? [], athletes: stored.shown.athletes, isSaved: true };
+  if (schedule.success.refusedFresh || losesRows(stored.shown, pair)) return { schedule: stored.shown.schedule ?? [], athletes: stored.shown.athletes, isSaved: true };
   if (agreement(pair) === 'untimed') {
     const readAgain = yield* latestRoster(meet, null);
     if (readAgain.status !== 'fresh' || readAgain.withoutTimes || losesRows(pair, { ...pair, athletes: readAgain.value })) return null;

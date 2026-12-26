@@ -3,6 +3,7 @@ import type { MeetName } from '@/data/types/meet';
 import { uniqueAthleteNames } from '@/lib/athletes';
 import { storedText } from '@/lib/device-storage';
 import { promised } from '@/lib/effects';
+import { readOldFormat } from '@/lib/old-formats';
 import { storedBests } from './athlete-bests-store';
 import { namesWithoutHistory } from './athlete-history-store';
 import { storedPendingHistory } from './history-download-state';
@@ -59,7 +60,10 @@ const isWholeWithoutPackage = Effect.fnUntraced(function* (meet: MeetName) {
 const downloadSyncTime = Effect.fnUntraced(function* (meet: MeetName) {
   const entry = (yield* offlineStore).meets[meet];
   const time = entry?.packageSyncedAt;
-  if (time === undefined) return entry?.lastSyncTime && (yield* isWholeWithoutPackage(meet)) ? entry.lastSyncTime : null;
+  if (time === undefined) {
+    const isWhole = Boolean(entry?.lastSyncTime) && (yield* readOldFormat('downloadsInSeparateCopies', () => isWholeWithoutPackage(meet)));
+    return isWhole ? (entry?.lastSyncTime ?? null) : null;
+  }
   if (time === 0) return null;
   const names = yield* localRosterNames(meet);
   if (!names || (yield* namesWithoutHistory(names)).length) return null;

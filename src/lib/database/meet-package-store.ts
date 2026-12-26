@@ -10,7 +10,7 @@ import { isSchedule } from '@/lib/schedule-shape';
 import type { Schedule } from '@/types/schedule';
 import { wasClearedSince, type ClearEpoch } from './offline-clears';
 import { athletesStorageKey, packageStorageKey, scheduleStorageKey, sessionAthletesKeyPrefix } from './offline-storage-keys';
-import { inMeetTurn, meetEntryUpdated } from './offline-store-index';
+import { inMeetTurn, meetEntryUpdated, offlineStore } from './offline-store-index';
 import { removeAllStored } from './storage-batches';
 
 export type MeetPair = { schedule: Schedule; athletes: LiftResult[] };
@@ -91,8 +91,17 @@ const snapshotWrittenUnlessOutrun = Effect.fnUntraced(function* (meet: string, s
   if (packageRevision(meet) !== revision) {
     return yield* new PackageOutrun({ message: `A newer copy of ${meet} was saved while its package was on the way` });
   }
+  const before = yield* usablePackage(meet);
+  const packageSyncedAt = (yield* offlineStore).meets[meet]?.packageSyncedAt;
   yield* meetEntryUpdated(meet, () => ({ packageSyncedAt: 0, athletesTag: undefined }));
-  yield* snapshotWritten(meet, snapshot);
+  yield* snapshotWritten(meet, snapshot).pipe(
+    Effect.tapError(() =>
+      usablePackage(meet).pipe(
+        Effect.flatMap((kept) => (jsonEqual(kept, before) ? meetEntryUpdated(meet, () => ({ packageSyncedAt })) : Effect.void)),
+        Effect.catch(logged('Could not keep the sync time of the package that is still stored:', 'warn')),
+      ),
+    ),
+  );
 });
 
 export const packageSnapshotSaved = (meet: string, snapshot: PackageSnapshot, revision: number) =>

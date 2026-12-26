@@ -98,20 +98,22 @@ export const meetPackageIngested = Effect.fnUntraced(function* (
   const previous = stored.schedule;
   const isDownloaded = yield* isOfflineCopy(meet);
   const keepsStored = isDownloaded && losesRows(stored, rows);
-  if (!isDownloaded && losesRows(stored, rows) && !rows.schedule.length && !rows.athletes.length) {
+  if (!isDownloaded && losesRows(stored, rows) && !rows.athletes.length) {
     yield* reading(() => {
       throw new Error(`The server has no schedule or roster for ${meet}, which was opened with one`);
     });
   }
   const { schedule, athletes } = keepsStored ? { schedule: stored.schedule ?? [], athletes: stored.athletes } : rows;
+  const keepsResults = keepsStored && results.length === 0;
+  const resultCount = keepsResults ? (yield* storedMeetResults(meet)).length : results.length;
   const changedNames = findChanges ? yield* changedNamesRecorded(meet, rows) : null;
 
-  yield* packageSnapshotSaved(meet, { schedule, athletes, etag: fresh.etag, resultCount: results.length, bestNames: Object.keys(yearBests) }, revision);
+  yield* packageSnapshotSaved(meet, { schedule, athletes, etag: fresh.etag, resultCount, bestNames: Object.keys(yearBests) }, revision);
   if (previous && !scheduleResource.isEqual(previous, schedule)) moveCalendarEvents(meet, previous, schedule);
   yield* storage(async () => requireStored(await scheduleResource.publishFresh(schedule, meet)));
 
   if (results.length > 0) yield* meetLiftingResultsSaved(meet, results);
-  else yield* liftingResultsCleared(liftingResultsStorageKey(meet));
+  else if (!keepsResults) yield* liftingResultsCleared(liftingResultsStorageKey(meet));
 
   yield* athleteBestsSaved(yearBests);
   yield* yearBestsSaved(meet, yearBests);

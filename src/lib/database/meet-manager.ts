@@ -118,7 +118,7 @@ const packageStoredOnce = Effect.fnUntraced(function* (meet: MeetName, historyCu
   const recovered = (etag?: null) => (failure: { message: string }) =>
     isStorageFull(failure)
       ? packageStoredAfterCleanup(meet, historyCutoffDate, stillWanted).pipe(
-          Effect.catchIf(isNotCancelled, packageFailed(meet, 'Prefetch meet package failed after cleanup retry:', null)),
+          Effect.catchIf((error) => isNotCancelled(error) && isNotOutrun(error), packageFailed(meet, 'Prefetch meet package failed after cleanup retry:', null)),
         )
       : packageFailed(meet, 'Prefetch meet package failed:', etag)(failure);
 

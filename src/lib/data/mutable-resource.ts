@@ -52,6 +52,7 @@ export type ResourceRevalidation<T> = {
   stored?: boolean;
   storeError?: unknown;
   tag?: string | null;
+  refusedFresh?: true;
 };
 
 export type MutableResource<T, TParams extends readonly unknown[]> = {
@@ -197,6 +198,7 @@ export function createMutableResource<T, TParams extends readonly unknown[]>(
         lastUpdatedAt: cacheEntry.lastUpdatedAt ?? Date.now(),
         source: "network",
         tag: knownTag,
+        refusedFresh: true,
       } satisfies ResourceRevalidation<T>;
     }
     const sameVersion = tag !== null && tag === knownTag;

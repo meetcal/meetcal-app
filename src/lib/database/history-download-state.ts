@@ -5,6 +5,7 @@ import { MeetName } from '@/data/types/meet';
 import { normalizeAthleteName } from '@/lib/athletes';
 import { createWriteChain, inTurn } from '@/lib/data/write-chain';
 import { decoding, logged, loggedAs, removeStored, storedText, storeJson, type StorageFailed } from '@/lib/device-storage';
+import { readOldFormat } from '@/lib/old-formats';
 import { recordedDownloads } from './meet-downloads-registry';
 import { storeUpdatedInTurn } from './offline-store-index';
 
@@ -78,14 +79,16 @@ export const storedPendingHistory = storedText(HISTORY_PENDING_KEY).pipe(
   Effect.flatMap((raw) => decoding(() => (raw ? parsePendingHistory(raw) : {}))),
 );
 
-const downloadsWithoutPackageIncomplete = recordedDownloads.pipe(
-  Effect.flatMap((downloads) =>
-    storeUpdatedInTurn(({ meets }) => {
-      for (const { meet } of downloads) {
-        const entry = meets[meet];
-        if (entry && entry.packageSyncedAt === undefined) entry.packageSyncedAt = 0;
-      }
-    }),
+const downloadsWithoutPackageIncomplete = readOldFormat('downloadsInSeparateCopies', () =>
+  recordedDownloads.pipe(
+    Effect.flatMap((downloads) =>
+      storeUpdatedInTurn(({ meets }) => {
+        for (const { meet } of downloads) {
+          const entry = meets[meet];
+          if (entry && entry.packageSyncedAt === undefined) entry.packageSyncedAt = 0;
+        }
+      }),
+    ),
   ),
 );
 

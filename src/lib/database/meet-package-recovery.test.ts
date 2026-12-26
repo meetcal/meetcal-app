@@ -9,7 +9,7 @@ import { isNetworkAvailable, onReconnect } from '@/lib/networkUtils';
 import { deferred, flushEffects, until } from '@/test-support/async';
 import { installMeetServer, taggedPackage } from '@/test-support/meet-server';
 import { clearStorage, failNextWriteOf, removeStoredItem, storedItem, storedJson, storedKeys, storeItem, whileRemovalsFail } from '@/test-support/stored';
-import { getAllCachedLiftingResultsForAthlete, getMeetData, saveMeetAthletes } from '@/test-support/promised';
+import { getAllCachedLiftingResultsForAthlete, getMeetData, getMeetLiftingResults, saveMeetAthletes } from '@/test-support/promised';
 import { apiFailure } from '@/test-support/recording-transport';
 import { renderHook, renderTree } from '@/test-support/render';
 import { subscribeTestUser } from '@/test-support/subscriber';
@@ -442,12 +442,15 @@ it('does not mix a shipped copy when the list of downloads is damaged, and refre
   expect(await getDownloadSyncTime(meet)).toBeGreaterThan(2_000);
 });
 
-it('fails a first download whose package is empty instead of erasing the schedule and roster that were browsed', async () => {
+it.each([
+  ['is empty', {}],
+  ['has a schedule but no roster', { schedule: [{ date: '2026-09-12', sessions: [{ session_id: 1, start_time: '09:00:00', platforms: [{ platform: 'Blue', weight_class: '63' }] }] }] }],
+])('fails a first download whose package %s instead of erasing the roster that was browsed', async (_case, parts) => {
   const browsed = 'Browsed Open';
   installMeetServer({
     schedule: () => publicSchedule(143),
     roster: () => publicRoster(143),
-    packageForMeet: () => taggedPackage([], '"empty"', { athletes: [], schedule: [], meet_results: [] }),
+    packageForMeet: () => taggedPackage([], '"empty"', { athletes: [], schedule: [], meet_results: [], ...parts }),
   });
   await prefetchCriticalMeetData(browsed);
   await expect(downloadMeetForOffline({ name: browsed })).rejects.toThrow('meet_package');
@@ -468,6 +471,32 @@ it('downloads a browsed meet whose schedule the server has withdrawn', async () 
   await downloadMeetForOffline({ name: browsed });
   expect(await getMeetData(browsed)).toMatchObject({ schedule: [], athletes: [{ name }] });
   expect(await getDownloadSyncTime(browsed)).toBeGreaterThan(0);
+});
+
+it.each([
+  ['the warm-up', () => prefetchCriticalMeetData(meet)],
+  ['the periodic sync', () => new SyncManager(meet).syncIfNeeded()],
+])('keeps the stored schedule and roster when %s finds the schedule withdrawn and a newer roster', async (_case, refreshed) => {
+  const untimed = publicRoster(146).map((row) => ({ ...row, session_number: 2, date: null, start_time: null, weigh_in_time: null }));
+  installMeetServer({ packageForMeet: withoutPass, schedule: () => [], roster: () => untimed }, { retryReads: false });
+  await refreshed();
+  expect(await snapshot()).toEqual(['9:00 AM', 143, 143]);
+});
+
+it('keeps the stored results when the server empties the whole package', async () => {
+  installMeetServer({ packageForMeet: () => taggedPackage([], '"empty"', { athletes: [], schedule: [], meet_results: [] }), history: () => [result(143)] });
+  await prefetchMeetData(meet);
+  expect(await snapshot()).toEqual(['9:00 AM', 143, 143]);
+  expect(await getMeetLiftingResults(meet)).toMatchObject([{ total: 143 }]);
+  expect(await getDownloadSyncTime(meet)).toBeGreaterThan(0);
+});
+
+it('keeps the sync time of a whole package when its replacement cannot be written', async () => {
+  const syncedAt = await getDownloadSyncTime(meet);
+  installMeetServer({ packageForMeet: () => fixture(146), history: () => [result(146)] });
+  failNextWriteOf(packageStorageKey(meet), 'disk');
+  await expect(prefetchMeetData(meet)).rejects.toThrow('meet_package');
+  expect(await getDownloadSyncTime(meet)).toBe(syncedAt);
 });
 
 it('never saves an answer that was asked for before the stored package', async () => {
