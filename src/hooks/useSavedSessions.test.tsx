@@ -35,7 +35,7 @@ import type { LiftResult } from "@/data/types/athletes";
 import type { Schedule } from "@/types/schedule";
 import { itemAt } from "@/test-support/checked-access";
 import { dropAndRestoreConnection, setConnected } from "@/test-support/network";
-import { flushEffects } from "@/test-support/async";
+import { deferred, flushEffects } from "@/test-support/async";
 import { requireSavedSessionWhen } from "../../convex/users";
 
 let mockClerkUser: { id: string } | null = null;
@@ -1828,7 +1828,7 @@ describe("destructive writes: resets, removals and batch saves", () => {
     expect(hook.current.syncFailed).toBe(true);
   });
 
-  it("shows the stored list after switching accounts while a removal still cannot be stored", async () => {
+  it("shows the stored list only after switching accounts while a removal still cannot be stored", async () => {
     const hook = await mountWithTwoMeets();
     const write = jest.mocked(AsyncStorage.setItem);
     const original = write.getMockImplementation()!;
@@ -1840,6 +1840,9 @@ describe("destructive writes: resets, removals and batch saves", () => {
     await act(async () => { await hook.current.removeSession("Test-Meet-1-Red"); });
     write.mockImplementation(async () => { throw full; });
     try {
+      await act(async () => hook.current.loadSavedSessions());
+      expect(hook.current.savedSessions.map(({ id }) => id)).toEqual(["Other-Meet-1-Red"]);
+      expect(hook.current.syncFailed).toBe(true);
       for (const id of ["user_2", "user_1"]) {
         mockClerkUser = { id };
         mockGetToken.mockResolvedValue(jwtFor(id));
@@ -1858,6 +1861,38 @@ describe("destructive writes: resets, removals and batch saves", () => {
     await act(async () => hook.current.loadSavedSessions());
     expect(hook.current.savedSessions.map(({ id }) => id)).toEqual(["Other-Meet-1-Red"]);
     expect(hook.current.syncFailed).toBe(false);
+  });
+
+  it("does not say an earlier refusal is not synced when sign-in lands while the queue is read", async () => {
+    await AsyncStorage.setItem("@saved_sessions_outbox_seeded_user_1", "1");
+    await markSessionPut("user_1", makeSession("x"));
+    mockPutSavedSession.mockRejectedValueOnce(new MeetCalApiError("invalid", 400, ""));
+    await flushOutbox("user_1", async () => TOKEN);
+    mockClerkUser = null;
+    const read = jest.mocked(AsyncStorage.getItem);
+    const original = read.getMockImplementation()!;
+    const queueRead = deferred();
+    let reads = 0;
+    read.mockImplementation(async (key) => {
+      if (key === getSavedSessionsOutboxKey("user_1") && (reads += 1) === 2) await queueRead.promise;
+      return original(key);
+    });
+    const list = deferred<ReturnType<typeof apiRow>[]>();
+    mockFetchSavedSessions.mockReturnValueOnce(list.promise);
+    try {
+      const hook = await mountHook();
+      mockClerkUser = { id: "user_1" };
+      await hook.rerender();
+      await act(async () => queueRead.resolve());
+      await flushEffects();
+      const duringLoad = hook.current.syncFailed;
+      await act(async () => list.resolve([]));
+      await flushEffects();
+      expect(duringLoad).toBe(false);
+      expect(hook.current.syncFailed).toBe(false);
+    } finally {
+      read.mockImplementation(original);
+    }
   });
 
   it("says a refused save is not synced after the app is killed before its list reloads", async () => {

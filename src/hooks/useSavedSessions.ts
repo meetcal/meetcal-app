@@ -112,6 +112,8 @@ export function useSavedSessions() {
   }, [changedOwner]);
   const activeUserIdRef = useRef(activeUserId);
   activeUserIdRef.current = activeUserId;
+  const clerkUserIdRef = useRef(clerkUserId);
+  clerkUserIdRef.current = clerkUserId;
   const storeRef = useRef<SavedSessionsStore | null>(null);
   if (storeRef.current === null) {
     storeRef.current = {
@@ -202,7 +204,7 @@ export function useSavedSessions() {
       const outbox = await readOutbox(activeUserId);
       if (activeUserIdRef.current !== activeUserId) return;
       const unsent = countPendingWrites(outbox);
-      const reloadReportsRefusal = unsent === 0 && Boolean(clerkUserId);
+      const reloadReportsRefusal = unsent === 0 && Boolean(clerkUserIdRef.current);
       pendingWriteCountRef.current = unsent + (outbox.refusedRev === undefined ? 0 : 1);
       if (pendingWriteCountRef.current === 0) setHasUnsentWrites(showsUnconfirmedEditRef.current);
       else if (!syncExpected && !reloadReportsRefusal && !isAwaitingSignInRef.current && !outbox.local && !isFlushing(activeUserId)) setHasUnsentWrites(true);
@@ -210,7 +212,7 @@ export function useSavedSessions() {
       console.error('Saved sessions: could not read the outbox', error);
       if (activeUserIdRef.current === activeUserId) setHasUnsentWrites(pendingWriteCountRef.current > 0 || showsUnconfirmedEditRef.current);
     }
-  }, [activeUserId, clerkUserId]);
+  }, [activeUserId]);
 
   useEffect(() => {
     isAwaitingSignInRef.current = !clerkUserId;

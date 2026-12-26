@@ -291,7 +291,8 @@ export async function loadSavedSessionsFor(deps: LoadSavedSessionsDeps): Promise
     reportLoadFailure(error, deps);
     await deps.queue.run(() => reloadStoredSessionsFallback(store, userId, () =>
       recoverSessions(deps, userId, true).catch((recoverError: unknown) => {
-        if (!deps.unconfirmedEdits.has(userId)) throw recoverError;
+        const isListed = store.cache.owner === userId;
+        if (isListed || !deps.unconfirmedEdits.has(userId)) throw recoverError;
         return deps.readStoredSessions(true);
       })));
   } finally {
