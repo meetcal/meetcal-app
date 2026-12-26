@@ -12,6 +12,7 @@ import {
   mergeServerSessions,
   readOutbox,
   refusedSince,
+  settleWithServerList,
 } from '@/lib/saved-sessions-outbox';
 import { recoverSessions, type SavedSessionsActionDeps } from '@/lib/saved-sessions-actions';
 import {
@@ -55,24 +56,44 @@ export interface LoadChain {
   run(key: string, task: () => Promise<void>, options?: { fresh?: boolean }): Promise<void>;
 }
 
+interface QueuedLoad {
+  key: string;
+  task: () => Promise<void>;
+  done: Promise<void>;
+  settle: (result: Promise<void>) => void;
+}
+
+function queuedLoad(key: string, task: () => Promise<void>): QueuedLoad {
+  let settle: QueuedLoad['settle'] = () => {};
+  const done = new Promise<void>((resolve) => {
+    settle = resolve;
+  });
+  return { key, task, done, settle };
+}
+
 export function createLoadChain(): LoadChain {
-  let current: { key: string; promise: Promise<void>; awaitingFreshStart: boolean } | null = null;
+  const waiting: QueuedLoad[] = [];
+  let running: QueuedLoad | null = null;
+  const runWaiting = async () => {
+    while (waiting.length > 0) {
+      const load = waiting.shift()!;
+      running = load;
+      const result = load.task();
+      await result.catch(() => undefined);
+      running = null;
+      load.settle(result);
+    }
+  };
   return {
     run(key, task, options) {
-      const running = current;
-      if (running && running.key === key && (!options?.fresh || running.awaitingFreshStart)) return running.promise;
-      const previous = running?.promise ?? Promise.resolve();
-      const promise = previous.catch(() => undefined).then(() => {
-        entry.awaitingFreshStart = false;
-        return task();
-      });
-      const entry = { key, promise, awaitingFreshStart: Boolean(options?.fresh) };
-      current = entry;
-      const release = () => {
-        if (current === entry) current = null;
-      };
-      promise.then(release, release);
-      return promise;
+      const last = waiting.at(-1) ?? running;
+      if (last?.key === key && (last !== running || !options?.fresh)) return last.done;
+      const repeated = waiting.findIndex((load) => load.key === key);
+      const load = waiting.splice(repeated, repeated < 0 ? 0 : 1)[0] ?? queuedLoad(key, task);
+      load.task = task;
+      waiting.push(load);
+      if (!running) void runWaiting();
+      return load.done;
     },
   };
 }
@@ -213,6 +234,7 @@ async function mergeFetchedList(
     } else {
       await deps.commitSessions(merged);
     }
+    await settleWithServerList(userId, outbox, serverSessions);
     return true;
   });
 }
@@ -267,7 +289,12 @@ export async function loadSavedSessionsFor(deps: LoadSavedSessionsDeps): Promise
   } catch (error) {
     if (!isCurrent()) return;
     reportLoadFailure(error, deps);
-    await deps.queue.run(() => reloadStoredSessionsFallback(store, userId, () => recoverSessions(deps, userId, true)));
+    await deps.queue.run(() => reloadStoredSessionsFallback(store, userId, () =>
+      recoverSessions(deps, userId, true).catch((recoverError: unknown) => {
+        const isListed = store.cache.owner === userId;
+        if (isListed || !deps.unconfirmedEdits.has(userId)) throw recoverError;
+        return deps.readStoredSessions(true);
+      })));
   } finally {
     if (isCurrent()) deps.setIsLoading(false);
   }
