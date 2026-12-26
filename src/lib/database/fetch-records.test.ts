@@ -7,10 +7,11 @@ import {
   fetchAgeGroups,
   fetchRecordFederations,
 } from "@/lib/database/fetch-records";
-import { getOfflineCache, OFFLINE_CACHE_KEYS } from "@/lib/database/offline-cache";
+import { OFFLINE_CACHE_KEYS } from "@/lib/database/offline-cache";
 import type { RecordsData } from "@/types/records";
 import { subscribeTestUser } from "@/test-support/subscriber";
 import { clearStorage, isStored, storeItem, storedItem } from "@/test-support/stored";
+import { getOfflineCache } from "@/test-support/promised";
 
 beforeEach(subscribeTestUser);
 

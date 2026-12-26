@@ -7,12 +7,13 @@ import {
 } from "@/lib/database/fetch-club-stats";
 import { OFFLINE_CACHE_KEYS } from "@/lib/database/offline-cache";
 import { failNextWriteOf, storeItem } from "@/test-support/stored";
+const { attempting: mockAttempting } = jest.requireActual<typeof import("@/lib/effects")>("@/lib/effects");
 const mockFetchApiClubMeets = jest.fn();
 const mockFetchApiClubMeetStats = jest.fn();
 
 jest.mock("@/lib/api/clubs-api", () => ({
-  fetchApiClubMeets: (...args: unknown[]) => mockFetchApiClubMeets(...args),
-  fetchApiClubMeetStats: (...args: unknown[]) => mockFetchApiClubMeetStats(...args),
+  clubMeets: (...args: unknown[]) => mockAttempting(() => mockFetchApiClubMeets(...args)),
+  clubMeetStats: (...args: unknown[]) => mockAttempting(() => mockFetchApiClubMeetStats(...args)),
 }));
 jest.mock("@/lib/networkUtils", () => ({
   isNetworkAvailable: jest.fn(async () => true),

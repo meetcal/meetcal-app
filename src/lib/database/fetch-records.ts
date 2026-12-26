@@ -1,21 +1,20 @@
+import * as Data from 'effect/Data';
+import * as Effect from 'effect/Effect';
+
+import { bugsAsFailures, promised, thrownError } from '@/lib/effects';
 import { readRecordsData, readRecordsDataByKey } from './cached-shapes';
 import { createMutableResource } from '@/lib/data/mutable-resource';
 import { RecordsData } from '@/types/records';
 import {
-  getOfflineCache,
+  boundedCacheEntry,
+  boundedCacheEntryWritten,
+  boundedCacheKeys,
   OFFLINE_CACHE_KEYS,
-  readBoundedCacheEntry,
-  readBoundedCacheKeys,
-  setOfflineCache,
-  writeBoundedCacheEntry,
+  offlineCopy,
+  offlineCopySaved,
 } from './offline-cache';
-import {
-  fetchApiRecordCategories,
-  fetchApiRecords,
-  fetchApiRecordsTagged,
-  type ApiRecordRow,
-} from '@/lib/api/reference-api';
-import { mapTagged, readNewestOffline, requireNetwork } from './tagged-read';
+import { allRecords, recordCategories, recordsTagged, type ApiRecordRow } from '@/lib/api/reference-api';
+import { networkRequired, newestOffline, NothingDownloaded, taggedReadOnline } from './tagged-read';
 
 type RecordsCache = Record<string, RecordsData>;
 
@@ -55,45 +54,25 @@ function mapRowsToRecordsData(rows: readonly CompleteRecordsRow[]): RecordsData 
   return result;
 }
 
-async function readRecordsCache() {
-  return await getOfflineCache(OFFLINE_CACHE_KEYS.records, readRecordsDataByKey);
-}
+const downloadedRecords = offlineCopy(OFFLINE_CACHE_KEYS.records, readRecordsDataByKey);
 
-async function readDownloadedFederationRecords(federation: string) {
-  const downloaded = await readRecordsCache();
-  const data = downloaded?.data[federation];
-  return data ? { data, lastUpdatedAt: downloaded.lastSynced } : null;
-}
-
-function readFederationRecordsCache(federation: string) {
-  return readNewestOffline(
-    readDownloadedFederationRecords(federation),
-    readBoundedCacheEntry(OFFLINE_CACHE_KEYS.recordsBrowse, federation, readRecordsData),
+const downloadedFederationRecords = (federation: string) =>
+  downloadedRecords.pipe(
+    Effect.map((downloaded) => {
+      const data = downloaded?.data[federation];
+      return data ? { data, lastUpdatedAt: downloaded.lastSynced } : null;
+    }),
   );
-}
 
-async function fetchRecordsTagged(knownTag: string | null, federation: string) {
-  await requireNetwork();
-  return mapTagged(await fetchApiRecordsTagged(knownTag, { federation }), (rows) =>
-    mapRowsToRecordsData(rows.filter(isCompleteRecordsRow).filter((row) => row.record_type === federation)),
+const offlineFederationRecords = (federation: string) =>
+  newestOffline(
+    downloadedFederationRecords(federation),
+    boundedCacheEntry(OFFLINE_CACHE_KEYS.recordsBrowse, federation, readRecordsData),
   );
-}
 
-function persistFederationRecords(federation: string, result: RecordsData, tag: string | null) {
-  return writeBoundedCacheEntry(
-    OFFLINE_CACHE_KEYS.recordsBrowse,
-    federation,
-    result,
-    MAX_BROWSED_RECORD_FEDERATIONS,
-    tag,
-  );
-}
-
-export async function downloadRecordsForOffline(): Promise<void> {
-  await requireNetwork();
-
+function recordsByFederation(allRows: readonly Readonly<ApiRecordRow>[]): RecordsCache {
   const rowsByFederation = new Map<string, CompleteRecordsRow[]>();
-  for (const row of await fetchApiRecords()) {
+  for (const row of allRows) {
     if (!isCompleteRecordsRow(row)) continue;
     const rows = rowsByFederation.get(row.record_type);
     if (rows) {
@@ -102,15 +81,24 @@ export async function downloadRecordsForOffline(): Promise<void> {
       rowsByFederation.set(row.record_type, [row]);
     }
   }
-  if (rowsByFederation.size === 0) {
-    throw new Error('Records download returned no federations');
-  }
-
   const nextCache: RecordsCache = {};
   for (const [federation, rows] of rowsByFederation) {
     nextCache[federation] = mapRowsToRecordsData(rows);
   }
-  await setOfflineCache(OFFLINE_CACHE_KEYS.records, nextCache);
+  return nextCache;
+}
+
+const recordsDownloaded = Effect.gen(function* () {
+  yield* networkRequired;
+  const records = recordsByFederation(yield* allRecords);
+  if (Object.keys(records).length === 0) {
+    return yield* new NothingDownloaded({ message: 'Records download returned no federations' });
+  }
+  yield* offlineCopySaved(OFFLINE_CACHE_KEYS.records, records);
+});
+
+export function downloadRecordsForOffline(): Promise<void> {
+  return promised(recordsDownloaded);
 }
 
 export const federationRecordsResource = createMutableResource<
@@ -118,32 +106,38 @@ export const federationRecordsResource = createMutableResource<
   [string]
 >({
   getKey: (federation) => `${OFFLINE_CACHE_KEYS.records}:${federation}`,
-  loadCached: (federation) => readFederationRecordsCache(federation),
+  loadCached: offlineFederationRecords,
   source: {
     kind: 'tagged',
-    fetch: (knownTag, federation) => fetchRecordsTagged(knownTag, federation),
-    persist: (data, tag, federation) => persistFederationRecords(federation, data, tag),
+    fetch: (knownTag, federation) =>
+      taggedReadOnline(recordsTagged(knownTag, { federation }), (rows) =>
+        mapRowsToRecordsData(rows.filter(isCompleteRecordsRow).filter((row) => row.record_type === federation)),
+      ),
+    persist: (data, tag, federation) =>
+      boundedCacheEntryWritten(OFFLINE_CACHE_KEYS.recordsBrowse, federation, data, MAX_BROWSED_RECORD_FEDERATIONS, tag),
   },
 });
 
-export async function fetchAgeGroups(federation: string): Promise<string[]> {
-  if (!federation) return [];
+const categoriesOnline = networkRequired.pipe(Effect.andThen(recordCategories));
 
-  try {
-    await requireNetwork();
-    const categories = await fetchApiRecordCategories();
-    const ageGroups = new Set(
-      categories.filter((category) => category.record_type === federation).map((category) => category.age_category),
-    );
-    return [...ageGroups];
-  } catch (error) {
-    const cached = await readFederationRecordsCache(federation);
-    if (cached?.data) {
-      return Object.keys(cached.data);
-    }
-    console.error(`Error fetching age groups for ${federation}:`, error);
-    throw error;
-  }
+const ageGroupsOf = (federation: string) =>
+  categoriesOnline.pipe(
+    Effect.map((categories) => [
+      ...new Set(categories.filter((category) => category.record_type === federation).map((category) => category.age_category)),
+    ]),
+    bugsAsFailures,
+    Effect.catch(
+      Effect.fnUntraced(function* (failure) {
+        const cached = yield* offlineFederationRecords(federation);
+        if (cached?.data) return Object.keys(cached.data);
+        console.error(`Error fetching age groups for ${federation}:`, thrownError(failure));
+        return yield* Effect.fail(failure);
+      }),
+    ),
+  );
+
+export async function fetchAgeGroups(federation: string): Promise<string[]> {
+  return federation ? promised(ageGroupsOf(federation)) : [];
 }
 
 function sortRecordFederations(federations: Iterable<string>): string[] {
@@ -155,20 +149,24 @@ function sortRecordFederations(federations: Iterable<string>): string[] {
   });
 }
 
-export async function fetchRecordFederations(): Promise<string[]> {
-  try {
-    await requireNetwork();
-    const federations = new Set<string>();
-    for (const category of await fetchApiRecordCategories()) federations.add(category.record_type);
-    if (federations.size === 0) throw new Error('Records table returned no federations');
-    return sortRecordFederations(federations);
-  } catch (error) {
-    const [downloaded, browsed] = await Promise.all([
-      readRecordsCache(),
-      readBoundedCacheKeys(OFFLINE_CACHE_KEYS.recordsBrowse),
-    ]);
-    const cached = sortRecordFederations([...Object.keys(downloaded?.data ?? {}), ...browsed]);
-    if (cached.length > 0) return cached;
-    throw error;
-  }
+class NoFederations extends Data.TaggedError('NoFederations')<{ message: string }> {}
+
+const offlineFederations = Effect.all([downloadedRecords, boundedCacheKeys(OFFLINE_CACHE_KEYS.recordsBrowse)], {
+  concurrency: 'unbounded',
+}).pipe(Effect.map(([downloaded, browsed]) => sortRecordFederations([...Object.keys(downloaded?.data ?? {}), ...browsed])));
+
+const recordFederations = categoriesOnline.pipe(
+  Effect.map((categories) => sortRecordFederations(categories.map((category) => category.record_type))),
+  Effect.filterOrFail(
+    (federations) => federations.length > 0,
+    () => new NoFederations({ message: 'Records table returned no federations' }),
+  ),
+  bugsAsFailures,
+  Effect.catch((failure) =>
+    offlineFederations.pipe(Effect.flatMap((cached) => (cached.length > 0 ? Effect.succeed(cached) : Effect.fail(failure)))),
+  ),
+);
+
+export function fetchRecordFederations(): Promise<string[]> {
+  return promised(recordFederations);
 }

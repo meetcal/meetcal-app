@@ -1,13 +1,12 @@
+import * as Effect from 'effect/Effect';
+
+import { promised } from '@/lib/effects';
 import { readStandardsData } from './cached-shapes';
 import { createMutableResource } from '@/lib/data/mutable-resource';
 import { StandardsData } from '@/types/standards';
-import {
-  getOfflineCache,
-  OFFLINE_CACHE_KEYS,
-  setOfflineCache,
-} from './offline-cache';
-import { fetchApiStandardsTagged, type ApiStandardRow } from '@/lib/api/reference-api';
-import { mapTagged, requireNetwork, resourceEntry, untagged } from './tagged-read';
+import { OFFLINE_CACHE_KEYS, offlineCopy, offlineCopySaved } from './offline-cache';
+import { standardsTagged, type ApiStandardRow } from '@/lib/api/reference-api';
+import { NothingDownloaded, resourceEntry, taggedReadOnline, untagged } from './tagged-read';
 
 type CompleteStandardsRow = Readonly<ApiStandardRow> & {
   age_category: string;
@@ -42,43 +41,34 @@ function mapRows(rows: readonly CompleteStandardsRow[]): StandardsData {
   return result;
 }
 
-async function readStandardsCache() {
-  const cacheKey = OFFLINE_CACHE_KEYS.standards;
-  return resourceEntry(await getOfflineCache(cacheKey, readStandardsData));
-}
-
-async function fetchStandardsTagged(knownTag: string | null) {
-  await requireNetwork();
-  return mapTagged(await fetchApiStandardsTagged(knownTag), (rows) => mapRows(rows.filter(isCompleteStandardsRow)));
-}
-
-function fetchStandardsFresh(): Promise<StandardsData> {
-  return untagged(fetchStandardsTagged(null), '/data/standards');
-}
+const latestStandards = (knownTag: string | null) =>
+  taggedReadOnline(standardsTagged(knownTag), (rows) => mapRows(rows.filter(isCompleteStandardsRow)));
 
 function isStandardsDataEmpty(data: StandardsData): boolean {
   return Object.values(data).every((group) => (group.men?.length ?? 0) + (group.women?.length ?? 0) === 0);
 }
 
-async function persistStandards(data: StandardsData, tag: string | null) {
-  if (isStandardsDataEmpty(data)) return null;
-  return resourceEntry(await setOfflineCache(OFFLINE_CACHE_KEYS.standards, data, tag));
-}
-
-export async function downloadStandardsForOffline(): Promise<void> {
-  const data = await fetchStandardsFresh();
+const standardsDownloaded = Effect.gen(function* () {
+  const data = yield* untagged(latestStandards(null), '/data/standards');
   if (isStandardsDataEmpty(data)) {
-    throw new Error('Standards download returned no rows');
+    return yield* new NothingDownloaded({ message: 'Standards download returned no rows' });
   }
-  await setOfflineCache(OFFLINE_CACHE_KEYS.standards, data);
+  yield* offlineCopySaved(OFFLINE_CACHE_KEYS.standards, data);
+});
+
+export function downloadStandardsForOffline(): Promise<void> {
+  return promised(standardsDownloaded);
 }
 
 export const standardsResource = createMutableResource<StandardsData, []>({
   getKey: () => OFFLINE_CACHE_KEYS.standards,
-  loadCached: () => readStandardsCache(),
+  loadCached: () => offlineCopy(OFFLINE_CACHE_KEYS.standards, readStandardsData).pipe(Effect.map(resourceEntry)),
   source: {
     kind: 'tagged',
-    fetch: (knownTag) => fetchStandardsTagged(knownTag),
-    persist: (data, tag) => persistStandards(data, tag),
+    fetch: latestStandards,
+    persist: (data, tag) =>
+      isStandardsDataEmpty(data)
+        ? Effect.succeed(null)
+        : offlineCopySaved(OFFLINE_CACHE_KEYS.standards, data, tag).pipe(Effect.map(resourceEntry)),
   },
 });

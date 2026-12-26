@@ -1,16 +1,18 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
+import * as Data from "effect/Data";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 
 import { getMockSchedule, isMockedMeet } from "@/config/dev-mock-meet";
 import type { MeetName } from "@/data/types/meet";
-import { fetchApiSchedule } from "@/lib/api/meets-api";
+import { meetSchedule } from "@/lib/api/meets-api";
 import { createMutableResource, defaultIsEqual, type ResourceRevalidation } from "@/lib/data/mutable-resource";
-import { getMeetSchedule } from "@/lib/database/meet-data-reads";
-import { markMeetScheduleVerified, meetSaveRecorded } from "@/lib/database/meet-data-saves";
+import { storedScheduleOrEmpty } from "@/lib/database/meet-data-reads";
+import { meetSaveRecorded, scheduleVerified } from "@/lib/database/meet-data-saves";
 import { scheduleStorageKey } from "@/lib/database/offline-storage-keys";
 import { getMeetWriteGeneration, inMeetTurn } from "@/lib/database/offline-store-index";
 import { storage, storedText } from "@/lib/device-storage";
-import { promised } from "@/lib/effects";
+import { bugsAsFailures } from "@/lib/effects";
 import { devLog } from "@/lib/logger";
 import { isSchedule, scheduleShapeProblem } from "@/lib/schedule-shape";
 import type { Schedule } from "@/types/schedule";
@@ -22,14 +24,13 @@ type SchedulePrime = {
   meet: string;
   generation: number;
   startedAt: number;
-  read: Promise<Schedule>;
+  read: Fiber.Fiber<Schedule>;
 };
 
 let schedulePrime: SchedulePrime | null = null;
 
 export function primeScheduleCache(meet: string, now: number = Date.now()): void {
-  const read = getMeetSchedule(meet);
-  read.catch(() => undefined);
+  const read = Effect.runFork(storedScheduleOrEmpty(meet));
   schedulePrime = { meet, generation: getMeetWriteGeneration(meet), startedAt: now, read };
 }
 
@@ -48,16 +49,15 @@ function currentPrime(meet: string, now: number): SchedulePrime | null {
   return prime;
 }
 
-async function readPrime(prime: SchedulePrime): Promise<Schedule | null> {
-  const schedule = await prime.read.catch(() => null);
-  if (schedule === null || prime.generation !== getMeetWriteGeneration(prime.meet)) return null;
-  return schedule;
-}
+const primedSchedule = Effect.fnUntraced(function* (prime: SchedulePrime) {
+  const schedule = yield* Fiber.join(prime.read).pipe(bugsAsFailures, Effect.catch(() => Effect.succeed(null)));
+  return prime.generation === getMeetWriteGeneration(prime.meet) ? schedule : null;
+});
 
-async function fetchSchedule(meet: MeetName): Promise<Schedule> {
-  if (__DEV__ && (await isMockedMeet(meet))) return getMockSchedule(meet);
-  return fetchApiSchedule(meet);
-}
+const latestSchedule = Effect.fnUntraced(function* (meet: MeetName) {
+  if (yield* isMockedMeet(meet)) return getMockSchedule(meet);
+  return yield* meetSchedule(meet);
+});
 
 function storedSchedule(raw: string | null): Schedule | null {
   if (!raw) return null;
@@ -88,43 +88,36 @@ const scheduleStored = Effect.fnUntraced(function* (meet: string, schedule: Sche
   yield* meetSaveRecorded(meet, "schedule", () => ({ lastSyncTime: Date.now() }));
 });
 
-async function saveMeetSchedule(meet: string, schedule: Schedule): Promise<void> {
+class ScheduleMalformed extends Data.TaggedError("ScheduleMalformed")<{ message: string }> {}
+
+const scheduleSaved = Effect.fnUntraced(function* (meet: string, schedule: Schedule) {
   const problem = scheduleShapeProblem(schedule);
-  if (problem) throw new Error(problem);
-  await promised(inMeetTurn(meet, scheduleStored(meet, schedule)));
-}
+  if (problem) return yield* new ScheduleMalformed({ message: problem });
+  yield* inMeetTurn(meet, scheduleStored(meet, schedule));
+});
+
+const cachedSchedule = Effect.fnUntraced(function* (meet: MeetName) {
+  const prime = currentPrime(meet, Date.now());
+  const schedule = (prime && (yield* primedSchedule(prime))) || (yield* storedScheduleOrEmpty(meet));
+  return schedule.length === 0 ? null : { data: schedule, lastUpdatedAt: null };
+});
 
 export const scheduleResource = createMutableResource<Schedule, [MeetName]>({
   publicRead: true,
   getKey: (meet) => `schedule:${meet}`,
-  loadCached: async (meet) => {
-    const prime = currentPrime(meet, Date.now());
-    const schedule =
-      (prime && (await readPrime(prime))) || (await getMeetSchedule(meet));
-    if (schedule.length === 0) {
-      return null;
-    }
-    return {
-      data: schedule,
-      lastUpdatedAt: null,
-    };
-  },
+  loadCached: cachedSchedule,
   source: {
     kind: "plain",
-    fetch: fetchSchedule,
-    persist: async (data, meet) => {
-      if (data.length === 0) {
-        return null;
-      }
-
-      await saveMeetSchedule(meet, data);
-      return { data, lastUpdatedAt: Date.now() };
-    },
+    fetch: latestSchedule,
+    persist: (data, meet) =>
+      data.length === 0
+        ? Effect.succeed(null)
+        : scheduleSaved(meet, data).pipe(Effect.map(() => ({ data, lastUpdatedAt: Date.now() }))),
   },
   isEqual: defaultIsEqual,
   isPublishable: (data) => data.length > 0,
   keepCached: (_cached, fresh) => fresh.length === 0,
-  markVerified: (meet) => markMeetScheduleVerified(meet),
+  markVerified: (meet) => scheduleVerified(meet),
 });
 
 export function requireStored(result: ResourceRevalidation<Schedule>): void {

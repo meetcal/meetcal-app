@@ -2,8 +2,6 @@ import React from 'react';
 import { act, create } from 'react-test-renderer';
 import { useSessionAthletes } from './useMeetAthletes';
 import { storedMeetData } from '@/lib/database/meet-data-reads';
-import { getSessionAthletesFromMeetCache, saveSessionAthletes } from '@/lib/database/session-roster-cache';
-import { fetchAthletesWithSession } from '@/lib/database/queries';
 import type { LiftResult } from '@/data/types/athletes';
 import { setAccessPassSource } from '@/lib/api/premium-queries';
 import { deferred } from '@/test-support/async';
@@ -13,13 +11,15 @@ jest.mock('@/lib/networkUtils', () => ({
   onReconnect: jest.fn(() => () => {}),
 }));
 jest.mock('@/lib/database/meet-data-reads', () => ({ storedMeetData: jest.fn() }));
+const { attempting: mockAttempting } = jest.requireActual<typeof import('@/lib/effects')>('@/lib/effects');
+const mockStored = jest.fn(async (): Promise<LiftResult[]> => []);
+const mockSave = jest.fn(async () => {});
+const mockFetch = jest.fn(async (): Promise<LiftResult[]> => []);
 jest.mock('@/lib/database/session-roster-cache', () => ({
-  getSessionAthletesFromMeetCache: jest.fn(async () => []),
-  saveSessionAthletes: jest.fn(),
+  storedSessionRoster: () => mockAttempting(mockStored),
+  sessionRosterSaved: () => mockAttempting(mockSave),
 }));
-jest.mock('@/lib/database/queries', () => ({
-  fetchAthletesWithSession: jest.fn(async () => []),
-}));
+jest.mock('@/lib/database/queries', () => ({ latestSessionRoster: () => mockAttempting(mockFetch) }));
 
 it('does not decode the full meet again after the session cache reader returns empty', async () => {
   let current!: ReturnType<typeof useSessionAthletes>;
@@ -29,9 +29,10 @@ it('does not decode the full meet again after the session cache reader returns e
   }
   let tree!: ReturnType<typeof create>;
   await act(async () => { tree = create(<Harness />); });
-  expect(getSessionAthletesFromMeetCache).toHaveBeenCalledTimes(1);
+  expect(mockStored).toHaveBeenCalledTimes(1);
   expect(storedMeetData).not.toHaveBeenCalled();
-  expect(fetchAthletesWithSession).toHaveBeenCalledTimes(1);
+  expect(mockFetch).toHaveBeenCalledTimes(1);
+  expect(mockSave).not.toHaveBeenCalled();
   expect(current.athletes).toEqual([]);
   expect(current.isLoading).toBe(false);
   expect(current.loadError).toBeNull();
@@ -41,7 +42,7 @@ it('does not decode the full meet again after the session cache reader returns e
 it('loads a public start list for a subscriber who signs out meanwhile', async () => {
   subscribeTestUser();
   const answer = deferred<LiftResult[]>();
-  jest.mocked(fetchAthletesWithSession).mockReturnValueOnce(answer.promise);
+  mockFetch.mockReturnValueOnce(answer.promise);
   let current!: ReturnType<typeof useSessionAthletes>;
   function Harness() {
     current = useSessionAthletes('Signed Out Meet', 1, 'Red');
@@ -68,7 +69,7 @@ it('reports a failed refresh as a load failure after an empty answer', async () 
   expect(current.athletes).toEqual([]);
   expect(current.loadError).toBeNull();
 
-  (fetchAthletesWithSession as jest.Mock).mockRejectedValueOnce(new Error('Request failed'));
+  mockFetch.mockRejectedValueOnce(new Error('Request failed'));
   await act(async () => { await current.refreshAthletes(); });
 
   expect(current.athletes).toEqual([]);
@@ -79,7 +80,7 @@ it('reports a failed refresh as a load failure after an empty answer', async () 
 
 it('reports a failed load when nothing is cached', async () => {
   jest.spyOn(console, 'error').mockImplementation(() => {});
-  (fetchAthletesWithSession as jest.Mock).mockRejectedValueOnce(new Error('Request failed'));
+  mockFetch.mockRejectedValueOnce(new Error('Request failed'));
   let current!: ReturnType<typeof useSessionAthletes>;
   function Harness() {
     current = useSessionAthletes('Failed Meet', 2, 'Blue');
@@ -95,8 +96,8 @@ it('reports a failed load when nothing is cached', async () => {
 
 it('keeps the cached session athletes when the fresh answer is empty, and does not save it', async () => {
   const cached = [{ name: 'Cached Lifter', session: { number: 4, platform: 'Red' } }] as unknown as LiftResult[];
-  (getSessionAthletesFromMeetCache as jest.Mock).mockResolvedValue(cached);
-  (fetchAthletesWithSession as jest.Mock).mockResolvedValue([]);
+  mockStored.mockResolvedValue(cached);
+  mockFetch.mockResolvedValue([]);
   let current!: ReturnType<typeof useSessionAthletes>;
   function Harness() {
     current = useSessionAthletes('Reimport Meet', 4, 'Red');
@@ -106,10 +107,32 @@ it('keeps the cached session athletes when the fresh answer is empty, and does n
   await act(async () => { tree = create(<Harness />); });
   await act(async () => { await current.refreshAthletes(); });
 
-  expect(fetchAthletesWithSession).toHaveBeenCalled();
+  expect(mockFetch).toHaveBeenCalled();
   expect(current.athletes).toEqual(cached);
   expect(current.loadError).toBeNull();
-  expect(saveSessionAthletes).not.toHaveBeenCalled();
+  expect(mockSave).not.toHaveBeenCalled();
   act(() => { tree.unmount(); });
-  (getSessionAthletesFromMeetCache as jest.Mock).mockResolvedValue([]);
+  mockStored.mockResolvedValue([]);
+});
+
+it('keeps loading while nothing is stored, then shows only the athletes of the session', async () => {
+  const athlete = (name: string, number: number, platform: string) => ({ name, session: { number, platform } }) as unknown as LiftResult;
+  const answer = deferred<LiftResult[]>();
+  mockFetch.mockReturnValueOnce(answer.promise);
+  let current!: ReturnType<typeof useSessionAthletes>;
+  function Harness() {
+    current = useSessionAthletes('Mixed Meet', 5, 'Red');
+    return null;
+  }
+  let tree!: ReturnType<typeof create>;
+  await act(async () => { tree = create(<Harness />); });
+  expect(current.isLoading).toBe(true);
+
+  await act(async () => {
+    answer.resolve([athlete('Lifter A', 5, 'Red'), athlete('Lifter B', 5, 'Blue'), athlete('Lifter C', 6, 'Red')]);
+  });
+
+  expect(current.isLoading).toBe(false);
+  expect(current.athletes.map(({ name }) => name)).toEqual(['Lifter A']);
+  act(() => { tree.unmount(); });
 });
