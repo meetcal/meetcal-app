@@ -4,7 +4,7 @@ import {
   REFRESH_FAILURES_LISTED,
 } from "@/lib/database/offline-refresh";
 import { captureClearEpoch, runMeetClear } from "@/lib/database/offline-clears";
-import { SUBSCRIPTION_UNCHECKED_MESSAGE } from "@/lib/subscription-unchecked";
+import { SUBSCRIPTION_UNCHECKED_MESSAGE, SubscriptionUnchecked } from "@/lib/subscription-unchecked";
 
 const mockIsNetworkAvailable = jest.fn<Promise<boolean>, []>(async () => true);
 jest.mock("@/lib/networkUtils", () => ({
@@ -106,6 +106,19 @@ describe("refreshOfflineDownloads", () => {
       subscriptionUnchecked: false,
     });
     expect(mockMark.mock.calls).toEqual([["Meet C", undefined]]);
+  });
+
+  it("remembers that a subscription could not be checked when a later download fails for another reason", async () => {
+    const result = await refreshOfflineDownloads(
+      [
+        { id: "a", title: "A", download: () => Promise.reject(new SubscriptionUnchecked()) },
+        { id: "b", title: "B", download: () => Promise.reject(new Error("disk")) },
+      ],
+      [],
+      captureClearEpoch(),
+    );
+
+    expect(result).toMatchObject({ failed: ["A", "B"], connectionLost: false, subscriptionUnchecked: true });
   });
 
   it("does nothing offline", async () => {

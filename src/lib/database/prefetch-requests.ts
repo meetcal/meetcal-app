@@ -9,7 +9,7 @@ export type CriticalPrefetchRequest = { promise: Promise<boolean>; startedAt: Cl
 
 export const criticalPrefetchRequests = new Map<MeetName, CriticalPrefetchRequest>();
 
-export type FullPrefetchRequest = { promise: Promise<void>; startedAt: ClearEpoch };
+export type FullPrefetchRequest = { promise: Promise<void>; startedAt: ClearEpoch; account: number };
 
 export const fullPrefetchRequests = new Map<MeetName, FullPrefetchRequest>();
 

@@ -97,7 +97,7 @@ const namesNotDownloaded = Effect.fnUntraced(function* (meet: MeetName, athleteN
     const second = yield* batchDownloaded(meet, batch, stillWanted);
     if (second.outcome === 'saved') continue;
     failed.push(...batch);
-    outcome = second.outcome;
+    if (outcome !== 'failed') outcome = second.outcome;
   }
   return { failed, outcome };
 });

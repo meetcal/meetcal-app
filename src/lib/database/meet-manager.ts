@@ -14,6 +14,7 @@ import { meetAthletesSaved, storedRosterCurrent } from '@/lib/database/meet-data
 import { isNetworkAvailable } from '@/lib/networkUtils';
 import { freshMeetPackage } from '@/lib/api/meet-package-api';
 import { isPassRefusal } from '@/lib/api/meetcal-api';
+import { accessPassGeneration } from '@/lib/api/premium-queries';
 import { attempting, bugsReported, promised, thrownError } from '@/lib/effects';
 import { SubscriptionUnchecked } from '@/lib/subscription-unchecked';
 import { latestRoster } from './queries';
@@ -65,7 +66,7 @@ export async function prefetchMeetData(
     }
     const inFlight = fullPrefetchRequests.get(meet);
     if (!inFlight) break;
-    const superseded = wasClearedSince(meet, inFlight.startedAt);
+    const superseded = wasClearedSince(meet, inFlight.startedAt) || inFlight.account !== accessPassGeneration();
     if (!superseded && (!options.forceHistoryRefresh || waitedForOne)) return inFlight.promise;
     await inFlight.promise.catch(() => undefined);
     waitedForOne = true;
@@ -73,6 +74,7 @@ export async function prefetchMeetData(
 
   const entry: FullPrefetchRequest = {
     startedAt,
+    account: accessPassGeneration(),
     promise: promised(meetPrefetched(meet, options, unlessClearedSince(meet, startedAt))).finally(
       () => {
         if (fullPrefetchRequests.get(meet) === entry) fullPrefetchRequests.delete(meet);

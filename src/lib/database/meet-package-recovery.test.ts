@@ -666,16 +666,38 @@ it('syncs again on the next reconnect when the package was refused and the publi
   }
 });
 
+it('starts its own download when the account changed during the one under way', async () => {
+  const answer = deferred<ReturnType<typeof fixture>>();
+  let asked = 0;
+  const packageForMeet = () => {
+    asked += 1;
+    return answer.promise;
+  };
+  installMeetServer({ packageForMeet, history: () => [result(146)] }, { retryReads: false });
+  const earlier = prefetchMeetData(meet).catch((error: unknown) => error);
+  await until(() => asked === 1);
+  subscribeTestUser();
+  const own = prefetchMeetData(meet);
+  answer.resolve(fixture(146));
+
+  expect(await earlier).toBeInstanceOf(Error);
+  await expect(own).resolves.toBeUndefined();
+  expect(await snapshot()).toEqual(['11:00 AM', 146, 146]);
+});
+
 it('keeps the pair current while the subscription cannot be checked, and finishes on the next reconnect', async () => {
   const manager = new SyncManager(meet);
   installMeetServer({ schedule: () => publicSchedule(146), roster: () => publicRoster(146) }, { retryReads: false });
   setAccessPassSource(() => Promise.reject(new SubscriptionUnchecked()));
+  const syncedAt = await getDownloadSyncTime(meet);
+  await new Promise((resolve) => setTimeout(resolve, 5));
   manager.start();
   try {
     const reconnect = jest.mocked(onReconnect).mock.calls.at(-1)?.[0];
     await expect(manager.syncIfNeeded()).rejects.toBeInstanceOf(SubscriptionUnchecked);
     expect(await snapshot()).toEqual(['11:00 AM', 146, 146]);
     expect(await getAllCachedLiftingResultsForAthlete(name)).toMatchObject([{ total: 143 }]);
+    expect(await getDownloadSyncTime(meet)).toBe(syncedAt);
 
     subscribeTestUser();
     installMeetServer({ packageForMeet: () => fixture(146), history: () => [result(146)] }, { retryReads: false });

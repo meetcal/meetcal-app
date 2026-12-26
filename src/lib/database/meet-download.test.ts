@@ -2,6 +2,7 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import * as Effect from "effect/Effect";
 
 import { setAccessPassSource } from "@/lib/api/premium-queries";
+import { NAMES_QUERY_CHUNK_SIZE } from "@/lib/api/results-api";
 import { setApiTransportForTests } from "@/lib/api/transport";
 import { athleteHistoryDownloaded, HISTORY_DEFERRED_RETRY_DELAY_MS, type HistoryPass } from "@/lib/database/athlete-history-download";
 import { HISTORY_REFRESH_TTL_MS, pendingNamesSaved } from "@/lib/database/history-download-state";
@@ -153,6 +154,18 @@ describe("a history pass", () => {
     setAccessPassSource(() => Promise.reject(new SubscriptionUnchecked()));
     await expect(download({})).resolves.toBe("unchecked");
     expect(storedJson(PENDING_KEY)).toMatchObject({ [MEET]: { names: ["Athlete A"] } });
+  });
+
+  it("names the failed write, not the subscription check, when both stopped it", async () => {
+    const names = Array.from({ length: NAMES_QUERY_CHUNK_SIZE + 1 }, (_, index) => `Athlete ${index}`);
+    let asked = 0;
+    serve({ history: () => (++asked === 1 ? [lifted("Athlete 0")] : Promise.reject(apiFailure(403))) });
+    let passes = 0;
+    setAccessPassSource(() => (++passes === 1 ? Promise.resolve({ pass: "held", rotatesAt: Date.now() + 86_400_000 }) : Promise.reject(new SubscriptionUnchecked())));
+    failNextWriteOf(ATHLETE_HISTORY_KEY_PREFIX, "disk");
+
+    await expect(download({ names })).resolves.toBe("failed");
+    expect(passes).toBeGreaterThan(1);
   });
 
   it("records what is left only for a pass that is tracked", async () => {
