@@ -213,12 +213,23 @@ describe('publish', () => {
 
   it('keeps a submission that sent its revisions from being replaced by a site that sends none', async () => {
     const store = server();
-    await submit(store);
-    expect(await failureOf(store.as('user_a')(publish, { meet: MEET, options: options({ platforms: ['Red', 'Blue'] }), edits: [], baseVersion: null }))).toMatchObject({
-      status: 409,
-      error: expect.stringContaining('new tab'),
-    });
-    expect(store.rows('schedule_publications')).toMatchObject([{ status: 'pending', options: options() }]);
+    const call = store.as('user_a');
+    const work = { meet: MEET, options: options(), edits: [], baseVersion: null };
+    const other = { ...work, options: options({ platforms: ['Red', 'Blue'] }) };
+    const sent = await previewed(store, 'user_a', work);
+    await call(publish, work);
+    expect(await call(publish, sent)).toMatchObject({ status: 'pending' });
+    expect(await failureOf(call(publish, other))).toMatchObject({ status: 409, error: expect.stringContaining('new tab') });
+    const [kept, ...more] = store.docs('schedule_publications');
+    expect(more).toEqual([]);
+    expect(kept).toMatchObject({ status: 'pending', options: options() });
+
+    await call(reject, { publicationId: String(kept?._id) });
+    for (const unsent of [other, work]) expect(await call(publish, unsent)).toMatchObject({ status: 'pending' });
+    expect(store.rows('schedule_publications').map((row) => row.status)).toEqual(['rejected', 'superseded', 'pending']);
+
+    await submit(store, { options: other.options });
+    expect(await failureOf(call(publish, work))).toMatchObject({ status: 409, error: expect.stringContaining('new tab') });
   });
 
   it("puts an organizer's publish live at once", async () => {

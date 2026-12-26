@@ -169,7 +169,10 @@ export const publish = mutation({
     const row = await requireOpenMeet(ctx, meet);
     const previous = await publicationsForMeet(ctx, userId, row.name);
     const given = await answerAlreadyGiven(ctx, previous, { options, edits, base, baseVersion, contactEmail: email, expectedPublication, previewHash });
-    if (given) return given;
+    if (given) {
+      if (previous[0] && !previous[0].revisionChecked) await ctx.db.patch(previous[0]._id, { revisionChecked: true });
+      return given;
+    }
     const now = Date.now();
     const recent = await recentOfUser(ctx, userId);
     if (recent.filter((p) => p.createdAt > now - DAY_MS).length >= MAX_PUBLISHES_PER_DAY) {
@@ -185,7 +188,7 @@ export const publish = mutation({
     if (stillListed.length > 0) throw apiError(400, stillListedProblem(stillListed));
     await checkedDraft(ctx, userId, row.name, expectedDraft);
     const revisionChecked = expectedPublication !== undefined;
-    if (!revisionChecked && previous[0]?.status === 'pending' && previous[0].revisionChecked) throw apiError(409, REFRESH_BUILDER);
+    if (!revisionChecked && previous.some((earlier) => earlier.status === 'pending' && earlier.revisionChecked)) throw apiError(409, REFRESH_BUILDER);
     if (revisionChecked && (previous[0]?._id ?? null) !== expectedPublication) throw apiError(409, 'Another schedule was submitted. Reopen this meet to check it before publishing.');
     const builtHash = await previewHashOf(built);
     if (previewHash !== undefined && previewHash !== builtHash) throw apiError(409, 'The preview changed. Reopen this meet and review the schedule before publishing.');
