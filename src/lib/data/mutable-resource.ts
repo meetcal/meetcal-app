@@ -1,3 +1,8 @@
+import * as Data from "effect/Data";
+import * as Effect from "effect/Effect";
+import * as Result from "effect/Result";
+
+import { attempting, promised, thrownError } from "@/lib/effects";
 import { isRecord } from "@/lib/is-record";
 
 export type ResourceSource = "cache" | "network";
@@ -119,13 +124,21 @@ function asTagged<T, TParams extends readonly unknown[]>(
   };
 }
 
+class NothingToConfirm extends Data.TaggedError("NothingToConfirm")<{ message: string }> {}
+
+type InFlight<T> = Promise<ResourceRevalidation<T>>;
+
 export function createMutableResource<T, TParams extends readonly unknown[]>(
   config: MutableResourceConfig<T, TParams>,
 ): MutableResource<T, TParams> {
   const isEqual = config.isEqual ?? defaultIsEqual<T>;
   const source = asTagged(config.source);
-  const inFlightRequests = new Map<string, Promise<ResourceRevalidation<T>>>();
+  const inFlightRequests = new Map<string, InFlight<T>>();
   const listeners = new Map<string, Set<(result: ResourceRevalidation<T>) => void>>();
+
+  const cachedEntry = (params: TParams) => attempting(() => config.loadCached(...params));
+  const persisted = (data: T, tag: string | null, params: TParams) => attempting(() => source.persist(data, tag, ...params));
+
   const publish = (key: string, result: ResourceRevalidation<T>) => {
     if (config.isPublishable && !config.isPublishable(result.data)) return;
     for (const listener of [...(listeners.get(key) ?? [])]) {
@@ -136,40 +149,44 @@ export function createMutableResource<T, TParams extends readonly unknown[]>(
       }
     }
   };
-  const markVerified = async (key: string, params: TParams) => {
-    try {
-      await config.markVerified?.(...params);
-    } catch (error) {
-      console.warn("Failed to record that the stored resource is current", { key, error });
-    }
-  };
-  const reportFailedStore = (key: string, storeError: unknown): StoreOutcome => {
-    console.warn("Failed to persist fresh resource data; serving it uncached", { key, error: storeError });
-    return { stored: false, storeError };
-  };
-  const isMissingFromDisk = async (params: TParams): Promise<boolean> => {
-    try {
-      return (await config.loadCached(...params)) === null;
-    } catch {
-      return false;
-    }
-  };
-  const storeAgainIfMissing = async (shown: ResourceCacheEntry<T>, params: TParams): Promise<StoreOutcome> => {
-    if (!(await isMissingFromDisk(params))) return { stored: true };
-    try {
-      await source.persist(shown.data, shown.tag ?? null, ...params);
-      return { stored: true };
-    } catch (storeError) {
-      return reportFailedStore(config.getKey(...params), storeError);
-    }
-  };
-  const acceptFresh = async (
+
+  const markedVerified = (key: string, params: TParams) =>
+    attempting(async () => config.markVerified?.(...params)).pipe(
+      Effect.catch((failure) =>
+        Effect.sync(() => {
+          console.warn("Failed to record that the stored resource is current", { key, error: thrownError(failure) });
+        }),
+      ),
+    );
+
+  const failedStore = (key: string) => (failure: unknown) =>
+    Effect.sync((): StoreOutcome => {
+      const storeError = thrownError(failure);
+      console.warn("Failed to persist fresh resource data; serving it uncached", { key, error: storeError });
+      return { stored: false, storeError };
+    });
+
+  const isMissingFromDisk = (params: TParams) =>
+    cachedEntry(params).pipe(
+      Effect.map((entry) => entry === null),
+      Effect.catch(() => Effect.succeed(false)),
+    );
+
+  const storedAgainIfMissing = Effect.fnUntraced(function* (shown: ResourceCacheEntry<T>, params: TParams) {
+    if (!(yield* isMissingFromDisk(params))) return { stored: true } satisfies StoreOutcome;
+    return yield* persisted(shown.data, shown.tag ?? null, params).pipe(
+      Effect.as<StoreOutcome>({ stored: true }),
+      Effect.catch(failedStore(config.getKey(...params))),
+    );
+  });
+
+  const freshAccepted = Effect.fnUntraced(function* (
     cacheEntry: ResourceCacheEntry<T> | null,
     fresh: T,
     tag: string | null,
     params: TParams,
-    origin: ComparisonOrigin = "disk",
-  ): Promise<ResourceRevalidation<T>> => {
+    origin: ComparisonOrigin,
+  ) {
     const key = config.getKey(...params);
     const knownTag = cacheEntry?.tag ?? null;
     if (cacheEntry && config.keepCached?.(cacheEntry.data, fresh)) {
@@ -179,73 +196,81 @@ export function createMutableResource<T, TParams extends readonly unknown[]>(
         lastUpdatedAt: cacheEntry.lastUpdatedAt ?? Date.now(),
         source: "network",
         tag: knownTag,
-      };
+      } satisfies ResourceRevalidation<T>;
     }
     const sameVersion = tag !== null && tag === knownTag;
     const changed = !cacheEntry || (!sameVersion && !isEqual(cacheEntry.data, fresh));
     const retag = !changed && tag !== knownTag;
-    let persisted: Stored<T> = null;
+    let stored: Stored<T> = null;
     let outcome: StoreOutcome = { stored: true };
     if (changed || retag) {
-      try {
-        persisted = await source.persist(fresh, tag, ...params);
-      } catch (persistError) {
-        const failed = reportFailedStore(key, persistError);
+      const storing = yield* Effect.result(persisted(fresh, tag, params));
+      if (Result.isSuccess(storing)) {
+        stored = storing.success;
+      } else {
+        const failed = yield* failedStore(key)(storing.failure);
         if (changed) outcome = failed;
       }
     } else if (origin === "screen") {
-      outcome = await storeAgainIfMissing({ ...cacheEntry, tag }, params);
+      outcome = yield* storedAgainIfMissing({ ...cacheEntry, tag }, params);
     }
-    if (!changed) await markVerified(key, params);
+    if (!changed) yield* markedVerified(key, params);
 
     const result: ResourceRevalidation<T> = {
       data: changed ? fresh : cacheEntry.data,
       changed,
-      lastUpdatedAt:
-        persisted?.lastUpdatedAt ?? cacheEntry?.lastUpdatedAt ?? Date.now(),
+      lastUpdatedAt: stored?.lastUpdatedAt ?? cacheEntry?.lastUpdatedAt ?? Date.now(),
       source: "network",
       ...outcome,
       tag,
     };
     publish(key, result);
     return result;
-  };
-  const revalidateAgainst = async (
+  });
+
+  const revalidated = Effect.fnUntraced(function* (
+    key: string,
     cached: ResourceCacheEntry<T> | null | undefined,
     origin: ComparisonOrigin,
     params: TParams,
-  ) => {
+  ) {
+    const cacheEntry = cached === undefined ? yield* cachedEntry(params) : cached;
+    const knownTag = cacheEntry?.tag ?? null;
+    const answer = yield* attempting(() => source.fetch(knownTag, ...params));
+    if (answer.status === "fresh") return yield* freshAccepted(cacheEntry, answer.data, answer.tag, params, origin);
+    if (!cacheEntry) return yield* new NothingToConfirm({ message: `${key} answered unchanged with nothing cached` });
+
+    const outcome = origin === "screen" ? yield* storedAgainIfMissing(cacheEntry, params) : null;
+    const result: ResourceRevalidation<T> = {
+      data: cacheEntry.data,
+      changed: false,
+      lastUpdatedAt: cacheEntry.lastUpdatedAt ?? Date.now(),
+      source: "network",
+      ...outcome,
+      tag: knownTag,
+    };
+    yield* markedVerified(key, params);
+    publish(key, result);
+    return result;
+  });
+
+  const revalidateAgainst = (
+    cached: ResourceCacheEntry<T> | null | undefined,
+    origin: ComparisonOrigin,
+    params: TParams,
+  ): InFlight<T> => {
     const key = config.getKey(...params);
     const existingRequest = inFlightRequests.get(key);
     if (existingRequest) return existingRequest;
 
-    const request = (async (): Promise<ResourceRevalidation<T>> => {
-      const cacheEntry = cached === undefined
-        ? await config.loadCached(...params)
-        : cached;
-      const knownTag = cacheEntry?.tag ?? null;
-      const answer = await source.fetch(knownTag, ...params);
-      if (answer.status === "unchanged") {
-        if (!cacheEntry) throw new Error(`${key} answered unchanged with nothing cached`);
-        const outcome = origin === "screen" ? await storeAgainIfMissing(cacheEntry, params) : null;
-        const result: ResourceRevalidation<T> = {
-          data: cacheEntry.data,
-          changed: false,
-          lastUpdatedAt: cacheEntry.lastUpdatedAt ?? Date.now(),
-          source: "network",
-          ...outcome,
-          tag: knownTag,
-        };
-        await markVerified(key, params);
-        publish(key, result);
-        return result;
-      }
-      return acceptFresh(cacheEntry, answer.data, answer.tag, params, origin);
-    })().finally(() => inFlightRequests.delete(key));
-
+    const request = promised(revalidated(key, cached, origin, params)).finally(() => inFlightRequests.delete(key));
     inFlightRequests.set(key, request);
     return request;
   };
+
+  const freshPublished = Effect.fnUntraced(function* (data: T, params: TParams) {
+    return yield* freshAccepted(yield* cachedEntry(params), data, null, params, "disk");
+  });
 
   return {
     getKey: (...params) => config.getKey(...params),
@@ -253,8 +278,7 @@ export function createMutableResource<T, TParams extends readonly unknown[]>(
     revalidate: async (...params) => revalidateAgainst(undefined, "disk", params),
     revalidateWithCached: async (cached, ...params) => revalidateAgainst(cached, "disk", params),
     revalidateShown: async (shown, ...params) => revalidateAgainst(shown, "screen", params),
-    publishFresh: async (data, ...params) =>
-      acceptFresh(await config.loadCached(...params), data, null, params),
+    publishFresh: async (data, ...params) => promised(freshPublished(data, params)),
     subscribe: (key, listener) => {
       let keyListeners = listeners.get(key);
       if (!keyListeners) {
