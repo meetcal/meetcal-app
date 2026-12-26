@@ -200,6 +200,8 @@ export const ownerOfResult = (
 ): LinkedMember | null =>
   entriesOfLifter(members, countedLifterOf(row), soleLifter, (member) => member.lifter, !nameHasLinkedResults && members.length === 1)[0] ?? null;
 
+const groupMethod = (group: EliteList, method: EliteMethod) => group === 'masters' && method === 'qpoints' ? 'qmasters' : method;
+
 export function scoreResult(
   { row, member }: MemberResult,
   list: EliteList,
@@ -216,7 +218,7 @@ export function scoreResult(
 
   let score: number | null = null;
   let standard: { weightClass: string; standardA: number } | null = null;
-  switch (method) {
+  switch (groupMethod(group, method)) {
     case 'percentA':
       standard = standardFor(tables, group, gender, row.body_weight);
       score = standard && (row.total / standard.standardA) * 100;
@@ -226,7 +228,7 @@ export function scoreResult(
       break;
     case 'qpoints':
       if (group === 'youth') return null;
-      score = group === 'masters' ? qmasters(row.total, row.body_weight, gender, age) : qpoints(row.total, row.body_weight, gender);
+      score = qpoints(row.total, row.body_weight, gender);
       break;
     case 'qmasters':
       score = qmasters(row.total, row.body_weight, gender, age);
@@ -253,38 +255,32 @@ export function scoreResult(
 
 const beats = (next: EliteRow, current: EliteRow) => next.score > current.score || (next.score === current.score && next.date < current.date);
 
-export function rankList(
-  results: readonly (MemberResult & { memberKey: string })[],
-  list: EliteList,
-  method: EliteMethod,
-  tables: ReadonlyMap<string, ClassTable>,
-  size = ELITE_LIST_SIZE,
-): EliteListAnswer {
-  const best = { Men: new Map<string, EliteRow>(), Women: new Map<string, EliteRow>() };
-  for (const result of results) {
-    const row = scoreResult(result, list, method, tables);
-    if (row === null) continue;
-    const current = best[row.gender].get(result.memberKey);
-    if (current === undefined || beats(row, current)) best[row.gender].set(result.memberKey, row);
-  }
-  const ranked = (rows: Map<string, EliteRow>) =>
-    [...rows.values()].sort((a, b) => b.score - a.score || compareBytes(a.date, b.date) || compareBytes(a.name, b.name)).slice(0, size);
-  return { method, men: ranked(best.Men), women: ranked(best.Women) };
-}
+const ranked = (rows: Map<string, EliteRow>) =>
+  [...rows.values()].sort((a, b) => b.score - a.score || compareBytes(a.date, b.date) || compareBytes(a.name, b.name)).slice(0, ELITE_LIST_SIZE);
 
 export function rankAll(
   results: readonly (MemberResult & { memberKey: string })[],
   methods: EliteMethods,
   tables: ReadonlyMap<string, ClassTable>,
 ): Pick<EliteAnswer, 'lists' | 'rankings'> {
-  const rankings = completeRecord(ELITE_LISTS, (list) => {
-    const byMethod: Partial<Record<EliteMethod, EliteRanking>> = {};
-    for (const method of ELITE_METHOD_CHOICES[list]) {
-      const { men, women } = rankList(results, list, method, tables);
-      byMethod[method] = { men, women };
+  const rankings = completeRecord(ELITE_LISTS, (list): Partial<Record<EliteMethod, EliteRanking>> =>
+    completeRecord(ELITE_METHOD_CHOICES[list], (): EliteRanking => ({ men: [], women: [] })),
+  );
+  for (const method of ELITE_METHOD_CHOICES.overall) {
+    const best = completeRecord(ELITE_LISTS, () => ({ Men: new Map<string, EliteRow>(), Women: new Map<string, EliteRow>() }));
+    for (const result of results) {
+      const row = scoreResult(result, 'overall', method, tables);
+      if (row === null) continue;
+      for (const rows of [best.overall[row.gender], best[row.group][row.gender]]) {
+        const current = rows.get(result.memberKey);
+        if (current === undefined || beats(row, current)) rows.set(result.memberKey, row);
+      }
     }
-    return byMethod;
-  });
+    for (const list of ELITE_LISTS) {
+      const key = groupMethod(list, method);
+      if (ELITE_METHOD_CHOICES[list].includes(key)) rankings[list][key] = { men: ranked(best[list].Men), women: ranked(best[list].Women) };
+    }
+  }
   const lists = completeRecord(ELITE_LISTS, (list) => {
     const asked = rankings[list][methods[list]];
     if (asked === undefined) throw new Error(`the ${list} list was not ranked by ${methods[list]}`);

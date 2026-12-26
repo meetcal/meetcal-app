@@ -15,7 +15,6 @@ import {
   peopleOfNumber,
   qmasters,
   rankAll,
-  rankList,
   registrationGender,
   scoreResult,
   standardFor,
@@ -173,6 +172,7 @@ describe('scores', () => {
 });
 
 describe('a list', () => {
+  const methods = checkEliteArgs({ wso: 'Carolina', from: '2026-01-01', to: '2026-12-31' }).methods;
   const entry = (memberKey: string, name: string, row: RankedFields, birthYear = 2000, gender: EliteMember['gender'] = 'Women') => ({
     memberKey,
     row,
@@ -180,7 +180,7 @@ describe('a list', () => {
   });
 
   it('holds each member once by their best, best first, men and women apart, ties to the earlier result', () => {
-    const answer = rankList(
+    const answer = rankAll(
       [
         entry('1', 'Ada', result('2026-01-01', "Open Women's 63kg", 62, 80, 100)),
         entry('1', 'Ada', result('2026-05-01', "Open Women's 63kg", 62, 90, 110)),
@@ -188,10 +188,9 @@ describe('a list', () => {
         entry('3', 'Cy', result('2026-02-01', "Open Women's 63kg", 62, 85, 105)),
         entry('4', 'Bo', result('2026-02-01', "Open Men's 88kg", 87, 140, 180), 2000, 'Men'),
       ],
-      'senior',
-      'percentA',
+      methods,
       STANDARDS,
-    );
+    ).lists.senior;
     expect(answer.method).toBe('percentA');
     expect(answer.women.map((row) => [row.name, row.date, row.score])).toEqual([
       ['Bea', '2026-03-01', 100],
@@ -203,7 +202,7 @@ describe('a list', () => {
 
   it('keeps at most the list size per gender', () => {
     const many = Array.from({ length: 25 }, (_, i) => entry(String(i), `Lifter ${i}`, result('2026-01-01', "Open Women's 63kg", 62, 60 + i, 80)));
-    const answer = rankList(many, 'senior', 'sinclair', STANDARDS);
+    const answer = rankAll(many, { ...methods, senior: 'sinclair' }, STANDARDS).lists.senior;
     expect(answer.women).toHaveLength(20);
     expect(itemAt(answer.women, 0).name).toBe('Lifter 24');
   });
