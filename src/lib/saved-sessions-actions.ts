@@ -41,6 +41,7 @@ export interface SavedSessionsActionDeps {
   readStoredSessions: (force?: boolean) => Promise<SavedSession[]>;
   commitSessions: (nextSessions: SavedSession[]) => Promise<void>;
   syncOutbox: () => Promise<FlushResult | null>;
+  automaticRevs: Set<number>;
   reload: () => void;
 }
 
@@ -114,7 +115,7 @@ export async function recoverSessions(
 
 const MAX_EDIT_WAITS = 5;
 
-async function syncQueued(deps: SavedSessionsActionDeps, automaticRev?: number): Promise<ReadonlySet<number>> {
+async function syncQueued(deps: SavedSessionsActionDeps): Promise<ReadonlySet<number>> {
   const rejected = new Set<number>();
   try {
     for (let attempt = 0; attempt < MAX_EDIT_WAITS; attempt += 1) {
@@ -126,7 +127,7 @@ async function syncQueued(deps: SavedSessionsActionDeps, automaticRev?: number):
   } catch (error) {
     console.error('Saved sessions: sync failed after queueing', error);
   }
-  if ([...rejected].some((rev) => rev !== automaticRev)) deps.reload();
+  if ([...rejected].some((rev) => !deps.automaticRevs.has(rev))) deps.reload();
   return rejected;
 }
 
@@ -249,10 +250,9 @@ async function syncRemoval(
   key: string,
   rev: number | null,
   removed: SavedSession[],
-  isAutomatic = false,
 ): Promise<boolean> {
   const start = currentDeliverySeq();
-  if (rev === null || !(await syncQueued(deps, isAutomatic ? rev : undefined)).has(rev)) return true;
+  if (rev === null || !(await syncQueued(deps)).has(rev)) return true;
   await deps.queue.run(async () => {
     const outbox = await readOutbox(userId);
     if (!deps.isActive(userId)) return;
@@ -291,7 +291,8 @@ export async function removeSession(
     });
     if (!removed) return removed === null;
     if (removed.rev === null) return options?.editedAtMs === undefined;
-    return await syncRemoval(deps, userId, sessionId, removed.rev, removed.found ? [removed.found] : [], options?.isAutomatic);
+    if (options?.isAutomatic) deps.automaticRevs.add(removed.rev);
+    return await syncRemoval(deps, userId, sessionId, removed.rev, removed.found ? [removed.found] : []);
   } catch (error) {
     console.error('Error removing session:', error);
     return false;

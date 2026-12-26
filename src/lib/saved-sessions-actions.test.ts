@@ -79,6 +79,7 @@ describe("when a session was last edited", () => {
       stored = next;
     },
     syncOutbox: async () => null,
+    automaticRevs: new Set(),
     reload: () => {},
   };
 

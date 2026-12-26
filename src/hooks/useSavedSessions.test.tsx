@@ -1615,6 +1615,23 @@ describe("destructive writes: resets, removals and batch saves", () => {
     expect(hook.current.isSessionSaved("a")).toBe(true);
   });
 
+  it("asks once more at most for expired sessions whose deletes fail and are then refused", async () => {
+    mockFetchUserPreferences.mockResolvedValue({ auto_unsave_started_sessions: true });
+    mockFetchSavedSessions.mockResolvedValue(["a", "b"].map((id) => ({ ...apiRow(id), date: "2000-01-01" })));
+    const attempts = new Map<string, number>();
+    mockDeleteSavedSession.mockImplementation(async (_token: string, id: string) => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      const attempt = (attempts.get(id) ?? 0) + 1;
+      attempts.set(id, attempt);
+      if (mockDeleteSavedSession.mock.calls.length > 20) return { deleted: true };
+      throw new MeetCalApiError("failed", attempt % 2 === 1 ? 503 : 400, "");
+    });
+    await mountHook();
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 200)); });
+    expect(mockDeleteSavedSession.mock.calls.length).toBeLessThanOrEqual(4);
+    expect(mockFetchSavedSessions).toHaveBeenCalledTimes(1);
+  });
+
   it("takes a refused save off the list when the refusal arrives while pruning", async () => {
     mockFetchUserPreferences.mockResolvedValue({ auto_unsave_started_sessions: true });
     const expired = { ...apiRow("expired"), date: "2000-01-01" };

@@ -259,6 +259,7 @@ export function useSavedSessions() {
     readStoredSessions,
     commitSessions,
     syncOutbox,
+    automaticRevs: new Set<number>(),
     reload: () => reloadRef.current(),
   }), [activeUserId, commitSessions, mutationQueue, readStoredSessions, store, syncOutbox]);
 
