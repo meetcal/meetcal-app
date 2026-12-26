@@ -1,10 +1,11 @@
 import { itemAt } from '@/test-support/checked-access';
 import { clearHttpValidatorCache } from './revalidated-reads';
-import { fetchApiAthletesWithSession, fetchApiRosterTagged } from './meets-api';
+import { fetchApiAthletesWithSession } from './meets-api';
 import { fetchApiYearBestsByNames } from './results-api';
 import { setApiTransportForTests, type ApiCall } from './transport';
 import type { MeetName } from '@/data/types/meet';
 import { subscribeTestUser } from '@/test-support/subscriber';
+import { fetchApiRosterTagged } from '@/test-support/promised';
 
 beforeEach(subscribeTestUser);
 
@@ -65,7 +66,7 @@ describe('the roster read against a tag held on disk', () => {
     expect(answer.status).toBe('fresh');
     if (answer.status !== 'fresh') return;
     expect(answer.tag).toBe('"r2"');
-    expect(answer.value.map((athlete) => athlete.name)).toEqual(['A Lifter']);
+    expect(answer.value).toEqual([expect.objectContaining({ name: 'A Lifter', entryTotal: expect.any(Number) })]);
   });
 
   it('asks again without a tag when a bodiless answer names another tag', async () => {

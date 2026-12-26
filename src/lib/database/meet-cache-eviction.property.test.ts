@@ -1,8 +1,8 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as fc from 'fast-check';
-import { touchMeetAccess } from '@/lib/database/meet-cache-eviction';
 import { corruptedArb, hostileStringArb } from '@/test-support/arbitraries';
 import { storedJson } from '@/test-support/stored';
+import { touchMeetAccess } from '@/test-support/promised';
 
 jest.mock('@/lib/networkUtils', () => ({ isNetworkAvailable: jest.fn(async () => true) }));
 

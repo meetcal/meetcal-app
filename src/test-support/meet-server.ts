@@ -7,7 +7,9 @@ import { athleteRow, PACKAGE_MEET } from '@/test-support/wire-rows';
 type Row = Record<string, unknown>;
 
 export type MeetServer = {
+  schedule: (meet: string) => Row[] | Promise<Row[]>;
   roster: (meet: string) => Row[] | Promise<Row[]>;
+  plainRoster: (meet: string) => Row[] | Promise<Row[]>;
   packageForMeet: (meet: string) => Revalidated | Promise<Revalidated>;
   history: (names: string[]) => Row[] | Promise<Row[]>;
 };
@@ -43,7 +45,9 @@ export function taggedPackage(names: readonly string[], etag?: string, parts?: R
 
 export function installMeetServer(overrides: Partial<MeetServer> = {}, { retryReads = true } = {}) {
   const server: MeetServer = {
+    schedule: () => SCHEDULE_ROWS,
     roster: () => [],
+    plainRoster: () => [],
     packageForMeet: () => taggedPackage([]),
     history: () => [],
     ...overrides,
@@ -52,9 +56,11 @@ export function installMeetServer(overrides: Partial<MeetServer> = {}, { retryRe
     const meet = String(call.args.meet);
     switch (call.fn) {
       case 'meets:schedule':
-        return answer(SCHEDULE_ROWS)(call);
+        return answer(await server.schedule(meet))(call);
       case 'meets:athletesSessions':
         return answer(await server.roster(meet))(call);
+      case 'meets:athletes':
+        return answer(await server.plainRoster(meet))(call);
       case 'meets:packageForMeet':
         return server.packageForMeet(meet);
       case 'results:byNames':
@@ -65,6 +71,7 @@ export function installMeetServer(overrides: Partial<MeetServer> = {}, { retryRe
   };
   const { dataCalls } = installTransport(respond, undefined, { retryReads });
   return {
+    asked: () => dataCalls().map((call) => call.fn),
     packageTags: () =>
       dataCalls()
         .filter((call) => call.fn === 'meets:packageForMeet')

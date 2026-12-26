@@ -46,7 +46,7 @@ type RevalidateOptions = {
   knownTag?: string | null;
 };
 
-const revalidated = <T>(
+export const revalidated = <T>(
   path: string,
   fn: string,
   args: Record<string, unknown>,
