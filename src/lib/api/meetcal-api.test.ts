@@ -1148,6 +1148,22 @@ describe('premium reads and the access pass', () => {
     expect(dataCalls().at(-1)?.args.pass).toBe('fresh');
   });
 
+  it("does not explain an account's read with the last account's late answer", async () => {
+    jest.useFakeTimers();
+    const lastToken = deferred<string>();
+    const { dataCalls } = installTransport((call) => (call.token === 'last-token' ? Promise.reject(apiFailure(503)) : never()));
+    setAccessPassSource(() => loadAccessPass(() => lastToken.promise));
+    void fetchApiRecords().catch(() => {});
+    await jest.advanceTimersByTimeAsync(200);
+    setAccessPassSource(null);
+    setAccessPassSource(() => loadAccessPass(async () => 'next-token'));
+    const read = expect(fetchApiRecords()).rejects.toEqual(new TypeError('Network request failed'));
+    lastToken.resolve('last-token');
+    await jest.advanceTimersByTimeAsync(ACCESS_PASS_TIMEOUT_MS + ACCESS_PASS_LAST_WAIT_MS);
+    await read;
+    expect(dataCalls().some((call) => call.token === 'last-token')).toBe(false);
+  });
+
   it('blames the connection when the phone loses it during a check', async () => {
     jest.useFakeTimers();
     installTransport((call) => (call.fn === 'accessPass:pass' ? failingAfter(300, 403) : never()));
