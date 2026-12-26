@@ -71,6 +71,7 @@ const readRaw = (key: string) =>
         if (!unreadableSince.has(key)) unreadableSince.set(key, Date.now());
       }),
     ),
+    Effect.uninterruptible,
   );
 
 function parseStoredEntry(stored: string): OfflineCacheEntry<unknown> | null {
@@ -141,17 +142,21 @@ function readBoundedRecords(entry: OfflineCacheEntry<unknown> | null): BoundedCa
   return [];
 }
 
-export async function readBoundedCacheEntry<T>(
-  cacheKey: string,
-  entryKey: string,
-  read: ReadCached<T>,
-): Promise<{ data: T; lastUpdatedAt: number; tag?: string } | null> {
-  const records = readBoundedRecords(await promised(readEntryIfPossible(cacheKey)));
+export const boundedCacheEntry = Effect.fnUntraced(function* <T>(cacheKey: string, entryKey: string, read: ReadCached<T>) {
+  const records = readBoundedRecords(yield* readEntryIfPossible(cacheKey));
   const record = records.find((r) => r.key === entryKey);
   if (!record) return null;
   const data = read(record.data);
   if (data === undefined) return null;
   return withTag({ data, lastUpdatedAt: record.lastSynced }, decodePersistedTag(record.tag));
+});
+
+export function readBoundedCacheEntry<T>(
+  cacheKey: string,
+  entryKey: string,
+  read: ReadCached<T>,
+): Promise<{ data: T; lastUpdatedAt: number; tag?: string } | null> {
+  return promised(boundedCacheEntry(cacheKey, entryKey, read));
 }
 
 export async function readBoundedCacheKeys(cacheKey: string): Promise<string[]> {
@@ -176,6 +181,9 @@ const boundedEntryWritten = Effect.fnUntraced(function* <T>(cacheKey: string, en
   return entry;
 });
 
+export const boundedCacheEntryWritten = <T>(cacheKey: string, entryKey: string, data: T, maxEntries: number, tag: string | null = null) =>
+  inCacheTurn(cacheKey, boundedEntryWritten(cacheKey, entryKey, data, maxEntries, tag));
+
 export async function writeBoundedCacheEntry<T>(
   cacheKey: string,
   entryKey: string,
@@ -186,7 +194,7 @@ export async function writeBoundedCacheEntry<T>(
   if (!Number.isInteger(maxEntries) || maxEntries < 1) {
     throw new Error(`Bounded cache ${cacheKey} needs maxEntries >= 1, got ${maxEntries}`);
   }
-  return promised(inCacheTurn(cacheKey, boundedEntryWritten(cacheKey, entryKey, data, maxEntries, tag)));
+  return promised(boundedCacheEntryWritten(cacheKey, entryKey, data, maxEntries, tag));
 }
 
 const boundedEntryRemoved = Effect.fnUntraced(function* (cacheKey: string, entryKey: string) {

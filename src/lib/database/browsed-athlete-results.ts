@@ -1,10 +1,12 @@
+import * as Effect from 'effect/Effect';
+
 import type { LifterCard, PRIndexes } from '@/data/types/athletes';
 import type { AthleteRequest } from '@/lib/api/results-api';
-import type { ApiDetails, SavedResults } from '@/lib/athlete-results-load';
+import type { ApiDetails } from '@/lib/athlete-results-load';
 import { normalizeAthleteName } from '@/lib/athletes';
 import { isRecord } from '@/lib/is-record';
 import type { AthleteMeetResult } from '@/types/athlete-results';
-import { OFFLINE_CACHE_KEYS, readBoundedCacheEntry, writeBoundedCacheEntry } from './offline-cache';
+import { boundedCacheEntry, boundedCacheEntryWritten, OFFLINE_CACHE_KEYS } from './offline-cache';
 import { readUnknown } from './cached-shapes';
 import { toCachedLiftResults } from './lifting-results-blob';
 
@@ -38,23 +40,23 @@ function readDetails(value: unknown): ApiDetails | null {
   return { lifter: readLifterCard(value.lifter), prs };
 }
 
-export async function readBrowsedAthleteResults(request: AthleteRequest): Promise<SavedResults | null> {
+export const browsedResults = Effect.fnUntraced(function* (request: AthleteRequest) {
   const key = browseKey(request);
   if (!key) return null;
-  const entry = await readBoundedCacheEntry(OFFLINE_CACHE_KEYS.athleteResultsBrowse, key, readUnknown);
+  const entry = yield* boundedCacheEntry(OFFLINE_CACHE_KEYS.athleteResultsBrowse, key, readUnknown);
   if (!entry) return null;
   const saved = isRecord(entry.data) ? entry.data : { rows: entry.data, details: null };
   if (!Array.isArray(saved.rows)) return null;
   const rows = toCachedLiftResults(saved.rows);
   return rows.length > 0 ? { rows, details: readDetails(saved.details) } : null;
-}
+});
 
-export async function saveBrowsedAthleteResults(
+export const browsedResultsSaved = Effect.fnUntraced(function* (
   request: AthleteRequest,
   rows: readonly AthleteMeetResult[],
   details: ApiDetails,
-): Promise<void> {
+) {
   const key = browseKey(request);
   if (!key || rows.length === 0) return;
-  await writeBoundedCacheEntry(OFFLINE_CACHE_KEYS.athleteResultsBrowse, key, { rows, details }, MAX_BROWSED_ATHLETES);
-}
+  yield* boundedCacheEntryWritten(OFFLINE_CACHE_KEYS.athleteResultsBrowse, key, { rows, details }, MAX_BROWSED_ATHLETES);
+});
