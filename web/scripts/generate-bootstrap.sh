@@ -6,7 +6,6 @@ dist_dir="${TRUNK_STAGING_DIR:?Trunk must provide TRUNK_STAGING_DIR}"
 html_file="${TRUNK_HTML_FILE:?Trunk must provide TRUNK_HTML_FILE}"
 web_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 shells_dir="${web_dir}/shells"
-analytics_idle_timeout_ms=4000
 schedule_builder_stem="schedule-builder"
 shopt -s nullglob
 
@@ -67,25 +66,6 @@ function showLoadError() {
   shell.appendChild(retry);
 }
 
-function loadScript(src) {
-  return new Promise((resolve, reject) => {
-    const script = document.createElement("script");
-    script.src = src;
-    script.addEventListener("load", resolve, { once: true });
-    script.addEventListener("error", reject, { once: true });
-    document.head.appendChild(script);
-  });
-}
-
-function startAnalytics() {
-  const whenIdle = window.requestIdleCallback ?? ((run) => setTimeout(run, 1));
-  whenIdle(() => {
-    loadScript("/posthog-env.js")
-      .then(() => loadScript("/posthog-init.js"))
-      .catch((error) => console.warn("Analytics did not load", error));
-  }, { timeout: ${analytics_idle_timeout_ms} });
-}
-
 try {
   const bindings = await import("/${javascript_file}");
   const wasm = await bindings.default({ module_or_path: "/${wasm_file}" });
@@ -93,7 +73,6 @@ try {
   prerendered?.remove();
   shell?.remove();
   dispatchEvent(new CustomEvent("TrunkApplicationStarted", { detail: { wasm } }));
-  startAnalytics();
 } catch (error) {
   console.error("MeetCal failed to load", error);
   showLoadError();

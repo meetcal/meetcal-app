@@ -31,6 +31,7 @@ test("production responses enforce HTTPS and a restrictive CSP", () => {
     assert.ok(csp.includes(directive), `missing CSP directive: ${directive}`);
   }
   assert.ok(!csp.includes("'unsafe-eval'"), "CSP must not allow general JavaScript eval");
+  assert.doesNotMatch(csp, /posthog\.com/i, "neither app may load PostHog scripts or send events");
 });
 
 test("CSP preserves the application's existing provider integrations", () => {
@@ -38,7 +39,6 @@ test("CSP preserves the application's existing provider integrations", () => {
   for (const source of [
     "'wasm-unsafe-eval'",
     "https://*.clerk.accounts.dev",
-    "https://*.posthog.com",
   ]) {
     assert.ok(csp.includes(source), `missing required CSP source: ${source}`);
   }
