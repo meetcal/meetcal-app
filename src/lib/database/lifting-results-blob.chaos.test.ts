@@ -25,6 +25,10 @@ function restartedStore(): RestartedStore {
   return store;
 }
 
+function releaseStoresHeldByCrashedWrites(): void {
+  jest.mocked(AsyncStorage.setMany).mockClear();
+}
+
 const PER_CASE_BUDGET_MS = (fc.readConfigureGlobal().numRuns ?? 100) * 150;
 jest.setTimeout(Math.max(30_000, PER_CASE_BUDGET_MS));
 const BUDGET_WHEN_EVERY_CASE_RELOADS_THE_STORE_MS = Math.max(60_000, PER_CASE_BUDGET_MS);
@@ -228,6 +232,7 @@ describe('meet lifting results under storage chaos', () => {
         liftResultsArb.filter((rows) => rows.length > 0),
         fc.nat(),
         async (previous, next, crashAfter) => {
+          releaseStoresHeldByCrashedWrites();
           await AsyncStorage.clear();
           const { getMeetLiftingResults, saveMeetLiftingResults } = restartedStore();
           if (previous) await saveMeetLiftingResults(MEET, previous);
