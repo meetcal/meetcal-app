@@ -40,20 +40,17 @@ const mockFetchApiMeets = jest.fn<Promise<Meet[]>, []>();
 const mockFetchApiMeetByName = jest.fn<Promise<Meet | null>, [string]>();
 jest.mock("@/lib/database/meets-list-cache", () => jest.requireActual<typeof import("@/test-support/mocked-meets")>("@/test-support/mocked-meets").mockedMeetsStorage(() => mockGetCachedMeets()));
 jest.mock("@/lib/api/meets-api", () => jest.requireActual<typeof import("@/test-support/mocked-meets")>("@/test-support/mocked-meets").mockedMeetsRequests(() => mockFetchApiMeets(), (name) => mockFetchApiMeetByName(name)));
-jest.mock("@/lib/api/server-clock", () => ({
-  getTrustedNow: () => null,
-  awaitServerClock: async () => null,
-}));
+jest.mock("@/lib/api/server-clock", () => jest.requireActual<typeof import("@/test-support/mocked-clock")>("@/test-support/mocked-clock").mockedServerClock(() => null));
 jest.mock("@/lib/database/meet-manager", () => ({
   warmMeetData: async () => {},
   prefetchMeetData: async () => {},
   prefetchCriticalMeetData: async () => {},
 }));
 jest.mock("@/lib/database/downloaded-meet-expiry", () => ({
-  clearExpiredDownloadedMeets: async () => {},
+  expiredDownloadsCleared: jest.requireActual<typeof import("@/lib/effects")>("@/lib/effects").attempting(async () => {}),
 }));
 jest.mock("@/lib/database/meet-downloads-registry", () => ({
-  isMeetExplicitlyDownloaded: async () => false,
+  explicitlyDownloaded: () => jest.requireActual<typeof import("@/lib/effects")>("@/lib/effects").attempting(async () => false),
 }));
 jest.mock("@/lib/database/schedule-resource", () => ({
   primeScheduleCache: () => undefined,

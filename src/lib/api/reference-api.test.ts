@@ -1,12 +1,11 @@
 import { isolateApiTests } from '@/test-support/api-test-state';
-import { fetchApiMeetByName } from '@/lib/api/meets-api';
 import { callQuery, taggedAnswer } from '@/test-support/json-transport-stub';
 import { installTransport, queueTransport } from '@/test-support/recording-transport';
 import type { ApiCall } from './transport';
 import { itemAt } from '@/test-support/checked-access';
 import { subscribeTestUser } from '@/test-support/subscriber';
 import { freshAnswer } from '@/test-support/fresh-answer';
-import { fetchApiAdaptiveRecords, fetchApiClubNamesTagged, fetchApiIntlRankingsTagged, fetchApiMeets, fetchApiNationalRankingsTagged, fetchApiQualifyingTotalsTagged, fetchApiRecords, fetchApiSchedule, fetchApiStandardsTagged, fetchApiWsoAgeGroups, fetchApiWsoListTagged, fetchApiWsoRecordsTagged } from '@/test-support/promised';
+import { fetchApiAdaptiveRecords, fetchApiClubNamesTagged, fetchApiIntlRankingsTagged, fetchApiMeetByName, fetchApiMeets, fetchApiNationalRankingsTagged, fetchApiQualifyingTotalsTagged, fetchApiRecords, fetchApiSchedule, fetchApiStandardsTagged, fetchApiWsoAgeGroups, fetchApiWsoListTagged, fetchApiWsoRecordsTagged } from '@/test-support/promised';
 
 beforeEach(subscribeTestUser);
 isolateApiTests();

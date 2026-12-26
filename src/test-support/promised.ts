@@ -19,16 +19,17 @@ import {
 import { revalidated, type TaggedAnswer } from '@/lib/api/revalidated-reads';
 import { athleteLookup, athleteSearch, recentResults, resultsByNames, yearBestsByNames } from '@/lib/api/results-api';
 import { wrappedAnswer } from '@/lib/api/wrapped-api';
-import { meetSchedule, meetsList, plainRoster, sessionRoster, taggedRoster } from '@/lib/api/meets-api';
+import { meetByName, meetSchedule, meetsList, plainRoster, sessionRoster, taggedRoster } from '@/lib/api/meets-api';
 import { athleteBestsSaved, storedAthleteBests } from '@/lib/database/athlete-bests-store';
 import { orphanedHistoryPruned } from '@/lib/database/athlete-history-clears';
 import { athleteHistoryDownloaded, athleteHistoryPlanned, type HistoryPass } from '@/lib/database/athlete-history-download';
 import { athleteHistoriesSaved, cachedAthleteResults, cachedResults, namesWithoutHistory } from '@/lib/database/athlete-history-store';
 import { browsedResults, browsedResultsSaved } from '@/lib/database/browsed-athlete-results';
+import { expiredDownloadsCleared } from '@/lib/database/downloaded-meet-expiry';
 import { historyDownloadPlanned, historySynced, historySyncedAt, pendingHistory, pendingHistorySaved, pendingNamesSaved } from '@/lib/database/history-download-state';
 import { cachedMeetsListCleared, meetAccessTouched, oldMeetDataCleanedUp } from '@/lib/database/meet-cache-eviction';
 import { implicitMeetDataCleared } from '@/lib/database/meet-data-clears';
-import { downloadForgotten, downloadRecorded, recordedDownloads } from '@/lib/database/meet-downloads-registry';
+import { downloadForgotten, downloadRecorded, explicitlyDownloaded, recordedDownloads } from '@/lib/database/meet-downloads-registry';
 import { storedMeetData, storedMeetResults } from '@/lib/database/meet-data-reads';
 import { meetAthletesSaved, meetLiftingResultsSaved, scheduleVerified, storedRosterCurrent } from '@/lib/database/meet-data-saves';
 import { cachedMeetNamed, cachedMeets, meetsListSaved } from '@/lib/database/meets-list-cache';
@@ -77,6 +78,8 @@ export const touchMeetAccess = promising(meetAccessTouched);
 export const clearCachedMeetsList = promising(() => cachedMeetsListCleared);
 export const markMeetExplicitlyDownloaded = (meet: string, downloaded: boolean, options?: { endDate?: string }) =>
   promised(downloaded ? downloadRecorded(meet, options?.endDate) : downloadForgotten(meet));
+export const isMeetExplicitlyDownloaded = promising(explicitlyDownloaded);
+export const clearExpiredDownloadedMeets = promising(() => expiredDownloadsCleared);
 export const getExplicitMeetDownloadEntries = promising(() => recordedDownloads);
 export const cleanupOldMeetData = promising(() => oldMeetDataCleanedUp);
 export const updateMeetEntry = promising(meetEntryUpdated);
@@ -101,6 +104,7 @@ type HistoryPlanInput = Omit<Parameters<typeof historyDownloadPlanned<never>>[0]
 export const planHistoryDownload = ({ findMissing, ...input }: HistoryPlanInput & { findMissing: () => Promise<string[]> }) =>
   promised(historyDownloadPlanned({ ...input, missingNames: Effect.promise(findMissing) }));
 
+export const fetchApiMeetByName = promising(meetByName);
 export const fetchApiMeets = promising(() => meetsList);
 export const fetchApiSchedule = promising(meetSchedule);
 export const getCachedMeets = promising(() => cachedMeets);
