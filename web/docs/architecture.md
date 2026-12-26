@@ -460,9 +460,10 @@ this folder (the project's root directory is `web/`): link the checkout once wit
 including the CSP, for every response.
 
 Set `POSTHOG_API_KEY` to the US project's public `phc_` token for the local Trunk build to
-include the optional **Allow Website Analytics** switch in both apps. Without a token the
-bootstrap omits analytics. The footer switch starts off. The only stored analytics preference
-is the opt-in in local storage, shared across tabs. Turning it off removes the preference.
+include the **Allow Website Analytics?** banner in both apps. Without a token the bootstrap
+omits analytics. Analytics stay off until a visitor selects **Accept**. Both **Accept** and
+**Decline** persist in local storage across tabs. Closing the banner leaves the choice unchanged.
+The footer’s **Cookie Preferences** button reopens it to review or change that choice.
 
 `scripts/generate-bootstrap.sh` takes the static paths from `shells/routes.txt` except `/link`
 and `/submit-meet`. `scripts/analytics.js` checks the path and the saved choice before each

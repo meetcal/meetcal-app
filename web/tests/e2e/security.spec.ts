@@ -2,6 +2,9 @@ import { expect, test, type Request } from "@playwright/test";
 import { mockAuth } from "./support/api";
 import { openApp } from "./support/app";
 import { enforceProductionCsp } from "./support/csp";
+import { heldAnswer } from "./support/timing";
+
+test.use({ storageState: { cookies: [], origins: [] } });
 
 type AddedScript = { src: string; integrity: string | null; crossorigin: string | null };
 
@@ -32,9 +35,48 @@ test("the website and Schedule Builder keep private links out of PostHog", async
   });
   for (const path of ["/results?athlete=Test+Athlete&membership=12345", "/link?code=TEST-1234", "/schedule-builder?meet=Test+Meet"]) {
     await openApp(page, path);
+    const banner = page.getByRole("complementary", { name: "Allow Website Analytics?" });
+    await expect(banner).toBeInViewport();
+    await expect(banner.getByRole("link", { name: "Privacy Policy" })).toHaveAttribute("href", "/privacy");
+    await banner.getByRole("button", { name: "Close Preferences" }).click();
+    await expect(banner).toBeHidden();
     await page.waitForLoadState("networkidle");
   }
+  await page.getByRole("button", { name: "Cookie Preferences" }).click();
+  await page.getByRole("button", { name: "Decline", exact: true }).click();
+  await openApp(page, "/");
+  await expect(page.getByRole("button", { name: "Cookie Preferences" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Accept", exact: true })).toBeHidden();
+  await page.waitForLoadState("networkidle");
   expect(analytics).toEqual([]);
+});
+
+test("visitors can withdraw consent before the app finishes loading", async ({ page }) => {
+  const { held, release } = heldAnswer();
+  await page.route(/_bg\.wasm$/, async (route) => {
+    await held;
+    await route.continue();
+  });
+  const events: string[] = [];
+  await page.route(/\.posthog\.com\//, (route) => {
+    events.push(route.request().url());
+    return route.abort();
+  });
+  await page.goto("/", { waitUntil: "domcontentloaded" });
+  try {
+    await page.getByRole("button", { name: "Accept" }).click();
+    const preferences = page.getByRole("button", { name: "Cookie Preferences" });
+    await expect(preferences).toBeVisible();
+    await page.reload({ waitUntil: "domcontentloaded" });
+    await preferences.click();
+    await expect(page.getByText(/Analytics are on/)).toBeVisible();
+    await page.getByRole("button", { name: "Decline" }).click();
+  } finally {
+    release();
+  }
+  await expect(page.locator("footer").getByRole("button", { name: "Cookie Preferences" })).toBeVisible();
+  await page.waitForLoadState("networkidle");
+  expect(events).toEqual([]);
 });
 
 test("opt-in sends only fixed events and route names until consent is withdrawn", async ({ page }) => {
@@ -45,16 +87,22 @@ test("opt-in sends only fixed events and route names until consent is withdrawn"
     events.push(route.request());
     return route.fulfill({ headers: { "access-control-allow-origin": "*" }, json: { status: 1 } });
   });
-  const choice = page.getByRole("switch", { name: "Allow Website Analytics" });
+  const other = await page.context().newPage();
+  await openApp(other, "/");
+  const otherBanner = other.getByRole("complementary", { name: "Allow Website Analytics?" });
+  await expect(otherBanner).toBeVisible();
+  await page.bringToFront();
+  const banner = page.getByRole("complementary", { name: "Allow Website Analytics?" });
   await openApp(page, "/results?athlete=Test+Athlete&membership=12345#private");
-  await expect(choice).not.toBeChecked();
-  await choice.check();
+  await banner.getByRole("button", { name: "Accept" }).click();
+  await expect(banner).toBeHidden();
+  await expect(otherBanner).toBeHidden();
   await expect.poll(() => events.length).toBe(1);
   await page.locator("footer").getByRole("link", { name: "Privacy Policy" }).click();
   await expect.poll(() => events.length).toBe(2);
   for (const path of ["/link?code=SECRET", "/submit-meet", "/unknown-athlete", "/schedule-builder?meet=Secret#private"]) {
     await openApp(page, path);
-    await expect(choice).toBeChecked();
+    await expect(banner).toBeHidden();
     await page.waitForLoadState("networkidle");
   }
   await page.locator(".footer-cta").evaluateAll((links) => {
@@ -65,10 +113,23 @@ test("opt-in sends only fixed events and route names until consent is withdrawn"
   await page.getByRole("link", { name: "Download for Android" }).click();
   await expect.poll(() => events.length).toBe(5);
   expect(await violations()).toEqual([]);
-  await choice.uncheck();
+  const preferences = page.getByRole("button", { name: "Cookie Preferences" });
+  await preferences.click();
+  await expect(banner.getByText(/Analytics are on/)).toBeVisible();
+  await banner.getByRole("button", { name: "Decline" }).click();
+  await expect(preferences).toBeFocused();
   await page.getByRole("link", { name: "Download for Android" }).click();
+  await other.bringToFront();
+  await other.getByRole("button", { name: "Cookie Preferences" }).click();
+  await expect(otherBanner.getByText(/Analytics are off/)).toBeVisible();
+  await otherBanner.press("Escape");
+  await other.locator("footer a[href='/privacy']").click();
+  await expect(other).toHaveURL(/\/privacy$/);
+  await other.close();
   await openApp(page, "/");
-  await expect(choice).not.toBeChecked();
+  await expect(banner).toBeHidden();
+  await preferences.click();
+  await expect(banner.getByText(/Analytics are off/)).toBeVisible();
   await page.waitForLoadState("networkidle");
   const expected = [
     ["$pageview", "/results"], ["$pageview", "/privacy"], ["$pageview", "/schedule-builder"],
@@ -102,10 +163,9 @@ test("unavailable storage cannot grant analytics consent", async ({ page }) => {
     return route.abort();
   });
   await openApp(page, "/");
-  const choice = page.getByRole("switch", { name: "Allow Website Analytics" });
-  await choice.click();
-  await expect(choice).not.toBeChecked();
-  await expect(page.locator("footer").getByText(/Analytics are off/)).toBeVisible();
+  const banner = page.getByRole("complementary", { name: "Allow Website Analytics?" });
+  await banner.getByRole("button", { name: "Accept" }).click();
+  await expect(banner.getByText(/Couldn’t save your choice. Analytics are off/)).toBeVisible();
   await page.waitForLoadState("networkidle");
   expect(events).toEqual([]);
 });

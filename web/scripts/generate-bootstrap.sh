@@ -66,17 +66,21 @@ function showLoadError() {
   shell.appendChild(retry);
 }
 
-try {
-  const bindings = await import("/${javascript_file}");
-  const wasm = await bindings.default({ module_or_path: "/${wasm_file}" });
-  window.wasmBindings = bindings;
-  prerendered?.remove();
-  shell?.remove();
-  dispatchEvent(new CustomEvent("TrunkApplicationStarted", { detail: { wasm } }));
-} catch (error) {
-  console.error("MeetCal failed to load", error);
-  showLoadError();
+async function startApp() {
+  try {
+    const bindings = await import("/${javascript_file}");
+    const wasm = await bindings.default({ module_or_path: "/${wasm_file}" });
+    window.wasmBindings = bindings;
+    prerendered?.remove();
+    shell?.remove();
+    dispatchEvent(new CustomEvent("TrunkApplicationStarted", { detail: { wasm } }));
+  } catch (error) {
+    console.error("MeetCal failed to load", error);
+    showLoadError();
+  }
 }
+
+startApp();
 EOF
 
 if [[ -n "${POSTHOG_API_KEY:-}" ]]; then

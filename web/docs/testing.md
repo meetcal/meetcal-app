@@ -103,8 +103,10 @@ from it; `UPDATE_SHELLS=1 cargo test --test shells` rewrites `shells/`. The conf
 (`npm run test:config`, after a build) check that every page in `dist/` carries its route's shell
 and the preloads, that every content-hashed file is `immutable` and nothing else is, and that the
 production CSP permits only PostHog's capture endpoint, never its scripts.
-`tests/e2e/security.spec.ts` intercepts analytics in both apps, checks the exact payloads
-after opt-in and verifies silence before consent and after withdrawal. `src/utils/api/tests.rs` also reads
+The browser suite starts with analytics declined so the banner doesn't cover other controls.
+Performance and security tests start without a saved choice. `tests/e2e/security.spec.ts`
+intercepts analytics in both apps, checks the exact payloads after opt-in and verifies silence
+before consent, after dismissal or decline and after withdrawal. `src/utils/api/tests.rs` also reads
 `../convex/` to check that exactly the queries whose function takes `ifNoneMatch` send one.
 
 ## Browser checks

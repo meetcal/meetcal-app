@@ -1,38 +1,53 @@
 function configureAnalytics(projectToken, routes) {
-  const footer = document.querySelector("footer.site-footer");
   const page = document.getElementById("meta-og-url");
-  if (!footer || !page) return;
-  const choice = document.createElement("div");
-  choice.className = "analytics-choice";
-  choice.innerHTML = `
-    <label>
-      Allow Website Analytics
-      <input type="checkbox" role="switch" aria-describedby="analytics-details" />
-    </label>
-    <div id="analytics-details">
-      Share page names and app store clicks with PostHog to improve MeetCal.
-      No search terms, tracking cookies or session recordings.
+  if (!page) return;
+  const preferences = document.createElement("button");
+  preferences.className = "analytics-preferences";
+  preferences.textContent = "Cookie Preferences";
+  const banner = document.createElement("aside");
+  banner.className = "analytics-banner no-print";
+  banner.setAttribute("aria-labelledby", "analytics-title");
+  banner.tabIndex = -1;
+  banner.innerHTML = `
+    <div>
+      <strong id="analytics-title">Allow Website Analytics?</strong>
+      <p>Help improve MeetCal by sharing page names and app store clicks with PostHog.
+        No tracking cookies or recordings. <a href="/privacy" rel="external">Privacy Policy</a></p>
+      <div aria-live="polite"></div>
     </div>
-    <div aria-live="polite"></div>`;
-  footer.append(choice);
-  const toggle = choice.querySelector("input");
-  const status = choice.querySelector('[aria-live]');
+    <div class="analytics-actions">
+      <button value="decline">Decline</button>
+      <button value="allow">Accept</button>
+    </div>
+    <button class="analytics-close" aria-label="Close Preferences">×</button>`;
+  document.body.append(preferences, banner);
+  new ResizeObserver(() => {
+    document.documentElement.style.setProperty("--analytics-height", `${banner.offsetHeight}px`);
+  }).observe(banner);
+  const status = banner.querySelector("[aria-live]");
   const preference = "meetcal:website-analytics:v1";
   let path = location.pathname;
+  let allowed = false;
+  let reopened = false;
+
+  function readChoice() {
+    try {
+      return localStorage.getItem(preference);
+    } catch {
+      return undefined;
+    }
+  }
 
   function syncChoice() {
-    try {
-      toggle.checked = localStorage.getItem(preference) === "allow";
-      status.textContent = "";
-    } catch {
-      toggle.checked = false;
-      status.textContent = "Browser storage is unavailable. Analytics are off.";
-    }
-    return toggle.checked;
+    const choice = readChoice();
+    allowed = choice === "allow";
+    banner.hidden = allowed || choice === "decline";
+    status.textContent = choice === undefined ? "Browser storage is unavailable. Analytics are off."
+      : banner.hidden ? `Analytics are ${allowed ? "on" : "off"} in this browser.` : "";
   }
 
   async function capture(event) {
-    if (!routes.has(path) || !toggle.checked || !syncChoice()) return;
+    if (!preferences.closest("footer") || !routes.has(path) || !allowed || readChoice() !== "allow") return;
     try {
       await fetch("https://us.i.posthog.com/i/v0/e/", {
         method: "POST",
@@ -54,17 +69,37 @@ function configureAnalytics(projectToken, routes) {
     }
   }
 
-  toggle.addEventListener("change", () => {
-    try {
-      if (toggle.checked) localStorage.setItem(preference, "allow");
-      else localStorage.removeItem(preference);
-    } catch {
-      toggle.checked = false;
-      status.textContent = "Couldn’t save your choice. Analytics are off on this page. Clear site data to reset your choice.";
-      return;
-    }
-    if (syncChoice()) capture("$pageview");
+  function closeBanner() {
+    banner.hidden = true;
+    if (reopened) preferences.focus({ preventScroll: true });
+    reopened = false;
+  }
+
+  preferences.addEventListener("click", () => {
+    reopened = true;
+    banner.hidden = false;
+    banner.focus({ preventScroll: true });
   });
+  banner.querySelector(".analytics-close").addEventListener("click", closeBanner);
+  banner.addEventListener("keydown", (event) => {
+    if (event.key === "Escape") closeBanner();
+  });
+  for (const button of banner.querySelectorAll(".analytics-actions button")) {
+    button.addEventListener("click", () => {
+      const wasAllowed = allowed;
+      allowed = false;
+      try {
+        if (button.value === "decline") localStorage.removeItem(preference);
+        localStorage.setItem(preference, button.value);
+      } catch {
+        status.textContent = "Couldn’t save your choice. Analytics are off on this page. Clear site data to reset your choice.";
+        return;
+      }
+      syncChoice();
+      closeBanner();
+      if (!wasAllowed && allowed) capture("$pageview");
+    });
+  }
   window.addEventListener("storage", ({ key }) => {
     if (key === preference || key === null) syncChoice();
   });
@@ -72,7 +107,11 @@ function configureAnalytics(projectToken, routes) {
     if (persisted) syncChoice();
   });
 
-  if (syncChoice()) capture("$pageview");
+  syncChoice();
+  window.addEventListener("TrunkApplicationStarted", () => {
+    document.querySelector(".footer-legal")?.append(preferences);
+    capture("$pageview");
+  }, { once: true });
   new MutationObserver(() => {
     const next = new URL(page.content).pathname;
     if (path === next) return;
