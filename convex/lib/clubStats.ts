@@ -12,7 +12,7 @@ import { listedInSource, saysNameShared, toApiLiftingResult, unresolvedResult } 
 import { yearOf } from './dates';
 import { meetByName } from './meetData';
 import { groupAtMeet, rankedResultOf } from './placings';
-import { bestRowOf, countMedals, divisionNamesItsClass, inRosterOrder, rosterEntryFor, medalFor, placeLifters, type Medal, type Placing, type Placings } from './medals';
+import { bestRowOf, countMedals, creditedEntryFor, divisionNamesItsClass, inRosterOrder, rosterEntryFor, medalFor, placeLifters, type Medal, type Placing, type Placings } from './medals';
 import { athleteGenderLabel } from './normalize';
 import { compareBytes, compareCollated } from './sort';
 import { RANGE_RESERVE_FOR_MEET_READS, TIMELINE_READ_BATCH, meetResultDocs, rosterDocs } from './meetReads';
@@ -138,8 +138,8 @@ async function statsEntries(ctx: QueryCtx, meet: string, isWanted: WantsEntry, v
     const named = noEntryIsTheirs ? [] : (roster.get(key) ?? []);
     const only = entryIsUnclear(key) ? null : (sole.get(key) ?? null);
     const entries = entriesOfLifter(named, lifter === NO_KNOWN_LIFTER ? null : lifter, only, lifterOfEntry, lifter !== NO_KNOWN_LIFTER);
-    const athlete = rosterEntryFor(entries, row.age);
-    const group = groupAtMeet(row.age, roster.get(key) ?? [], athlete, { waits: unresolvedResult(row), isUnclear: sharedNames.has(key) || waitingNames.has(key), lifterOfEntry });
+    const athlete = creditedEntryFor(entries, row.age);
+    const group = groupAtMeet(row.age, roster.get(key) ?? [], rosterEntryFor(entries, row.age), { waits: unresolvedResult(row), isUnclear: sharedNames.has(key) || waitingNames.has(key), lifterOfEntry });
     const person = unresolvedResult(row) ? `unresolved:${row._id}` : lifter === null ? `${key}\u0000${athlete ? entries.indexOf(athlete) : -1}` : lifter === NO_KNOWN_LIFTER ? `${key}\u0000${lifter}` : `lifter:${lifter}`;
     return { key, lifter, person, row, athlete, group, ranked: rankedResultOf(toApiLiftingResult(row)) };
   });

@@ -8,10 +8,10 @@ import { mapInBatches } from './concurrency';
 import { normalizeName } from './names';
 import { hasNamesakes } from './lifterKeys';
 import { withPerformanceIds } from './performanceIds';
-import { computeHistory, markOf, readSummaries } from './history';
+import { historyWithDocs, readSummaries } from './history';
 import { hasSession } from './roster';
 import { athleteGenderLabel } from './normalize';
-import { bestsSince, compareNewestFirst, namedBests, listedInSource, listedResults, toApiLiftingResult, type ApiLiftingResult, type NamedBests, type YearBests } from './results';
+import { accumulateBests, bestsSince, compareNewestFirst, namedBests, listedInSource, listedResults, toApiLiftingResult, ZERO_BESTS, type ApiLiftingResult, type NamedBests, type YearBests } from './results';
 import { compareBytes, compareCollated } from './sort';
 import { liftersAtRows } from './startList';
 import { apiError, isMeetTimeZone, isValidIsoDate } from './validation';
@@ -448,6 +448,11 @@ export function readTimelinesView(items: readonly unknown[]): { names: string[];
   return { names: first[1], timelines: rest };
 }
 
+function timelinePoint(row: Doc<'lifting_results'>): TimelinePoint {
+  const bests = accumulateBests(ZERO_BESTS, row);
+  return [row.date, bests.best_snatch, bests.best_cj, bests.best_total];
+}
+
 export const timelineKeys = (names: readonly string[]) => Array.from(new Set(names.map(normalizeName))).sort(compareBytes);
 
 const MAX_LIVE_TIMELINES = INDEX_RANGES_ONE_QUERY_MAY_READ - RANGE_RESERVE_FOR_MEET_READS;
@@ -463,8 +468,8 @@ export async function computeTimelines(ctx: QueryCtx, names: readonly string[], 
 
 export async function timelinesFromResults(ctx: QueryCtx, names: readonly string[], horizon: string): Promise<Timeline[]> {
   return mapInBatches(timelineKeys(names), TIMELINE_READ_BATCH, async (key): Promise<Timeline> => {
-    const shown = (await computeHistory(ctx, key)).filter((row) => isShownByDefault(row.federation));
-    return [key, hasNamesakes(shown) ? [] : shown.filter((row) => row.date >= horizon).reverse().map(markOf)];
+    const shown = (await historyWithDocs(ctx, key)).filter(({ row }) => isShownByDefault(row.federation));
+    return [key, hasNamesakes(shown.map(({ result }) => result)) ? [] : shown.filter(({ row }) => row.date >= horizon).reverse().map(({ row }) => timelinePoint(row))];
   });
 }
 

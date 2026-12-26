@@ -10,7 +10,7 @@ import { DOCUMENTS_ONE_QUERY_MAY_READ } from './lib/readBudget';
 import { NAMES_OF_LIFTER_MAX } from './lib/boundedRead';
 import { normalizeName } from './lib/names';
 import { groupBy } from './lib/groupBy';
-import { rosterEntryFor } from './lib/medals';
+import { creditedEntryFor } from './lib/medals';
 import { MAX_MEET_PARTICIPATION_DOCUMENTS, meetResultTitles, rosterDocs } from './lib/meetReads';
 import { readShownHistories } from './lib/nameSearch';
 import { clubSpellings } from './reference';
@@ -51,7 +51,7 @@ export const resultTitles = internalQuery({
       const [titles, roster] = await Promise.all([meetResultTitles(ctx, meet), rosterDocs(ctx, meet)]);
       left -= titles.length + roster.length + 2;
       const byName = groupBy(roster, (entry) => normalizeName(entry.name));
-      const ambiguous = [...byName].flatMap(([key, entries]) => rosterEntryFor(entries) ? [] : [key]);
+      const ambiguous = [...byName].flatMap(([key, entries]) => creditedEntryFor(entries) ? [] : [key]);
       read.push([meet, [titles, ambiguous]]);
     }
     return JSON.stringify(read);

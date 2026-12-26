@@ -146,20 +146,22 @@ describe('results:groupYears', () => {
     expect((await ranked({ club: CLUB })).rows.map((row) => row.value)).toEqual([170]);
   });
 
+  const fallThenWinter = (winterEntry: Record<string, unknown>, fallTotals: [number, number], winterTotals: [number, number], winterResult: Record<string, unknown> = {}) => world({
+    athletes: [entered(sharedName, 'Fall Open', { memberId: '111111' }), entered(sharedName, 'Winter Open', winterEntry)],
+    lifter_names: ['a', 'b'].map((athleteId) => ({ athleteId, nameKey: 'alex kim' })),
+    lifter_memberships: [{ membership: '111111', athleteId: 'a' }, { membership: '222222', athleteId: 'b' }],
+    lifting_results: [
+      lifted(sharedName, 'Fall Open', '2026-10-01', [fallTotals[0], 0, 0], [fallTotals[1], 0, 0], { lifterId: 'a' }),
+      lifted(sharedName, 'Winter Open', '2026-12-01', [winterTotals[0], 0, 0], [winterTotals[1], 0, 0], winterResult),
+    ],
+  });
+
   it.each([
     ['names nobody', '57', 2],
     ['names another lifter', '222222', 1],
   ])('keeps a namesake’s unlinked result apart when their start-list number %s', async (_what, memberId, inClub) => {
     const otherClub = inClub === 1 ? { club: OTHER_CLUB } : {};
-    const { years } = world({
-      athletes: [entered(sharedName, 'Fall Open', { memberId: '111111' }), entered(sharedName, 'Winter Open', { memberId, ...otherClub })],
-      lifter_names: ['a', 'b'].map((athleteId) => ({ athleteId, nameKey: 'alex kim' })),
-      lifter_memberships: [{ membership: '111111', athleteId: 'a' }, { membership: '222222', athleteId: 'b' }],
-      lifting_results: [
-        lifted(sharedName, 'Fall Open', '2026-10-01', [120, 0, 0], [150, 0, 0], { lifterId: 'a' }),
-        lifted(sharedName, 'Winter Open', '2026-12-01', [60, 0, 0], [80, 0, 0]),
-      ],
-    });
+    const { years } = fallThenWinter({ memberId, ...otherClub }, [120, 150], [60, 80]);
     const report = await years({ club: CLUB, topLifters: true });
     expect(report.years).toMatchObject([{ athletes: inClub, results: inClub, best_total: 270 }]);
     expect(report.top_lifters?.map((lifter) => lifter.best_total)).toEqual([270, 140].slice(0, inClub));
@@ -184,18 +186,20 @@ describe('results:groupYears', () => {
     expect((await ranked({ club: CLUB })).rows.map((row) => row.value)).toEqual([160]);
   });
 
-  it.each([['the known lifter', '111111', [160]], ['a number that names nobody', '57', [270, 160]]])('credits a result matched to someone else of the name to no club that entered only %s', async (_who, memberId, totals) => {
-    const { years } = world({
-      athletes: [entered(sharedName, 'Fall Open', { memberId: '111111' }), entered(sharedName, 'Winter Open', { memberId })],
-      lifter_names: [{ athleteId: 'a', nameKey: 'alex kim' }],
-      lifter_memberships: [{ membership: '111111', athleteId: 'a' }],
-      lifting_results: [
-        lifted(sharedName, 'Fall Open', '2026-10-01', [70, 0, 0], [90, 0, 0], { lifterId: 'a' }),
-        lifted(sharedName, 'Winter Open', '2026-12-01', [120, 0, 0], [150, 0, 0], { lifterMatch: 'manual' }),
-      ],
-    });
-    const report = await years({ club: CLUB, topLifters: true });
+  it.each([
+    ['leaves out', 'the known lifter', '111111', [160]],
+    ['credits', 'a number that names nobody', '57', [270, 160]],
+  ])('%s a result matched to someone else of the name when the club entered %s', async (_what, _who, memberId, totals) => {
+    const report = await fallThenWinter({ memberId }, [70, 90], [120, 150], { lifterMatch: 'manual' }).years({ club: CLUB, topLifters: true });
     expect(report.top_lifters?.map((lifter) => lifter.best_total)).toEqual(totals);
+  });
+
+  it('credits a club that entered both people of a name with an unlinked result', async () => {
+    const { years } = world({
+      athletes: ['57', '58'].map((memberId) => entered(sharedName, 'Open', { memberId })),
+      lifting_results: [lifted(sharedName, 'Open', '2026-03-01', [70, 0, 0], [90, 0, 0])],
+    });
+    expect((await years({ club: CLUB })).years).toMatchObject([{ athletes: 1, best_total: 160 }]);
   });
 
   it('reads the rosters of many small meets in one query', async () => {

@@ -16,15 +16,22 @@ export type RankedResult = Pick<
 
 export type RosterEntry = Pick<Doc<'athletes'>, 'name' | 'gender' | 'weightClass' | 'club'> & { memberId?: string; wso?: string };
 
-export function rosterEntryFor<T extends RosterEntry>(entries: readonly T[], age?: string): T | undefined {
-  if (entries.length <= 1) return entries[0];
+function entriesInClass<T extends RosterEntry>(entries: readonly T[], age: string | undefined): readonly T[] {
   const weightClass = age === undefined ? null : classNamedIn(age, 'atTheEnd');
   const inClass = weightClass === null ? [] : entries.filter((entry) => bareWeightClass(entry.weightClass) === weightClass);
-  const candidates = inClass.length > 0 ? inClass : entries;
-  const people = new Set(candidates.map((entry) =>
-    JSON.stringify([rosterPersonKey(entry), clubKey(entry.club), normalizeName(entry.wso ?? ''), normalizeGender(entry.gender)])));
-  return people.size === 1 ? candidates[0] : undefined;
+  return inClass.length > 0 ? inClass : entries;
 }
+
+const onlyWhenAlike = <T>(entries: readonly T[], identityOf: (entry: T) => string): T | undefined =>
+  new Set(entries.map(identityOf)).size === 1 ? entries[0] : undefined;
+
+const groupsOf = (entry: RosterEntry) => JSON.stringify([clubKey(entry.club), normalizeName(entry.wso ?? ''), normalizeGender(entry.gender)]);
+
+export const rosterEntryFor = <T extends RosterEntry>(entries: readonly T[], age?: string): T | undefined =>
+  onlyWhenAlike(entriesInClass(entries, age), (entry) => rosterPersonKey(entry) + groupsOf(entry));
+
+export const creditedEntryFor = <T extends RosterEntry>(entries: readonly T[], age?: string): T | undefined =>
+  onlyWhenAlike(entriesInClass(entries, age), groupsOf);
 
 type RankedLift = 'snatch' | 'cj' | 'total';
 

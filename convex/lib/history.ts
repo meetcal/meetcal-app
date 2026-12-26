@@ -37,7 +37,7 @@ export async function historyRows(ctx: QueryCtx, key: string): Promise<Doc<'lift
   return settled(await storedRows(ctx, key));
 }
 
-export async function computeHistory(ctx: QueryCtx, key: string): Promise<ApiLiftingResult[]> {
+export async function historyWithDocs(ctx: QueryCtx, key: string): Promise<{ row: Doc<'lifting_results'>; result: ApiLiftingResult }[]> {
   const stored = await storedRows(ctx, key);
   const rows = settled(stored).sort(compareNewestFirst);
   const province = unambiguousProvince(rows);
@@ -45,9 +45,11 @@ export async function computeHistory(ctx: QueryCtx, key: string): Promise<ApiLif
     const result = toApiLiftingResult(row);
     if (countedLifterOf(result) === null && sharedByHand(row, stored)) result.matched_to_name = true;
     if (province && row.federation === WCH_FEDERATION && row.wchProvince === province) result.province = province;
-    return result;
+    return { row, result };
   });
 }
+
+export const computeHistory = async (ctx: QueryCtx, key: string): Promise<ApiLiftingResult[]> => (await historyWithDocs(ctx, key)).map(({ result }) => result);
 
 export function unambiguousProvince(rows: readonly Doc<'lifting_results'>[]) {
   const canadian = rows.filter((row) => row.federation === WCH_FEDERATION);
