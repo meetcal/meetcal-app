@@ -51,7 +51,7 @@ const saveAthletes = (
   />
 );
 
-const meetSelector = (
+const meetSelector = (loadFailed: boolean) => (
   <MeetSelectionModal
     visible
     onClose={noop}
@@ -60,6 +60,7 @@ const meetSelector = (
     onSelectMeet={async () => {}}
     onRefresh={async () => {}}
     isRefreshing={false}
+    loadFailed={loadFailed}
   />
 );
 
@@ -115,7 +116,8 @@ it.each([
   ["update-notification", () => renderTree(<UpdateNotification />), "A new version", ["Later", "Update Now"]],
   ["venue-map-chooser", openVenueMap, "PDF Apple Maps", ["Cancel"]],
   ["save-athletes-modal", () => renderTree(saveAthletes), "Download Shareable Schedule", ["Close"]],
-  ["meet-selection-modal", () => renderTree(meetSelector), "No meets within", ["Close meet selector"]],
+  ["meet-selection-modal", () => renderTree(meetSelector(false)), "No meets within", ["Close meet selector"]],
+  ["meet-selection-modal", () => renderTree(meetSelector(true)), "Couldn't load meets.", ["Close meet selector"]],
   ["calendar-picker", () => renderTree(calendarPicker), "No writable calendars", ["Close", "Clear Selection"]],
 ])("%s scrolls its text and keeps the way out in view", (testID, open, text, waysOut) => {
   const { card, scrolls, body } = dialogIn(open(), testID);

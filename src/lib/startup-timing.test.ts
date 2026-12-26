@@ -233,6 +233,12 @@ describe("scheduleScreenOutcome", () => {
     ["a cached schedule while it revalidates", { scheduleLoading: true }, "schedule"],
     ["a meet switch", { changingMeet: true }, "pending"],
     ["no schedule yet", { scheduleDays: 0 }, "empty-schedule"],
+    ["a meets list that failed to load", { hasMeet: false, scheduleDays: 0, loadFailed: true }, "error"],
+    [
+      "a failed meets list while the stored meet is looked up",
+      { hasMeet: false, scheduleDays: 0, loadFailed: true, resolvingStoredMeet: true },
+      "pending",
+    ],
     ["a failed load with nothing cached", { scheduleDays: 0, loadFailed: true }, "error"],
   ])("%s", (_label, overrides, expected) => {
     expect(scheduleScreenOutcome({ ...base, ...overrides })).toBe(expected);

@@ -36,7 +36,7 @@ One PostHog event per process, sent once the splash is down and the first screen
 | `schedule_cached_ms` | Schedule tab rendered its day list from the offline copy. |
 | `schedule_content_ms` | Day list laid out (first `onLayout`), from cache or network. |
 | `first_screen_ms` | First settled screen, whatever it was. |
-| `outcome` | `schedule`, `empty-schedule`, `no-meet`, `error`, `onboarding`, `other-route` (opened on a deep link or sign-in), or null if none settled in 30 s. |
+| `outcome` | `schedule`, `empty-schedule`, `no-meet`, `error` (the meets list or the schedule could not be loaded), `onboarding`, `other-route` (opened on a deep link or sign-in), or null if none settled in 30 s. |
 | `complete` | Splash hidden and first screen settled before the event went out. |
 | `splash_hide_reason` | See the table above. |
 | `meets_cache_hit`, `schedule_cache_hit` | Whether each came from disk. |

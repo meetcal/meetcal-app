@@ -776,6 +776,7 @@ describe("SelectedMeetProvider persisted selection", () => {
     const tree = await mount();
     expect(captured!.selectedMeet).toBeNull();
     expect(captured!.isLoading).toBe(false);
+    expect(captured!.meetsLoadFailed).toBe(true);
 
     mockFetchApiMeets.mockResolvedValue([makeMeet("Window Meet")]);
     act(() => {
@@ -785,6 +786,15 @@ describe("SelectedMeetProvider persisted selection", () => {
     await flushEffects();
     await flushEffects();
     expect(captured!.selectedMeet).toBe("Window Meet");
+    expect(captured!.meetsLoadFailed).toBe(false);
+    act(() => tree.unmount());
+  });
+
+  it("does not report a failed load while it shows a stored list", async () => {
+    mockFetchApiMeets.mockRejectedValue(new Error("Network request failed"));
+    const tree = await mount();
+    expect(captured!.availableMeets).toHaveLength(1);
+    expect(captured!.meetsLoadFailed).toBe(false);
     act(() => tree.unmount());
   });
 

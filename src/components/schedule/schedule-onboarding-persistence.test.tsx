@@ -45,6 +45,7 @@ jest.mock("@/contexts/SavedSessionsContext", () => ({
 
 let mockMeet: {
   isLoading: boolean;
+  meetsLoadFailed?: boolean;
   selectedMeet: string | null;
   meetDetails: { time: { timeZoneIdentifier: string; abbreviation: string } } | null;
 } = { isLoading: false, selectedMeet: null, meetDetails: null };
@@ -78,7 +79,8 @@ jest.mock("@/hooks/usePaginatedSchedule", () => ({
     viewabilityConfig: {},
   }),
 }));
-jest.mock("@/hooks/useIsOffline", () => ({ useIsOffline: () => ({ isOffline: false, hasChecked: true }) }));
+let mockIsOffline = false;
+jest.mock("@/hooks/useIsOffline", () => ({ useIsOffline: () => ({ isOffline: mockIsOffline, hasChecked: true }) }));
 jest.mock("@/hooks/useScreenInsets", () => ({
   useScreenHorizontalInsets: () => ({ paddingLeft: 0, paddingRight: 0 }),
 }));
@@ -139,5 +141,24 @@ describe("Schedule onboarding", () => {
     expect(texts(renderer)).toContain("Onboarding");
     expect(mockOnboardingMounts).toBe(1);
     expect(mockOnboardingUnmounts).toBe(0);
+  });
+});
+
+describe("the Schedule tab with no meet to open", () => {
+  it.each([
+    ["the meets list is empty", { meetsLoadFailed: false, isOffline: false }, "No Meets Available"],
+    ["the meets list could not be loaded", { meetsLoadFailed: true, isOffline: false }, "Couldn't Load the Meets List"],
+    ["there is no connection", { meetsLoadFailed: true, isOffline: true }, "You're Offline"],
+  ])("says so when %s", async (_case, { meetsLoadFailed, isOffline }, title) => {
+    mockMeet = { isLoading: false, meetsLoadFailed, selectedMeet: null, meetDetails: null };
+    mockIsOffline = isOffline;
+    let renderer!: ReactTestRenderer;
+    await act(async () => {
+      renderer = create(<ScheduleScreen />);
+    });
+    await flushEffects();
+    expect(texts(renderer)).toContain(title);
+    act(() => renderer.unmount());
+    mockIsOffline = false;
   });
 });

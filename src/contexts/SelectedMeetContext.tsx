@@ -22,6 +22,7 @@ type SelectedMeetContextType = {
   selectedMeet: MeetName | null;
   meetDetails: Meet | null;
   availableMeets: Meet[];
+  meetsLoadFailed: boolean;
   setSelectedMeet: (meet: MeetName) => Promise<void>;
   isLoading: boolean;
   isResolvingStoredMeet: boolean;
@@ -52,6 +53,7 @@ export function SelectedMeetProvider({ children }: { children: React.ReactNode }
   const shownMeet = useRef<Meet | null>(null);
   const list = useMutableResource({ resource: meetsListResource, params: NO_PARAMS, initialData: NO_MEETS });
   const { data: availableMeets, refresh: refreshList } = list;
+  const meetsLoadFailed = availableMeets.length === 0 && list.error !== null;
 
   const showDetails = useCallback((meet: Meet | null) => {
     shownMeet.current = meet;
@@ -157,6 +159,7 @@ export function SelectedMeetProvider({ children }: { children: React.ReactNode }
       selectedMeet,
       meetDetails,
       availableMeets,
+      meetsLoadFailed,
       setSelectedMeet,
       isLoading,
       isResolvingStoredMeet,
@@ -167,6 +170,7 @@ export function SelectedMeetProvider({ children }: { children: React.ReactNode }
       selectedMeet,
       meetDetails,
       availableMeets,
+      meetsLoadFailed,
       setSelectedMeet,
       isLoading,
       isResolvingStoredMeet,

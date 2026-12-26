@@ -56,8 +56,9 @@ const MEETS = [
   { name: "Meet Far", dates: { start: "2099-09-01", end: "2099-09-02" } },
 ];
 let mockMeets = MEETS;
+let mockMeetsLoadFailed = false;
 jest.mock("@/contexts/SelectedMeetContext", () => ({
-  useSelectedMeet: () => ({ availableMeets: mockMeets, isLoading: false }),
+  useSelectedMeet: () => ({ availableMeets: mockMeets, meetsLoadFailed: mockMeetsLoadFailed, isLoading: false }),
 }));
 
 jest.mock("@/lib/networkUtils", () => ({ isNetworkAvailable: async () => true, watchNetworkStatus: () => () => undefined }));
@@ -167,6 +168,7 @@ beforeEach(async () => {
   mockScreenOptions = {};
   mockDownloadedMeets = new Set(["Meet A"]);
   mockMeets = MEETS;
+  mockMeetsLoadFailed = false;
   mockGetExplicitlyDownloadedMeetIds.mockImplementation(async () => new Set(mockDownloadedMeets));
   mockPrefetchMeetData.mockImplementation(async () => {});
   jest.spyOn(console, "error").mockImplementation(() => {});
@@ -183,6 +185,16 @@ afterEach(() => {
 });
 
 describe("OfflineDataScreen", () => {
+  it.each([
+    [false, "No meets available right now."],
+    [true, "Couldn't load meets. Check your connection and try again."],
+  ])("tells no meets apart from a list that could not be loaded (failed: %s)", async (failed, message) => {
+    mockMeets = [];
+    mockMeetsLoadFailed = failed;
+    const tree = await mount();
+    expect(tree.root.findAll((node) => node.props.children === message)).not.toHaveLength(0);
+  });
+
   it("holds a row the meets list added until its status is read", async () => {
     const tree = await mount();
     const gate = deferred();

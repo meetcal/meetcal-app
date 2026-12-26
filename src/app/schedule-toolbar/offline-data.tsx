@@ -22,6 +22,7 @@ import {
 import { FallbackHeader } from "@/components/ui/FallbackHeader";
 import { SubscriptionGate } from "@/components/ui/SubscriptionGate";
 import { useScreenHorizontalInsets } from "@/hooks/useScreenInsets";
+import { MEETS_LOAD_FAILED_MESSAGE } from "@/lib/load-failure";
 
 const OFFLINE_DATA_ROUTE = "/schedule-toolbar/offline-data";
 
@@ -38,6 +39,7 @@ function OfflineDataContent() {
   const colors = useAppColors();
   const {
     isMeetLoading,
+    meetsLoadFailed,
     filteredMeets,
     downloadingItems,
     downloadStatuses,
@@ -168,7 +170,7 @@ function OfflineDataContent() {
                 <ThemedText
                   style={[styles.emptyText, { color: colors.secondaryText }]}
                 >
-                  No meets available right now.
+                  {meetsLoadFailed ? MEETS_LOAD_FAILED_MESSAGE : "No meets available right now."}
                 </ThemedText>
               </View>
             )}

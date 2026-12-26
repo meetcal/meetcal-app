@@ -213,7 +213,10 @@ export type ScheduleScreenState = {
 export function scheduleScreenOutcome(state: ScheduleScreenState): StartupOutcome | "pending" {
   if (state.onboardingShowing) return "onboarding";
   if (state.meetsLoading) return "pending";
-  if (!state.hasMeet) return state.resolvingStoredMeet ? "pending" : "no-meet";
+  if (!state.hasMeet) {
+    if (state.resolvingStoredMeet) return "pending";
+    return state.loadFailed ? "error" : "no-meet";
+  }
   if ((state.scheduleLoading && state.scheduleDays === 0) || state.changingMeet) return "pending";
   if (state.scheduleDays > 0) return "schedule";
   return state.loadFailed ? "error" : "empty-schedule";

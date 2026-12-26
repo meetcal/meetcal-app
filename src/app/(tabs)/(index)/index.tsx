@@ -39,6 +39,7 @@ import { useInitialScheduleScroll, useMeetStartDateTitle } from "@/hooks/useSche
 import { useStartupScreenReport } from "@/hooks/useStartupScreenReport";
 import { useUpcomingMeets } from "@/hooks/useUpcomingMeets";
 import { initStore } from "@/lib/database/offline-store-index";
+import { MEETS_LOAD_FAILED_MESSAGE } from "@/lib/load-failure";
 import { noMeetState } from "@/lib/schedule-empty-state";
 import { DaySchedule } from "@/types/schedule";
 import { formatDayTitle } from "@/utils/dateTime";
@@ -62,6 +63,7 @@ export default function ScheduleScreen() {
     isResolvingStoredMeet,
     setSelectedMeet,
     availableMeets,
+    meetsLoadFailed,
     refreshAvailableMeets,
   } = useSelectedMeet();
   const colors = useAppColors();
@@ -90,7 +92,7 @@ export default function ScheduleScreen() {
       scheduleLoading: isLoading,
       changingMeet: isChangingMeet,
       scheduleDays: schedule.length,
-      loadFailed: loadError !== null,
+      loadFailed: meetsLoadFailed || loadError !== null,
     },
     scheduleSource,
   );
@@ -155,7 +157,7 @@ export default function ScheduleScreen() {
       console.error("Error refreshing meets:", error);
       showToast({
         type: "error",
-        message: "Couldn't load meets. Check your connection and try again.",
+        message: MEETS_LOAD_FAILED_MESSAGE,
       });
     }
   }, [refreshAvailableMeets]);
@@ -219,14 +221,12 @@ export default function ScheduleScreen() {
       onSelectMeet={handleSelectMeet}
       onRefresh={handleRefreshMeets}
       isRefreshing={isRefreshingMeets}
+      loadFailed={meetsLoadFailed}
     />
   );
 
   if (!selectedMeet || !meetDetails) {
-    const emptyState = noMeetState({
-      isOffline,
-      hasMeets: upcomingMeets.length > 0,
-    });
+    const emptyState = noMeetState({ hasMeets: upcomingMeets.length > 0 });
     return withOnboarding(
       <ThemedView
         testID="schedule-no-meet"
@@ -242,18 +242,28 @@ export default function ScheduleScreen() {
             />
           }
         >
-          <EmptyState
-            image={require("@/assets/images/MeetCal-no-bg.png")}
-            imageSize={144}
-            title={emptyState.title}
-            message={emptyState.message}
-            actionLabel={emptyState.actionLabel}
-            onActionPress={
-              emptyState.action === "choose-meet"
-                ? () => setShowFilterModal(true)
-                : () => void handleRefreshMeets()
-            }
-          />
+          {meetsLoadFailed ? (
+            <LoadFailureState
+              subject="Meets List"
+              isOffline={isOffline}
+              image={require("@/assets/images/MeetCal-no-bg.png")}
+              imageSize={144}
+              onRetry={() => void handleRefreshMeets()}
+            />
+          ) : (
+            <EmptyState
+              image={require("@/assets/images/MeetCal-no-bg.png")}
+              imageSize={144}
+              title={emptyState.title}
+              message={emptyState.message}
+              actionLabel={emptyState.actionLabel}
+              onActionPress={
+                emptyState.action === "choose-meet"
+                  ? () => setShowFilterModal(true)
+                  : () => void handleRefreshMeets()
+              }
+            />
+          )}
         </ScrollView>
         {meetSelectionModal}
       </ThemedView>

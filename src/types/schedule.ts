@@ -48,6 +48,7 @@ export interface MeetSelectionModalProps {
   onSelectMeet: (meetName: string) => Promise<void>;
   onRefresh: () => Promise<void>;
   isRefreshing: boolean;
+  loadFailed: boolean;
 }
 
 export interface OnboardingViewProps {
