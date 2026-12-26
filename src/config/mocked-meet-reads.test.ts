@@ -7,7 +7,7 @@ import {
 import type { MeetName } from '@/data/types/meet';
 import { scheduleResource } from '@/lib/database/schedule-resource';
 import { isolateApiTests } from '@/test-support/api-test-state';
-import { fetchAthletesWithSession } from '@/test-support/promised';
+import { fetchAthletesWithSession, fetchRosterTagged } from '@/test-support/promised';
 import { answer, installTransport } from '@/test-support/recording-transport';
 import { clearStorage } from '@/test-support/stored';
 
@@ -24,11 +24,12 @@ describe('a meet mocked in development', () => {
 
   afterEach(disableMockMeetData);
 
-  it('shows its mock schedule and session athletes without asking the server', async () => {
+  it('shows its mock schedule, session athletes and start list without asking the server', async () => {
     const { transport } = installTransport(answer([]));
 
     expect((await scheduleResource.revalidate(MOCKED)).data).toEqual(getMockSchedule(MOCKED));
     await expect(fetchAthletesWithSession(MOCKED, 1, 'Red')).resolves.toEqual(getMockAthletesWithSession(MOCKED, 1, 'Red'));
+    await expect(fetchRosterTagged(MOCKED, null)).resolves.toMatchObject({ value: getMockAthletesWithSession(MOCKED) });
     expect(transport).not.toHaveBeenCalled();
   });
 

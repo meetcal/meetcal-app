@@ -9,10 +9,14 @@ import { getCachedMeets } from "@/test-support/promised";
 import type { Meet } from "@/data/types/meet";
 
 const mockFetchApiMeets = jest.fn<Promise<Meet[]>, []>();
+const mockBuildRequest = jest.fn();
 
 jest.mock("@/lib/api/meets-api", () => ({
   ...jest.requireActual("@/lib/api/meets-api"),
-  meetsList: jest.requireActual<typeof import("@/lib/effects")>("@/lib/effects").attempting(() => mockFetchApiMeets()),
+  meetsList: jest.requireActual<typeof import("effect/Effect")>("effect/Effect").suspend(() => {
+    mockBuildRequest();
+    return jest.requireActual<typeof import("@/lib/effects")>("@/lib/effects").attempting(() => mockFetchApiMeets());
+  }),
 }));
 jest.mock("@/lib/networkUtils", () => ({ isNetworkAvailable: jest.fn() }));
 
@@ -103,6 +107,19 @@ describe("meetsListResource", () => {
 
     expect(mockFetchApiMeets).not.toHaveBeenCalled();
     expect(reported).not.toHaveBeenCalled();
+    reported.mockRestore();
+  });
+
+  it("reports a bug thrown while asking for the list, and fails with it", async () => {
+    const reported = jest.spyOn(console, "error").mockImplementation(() => {});
+    const bug = new Error("clock bug");
+    mockBuildRequest.mockImplementationOnce(() => {
+      throw bug;
+    });
+
+    await expect(meetsListResource.revalidate()).rejects.toBe(bug);
+
+    expect(reported.mock.calls[0]?.[1]).toBe(bug);
     reported.mockRestore();
   });
 

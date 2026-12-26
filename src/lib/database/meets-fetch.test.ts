@@ -49,6 +49,16 @@ describe('fetchMeetByName', () => {
     await expect(fetchMeetByName(NAME)).resolves.toBeNull();
   });
 
+  it('answers no meet when the connection check itself breaks, and logs why', async () => {
+    const error = jest.spyOn(console, 'error').mockImplementation(() => {});
+    const broken = new Error('no network module');
+    jest.mocked(isNetworkAvailable).mockRejectedValue(broken);
+
+    await expect(fetchMeetByName(NAME)).resolves.toBeNull();
+    expect(error.mock.calls[0]?.[1]).toBe(broken);
+    error.mockRestore();
+  });
+
   it('looks in the list once more after a failed request, and logs the failure', async () => {
     const error = jest.spyOn(console, 'error').mockImplementation(() => {});
     const failure = new Error('refused');

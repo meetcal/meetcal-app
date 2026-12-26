@@ -6,7 +6,7 @@ import { meetsList } from '@/lib/api/meets-api';
 import { createMutableResource } from '@/lib/data/mutable-resource';
 import { cachedMeets, meetsListSaved } from '@/lib/database/meets-list-cache';
 import { isOfflineError, networkRequired } from '@/lib/database/tagged-read';
-import { thrownError } from '@/lib/effects';
+import { bugsAsFailures, thrownError } from '@/lib/effects';
 import { devLog } from '@/lib/logger';
 
 const TIMEOUT_LOG_THROTTLE_MS = 30000;
@@ -38,6 +38,7 @@ export const meetsListResource = createMutableResource<Meet[], []>({
     fetch: () =>
       networkRequired.pipe(
         Effect.andThen(meetsList),
+        bugsAsFailures,
         Effect.tapError((failure) => Effect.sync(() => logFailedRead(thrownError(failure)))),
       ),
     persist: meetsListSaved,
