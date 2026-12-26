@@ -1863,6 +1863,53 @@ describe("destructive writes: resets, removals and batch saves", () => {
     expect(hook.current.syncFailed).toBe(false);
   });
 
+  it.each(["save", "remove"])("puts the server's list back after a refused %s whose clearing storage could not confirm", async (action) => {
+    const server = answerFromStoredRows();
+    server.set("s", apiRow("s"));
+    const hook = await mountHook();
+    const refuse = async () => {
+      const write = jest.mocked(AsyncStorage.setItem);
+      const original = write.getMockImplementation()!;
+      write.mockImplementationOnce(async (key, value) => {
+        await original(key, value);
+        const error = new Error("storage unavailable");
+        for (let i = 0; i < 4; i += 1) jest.mocked(AsyncStorage.getItem).mockRejectedValueOnce(error);
+        throw error;
+      });
+      throw new MeetCalApiError("invalid", 400, "");
+    };
+    mockPutSavedSession.mockImplementationOnce(refuse);
+    mockDeleteSavedSession.mockImplementationOnce(refuse);
+    await act(async () => {
+      await (action === "save" ? hook.current.saveSession(makeSession("n")) : hook.current.removeSession("s"));
+    });
+    await flushEffects();
+    expect(hook.current.savedSessions.map(({ id }) => id)).toEqual(["s"]);
+    expect(hook.current.syncFailed).toBe(false);
+    expect((await readOutbox("user_1")).refusedRev).toBeUndefined();
+  });
+
+  it.each([true, false])("still says an unconfirmed removal is not synced after an action that sends nothing (stored: %s)", async (lands) => {
+    const server = answerFromStoredRows();
+    server.set("s", apiRow("s"));
+    const hook = await mountHook();
+    const write = jest.mocked(AsyncStorage.setItem);
+    const original = write.getMockImplementation()!;
+    write.mockImplementationOnce(async (key, value) => {
+      if (lands) await original(key, value);
+      const error = new Error("storage unavailable");
+      for (let i = 0; i < 3; i += 1) jest.mocked(AsyncStorage.getItem).mockRejectedValueOnce(error);
+      throw error;
+    });
+    await act(async () => { await hook.current.removeSession("s"); });
+    await act(async () => { await hook.current.removeSession("not listed"); });
+    expect([...server.keys()]).toEqual(["s"]);
+    expect(hook.current.syncFailed).toBe(true);
+    await act(async () => hook.current.loadSavedSessions());
+    expect([...server.keys()]).toEqual([]);
+    expect(hook.current.syncFailed).toBe(false);
+  });
+
   it("does not say an earlier refusal is not synced when sign-in lands while the queue is read", async () => {
     await AsyncStorage.setItem("@saved_sessions_outbox_seeded_user_1", "1");
     await markSessionPut("user_1", makeSession("x"));

@@ -120,7 +120,6 @@ export function useSavedSessions() {
       cache: createSavedSessionsCache(),
       isActive: (userId) => activeUserIdRef.current === userId && !isAccountDeleted(userId),
       publish: (sessions) => {
-        if (showsUnconfirmedEditRef.current && pendingWriteCountRef.current === 0) setHasUnsentWrites(false);
         showsUnconfirmedEditRef.current = false;
         setPublished({ owner: activeUserIdRef.current, sessions });
       },

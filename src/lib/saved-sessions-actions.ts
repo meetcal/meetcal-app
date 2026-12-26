@@ -127,6 +127,7 @@ const MAX_EDIT_WAITS = 5;
 
 async function syncQueued(deps: SavedSessionsActionDeps): Promise<ReadonlySet<number>> {
   const rejected = new Set<number>();
+  let isRefusalUnsettled = false;
   try {
     for (let attempt = 0; attempt < MAX_EDIT_WAITS; attempt += 1) {
       const flush = await deps.syncOutbox();
@@ -134,10 +135,11 @@ async function syncQueued(deps: SavedSessionsActionDeps): Promise<ReadonlySet<nu
       if (!flush?.waitingForEdit) break;
       await deps.queue.run(async () => undefined);
     }
+    isRefusalUnsettled = deps.userId !== null && (await readOutbox(deps.userId)).refusedRev !== undefined;
   } catch (error) {
     console.error('Saved sessions: sync failed after queueing', error);
   }
-  if (rejected.size > 0) deps.reloadWithoutPruning();
+  if (rejected.size > 0 || isRefusalUnsettled) deps.reloadWithoutPruning();
   return rejected;
 }
 
