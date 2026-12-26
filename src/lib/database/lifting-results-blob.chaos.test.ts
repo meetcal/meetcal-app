@@ -2,12 +2,11 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as fc from 'fast-check';
 
 import type { AthleteMeetResult } from '@/data/types/athletes';
-import { getAllCachedLiftingResultsForAthlete } from '@/lib/database/athlete-history-store';
 import { faultPlanArb, installStorageChaos, storageFaultArb, type StorageFault } from '@/test-support/chaos';
 import { bulkyLiftResults, liftResultArb, liftResultsArb } from '@/test-support/lift-result-arbitraries';
 import { itemAt } from '@/test-support/checked-access';
 import { storedItems, storedKeys } from '@/test-support/stored';
-import { getMeetLiftingResults, saveAthleteHistoryBatch, saveMeetLiftingResults } from '@/test-support/promised';
+import { getAllCachedLiftingResultsForAthlete, getMeetLiftingResults, saveAthleteHistoryBatch, saveMeetLiftingResults } from '@/test-support/promised';
 
 jest.mock('@/lib/api/server-clock', () => ({ getTrustedNow: () => null }));
 

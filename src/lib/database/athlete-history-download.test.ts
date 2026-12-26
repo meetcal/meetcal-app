@@ -6,7 +6,6 @@ import { READ_MAX_ATTEMPTS, READ_RETRY_MAX_DELAY_MS } from "@/lib/api/network-po
 import { setApiTransportForTests } from "@/lib/api/transport";
 import { clearAllAthleteHistory, orphanedHistoryPruned } from "@/lib/database/athlete-history-clears";
 import { HISTORY_DEFERRED_RETRY_DELAY_MS } from "@/lib/database/athlete-history-download";
-import { getAllCachedLiftingResultsForAthlete } from "@/lib/database/athlete-history-store";
 import { implicitMeetDataCleared } from "@/lib/database/meet-data-clears";
 import { prefetchMeetData } from "@/lib/database/meet-manager";
 import { ATHLETE_HISTORY_KEY_PREFIX, athletesStorageKey, scheduleStorageKey } from "@/lib/database/offline-storage-keys";
@@ -18,7 +17,7 @@ import { apiFailure } from "@/test-support/recording-transport";
 import { clearStorage, failNextWriteOf, storedJson } from "@/test-support/stored";
 import { subscribeTestUser } from "@/test-support/subscriber";
 import { resultRow } from "@/test-support/wire-rows";
-import { findAthleteNamesWithoutHistory, markHistorySynced, planAthleteHistory, writePendingHistory } from "@/test-support/promised";
+import { findAthleteNamesWithoutHistory, getAllCachedLiftingResultsForAthlete, markHistorySynced, planAthleteHistory, writePendingHistory } from "@/test-support/promised";
 
 jest.mock("@/lib/database/meet-data-clears", () => {
   const actual = jest.requireActual("@/lib/database/meet-data-clears");
