@@ -1,4 +1,3 @@
-import { fetchApiMeetByName } from '@/lib/api/meets-api';
 import { MeetCalApiError } from '@/lib/api/meetcal-api';
 import { HTTP_VALIDATOR_CACHE_LIMIT } from './http-cache';
 import { taggedAnswer } from '@/test-support/json-transport-stub';
@@ -6,7 +5,7 @@ import { installTransport, queueTransport, type Reply } from '@/test-support/rec
 import { isolateApiTests } from '@/test-support/api-test-state';
 import { meetRow } from '@/test-support/wire-rows';
 import { itemAt } from '@/test-support/checked-access';
-import { fetchApiMeets, fetchApiSchedule } from '@/test-support/promised';
+import { fetchApiMeetByName, fetchApiMeets, fetchApiSchedule } from '@/test-support/promised';
 
 isolateApiTests();
 

@@ -1,5 +1,6 @@
 import { awaitServerClock, getServerClockSample, getTrustedNow, MAX_PLAUSIBLE_CLOCK_SKEW_MS, SERVER_CLOCK_DECISION_GRACE_MS, SERVER_CLOCK_RESAMPLE_MS } from '@/lib/api/server-clock';
 import { MeetCalApiError, request } from '@/lib/api/meetcal-api';
+import { promised } from '@/lib/effects';
 import { answer, apiFailure, installTransport } from '@/test-support/recording-transport';
 import { isolateApiTests } from '@/test-support/api-test-state';
 import { deferred, flushPromises } from '@/test-support/async';
@@ -195,7 +196,7 @@ describe('server clock', () => {
       await flushPromises();
       expect(clockCalls()).toHaveLength(1);
 
-      await expect(awaitServerClock()).resolves.toEqual({ skewMs: 5000, sampledAt: T0 });
+      await expect(promised(awaitServerClock())).resolves.toEqual({ skewMs: 5000, sampledAt: T0 });
       expect(clockCalls()).toHaveLength(1);
     });
 
@@ -206,7 +207,7 @@ describe('server clock', () => {
       await readPublicNames();
 
       let sample: unknown = 'pending';
-      void awaitServerClock().then((value) => {
+      void promised(awaitServerClock()).then((value) => {
         sample = value;
       });
       await flushPromises();
@@ -222,7 +223,7 @@ describe('server clock', () => {
       jest.useFakeTimers({ now: T0 });
       const { clockCalls, dataCalls } = installTransport(answer([]), () => T0 - 2000);
 
-      await expect(awaitServerClock()).resolves.toEqual({ skewMs: -2000, sampledAt: T0 });
+      await expect(promised(awaitServerClock())).resolves.toEqual({ skewMs: -2000, sampledAt: T0 });
       expect(clockCalls()).toHaveLength(1);
       expect(dataCalls()).toHaveLength(0);
     });
@@ -231,7 +232,7 @@ describe('server clock', () => {
       jest.useFakeTimers({ now: T0 });
       installTransport(answer([]), () => never());
       let settled = false;
-      const pending = awaitServerClock().finally(() => {
+      const pending = promised(awaitServerClock()).finally(() => {
         settled = true;
       });
 

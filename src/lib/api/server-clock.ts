@@ -47,13 +47,10 @@ export async function refreshServerClock(): Promise<ServerClockSample | null> {
   return serverClockSample;
 }
 
-export async function awaitServerClock(
-  maxWaitMs: number = SERVER_CLOCK_DECISION_GRACE_MS,
-): Promise<ServerClockSample | null> {
-  if (serverClockSample) return serverClockSample;
-  await Effect.runPromise(settledWithin(sampleServerClock, maxWaitMs));
-  return serverClockSample;
-}
+export const awaitServerClock = (maxWaitMs: number = SERVER_CLOCK_DECISION_GRACE_MS): Effect.Effect<ServerClockSample | null> =>
+  Effect.suspend(() => (serverClockSample ? Effect.void : settledWithin(sampleServerClock, maxWaitMs))).pipe(
+    Effect.map(() => serverClockSample),
+  );
 
 export function getServerClockSample(): ServerClockSample | null {
   return serverClockSample;

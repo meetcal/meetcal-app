@@ -1,18 +1,21 @@
+import * as Data from 'effect/Data';
+import * as Effect from 'effect/Effect';
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { createRequiredContext } from '@/contexts/createRequiredContext';
 import { MeetName, Meet } from '@/data/types/meet';
 import { launchNow, useLaunchMeet } from '@/hooks/useLaunchMeet';
 import { useMutableResource } from '@/hooks/useMutableResource';
 import { SyncManager } from '@/lib/database/sync-manager';
-import { clearExpiredDownloadedMeets } from '@/lib/database/downloaded-meet-expiry';
-import { isMeetExplicitlyDownloaded } from '@/lib/database/meet-downloads-registry';
+import { expiredDownloadsCleared } from '@/lib/database/downloaded-meet-expiry';
+import { explicitlyDownloaded } from '@/lib/database/meet-downloads-registry';
 import { captureClearEpoch, isClearRunning, wasClearedSince } from '@/lib/database/offline-clears';
 import { prefetchCriticalMeetData, prefetchMeetData, warmMeetData } from '@/lib/database/meet-manager';
 import { meetsListResource } from '@/lib/database/meets-list-resource';
-import { fetchApiMeetByName } from '@/lib/api/meets-api';
-import { promised } from '@/lib/effects';
+import { meetByName } from '@/lib/api/meets-api';
+import { logged } from '@/lib/device-storage';
+import { attempting, bugsAsFailures, promised } from '@/lib/effects';
 import { chooseLaunchMeet } from '@/lib/launch-meet';
-import { forgetStoredMeet, storeListedMeet, storeUnlistedMeet } from '@/lib/selected-meet-store';
+import { listedMeetStored, storedMeetForgotten, unlistedMeetStored } from '@/lib/selected-meet-store';
 import { startupTiming } from '@/lib/startup-timing';
 import { reindexAppEntities } from '@/utils/appIntents';
 
@@ -32,18 +35,13 @@ const NO_PARAMS: [] = [];
 const NO_MEETS: Meet[] = [];
 
 function warmMeet(meet: MeetName, options?: { rosterAfter: Promise<void> }): void {
-  warmMeetData(meet, options).catch((error) => {
-    console.error('Error preloading meet data:', error);
-  });
+  Effect.runFork(attempting(() => warmMeetData(meet, options)).pipe(Effect.catch(logged('Error preloading meet data:'))));
 }
 
-async function refreshAvailableMeets(): Promise<void> {
-  try {
-    await promised(meetsListResource.revalidate());
-  } finally {
-    await clearExpiredDownloadedMeets();
-  }
-}
+const refreshAvailableMeets = (): Promise<void> =>
+  promised(meetsListResource.revalidate().pipe(Effect.ensuring(expiredDownloadsCleared), Effect.asVoid));
+
+class SelectedMeetNotFound extends Data.TaggedError('SelectedMeetNotFound')<{ message: string }> {}
 
 const [SelectedMeetContextProvider, useSelectedMeet] = createRequiredContext<SelectedMeetContextType>('SelectedMeet');
 
@@ -85,7 +83,7 @@ export function SelectedMeetProvider({ children }: { children: React.ReactNode }
 
   const listSettled = !list.isInitialLoading && !list.isRefreshing;
   useEffect(() => {
-    if (listSettled) void clearExpiredDownloadedMeets();
+    if (listSettled) Effect.runFork(expiredDownloadsCleared);
   }, [listSettled]);
 
   useEffect(() => {
@@ -97,66 +95,66 @@ export function SelectedMeetProvider({ children }: { children: React.ReactNode }
     };
   }, [selectedMeet]);
 
-  const setSelectedMeet = useCallback(async (meet: MeetName) => {
-    const openAnotherMeet = () => {
-      const next = chooseLaunchMeet(availableMeets, null, launchNow());
-      if (next) openLaunchMeet(next);
-      else showDetails(null);
-    };
+  const meetSelected = useCallback(
+    (meet: MeetName) =>
+      Effect.gen(function* () {
+        const openAnotherMeet = () => {
+          const next = chooseLaunchMeet(availableMeets, null, launchNow());
+          if (next) openLaunchMeet(next);
+          else showDetails(null);
+        };
 
-    const listed = availableMeets.find((candidate) => candidate.name === meet);
-    const storeChoice = (details: Meet) => (listed ? storeListedMeet(meet) : storeUnlistedMeet(meet, details));
-    if (shownMeet.current?.name === meet) {
-      await storeChoice(shownMeet.current);
-      return;
-    }
+        const listed = availableMeets.find((candidate) => candidate.name === meet);
+        const choiceStored = (details: Meet) => (listed ? listedMeetStored(meet) : unlistedMeetStored(meet, details));
+        const previousDetails = shownMeet.current;
+        if (previousDetails?.name === meet) return yield* choiceStored(previousDetails);
 
-    let details = listed ?? null;
-    if (!details) {
-      try {
-        details = await fetchApiMeetByName(meet);
-      } catch (error) {
-        console.error('Error looking up selected meet:', error);
-        throw error;
-      }
-    }
+        const details =
+          listed ?? (yield* meetByName(meet).pipe(bugsAsFailures, Effect.tapError(logged('Error looking up selected meet:'))));
+        if (!details) {
+          console.error('Selected meet not found in available meets');
+          openAnotherMeet();
+          yield* storedMeetForgotten;
+          return yield* new SelectedMeetNotFound({ message: 'Selected meet not found in available meets' });
+        }
 
-    if (!details) {
-      console.error('Selected meet not found in available meets');
-      openAnotherMeet();
-      await forgetStoredMeet();
-      throw new Error('Selected meet not found in available meets');
-    }
+        const detailsBeforeSelecting = shownMeet.current;
+        const selected = Effect.gen(function* () {
+          activateMeet(details);
+          yield* choiceStored(details);
+          warmMeet(meet);
+        });
+        yield* selected.pipe(
+          bugsAsFailures,
+          Effect.tapError(logged('Error saving selected meet:')),
+          Effect.tapError(() =>
+            Effect.sync(() => {
+              if (detailsBeforeSelecting) activateMeet(detailsBeforeSelecting);
+              else openAnotherMeet();
+            }),
+          ),
+        );
+      }),
+    [availableMeets, activateMeet, openLaunchMeet, showDetails],
+  );
 
-    const previousDetails = shownMeet.current;
-    try {
-      activateMeet(details);
-      await storeChoice(details);
-      warmMeet(meet);
-    } catch (error) {
-      console.error('Error saving selected meet:', error);
-      if (previousDetails) activateMeet(previousDetails);
-      else openAnotherMeet();
-      throw error;
-    }
-  }, [availableMeets, activateMeet, openLaunchMeet, showDetails]);
+  const setSelectedMeet = useCallback((meet: MeetName) => promised(meetSelected(meet)), [meetSelected]);
 
   const forceSync = useCallback(async () => {
     if (!selectedMeet) return;
-
-    try {
-      const epoch = captureClearEpoch();
-      const downloaded = await isMeetExplicitlyDownloaded(selectedMeet);
-      if (isClearRunning(selectedMeet) || wasClearedSince(selectedMeet, epoch)) return;
-      if (downloaded) {
-        await prefetchMeetData(selectedMeet);
-      } else {
-        await prefetchCriticalMeetData(selectedMeet);
-      }
-    } catch (error) {
-      console.error('Error forcing sync:', error);
-      throw error;
-    }
+    const epoch = captureClearEpoch();
+    const isCleared = () => isClearRunning(selectedMeet) || wasClearedSince(selectedMeet, epoch);
+    await promised(
+      explicitlyDownloaded(selectedMeet).pipe(
+        Effect.flatMap((downloaded) =>
+          attempting(async () => {
+            if (!isCleared()) await (downloaded ? prefetchMeetData(selectedMeet) : prefetchCriticalMeetData(selectedMeet));
+          }),
+        ),
+        bugsAsFailures,
+        Effect.tapError(logged('Error forcing sync:')),
+      ),
+    );
   }, [selectedMeet]);
 
   const value = useMemo<SelectedMeetContextType>(

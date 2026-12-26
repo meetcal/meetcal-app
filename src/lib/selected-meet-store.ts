@@ -1,32 +1,24 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import * as Effect from 'effect/Effect';
 
 import type { Meet, MeetName } from '@/data/types/meet';
+import { removeStored, storage, storedText, storeJson } from '@/lib/device-storage';
 
 const SELECTED_MEET_KEY = '@selected_meet';
 const SELECTED_MEET_DETAILS_KEY = '@selected_meet_details';
 
-export function readStoredMeetName(): Promise<MeetName | null> {
-  return AsyncStorage.getItem(SELECTED_MEET_KEY);
-}
+export const storedMeetName = storedText(SELECTED_MEET_KEY);
 
-export function readStoredMeetDetails(): Promise<string | null> {
-  return AsyncStorage.getItem(SELECTED_MEET_DETAILS_KEY);
-}
+export const storedMeetDetails = storedText(SELECTED_MEET_DETAILS_KEY);
 
-export async function storeMeetDetails(meet: Meet): Promise<void> {
-  await AsyncStorage.setItem(SELECTED_MEET_DETAILS_KEY, JSON.stringify(meet));
-}
+export const meetDetailsStored = (meet: Meet) => storeJson(SELECTED_MEET_DETAILS_KEY, meet);
 
-export async function storeListedMeet(name: MeetName): Promise<void> {
-  await AsyncStorage.setItem(SELECTED_MEET_KEY, name);
-  await AsyncStorage.removeItem(SELECTED_MEET_DETAILS_KEY);
-}
+const meetNameStored = (name: MeetName) => storage(() => AsyncStorage.setItem(SELECTED_MEET_KEY, name));
 
-export async function storeUnlistedMeet(name: MeetName, details: Meet): Promise<void> {
-  await AsyncStorage.setItem(SELECTED_MEET_KEY, name);
-  await storeMeetDetails(details);
-}
+export const listedMeetStored = (name: MeetName) =>
+  meetNameStored(name).pipe(Effect.andThen(removeStored(SELECTED_MEET_DETAILS_KEY)));
 
-export async function forgetStoredMeet(): Promise<void> {
-  await AsyncStorage.removeMany([SELECTED_MEET_KEY, SELECTED_MEET_DETAILS_KEY]);
-}
+export const unlistedMeetStored = (name: MeetName, details: Meet) =>
+  meetNameStored(name).pipe(Effect.andThen(meetDetailsStored(details)));
+
+export const storedMeetForgotten = removeStored(SELECTED_MEET_KEY, SELECTED_MEET_DETAILS_KEY);
