@@ -1,15 +1,16 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { clearAllAthleteHistory } from "@/lib/database/athlete-history-clears";
-import { clearAllMeetData, clearImplicitMeetData, clearMeetData, storedMeets } from "@/lib/database/meet-data-clears";
+import { clearAllMeetData, clearMeetData, storedMeets } from "@/lib/database/meet-data-clears";
 import { promised } from "@/lib/effects";
 import { clearExpiredDownloadedMeets } from "@/lib/database/downloaded-meet-expiry";
-import { PACKAGE_ETAG_STORAGE_KEY, savePackageEtag } from "@/lib/database/package-etags";
+import { PACKAGE_ETAG_STORAGE_KEY } from "@/lib/database/package-etags";
 import { getExplicitlyDownloadedMeetIds, markMeetExplicitlyDownloaded } from "@/lib/database/meet-downloads-registry";
 import { getMeetData } from "@/lib/database/meet-data-reads";
 import { initStore } from "@/lib/database/offline-store-index";
 import { saveMeetAthletes } from "@/lib/database/meet-data-saves";
 import { captureClearEpoch, registerInFlightPrefetchSettler, resetOfflineClearsForTests, wasClearedSince } from "@/lib/database/offline-clears";
 import { clearStorage, isStored, removeStoredItem, storeItem, storedItem, storedKeys } from "@/test-support/stored";
+import { clearImplicitMeetData, savePackageEtag } from "@/test-support/promised";
 
 let mockTrustedNow: () => Date | null = () => new Date();
 

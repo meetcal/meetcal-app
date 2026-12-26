@@ -1,12 +1,14 @@
+import * as Effect from 'effect/Effect';
+
 import { isRecord } from '@/lib/is-record';
-import AsyncStorage from '@react-native-async-storage/async-storage';
 import { MeetName } from '@/data/types/meet';
 import type { AthleteBests, AthleteMeetResult } from '@/data/types/athletes';
 import { normalizeAthleteName } from '@/lib/athletes';
 import { type ApiMeetPackage } from '@/lib/api/meet-package-api';
-import { createWriteChain } from '@/lib/data/write-chain';
+import { createWriteChain, inTurn } from '@/lib/data/write-chain';
+import { logged, loggedAs, storedText, storeJson } from '@/lib/device-storage';
 import { stableSerialize } from '@/lib/data/mutable-resource';
-import { readStoredPackageEtags } from './package-etags';
+import { storedPackageEtags } from './package-etags';
 
 type PackageBests = { snatch_best: number | null; cj_best: number | null; total: number | null };
 
@@ -85,30 +87,9 @@ function parsePackageBestsSnapshots(raw: string): Record<string, BestsSnapshot> 
   }
 }
 
-async function readPackageBestsSnapshots(): Promise<Record<string, BestsSnapshot>> {
-  const raw = await AsyncStorage.getItem(PACKAGE_BESTS_KEY);
-  return raw ? parsePackageBestsSnapshots(raw) : {};
-}
+const storedSnapshots = storedText(PACKAGE_BESTS_KEY).pipe(Effect.map((raw) => (raw ? parsePackageBestsSnapshots(raw) : {})));
 
-async function meetsWithEtags(): Promise<Record<string, string> | null> {
-  try {
-    return await readStoredPackageEtags();
-  } catch (error) {
-    console.warn('Keeping every meet\'s year bests; the package etags could not be read:', error);
-    return null;
-  }
-}
-
-export async function readPackageBestsSnapshot(
-  meet: MeetName,
-): Promise<Record<string, { bests: AthleteBests }> | null> {
-  let snapshot: BestsSnapshot | undefined;
-  try {
-    snapshot = (await readPackageBestsSnapshots())[meet];
-  } catch (error) {
-    console.warn('Could not read the package year bests:', error);
-  }
-  if (!snapshot) return null;
+function bestsByName(snapshot: BestsSnapshot): Record<string, { bests: AthleteBests }> {
   const byName: Record<string, { bests: AthleteBests }> = {};
   for (const [name, [snatch, cj, total]] of Object.entries(snapshot)) {
     byName[name] = {
@@ -118,27 +99,34 @@ export async function readPackageBestsSnapshot(
   return byName;
 }
 
-export async function writePackageBestsSnapshot(
-  meet: MeetName,
-  yearBests: Readonly<Record<string, PackageBests>>,
-): Promise<void> {
+export const storedYearBests = (meet: MeetName) =>
+  storedSnapshots.pipe(
+    Effect.map((snapshots) => (snapshots[meet] ? bestsByName(snapshots[meet]) : null)),
+    Effect.catch(loggedAs(null, 'Could not read the package year bests:', 'warn')),
+  );
+
+const etagsUnlessUnreadable = storedPackageEtags.pipe(
+  Effect.catch(loggedAs(null, "Keeping every meet's year bests; the package etags could not be read:", 'warn')),
+);
+
+const snapshotReplaced = Effect.fnUntraced(function* (meet: MeetName, snapshot: BestsSnapshot) {
+  const [current, etags] = yield* Effect.all([storedSnapshots, etagsUnlessUnreadable], { concurrency: 'unbounded' });
+  const next: Record<string, BestsSnapshot> = {};
+  for (const [other, value] of Object.entries(current)) {
+    if (other !== meet && (etags === null || etags[other] !== undefined)) next[other] = value;
+  }
+  next[meet] = snapshot;
+  yield* storeJson(PACKAGE_BESTS_KEY, next);
+});
+
+export function yearBestsSaved(meet: MeetName, yearBests: Readonly<Record<string, PackageBests>>) {
   const snapshot: BestsSnapshot = {};
   for (const [name, bests] of Object.entries(yearBests)) {
     snapshot[normalizeAthleteName(name)] = [bests.snatch_best ?? 0, bests.cj_best ?? 0, bests.total ?? 0];
   }
-  try {
-    await packageBestsWrites(async () => {
-      const [current, etags] = await Promise.all([readPackageBestsSnapshots(), meetsWithEtags()]);
-      const next: Record<string, BestsSnapshot> = {};
-      for (const [other, value] of Object.entries(current)) {
-        if (other !== meet && (etags === null || etags[other] !== undefined)) next[other] = value;
-      }
-      next[meet] = snapshot;
-      await AsyncStorage.setItem(PACKAGE_BESTS_KEY, JSON.stringify(next));
-    });
-  } catch (error) {
-    console.warn('Could not record the package year bests:', error);
-  }
+  return inTurn(packageBestsWrites, snapshotReplaced(meet, snapshot)).pipe(
+    Effect.catch(logged('Could not record the package year bests:', 'warn')),
+  );
 }
 
 export function packageYearBests(pkg: ApiMeetPackage): Record<string, PackageBests> {

@@ -7,8 +7,8 @@ import { readApiAthletes, readApiLiftingResult } from '@/lib/api/api-athlete-map
 import { NAMES_QUERY_CHUNK_SIZE } from '@/lib/api/results-api';
 import type { ApiCall, Transport } from '@/lib/api/transport';
 import { prefetchMeetData, warmMeetData } from '@/lib/database/meet-manager';
-import { HISTORY_DEFERRED_RETRY_DELAY_MS, planAthleteHistory, runAthleteHistory } from '@/lib/database/athlete-history-download';
-import { findAthleteNamesWithoutHistory, getAllCachedLiftingResultsForAthlete } from '@/lib/database/athlete-history-store';
+import { HISTORY_DEFERRED_RETRY_DELAY_MS } from '@/lib/database/athlete-history-download';
+import { getAllCachedLiftingResultsForAthlete } from '@/lib/database/athlete-history-store';
 import { markMeetExplicitlyDownloaded } from '@/lib/database/meet-downloads-registry';
 import { corruptedArb, hostileStringArb } from '@/test-support/arbitraries';
 import {
@@ -25,6 +25,7 @@ import { itemAt, valueAt } from '@/test-support/checked-access';
 import { isPremiumCall, setAccessPassSource } from '@/lib/api/premium-queries';
 import { storedItem } from '@/test-support/stored';
 import { subscribeTestUser } from '@/test-support/subscriber';
+import { findAthleteNamesWithoutHistory, planAthleteHistory, runAthleteHistory } from '@/test-support/promised';
 
 beforeEach(subscribeTestUser);
 
@@ -149,12 +150,19 @@ function backend(names: readonly string[], state: ServerState): Transport {
     const startedBefore = byNamesStarted();
     state.inFlight += 1;
     state.maxInFlight = Math.max(state.maxInFlight, state.inFlight);
+    let open = true;
+    const endOnce = () => {
+      if (!open) return;
+      open = false;
+      state.inFlight -= 1;
+      if (byNamesStarted() !== startedBefore) state.overlapped = true;
+    };
+    call.signal?.addEventListener('abort', endOnce, { once: true });
     try {
       await latency(call.signal);
       return await rows(call);
     } finally {
-      state.inFlight -= 1;
-      if (byNamesStarted() !== startedBefore) state.overlapped = true;
+      endOnce();
     }
   };
 }
@@ -435,7 +443,7 @@ describe('offline meet download under transport and storage chaos', () => {
     state.chaos = installChaosTransport(backend(names, state), []);
     try {
       const history = await planAthleteHistory(MEET, names, { packageChanged: true, force: true });
-      const download = runAthleteHistory(MEET, history, () => {});
+      const download = runAthleteHistory(MEET, history);
       await jest.advanceTimersByTimeAsync(HISTORY_DEFERRED_RETRY_DELAY_MS + SERVER_LATENCY_MS);
       await expect(download).resolves.toBe(downloads);
     } finally {

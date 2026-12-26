@@ -1,12 +1,11 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as fc from 'fast-check';
 
-import { getMeetLiftingResults } from '@/lib/database/meet-data-reads';
-import { saveMeetLiftingResults } from '@/lib/database/meet-data-saves';
 import { corruptedArb, hostileStringArb } from '@/test-support/arbitraries';
 import { bulkyLiftResults, liftResultsArb } from '@/test-support/lift-result-arbitraries';
 import { itemAt, valueAt } from '@/test-support/checked-access';
 import { storedItems, storedKeys } from '@/test-support/stored';
+import { getMeetLiftingResults, saveMeetLiftingResults } from '@/test-support/promised';
 
 jest.mock('@/lib/api/server-clock', () => ({ getTrustedNow: () => null }));
 

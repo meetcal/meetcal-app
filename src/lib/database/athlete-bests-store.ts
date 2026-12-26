@@ -70,17 +70,18 @@ function parseStoredAthleteBests(payload: string): { bests: AthleteBests; fetche
   return unversioned ? { bests: unversioned, fetchedAt: 0 } : null;
 }
 
-export function saveAthleteBestsBatch(
-  bestsByName: Record<string, AthleteBests>,
-  fetchedAt: number = Date.now(),
-): Promise<void> {
+export function athleteBestsSaved(bestsByName: Record<string, AthleteBests>, fetchedAt: number = Date.now()) {
   const entries = Object.entries(bestsByName)
     .filter(([athleteName]) => normalizeAthleteName(athleteName).length > 0)
     .map(([athleteName, bests]): [string, string] => [
       getAthleteBestsKey(normalizeAthleteName(athleteName)),
       JSON.stringify({ v: ATHLETE_BESTS_FORMAT_VERSION, fetchedAt, bests }),
     ]);
-  return promised(storeTexts(entries).pipe(Effect.tapError(logged('Error saving athlete bests:'))));
+  return storeTexts(entries).pipe(Effect.tapError(logged('Error saving athlete bests:')));
+}
+
+export function saveAthleteBestsBatch(...asked: Parameters<typeof athleteBestsSaved>): Promise<void> {
+  return promised(athleteBestsSaved(...asked));
 }
 
 const storedBests = Effect.fnUntraced(function* (athleteNames: readonly string[], now: number) {

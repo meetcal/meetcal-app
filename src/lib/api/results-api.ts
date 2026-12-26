@@ -1,15 +1,17 @@
+import * as Effect from 'effect/Effect';
+
 import { normalizeAthleteName } from '@/lib/athletes';
 import type { AthleteLookup, AthleteMeetResult } from '@/data/types/athletes';
 import { ATTEMPT_HISTORY_YEARS, getHistoryCutoffDate, YEAR_BESTS_YEARS } from '@/utils/dateTime';
 import { assertArray, assertHasFields, assertStringArray } from '@/lib/api/api-validators';
-import { decodeJsonText, readQuery } from '@/lib/api/meetcal-api';
+import { decodeJsonText, reading, readQuery, requested } from '@/lib/api/meetcal-api';
 import { readApiLiftingResult, readAthleteLookup, mapApiYearBests, parseNamedBests } from '@/lib/api/api-athlete-mappers';
 
 export const NAMES_QUERY_CHUNK_SIZE = 40;
 
 export const SMALL_ROWS_NAMES_CHUNK_SIZE = 100;
 
-function chunkValues<T>(values: T[], size: number): T[][] {
+function chunkValues<T>(values: readonly T[], size: number): T[][] {
   if (values.length === 0) return [];
   const chunks: T[][] = [];
   for (let i = 0; i < values.length; i += size) {
@@ -18,18 +20,16 @@ function chunkValues<T>(values: T[], size: number): T[][] {
   return chunks;
 }
 
-export async function fetchApiResultsByNames(names: string[]): Promise<AthleteMeetResult[]> {
-  if (names.length === 0) return [];
+const BY_NAMES_PATH = '/lifting-results/by-names';
+
+export const resultsByNames = Effect.fnUntraced(function* (names: readonly string[]) {
   const rows: AthleteMeetResult[] = [];
   for (const chunk of chunkValues(names, NAMES_QUERY_CHUNK_SIZE)) {
-    const part = assertArray(
-      decodeJsonText(await readQuery('/lifting-results/by-names', 'results:byNames', { names: chunk }), '/lifting-results/by-names'),
-      '/lifting-results/by-names',
-    );
-    rows.push(...part.map(readApiLiftingResult));
+    const answer = yield* requested({ path: BY_NAMES_PATH, fn: 'results:byNames', kind: 'query', args: { names: chunk } });
+    rows.push(...(yield* reading(() => assertArray(decodeJsonText(answer, BY_NAMES_PATH), BY_NAMES_PATH).map(readApiLiftingResult))));
   }
   return rows;
-}
+});
 
 export async function fetchApiRecentResultsByNames(
   names: string[],

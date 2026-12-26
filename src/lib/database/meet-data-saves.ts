@@ -49,7 +49,7 @@ const meetSaveRecorded = (meetId: string, saved: string, entry: () => Partial<Me
     Effect.catch(logged(`Saved ${saved} payload but failed to update store metadata:`, 'warn')),
   );
 
-const meetAthletesSaved = Effect.fnUntraced(function* (meetId: string, athletes: LiftResult[], tag: string | null) {
+const athletesChanged = Effect.fnUntraced(function* (meetId: string, athletes: LiftResult[], tag: string | null) {
   const athletesKey = athletesStorageKey(meetId);
   const existingPayload = yield* storedText(athletesKey);
   const existingAthletes = existingPayload
@@ -74,24 +74,22 @@ const meetAthletesSaved = Effect.fnUntraced(function* (meetId: string, athletes:
   return true;
 });
 
-export function saveMeetAthletes(meetId: string, athletes: LiftResult[], tag: string | null = null): Promise<boolean> {
-  return promised(
-    inMeetTurn(meetId, meetAthletesSaved(meetId, athletes, tag).pipe(Effect.tapError(logged('Error saving meet athletes:')))),
-  );
+export const meetAthletesSaved = (meetId: string, athletes: LiftResult[], tag: string | null = null) =>
+  inMeetTurn(meetId, athletesChanged(meetId, athletes, tag).pipe(Effect.tapError(logged('Error saving meet athletes:'))));
+
+export function saveMeetAthletes(...asked: Parameters<typeof meetAthletesSaved>): Promise<boolean> {
+  return promised(meetAthletesSaved(...asked));
 }
 
-const meetLiftingResultsSaved = Effect.fnUntraced(function* (meetId: string, results: AthleteMeetResult[]) {
+const liftingResultsChanged = Effect.fnUntraced(function* (meetId: string, results: AthleteMeetResult[]) {
   const key = liftingResultsStorageKey(meetId);
   if (results.length === 0 && (yield* storedText(key))) return;
   yield* liftingResultsStored([{ key, results }]);
   yield* meetSaveRecorded(meetId, 'lifting results', () => ({ lastSyncTime: Date.now() }));
 });
 
-export function saveMeetLiftingResults(meetId: string, liftingResults: AthleteMeetResult[]): Promise<void> {
-  return promised(
-    inMeetTurn(
-      meetId,
-      meetLiftingResultsSaved(meetId, liftingResults).pipe(Effect.tapError(logged('Error saving meet lifting results:'))),
-    ),
+export const meetLiftingResultsSaved = (meetId: string, liftingResults: AthleteMeetResult[]) =>
+  inMeetTurn(
+    meetId,
+    liftingResultsChanged(meetId, liftingResults).pipe(Effect.tapError(logged('Error saving meet lifting results:'))),
   );
-}

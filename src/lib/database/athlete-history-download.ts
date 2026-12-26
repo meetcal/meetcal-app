@@ -1,71 +1,31 @@
+import * as Effect from 'effect/Effect';
+import * as Result from 'effect/Result';
+
 import { MeetName } from '@/data/types/meet';
 import type { AthleteMeetResult } from '@/data/types/athletes';
 import { normalizeAthleteName } from '@/lib/athletes';
-import { findAthleteNamesWithoutHistory, saveAthleteHistoryBatch } from '@/lib/database/athlete-history-store';
+import { athleteHistoriesSaved, namesWithoutHistory, type AthleteHistoryEntry } from '@/lib/database/athlete-history-store';
 import { CONVEX_TRANSIENT_MESSAGE } from '@/lib/api/transport';
-import { fetchApiResultsByNames, NAMES_QUERY_CHUNK_SIZE } from '@/lib/api/results-api';
-import { MeetCalApiError, MeetCalApiTimeoutError } from '@/lib/api/meetcal-api';
-import type { CancelCheck } from './prefetch-requests';
-import { markHistorySynced, planHistoryDownload, readHistorySyncedAt, readPendingHistory, writePendingHistory } from './history-download-state';
+import { NAMES_QUERY_CHUNK_SIZE, resultsByNames } from '@/lib/api/results-api';
+import { MeetCalApiError, type ReadFailure } from '@/lib/api/meetcal-api';
+import { thrownError } from '@/lib/effects';
+import type { StillWanted } from './prefetch-requests';
+import { historyDownloadPlanned, historySynced, historySyncedAt, pendingHistory, pendingHistorySaved } from './history-download-state';
 
 const HISTORY_DOWNLOAD_BATCH_SIZE = NAMES_QUERY_CHUNK_SIZE;
 
-function isConvexTransientError(error: unknown): boolean {
-  return (
-    error instanceof Error &&
-    !(error instanceof MeetCalApiError) &&
-    !(error instanceof MeetCalApiTimeoutError) &&
-    CONVEX_TRANSIENT_MESSAGE.test(error.message)
-  );
-}
-
-function wait(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms));
-}
-
 export const HISTORY_DEFERRED_RETRY_DELAY_MS = 1000;
 
-async function downloadAthleteHistory(
-  meet: MeetName,
-  athleteNames: readonly string[],
-  throwIfCancelled: CancelCheck,
-): Promise<string[]> {
-  const failed: string[] = [];
-  const deferred: string[][] = [];
-  for (let i = 0; i < athleteNames.length; i += HISTORY_DOWNLOAD_BATCH_SIZE) {
-    const batch = athleteNames.slice(i, i + HISTORY_DOWNLOAD_BATCH_SIZE);
-    const outcome = await downloadHistoryBatch(meet, batch, throwIfCancelled);
-    if (outcome === 'network') deferred.push(batch);
-    else if (outcome === 'failed') failed.push(...batch);
-  }
-  if (deferred.length > 0) {
-    await wait(HISTORY_DEFERRED_RETRY_DELAY_MS);
-    for (const batch of deferred) {
-      if ((await downloadHistoryBatch(meet, batch, throwIfCancelled)) !== 'saved') {
-        failed.push(...batch);
-      }
-    }
-  }
-  return failed;
-}
+const gotNoAnswer = (failure: ReadFailure) => !(failure instanceof MeetCalApiError) && !CONVEX_TRANSIENT_MESSAGE.test(failure.message);
 
-async function downloadHistoryBatch(
-  meet: MeetName,
-  batch: readonly string[],
-  throwIfCancelled: CancelCheck,
-): Promise<'saved' | 'network' | 'failed'> {
-  throwIfCancelled();
-  let batchResults: AthleteMeetResult[];
-  try {
-    batchResults = await fetchApiResultsByNames([...batch]);
-  } catch (historyError) {
-    logHistoryBatchFailure(meet, batch, historyError);
-    return isNetworkFailure(historyError) ? 'network' : 'failed';
-  }
+const batchFailureLogged = (meet: MeetName, batch: readonly string[], failure: unknown) =>
+  Effect.sync(() =>
+    console.error('Prefetch athlete history batch failed:', { meet, batchSize: batch.length, error: thrownError(failure) }),
+  );
 
-  throwIfCancelled();
+function historiesOf(batch: readonly string[], rows: readonly AthleteMeetResult[]): AthleteHistoryEntry[] {
   const resultsByName = new Map<string, AthleteMeetResult[]>();
-  for (const row of batchResults) {
+  for (const row of rows) {
     const key = normalizeAthleteName(row.name);
     const existing = resultsByName.get(key);
     if (existing) {
@@ -74,33 +34,38 @@ async function downloadHistoryBatch(
       resultsByName.set(key, [row]);
     }
   }
+  return batch.map((name) => ({ name, results: resultsByName.get(normalizeAthleteName(name)) ?? [] }));
+}
 
-  try {
-    await saveAthleteHistoryBatch(
-      batch.map((name) => ({
-        name,
-        results: resultsByName.get(normalizeAthleteName(name)) ?? [],
-      })),
-    );
-    return 'saved';
-  } catch (historyError) {
-    logHistoryBatchFailure(meet, batch, historyError);
-    return 'failed';
+const batchDownloaded = Effect.fnUntraced(function* (meet: MeetName, batch: readonly string[], stillWanted: StillWanted) {
+  yield* stillWanted;
+  const rows = yield* Effect.result(resultsByNames(batch));
+  if (Result.isFailure(rows)) {
+    yield* batchFailureLogged(meet, batch, rows.failure);
+    return gotNoAnswer(rows.failure) ? 'unanswered' : 'failed';
   }
-}
+  yield* stillWanted;
+  const saved = yield* Effect.result(athleteHistoriesSaved(historiesOf(batch, rows.success)));
+  if (Result.isSuccess(saved)) return 'saved';
+  yield* batchFailureLogged(meet, batch, saved.failure);
+  return 'failed';
+});
 
-function logHistoryBatchFailure(meet: MeetName, batch: readonly string[], error: unknown): void {
-  console.error('Prefetch athlete history batch failed:', {
-    meet,
-    batchSize: batch.length,
-    error,
-  });
-}
-
-function isNetworkFailure(error: unknown): boolean {
-  if (error instanceof MeetCalApiTimeoutError) return true;
-  return !(error instanceof MeetCalApiError) && !isConvexTransientError(error);
-}
+const namesNotDownloaded = Effect.fnUntraced(function* (meet: MeetName, athleteNames: readonly string[], stillWanted: StillWanted) {
+  const failed: string[] = [];
+  const deferred: string[][] = [];
+  for (let i = 0; i < athleteNames.length; i += HISTORY_DOWNLOAD_BATCH_SIZE) {
+    const batch = athleteNames.slice(i, i + HISTORY_DOWNLOAD_BATCH_SIZE);
+    const outcome = yield* batchDownloaded(meet, batch, stillWanted);
+    if (outcome === 'unanswered') deferred.push(batch);
+    else if (outcome === 'failed') failed.push(...batch);
+  }
+  if (deferred.length > 0) yield* Effect.sleep(HISTORY_DEFERRED_RETRY_DELAY_MS);
+  for (const batch of deferred) {
+    if ((yield* batchDownloaded(meet, batch, stillWanted)) !== 'saved') failed.push(...batch);
+  }
+  return failed;
+});
 
 export interface HistoryPass {
   names: string[];
@@ -111,20 +76,19 @@ export interface HistoryPass {
   recorded: boolean;
 }
 
-export async function planAthleteHistory(
+type HistoryPassOptions = { packageChanged: boolean; changedNames?: readonly string[] | null; force: boolean };
+
+export const athleteHistoryPlanned = Effect.fnUntraced(function* (
   meet: MeetName,
   rosterNames: readonly string[],
-  options: { packageChanged: boolean; changedNames?: readonly string[] | null; force: boolean },
-): Promise<HistoryPass> {
-  const [syncedAtByMeet, storedPending] = await Promise.all([
-    readHistorySyncedAt(),
-    readPendingHistory(),
-  ]);
+  options: HistoryPassOptions,
+) {
+  const [syncedAtByMeet, storedPending] = yield* Effect.all([historySyncedAt, pendingHistory], { concurrency: 'unbounded' });
   const pendingUnreadable = storedPending === 'unreadable';
   const pending = pendingUnreadable ? undefined : storedPending[meet];
-  const plan = await planHistoryDownload({
+  const plan = yield* historyDownloadPlanned({
     rosterNames,
-    findMissing: findAthleteNamesWithoutHistory,
+    missingNames: namesWithoutHistory(rosterNames),
     pending,
     syncedAt: syncedAtByMeet[meet] ?? 0,
     packageChanged: options.packageChanged,
@@ -134,33 +98,21 @@ export async function planAthleteHistory(
   });
 
   const recorded =
-    plan.track && plan.names.length > 0
-      ? await writePendingHistory(meet, {
-          names: plan.names,
-          since: plan.since,
-          full: plan.fullRefresh,
-        })
-      : true;
-  return { ...plan, hadPending: pendingUnreadable || Boolean(pending), recorded };
-}
+    !plan.track ||
+    plan.names.length === 0 ||
+    (yield* pendingHistorySaved(meet, { names: plan.names, since: plan.since, full: plan.fullRefresh }));
+  const pass: HistoryPass = { ...plan, hadPending: pendingUnreadable || Boolean(pending), recorded };
+  return pass;
+});
 
-export async function runAthleteHistory(
-  meet: MeetName,
-  pass: HistoryPass,
-  throwIfCancelled: CancelCheck,
-): Promise<boolean> {
-  const failed =
-    pass.names.length > 0 ? await downloadAthleteHistory(meet, pass.names, throwIfCancelled) : [];
-  throwIfCancelled();
+export const athleteHistoryDownloaded = Effect.fnUntraced(function* (meet: MeetName, pass: HistoryPass, stillWanted: StillWanted) {
+  const failed = yield* namesNotDownloaded(meet, pass.names, stillWanted);
+  yield* stillWanted;
   if (failed.length > 0) {
-    if (pass.track) {
-      await writePendingHistory(meet, { names: failed, since: pass.since, full: pass.fullRefresh });
-    }
+    if (pass.track) yield* pendingHistorySaved(meet, { names: failed, since: pass.since, full: pass.fullRefresh });
     return false;
   }
-  if (pass.fullRefresh) await markHistorySynced(meet);
-  if (pass.hadPending || (pass.track && pass.names.length > 0)) {
-    await writePendingHistory(meet, null);
-  }
+  if (pass.fullRefresh) yield* historySynced(meet);
+  if (pass.hadPending || (pass.track && pass.names.length > 0)) yield* pendingHistorySaved(meet, null);
   return true;
-}
+});

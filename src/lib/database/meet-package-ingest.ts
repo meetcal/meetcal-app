@@ -1,14 +1,18 @@
+import * as Effect from 'effect/Effect';
+
 import { MeetName } from '@/data/types/meet';
 import { normalizeAthleteName, uniqueAthleteNames } from '@/lib/athletes';
-import { getMeetData, getMeetLiftingResults } from '@/lib/database/meet-data-reads';
-import { saveAthleteBestsBatch } from '@/lib/database/athlete-bests-store';
-import { saveMeetAthletes, saveMeetLiftingResults } from '@/lib/database/meet-data-saves';
-import { type ApiMeetPackage, fetchApiMeetPackageConditional } from '@/lib/api/meet-package-api';
+import { storedMeetData, storedMeetResults } from '@/lib/database/meet-data-reads';
+import { athleteBestsSaved } from '@/lib/database/athlete-bests-store';
+import { meetAthletesSaved, meetLiftingResultsSaved } from '@/lib/database/meet-data-saves';
+import { type ApiMeetPackage, freshMeetPackage, type FreshMeetPackage, meetPackageUnlessUnchanged } from '@/lib/api/meet-package-api';
+import { reading } from '@/lib/api/meetcal-api';
 import { readApiAthletes, readApiLiftingResult } from '@/lib/api/api-athlete-mappers';
 import { mapApiSchedule } from '@/lib/api/api-meet-mappers';
-import { clearPackageEtag, getStoredPackageEtag } from './package-etags';
-import { namesWithChangedPackageData, packageYearBests, readPackageBestsSnapshot, writePackageBestsSnapshot } from './package-bests-snapshot';
-import { addPendingHistoryNames } from './history-download-state';
+import { decoding, storage } from '@/lib/device-storage';
+import { packageEtagCleared, storedPackageEtag } from './package-etags';
+import { namesWithChangedPackageData, packageYearBests, storedYearBests, yearBestsSaved } from './package-bests-snapshot';
+import { pendingNamesSaved } from './history-download-state';
 import { requireStored, scheduleResource } from './schedule-resource';
 
 export function validatePrefetchedLiftingResults(
@@ -28,82 +32,78 @@ export function validatePrefetchedLiftingResults(
   }
 }
 
-async function readLocalRosterNames(meet: MeetName): Promise<string[] | null> {
-  try {
-    const data = await getMeetData(meet);
-    const names = uniqueAthleteNames(data.athletes ?? []);
-    return names.length > 0 ? names : null;
-  } catch {
-    return null;
-  }
-}
+const localRosterNames = (meet: MeetName) =>
+  storedMeetData(meet).pipe(
+    Effect.map(({ athletes }) => uniqueAthleteNames(athletes)),
+    Effect.map((names) => (names.length > 0 ? names : null)),
+    Effect.catch(() => Effect.succeed(null)),
+  );
 
 type PackageForPrefetch =
-  | {
-      status: 'fresh';
-      etag: string | null;
-      package: ApiMeetPackage;
-      replacesIngested: boolean;
-    }
+  | ({ status: 'fresh'; replacesIngested: boolean } & FreshMeetPackage)
   | { status: 'not_modified'; athleteNames: string[] };
 
-export async function fetchPackageForPrefetch(
-  meet: MeetName,
-  historyCutoffDate: string,
-): Promise<PackageForPrefetch> {
-  const storedEtag = await getStoredPackageEtag(meet);
-  const fetched = await fetchApiMeetPackageConditional(meet, historyCutoffDate, storedEtag);
-  if (fetched.status === 'fresh') {
-    return { ...fetched, replacesIngested: storedEtag !== null };
-  }
-  const localNames = await readLocalRosterNames(meet);
-  if (localNames) {
-    return { status: 'not_modified', athleteNames: localNames };
-  }
-  await clearPackageEtag(meet);
-  const refetched = await fetchApiMeetPackageConditional(meet, historyCutoffDate, null);
-  if (refetched.status !== 'fresh') {
-    throw new Error(`Unexpected 304 for ${meet} without a validator`);
-  }
-  return { ...refetched, replacesIngested: false };
+export const packageForPrefetch = Effect.fnUntraced(function* (meet: MeetName, historyCutoffDate: string) {
+  const newHere = freshMeetPackage(meet, historyCutoffDate).pipe(
+    Effect.map((fresh): PackageForPrefetch => ({ ...fresh, status: 'fresh', replacesIngested: false })),
+  );
+  const storedEtag = yield* storedPackageEtag(meet);
+  if (storedEtag === null) return yield* newHere;
+
+  const fetched = yield* meetPackageUnlessUnchanged(meet, historyCutoffDate, storedEtag);
+  if (fetched.status === 'fresh') return { ...fetched, replacesIngested: true };
+  const athleteNames = yield* localRosterNames(meet);
+  if (athleteNames) return { status: 'not_modified' as const, athleteNames };
+  yield* packageEtagCleared(meet);
+  return yield* newHere;
+});
+
+export const packageAthletes = (pkg: ApiMeetPackage) => readApiAthletes(pkg.athletes, '/meets/package');
+
+function packageRows(pkg: ApiMeetPackage) {
+  const schedule = mapApiSchedule(pkg.schedule);
+  const athletes = packageAthletes(pkg);
+  return {
+    schedule,
+    athletes,
+    athleteNames: uniqueAthleteNames(athletes),
+    results: pkg.meet_results.map(readApiLiftingResult),
+    yearBests: packageYearBests(pkg),
+  };
 }
 
-export async function ingestMeetPackage(
+type PackageRows = ReturnType<typeof packageRows>;
+
+const changedNamesRecorded = Effect.fnUntraced(function* (meet: MeetName, { results, yearBests }: PackageRows) {
+  const [storedResults, storedBests] = yield* Effect.all([storedMeetResults(meet), storedYearBests(meet)], {
+    concurrency: 'unbounded',
+  });
+  if (!storedBests) return null;
+  const changed = yield* decoding(() =>
+    Array.from(namesWithChangedPackageData({ results, storedResults, yearBests, storedBests })),
+  );
+  return (yield* pendingNamesSaved(meet, changed)) ? changed : null;
+});
+
+export const meetPackageIngested = Effect.fnUntraced(function* (
   meet: MeetName,
   pkg: ApiMeetPackage,
   options: { findChanges: boolean } = { findChanges: false },
-): Promise<{ rosterNames: string[]; changedNames: string[] | null }> {
-  const schedule = mapApiSchedule(pkg.schedule);
-  const athletes = readApiAthletes(pkg.athletes, '/meets/package');
-  const athleteNames = uniqueAthleteNames(athletes);
-  const liftingResults = pkg.meet_results.map(readApiLiftingResult);
-  const yearBests = packageYearBests(pkg);
+) {
+  const rows = yield* reading(() => packageRows(pkg));
+  const { schedule, athletes, athleteNames, results, yearBests } = rows;
+  const changedNames = options.findChanges ? yield* changedNamesRecorded(meet, rows) : null;
 
-  let changedNames: string[] | null = null;
-  if (options.findChanges) {
-    const [storedResults, storedBests] = await Promise.all([
-      getMeetLiftingResults(meet),
-      readPackageBestsSnapshot(meet),
-    ]);
-    if (storedBests) {
-      changedNames = Array.from(
-        namesWithChangedPackageData({ results: liftingResults, storedResults, yearBests, storedBests }),
-      );
-      if (!(await addPendingHistoryNames(meet, changedNames))) changedNames = null;
-    }
+  yield* storage(async () => requireStored(await scheduleResource.publishFresh(schedule, meet)));
+  const rosterSaved = yield* meetAthletesSaved(meet, athletes);
+
+  if (results.length > 0) {
+    yield* reading(() => validatePrefetchedLiftingResults(meet, athleteNames, results));
+    yield* meetLiftingResultsSaved(meet, results);
   }
 
-  requireStored(await scheduleResource.publishFresh(schedule, meet));
-  const rosterSaved = await saveMeetAthletes(meet, athletes);
+  yield* athleteBestsSaved(yearBests);
+  yield* yearBestsSaved(meet, yearBests);
 
-  if (liftingResults.length > 0) {
-    validatePrefetchedLiftingResults(meet, athleteNames, liftingResults);
-    await saveMeetLiftingResults(meet, liftingResults);
-  }
-
-  await saveAthleteBestsBatch(yearBests);
-  await writePackageBestsSnapshot(meet, yearBests);
-
-  if (!rosterSaved) return { rosterNames: (await readLocalRosterNames(meet)) ?? [], changedNames };
-  return { rosterNames: athleteNames, changedNames };
-}
+  return { rosterNames: rosterSaved ? athleteNames : ((yield* localRosterNames(meet)) ?? []), changedNames };
+});

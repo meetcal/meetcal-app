@@ -1,3 +1,6 @@
+import * as Data from 'effect/Data';
+import * as Effect from 'effect/Effect';
+
 import { MeetName } from '@/data/types/meet';
 import { registerInFlightPrefetchSettler, wasClearedSince, type ClearEpoch } from './offline-clears';
 
@@ -7,20 +10,18 @@ export type FullPrefetchRequest = { promise: Promise<void>; startedAt: ClearEpoc
 
 export const fullPrefetchRequests = new Map<MeetName, FullPrefetchRequest>();
 
-export class PrefetchCancelledError extends Error {
-  constructor(meet: MeetName) {
-    super(`Offline prefetch cancelled by a clear (${meet})`);
-    this.name = 'PrefetchCancelledError';
-  }
-}
+export class PrefetchCancelledError extends Data.TaggedError('PrefetchCancelledError')<{ message: string }> {}
 
-export type CancelCheck = () => void;
+export type StillWanted = Effect.Effect<void, PrefetchCancelledError>;
 
-export function cancelCheckFor(meet: MeetName, startedAt: ClearEpoch): CancelCheck {
-  return () => {
-    if (wasClearedSince(meet, startedAt)) throw new PrefetchCancelledError(meet);
-  };
-}
+export const unlessClearedSince = (meet: MeetName, startedAt: ClearEpoch): StillWanted =>
+  Effect.suspend(() =>
+    wasClearedSince(meet, startedAt)
+      ? Effect.fail(new PrefetchCancelledError({ message: `Offline prefetch cancelled by a clear (${meet})` }))
+      : Effect.void,
+  );
+
+export const isNotCancelled = <E>(failure: E): failure is Exclude<E, PrefetchCancelledError> => !(failure instanceof PrefetchCancelledError);
 
 registerInFlightPrefetchSettler(async (meet) => {
   const requests =
