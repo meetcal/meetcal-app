@@ -5,14 +5,14 @@ import { fetchApiAthletes, fetchApiAthletesWithSession, fetchApiMeetByName, fetc
 import { fetchApiClubMeets, fetchApiClubMeetStats, fetchApiClubNamesTagged } from '@/lib/api/clubs-api';
 import { fetchApiRecentResultsByNames, fetchApiYearBestsByNames, NAMES_QUERY_CHUNK_SIZE, SMALL_ROWS_NAMES_CHUNK_SIZE, searchApi } from '@/lib/api/results-api';
 import { fetchUserPreferences, patchAutoUnsavePreference } from '@/lib/api/user-preferences-api';
-import { resetServerClockForTests } from '@/lib/api/server-clock';
+import { isolateApiTests } from '@/test-support/api-test-state';
 import { apiRequestsStarted, MeetCalApiError, MeetCalApiTimeoutError, request } from '@/lib/api/meetcal-api';
 import { refreshServerEntitlement, fetchAccessPass } from '@/lib/api/entitlement-api';
 import { issueSiriToken, revokeApiToken } from '@/lib/api/siri-tokens-api';
 import { callQuery, taggedAnswer } from '@/test-support/json-transport-stub';
 import { answer, apiFailure, installTransport, queueTransport } from '@/test-support/recording-transport';
 import { ACCESS_PASS_LAST_WAIT_MS, ACCESS_PASS_READY_TIMEOUT_MS, ACCESS_PASS_TIMEOUT_MS, isPremiumCall, resetAccessPassSourceForTests, setAccessPassSource } from './premium-queries';
-import { setApiTransportForTests, TransportRequestError, type ApiCall } from './transport';
+import { TransportRequestError, type ApiCall } from './transport';
 import { ATTEMPT_HISTORY_YEARS, getHistoryCutoffDate, YEAR_BESTS_YEARS } from '@/utils/dateTime';
 import { itemAt } from '@/test-support/checked-access';
 import { REQUEST_INACTIVITY_TIMEOUT_MS } from '@/lib/api/network-policy';
@@ -23,24 +23,11 @@ import { deferred } from '@/test-support/async';
 import { fetchApiMeetPackageConditional, fetchApiResultsByNames } from '@/test-support/promised';
 
 beforeEach(subscribeTestUser);
+isolateApiTests();
 
 function never(): Promise<never> {
   return new Promise<never>(() => {});
 }
-
-beforeEach(() => {
-  resetServerClockForTests();
-  clearHttpValidatorCache();
-  jest.spyOn(console, 'info').mockImplementation(() => {});
-});
-
-afterEach(() => {
-  setApiTransportForTests(null);
-  resetServerClockForTests();
-  clearHttpValidatorCache();
-  jest.useRealTimers();
-  jest.restoreAllMocks();
-});
 
 describe('meetcal API client', () => {
   it('carries the Clerk token on authenticated calls and never on public reads or the clock', async () => {

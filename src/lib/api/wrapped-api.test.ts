@@ -1,23 +1,9 @@
-import { clearHttpValidatorCache } from '@/lib/api/revalidated-reads';
-import { resetServerClockForTests } from '@/lib/api/server-clock';
 import { fetchWrapped } from '@/lib/api/wrapped-api';
 import { setAccessPassSource } from './premium-queries';
-import { setApiTransportForTests } from './transport';
+import { isolateApiTests } from '@/test-support/api-test-state';
 import { installTransport } from '@/test-support/recording-transport';
 
-beforeEach(() => {
-  resetServerClockForTests();
-  clearHttpValidatorCache();
-  jest.spyOn(console, 'info').mockImplementation(() => {});
-});
-
-afterEach(() => {
-  setApiTransportForTests(null);
-  resetServerClockForTests();
-  clearHttpValidatorCache();
-  jest.useRealTimers();
-  jest.restoreAllMocks();
-});
+isolateApiTests();
 
 describe('fetchWrapped', () => {
   afterEach(() => setAccessPassSource(null));

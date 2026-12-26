@@ -1,24 +1,17 @@
-import { execFileSync } from 'node:child_process';
-import { existsSync, readFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
+import { repositoryFiles } from '../check/repository-files';
 import { findTwins, isTwinSource, type TwinGroup } from './find-twins';
 
 export const KNOWN_TWINS_PATH = 'scripts/twins/known-twins.json';
 
 const TWIN_ROOTS = ['src', 'convex', 'scripts', 'plugins'];
 
-const listedFiles = (root: string): string[] =>
-  execFileSync('git', ['ls-files', '-z', '--cached', '--others', '--exclude-standard', '--', ...TWIN_ROOTS], {
-    cwd: root,
-    encoding: 'utf8',
-    maxBuffer: 64 * 1024 * 1024,
-  }).split('\0');
-
 export const repositoryTwins = (root: string): TwinGroup[] =>
   findTwins(
-    listedFiles(root)
-      .filter((path) => isTwinSource(path) && existsSync(join(root, path)))
+    repositoryFiles(root, ...TWIN_ROOTS)
+      .filter(isTwinSource)
       .map((path) => ({ path, text: readFileSync(join(root, path), 'utf8') })),
   );
 

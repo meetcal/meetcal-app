@@ -1,3 +1,4 @@
+import { groupBy } from './groupBy';
 import { isRecord, itemAt } from './json';
 import { normalizeGender } from './normalize';
 import { compareCollated } from './sort';
@@ -31,14 +32,7 @@ export function narrowedByAgeAndGender<T extends { age_category: string; gender:
 }
 
 export function groupedByFoldedValue<T>(rows: readonly T[], valueOf: (row: T) => string): Map<string, T[]> {
-  const groups = new Map<string, T[]>();
-  for (const row of rows) {
-    const key = foldedFilter(valueOf(row));
-    const group = groups.get(key);
-    if (group) group.push(row);
-    else groups.set(key, [row]);
-  }
-  return groups;
+  return groupBy(rows, (row) => foldedFilter(valueOf(row)));
 }
 
 export type RecordCategory = { record_type: string; gender: string; age_category: string };

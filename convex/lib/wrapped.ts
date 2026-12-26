@@ -1,9 +1,11 @@
+import { attemptsOf } from './attempts';
 import { itemAt } from './json';
 import type { ApiLiftingResult } from './results';
 import { daysBetween } from './dates';
 import { selectAthlete } from './athleteChoice';
 import type { SearchAnswer } from './nameSearch';
 import { isPlausibleResult } from './plausible';
+import { compareBytes } from './sort';
 
 export type WrappedStats = {
   totalWeightLifted: number;
@@ -31,14 +33,12 @@ export type WrappedAnswer =
 export const MEET_EDITION_SPAN_DAYS = 10;
 
 const wasTaken = (attempt: number | null | undefined): attempt is number => typeof attempt === 'number' && attempt !== 0;
-const wasMade = (attempt: number | null | undefined): attempt is number => typeof attempt === 'number' && attempt > 0;
 
 export type LiftedRow = Pick<
   ApiLiftingResult,
   'meet' | 'date' | 'snatch1' | 'snatch2' | 'snatch3' | 'snatch_best' | 'cj1' | 'cj2' | 'cj3' | 'cj_best' | 'total'
 >;
 
-const attemptsOf = (row: LiftedRow) => [row.snatch1, row.snatch2, row.snatch3, row.cj1, row.cj2, row.cj3];
 const meetKey = (meet: string) => meet.trim().toLowerCase();
 
 function withinOneEdition(a: string, b: string): boolean {
@@ -119,7 +119,7 @@ export function liftStats(lifts: readonly LiftedRow[]): WrappedStats {
     attemptsOf(row).forEach((attempt, slot) => {
       if (!wasTaken(attempt)) return;
       taken++;
-      if (wasMade(attempt)) {
+      if (attempt > 0) {
         totalWeight += attempt;
         made++;
         madeByAttempt[slot % 3] = (madeByAttempt[slot % 3] ?? 0) + 1;
@@ -165,7 +165,7 @@ export function liftStats(lifts: readonly LiftedRow[]): WrappedStats {
 
   return {
     totalWeightLifted: totalWeight,
-    totalMeets: new Set(editions).size,
+    totalMeets: meetNames.size,
     makePercentage,
     attemptsTaken: taken,
     bestSnatch,
@@ -180,7 +180,7 @@ export function liftStats(lifts: readonly LiftedRow[]): WrappedStats {
   };
 }
 
-export const inDateOrder = <Row extends { date: string }>(rows: readonly Row[]): Row[] => [...rows].sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
+export const inDateOrder = <Row extends { date: string }>(rows: readonly Row[]): Row[] => [...rows].sort((a, b) => compareBytes(a.date, b.date));
 
 export function selectWrapped(search: SearchAnswer): WrappedAnswer {
   const choice = selectAthlete(search);

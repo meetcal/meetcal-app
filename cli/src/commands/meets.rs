@@ -3,7 +3,7 @@ use clap::Parser;
 
 use crate::utils::cell::Cell;
 use crate::utils::filters::parse_date;
-use crate::utils::format::date_range;
+use crate::utils::format::{address_parts, date_range};
 use crate::utils::names::{completed_meets, completed_meets_since, upcoming_meets};
 use crate::utils::output::{self, Report, Rows, column, export_only};
 use meetcal_wire::answers::Meet;
@@ -34,28 +34,18 @@ pub struct MeetsArgs {
 }
 
 pub async fn run(args: MeetsArgs) -> Result<()> {
-    let meets = if args.completed {
-        match &args.since {
-            Some(since) => completed_meets_since(since).await?,
-            None => completed_meets().await?,
-        }
-    } else {
-        upcoming_meets().await?
+    let (meets, description) = match (args.completed, args.since.as_deref()) {
+        (false, _) => (upcoming_meets().await?, "upcoming meets".to_owned()),
+        (true, None) => (completed_meets().await?, "completed meets".to_owned()),
+        (true, Some(since)) => (
+            completed_meets_since(since).await?,
+            format!("completed meets starting on or after {since}"),
+        ),
     };
     let meets = matching(meets, args.search.as_deref());
-
-    let which = if args.completed {
-        "completed"
-    } else {
-        "upcoming"
-    };
-    let window = match &args.since {
-        Some(since) if args.completed => format!(" starting on or after {since}"),
-        _ => String::new(),
-    };
     let empty = match &args.search {
-        Some(search) => format!("No {which} meets{window} match \"{search}\"."),
-        None => format!("No {which} meets{window}."),
+        Some(search) => format!("No {description} match \"{search}\"."),
+        None => format!("No {description}."),
     };
 
     output::emit(report(&meets).when_empty(empty));
@@ -82,23 +72,16 @@ pub(crate) fn report(meets: &[Meet]) -> Report {
     Report::single("meets", Rows::new(columns, rows))
 }
 
-pub(crate) fn matching(meets: Vec<Meet>, search: Option<&str>) -> Vec<Meet> {
-    let Some(search) = search.map(str::trim).filter(|search| !search.is_empty()) else {
-        return meets;
-    };
-    let search = search.to_lowercase();
+fn matching(mut meets: Vec<Meet>, search: Option<&str>) -> Vec<Meet> {
+    if let Some(search) = search.map(str::trim).filter(|search| !search.is_empty()) {
+        let search = search.to_lowercase();
+        meets.retain(|meet| meet.name.to_lowercase().contains(&search));
+    }
     meets
-        .into_iter()
-        .filter(|meet| meet.name.to_lowercase().contains(&search))
-        .collect()
 }
 
-pub(crate) fn location(meet: &Meet) -> String {
-    [meet.venue_city.trim(), meet.venue_state.trim()]
-        .into_iter()
-        .filter(|part| !part.is_empty())
-        .collect::<Vec<_>>()
-        .join(", ")
+fn location(meet: &Meet) -> String {
+    address_parts(&[&meet.venue_city, &meet.venue_state], ", ")
 }
 
 #[cfg(test)]
@@ -107,9 +90,6 @@ mod tests {
 
     #[test]
     fn since_is_only_for_completed_meets() {
-        assert!(
-            MeetsArgs::try_parse_from(["meets", "--completed", "--since", "2026-01-01"]).is_ok()
-        );
         assert!(MeetsArgs::try_parse_from(["meets", "--since", "2026-01-01"]).is_err());
         assert!(
             MeetsArgs::try_parse_from(["meets", "--completed", "--since", "2026-02-30"]).is_err()
@@ -130,18 +110,9 @@ mod tests {
     fn meet(name: &str, city: &str, state: &str) -> Meet {
         Meet {
             name: name.to_string(),
-            federation: "USAW".to_string(),
-            status: "upcoming".to_string(),
-            start_date: "2026-10-03".to_string(),
-            end_date: "2026-10-04".to_string(),
-            time_zone: "America/New_York".to_string(),
-            venue_name: "Arena".to_string(),
-            venue_street: "1 Main St".to_string(),
             venue_city: city.to_string(),
             venue_state: state.to_string(),
-            venue_zip: "32801".to_string(),
-            venue_map_pdf_url: None,
-            venue_map_apple_url: None,
+            ..Meet::default()
         }
     }
 

@@ -20,19 +20,20 @@ const QUOTED_FUNCTION_NAME = /['"`]([\w/]+:[A-Za-z_$][\w$]*)['"`]/g;
 
 export type ConvexSource = { module: string; text: string };
 
-const listFiles = (root: string, dir: string, keep: (path: string) => boolean, limit: number, skip: ReadonlySet<string> = new Set()): string[] => {
-  const found: string[] = [];
+export const chaosSourcePaths = (root: string): string[] => {
+  const suites: string[] = [];
   const walk = (current: string) => {
     for (const entry of readdirSync(join(root, current)).sort()) {
-      if (skip.has(entry)) continue;
       const path = `${current}/${entry}`;
       if (statSync(join(root, path)).isDirectory()) walk(path);
-      else if (keep(path)) found.push(path);
-      if (found.length > limit) throw new Error(`More than ${limit} files under ${dir}`);
+      else if (CHAOS_SUITE.test(path)) {
+        suites.push(path);
+        if (suites.length > MAX_CHAOS_SOURCES) throw new Error(`More than ${MAX_CHAOS_SOURCES} files under ${CHAOS_DIR}`);
+      }
     }
   };
-  walk(dir);
-  return found;
+  walk(CHAOS_DIR);
+  return [CHAOS_WORLD_PATH, ...suites];
 };
 
 export const convexSources = (root: string): ConvexSource[] =>
@@ -75,11 +76,6 @@ export const functionsReferencedIn = (source: string): string[] => {
   }
   for (const [, name] of source.matchAll(QUOTED_FUNCTION_NAME)) if (name) found.add(name);
   return [...found].sort();
-};
-
-export const chaosSourcePaths = (root: string): string[] => {
-  const suites = listFiles(root, CHAOS_DIR, (path) => CHAOS_SUITE.test(path), MAX_CHAOS_SOURCES);
-  return [CHAOS_WORLD_PATH, ...suites];
 };
 
 export const reachedByChaosSuites = (root: string): Set<string> =>
