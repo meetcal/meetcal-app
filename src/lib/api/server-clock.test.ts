@@ -1,11 +1,11 @@
 import { fetchApiMeets } from '@/lib/api/meets-api';
 import { awaitServerClock, getServerClockSample, getTrustedNow, MAX_PLAUSIBLE_CLOCK_SKEW_MS, SERVER_CLOCK_DECISION_GRACE_MS, SERVER_CLOCK_RESAMPLE_MS } from '@/lib/api/server-clock';
-import { MeetCalApiError, readQuery } from '@/lib/api/meetcal-api';
+import { MeetCalApiError, request } from '@/lib/api/meetcal-api';
 import { answer, apiFailure, installTransport } from '@/test-support/recording-transport';
 import { isolateApiTests } from '@/test-support/api-test-state';
 import { deferred, flushPromises } from '@/test-support/async';
 
-const readPublicNames = () => readQuery('/names', 'meets:names');
+const readPublicNames = () => request({ path: '/names', fn: 'meets:names', kind: 'query', args: {} });
 
 const HOUR_MS = 60 * 60 * 1000;
 

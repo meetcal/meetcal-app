@@ -1,3 +1,7 @@
+import * as Effect from 'effect/Effect';
+
+import { logged } from '@/lib/device-storage';
+import { bugsAsFailures } from '@/lib/effects';
 import { readClubMeets, readClubMeetStats, readStringList, readUnknown } from './cached-shapes';
 import { isRecord } from '@/lib/is-record';
 import { createMutableResource } from '@/lib/data/mutable-resource';
@@ -5,16 +9,16 @@ import { clubMeetsNewestFirst, type ClubMeet } from '@/lib/club-meets';
 import { readOldFormat } from '@/lib/old-formats';
 import type { AthleteClub, ClubMeetStats } from '@/types/club';
 import {
-  getOfflineCache,
+  boundedCacheEntry,
+  boundedCacheEntryRemoved,
+  boundedCacheEntryWritten,
+  boundedCacheKeys,
   OFFLINE_CACHE_KEYS,
-  readBoundedCacheEntry,
-  readBoundedCacheKeys,
-  removeBoundedCacheEntry,
-  setOfflineCache,
-  writeBoundedCacheEntry,
+  offlineCopy,
+  offlineCopySaved,
 } from './offline-cache';
-import { fetchApiClubMeets, fetchApiClubMeetStats, fetchApiClubNamesTagged } from '@/lib/api/clubs-api';
-import { mapTagged, requireNetwork, resourceEntry } from './tagged-read';
+import { clubMeets, clubMeetStats, clubNamesTagged } from '@/lib/api/clubs-api';
+import { networkRequired, resourceEntry, taggedReadOnline } from './tagged-read';
 
 export const MAX_CACHED_CLUB_MEET_LISTS = 20;
 
@@ -104,12 +108,8 @@ export function clubMeetStatsFromApi(value: unknown): ClubMeetStats {
   return mapClubMeetStats(toApiClubMeetStats(value));
 }
 
-async function readClubsCache() {
-  return resourceEntry(await getOfflineCache(OFFLINE_CACHE_KEYS.clubs, readStringList));
-}
-
-async function rebuildClubMeetsFromAthletes(club: string) {
-  const legacy = await readBoundedCacheEntry(OFFLINE_CACHE_KEYS.clubAthletes, club, readUnknown);
+const clubMeetsFromAthletes = Effect.fnUntraced(function* (club: string) {
+  const legacy = yield* boundedCacheEntry(OFFLINE_CACHE_KEYS.clubAthletes, club, readUnknown);
   if (!legacy || !Array.isArray(legacy.data)) return null;
   const athletes = legacy.data.filter(
     (row: unknown): row is AthleteClub => isRecord(row) && isNonEmptyString(row.meet),
@@ -118,90 +118,53 @@ async function rebuildClubMeetsFromAthletes(club: string) {
     data: clubMeetsNewestFirst(athletes.map((athlete) => ({ meet: athlete.meet, date: athlete.meet_date }))),
     lastUpdatedAt: legacy.lastUpdatedAt,
   };
-}
+});
 
-async function readClubMeetsCache(club: string) {
-  const cached = await readBoundedCacheEntry(OFFLINE_CACHE_KEYS.clubMeets, club, readClubMeets);
-  return cached ?? readOldFormat('clubMeetsAsAthletes', () => rebuildClubMeetsFromAthletes(club));
-}
+const offlineClubMeets = Effect.fnUntraced(function* (club: string) {
+  const cached = yield* boundedCacheEntry(OFFLINE_CACHE_KEYS.clubMeets, club, readClubMeets);
+  return cached ?? (yield* readOldFormat('clubMeetsAsAthletes', () => clubMeetsFromAthletes(club)));
+});
 
-async function readClubMeetStatsCache(club: string, meet: string) {
-  return readBoundedCacheEntry(
-    OFFLINE_CACHE_KEYS.clubMeetStats,
-    getClubMeetStatsKey(club, meet),
-    readClubMeetStats,
+const olderAthleteListDropped = (club: string) =>
+  boundedCacheEntryRemoved(OFFLINE_CACHE_KEYS.clubAthletes, club).pipe(
+    bugsAsFailures,
+    Effect.catch(logged("Stored a club's meets but could not remove its older athlete list:", 'warn')),
   );
-}
 
-async function fetchAllClubsTagged(knownTag: string | null) {
-  await requireNetwork();
-  return mapTagged(await fetchApiClubNamesTagged(knownTag), (clubs) => clubs);
-}
-
-async function fetchClubMeetsFresh(club: string): Promise<ClubMeet[]> {
-  await requireNetwork();
-  return clubMeetsNewestFirst(await fetchApiClubMeets(club));
-}
-
-async function fetchClubMeetStatsFresh(club: string, meet: string): Promise<ClubMeetStats> {
-  await requireNetwork();
-  return clubMeetStatsFromApi(await fetchApiClubMeetStats(club, meet));
-}
-
-async function persistClubs(clubs: string[], tag: string | null) {
-  return resourceEntry(await setOfflineCache(OFFLINE_CACHE_KEYS.clubs, clubs, tag));
-}
-
-async function dropAthleteListOfEarlierVersion(club: string): Promise<void> {
-  try {
-    await removeBoundedCacheEntry(OFFLINE_CACHE_KEYS.clubAthletes, club);
-  } catch (error) {
-    console.warn("Stored a club's meets but could not remove its older athlete list:", error);
-  }
-}
-
-async function persistClubMeets(club: string, meets: ClubMeet[]) {
-  const stored = await writeBoundedCacheEntry(OFFLINE_CACHE_KEYS.clubMeets, club, meets, MAX_CACHED_CLUB_MEET_LISTS);
-  if ((await readBoundedCacheKeys(OFFLINE_CACHE_KEYS.clubMeets)).includes(club)) await dropAthleteListOfEarlierVersion(club);
+const clubMeetsSaved = Effect.fnUntraced(function* (club: string, meets: ClubMeet[]) {
+  const stored = yield* boundedCacheEntryWritten(OFFLINE_CACHE_KEYS.clubMeets, club, meets, MAX_CACHED_CLUB_MEET_LISTS);
+  if ((yield* boundedCacheKeys(OFFLINE_CACHE_KEYS.clubMeets)).includes(club)) yield* olderAthleteListDropped(club);
   return stored;
-}
-
-function persistClubMeetStats(club: string, meet: string, stats: ClubMeetStats) {
-  return writeBoundedCacheEntry(
-    OFFLINE_CACHE_KEYS.clubMeetStats,
-    getClubMeetStatsKey(club, meet),
-    stats,
-    MAX_CACHED_CLUB_MEET_STATS,
-  );
-}
+});
 
 export const clubsResource = createMutableResource<string[], []>({
   getKey: () => OFFLINE_CACHE_KEYS.clubs,
-  loadCached: () => readClubsCache(),
+  loadCached: () => offlineCopy(OFFLINE_CACHE_KEYS.clubs, readStringList).pipe(Effect.map(resourceEntry)),
   source: {
     kind: 'tagged',
-    fetch: (knownTag) => fetchAllClubsTagged(knownTag),
-    persist: (data, tag) => persistClubs(data, tag),
+    fetch: (knownTag) => taggedReadOnline(clubNamesTagged(knownTag), (clubs) => clubs),
+    persist: (data, tag) => offlineCopySaved(OFFLINE_CACHE_KEYS.clubs, data, tag).pipe(Effect.map(resourceEntry)),
   },
 });
 
 export const clubMeetsResource = createMutableResource<ClubMeet[], [string]>({
   getKey: (club) => `${OFFLINE_CACHE_KEYS.clubMeets}:${club}`,
-  loadCached: (club) => readClubMeetsCache(club),
+  loadCached: offlineClubMeets,
   source: {
     kind: 'plain',
-    fetch: (club) => fetchClubMeetsFresh(club),
-    persist: (data, club) => persistClubMeets(club, data),
+    fetch: (club) => networkRequired.pipe(Effect.andThen(clubMeets(club)), Effect.map(clubMeetsNewestFirst)),
+    persist: (data, club) => clubMeetsSaved(club, data),
   },
 });
 
 export const clubMeetStatsResource = createMutableResource<ClubMeetStats, [string, string]>({
   getKey: (club, meet) => `${OFFLINE_CACHE_KEYS.clubMeetStats}:${club}:${meet}`,
-  loadCached: (club, meet) => readClubMeetStatsCache(club, meet),
+  loadCached: (club, meet) => boundedCacheEntry(OFFLINE_CACHE_KEYS.clubMeetStats, getClubMeetStatsKey(club, meet), readClubMeetStats),
   source: {
     kind: 'plain',
-    fetch: (club, meet) => fetchClubMeetStatsFresh(club, meet),
-    persist: (data, club, meet) => persistClubMeetStats(club, meet, data),
+    fetch: (club, meet) => networkRequired.pipe(Effect.andThen(clubMeetStats(club, meet)), Effect.map(clubMeetStatsFromApi)),
+    persist: (data, club, meet) =>
+      boundedCacheEntryWritten(OFFLINE_CACHE_KEYS.clubMeetStats, getClubMeetStatsKey(club, meet), data, MAX_CACHED_CLUB_MEET_STATS),
   },
 });
 

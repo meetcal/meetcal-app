@@ -2,19 +2,11 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import { clearMeetData } from "@/lib/database/meet-data-clears";
 import { getMeetSchedule } from "@/lib/database/meet-data-reads";
 import { getMeetWriteGeneration, initStore } from "@/lib/database/offline-store-index";
-import { getSessionAthletesFromMeetCache, saveSessionAthletes } from "@/lib/database/session-roster-cache";
 import { markMeetScheduleVerified } from "@/lib/database/meet-data-saves";
 import { itemAt } from "@/test-support/checked-access";
 import { storeSchedule } from "@/test-support/stored-schedule";
 import { clearStorage, failNextWriteOf, storeItem, storedItem, storedKeys } from "@/test-support/stored";
-import {
-  getMeetAthletesSyncedAt,
-  getMeetData,
-  getMeetLiftingResults,
-  markMeetAthletesCurrent,
-  saveMeetAthletes,
-  saveMeetLiftingResults,
-} from "@/test-support/promised";
+import { getMeetAthletesSyncedAt, getMeetData, getMeetLiftingResults, getSessionAthletesFromMeetCache, markMeetAthletesCurrent, saveMeetAthletes, saveMeetLiftingResults, saveSessionAthletes } from "@/test-support/promised";
 
 let mockTrustedNow: () => Date | null = () => new Date();
 

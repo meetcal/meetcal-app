@@ -1,20 +1,18 @@
+import * as Effect from 'effect/Effect';
+
+import { promised } from '@/lib/effects';
 import { readRecordsData } from './cached-shapes';
 import { createMutableResource } from '@/lib/data/mutable-resource';
 import { RecordsData, WeightClassRecord } from '@/types/records';
-import {
-  getOfflineCache,
-  OFFLINE_CACHE_KEYS,
-  setOfflineCache,
-} from './offline-cache';
-import { fetchApiAdaptiveRecords, type ApiAdaptiveRecordRow } from '@/lib/api/reference-api';
-import { requireNetwork, resourceEntry } from './tagged-read';
+import { OFFLINE_CACHE_KEYS, offlineCopy, offlineCopySaved } from './offline-cache';
+import { adaptiveRecords, type ApiAdaptiveRecordRow } from '@/lib/api/reference-api';
+import { networkRequired, NothingDownloaded, resourceEntry } from './tagged-read';
 
 type Gender = 'Men' | 'Women';
 
 const AGE_GROUP_KEY = 'Adaptive';
 
-async function fetchAdaptiveRecordsForGender(gender: Gender): Promise<WeightClassRecord[]> {
-  const rows = await fetchApiAdaptiveRecords(gender);
+function mapAdaptiveRows(rows: readonly Readonly<ApiAdaptiveRecordRow>[]): WeightClassRecord[] {
   return rows
     .filter((row): row is Readonly<ApiAdaptiveRecordRow> & { weight_class: string } =>
       Boolean(row.weight_class),
@@ -33,44 +31,40 @@ export function adaptiveRecordsFor(data: RecordsData, gender: Gender): WeightCla
   return data[AGE_GROUP_KEY]?.[gender] ?? [];
 }
 
-async function readAdaptiveRecordsCache() {
-  return resourceEntry(await getOfflineCache(OFFLINE_CACHE_KEYS.adaptiveRecords, readRecordsData));
-}
+const adaptiveRecordsForGender = (gender: Gender) => adaptiveRecords(gender).pipe(Effect.map(mapAdaptiveRows));
 
-async function fetchAdaptiveRecordsFresh(): Promise<RecordsData> {
-  await requireNetwork();
-
-  const [menRecords, womenRecords] = await Promise.all([
-    fetchAdaptiveRecordsForGender('Men'),
-    fetchAdaptiveRecordsForGender('Women'),
-  ]);
-  return { [AGE_GROUP_KEY]: { Men: menRecords, Women: womenRecords } };
-}
+const latestAdaptiveRecords = networkRequired.pipe(
+  Effect.andThen(
+    Effect.all({ Men: adaptiveRecordsForGender('Men'), Women: adaptiveRecordsForGender('Women') }, { concurrency: 'unbounded' }),
+  ),
+  Effect.map((records): RecordsData => ({ [AGE_GROUP_KEY]: records })),
+);
 
 function isAdaptiveRecordsDataEmpty(data: RecordsData): boolean {
   const group = data[AGE_GROUP_KEY];
   return !group || group.Men.length + group.Women.length === 0;
 }
 
-async function persistAdaptiveRecords(data: RecordsData) {
-  if (isAdaptiveRecordsDataEmpty(data)) return null;
-  return resourceEntry(await setOfflineCache(OFFLINE_CACHE_KEYS.adaptiveRecords, data));
-}
+const adaptiveRecordsSaved = (data: RecordsData) => offlineCopySaved(OFFLINE_CACHE_KEYS.adaptiveRecords, data);
 
-export async function downloadAdaptiveRecordsForOffline(): Promise<void> {
-  const data = await fetchAdaptiveRecordsFresh();
+const adaptiveRecordsDownloaded = Effect.gen(function* () {
+  const data = yield* latestAdaptiveRecords;
   if (isAdaptiveRecordsDataEmpty(data)) {
-    throw new Error('Adaptive records download returned no rows');
+    return yield* new NothingDownloaded({ message: 'Adaptive records download returned no rows' });
   }
-  await setOfflineCache(OFFLINE_CACHE_KEYS.adaptiveRecords, data);
+  yield* adaptiveRecordsSaved(data);
+});
+
+export function downloadAdaptiveRecordsForOffline(): Promise<void> {
+  return promised(adaptiveRecordsDownloaded);
 }
 
 export const adaptiveRecordsResource = createMutableResource<RecordsData, []>({
   getKey: () => OFFLINE_CACHE_KEYS.adaptiveRecords,
-  loadCached: () => readAdaptiveRecordsCache(),
+  loadCached: () => offlineCopy(OFFLINE_CACHE_KEYS.adaptiveRecords, readRecordsData).pipe(Effect.map(resourceEntry)),
   source: {
     kind: 'plain',
-    fetch: () => fetchAdaptiveRecordsFresh(),
-    persist: (data) => persistAdaptiveRecords(data),
+    fetch: () => latestAdaptiveRecords,
+    persist: (data) => (isAdaptiveRecordsDataEmpty(data) ? Effect.succeed(null) : adaptiveRecordsSaved(data).pipe(Effect.map(resourceEntry))),
   },
 });

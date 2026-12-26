@@ -1,5 +1,5 @@
-import { fetchAthletesWithSession } from "@/lib/database/queries";
 import { deferred } from "@/test-support/async";
+import { fetchAthletesWithSession } from "@/test-support/promised";
 
 const mockSessionRoster = jest.fn();
 const mockAttempted = <A,>(work: () => Promise<A>) => jest.requireActual<typeof import("@/lib/effects")>("@/lib/effects").attempting(work);

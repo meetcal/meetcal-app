@@ -1,13 +1,12 @@
 import { isolateApiTests } from '@/test-support/api-test-state';
-import { fetchApiAdaptiveRecords, fetchApiIntlRankingsTagged, fetchApiNationalRankingsTagged, fetchApiQualifyingTotalsTagged, fetchApiRecords, fetchApiStandardsTagged, fetchApiWsoListTagged, fetchApiWsoRecordsTagged } from '@/lib/api/reference-api';
 import { fetchApiMeetByName, fetchApiMeets, fetchApiSchedule } from '@/lib/api/meets-api';
-import { fetchApiClubNamesTagged } from '@/lib/api/clubs-api';
 import { callQuery, taggedAnswer } from '@/test-support/json-transport-stub';
 import { installTransport, queueTransport } from '@/test-support/recording-transport';
 import type { ApiCall } from './transport';
 import { itemAt } from '@/test-support/checked-access';
 import { subscribeTestUser } from '@/test-support/subscriber';
 import { freshAnswer } from '@/test-support/fresh-answer';
+import { fetchApiAdaptiveRecords, fetchApiClubNamesTagged, fetchApiIntlRankingsTagged, fetchApiNationalRankingsTagged, fetchApiQualifyingTotalsTagged, fetchApiRecords, fetchApiStandardsTagged, fetchApiWsoAgeGroups, fetchApiWsoListTagged, fetchApiWsoRecordsTagged } from '@/test-support/promised';
 
 beforeEach(subscribeTestUser);
 isolateApiTests();
@@ -57,16 +56,20 @@ describe('conditional reads for reference data', () => {
     expect(dataCalls()).toHaveLength(1);
   });
 
-  it('returns a fresh copy of a cached string list on every call', async () => {
+  it.each<[string, () => Promise<string[]>]>([
+    ['WSOs', () => freshAnswer(fetchApiWsoListTagged(null))],
+    ['clubs', () => freshAnswer(fetchApiClubNamesTagged(null))],
+    ["a WSO's age groups", () => fetchApiWsoAgeGroups('Ohio')],
+  ])('returns a fresh copy of the cached list of %s on every call', async (_name, read) => {
     queueTransport([
-      taggedAnswer(['Ohio', 'Carolina'], '"w1"'),
-      { etag: '"w1"' },
+      taggedAnswer(['Name B', 'Name A'], '"l1"'),
+      { etag: '"l1"' },
     ]);
 
-    const first = await freshAnswer(fetchApiWsoListTagged(null));
+    const first = await read();
     first.sort();
     first.push('Mutated');
-    await expect(freshAnswer(fetchApiWsoListTagged(null))).resolves.toEqual(['Ohio', 'Carolina']);
+    await expect(read()).resolves.toEqual(['Name B', 'Name A']);
   });
 
   it('replaces the remembered rows when the etag changes', async () => {
