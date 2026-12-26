@@ -119,8 +119,15 @@ const packageStoredAfterCleanup = Effect.fnUntraced(function* (meet: MeetName, h
 const isStorageFull = (failure: { message: string }) => failure.message.includes('SQLITE_FULL');
 
 const packageStored = Effect.fnUntraced(function* (meet: MeetName, historyCutoffDate: string, stillWanted: StillWanted) {
+  const recovered = (etag?: null) => (failure: { message: string }) =>
+    isStorageFull(failure)
+      ? packageStoredAfterCleanup(meet, historyCutoffDate, stillWanted).pipe(
+          Effect.catchIf(isNotCancelled, packageFailed(meet, 'Prefetch meet package failed after cleanup retry:', null)),
+        )
+      : packageFailed(meet, 'Prefetch meet package failed:', etag)(failure);
+
   const answer = yield* Effect.result(packageForPrefetch(meet, historyCutoffDate));
-  if (Result.isFailure(answer)) return yield* packageFailed(meet, 'Prefetch meet package failed:')(answer.failure);
+  if (Result.isFailure(answer)) return yield* recovered()(answer.failure);
   yield* stillWanted;
   const fetched = answer.success;
   if (fetched.status === 'not_modified') {
@@ -128,12 +135,7 @@ const packageStored = Effect.fnUntraced(function* (meet: MeetName, historyCutoff
   }
   return yield* meetPackageIngested(meet, fetched.package, { findChanges: fetched.replacesIngested }).pipe(
     Effect.map((ingested): PackagePass => ({ ...ingested, packageChanged: true, etag: fetched.etag })),
-    Effect.catchIf(isStorageFull, () =>
-      packageStoredAfterCleanup(meet, historyCutoffDate, stillWanted).pipe(
-        Effect.catchIf(isNotCancelled, packageFailed(meet, 'Prefetch meet package failed after cleanup retry:', null)),
-      ),
-    ),
-    Effect.catchIf(isNotCancelled, packageFailed(meet, 'Prefetch meet package failed:', null)),
+    Effect.catch(recovered(null)),
   );
 });
 

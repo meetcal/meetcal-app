@@ -276,6 +276,22 @@ describe("which histories a changed package downloads", () => {
     await prefetchMeetData(MEET);
     expect(historyBatches()).toEqual([ROSTER]);
   });
+
+  it("drops the new package's tag when the histories could not be planned", async () => {
+    await downloadedBefore();
+    const getMany = jest.mocked(AsyncStorage.getMany);
+    const readMany = getMany.getMockImplementation()!;
+    getMany.mockImplementation(async (keys) => {
+      if (keys.some((key) => key.startsWith(ATHLETE_HISTORY_KEY_PREFIX))) throw new Error("disk");
+      return readMany(keys);
+    });
+
+    await expect(prefetchMeetData(MEET)).rejects.toThrow("athlete_history");
+    getMany.mockImplementation(readMany);
+
+    expect(logged).toHaveBeenCalledWith("Prefetch athlete history failed:", { meet: MEET, error: new Error("disk") });
+    expect(storedJson(PACKAGE_ETAG_STORAGE_KEY)).toEqual({});
+  });
 });
 
 it("records no names as waiting when a changed package changes nobody", async () => {
@@ -283,7 +299,7 @@ it("records no names as waiting when a changed package changes nobody", async ()
   expect(isStored(PENDING_KEY)).toBe(false);
 });
 
-it("reports a history pass that could not be planned, and stores no tag", async () => {
+it("reports a history pass that could not be planned, and keeps the tag of an unchanged package", async () => {
   seedJson({ [PENDING_KEY]: { [MEET]: { names: [], since: Date.now() } }, [SYNCED_KEY]: { [MEET]: Date.now() } });
   await saveMeetAthletes(MEET, rosterOf("Athlete A"));
   seedJson({ [PACKAGE_ETAG_STORAGE_KEY]: { [MEET]: '"v1"' } });
@@ -294,6 +310,24 @@ it("reports a history pass that could not be planned, and stores no tag", async 
   await expect(prefetchMeetData(MEET)).rejects.toThrow("athlete_history");
 
   expect(logged).toHaveBeenCalledWith("Prefetch athlete history failed:", { meet: MEET, error: disk });
+  expect(storedJson(PACKAGE_ETAG_STORAGE_KEY)).toEqual({ [MEET]: '"v1"' });
+});
+
+it("cleans up and tries again when the phone is full while it forgets an old package's tag", async () => {
+  seedJson({ [PACKAGE_ETAG_STORAGE_KEY]: { [MEET]: '"v1"' } });
+  const answers = [() => ({ etag: '"v1"' }), () => taggedPackage(["Athlete A"], '"v2"')];
+  const { packageTags } = serve({ packageForMeet: () => answers.shift()!() as never, history: () => [lifted("Athlete A")] });
+  let tagReads = 0;
+  getItem.mockImplementation(async (key) => {
+    if (key === PACKAGE_ETAG_STORAGE_KEY && ++tagReads === 2) throw new Error("disk");
+    return readStored(key);
+  });
+  jest.mocked(AsyncStorage.removeItem).mockRejectedValueOnce(new Error("database or disk is full (code 13 SQLITE_FULL)"));
+
+  await prefetchMeetData(MEET);
+
+  expect(packageTags()).toHaveLength(2);
+  expect(storedJson(PACKAGE_ETAG_STORAGE_KEY)).toEqual({ [MEET]: '"v2"' });
 });
 
 it("counts the meet as opened when it finishes, and removes the oldest meet not downloaded", async () => {
