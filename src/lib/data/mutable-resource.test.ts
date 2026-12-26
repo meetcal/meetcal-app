@@ -1,6 +1,6 @@
 import { createPromisedResource } from "@/test-support/promised-resource";
 
-describe("createPromisedResource", () => {
+describe("createMutableResource", () => {
   it("persists fresh data when it differs from cached data", async () => {
     const persist = jest.fn(async (data: { value: number }) => ({
       data,

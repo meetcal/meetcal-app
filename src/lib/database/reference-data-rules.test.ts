@@ -10,7 +10,7 @@ import {
 } from '@/lib/database/fetch-qualifying-totals';
 import { downloadRecordsForOffline, federationRecordsResource, fetchAgeGroups, fetchRecordFederations } from '@/lib/database/fetch-records';
 import { downloadStandardsForOffline, standardsResource } from '@/lib/database/fetch-standards';
-import { downloadWSORecordsForOffline, wsoListResource, wsoRecordsResource } from '@/lib/database/fetch-wso-records';
+import { downloadWSORecordsForOffline, fetchWSOAgeGroups, wsoListResource, wsoRecordsResource } from '@/lib/database/fetch-wso-records';
 import { downloadIntlRankingsForOffline, intlRankingsResource } from '@/lib/database/fetchIntlRankings';
 import { OFFLINE_CACHE_KEYS } from '@/lib/database/offline-cache';
 import { isOfflineError } from '@/lib/database/tagged-read';
@@ -72,6 +72,19 @@ describe('without a connection', () => {
   );
 });
 
+describe('a read that asks without checking the connection first', () => {
+  it.each<[string, () => Promise<unknown>, unknown]>([
+    ['national rankings', () => nationalRankingsResource.revalidate("Open Men's 89kg"), []],
+    ["a WSO's age groups", () => fetchWSOAgeGroups('Ohio'), ['Senior']],
+  ])('is %s', async (_name, read, body) => {
+    jest.mocked(isNetworkAvailable).mockResolvedValue(false);
+    const { dataCalls } = installTransport(answer(body));
+
+    await read();
+    expect(dataCalls()).toHaveLength(1);
+  });
+});
+
 describe('an empty answer', () => {
   it.each<keyof typeof refreshes>([
     'standards',
@@ -109,6 +122,16 @@ describe('an empty stored copy counts as nothing stored', () => {
   ])('for %s', async (_name, key, data, resource) => {
     storeItem(key, list(data));
     await expect(resource.loadCached()).resolves.toBeNull();
+  });
+});
+
+it('offers the events and age groups of downloaded qualifying totals that were never browsed', async () => {
+  const data = { [EVENT]: { Senior: { Men: { '89kg': 300 }, Women: {} } } };
+  storeItem(OFFLINE_CACHE_KEYS.qualifyingTotals, JSON.stringify({ data, lastSynced: 5 }));
+
+  await expect(qualifyingTotalCategoriesResource.loadCached()).resolves.toEqual({
+    data: { events: [EVENT], ageGroupsByEvent: { [EVENT]: ['Senior'] } },
+    lastUpdatedAt: 5,
   });
 });
 
@@ -158,5 +181,7 @@ it('says why the age groups could not be read when none are stored', async () =>
     throw failure;
   });
   await expect(fetchAgeGroups('USAW')).rejects.toBe(failure);
-  expect(console.error).toHaveBeenCalledWith('Error fetching age groups for USAW:', failure);
+  const [message, logged] = jest.mocked(console.error).mock.calls[0] ?? [];
+  expect(message).toBe('Error fetching age groups for USAW:');
+  expect(logged).toBe(failure);
 });

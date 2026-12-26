@@ -268,7 +268,8 @@ describe("the WSO the screen shows", () => {
     const full = new Error("SQLITE_FULL");
     jest.mocked(AsyncStorage.setItem).mockRejectedValueOnce(full);
     await rememberWso("Ohio");
-    expect(warned).toHaveBeenCalledWith("Could not remember the WSO", full);
+    expect(warned.mock.calls[0]?.[0]).toBe("Could not remember the WSO");
+    expect(warned.mock.calls[0]?.[1]).toBe(full);
     warned.mockRestore();
   });
 });
