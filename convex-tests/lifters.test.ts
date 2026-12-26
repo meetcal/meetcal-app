@@ -173,6 +173,18 @@ describe('which lifter a stored result belongs to', () => {
     expect(linkFor(row(weighed(80.6, 86)), all, both)).toBeNull();
   });
 
+  it('never falls back to a third lifter with the same best lifts when two histories hold the result exactly and neither fits it', () => {
+    const [bodyWeight, other] = [80.6, 85];
+    const women = ['w1', 'w2'].map((athleteId) => ({ athleteId, gender: 'Women', birthYear: 1990 }));
+    const man = { athleteId: 'm1', gender: 'Men', birthYear: 1990 };
+    const held = { date: '2026-03-01', meet: 'Riverbend Open', age: "Open Men's 81kg", total: 200, snatchBest: 90, cjBest: 110 };
+    const result = { ...row(), ...held, bodyWeight };
+    const third: [string, { bodyWeight: number }[]] = ['m1', [{ ...held, bodyWeight: other }]];
+    const exact = women.map(({ athleteId }): [string, { bodyWeight: number }[]] => [athleteId, [{ ...held, bodyWeight }]]);
+    expect(linkFor(result, [...women, man], new Map([...exact, third]) as never)).toBeNull();
+    expect(linkFor(result, [...women, man], new Map([['w1', []], ['w2', []], third]) as never)).toEqual({ lifterId: 'm1', lifterMatch: 'history' });
+  });
+
   it('places another federation by fit alone, never by a USAW history it could not be in', () => {
     const usamw = { date: '2016-03-19', meet: 'USAMW Nationals', age: "Open Women's +75 Kg", total: 98, snatchBest: 40, cjBest: 58, federation: 'USAMW' };
     expect(linkFor(usamw, all, histories)).toEqual({ lifterId: '24655', lifterMatch: 'fit' });

@@ -8,7 +8,7 @@ import { apiRowOf, countedRowKey, type CountedRow } from './lifterKeys';
 import { normalizeGender } from './normalize';
 import { federationOfRow, isShownByDefault, type FederationFilter } from './federations';
 import { isPlausibleResult } from './plausible';
-import { unresolvedResult } from './results';
+import { listedResults, unresolvedResult } from './results';
 import { narrowedByAgeAndGender } from './referenceFilters';
 import { compareBytes, compareCollated, sortByWeightClass } from './sort';
 import { apiError } from './validation';
@@ -239,17 +239,13 @@ const RANKING_FEDERATIONS: ReadonlySet<string> = new Set(['USAW', 'USAMW']);
 
 export async function requireKnownRankingClass(ctx: QueryCtx, federation: string, ageCategory: string): Promise<void> {
   if (!RANKING_FEDERATIONS.has(federation)) {
-    const anyInFederation = await ctx.db
-      .query('lifting_results')
-      .withIndex('by_federation_age_and_date', (q) => q.eq('federation', federation))
-      .first();
+    const anyInFederation = await listedResults(ctx.db.query('lifting_results').withIndex('by_federation_age_and_date', (q) => q.eq('federation', federation))).first();
     if (anyInFederation === null) throw apiError(404, `unknown federation '${federation}'`);
   }
   if (isRankingDivision(ageCategory)) return;
-  const anyInClass = await ctx.db
-    .query('lifting_results')
-    .withIndex('by_federation_age_and_date', (q) => q.eq('federation', federation).eq('age', ageCategory))
-    .first();
+  const anyInClass = await listedResults(
+    ctx.db.query('lifting_results').withIndex('by_federation_age_and_date', (q) => q.eq('federation', federation).eq('age', ageCategory)),
+  ).first();
   if (anyInClass === null) throw apiError(404, `unknown age category '${ageCategory}' for ${federation}`);
 }
 

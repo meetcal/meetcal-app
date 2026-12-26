@@ -504,9 +504,10 @@ export const linkLifterResults = internalMutation({
       }
       const hints: WriteHint[] = [];
       const fitted = rows.map((row) => linkFor(row, lifters, sources));
-      const asked = rows.map((row, index) => fitted[index]?.lifterMatch === 'fit' && !isSport80Result(row) && fitted[index]?.lifterId !== row.lifterId && sharedByHand(row, rows));
+      const relinked = rows.map((row, index) => ({ ...row, lifterId: fitted[index]?.lifterId, lifterMatch: fitted[index]?.lifterMatch }));
+      const asked = rows.map((row, index) => fitted[index]?.lifterMatch === 'fit' && !isSport80Result(row) && fitted[index]?.lifterId !== row.lifterId && sharedByHand(row, relinked));
       const links = fitted.map((link, index) => (asked[index] ? null : link));
-      const soles = soleLifterIds(rows, links.map((link) => link?.lifterId), lifters);
+      const soles = soleLifterIds(relinked, links.map((link) => link?.lifterId), lifters);
       rows.forEach((row, index) => {
         const link = links[index] ?? null;
         if (link?.lifterMatch !== 'manual') counts[link?.lifterMatch ?? 'unlinked'] += 1;

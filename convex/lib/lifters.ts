@@ -171,7 +171,7 @@ export function linkFor(row: LinkableResult, lifters: readonly LifterFacts[], hi
     if (histories === null) return null;
     const holding = (matches: (source: SourceResult) => boolean) => candidates.filter((lifter) => (histories.get(lifter.athleteId) ?? []).some(matches));
     const exact = holding((source) => sameSourceResult(row, source) && sameResultValues(row, source));
-    const owners = row.identityConflict || exact.length === 1 ? exact : holding((source) => sameSourceResult(row, source));
+    const owners = row.identityConflict || exact.length > 0 ? exact : holding((source) => sameSourceResult(row, source));
     if (owners.length === 0) return null;
     if (owners.length === 1) return { lifterId: itemAt(owners, 0).athleteId, lifterMatch: 'history' };
     candidates = owners;

@@ -993,6 +993,35 @@ it('gives a result to its own lifter when a namesake with the same best lifts ta
   expect(await linksOf(t)).toEqual([[meet, 143, '20']]);
 });
 
+it('judges whether a name is shared by the links a relink is about to write', async () => {
+  const t = await matchedToAnother();
+  const plain = { ...first, eventId: '910009', meet: 'Lakeside Open', date: '2026-10-01', snatchBest: 65, total: 145 };
+  const masters = (eventId: string, total: number) => ({ ...first, eventId, meet: `Masters ${eventId}`, date: '2026-10-02', total, federation: 'USAMW' });
+  const others = async () => (await linksOf(t)).filter(([title]) => title !== meet);
+  await t.mutation(internal.ingest.upsertLiftingResults, { rows: [first, altered] });
+  await t.mutation(internal.ingest.upsertLiftingResults, { rows: [plain, masters('m1', 160)] });
+  await t.mutation(internal.ingest.linkLifterResults, linkedTo('10', [first, altered]));
+  expect(await others()).toEqual([['Lakeside Open', 145, '10'], ['Masters m1', 160, '10']]);
+  await t.mutation(internal.ingest.upsertLiftingResults, { rows: [masters('m2', 161)] });
+  await t.mutation(internal.ingest.linkLifterResults, linkedTo('10', [first]));
+  expect(await others()).toEqual([['Lakeside Open', 145, 'none'], ['Masters m1', 160, '10'], ['Masters m2', 161, 'none']]);
+  expect(await t.query(internal.unresolvedResults.ofEvent, { eventId: 'm2' })).toMatchObject([{ state: 'undecided', total: 161 }]);
+});
+
+it('leaves results their source dropped out of the checks and counts a person reads', async () => {
+  const t = await backend();
+  await t.run(async (ctx) => {
+    await ctx.db.insert('meets', storedMeet(first));
+    await ctx.db.insert('lifting_results', { ...first, nameKey: 'avery vale' });
+    await ctx.db.insert('lifting_results', { ...heavier, eventId: '910002', meet: 'Riverbend Classic', age: 'Retired Class', nameKey: 'avery vale', identityConflict: 'unmatched' });
+  });
+  const listed = await t.run(async (ctx) => (await ctx.db.query('lifting_results').collect()).find((row) => row.total === 143)!._id);
+  expect(await t.query(internal.resultMatches.rowMatches, { ids: [listed] })).toEqual([[]]);
+  expect((await t.query(internal.resultDateChecks.resultDatePage, { cursor: null })).groups).toMatchObject([{ meet }]);
+  expect(await t.mutation(internal.ingest.setMeetResultTitles, { meet, titles: ['Riverbend Classic'] })).toMatchObject({ results: { 'Riverbend Classic': 0 } });
+  await expect(t.query(api.reference.nationalRankings, { ...ranking, ageCategory: 'Retired Class' })).rejects.toThrow('unknown age category');
+});
+
 it('refuses a table that lost many results waiting for a person, as it does for settled ones', async () => {
   const t = await backend();
   const people = Array.from({ length: 6 }, (_, i) => `Lost Lifter ${i}`);
