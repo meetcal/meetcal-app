@@ -3,7 +3,7 @@ import * as Effect from 'effect/Effect';
 import type { MeetName } from '@/data/types/meet';
 import { MeetCalApiError } from '@/lib/api/meetcal-api';
 import { plainRoster, taggedRoster } from '@/lib/api/meets-api';
-import { fetchRosterTagged } from '@/lib/database/queries';
+import { fetchRosterTagged } from '@/test-support/promised';
 
 jest.mock('@/lib/api/meets-api', () => ({
   ...jest.requireActual('@/lib/api/meets-api'),

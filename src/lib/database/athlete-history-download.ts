@@ -18,9 +18,9 @@ export const HISTORY_DEFERRED_RETRY_DELAY_MS = 1000;
 
 const gotNoAnswer = (failure: ReadFailure) => !(failure instanceof MeetCalApiError) && !CONVEX_TRANSIENT_MESSAGE.test(failure.message);
 
-const batchFailureLogged = (meet: MeetName, batch: readonly string[], failure: unknown) =>
+const batchFailureLogged = (meet: MeetName, batch: readonly string[], error: unknown) =>
   Effect.sync(() =>
-    console.error('Prefetch athlete history batch failed:', { meet, batchSize: batch.length, error: thrownError(failure) }),
+    console.error('Prefetch athlete history batch failed:', { meet, batchSize: batch.length, error }),
   );
 
 function historiesOf(batch: readonly string[], rows: readonly AthleteMeetResult[]): AthleteHistoryEntry[] {
@@ -41,15 +41,16 @@ const batchDownloaded = Effect.fnUntraced(function* (meet: MeetName, batch: read
   yield* stillWanted;
   const rows = yield* Effect.result(resultsByNames(batch));
   if (Result.isFailure(rows)) {
-    yield* batchFailureLogged(meet, batch, rows.failure);
+    yield* batchFailureLogged(meet, batch, thrownError(rows.failure));
     return gotNoAnswer(rows.failure) ? 'unanswered' : 'failed';
   }
   yield* stillWanted;
   const saved = yield* Effect.result(athleteHistoriesSaved(historiesOf(batch, rows.success)));
   if (Result.isSuccess(saved)) return 'saved';
-  yield* batchFailureLogged(meet, batch, saved.failure);
+  yield* batchFailureLogged(meet, batch, thrownError(saved.failure));
   return 'failed';
-});
+}, (work, meet, batch) =>
+  work.pipe(Effect.catchDefect((bug) => batchFailureLogged(meet, batch, bug).pipe(Effect.as('failed' as const)))));
 
 const namesNotDownloaded = Effect.fnUntraced(function* (meet: MeetName, athleteNames: readonly string[], stillWanted: StillWanted) {
   const failed: string[] = [];

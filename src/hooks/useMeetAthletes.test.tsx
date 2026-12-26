@@ -1,7 +1,7 @@
 import React from 'react';
 import { act, create } from 'react-test-renderer';
 import { useSessionAthletes } from './useMeetAthletes';
-import { getMeetData } from '@/lib/database/meet-data-reads';
+import { storedMeetData } from '@/lib/database/meet-data-reads';
 import { getSessionAthletesFromMeetCache, saveSessionAthletes } from '@/lib/database/session-roster-cache';
 import { fetchAthletesWithSession } from '@/lib/database/queries';
 import type { LiftResult } from '@/data/types/athletes';
@@ -9,7 +9,7 @@ import type { LiftResult } from '@/data/types/athletes';
 jest.mock('@/lib/networkUtils', () => ({
   onReconnect: jest.fn(() => () => {}),
 }));
-jest.mock('@/lib/database/meet-data-reads', () => ({ getMeetData: jest.fn() }));
+jest.mock('@/lib/database/meet-data-reads', () => ({ storedMeetData: jest.fn() }));
 jest.mock('@/lib/database/session-roster-cache', () => ({
   getSessionAthletesFromMeetCache: jest.fn(async () => []),
   saveSessionAthletes: jest.fn(),
@@ -27,7 +27,7 @@ it('does not decode the full meet again after the session cache reader returns e
   let tree!: ReturnType<typeof create>;
   await act(async () => { tree = create(<Harness />); });
   expect(getSessionAthletesFromMeetCache).toHaveBeenCalledTimes(1);
-  expect(getMeetData).not.toHaveBeenCalled();
+  expect(storedMeetData).not.toHaveBeenCalled();
   expect(fetchAthletesWithSession).toHaveBeenCalledTimes(1);
   expect(current.athletes).toEqual([]);
   expect(current.isLoading).toBe(false);

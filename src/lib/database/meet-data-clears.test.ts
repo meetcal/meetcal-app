@@ -1,4 +1,6 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
+import * as Effect from "effect/Effect";
+import { removeAllStored } from "@/lib/database/storage-batches";
 import { clearAllAthleteHistory } from "@/lib/database/athlete-history-clears";
 import { clearAllMeetData, clearMeetData, storedMeets } from "@/lib/database/meet-data-clears";
 import { promised } from "@/lib/effects";
@@ -6,12 +8,18 @@ import { clearExpiredDownloadedMeets } from "@/lib/database/downloaded-meet-expi
 import { meetYearBestsForgotten } from "@/lib/database/package-bests-snapshot";
 import { PACKAGE_ETAG_STORAGE_KEY } from "@/lib/database/package-etags";
 import { getExplicitlyDownloadedMeetIds } from "@/lib/database/meet-downloads-registry";
-import { getMeetData } from "@/lib/database/meet-data-reads";
 import { initStore } from "@/lib/database/offline-store-index";
-import { saveMeetAthletes } from "@/lib/database/meet-data-saves";
 import { captureClearEpoch, registerInFlightPrefetchSettler, resetOfflineClearsForTests, wasClearedSince } from "@/lib/database/offline-clears";
 import { clearStorage, failNextWriteOf, isStored, removeStoredItem, storeItem, storedItem, storedKeys, whileFirstReads } from "@/test-support/stored";
-import { clearImplicitMeetData, markMeetExplicitlyDownloaded, readPackageBestsSnapshot, savePackageEtag, writePackageBestsSnapshot } from "@/test-support/promised";
+import {
+  clearImplicitMeetData,
+  getMeetData,
+  markMeetExplicitlyDownloaded,
+  readPackageBestsSnapshot,
+  saveMeetAthletes,
+  savePackageEtag,
+  writePackageBestsSnapshot,
+} from "@/test-support/promised";
 
 let mockTrustedNow: () => Date | null = () => new Date();
 
@@ -19,6 +27,11 @@ jest.mock("@/lib/api/server-clock", () => ({
   awaitServerClock: async () => null,
   getTrustedNow: () => mockTrustedNow(),
 }));
+
+jest.mock("@/lib/database/storage-batches", () => {
+  const actual = jest.requireActual("@/lib/database/storage-batches");
+  return { ...actual, removeAllStored: jest.fn(actual.removeAllStored) };
+});
 
 describe("clearing several meets", () => {
   beforeEach(async () => {
@@ -411,6 +424,25 @@ describe("clearMeetData failure order", () => {
       expect(isStored("meetcal_athletes_Meet B")).toBe(false);
       expect(console.error).toHaveBeenCalledWith("Error clearing implicit meet:", expect.any(URIError));
     });
+  });
+
+  it("clears the rest when clearing one meet hits a bug", async () => {
+    const bug = new TypeError("not a function");
+    const seedTwo = () => {
+      storeItem("meetcal_athletes_Meet A", "[]");
+      storeItem("meetcal_athletes_Meet B", "[]");
+      jest.mocked(removeAllStored).mockReturnValueOnce(Effect.die(bug));
+    };
+
+    seedTwo();
+    await expect(clearAllMeetData()).resolves.toEqual({ failed: 1 });
+    expect(isStored("meetcal_athletes_Meet A") || isStored("meetcal_athletes_Meet B")).toBe(false);
+    expect(console.error).toHaveBeenCalledWith("Error clearing meet data during clear-all:", bug);
+
+    seedTwo();
+    await expect(clearImplicitMeetData()).resolves.toBeUndefined();
+    expect(isStored("meetcal_athletes_Meet A") || isStored("meetcal_athletes_Meet B")).toBe(false);
+    expect(console.error).toHaveBeenCalledWith("Error clearing implicit meet:", bug);
   });
 
   it("reports a failure when it cannot tell what is stored", async () => {

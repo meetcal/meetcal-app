@@ -141,10 +141,6 @@ export const meetAthletesTag = (meetId: string) =>
     Effect.catch(() => Effect.succeed(null)),
   );
 
-export function getMeetAthletesTag(meetId: string): Promise<string | null> {
-  return promised(meetAthletesTag(meetId));
-}
-
 export function getStore(): Promise<OfflineStore> {
   return promised(offlineStore);
 }

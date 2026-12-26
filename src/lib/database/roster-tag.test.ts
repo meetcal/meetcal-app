@@ -2,10 +2,13 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 
 import type { LiftResult } from "@/data/types/athletes";
 import type { Schedule } from "@/types/schedule";
-import { markMeetAthletesCurrent, saveMeetAthletes } from "@/lib/database/meet-data-saves";
 import { storeSchedule } from "@/test-support/stored-schedule";
-import { getMeetAthletesTag } from "@/lib/database/offline-store-index";
-import { getMeetAthletesSyncedAt } from "@/test-support/promised";
+import {
+  getMeetAthletesSyncedAt,
+  getMeetAthletesTag,
+  markMeetAthletesCurrent,
+  saveMeetAthletes,
+} from "@/test-support/promised";
 
 let mockBundle = "update-1:42:3.0.0";
 jest.mock("@/lib/database/persisted-tag", () => {

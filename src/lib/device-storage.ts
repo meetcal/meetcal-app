@@ -2,7 +2,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Data from 'effect/Data';
 import * as Effect from 'effect/Effect';
 
-import { caught, thrownError, type Caught } from '@/lib/effects';
+import { bugsAsFailures, caught, thrownError, type Caught } from '@/lib/effects';
 
 export class StorageFailed extends Data.TaggedError('StorageFailed')<Caught> {}
 
@@ -34,7 +34,7 @@ export type ClearTally = { failed: number };
 export const tallied =
   (message: string) =>
   <A, E>(clear: Effect.Effect<A, E>): Effect.Effect<ClearTally> =>
-    clear.pipe(Effect.as({ failed: 0 }), Effect.catch(loggedAs({ failed: 1 }, message)));
+    clear.pipe(Effect.as({ failed: 0 }), bugsAsFailures, Effect.catch(loggedAs({ failed: 1 }, message)));
 
 export const totalTally = (tallies: readonly ClearTally[]): ClearTally => ({
   failed: tallies.reduce((failed, tally) => failed + tally.failed, 0),

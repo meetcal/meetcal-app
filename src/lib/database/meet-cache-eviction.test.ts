@@ -181,10 +181,13 @@ describe("eviction during a full prefetch", () => {
     expect(storedCacheInfo().meets.D).toBeDefined();
   });
 
-  it("evicts the meets it can when one cannot be cleared, and never rejects", async () => {
+  it.each([
+    ["cannot be cleared", Effect.fail(new StorageFailed(caught(new Error("disk"))))],
+    ["hits a bug", Effect.die(new TypeError("not a function"))],
+  ])("evicts the meets it can when one %s, and never rejects", async (_what, clearing) => {
     const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
     openedLongAgo({ F: 100, E: 99, D: 98, C: 97, B: 96, A: 95 });
-    mockMeetDataCleared.mockReturnValueOnce(Effect.fail(new StorageFailed(caught(new Error("disk")))));
+    mockMeetDataCleared.mockReturnValueOnce(clearing);
     await expect(cleanupOldMeetData()).resolves.toBeUndefined();
     expect(Object.keys(storedCacheInfo().meets)).toEqual(["F", "E", "D", "C"]);
     warn.mockRestore();

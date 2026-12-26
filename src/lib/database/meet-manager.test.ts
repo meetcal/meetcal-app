@@ -1,4 +1,5 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
+import type * as Effect from "effect/Effect";
 import { prefetchCriticalMeetData, prefetchMeetData, ROSTER_PREFETCH_AFTER_FIRST_SCREEN_MS, ROSTER_PREFETCH_MAX_DEFER_MS, warmMeetData } from "@/lib/database/meet-manager";
 import { HISTORY_DEFERRED_RETRY_DELAY_MS } from "@/lib/database/athlete-history-download";
 import { HISTORY_REFRESH_TTL_MS } from "@/lib/database/history-download-state";
@@ -12,6 +13,10 @@ const mockAttempted = <A>(answer: () => A | Promise<A>) => {
   const Effect = jest.requireActual<typeof import("effect/Effect")>("effect/Effect");
   return Effect.tryPromise({ try: async () => answer(), catch: (cause) => ({ message: String(cause), cause }) });
 };
+
+let mockBugIn: { roster?: Error; historySave?: Error } = {};
+const mockUnlessBuggy = <A, E>(bug: Error | undefined, work: Effect.Effect<A, E>) =>
+  bug ? jest.requireActual<typeof import("effect/Effect")>("effect/Effect").die(bug) : work;
 
 jest.mock("@/lib/networkUtils", () => ({
   isNetworkAvailable: jest.fn(async () => true),
@@ -96,7 +101,8 @@ const mockFetchRosterTagged = jest.fn(async (meet: string, _knownTag: string | n
 }));
 
 jest.mock("@/lib/database/queries", () => ({
-  latestRoster: (meet: string, knownTag: string | null) => mockAttempted(() => mockFetchRosterTagged(meet, knownTag)),
+  latestRoster: (meet: string, knownTag: string | null) => 
+    mockUnlessBuggy(mockBugIn.roster, mockAttempted(() => mockFetchRosterTagged(meet, knownTag))),
 }));
 
 jest.mock("@/lib/database/schedule-resource", () => ({
@@ -153,7 +159,7 @@ jest.mock("@/lib/database/offline-store-index", () => ({
 
 jest.mock("@/lib/database/athlete-history-store", () => ({
   athleteHistoriesSaved: (entries: readonly { name: string; results: unknown[] }[]) =>
-    mockAttempted(() => mockSaveAthleteHistoryBatch(entries)),
+    mockUnlessBuggy(mockBugIn.historySave, mockAttempted(() => mockSaveAthleteHistoryBatch(entries))),
   namesWithoutHistory: (names: readonly string[]) => mockAttempted(() => mockFindAthleteNamesWithoutHistory(names)),
 }));
 
@@ -169,6 +175,7 @@ jest.mock("@/lib/database/meet-data-saves", () => ({
 
 beforeEach(() => {
   jest.clearAllMocks();
+  mockBugIn = {};
   clearStorage();
 });
 
@@ -234,6 +241,15 @@ describe("prefetchCriticalMeetData", () => {
     mockFetchRosterTagged.mockRejectedValueOnce(new Error("down"));
 
     await expect(prefetchCriticalMeetData("Unreachable Meet" as any)).rejects.toThrow("Critical meet prefetch failed for Unreachable Meet");
+  });
+
+  it("keeps the schedule it saved when saving the roster hits a bug", async () => {
+    const reported = jest.spyOn(console, "error").mockImplementation(() => {});
+    const bug = new TypeError("not a function");
+    mockBugIn = { roster: bug };
+    await expect(prefetchCriticalMeetData("Buggy Meet" as any)).resolves.toBeUndefined();
+    expect(mockScheduleResource.revalidate).toHaveBeenCalledWith("Buggy Meet");
+    expect(reported).toHaveBeenCalledWith("Saving the start list of Buggy Meet hit a bug", bug);
   });
 
   it("defers full meet package prefetch for explicitly downloaded meets", async () => {
@@ -634,6 +650,19 @@ describe("package revalidation with ETag", () => {
     expect(mockScheduleResource.publishFresh).not.toHaveBeenCalled();
     expect(mockSaveAthleteHistory).not.toHaveBeenCalled();
     expect(mockClearMeetData).not.toHaveBeenCalled();
+  });
+
+  it("reports an incomplete download, and which batch, when saving the history hits a bug", async () => {
+    storedEtags({ "Buggy Etag Meet": '"abc"' });
+    mockGetMeetData.mockResolvedValue({ ...emptyMeetData, athletes: [{ name: "Athlete A" }] });
+    mockFetchApiMeetPackageConditional.mockResolvedValueOnce({ status: "not_modified" });
+    mockFindAthleteNamesWithoutHistory.mockResolvedValueOnce(["Athlete A"]);
+    const reported = jest.spyOn(console, "error").mockImplementation(() => {});
+    const bug = new TypeError("not a function", { cause: "inner" });
+    mockBugIn = { historySave: bug };
+
+    await expect(prefetchMeetData("Buggy Etag Meet" as any)).rejects.toThrow(/athlete_history/);
+    expect(reported).toHaveBeenCalledWith("Prefetch athlete history batch failed:", { meet: "Buggy Etag Meet", batchSize: 1, error: bug });
   });
 
   it("reports an incomplete download when the missing history cannot be fetched on a 304", async () => {
