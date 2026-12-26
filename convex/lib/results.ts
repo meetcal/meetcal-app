@@ -2,8 +2,13 @@ import { isListOf, isRecord } from './json';
 import type { Doc } from '../_generated/dataModel';
 import { groupBy } from './groupBy';
 import { normalizeName } from './names';
+import { RESULT_COLUMNS } from './shrinkGuard';
 import { compareBytes } from './sort';
 import { isValidIsoDate } from './validation';
+
+export type ResultValues = Pick<Doc<'lifting_results'>, (typeof RESULT_COLUMNS)[number]>;
+
+export const sameResultValues = (a: ResultValues, b: ResultValues) => RESULT_COLUMNS.every((field) => a[field] === b[field]);
 
 type ResultIdentity = { meet: string; name: string; age?: string | null };
 

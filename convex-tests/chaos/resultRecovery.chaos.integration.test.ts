@@ -51,8 +51,7 @@ it('keeps every distinct performance independent of source order and ranks names
     expect(replay).toMatchObject({ inserted: 0, updated: 0, duplicates: 0, unchanged: 3, ambiguous: 2 });
     const sightings = ['10', '20'].map((athleteId) => ({ athleteId, name, membership: null, date: a.date, gender: null, birthYear: null, club: null, wso: null }));
     await t.mutation(internal.ingest.upsertLifters, { sightings });
-    const source = ({ date, meet, age, total, snatchBest, cjBest }: typeof a) => ({ date, meet, age, total, snatchBest, cjBest });
-    const histories = [{ athleteId: '10', results: [source(prior), source(a)] }, { athleteId: '20', results: [source(b)] }];
+    const histories = [{ athleteId: '10', results: [sourceOf(prior), sourceOf(a)] }, { athleteId: '20', results: [sourceOf(b)] }];
     await t.mutation(internal.ingest.linkLifterResults, { names: [{ nameKey: 'avery vale', histories }] });
     expect(await t.mutation(internal.ingest.upsertLiftingResults, { rows })).toMatchObject({ unchanged: 3, ambiguous: 0 });
     const choice = await t.query(api.results.athlete, { name, pass });
@@ -64,7 +63,7 @@ it('keeps every distinct performance independent of source order and ranks names
     expect(JSON.parse((await t.query(api.results.byNames, { names: [name], pass })).json)).toMatchObject([
       { total: 146, identity_conflict: true }, { total: 251, lifter_id: '20' }, { total: 140, lifter_id: '10' },
     ]);
-    const confirmed = [{ athleteId: '10', results: [source(prior), source(correction)] }, { athleteId: '20', results: [source(b)] }];
+    const confirmed = [{ athleteId: '10', results: [sourceOf(prior), sourceOf(correction)] }, { athleteId: '20', results: [sourceOf(b)] }];
     await t.mutation(internal.ingest.linkLifterResults, { names: [{ nameKey: 'avery vale', histories: confirmed }] });
     expect(await t.mutation(internal.ingest.upsertLiftingResults, { rows: revised.reverse() })).toMatchObject({ inserted: 0, updated: 0, unchanged: 3, ambiguous: 0 });
     expect(JSON.parse((await t.query(api.reference.nationalRankings, open)).json ?? 'null')).toEqual([{ name, total: 251, rank: 1 }, { name, total: 146, rank: 2 }]);
@@ -73,7 +72,7 @@ it('keeps every distinct performance independent of source order and ranks names
 });
 
 const sighting = (athleteId: string) => ({ athleteId, name, membership: null, date: first.date, gender: null, birthYear: null, club: null, wso: null });
-const sourceOf = ({ date, meet, age, total, snatchBest, cjBest }: typeof first) => ({ date, meet, age, total, snatchBest, cjBest });
+const sourceOf = ({ date, meet, age, bodyWeight, snatchBest, cj3, cjBest, total }: typeof first & { cj3?: number }) => ({ date, meet, age, bodyWeight, snatchBest, cj3, cjBest, total });
 const heavier = { ...first, bodyWeight: 60.1, snatchBest: 111, cjBest: 140, total: 251 };
 
 it('places unresolved lifters without crediting them, and counts what the meet lists in its own figures', async () => {
@@ -297,9 +296,31 @@ it('keeps both results of a lifter listed twice once their own history alone hol
   expect(JSON.parse((await t.query(api.reference.nationalRankings, ranking)).json ?? 'null')).toEqual([{ name, total: 146, rank: 1 }]);
 });
 
+it('tells rows with the same best lifts apart by body weight and attempts, and links none a history does not hold exactly', async () => {
+  const missed = { ...first, cj3: -85 };
+  const passed = { ...first, cj3: 0 };
+  const unweighed = { ...missed, bodyWeight: 58.9 };
+  const cases = [
+    { rows: [missed, passed], ten: [missed], twenty: [passed], linked: ['10', '20'] },
+    { rows: [missed, unweighed], ten: [missed, unweighed], twenty: [], linked: ['10', '10'] },
+    { rows: [missed, passed], ten: [missed, passed], twenty: [passed], linked: ['10', 'none'] },
+    { rows: [missed, passed], ten: [first], twenty: [unweighed], linked: ['none', 'none'] },
+  ];
+  for (const { rows, ten, twenty, linked } of cases) for (const reversed of [false, true]) {
+    const t = await backend();
+    const read = reversed ? [...rows].reverse() : rows;
+    await t.mutation(internal.ingest.upsertLifters, { sightings: [sighting('10'), sighting('20')] });
+    await t.mutation(internal.ingest.upsertLiftingResults, { rows: read });
+    await t.mutation(internal.ingest.linkLifterResults, { names: [{ nameKey: 'avery vale', histories: [{ athleteId: '10', results: ten.map(sourceOf) }, { athleteId: '20', results: twenty.map(sourceOf) }] }] });
+    expect(await t.mutation(internal.ingest.upsertLiftingResults, { rows: read })).toMatchObject({ unchanged: 2, ambiguous: linked.filter((lifter) => lifter === 'none').length });
+    const stored = await t.run((ctx) => ctx.db.query('lifting_results').collect());
+    expect(rows.map((row) => stored.find((doc) => doc.cj3 === row.cj3 && doc.bodyWeight === row.bodyWeight)?.lifterId ?? 'none')).toEqual(linked);
+  }
+});
+
 it('links corrected rows again when a namesake or a whole new table arrives in the same read', async () => {
-  const relink = (t: Awaited<ReturnType<typeof backend>>) => t.mutation(internal.ingest.linkLifterResults, {
-    names: [{ nameKey: 'avery vale', histories: [{ athleteId: '10', results: [sourceOf(first)] }, { athleteId: '20', results: [sourceOf(heavier)] }] }],
+  const relink = (t: Awaited<ReturnType<typeof backend>>, read: typeof first[]) => t.mutation(internal.ingest.linkLifterResults, {
+    names: [{ nameKey: 'avery vale', histories: ([['10', 143], ['20', 251]] as const).map(([athleteId, total]) => ({ athleteId, results: read.filter((row) => row.total === total).map(sourceOf) })) }],
   });
   const reweighed = (row: typeof first, by: number) => ({ ...row, bodyWeight: row.bodyWeight + by });
   const cases = [
@@ -312,7 +333,7 @@ it('links corrected rows again when a namesake or a whole new table arrives in t
     await t.mutation(internal.ingest.upsertLifters, { sightings: [sighting('10'), sighting('20')] });
     for (const read of [...reads, itemAt(reads, 1)]) {
       await t.mutation(internal.ingest.upsertLiftingResults, { rows: reversed ? [...read].reverse() : read });
-      await relink(t);
+      await relink(t, read);
     }
     const stored = await t.run(async (ctx) => (await ctx.db.query('lifting_results').collect()).map((row) => [row.identityConflict, row.total, row.lifterId ?? 'none']));
     expect(stored.filter(([conflict]) => conflict === 'unmatched')).toHaveLength(leftover);

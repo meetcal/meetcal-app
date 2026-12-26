@@ -19,6 +19,7 @@ import {
   pickNewestEvents,
   pickNightlyEvents,
   pickRequestedEvents,
+  resultValues,
   type ResultRow,
 } from './parse/sport80';
 import { ambiguousResults, refusedResults, resultBatches } from '../lib/results';
@@ -273,16 +274,7 @@ function storedResult(row: ResultRow) {
     date: row.date,
     name: row.name!,
     age: row.age ?? undefined,
-    bodyWeight: row.bodyWeight ?? undefined,
-    snatch1: row.snatch1 ?? undefined,
-    snatch2: row.snatch2 ?? undefined,
-    snatch3: row.snatch3 ?? undefined,
-    snatchBest: row.snatchBest ?? undefined,
-    cj1: row.cj1 ?? undefined,
-    cj2: row.cj2 ?? undefined,
-    cj3: row.cj3 ?? undefined,
-    cjBest: row.cjBest ?? undefined,
-    total: row.total ?? undefined,
+    ...resultValues(row),
     adaptive: row.adaptive,
     federation: row.federation,
   };

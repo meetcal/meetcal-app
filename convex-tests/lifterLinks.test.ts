@@ -386,21 +386,22 @@ describe('a result re-sync and its lifter link', () => {
     expect(await upsertResults(ctx, { rows: pair.reverse() })).toMatchObject({ inserted: 0, updated: 0, unchanged: 2, ambiguous: 3 });
   });
 
-  it('requires a unique history on both sides and never marks a conflicting result by fit alone', async () => {
+  it('links a conflicting result only when a history holds its body weight too, never by fit alone', async () => {
     const { ctx, rows } = fakeMutationCtx({ lifters: [lifter('20730')] });
     const first = { ...incoming, bodyWeight: 83 };
     const second = { ...incoming, bodyWeight: 84 };
-    const relink = () => link(ctx, { names: [{ nameKey: 'taylor johnson', histories: [history('20730', [sourceRow()])] }] });
+    const relink = (weighed: Row = {}) => link(ctx, { names: [{ nameKey: 'taylor johnson', histories: [history('20730', [sourceRow(weighed)])] }] });
     await upsertResults(ctx, { rows: [first, second] });
     expect(await relink()).toMatchObject({ history: 0, unlinked: 2 });
+    expect(await relink({ bodyWeight: 83 })).toMatchObject({ history: 1, unlinked: 1 });
     const correction = { ...second, total: 165, cjBest: 95 };
     expect(await upsertResults(ctx, { rows: [correction, first] })).toMatchObject({ updated: 1, unchanged: 1 });
-    expect(await relink()).toMatchObject({ history: 1, unlinked: 1 });
+    expect(await relink({ bodyWeight: 83 })).toMatchObject({ changed: 0, history: 1, unlinked: 1 });
     expect(rows('lifting_results').map((r) => [r.total, r.lifterId, r.soleLifterId])).toEqual([[163, '20730', undefined], [165, undefined, undefined]]);
     expect(await upsertResults(ctx, { rows: [first, correction] })).toMatchObject({ unchanged: 2, ambiguous: 1 });
-    expect(await upsertResults(ctx, { rows: [second, first] })).toMatchObject({ updated: 2, ambiguous: 2 });
-    expect(rows('lifting_results').map((r) => r.lifterId)).toEqual([undefined, undefined]);
-    expect(await relink()).toMatchObject({ changed: 0, unlinked: 2 });
+    expect(await upsertResults(ctx, { rows: [second, first] })).toMatchObject({ updated: 1, unchanged: 1, ambiguous: 1 });
+    expect(rows('lifting_results').map((r) => r.lifterId)).toEqual(['20730', undefined]);
+    expect(await relink()).toMatchObject({ changed: 1, unlinked: 2 });
   });
 });
 

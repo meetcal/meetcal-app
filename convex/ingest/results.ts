@@ -11,7 +11,7 @@ import { normalizeFederation } from '../lib/normalize';
 import { sourceIdOf, sport80FederationArg } from '../lib/sport80Sites';
 import { sameEditionDates } from '../lib/dates';
 import { normalizeName } from '../lib/names';
-import { resultKey, unresolvedResult } from '../lib/results';
+import { resultKey, sameResultValues, unresolvedResult, type ResultValues } from '../lib/results';
 import { compareBytes } from '../lib/sort';
 import { natHintKey } from '../lib/viewKeys';
 import { clearedColumns, exceedsShrink, RESULT_COLUMNS } from '../lib/shrinkGuard';
@@ -41,10 +41,6 @@ export function athleteKeys(hints: WriteHint[]): string[] {
 const liftingResult = v.object(liftingResultsFields);
 
 export { resultKey };
-
-type ResultValues = Pick<Doc<'lifting_results'>, (typeof RESULT_COLUMNS)[number]>;
-
-const sameResultValues = (a: ResultValues, b: ResultValues) => RESULT_COLUMNS.every((field) => a[field] === b[field]);
 
 type ResultEntry = ResultValues & Pick<Doc<'lifting_results'>, 'federation' | 'adaptive' | 'wchProvince' | 'wchBirthYear' | 'wchAffiliationConflict'>;
 
@@ -149,8 +145,7 @@ function editionWrites(incoming: IncomingResult[], stored: StoredResult[], merge
   }
   const writes = available.map(({ row, match }) => {
     const next = match && merge ? merge(row, match) : row;
-    const keepLink = !conflict || (match?.identityConflict && sameResultEntry(match, next) && match.date === next.date &&
-      !distinct.some((other) => other !== row && sameSourceResult(next, other)));
+    const keepLink = !conflict || (match?.identityConflict && sameResultEntry(match, next) && match.date === next.date);
     return { next, stored: match, conflict, keepLink };
   });
   return { writes, copies, retained: [...remaining] };
@@ -451,7 +446,7 @@ export const upsertLifters = internalMutation({
 
 export const MAX_LINK_NAMES = 50;
 
-const sourceResultArg = v.object({ date: v.string(), meet: v.string(), age: v.string(), total: v.number(), snatchBest: v.number(), cjBest: v.number() });
+const sourceResultArg = liftingResult.pick('date', 'meet', ...RESULT_COLUMNS).extend({ age: v.string() });
 
 const nameToLink = v.object({
   nameKey: v.string(),
@@ -477,15 +472,7 @@ export const linkLifterResults = internalMutation({
         sources = given;
       }
       const hints: WriteHint[] = [];
-      const proposed = rows.map((row) => linkFor(row, lifters, sources));
-      const links = proposed.map((link, index) => {
-        const row = itemAt(rows, index);
-        if (!row.identityConflict || !link) return link;
-        if (row.identityConflict === 'unmatched' || link.lifterMatch !== 'history') return null;
-        const shared = rows.some((other, i) => i !== index && other.identityConflict !== 'unmatched' && other.eventId === row.eventId && resultKey(other) === resultKey(row) &&
-          sameEditionDates(other.date, row.date) && sameSourceResult(other, row) && proposed[i]?.lifterId === link.lifterId);
-        return shared ? null : link;
-      });
+      const links = rows.map((row) => linkFor(row, lifters, sources));
       const soles = soleLifterIds(rows, links.map((link) => link?.lifterId), lifters);
       rows.forEach((row, index) => {
         const link = links[index] ?? null;

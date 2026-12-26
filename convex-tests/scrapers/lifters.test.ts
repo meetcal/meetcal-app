@@ -132,7 +132,8 @@ describe('the nightly lifter links', () => {
 
   it('reads the rankings of the classes recent unlinked results are in, stores the lifters, and links the name with each lifter’s history', async () => {
     mockApi.rankings.mockResolvedValue([rankingRow('1'), rankingRow('2', { lifter_age: 50 })]);
-    mockApi.athleteResults.mockImplementation(async (id: string) => (id === '1' ? [historyRow()] : []));
+    const attempts = { 'body_weight_(kg)': 94.1, snatch_lift_1: 96, snatch_lift_2: 100, snatch_lift_3: -103, 'c&j_lift_1': 125, 'c&j_lift_2': 130 };
+    mockApi.athleteResults.mockImplementation(async (id: string) => (id === '1' ? [historyRow(attempts)] : []));
     const { ctx, mutations } = fakeCtx({ unlinked, lifters: [{ nameKey: 'taylor johnson', athleteIds: ['1', '2'] }] });
     const answer = await handlerOf<{ dryRun?: boolean }, Dict>(run)(ctx, {});
 
@@ -149,7 +150,7 @@ describe('the nightly lifter links', () => {
       {
         nameKey: 'taylor johnson',
         histories: [
-          { athleteId: '1', results: [{ date: '2026-10-20', meet: 'Kentucky Open', age: "Open Men's 95kg", total: 230, snatchBest: 100, cjBest: 130 }] },
+          { athleteId: '1', results: [{ date: '2026-10-20', meet: 'Kentucky Open', age: "Open Men's 95kg", bodyWeight: 94.1, snatch1: 96, snatch2: 100, snatch3: -103, snatchBest: 100, cj1: 125, cj2: 130, cjBest: 130, total: 230 }] },
           { athleteId: '2', results: [] },
         ],
       },
