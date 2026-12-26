@@ -6,7 +6,7 @@ import {
   fetchAthletesWithSession,
   fetchRecentAthleteHistoryForNames,
 } from "@/lib/database/queries";
-import { saveMeetAthletes } from "@/lib/database/meet-data-saves";
+import { meetAthletesSaved } from "@/lib/database/meet-data-saves";
 import { saveSessionAthletes } from "@/lib/database/session-roster-cache";
 import { ATTEMPT_HISTORY_YEARS, getHistoryCutoffDate } from "@/utils/dateTime";
 import { flushEffects } from "@/test-support/async";
@@ -27,7 +27,7 @@ jest.mock("@/lib/database/athlete-history-store", () => ({
   getAllCachedLiftingResultsForAthletes: jest.fn(async () => ({})),
   athleteHistoriesSaved: jest.fn(),
 }));
-jest.mock("@/lib/database/meet-data-saves", () => ({ saveMeetAthletes: jest.fn(async () => {}) }));
+jest.mock("@/lib/database/meet-data-saves", () => ({ meetAthletesSaved: jest.fn() }));
 jest.mock("@/lib/database/queries", () => ({
   fetchAthletesWithSession: jest.fn(),
   fetchRecentAthleteHistoryForNames: jest.fn(async () => []),
@@ -69,7 +69,7 @@ describe("attempt estimator history fetch", () => {
 
     expect(fetchAthletesWithSession).toHaveBeenCalledTimes(1);
     expect(fetchAthletesWithSession).toHaveBeenCalledWith("test-meet", 1, "Red");
-    expect(saveMeetAthletes).not.toHaveBeenCalled();
+    expect(meetAthletesSaved).not.toHaveBeenCalled();
     expect(saveSessionAthletes).toHaveBeenCalledTimes(1);
     expect(jest.mocked(saveSessionAthletes).mock.calls[0]).toEqual([
       "test-meet",

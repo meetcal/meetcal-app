@@ -43,10 +43,6 @@ export const storedRosterCurrent = (meetId: string) =>
     meetEntryUpdated(meetId, (current) => (current ? { lastSyncTime: Date.now(), athletesSyncedAt: Date.now() } : null)).pipe(Effect.asVoid),
   );
 
-export function markMeetAthletesCurrent(meetId: string): Promise<void> {
-  return promised(storedRosterCurrent(meetId));
-}
-
 export const meetSaveRecorded = (meetId: string, saved: string, entry: () => Partial<MeetIndexEntry>) =>
   meetEntryUpdated(meetId, entry).pipe(
     Effect.catch(logged(`Saved ${saved} payload but failed to update store metadata:`, 'warn')),
@@ -79,10 +75,6 @@ const athletesChanged = Effect.fnUntraced(function* (meetId: string, athletes: L
 
 export const meetAthletesSaved = (meetId: string, athletes: LiftResult[], tag: string | null = null) =>
   inMeetTurn(meetId, athletesChanged(meetId, athletes, tag).pipe(Effect.tapError(logged('Error saving meet athletes:'))));
-
-export function saveMeetAthletes(...asked: Parameters<typeof meetAthletesSaved>): Promise<boolean> {
-  return promised(meetAthletesSaved(...asked));
-}
 
 const liftingResultsChanged = Effect.fnUntraced(function* (meetId: string, results: AthleteMeetResult[]) {
   const key = liftingResultsStorageKey(meetId);

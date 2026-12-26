@@ -1,47 +1,41 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
+import * as Effect from "effect/Effect";
 import React from "react";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
 
 import { showToast } from "@/lib/toast";
 import type { LiftResult } from "@/data/types/athletes";
-import { getMeetData, getMeetSchedule } from "@/lib/database/meet-data-reads";
-import { markMeetAthletesCurrent, saveMeetAthletes } from "@/lib/database/meet-data-saves";
-import { getMeetAthletesTag } from "@/lib/database/offline-store-index";
+import type { MeetName } from "@/data/types/meet";
+import { getMeetSchedule, storedMeetData, type MeetData } from "@/lib/database/meet-data-reads";
+import { meetAthletesSaved, storedRosterCurrent } from "@/lib/database/meet-data-saves";
+import { meetAthletesTag } from "@/lib/database/offline-store-index";
+import { StorageFailed } from "@/lib/device-storage";
+import { reading } from "@/lib/api/meetcal-api";
 import { fetchApiSchedule } from "@/lib/api/meets-api";
-import { fetchAthletesWithSession, fetchRosterTagged } from "@/lib/database/queries";
+import { fetchAthletesWithSession, latestRoster } from "@/lib/database/queries";
 import { isNetworkAvailable, onReconnect } from "@/lib/networkUtils";
 import type { Schedule } from "@/types/schedule";
 import { FRESH_SNAPSHOT_TTL_MS, isSnapshotFresh } from "@/lib/athletes";
 import { rawStoredSchedule } from "@/test-support/stored-schedule";
 import { useScheduleData } from "./useScheduleData";
 import { useStartListData } from "./useStartListData";
-import { flushEffects } from "@/test-support/async";
+import { deferred, flushEffects } from "@/test-support/async";
 
 jest.mock("@/lib/toast", () => ({ showToast: jest.fn() }));
 jest.mock("@/lib/database/meet-data-reads", () => ({
-  getMeetData: jest.fn(),
+  storedMeetData: jest.fn(),
   getMeetSchedule: jest.fn(async () => []),
 }));
 jest.mock("@/lib/database/meet-data-saves", () => ({
   ...jest.requireActual("@/lib/database/meet-data-saves"),
-  saveMeetAthletes: jest.fn(async () => {}),
-  markMeetAthletesCurrent: jest.fn(async () => {}),
+  meetAthletesSaved: jest.fn(),
+  storedRosterCurrent: jest.fn(),
 }));
 jest.mock("@/lib/database/offline-store-index", () => ({
   ...jest.requireActual("@/lib/database/offline-store-index"),
-  getMeetAthletesTag: jest.fn(async () => null),
+  meetAthletesTag: jest.fn(),
 }));
-jest.mock("@/lib/database/queries", () => {
-  const fetchAthletesWithSession = jest.fn();
-  return {
-    fetchAthletesWithSession,
-    fetchRosterTagged: jest.fn(async (meet: string) => ({
-      status: "fresh",
-      value: await fetchAthletesWithSession(meet),
-      tag: null,
-    })),
-  };
-});
+jest.mock("@/lib/database/queries", () => ({ fetchAthletesWithSession: jest.fn(), latestRoster: jest.fn() }));
 jest.mock("@/lib/api/meets-api", () => ({ fetchApiSchedule: jest.fn() }));
 jest.mock("@/lib/networkUtils", () => ({
   isNetworkAvailable: jest.fn(),
@@ -58,10 +52,28 @@ const day = (fullDate: string): Schedule[number] => ({
 const CACHED = { athletes: [lifter("Cached")], schedule: [day("2026-06-20")] };
 const FRESH = { athletes: [lifter("Fresh")], schedule: [day("2026-06-21")] };
 
-type StoredMeet = Awaited<ReturnType<typeof getMeetData>>;
+const stored = (athletes: LiftResult[], athletesSyncedAt: number): MeetData => ({
+  athletes,
+  athletesSyncedAt,
+  schedule: null,
+  lastSyncTime: athletesSyncedAt,
+});
+
+const rosterAsked = (meet: MeetName) =>
+  Effect.promise(() =>
+    fetchAthletesWithSession(meet).then(
+      (value) => () => value,
+      (error: unknown) => () => {
+        throw error;
+      },
+    ),
+  ).pipe(
+    Effect.flatMap(reading),
+    Effect.map((value) => ({ status: "fresh" as const, value, tag: null })),
+  );
 
 function store(athletes: LiftResult[], schedule: Schedule, athletesSyncedAt: number) {
-  jest.mocked(getMeetData).mockResolvedValue({ athletes, athletesSyncedAt } as StoredMeet);
+  jest.mocked(storedMeetData).mockReturnValue(Effect.succeed(stored(athletes, athletesSyncedAt)));
   jest.mocked(getMeetSchedule).mockResolvedValue(schedule);
 }
 
@@ -89,6 +101,10 @@ beforeEach(async () => {
   await AsyncStorage.clear();
   jest.spyOn(console, "info").mockImplementation(() => {});
   jest.mocked(isNetworkAvailable).mockResolvedValue(true);
+  jest.mocked(meetAthletesSaved).mockReturnValue(Effect.succeed(true));
+  jest.mocked(storedRosterCurrent).mockReturnValue(Effect.void);
+  jest.mocked(meetAthletesTag).mockReturnValue(Effect.succeed(null));
+  jest.mocked(latestRoster).mockImplementation(rosterAsked);
   jest.mocked(fetchAthletesWithSession).mockResolvedValue(FRESH.athletes);
   jest.mocked(fetchApiSchedule).mockResolvedValue(FRESH.schedule);
 });
@@ -147,25 +163,25 @@ describe("useStartListData", () => {
     await mount();
     expect(hook.athletes).toEqual(CACHED.athletes);
     expect(hook.loadFailure).toBeNull();
-    expect(saveMeetAthletes).not.toHaveBeenCalled();
+    expect(meetAthletesSaved).not.toHaveBeenCalled();
   });
 
   it("revalidates the saved roster with its tag and keeps it on an unchanged answer", async () => {
     cache(0);
-    jest.mocked(getMeetAthletesTag).mockResolvedValueOnce('"r1"');
-    jest.mocked(fetchRosterTagged).mockResolvedValueOnce({ status: "unchanged", tag: '"r1"' });
+    jest.mocked(meetAthletesTag).mockReturnValueOnce(Effect.succeed('"r1"'));
+    jest.mocked(latestRoster).mockReturnValueOnce(Effect.succeed({ status: "unchanged", tag: '"r1"' }));
     await mount();
-    expect(fetchRosterTagged).toHaveBeenCalledWith("Meet A", '"r1"');
+    expect(latestRoster).toHaveBeenCalledWith("Meet A", '"r1"');
     expect(hook.athletes).toEqual(CACHED.athletes);
-    expect(markMeetAthletesCurrent).toHaveBeenCalledWith("Meet A");
-    expect(saveMeetAthletes).not.toHaveBeenCalled();
+    expect(storedRosterCurrent).toHaveBeenCalledWith("Meet A");
+    expect(meetAthletesSaved).not.toHaveBeenCalled();
   });
 
   it("asks without a tag when no roster is saved", async () => {
     store([], [], 0);
     await mount();
-    expect(getMeetAthletesTag).not.toHaveBeenCalled();
-    expect(fetchRosterTagged).toHaveBeenCalledWith("Meet A", null);
+    expect(meetAthletesTag).not.toHaveBeenCalled();
+    expect(latestRoster).toHaveBeenCalledWith("Meet A", null);
   });
 
   it("serves a just-written snapshot without going to the network", async () => {
@@ -181,7 +197,7 @@ describe("useStartListData", () => {
     await mount();
     expect(hook.athletes).toEqual(FRESH.athletes);
     expect(hook.schedule).toEqual(FRESH.schedule);
-    expect(saveMeetAthletes).toHaveBeenCalledWith("Meet A", FRESH.athletes, null);
+    expect(meetAthletesSaved).toHaveBeenCalledWith("Meet A", FRESH.athletes, null);
     expect(rawStoredSchedule("Meet A")).toEqual(FRESH.schedule);
   });
 
@@ -261,29 +277,110 @@ describe("useStartListData", () => {
   });
 
   it("does not let a slower load for the previous meet overwrite the new one", async () => {
-    let resolveA!: (value: unknown) => void;
+    const meetA = deferred<MeetData>();
     jest
-      .mocked(getMeetData)
-      .mockImplementationOnce(() => new Promise((resolve) => (resolveA = resolve)) as never)
-      .mockResolvedValue({
-        athletes: [lifter("B")],
-        athletesSyncedAt: Date.now(),
-      } as StoredMeet);
+      .mocked(storedMeetData)
+      .mockReturnValueOnce(Effect.promise(() => meetA.promise))
+      .mockReturnValue(Effect.succeed(stored([lifter("B")], Date.now())));
     jest.mocked(getMeetSchedule).mockResolvedValue([day("2026-07-01")]);
     await mount("Meet A");
     act(() => tree?.update(<Harness meet="Meet B" />));
     await flushEffects();
     await act(async () => {
-      resolveA({ athletes: [lifter("A")], athletesSyncedAt: Date.now() });
+      meetA.resolve(stored([lifter("A")], Date.now()));
     });
     await flushEffects();
     expect(hook.athletes).toEqual([lifter("B")]);
+  });
+
+  it("shows the saved roster when the stored schedule cannot be read", async () => {
+    cache(0);
+    const warned = jest.spyOn(console, "warn").mockImplementation(() => {});
+    jest.mocked(getMeetSchedule).mockRejectedValue(new Error("damaged"));
+    jest.mocked(isNetworkAvailable).mockResolvedValue(false);
+    await mount();
+    expect(hook.loading).toBe(false);
+    expect(hook.athletes).toEqual(CACHED.athletes);
+    expect(hook.schedule).toEqual([]);
+    expect(warned).toHaveBeenCalledWith("Could not read the stored schedule", expect.anything());
+  });
+
+  it("shows the new roster when it could not be stored", async () => {
+    cache(0);
+    const warned = jest.spyOn(console, "warn").mockImplementation(() => {});
+    jest.mocked(meetAthletesSaved).mockReturnValue(Effect.fail(new StorageFailed({ message: "full", cause: new Error("full") })));
+    await mount();
+    expect(hook.athletes).toEqual(FRESH.athletes);
+    expect(warned).toHaveBeenCalledWith("Could not store the roster", expect.anything());
+  });
+
+  it("neither toasts nor saves for a pull-to-refresh left behind by closing the screen", async () => {
+    cache(Date.now());
+    await mount();
+    const roster = deferred<LiftResult[]>();
+    jest.mocked(fetchAthletesWithSession).mockReturnValue(roster.promise);
+    act(() => void hook.refresh());
+    await flushEffects();
+    expect(fetchAthletesWithSession).toHaveBeenCalledTimes(1);
+    act(() => tree?.unmount());
+    tree = undefined;
+    roster.reject(new Error("timeout"));
+    await flushEffects();
+    expect(showToast).not.toHaveBeenCalled();
+    expect(meetAthletesSaved).not.toHaveBeenCalled();
+  });
+
+  it("finishes storing a roster that arrived before the screen closed", async () => {
+    cache(0);
+    const disk = deferred<boolean>();
+    const written = jest.fn();
+    jest.mocked(meetAthletesSaved).mockReturnValue(Effect.promise(() => disk.promise).pipe(Effect.tap(() => Effect.sync(written))));
+    await mount();
+    expect(hook.athletes).toEqual(FRESH.athletes);
+    act(() => tree?.unmount());
+    tree = undefined;
+    disk.resolve(true);
+    await flushEffects();
+    expect(written).toHaveBeenCalledTimes(1);
+  });
+
+  it("ends a pull-to-refresh that a reconnect replaced, and shows only the newer answer", async () => {
+    store([], [], 0);
+    jest.mocked(isNetworkAvailable).mockResolvedValue(false);
+    await mount();
+    const reconnected = jest.mocked(onReconnect).mock.calls.at(-1)?.[0];
+    jest.mocked(isNetworkAvailable).mockResolvedValue(true);
+    const pulled = deferred<LiftResult[]>();
+    jest.mocked(fetchAthletesWithSession).mockReturnValueOnce(pulled.promise);
+    act(() => void hook.refresh());
+    await flushEffects();
+    expect(hook.refreshing).toBe(true);
+    act(() => reconnected?.());
+    await flushEffects();
+    expect(hook.refreshing).toBe(false);
+    await act(async () => pulled.resolve([lifter("Late")]));
+    await flushEffects();
+    expect(hook.athletes).toEqual(FRESH.athletes);
+    expect(meetAthletesSaved).toHaveBeenCalledTimes(1);
+  });
+
+  it("reports a bug met during a pull-to-refresh and stops the spinner", async () => {
+    cache(Date.now());
+    await mount();
+    const reported = jest.spyOn(console, "error").mockImplementation(() => {});
+    const bug = new TypeError("not a function");
+    jest.mocked(latestRoster).mockReturnValue(Effect.die(bug));
+    await act(async () => {
+      await hook.refresh();
+    });
+    expect(reported).toHaveBeenCalledWith("Pull to refresh failed:", bug);
+    expect(hook.refreshing).toBe(false);
   });
 
   it("shows nothing and stops loading with no meet", async () => {
     await mount(null);
     expect(hook.loading).toBe(false);
     expect(hook.athletes).toEqual([]);
-    expect(getMeetData).not.toHaveBeenCalled();
+    expect(storedMeetData).not.toHaveBeenCalled();
   });
 });

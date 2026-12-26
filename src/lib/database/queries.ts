@@ -11,7 +11,7 @@ import type { ReadFailure } from '@/lib/api/meetcal-api';
 import { fetchApiAthletes, fetchApiAthletesWithSession, plainRoster, taggedRoster } from '@/lib/api/meets-api';
 import type { TaggedAnswer } from '@/lib/api/revalidated-reads';
 import { fetchApiRecentResultsByNames, fetchAthlete, searchApi, type AthleteRequest } from '@/lib/api/results-api';
-import { promised, thrownError } from '@/lib/effects';
+import { thrownError } from '@/lib/effects';
 
 const athletesWithSessionInFlight = new Map<string, Promise<LiftResult[]>>();
 
@@ -44,7 +44,7 @@ export async function fetchAthletesWithSession(
   return request;
 }
 
-type RosterAnswer = TaggedAnswer<LiftResult[]>;
+export type RosterAnswer = TaggedAnswer<LiftResult[]>;
 
 const rosterInFlight = new Map<string, Promise<Result.Result<RosterAnswer, ReadFailure>>>();
 
@@ -74,10 +74,6 @@ export const latestRoster = (meet: MeetName, knownTag: string | null): Effect.Ef
     rosterInFlight.set(key, read);
     return Effect.promise(() => read).pipe(Effect.flatMap(Effect.fromResult));
   });
-
-export function fetchRosterTagged(meet: MeetName, knownTag: string | null): Promise<RosterAnswer> {
-  return promised(latestRoster(meet, knownTag));
-}
 
 async function fetchAthletes(meet: MeetName): Promise<LiftResult[]> {
   return fetchApiAthletes(meet);

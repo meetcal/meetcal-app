@@ -10,11 +10,12 @@ import { historyDownloadPlanned, historySynced, historySyncedAt, pendingHistory,
 import { cachedMeetsListCleared, meetAccessTouched, oldMeetDataCleanedUp } from '@/lib/database/meet-cache-eviction';
 import { implicitMeetDataCleared } from '@/lib/database/meet-data-clears';
 import { downloadForgotten, downloadRecorded, recordedDownloads } from '@/lib/database/meet-downloads-registry';
-import { storedMeetResults } from '@/lib/database/meet-data-reads';
-import { meetLiftingResultsSaved } from '@/lib/database/meet-data-saves';
-import { meetAthletesSyncedAt, meetEntryUpdated } from '@/lib/database/offline-store-index';
+import { storedMeetData, storedMeetResults } from '@/lib/database/meet-data-reads';
+import { meetAthletesSaved, meetLiftingResultsSaved, storedRosterCurrent } from '@/lib/database/meet-data-saves';
+import { meetAthletesSyncedAt, meetAthletesTag, meetEntryUpdated } from '@/lib/database/offline-store-index';
 import { storedYearBests, yearBestsSaved } from '@/lib/database/package-bests-snapshot';
 import { packageEtagCleared, packageEtagSaved, storedPackageEtag } from '@/lib/database/package-etags';
+import { latestRoster } from '@/lib/database/queries';
 import { promised } from '@/lib/effects';
 
 const promising =
@@ -24,6 +25,11 @@ const promising =
 
 export const saveAthleteHistoryBatch = promising(athleteHistoriesSaved);
 export const findAthleteNamesWithoutHistory = promising(namesWithoutHistory);
+export const getMeetData = promising(storedMeetData);
+export const saveMeetAthletes = promising(meetAthletesSaved);
+export const markMeetAthletesCurrent = promising(storedRosterCurrent);
+export const getMeetAthletesTag = promising(meetAthletesTag);
+export const fetchRosterTagged = promising(latestRoster);
 export const saveMeetLiftingResults = promising(meetLiftingResultsSaved);
 export const getMeetLiftingResults = promising(storedMeetResults);
 export const clearImplicitMeetData = promising(implicitMeetDataCleared);

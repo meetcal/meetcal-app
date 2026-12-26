@@ -77,10 +77,6 @@ export const storedMeetData = Effect.fnUntraced(
   (work) => work.pipe(Effect.tapError(logged('Error getting meet data:'))),
 );
 
-export function getMeetData(meetId: MeetName): Promise<MeetData> {
-  return promised(storedMeetData(meetId));
-}
-
 export const storedMeetResults = (meetId: MeetName) =>
   storedLiftingResults(liftingResultsStorageKey(meetId)).pipe(
     Effect.catch(loggedAs<AthleteMeetResult[]>([], 'Error getting meet lifting results:')),

@@ -1,3 +1,4 @@
+import * as Effect from "effect/Effect";
 import React from "react";
 import { Alert, Animated, Pressable, ScrollView, TextInput } from "react-native";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
@@ -6,7 +7,7 @@ import StartListScreen from "@/components/start-list/StartListScreen";
 import type { PillFilterConfig } from "@/components/ui/filters";
 import type { LifterPick } from "@/lib/athlete-selection";
 import type { LiftResult } from "@/data/types/athletes";
-import { getMeetData } from "@/lib/database/meet-data-reads";
+import { storedMeetData } from "@/lib/database/meet-data-reads";
 import { loadBests } from "@/lib/athlete-bests";
 import { startListAthleteKey } from "@/lib/start-list-utils";
 import { showToast } from "@/lib/toast";
@@ -130,10 +131,7 @@ jest.mock("expo-router", () => ({
   useRouter: () => ({ push: mockPush }),
   useNavigation: () => ({ setOptions: jest.fn() }),
 }));
-jest.mock("@/lib/database/meet-data-reads", () => ({ getMeetData: jest.fn() }));
-jest.mock("@/lib/database/meet-data-saves", () => ({
-  saveMeetAthletes: jest.fn(async () => {}),
-}));
+jest.mock("@/lib/database/meet-data-reads", () => ({ storedMeetData: jest.fn() }));
 jest.mock("@/lib/database/queries", () => ({
   fetchAthletesWithSession: jest.fn(async () => []),
 }));
@@ -231,11 +229,9 @@ beforeEach(() => {
   mockSubscription.isSubscribed = true;
   mockWindow.width = 393;
   mockRequireAuth.mockImplementation(() => true);
-  jest.mocked(getMeetData).mockImplementation(async (meet: string) => ({
-    athletes: ROSTERS[meet] ?? [],
-    schedule: [],
-    athletesSyncedAt: 0,
-  }) as unknown as Awaited<ReturnType<typeof getMeetData>>);
+  jest.mocked(storedMeetData).mockImplementation((meet) =>
+    Effect.succeed({ athletes: ROSTERS[meet] ?? [], schedule: [], athletesSyncedAt: 0, lastSyncTime: 0 }),
+  );
   jest.spyOn(Alert, "alert").mockImplementation(() => {});
   jest.spyOn(console, "info").mockImplementation(() => {});
 });

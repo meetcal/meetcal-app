@@ -9,6 +9,7 @@ import type {
   ResourceRevalidation,
   ResourceSource,
 } from "@/lib/data/mutable-resource";
+import { viewAtom } from "@/lib/data/view-atom";
 import { attempting, thrownError } from "@/lib/effects";
 
 export type ResourceView<T> = {
@@ -70,7 +71,7 @@ const failureMessage = (error: unknown) => (error instanceof Error ? error.messa
 
 export function idleResourceAtoms<T>(initialData: T): ResourceAtoms<T> {
   return {
-    view: Atom.make(blankView(initialData, false)),
+    view: viewAtom(blankView(initialData, false)),
     whileOpen: Effect.never,
     refreshed: () => Effect.succeed(true),
   };
@@ -82,7 +83,7 @@ export function resourceAtoms<T, TParams extends readonly unknown[]>(
   initialData: T,
 ): ResourceAtoms<T> {
   const key = resource.getKey(...params);
-  const view = Atom.make(blankView(initialData, true));
+  const view = viewAtom(blankView(initialData, true));
   let isOpen = false;
   const change = (next: (current: ResourceView<T>) => ResourceView<T>) => Atom.update(view, next);
 

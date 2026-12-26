@@ -5,7 +5,6 @@ import { setApiTransportForTests } from "@/lib/api/transport";
 import { athleteHistoryDownloaded, HISTORY_DEFERRED_RETRY_DELAY_MS, type HistoryPass } from "@/lib/database/athlete-history-download";
 import { HISTORY_REFRESH_TTL_MS, pendingNamesSaved } from "@/lib/database/history-download-state";
 import { clearMeetData } from "@/lib/database/meet-data-clears";
-import { saveMeetAthletes } from "@/lib/database/meet-data-saves";
 import { prefetchMeetData } from "@/lib/database/meet-manager";
 import { athletesStorageKey, ATHLETE_HISTORY_KEY_PREFIX, liftingResultsStorageKey } from "@/lib/database/offline-storage-keys";
 import { PACKAGE_ETAG_STORAGE_KEY } from "@/lib/database/package-etags";
@@ -16,6 +15,7 @@ import { apiFailure } from "@/test-support/recording-transport";
 import { clearStorage, failNextWriteOf, isStored, seedStorage, storedJson, storedKeys } from "@/test-support/stored";
 import { subscribeTestUser } from "@/test-support/subscriber";
 import { resultRow } from "@/test-support/wire-rows";
+import { saveMeetAthletes } from "@/test-support/promised";
 
 const MEET = "Download Meet";
 const PENDING_KEY = "@meet_history_pending_v1";
