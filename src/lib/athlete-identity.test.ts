@@ -10,10 +10,12 @@ import { athlete, byNames, recent } from '../../convex/results';
 import { resultsByNames } from '@/lib/api/results-api';
 import { setApiTransportForTests } from '@/lib/api/transport';
 import { rowsForRequest } from '@/lib/athlete-results-route';
-import { athleteHistoriesSaved, getAllCachedLiftingResultsForAthlete } from '@/lib/database/athlete-history-store';
-import { markMeetExplicitlyDownloaded, planAthleteHistory, runAthleteHistory, saveMeetAthletes } from '@/test-support/promised';
+import { athleteHistoriesSaved } from '@/lib/database/athlete-history-store';
+import {
+  fetchAthlete, getAllCachedLiftingResultsForAthlete, markMeetExplicitlyDownloaded, planAthleteHistory, runAthleteHistory, saveMeetAthletes,
+} from '@/test-support/promised';
 import { calculateEstimates } from '@/lib/attempt-estimator';
-import { fetchAthleteResults, fetchRecentAthleteHistoryForNames } from '@/lib/database/queries';
+import { fetchRecentAthleteHistoryForNames } from '@/lib/database/queries';
 import { deriveDownloadedBests, emptyBests } from '@/lib/year-bests';
 import { itemAt } from '@/test-support/checked-access';
 import { subscribeTestUser } from '@/test-support/subscriber';
@@ -63,7 +65,7 @@ afterEach(() => {
 
 it('keeps the two histories and bests separate from the server through the offline store', async () => {
   installHistory();
-  await expect(fetchAthleteResults({ name })).resolves.toMatchObject({ kind: 'choose', lifters: expect.any(Array) });
+  await expect(fetchAthlete({ name })).resolves.toMatchObject({ kind: 'choose', lifters: expect.any(Array) });
   const results = await Effect.runPromise(resultsByNames([name], roster));
   await Effect.runPromise(athleteHistoriesSaved([{ name, results }]));
   const cached = await getAllCachedLiftingResultsForAthlete(name);
@@ -74,10 +76,10 @@ it('keeps the two histories and bests separate from the server through the offli
     ['111111', 'a', 90, 100, 190],
     ['222222', 'b', 85, 115, 200],
   ] as const) {
-    const online = await fetchAthleteResults({ name, membership });
+    const online = await fetchAthlete({ name, membership });
     const yearBests = { snatch_best, cj_best, total };
     expect(online).toMatchObject({ kind: 'results', lifter: { id: lifter }, rows: [{ lifter_id: lifter }], yearBests });
-    expect(await fetchAthleteResults({ name, lifter })).toEqual(online);
+    expect(await fetchAthlete({ name, lifter })).toEqual(online);
     const own = rowsForRequest(cached, { name, membership });
     expect(own).toEqual(rowsForRequest(cached, { name, lifter }));
     expect(deriveDownloadedBests(own)).toEqual(yearBests);
@@ -94,7 +96,7 @@ it('carries a verified member’s unclaimed results into downloads and recent hi
   const other = { ...open, soleLifterId: 'b', meet: 'Other owner' };
   installHistory([open, other, result('b', 100, 120)]);
   const request = { name, membership: '111111' };
-  const online = await fetchAthleteResults(request);
+  const online = await fetchAthlete(request);
   if (online.kind !== 'results') throw new Error('Expected the verified member');
   const results = await Effect.runPromise(resultsByNames([name], roster));
   await Effect.runPromise(athleteHistoriesSaved([{ name, results }]));
@@ -110,7 +112,7 @@ it('carries a verified member’s unclaimed results into downloads and recent hi
 
 it.each(['7', '482913', 'noid:Spring Open:3'])('shows a name’s only lifter for a start-list number that names nobody (%s), online and offline', async (memberId) => {
   installHistory([{ ...result('a', 90, 100), snatch1: 85, snatch2: 90 }]);
-  const online = await fetchAthleteResults({ name, membership: memberId });
+  const online = await fetchAthlete({ name, membership: memberId });
   expect(online).toMatchObject({ kind: 'results', rows: [{ total: 190 }] });
   const rows = await Effect.runPromise(resultsByNames([name], new Map([[nameKey, new Set([memberId, '111111', '222222'])]])));
   await Effect.runPromise(athleteHistoriesSaved([{ name, results: rows }]));
@@ -205,7 +207,7 @@ it('rejects invalid weights in the selected history', async () => {
     kind: 'results', lifter: null, json: '[]', prs: { current: { snatch: null, cj: null, total: null } },
     year_bests: { best_snatch: -3, best_cj: 50, best_total: 120 },
   }));
-  await expect(fetchAthleteResults({ name })).rejects.toThrow(/year_bests.best_snatch/);
+  await expect(fetchAthlete({ name })).rejects.toThrow(/year_bests.best_snatch/);
 });
 
 it('keeps matching lifts from separate undated meets in the CLI fixture distinct', () => {
@@ -226,7 +228,7 @@ it('keeps every division and PR offset while counting attempts once in the app, 
     expect(JSON.parse(answer.json)).toEqual(performances);
     return answer;
   });
-  const history = await fetchAthleteResults({ name, lifter: 'a' });
+  const history = await fetchAthlete({ name, lifter: 'a' });
   if (history.kind !== 'results') throw new Error('Expected a selected athlete');
   expect(history.rows).toHaveLength(3);
   expect(history.prs.total).toBe(2);
