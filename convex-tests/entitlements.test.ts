@@ -9,7 +9,6 @@ import {
   releaseRefresh,
   knownUserIds,
   syncedSince,
-  ENTITLEMENT_REFRESH_INTERVAL_MS,
   entitlementFromSubscriber,
   MAX_WEBHOOK_USER_IDS,
   refresh,
@@ -20,6 +19,10 @@ import {
   webhookUserIds,
 } from '../convex/entitlements';
 import { isLive } from '../convex/apiTokens';
+import { pass } from '../convex/accessPass';
+import { ENTITLEMENT_REFRESH_INTERVAL_MS, INACTIVE_REFRESH_INTERVAL_MS } from '../convex/lib/access';
+import { statusOf } from './support/errors';
+import { clerk } from './support/identity';
 import { fakeMutationCtx, handlerOf } from './support/fakeDb';
 import { itemAt } from '../convex/lib/json';
 
@@ -181,7 +184,7 @@ describe('the stored entitlement', () => {
     const later = NOW + ENTITLEMENT_REFRESH_INTERVAL_MS;
     await claim(db.ctx, { userId: A, now: later });
     await release(db.ctx, { userId: A, claimedAt: NOW });
-    expect(await claim(db.ctx, { userId: A, now: later + 1 })).toEqual({ claimed: false, active: false });
+    expect(await statusOf(claim(db.ctx, { userId: A, now: later + 1 }))).toBe(503);
     await release(db.ctx, { userId: A, claimedAt: later });
     expect(await claim(db.ctx, { userId: A, now: later + 1 })).toEqual({ claimed: true, claimedAt: later + 1 });
   });
@@ -190,7 +193,7 @@ describe('the stored entitlement', () => {
     const claim = handlerOf<{ userId: string; now: number }, Record<string, unknown>>(claimRefresh);
     const db = fakeMutationCtx();
     expect(await claim(db.ctx, { userId: A, now: NOW })).toEqual({ claimed: true, claimedAt: NOW });
-    expect(await claim(db.ctx, { userId: A, now: NOW + 1 })).toEqual({ claimed: false, active: false });
+    expect(await statusOf(claim(db.ctx, { userId: A, now: NOW + 1 }))).toBe(503);
     expect(await claim(db.ctx, { userId: 'user_b', now: NOW + 1 })).toEqual({ claimed: true, claimedAt: NOW + 1 });
     expect(await claim(db.ctx, { userId: A, now: NOW + ENTITLEMENT_REFRESH_INTERVAL_MS })).toEqual({ claimed: true, claimedAt: NOW + ENTITLEMENT_REFRESH_INTERVAL_MS });
     expect(db.rows('entitlements')).toEqual([]);
@@ -287,6 +290,178 @@ describe('RevenueCat calls', () => {
     expect(fetchMock.mock.calls[0][0]).toBe(`https://api.revenuecat.com/v1/subscribers/${A}`);
   });
 
+  it.each(['purchase', 'restore'])('keeps a concurrent sign-in pending during %s, then serves the first retry', async (kind) => {
+    const db = fakeMutationCtx({
+      access_passes: [{ current: 'today', previous: 'yesterday', rotatedAt: NOW }],
+      entitlements: kind === 'restore' ? [{ userId: A, active: false, expiresAt: null, productId: null }] : [],
+    });
+    const ctx = actionCtx(db, clerk(A));
+    const run = () => handlerOf(refresh)(ctx, {});
+    const getPass = (user: string) => handlerOf(pass)({ ...db.ctx, ...actionCtx(db, clerk(user)) }, {});
+    const started = Promise.withResolvers<void>();
+    const pending = Promise.withResolvers<void>();
+    fetchMock.mockImplementationOnce(async () => {
+      started.resolve();
+      await pending.promise;
+      return answer(200, subscriber({ Subscriptions: { expires_date: null, product_identifier: 'lifetime' } }));
+    });
+    const first = run();
+    await started.promise;
+    const concurrent = await statusOf(run());
+    const during = await statusOf(getPass(A));
+    pending.resolve();
+    expect(await first).toEqual({ active: true });
+    expect([concurrent, during]).toEqual([503, 503]);
+    expect(await getPass(A)).toMatchObject({ pass: 'today' });
+    expect(await run()).toEqual({ active: true });
+    expect(await statusOf(getPass('user_b'))).toBe(403);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([true, false])('keeps the newer webhook decision (%s) for two requests in the same millisecond', async (active) => {
+    const db = fakeMutationCtx({ access_passes: [{ current: 'today', previous: null, rotatedAt: NOW }] });
+    const ctx = actionCtx(db, clerk(A));
+    jest.spyOn(Date, 'now').mockReturnValue(NOW);
+    const paid = subscriber({ Subscriptions: { expires_date: null, product_identifier: 'lifetime' } });
+    fetchMock.mockImplementationOnce(async () => {
+      fetchMock.mockResolvedValueOnce(answer(200, active ? paid : subscriber({})));
+      const body = JSON.stringify({ event: { type: 'INITIAL_PURCHASE', app_user_id: A } });
+      expect((await webhook(ctx, request('Bearer hook-secret', body))).status).toBe(200);
+      return answer(200, active ? subscriber({}) : paid);
+    });
+    expect(await handlerOf(refresh)(ctx, {})).toEqual({ active });
+    const result = handlerOf(pass)({ ...db.ctx, ...ctx }, {});
+    if (active) expect(await result).toMatchObject({ pass: 'today' });
+    else expect(await statusOf(result)).toBe(403);
+  });
+
+  const lifetime = subscriber({ Subscriptions: { expires_date: null, product_identifier: 'lifetime' } });
+  const activeRow = { userId: A, active: true, expiresAt: null, productId: 'lifetime' };
+  const event = (...ids: string[]) => request('Bearer hook-secret', JSON.stringify({ event: { app_user_id: ids[0], aliases: ids.slice(1) } }));
+  const passFor = (db: ReturnType<typeof fakeMutationCtx>, user: string) => handlerOf(pass)({ ...db.ctx, ...actionCtx(db, clerk(user)) }, {});
+  const withPasses = { access_passes: [{ current: 'today', previous: null, rotatedAt: NOW }] };
+
+  it.each(['webhook', 'refresh'])('stores a refund a held %s confirmed even though a newer check failed', async (asker) => {
+    const db = fakeMutationCtx({ ...withPasses, entitlements: [activeRow], entitlement_syncs: [{ userId: A, syncedAt: 1 }] });
+    const ctx = actionCtx(db, clerk(A));
+    fetchMock.mockImplementationOnce(async () => {
+      fetchMock.mockResolvedValueOnce(answer(503, {}));
+      expect((await webhook(ctx, event(A))).status).toBe(500);
+      return answer(200, subscriber({}));
+    });
+    if (asker === 'webhook') expect((await webhook(ctx, event(A))).status).toBe(200);
+    else expect(await statusOf(handlerOf(refresh)(ctx, {}))).toBe(503);
+    expect(db.rows('entitlements')).toEqual([expect.objectContaining({ active: false })]);
+    expect(await statusOf(passFor(db, A))).toBe(403);
+    expect(await handlerOf(refresh)(ctx, {})).toEqual({ active: true });
+    expect(await passFor(db, A)).toMatchObject({ pass: 'today' });
+  });
+
+  it('keeps a newer check pending when an older one finds no subscription', async () => {
+    const db = fakeMutationCtx(withPasses);
+    const ctx = actionCtx(db, clerk(A));
+    const newerAsked = Promise.withResolvers<void>();
+    const newerAnswer = Promise.withResolvers<void>();
+    let newer!: Promise<Response>;
+    fetchMock.mockImplementationOnce(async () => {
+      fetchMock.mockImplementationOnce(async () => {
+        newerAsked.resolve();
+        await newerAnswer.promise;
+        return answer(200, lifetime);
+      });
+      newer = webhook(ctx, event(A));
+      await newerAsked.promise;
+      return answer(200, subscriber({}));
+    });
+    expect(await statusOf(handlerOf(refresh)(ctx, {}))).toBe(503);
+    expect(await statusOf(passFor(db, A))).toBe(503);
+    newerAnswer.resolve();
+    expect((await newer).status).toBe(200);
+    expect(await passFor(db, A)).toMatchObject({ pass: 'today' });
+  });
+
+  it('asks again about a purchase made seconds after a confirmed negative, without waiting for its webhook', async () => {
+    const db = fakeMutationCtx(withPasses);
+    const run = () => handlerOf(refresh)(actionCtx(db, clerk(A)), {});
+    const clock = jest.spyOn(Date, 'now').mockReturnValue(NOW);
+    fetchMock.mockResolvedValueOnce(answer(200, subscriber({})));
+    expect(await run()).toEqual({ active: false });
+    clock.mockReturnValue(NOW + INACTIVE_REFRESH_INTERVAL_MS - 1);
+    expect(await run()).toEqual({ active: false });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    clock.mockReturnValue(NOW + INACTIVE_REFRESH_INTERVAL_MS);
+    expect(await run()).toEqual({ active: true });
+    expect(await passFor(db, A)).toMatchObject({ pass: 'today' });
+  });
+
+  it('keeps the later claim of two answers asked for in the same millisecond, whichever lands last', async () => {
+    const put = handlerOf<Record<string, unknown>, unknown>(store);
+    const refund = { userId: A, active: false, expiresAt: null, productId: null, syncedAt: NOW, claimedAt: 2 };
+    for (const arrivals of [[{ ...activeRow, syncedAt: NOW, claimedAt: 1 }, refund], [refund, { ...activeRow, syncedAt: NOW, claimedAt: 1 }]]) {
+      const db = fakeMutationCtx({ entitlements: [activeRow], entitlement_syncs: [{ userId: A, syncedAt: 1, lastClaimedAt: 3, verification: 'failed' }] });
+      for (const arrival of arrivals) await put(db.ctx, arrival);
+      expect(db.rows('entitlements')).toEqual([expect.objectContaining({ active: false })]);
+    }
+  });
+
+  it('leaves a newer check pending when an action from before claims existed stores its answer', async () => {
+    const db = fakeMutationCtx({ entitlement_syncs: [{ userId: A, syncedAt: 0, lastClaimedAt: 2, verification: 'pending' }] });
+    const answered = await handlerOf<Record<string, unknown>, unknown>(store)(db.ctx, { userId: A, active: false, expiresAt: null, productId: null, syncedAt: 1 });
+    expect(answered).toMatchObject({ settled: false });
+    expect(db.rows('entitlement_syncs')).toEqual([expect.objectContaining({ verification: 'pending' })]);
+  });
+
+  it('settles the latest check when an answer asked for after it is already stored', async () => {
+    const put = handlerOf<Record<string, unknown>, unknown>(store);
+    const db = fakeMutationCtx({ entitlement_syncs: [{ userId: A, syncedAt: 0, lastClaimedAt: 2, verification: 'pending' }] });
+    const inactive = { userId: A, active: false, expiresAt: null, productId: null };
+    expect(await put(db.ctx, { ...inactive, syncedAt: 20, claimedAt: 1 })).toMatchObject({ settled: false });
+    expect(await put(db.ctx, { ...inactive, active: true, syncedAt: 10, claimedAt: 2 })).toMatchObject({ active: false, settled: true });
+    expect(db.rows('entitlement_syncs')).toEqual([{ userId: A, syncedAt: 20, lastClaimedAt: 2, syncedClaim: 1 }]);
+  });
+
+  it('webhook: holds every account a transfer names as pending while the first is asked about', async () => {
+    const db = fakeMutationCtx(withPasses);
+    const ctx = actionCtx(db, clerk('user_b'));
+    fetchMock.mockImplementationOnce(async () => {
+      expect(await statusOf(passFor(db, 'user_b'))).toBe(503);
+      expect(await statusOf(handlerOf(refresh)(ctx, {}))).toBe(503);
+      return answer(200, subscriber({}));
+    });
+    expect((await webhook(ctx, event(A, 'user_b'))).status).toBe(200);
+    expect(await passFor(db, 'user_b')).toMatchObject({ pass: 'today' });
+    expect(await statusOf(passFor(db, A))).toBe(403);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('webhook: one account it cannot claim does not hold back the others', async () => {
+    const db = fakeMutationCtx();
+    const ctx = actionCtx(db);
+    const runMutation = async (ref: unknown, args: unknown) =>
+      (args as { userId: string }).userId === A ? Promise.reject(new Error('conflict')) : ctx.runMutation(ref, args);
+    expect((await webhook({ ...ctx, runMutation }, event(A, 'user_b'))).status).toBe(500);
+    expect(db.rows('entitlements')).toEqual([expect.objectContaining({ userId: 'user_b', active: true })]);
+  });
+
+  it('returns a confirmed negative through the throttle until a delayed webhook updates it', async () => {
+    const db = fakeMutationCtx({ access_passes: [{ current: 'today', previous: null, rotatedAt: NOW }] });
+    const ctx = actionCtx(db, clerk(A));
+    const run = () => handlerOf(refresh)(ctx, {});
+    fetchMock.mockResolvedValueOnce(answer(200, subscriber({})));
+    expect(await run()).toEqual({ active: false });
+    expect(await run()).toEqual({ active: false });
+    expect(await statusOf(handlerOf(pass)({ ...db.ctx, ...ctx }, {}))).toBe(403);
+    const body = JSON.stringify({ event: { type: 'INITIAL_PURCHASE', app_user_id: A } });
+    fetchMock.mockImplementationOnce(async () => {
+      expect(await statusOf(run())).toBe(503);
+      expect(await statusOf(handlerOf(pass)({ ...db.ctx, ...ctx }, {}))).toBe(503);
+      return answer(200, subscriber({ Subscriptions: { expires_date: null, product_identifier: 'lifetime' } }));
+    });
+    expect((await webhook(ctx, request('Bearer hook-secret', body))).status).toBe(200);
+    expect(await handlerOf(pass)({ ...db.ctx, ...ctx }, {})).toMatchObject({ pass: 'today' });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
   it('refresh: a failed RevenueCat call does not throttle the next one (#568)', async () => {
     const db = fakeMutationCtx();
     const run = () => handlerOf(refresh)(actionCtx(db, { subject: A, issuer: 'https://clerk.example.com' }), {});
@@ -346,7 +521,7 @@ describe('RevenueCat calls', () => {
     });
     const db = fakeMutationCtx();
     expect(await handlerOf(sync)(actionCtx(db), { userId: A })).toMatchObject({ active: false });
-    expect(db.rows('entitlement_syncs')).toEqual([{ userId: A, syncedAt: 1_000 }]);
+    expect(db.rows('entitlement_syncs')).toEqual([{ userId: A, syncedAt: 1_000, lastClaimedAt: 1_000, syncedClaim: 1_000 }]);
     process.env.REVENUECAT_COUNT_SANDBOX = 'true';
     try {
       expect(await handlerOf(sync)(actionCtx(db), { userId: A })).toMatchObject({ active: true });
@@ -357,7 +532,8 @@ describe('RevenueCat calls', () => {
 
   it('refuses without a key, and keeps the error a failed store throws', async () => {
     const lost = new Error('store failed');
-    const failingStore = { runMutation: async () => Promise.reject(lost) };
+    const ctx = actionCtx(fakeMutationCtx());
+    const failingStore = { runMutation: async (ref: unknown, args: unknown) => getFunctionName(ref as never) === 'entitlements:store' ? Promise.reject(lost) : ctx.runMutation(ref, args) };
     await expect(handlerOf(sync)(failingStore, { userId: A })).rejects.toBe(lost);
     delete process.env.REVENUECAT_SECRET_API_KEY;
     const refused: unknown = await handlerOf(sync)(actionCtx(fakeMutationCtx()), { userId: A }).catch((error: unknown) => error);
@@ -395,13 +571,14 @@ describe('the backfill before enforcement', () => {
   });
 
   const queries: Record<string, unknown> = { 'entitlements:knownUserIds': knownUserIds, 'entitlements:syncedSince': syncedSince };
+  const mutations: Record<string, unknown> = { 'entitlements:store': store, 'entitlements:claimRefresh': claimRefresh, 'entitlements:releaseRefresh': releaseRefresh };
   function backfillCtx(db: ReturnType<typeof fakeMutationCtx>) {
     const scheduled: { delayMs: number; args: unknown }[] = [];
     return {
       scheduled,
       ctx: {
         runQuery: async (ref: unknown, args: unknown) => handlerOf(queries[getFunctionName(ref as never)])(db.ctx, args),
-        runMutation: async (_ref: unknown, args: unknown) => handlerOf(store)(db.ctx, args),
+        runMutation: async (ref: unknown, args: unknown) => handlerOf(mutations[getFunctionName(ref as never)])(db.ctx, args),
         scheduler: { runAfter: async (delayMs: number, _ref: unknown, args: unknown) => void scheduled.push({ delayMs, args }) },
       },
     };

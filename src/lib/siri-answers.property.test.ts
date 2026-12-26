@@ -47,6 +47,8 @@ const FAILED_ANSWER_STEPS = `        let title = title ?? feature.title
         switch error as? PassRefusal {
         case .notSubscribed:
             return lockedAnswer(feature)
+        case .unconfirmed:
+            return subscribeAnswer(feature, message: "Open MeetCal to subscribe or confirm your subscription, then ask again to see \\(feature.noun).", subtitle: nil)
         case .needsApp:
             let message = "Open MeetCal, then ask again to see \\(feature.noun)."
             let view = SnippetListView(

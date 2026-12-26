@@ -8,6 +8,7 @@ import { fetchUserPreferences, patchAutoUnsavePreference } from '@/lib/api/user-
 import { isolateApiTests } from '@/test-support/api-test-state';
 import { apiRequestsStarted, MeetCalApiError, MeetCalApiTimeoutError, request } from '@/lib/api/meetcal-api';
 import { refreshServerEntitlement, fetchAccessPass } from '@/lib/api/entitlement-api';
+import { loadAccessPass } from '@/lib/access-pass';
 import { issueSiriToken, revokeApiToken } from '@/lib/api/siri-tokens-api';
 import { callQuery, taggedAnswer } from '@/test-support/json-transport-stub';
 import { answer, apiFailure, installTransport, queueTransport } from '@/test-support/recording-transport';
@@ -978,6 +979,46 @@ describe('premium reads and the access pass', () => {
     });
     await expect(fetchApiRecords()).resolves.toEqual([]);
     expect(dataCalls().map((call) => call.args.pass)).toEqual(['old', 'new']);
+  });
+
+  it('does not share a pending paid read or its late answer across accounts', async () => {
+    const started = deferred<void>();
+    const reply = deferred<unknown>();
+    const { dataCalls } = installTransport((call) => {
+      if (call.args.pass !== 'first') return answer([])(call);
+      started.resolve();
+      return reply.promise;
+    });
+    setAccessPassSource(async () => ({ pass: 'first', rotatesAt: Date.now() + 60_000 }));
+    const previous = fetchApiRecords();
+    await started.promise;
+    setAccessPassSource(async () => ({ pass: 'second', rotatesAt: Date.now() + 60_000 }));
+    const current = fetchApiRecords();
+    reply.resolve({ etag: '"old"', json: '[]' });
+    await expect(previous).rejects.toEqual(new TypeError('Network request failed'));
+    await expect(current).resolves.toEqual([]);
+    expect(dataCalls().map((call) => call.args.pass)).toEqual(['first', 'second']);
+  });
+
+  it('treats pending verification during rotation as temporary and uses the first confirmed pass', async () => {
+    let state = 'old';
+    setAccessPassSource(() => loadAccessPass(async () => 'token'));
+    const { dataCalls } = installTransport((call) => {
+      if (call.fn === 'accessPass:pass') {
+        if (state === 'pending') throw apiFailure(403);
+        return { pass: state, rotatesAt: Date.now() + 60_000 };
+      }
+      if (call.fn === 'entitlements:refresh') throw apiFailure(503);
+      if (call.args.pass === 'old') {
+        state = 'pending';
+        throw apiFailure(403);
+      }
+      return answer([])(call);
+    });
+    await expect(fetchApiRecords()).rejects.toEqual(new TypeError('Network request failed'));
+    state = 'confirmed';
+    await expect(fetchApiRecords()).resolves.toEqual([]);
+    expect(dataCalls().filter((call) => call.fn === 'reference:records').map((call) => call.args.pass)).toEqual(['old', 'confirmed']);
   });
 
   it('fails a refused read without sending it again when the source gives the refused pass back', async () => {

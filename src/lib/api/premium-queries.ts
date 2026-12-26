@@ -54,6 +54,7 @@ export type HeldPassStore = {
 export const ACCESS_PASS_RESTORE_TIMEOUT_MS = 1000;
 
 let source: PassSource | null = null;
+let generation = 0;
 let sourceDecision = openDecision();
 let readyTime: number | null = 0;
 let readyAt: Promise<number> = Promise.resolve(0);
@@ -92,6 +93,10 @@ export function awaitsAccessPassSource(): boolean {
   return !sourceDecision.made;
 }
 
+export function accessPassGeneration(): number {
+  return generation;
+}
+
 function keepStored(write: (target: HeldPassStore) => Promise<void>): void {
   const target = store;
   if (!target) return;
@@ -101,6 +106,7 @@ function keepStored(write: (target: HeldPassStore) => Promise<void>): void {
 }
 
 export function setAccessPassSource(next: PassSource | null, ready?: Promise<void>, heldStore?: HeldPassStore): void {
+  if (source !== null) generation += 1;
   source = next;
   store = next ? (heldStore ?? null) : null;
   if (ready === undefined) {

@@ -106,10 +106,8 @@ export function PaywallView({ from, feature, inline = false }: PaywallViewProps)
       showToast(NOTHING_RESTORED_TOAST);
       return;
     }
-    if (exit === 'stay') {
-      recheckSubscription();
-      return;
-    }
+    if (event !== 'dismiss') recheckSubscription();
+    if (exit === 'stay') return;
 
     if (inline) {
       if (router.canGoBack()) router.back();

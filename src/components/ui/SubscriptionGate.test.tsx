@@ -184,6 +184,20 @@ describe("SubscriptionGate", () => {
     expect(mounts).toBe(1);
   });
 
+  it("rechecks a cached free plan before showing a paywall and retries after a store outage", async () => {
+    mockSecureStore.set(SECURE_KEY, JSON.stringify({
+      appUserId: "rc_user", isSubscribed: false, subscriptionType: "free", timestamp: Date.now(),
+    }));
+    mockGetCustomerInfo.mockRejectedValueOnce(new Error("store unavailable"));
+    const renderer = await mountGate();
+    expect(texts(renderer)).toContain("Can't Confirm Your Subscription");
+    expect(texts(renderer)).not.toContain("Paywall");
+    expect(mounts).toBe(0);
+    mockGetCustomerInfo.mockResolvedValueOnce(customerInfo("meetcal_lifetime"));
+    await press(renderer, "Try Again");
+    expect(texts(renderer)).toEqual(["Gated"]);
+  });
+
   it("keeps the gated screen mounted across the post-launch refresh", async () => {
     let resolveInfo!: (info: CustomerInfo) => void;
     mockGetCustomerInfo.mockReturnValue(
@@ -215,6 +229,7 @@ describe("SubscriptionGate", () => {
 
   it("keeps the gated screen mounted across a CustomerInfo listener update", async () => {
     const renderer = await mountGate();
+    mockGetCustomerInfo.mockResolvedValueOnce(customerInfo("meetcal_lifetime"));
     const listener = mockAddListener.mock.calls[0][0] as (info: CustomerInfo) => Promise<void>;
 
     let finishWrite!: () => void;
@@ -297,6 +312,7 @@ describe("SubscriptionGate", () => {
 
   it("shows the paywall when a listener update ends the entitlement", async () => {
     const renderer = await mountGate();
+    mockGetCustomerInfo.mockResolvedValueOnce(customerInfo(null));
     const listener = mockAddListener.mock.calls[0][0] as (info: CustomerInfo) => Promise<void>;
 
     await act(async () => {

@@ -60,9 +60,10 @@ async function moveLegacySubscription(appUserId: string | null): Promise<StoredS
 
 async function readStoredSubscription(): Promise<StoredSubscription | null> {
   const appUserId = await currentAppUserId();
+  if (appUserId === null) return null;
   const stored = parseStoredSubscription(await SecureStore.getItemAsync(SUBSCRIPTION_CACHE_KEY));
   if (stored) {
-    return appUserId !== null && stored.appUserId !== appUserId ? null : stored;
+    return stored.appUserId === appUserId ? stored : null;
   }
   return readOldFormat('subscriptionCacheInAsyncStorage', () => moveLegacySubscription(appUserId));
 }
@@ -71,7 +72,7 @@ export async function readStoredStatus(): Promise<SubscriptionStatus> {
   if (simulatedPlan() !== null) return UNKNOWN_SUBSCRIPTION;
   try {
     const stored = await readStoredSubscription();
-    if (!stored) return UNKNOWN_SUBSCRIPTION;
+    if (!stored?.isSubscribed) return UNKNOWN_SUBSCRIPTION;
     return {
       kind: 'known',
       isSubscribed: stored.isSubscribed,

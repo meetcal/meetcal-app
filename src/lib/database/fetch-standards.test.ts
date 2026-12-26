@@ -1,6 +1,8 @@
 import { jsonTransportStub } from "@/test-support/json-transport-stub";
 import { setApiTransportForTests } from "@/lib/api/transport";
 import { standardsResource } from "@/lib/database/fetch-standards";
+import { setAccessPassSource } from "@/lib/api/premium-queries";
+import { deferred } from "@/test-support/async";
 import { subscribeTestUser } from "@/test-support/subscriber";
 
 beforeEach(subscribeTestUser);
@@ -44,6 +46,60 @@ describe("standardsResource", () => {
       lastSynced: 1,
     }));
     mockGetOfflineCache.mockResolvedValue(null);
+  });
+
+  it.each(["load", "persist"])("rejects a read that switches accounts during cache %s", async (stage) => {
+    const started = deferred<void>();
+    const pending = deferred<null>();
+    const cache = stage === "load" ? mockGetOfflineCache : mockSetOfflineCache;
+    cache.mockImplementationOnce(() => {
+      started.resolve();
+      return pending.promise;
+    });
+    mockGetJsonArray.mockResolvedValue([row({})]);
+    const previous = fetchStandards();
+    await started.promise;
+    subscribeTestUser();
+    const received = jest.fn();
+    const unsubscribe = standardsResource.subscribe(standardsResource.getKey(), received);
+    try {
+      pending.resolve(null);
+      await expect(previous).rejects.toThrow("Account changed");
+      expect(received).not.toHaveBeenCalled();
+      expect(mockGetJsonArray).toHaveBeenCalledTimes(stage === "load" ? 0 : 1);
+    } finally {
+      unsubscribe();
+    }
+  });
+
+  it("finishes a read that a purchase opened before the subscriber's pass source arrived", async () => {
+    setAccessPassSource(null);
+    const pending = deferred<null>();
+    mockGetOfflineCache.mockReturnValueOnce(pending.promise);
+    mockGetJsonArray.mockResolvedValue([row({})]);
+    const read = fetchStandards();
+    setAccessPassSource(null);
+    subscribeTestUser();
+    pending.resolve(null);
+    expect((await read).senior?.men).toMatchObject([{ a: 300 }]);
+  });
+
+  it("does not join or retry the previous account's pending pass request", async () => {
+    const started = deferred<void>();
+    const previousPass = deferred<null>();
+    setAccessPassSource(() => {
+      started.resolve();
+      return previousPass.promise;
+    });
+    const previous = fetchStandards();
+    await started.promise;
+    subscribeTestUser();
+    mockGetJsonArray.mockResolvedValueOnce([row({ standard_a: 292 })]);
+    const current = fetchStandards();
+    previousPass.resolve(null);
+    await expect(previous).rejects.toThrow("Network request failed");
+    expect((await current).senior?.men).toMatchObject([{ a: 292 }]);
+    expect(mockGetJsonArray).toHaveBeenCalledTimes(1);
   });
 
   it("drops malformed rows instead of failing the whole payload", async () => {

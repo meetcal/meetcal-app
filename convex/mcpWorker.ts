@@ -15,6 +15,7 @@ import { internal } from './_generated/api';
 import { internalAction, type ActionCtx } from './_generated/server';
 import { attempting, computing, runHandler, type AttemptFailed } from './lib/effects';
 import type { ReportAnswer } from './lib/mcp';
+import { refreshUser } from './entitlements';
 
 const MAX_OUTPUT_BYTES = 2_000_000;
 const REPORT_TIMEOUT_MS = 120_000;
@@ -132,9 +133,13 @@ export const installedWorkerPath = Effect.fnUntraced(function* (source: WorkerSo
   }
 });
 
-const runReport = Effect.fnUntraced(function* (ctx: ActionCtx, { userId, call }: { userId: string; call: string }) {
+const SUBSCRIPTION_UNCHECKED = 'MeetCal could not check your subscription, so subscriber data is left out. Try again in a moment.';
+
+type ReportCall = { userId: string; call: string };
+
+const reportWithAccess = Effect.fnUntraced(function* (ctx: ActionCtx, { userId, call }: ReportCall) {
   const access = yield* attempting(() => ctx.runQuery(internal.mcpAccess.worker, { userId }));
-  if (!access) return { ok: false, text: 'Account unavailable' };
+  if (!access) return { result: { ok: false, text: 'Account unavailable' }, lacksPass: false };
   const deployment = process.env.CONVEX_CLOUD_URL;
   if (!deployment) return yield* new WorkerUnavailable({ message: 'MCP worker unavailable' });
   const path = yield* installedWorkerPath({
@@ -148,7 +153,15 @@ const runReport = Effect.fnUntraced(function* (ctx: ActionCtx, { userId, call }:
   const request = yield* computing((): unknown => JSON.parse(call));
   const result = yield* execute(path, JSON.stringify({ request, pass: access.pass }), deployment);
   if (access.pass && (result.text.includes(access.pass) || result.warning?.includes(access.pass))) return yield* new WorkerUnavailable({ message: 'Invalid report' });
-  return result;
+  return { result, lacksPass: access.pass === null };
+});
+
+const runReport = Effect.fnUntraced(function* (ctx: ActionCtx, args: ReportCall) {
+  const { result, lacksPass } = yield* reportWithAccess(ctx, args);
+  if (!lacksPass || (result.ok && !result.warning)) return result;
+  const refreshed = yield* Effect.result(refreshUser(ctx, args.userId));
+  if (Result.isSuccess(refreshed)) return refreshed.success.active ? (yield* reportWithAccess(ctx, args)).result : result;
+  return result.ok ? { ...result, warning: SUBSCRIPTION_UNCHECKED } : yield* Effect.fail(refreshed.failure);
 });
 
 export const run = internalAction({

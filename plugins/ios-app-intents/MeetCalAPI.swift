@@ -341,6 +341,7 @@ enum HistoryCutoff {
 
 enum PassRefusal: Error {
     case notSubscribed
+    case unconfirmed
     case needsApp
     case unreachable
 }
@@ -400,18 +401,25 @@ actor MeetCalAPI {
     }
 
     private static let passMinHold: TimeInterval = 300
-    private static let passRetryAfter: TimeInterval = 30
     private static let heldPassKey = "meetcalAccessPass"
+    private static let refusedTokenKey = "meetcalRefusedSiriToken"
+
+    static func canReadSavedData(offline: Bool = false, token: SiriToken? = SiriToken.stored()) -> Bool {
+        guard let token else { return false }
+        if offline { return UserDefaults.standard.string(forKey: refusedTokenKey) != token.tokenId }
+        guard let held = persistedPass(), held.tokenId == token.tokenId else { return false }
+        return Date().timeIntervalSince1970 < held.until
+    }
 
     private var heldPass: HeldPass?
     private var loadedHeldPass = false
-    private var passFetch: Task<Result<HeldPass, PassRefusal>, Never>?
-    private var skipPassUntil = Date.distantPast
+    private var passFetches: [String: Task<Result<HeldPass, PassRefusal>, Never>] = [:]
+    private let currentToken: @Sendable () -> SiriToken?
 
     private let cacheDirectory: URL?
 
-    private init() {
-        let config = URLSessionConfiguration.default
+    init(config: URLSessionConfiguration = .default, currentToken: @escaping @Sendable () -> SiriToken? = { SiriToken.stored() }) {
+        self.currentToken = currentToken
         config.timeoutIntervalForRequest = 12
         config.requestCachePolicy = .reloadIgnoringLocalCacheData
         self.session = URLSession(configuration: config)
@@ -484,12 +492,28 @@ actor MeetCalAPI {
 
     private func query<T: Decodable>(_ path: String, args: [String: Any] = [:]) async throws -> T {
         let bodyData = try Self.requestBody(path, args: args)
-        let cacheKey = "convex \(String(decoding: bodyData, as: UTF8.self))"
+        let token: SiriToken?
+        if Self.isPremiumCall(path, args: args) {
+            guard let stored = currentToken() else {
+                forgetPass()
+                throw PassRefusal.needsApp
+            }
+            token = stored
+        } else {
+            token = nil
+        }
+        let scope = token.map { "premium \($0.tokenId)" } ?? "convex"
+        let cacheKey = "\(scope) \(String(decoding: bodyData, as: UTF8.self))"
         let data: Data
         if let cached = cachedData(for: cacheKey) {
             data = cached
         } else {
-            data = try await fetch(path, args: args, bodyData: bodyData)
+            if let token {
+                data = try await fetch(path, args: args, token: token)
+                guard currentToken()?.tokenId == token.tokenId else { throw PassRefusal.needsApp }
+            } else {
+                data = try await post(bodyData)
+            }
             storeData(data, for: cacheKey)
         }
         return try JSONDecoder().decode(T.self, from: data)
@@ -505,28 +529,18 @@ actor MeetCalAPI {
         return path != "results:search" || (args["startDate"] != nil && args["endDate"] != nil)
     }
 
-    private static func adding(pass: String?, to args: [String: Any]) -> [String: Any] {
-        guard let pass else { return args }
+    private static func adding(pass: String, to args: [String: Any]) -> [String: Any] {
         var withPass = args
         withPass["pass"] = pass
         return withPass
     }
 
-    private func fetch(_ path: String, args: [String: Any], bodyData: Data) async throws -> Data {
-        guard Self.isPremiumCall(path, args: args) else { return try await post(bodyData) }
-        guard let token = SiriToken.stored() else {
-            forgetPass()
-            do {
-                return try await post(bodyData)
-            } catch MeetCalAPIError.functionFailed(let status) where status == 401 || status == 403 {
-                throw PassRefusal.needsApp
-            }
-        }
-        let pass = try? await accessPass(for: token).get()
+    private func fetch(_ path: String, args: [String: Any], token: SiriToken) async throws -> Data {
+        let pass = try await accessPass(for: token).get()
         do {
             return try await post(Self.requestBody(path, args: Self.adding(pass: pass, to: args)))
         } catch MeetCalAPIError.functionFailed(let status) where status == 401 || status == 403 {
-            let fresh = try await accessPass(for: token, refused: pass, retry: true).get()
+            let fresh = try await accessPass(for: token, refused: pass).get()
             guard fresh != pass else {
                 throw MeetCalAPIError.functionFailed(status: status)
             }
@@ -534,48 +548,52 @@ actor MeetCalAPI {
         }
     }
 
-    private func accessPass(for token: SiriToken, refused: String? = nil, retry: Bool = false) async -> Result<String, PassRefusal> {
+    private func accessPass(for token: SiriToken, refused: String? = nil) async -> Result<String, PassRefusal> {
+        guard currentToken()?.tokenId == token.tokenId else { return .failure(.needsApp) }
         if !loadedHeldPass {
             loadedHeldPass = true
             heldPass = Self.persistedPass()
         }
-        if let held = heldPass, held.tokenId != token.tokenId || (retry && held.pass == refused) {
+        if let held = heldPass, held.tokenId != token.tokenId || held.pass == refused {
             forgetPass()
         }
-        if let held = heldPass, retry || Date().timeIntervalSince1970 < held.until {
+        if let held = heldPass, refused != nil || Date().timeIntervalSince1970 < held.until {
             return .success(held.pass)
         }
-        if !retry, Date() < skipPassUntil {
-            return heldPassOr(.unreachable)
+        let pending = passFetches[token.tokenId] ?? Task { await self.fetchPass(with: token) }
+        passFetches[token.tokenId] = pending
+        let result = await pending.value
+        guard currentToken()?.tokenId == token.tokenId else { return .failure(.needsApp) }
+        if case .failure(.unreachable) = result, let held = heldPass, held.tokenId == token.tokenId {
+            return .success(held.pass)
         }
-        let pending: Task<Result<HeldPass, PassRefusal>, Never>
-        if let running = passFetch {
-            pending = running
-        } else {
-            pending = Task { await self.fetchPass(with: token) }
-            passFetch = pending
-        }
-        switch await pending.value {
-        case .success(let fetched): return .success(fetched.pass)
-        case .failure(let refusal): return heldPassOr(refusal)
-        }
-    }
-
-    private func heldPassOr(_ refusal: PassRefusal) -> Result<String, PassRefusal> {
-        heldPass.map { .success($0.pass) } ?? .failure(refusal)
+        return result.map(\.pass)
     }
 
     private func fetchPass(with token: SiriToken) async -> Result<HeldPass, PassRefusal> {
         let fetched = await requestPass(with: token)
+        passFetches[token.tokenId] = nil
+        guard currentToken()?.tokenId == token.tokenId else { return .failure(.needsApp) }
         switch fetched {
         case .success(let pass):
             heldPass = pass
             Self.persist(pass)
-        case .failure:
-            skipPassUntil = Date().addingTimeInterval(Self.passRetryAfter)
+            UserDefaults.standard.removeObject(forKey: Self.refusedTokenKey)
+        case .failure(.unreachable): break
+        case .failure(.notSubscribed):
+            forgetPass()
+            UserDefaults.standard.set(token.tokenId, forKey: Self.refusedTokenKey)
+        case .failure: forgetPass()
         }
-        passFetch = nil
         return fetched
+    }
+
+    func lockedReason() async -> PassRefusal {
+        guard let token = currentToken() else { return .unconfirmed }
+        switch await fetchPass(with: token) {
+        case .success: return .needsApp
+        case .failure(let refusal): return refusal
+        }
     }
 
     private func requestPass(with token: SiriToken) async -> Result<HeldPass, PassRefusal> {

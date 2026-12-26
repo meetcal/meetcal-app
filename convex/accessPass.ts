@@ -2,7 +2,7 @@ import { v } from 'convex/values';
 import { randomHex } from './lib/tokens';
 import { internal } from './_generated/api';
 import { internalAction, internalMutation, internalQuery, query, type QueryCtx } from './_generated/server';
-import { callerOf, currentPasses, type Passes } from './lib/access';
+import { callerOf, currentPasses, entitlementSync, requireSettledRefresh, type Passes } from './lib/access';
 import { apiError } from './lib/validation';
 import { secretsMatch } from './lib/webhookSignature';
 import { DAY_MS } from './lib/dates';
@@ -22,7 +22,10 @@ export const pass = query({
   handler: async (ctx): Promise<PassAnswer> => {
     const caller = await callerOf(ctx);
     if (caller.kind === 'anonymous') throw apiError(401, 'unauthorized');
-    if (caller.kind === 'free') throw apiError(403, 'subscription required');
+    if (caller.kind === 'free') {
+      requireSettledRefresh(await entitlementSync(ctx, caller.userId), Date.now());
+      throw apiError(403, 'subscription required');
+    }
     return await currentPassAnswer(ctx);
   },
 });

@@ -39,10 +39,9 @@ export async function readEntitlement(): Promise<StoreEntitlement> {
     const requestedFor = await currentAppUserId();
     const plan = planFromCustomerInfo(await Purchases.getCustomerInfo());
     const appUserId = await currentAppUserId();
-    if (requestedFor === appUserId) {
-      const confirmation = appUserId === null ? null : { appUserId, isSubscribed: isSubscribedPlan(plan) };
-      return { plan, confirmation };
+    if (appUserId !== null && requestedFor === appUserId) {
+      return { plan, confirmation: { appUserId, isSubscribed: isSubscribedPlan(plan) } };
     }
   }
-  throw new Error('RevenueCat user kept changing during the subscription check');
+  throw new Error('Could not confirm the RevenueCat user during the subscription check');
 }
