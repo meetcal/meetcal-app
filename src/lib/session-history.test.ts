@@ -1,4 +1,5 @@
 import * as Effect from 'effect/Effect';
+import * as Fiber from 'effect/Fiber';
 
 import type { AthleteMeetResult } from '@/data/types/athletes';
 import { attempting, promised } from '@/lib/effects';
@@ -60,6 +61,15 @@ describe('session history read alongside the session athletes', () => {
     await expect(historyOf(['A Lifter'], ['A Lifter'], reading(fetch), failing)).resolves.toEqual([row('A Lifter')]);
     await expect(historyOf(['B Lifter'], null, reading(fetch))).resolves.toEqual([row('B Lifter')]);
     expect(fetch).toHaveBeenCalledTimes(2);
+  });
+
+  it('stops the early read when the load that started it stops', async () => {
+    const stopped = jest.fn();
+    const unanswered: HistoryRead<never> = () => Effect.never.pipe(Effect.onInterrupt(() => Effect.sync(stopped)));
+    const load = Effect.runFork(earlyHistoryStarted(['A Lifter'], unanswered).pipe(Effect.andThen(Effect.never)));
+    expect(stopped).not.toHaveBeenCalled();
+    await Effect.runPromise(Fiber.interrupt(load));
+    expect(stopped).toHaveBeenCalledTimes(1);
   });
 
   it('reports a bug in the early read, and still asks for every athlete', async () => {

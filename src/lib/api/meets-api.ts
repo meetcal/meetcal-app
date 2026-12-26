@@ -58,14 +58,11 @@ export const taggedRoster = (meet: MeetName, knownTag: string | null) =>
     ),
   );
 
-export const sessionRoster = (meet: MeetName, sessionNumber?: number, platform?: string) => {
-  const filterLocally = sessionNumber != null && !!platform;
-  return sessionsRosterRead({ meet, sessionNumber, platform: filterLocally ? undefined : platform }).pipe(
+export const sessionRoster = (meet: MeetName, sessionNumber: number, platform: string) =>
+  sessionsRosterRead({ meet, sessionNumber }).pipe(
     Effect.flatMap((answer) =>
-      reading(() => {
-        const athletes = readApiAthletes(freshValue(answer, SESSIONS_ROSTER_PATH), SESSIONS_ROSTER_PATH);
-        return filterLocally ? filterSessionAthletes(athletes, sessionNumber, platform) : athletes;
-      }),
+      reading(() =>
+        filterSessionAthletes(readApiAthletes(freshValue(answer, SESSIONS_ROSTER_PATH), SESSIONS_ROSTER_PATH), sessionNumber, platform),
+      ),
     ),
   );
-};

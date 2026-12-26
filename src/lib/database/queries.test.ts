@@ -46,17 +46,19 @@ describe("fetchAthletesWithSession", () => {
   it("dedupes in-flight requests per meet/session/platform", async () => {
     const pending = deferred<unknown[]>();
     mockSessionRoster.mockReturnValueOnce(pending.promise);
-    mockSessionRoster.mockResolvedValueOnce([]);
+    mockSessionRoster.mockResolvedValue([]);
 
     const a = fetchAthletesWithSession("Test Meet", 1, "Red");
     const b = fetchAthletesWithSession("Test Meet", 1, "Red");
-    const other = fetchAthletesWithSession("Test Meet", 2, "Red");
+    const otherSession = fetchAthletesWithSession("Test Meet", 2, "Red");
+    const otherPlatform = fetchAthletesWithSession("Test Meet", 1, "Blue");
+    const otherMeet = fetchAthletesWithSession("Other Meet", 1, "Red");
     await tick();
-    expect(mockSessionRoster).toHaveBeenCalledTimes(2);
+    expect(mockSessionRoster).toHaveBeenCalledTimes(4);
 
     pending.resolve([{ name: "Athlete A" }]);
     await expect(a).resolves.toEqual([{ name: "Athlete A" }]);
     await expect(b).resolves.toEqual([{ name: "Athlete A" }]);
-    await expect(other).resolves.toEqual([]);
+    await expect(Promise.all([otherSession, otherPlatform, otherMeet])).resolves.toEqual([[], [], []]);
   });
 });

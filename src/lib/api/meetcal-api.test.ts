@@ -468,7 +468,7 @@ describe('meetcal API client error and auth boundaries', () => {
     expect(dataCalls()).toHaveLength(2);
   });
 
-  it('asks for one session of the roster, matches the platform client-side, and omits an absent filter', async () => {
+  it('asks for one session of the roster, and matches the platform client-side', async () => {
     const athlete = {
       member_id: '1', name: 'Athlete A', adaptive: false, age: 24, club: 'Club',
       entry_total: 250, gender: 'Men', weight_class: '73kg',
@@ -493,14 +493,8 @@ describe('meetcal API client error and auth boundaries', () => {
     expect(itemAt(dataCalls(), 0).args.sessionNumber).toBe(2);
     expect(itemAt(dataCalls(), 0).args.platform).toBeUndefined();
 
-    await fetchApiAthletesWithSession('Test Meet' as never);
-    expect(callQuery(itemAt(dataCalls(), 1))).toEqual({ meet: 'Test Meet' });
-
-    await fetchApiAthletesWithSession('Test Meet' as never, undefined, 'Gold');
-    expect(callQuery(itemAt(dataCalls(), 2))).toEqual({ meet: 'Test Meet', platform: 'Gold' });
-
     installTransport(answer({ athletes: [athlete] }));
-    await expect(fetchApiAthletesWithSession('Test Meet' as never)).rejects.toThrow(
+    await expect(fetchApiAthletesWithSession('Test Meet' as never, 2, 'Blue')).rejects.toThrow(
       '/meets/athletes-sessions expected an array response',
     );
   });
@@ -902,7 +896,7 @@ describe('JSON text answers', () => {
 
   it.each<[string, () => Promise<unknown>, string, (json: unknown) => unknown]>([
     ['fetchApiAthletes', () => fetchApiAthletes('Test Meet' as never), '/meets/athletes', (json) => ({ json })],
-    ['fetchApiAthletesWithSession', () => fetchApiAthletesWithSession('Test Meet' as never), '/meets/athletes-sessions', (json) => ({ json })],
+    ['fetchApiAthletesWithSession', () => fetchApiAthletesWithSession('Test Meet' as never, 2, 'Blue'), '/meets/athletes-sessions', (json) => ({ json })],
     ['fetchApiResultsByNames', () => fetchApiResultsByNames(['Athlete A']), '/lifting-results/by-names', (json) => ({ json })],
     ['fetchApiRecentResultsByNames', () => fetchApiRecentResultsByNames(['Athlete A']), '/lifting-results/recent', (json) => ({ json })],
     ['fetchApiRecords', () => fetchApiRecords(), '/data/records', (json) => ({ etag: '"t1"', json })],

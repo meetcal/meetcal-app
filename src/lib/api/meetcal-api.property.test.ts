@@ -457,7 +457,7 @@ describe('meetcal API boundary under corrupted payloads (properties)', () => {
         fc.boolean(),
         async (payload, withSession) => {
           serve(() => payload);
-          const invoke = withSession ? () => fetchApiAthletesWithSession('Meet') : () => fetchApiAthletes('Meet');
+          const invoke = withSession ? () => fetchApiAthletesWithSession('Meet', 1, 'Red') : () => fetchApiAthletes('Meet');
           await rejectsOrSatisfies(invoke, (athletes) => athletes.forEach((athlete) => expect(isLiftResult(athlete)).toBe(true)));
         },
       ),
