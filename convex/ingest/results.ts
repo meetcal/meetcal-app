@@ -179,7 +179,7 @@ export async function writeResults(ctx: MutationCtx, rows: IncomingResult[], { a
       for (const [date, incoming] of editions) {
         const matches = stored.get(date) ?? [];
         const plan = editionWrites(incoming, storedMatches ? storedMatches(matches) : matches, merge);
-        if (incomplete && (plan.retained.some((old) => old.identityConflict !== 'unmatched') || plan.copies.length || plan.writes.some(({ stored, next }) => stored && (stored.date !== date || !sameResultEntry(stored, next))))) {
+        if (incomplete && !allowShrink && (plan.retained.some((old) => old.identityConflict !== 'unmatched') || plan.copies.length || plan.writes.some(({ stored, next }) => stored && (stored.date !== date || !sameResultEntry(stored, next))))) {
           console.warn(`event ${eventId}: incomplete source, stored results for ${key} left as they are`);
           heldBack.push(...storedPairs(plan.writes));
           refused += incoming.length;
@@ -210,8 +210,7 @@ export async function writeResults(ctx: MutationCtx, rows: IncomingResult[], { a
   }
   for (const old of retained) {
     if (old.identityConflict === 'unmatched') continue;
-    await ctx.db.patch(old._id, { identityConflict: 'unmatched', soleLifterId: undefined, lifterId: undefined, lifterMatch: undefined });
-    hints.push(...resultHints(old));
+    await markUnmatched(ctx, old, hints);
     relink.add(normalizeName(old.name));
   }
   for (const { next: row, stored: existing, conflict, keepLink } of prepared) {
@@ -242,7 +241,8 @@ export async function writeResults(ctx: MutationCtx, rows: IncomingResult[], { a
       await ctx.db.replace(_id, doc);
       updated += 1;
     }
-    if (conflict || existing?.identityConflict) relink.add(normalizeName(row.name));
+    const otherLifts = existing?.lifterMatch === 'history' && !sameSourceResult(existing, row);
+    if (conflict || existing?.identityConflict || otherLifts) relink.add(normalizeName(row.name));
     hints.push(...resultHints(doc));
   }
   for (const key of relink) await queueRelink(ctx, key);
@@ -267,7 +267,7 @@ export async function deleteResultRows(ctx: MutationCtx, rows: readonly Doc<'lif
     hints.push(...resultHints(row));
     await ctx.db.delete(row._id);
   }
-  if (rows.length > 0) {
+  if (hints.length > 0) {
     await writeHistories(ctx, athleteKeys(hints));
     await recordWrite(ctx, 'lifting_results', hints);
   }
@@ -328,7 +328,9 @@ export const pruneEventResults = internalMutation({
           `If Sport80 really dropped them: npx convex run scrapers/sport80:run '{"federation":"${federation}","only":["${sourceIdOf(eventId)}"],"years":[${dates[0]?.slice(0, 4) ?? ''}],"allowShrink":true}' (add --prod for production)`,
       );
     }
-    const deleted = await deleteResultRows(ctx, [...dropped, ...retitled].slice(0, RESULT_PRUNE_BATCH));
+    const hints: WriteHint[] = [];
+    for (const row of unlisted) if (row.identityConflict === 'collision' && unresolvedResult(row)) await markUnmatched(ctx, row, hints);
+    const deleted = await deleteResultRows(ctx, [...dropped, ...retitled].slice(0, RESULT_PRUNE_BATCH), hints);
     return { deleted, remaining: stale.length - deleted, unresolved: unlisted.length - stale.length };
   },
 });
@@ -376,6 +378,11 @@ export async function queueRelink(ctx: MutationCtx, nameKey: string): Promise<vo
     .withIndex('by_nameKey', (q) => q.eq('nameKey', nameKey))
     .first();
   if (!queued) await ctx.db.insert('lifter_relinks', { nameKey });
+}
+
+async function markUnmatched(ctx: MutationCtx, row: StoredResult, hints: WriteHint[]): Promise<void> {
+  await ctx.db.patch(row._id, { identityConflict: 'unmatched', soleLifterId: undefined, lifterId: undefined, lifterMatch: undefined });
+  hints.push(...resultHints(row));
 }
 
 async function clearRelink(ctx: MutationCtx, nameKey: string): Promise<void> {
@@ -497,7 +504,8 @@ export const linkLifterResults = internalMutation({
       if (dryRun) continue;
       await writeHistories(ctx, [nameKey]);
       if (hints.length > 0) await recordWrite(ctx, 'lifting_results', hints);
-      await clearRelink(ctx, nameKey);
+      if (rows.some((row, index) => row.lifterMatch === 'history' && !links[index])) await queueRelink(ctx, nameKey);
+      else await clearRelink(ctx, nameKey);
     }
     return { ...counts, stale };
   },

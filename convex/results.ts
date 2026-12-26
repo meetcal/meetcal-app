@@ -392,7 +392,7 @@ export const meetSummaries = premiumQuery('results:meetSummaries', {
     const budget: DocumentBudget = { left: MEET_ROWS_READ_BUDGET };
     const summaries: EditionSummary[] = [];
     for (const meet of new Set(meets)) {
-      const rows = (await resultDocsOfTitles(ctx, await meetResultTitles(ctx, meet), budget, [meet])).map(toApiLiftingResult);
+      const rows = (await resultDocsOfTitles(ctx, await meetResultTitles(ctx, meet), budget, [meet])).filter(listedInSource).map(toApiLiftingResult);
       rows.sort(byNameThenNewest);
       summaries.push(...editionSummaries(meet, rows));
     }

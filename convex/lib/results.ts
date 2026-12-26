@@ -30,7 +30,7 @@ export const listedInSource = (row: Pick<Doc<'lifting_results'>, 'identityConfli
 
 export const ambiguousResults = (count: number) => `${count} ambiguous results preserved; resolve them with the steps in docs/backend.md (Ambiguous Results)`;
 
-export const refusedResults = (count: number) => `${count} results held back: they differ from the stored ones, and the table did not read whole`;
+export const refusedResults = (count: number) => `${count} results held back: they differ from the stored ones, and the table did not read whole. docs/backend.md (How data changes) says how to store them anyway`;
 
 export const UNDATED_RESULT_DATE = '1970-01-01';
 

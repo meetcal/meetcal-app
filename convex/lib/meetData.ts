@@ -10,7 +10,7 @@ import { normalizeName } from './names';
 import { readSummaries } from './history';
 import { hasSession } from './roster';
 import { athleteGenderLabel } from './normalize';
-import { accumulateBests, bestsSince, compareNewestFirst, namedBests, toApiLiftingResult, unresolvedResult, ZERO_BESTS, type ApiLiftingResult, type NamedBests, type YearBests } from './results';
+import { accumulateBests, bestsSince, compareNewestFirst, namedBests, listedInSource, toApiLiftingResult, unresolvedResult, ZERO_BESTS, type ApiLiftingResult, type NamedBests, type YearBests } from './results';
 import { compareBytes, compareCollated } from './sort';
 import { liftersAtRows } from './startList';
 import { isMeetTimeZone } from './validation';
@@ -422,7 +422,7 @@ export function byNameThenNewest(a: { name: string; date: string }, b: { name: s
 }
 
 export async function computeMeetResults(ctx: QueryCtx, meet: string): Promise<ApiLiftingResult[]> {
-  return (await meetResultDocs(ctx, meet)).sort((a, b) => byNameThenNewest(a, b) || compareNewestFirst(a, b)).map(toApiLiftingResult);
+  return (await meetResultDocs(ctx, meet)).filter(listedInSource).sort((a, b) => byNameThenNewest(a, b) || compareNewestFirst(a, b)).map(toApiLiftingResult);
 }
 
 export type TimelinePoint = [string, number, number, number];

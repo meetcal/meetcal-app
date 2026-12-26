@@ -322,6 +322,63 @@ it('links corrected rows again when a namesake or a whole new table arrives in t
   }
 });
 
+it('gives a pair that left the table no place, no link and no share of the meet figures', async () => {
+  const t = await backend();
+  const others = [150, 145, 144].map((total, i) => ({ ...first, name: `Other ${i}`, snatchBest: total - 80, total }));
+  const sync = () => t.action(internal.scrapers.sport80.run, { only: ['910001'], years: [2026] });
+  await t.mutation(internal.ingest.upsertLifters, { sightings: [sighting('10'), sighting('20')] });
+  mockMeet([first, heavier, ...others]);
+  await expect(sync()).rejects.toThrow('Ambiguous results of Riverbend Open (event 910001): 2 ambiguous results preserved');
+  mockMeet([{ ...heavier, name: 'Avery Vale Sr' }, { ...first, name: 'Avery Vale Jr' }, ...others]);
+  await expect(sync()).rejects.toThrow('Ambiguous results of Riverbend Open (event 910001): stale results not deleted: 2 ambiguous results preserved');
+  await t.mutation(internal.ingest.linkLifterResults, { names: [{ nameKey: 'avery vale', histories: [{ athleteId: '10', results: [sourceOf(first)] }, { athleteId: '20', results: [sourceOf(heavier)] }] }] });
+  await runAllJobsInScheduledOrder(t, 100);
+  expect(JSON.parse((await t.query(api.reference.nationalRankings, ranking)).json ?? 'null').map((row: { total: number }) => row.total)).toEqual([251, 150, 145, 144, 143]);
+  expect(await t.query(api.results.groupMedals, { meets: [meet], members: ['Other 1'], pass })).toEqual([{ year: '2026', gold: 0, silver: 0, bronze: 1 }]);
+  expect(await t.query(api.results.meetSummaries, { meets: [meet], pass })).toMatchObject([{ athletes: 5 }]);
+  expect(JSON.parse((await t.query(api.meets.attendance, { meets: [meet] })).json)).toMatchObject([{ lifters: 5 }]);
+  expect(JSON.parse((await t.query(api.results.byMeet, { meet, pass })).json ?? 'null')).toHaveLength(5);
+  expect(JSON.parse((await t.query(api.results.byNames, { names: [name], pass })).json)).toHaveLength(2);
+});
+
+it('stores a correction from a table that never reads whole once someone allows it', async () => {
+  const t = await backend();
+  await t.mutation(internal.ingest.upsertLiftingResults, { rows: [first] });
+  mockMeet([corrected, { ...first, name: '' }, ...['A', 'B', 'C', 'D', 'E'].map((name) => ({ ...first, name }))]);
+  const sync = (allowShrink: boolean) => t.action(internal.scrapers.sport80.run, { only: ['910001'], years: [2026], allowShrink });
+  const total = async () => JSON.parse((await t.query(api.results.byNames, { names: [name], pass })).json).map((row: { total: number }) => row.total);
+  await expect(sync(false)).rejects.toThrow('1 results held back');
+  expect(await total()).toEqual([143]);
+  await sync(true).catch(() => undefined);
+  expect(await total()).toEqual([146]);
+});
+
+it('moves the link when a lone row becomes a namesake, and keeps a correction the history lists a night late', async () => {
+  for (const { own, ownLater, theirs, linked } of [
+    { own: [first], ownLater: [first], theirs: [heavier], linked: ['20', '20'] },
+    { own: [first], ownLater: [heavier], theirs: [], linked: ['none', '10'] },
+  ]) {
+    const t = await backend();
+    await t.mutation(internal.ingest.upsertLifters, { sightings: [sighting('10'), sighting('20')] });
+    const relink = (ten: typeof first[], twenty: typeof first[]) => t.mutation(internal.ingest.linkLifterResults, {
+      names: [{ nameKey: 'avery vale', histories: [{ athleteId: '10', results: ten.map(sourceOf) }, { athleteId: '20', results: twenty.map(sourceOf) }] }],
+    });
+    const queued = () => t.run(async (ctx) => (await ctx.db.query('lifter_relinks').collect()).length);
+    const lifters = () => t.run(async (ctx) => (await ctx.db.query('lifting_results').collect()).map((row) => row.lifterId ?? 'none'));
+    await t.mutation(internal.ingest.upsertLiftingResults, { rows: [first] });
+    await relink([first], []);
+    expect(await queued()).toBe(0);
+    await t.mutation(internal.ingest.upsertLiftingResults, { rows: [heavier] });
+    expect(await queued()).toBe(1);
+    await relink(own, theirs);
+    expect(await lifters()).toEqual([linked[0]]);
+    expect(await queued()).toBe(linked[0] === 'none' ? 1 : 0);
+    await relink(ownLater, theirs);
+    expect(await lifters()).toEqual([linked[1]]);
+    expect(await queued()).toBe(0);
+  }
+});
+
 it('keeps the last complete ranking if the same division changes between pages and refreshes both ends', async () => {
   const t = await backend();
   const division = { federation: 'USAW', ageCategory: age };
