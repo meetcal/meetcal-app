@@ -5,6 +5,7 @@ import { createWriteChain } from '@/lib/data/write-chain';
 import { isAccountDeleted } from '@/lib/deleted-accounts';
 import { isRecord } from '@/lib/is-record';
 import { RESET_ALL_MEETS } from '@/lib/saved-sessions-outbox';
+import { writeSessionData } from '@/lib/saved-sessions-store';
 import { hasWatchBridge } from '@/utils/watchBridge';
 
 export const MAX_SESSION_EDIT_TIMES = 200;
@@ -57,18 +58,12 @@ async function updateEditTimes(
   update: (times: SessionEditTimes) => SessionEditTimes,
 ): Promise<void> {
   if (!hasWatchBridge()) return;
-  try {
-    await enqueue(async () => {
-      const next = update(await readSessionEditTimes(userId));
-      if (isAccountDeleted(userId)) return;
-      await AsyncStorage.setItem(
-        getSessionEditTimesKey(userId),
-        JSON.stringify({ sessions: newest(next.sessions), resets: newest(next.resets) }),
-      );
-    });
-  } catch (error) {
-    console.warn('Saved sessions: could not record when a session changed', error);
-  }
+  await enqueue(async () => {
+    const next = update(await readSessionEditTimes(userId));
+    if (isAccountDeleted(userId)) return;
+    const key = getSessionEditTimesKey(userId);
+    await writeSessionData(userId, key, JSON.stringify({ sessions: newest(next.sessions), resets: newest(next.resets) }));
+  });
 }
 
 export function recordSessionEdits(
@@ -82,10 +77,11 @@ export function recordSessionEdits(
   }));
 }
 
-export function recordSessionsReset(userId: string, meet: MeetName | null): Promise<void> {
+export function recordSessionsReset(userId: string, meet: MeetName | null, at = Date.now()): Promise<void> {
+  const key = meet ?? RESET_ALL_MEETS;
   return updateEditTimes(userId, ({ sessions, resets }) => ({
     sessions,
-    resets: { ...resets, [meet ?? RESET_ALL_MEETS]: Date.now() },
+    resets: { ...resets, [key]: Math.max(resets[key] ?? 0, at) },
   }));
 }
 
