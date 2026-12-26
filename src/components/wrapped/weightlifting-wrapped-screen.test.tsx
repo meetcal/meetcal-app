@@ -12,9 +12,8 @@ import {
 import { captureViewAsPng, shareImageFile } from "@/lib/share-image";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import WeightliftingWrappedScreen from "@/app/comp-data/weightlifting-wrapped";
-import { fetchWrapped, type ApiWrappedStats } from "@/lib/api/wrapped-api";
-import { searchApi } from "@/lib/api/results-api";
-import { NAME_SEARCH_DEBOUNCE_MS } from "@/hooks/useNameSearch";
+import type { ApiWrappedAnswer, ApiWrappedStats } from "@/lib/api/wrapped-api";
+import { NAME_SEARCH_DEBOUNCE_MS } from "@/lib/athlete-name-search";
 import { showToast } from "@/lib/toast";
 import { itemAt } from "@/test-support/checked-access";
 
@@ -39,15 +38,20 @@ jest.mock("@/lib/share-image", () => ({
   shareImageFile: jest.fn(),
 }));
 jest.mock("@/hooks/useIsOffline", () => ({ useIsOffline: () => ({ isOffline: false, hasChecked: true }) }));
-jest.mock("@/lib/api/results-api", () => ({ searchApi: jest.fn() }));
-jest.mock("@/lib/api/wrapped-api", () => ({ fetchWrapped: jest.fn() }));
+const mockAttempted = <A,>(work: () => Promise<A>) => jest.requireActual<typeof import("@/lib/effects")>("@/lib/effects").attempting(work);
+type SearchResponse = { suggestions: string[] };
+const mockSearch = jest.fn<Promise<SearchResponse>, [string]>();
+const mockWrapped = jest.fn<Promise<ApiWrappedAnswer>, [string, number, boolean]>();
+jest.mock("@/lib/api/results-api", () => ({ athleteSearch: (query: string) => mockAttempted(() => mockSearch(query)) }));
+jest.mock("@/lib/api/wrapped-api", () => ({
+  wrappedAnswer: (...args: [string, number, boolean]) => mockAttempted(() => mockWrapped(...args)),
+}));
 
-type SearchResponse = Awaited<ReturnType<typeof searchApi>>;
 type Pending = { query: string; resolve: (response: SearchResponse) => void };
 let pending: Pending[] = [];
 
 function suggestionResponse(names: string[]): SearchResponse {
-  return { suggestions: names, results: [] } as unknown as SearchResponse;
+  return { suggestions: names };
 }
 
 let tree!: ReactTestRenderer;
@@ -87,12 +91,12 @@ beforeEach(() => {
   setWidth(466);
   jest.mocked(showToast).mockClear();
   pending = [];
-  jest.mocked(searchApi).mockReset();
-  jest.mocked(searchApi).mockImplementation(
+  mockSearch.mockReset();
+  mockSearch.mockImplementation(
     (query: string) => new Promise<SearchResponse>((resolve) => pending.push({ query, resolve })),
   );
-  jest.mocked(fetchWrapped).mockReset();
-  jest.mocked(fetchWrapped).mockResolvedValue({ kind: "none", suggestions: [] });
+  mockWrapped.mockReset();
+  mockWrapped.mockResolvedValue({ kind: "none", suggestions: [] });
   jest.mocked(shareImageFile).mockClear();
   act(() => {
     tree = create(<WeightliftingWrappedScreen />, { createNodeMock: () => ({}) });
@@ -109,7 +113,7 @@ afterEach(() => {
 describe("WeightliftingWrappedScreen name suggestions", () => {
   it("looks names up once per typing pause and shows them", async () => {
     await typeAndPause("john smi");
-    expect(jest.mocked(searchApi).mock.calls).toEqual([["john smi"]]);
+    expect(mockSearch.mock.calls).toEqual([["john smi"]]);
     await answer("john smi", ["John Smith", "Johnny Smithers"]);
     expect(shownNames()).toEqual(["John Smith", "Johnny Smithers"]);
   });
@@ -145,7 +149,7 @@ describe("WeightliftingWrappedScreen name suggestions", () => {
     expect(input().props.value).toBe("john smi");
     expect(texts()).not.toContain("DID YOU MEAN…");
     await submitBox();
-    expect(jest.mocked(fetchWrapped)).toHaveBeenLastCalledWith("john smi", Number(lastYear), false);
+    expect(mockWrapped).toHaveBeenLastCalledWith("john smi", Number(lastYear), false);
   });
 
   it("picking a suggestion fills the box", async () => {
@@ -158,7 +162,7 @@ describe("WeightliftingWrappedScreen name suggestions", () => {
   });
 });
 
-type WrappedAnswer = Awaited<ReturnType<typeof fetchWrapped>>;
+type WrappedAnswer = ApiWrappedAnswer;
 
 function wrappedStats(overrides: Partial<ApiWrappedStats> = {}): ApiWrappedStats {
   return {
@@ -184,7 +188,16 @@ function athleteAnswer(name: string, stats: ApiWrappedStats = wrappedStats()): W
 }
 
 function wrappedAnswers(answer: WrappedAnswer) {
-  jest.mocked(fetchWrapped).mockResolvedValue(answer);
+  mockWrapped.mockResolvedValue(answer);
+}
+
+async function startSearch(text: string) {
+  act(() => {
+    input().props.onChangeText(text);
+  });
+  await act(async () => {
+    void input().props.onSubmitEditing();
+  });
 }
 
 async function submit(text: string) {
@@ -220,7 +233,7 @@ function pickShown(name: string) {
 describe("WeightliftingWrappedScreen athlete selection", () => {
   it("asks the server with the trimmed name and the selected year", async () => {
     await submit("  John Smith  ");
-    expect(jest.mocked(fetchWrapped).mock.calls).toEqual([
+    expect(mockWrapped.mock.calls).toEqual([
       ["John Smith", new Date().getFullYear(), false],
     ]);
   });
@@ -237,6 +250,29 @@ describe("WeightliftingWrappedScreen athlete selection", () => {
 
     pickShown("Jane Smith");
     expect(input().props.value).toBe("Jane Smith");
+    expect(texts()).not.toContain("DID YOU MEAN…");
+  });
+
+  it("closes the list of matches once the name is edited", async () => {
+    wrappedAnswers({ kind: "ambiguous", names: ["Jane Smith", "John Smith"], truncated: false });
+    await submit("Smith");
+    expect(texts()).toContain("DID YOU MEAN…");
+    act(() => {
+      input().props.onChangeText("Smit");
+    });
+    expect(texts()).not.toContain("DID YOU MEAN…");
+    expect(shownNames()).toEqual([]);
+  });
+
+  it("closes the list of matches while the same name is searched again", async () => {
+    wrappedAnswers({ kind: "ambiguous", names: ["Jane Smith", "John Smith"], truncated: false });
+    await submit("Smith");
+    expect(texts()).toContain("DID YOU MEAN…");
+    mockWrapped.mockReturnValue(new Promise(() => {}));
+    await act(async () => {
+      void input().props.onSubmitEditing();
+    });
+    expect(mockWrapped).toHaveBeenCalledTimes(2);
     expect(texts()).not.toContain("DID YOU MEAN…");
   });
 
@@ -265,7 +301,7 @@ describe("WeightliftingWrappedScreen athlete selection", () => {
 
     wrappedAnswers(athleteAnswer("Jane Smith"));
     await submitBox();
-    expect(jest.mocked(fetchWrapped)).toHaveBeenLastCalledWith("Jane Smith", year, true);
+    expect(mockWrapped).toHaveBeenLastCalledWith("Jane Smith", year, true);
     expect(texts()).toContain("JANE SMITH");
   });
 
@@ -276,7 +312,7 @@ describe("WeightliftingWrappedScreen athlete selection", () => {
     pickShown("Jane Smith");
 
     await submit("Jane Smit");
-    expect(jest.mocked(fetchWrapped)).toHaveBeenLastCalledWith("Jane Smit", year, false);
+    expect(mockWrapped).toHaveBeenLastCalledWith("Jane Smit", year, false);
   });
 
   it("an edit that lands back on the picked text is no longer a pick", async () => {
@@ -291,7 +327,7 @@ describe("WeightliftingWrappedScreen athlete selection", () => {
       input().props.onChangeText("Jane Smith");
     });
     await submitBox();
-    expect(jest.mocked(fetchWrapped)).toHaveBeenLastCalledWith("Jane Smith", year, false);
+    expect(mockWrapped).toHaveBeenLastCalledWith("Jane Smith", year, false);
   });
 
   it("asks for more of the name, not \"no results\", when too many athletes match", async () => {
@@ -358,7 +394,7 @@ describe("WeightliftingWrappedScreen athlete selection", () => {
   });
 
   it("shows an error toast when the request fails", async () => {
-    jest.mocked(fetchWrapped).mockRejectedValue(new Error("network"));
+    mockWrapped.mockRejectedValue(new Error("network"));
     const error = jest.spyOn(console, "error").mockImplementation(() => {});
     await submit("John Smith");
 
@@ -373,7 +409,7 @@ describe("WeightliftingWrappedScreen athlete selection", () => {
 describe("WeightliftingWrappedScreen search submit", () => {
   it("ignores the return key while a search is already running", async () => {
     let finish!: (answer: WrappedAnswer) => void;
-    jest.mocked(fetchWrapped).mockImplementation(
+    mockWrapped.mockImplementation(
       () => new Promise<WrappedAnswer>((resolve) => (finish = resolve)),
     );
     act(() => {
@@ -383,19 +419,47 @@ describe("WeightliftingWrappedScreen search submit", () => {
       void input().props.onSubmitEditing();
       void input().props.onSubmitEditing();
     });
+    expect(yearPill(new Date().getFullYear()).props.disabled).toBe(true);
     await act(async () => {
       void input().props.onSubmitEditing();
     });
 
-    expect(jest.mocked(fetchWrapped)).toHaveBeenCalledTimes(1);
+    expect(mockWrapped).toHaveBeenCalledTimes(1);
 
     await act(async () => {
       finish({ kind: "none", suggestions: [] });
     });
+    expect(yearPill(new Date().getFullYear()).props.disabled).toBe(false);
     await act(async () => {
       void input().props.onSubmitEditing();
     });
-    expect(jest.mocked(fetchWrapped)).toHaveBeenCalledTimes(2);
+    expect(mockWrapped).toHaveBeenCalledTimes(2);
+  });
+
+  it("says nothing about a search that is still running when the screen closes", async () => {
+    let fail!: (reason: Error) => void;
+    mockWrapped.mockImplementation(() => new Promise<WrappedAnswer>((_resolve, reject) => (fail = reject)));
+    await startSearch("John Smith");
+    expect(mockWrapped).toHaveBeenCalledTimes(1);
+    act(() => {
+      tree.unmount();
+    });
+    await act(async () => {
+      fail(new Error("network"));
+    });
+    expect(showToast).not.toHaveBeenCalled();
+  });
+
+  it("reports an answer it cannot show, and lets the next search run", async () => {
+    const reported = jest.spyOn(console, "error").mockImplementation(() => {});
+    mockWrapped.mockResolvedValueOnce({ kind: "ambiguous", truncated: false } as unknown as WrappedAnswer);
+    await submit("John Smith");
+    expect(reported).toHaveBeenCalledWith("Error searching for a Wrapped:", expect.any(TypeError));
+    expect(jest.mocked(showToast)).toHaveBeenCalledWith({ type: "error", message: "An unexpected error occurred" });
+
+    await submit("John Smith");
+    expect(mockWrapped).toHaveBeenCalledTimes(2);
+    reported.mockRestore();
   });
 });
 
@@ -512,16 +576,11 @@ describe("WeightliftingWrappedScreen search year", () => {
     const thisYear = new Date().getFullYear();
     const lastYear = thisYear - 1;
     let finish!: (answer: WrappedAnswer) => void;
-    jest.mocked(fetchWrapped).mockImplementation(
+    mockWrapped.mockImplementation(
       () => new Promise<WrappedAnswer>((resolve) => (finish = resolve)),
     );
-    act(() => {
-      input().props.onChangeText("John Smith");
-    });
-    await act(async () => {
-      void input().props.onSubmitEditing();
-    });
-    expect(jest.mocked(fetchWrapped)).toHaveBeenCalledWith("John Smith", thisYear, false);
+    await startSearch("John Smith");
+    expect(mockWrapped).toHaveBeenCalledWith("John Smith", thisYear, false);
 
     expect(yearPill(lastYear).props.disabled).toBe(true);
     act(() => {

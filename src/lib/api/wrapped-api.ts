@@ -1,5 +1,7 @@
+import * as Effect from 'effect/Effect';
+
 import { assertHasFields, assertStringArray } from '@/lib/api/api-validators';
-import { readQuery } from '@/lib/api/meetcal-api';
+import { reading, requested } from '@/lib/api/meetcal-api';
 
 export type ApiWrappedStats = {
   totalWeightLifted: number;
@@ -67,8 +69,8 @@ function readWrappedStats(value: unknown): ApiWrappedStats {
   };
 }
 
-export async function fetchWrapped(query: string, year: number, picked = false): Promise<ApiWrappedAnswer> {
-  const answer = assertHasFields(await readQuery('/wrapped', 'results:wrapped', { query, year, picked: picked || undefined }), '/wrapped', ['kind']);
+function readWrappedAnswer(value: unknown): ApiWrappedAnswer {
+  const answer = assertHasFields(value, '/wrapped', ['kind']);
   switch (answer.kind) {
     case 'athlete':
       if (typeof answer.name !== 'string') throw new Error('/wrapped.name expected a string');
@@ -86,3 +88,8 @@ export async function fetchWrapped(query: string, year: number, picked = false):
       throw new Error(`/wrapped returned an unknown kind ${JSON.stringify(answer.kind)}`);
   }
 }
+
+export const wrappedAnswer = (query: string, year: number, picked = false) =>
+  requested({ path: '/wrapped', fn: 'results:wrapped', kind: 'query', args: { query, year, picked: picked || undefined } }).pipe(
+    Effect.flatMap((answer) => reading(() => readWrappedAnswer(answer))),
+  );

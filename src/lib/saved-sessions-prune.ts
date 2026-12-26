@@ -4,7 +4,7 @@ import { fetchUserPreferences } from '@/lib/api/user-preferences-api';
 import { refreshServerClock, MAX_PLAUSIBLE_CLOCK_SKEW_MS } from '@/lib/api/server-clock';
 import { devLog } from '@/lib/logger';
 import { buildSessionScheduleLookup, withScheduleTimes } from '@/lib/saved-schedule-lookup';
-import { tokenBelongsTo } from '@/lib/saved-sessions-outbox';
+import { tokenBelongsTo } from '@/lib/token-claims';
 import type { SavedSession } from '@/lib/saved-sessions-store';
 import type { SessionScheduleLookup } from '@/types/saved';
 import type { Schedule } from '@/types/schedule';

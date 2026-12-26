@@ -72,12 +72,9 @@ describe("session edit times", () => {
     await expect(AsyncStorage.getItem(getSessionEditTimesKey(USER))).resolves.toBeNull();
   });
 
-  it("does not fail the save when the time cannot be stored", async () => {
-    const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
+  it("signals that the queued edit still needs its timestamp", async () => {
     const setItem = jest.spyOn(AsyncStorage, "setItem").mockRejectedValueOnce(new Error("disk full"));
-    await expect(recordSessionEdits(USER, ["a"], 100)).resolves.toBeUndefined();
-    expect(warn).toHaveBeenCalled();
+    await expect(recordSessionEdits(USER, ["a"], 100)).rejects.toThrow("disk full");
     setItem.mockRestore();
-    warn.mockRestore();
   });
 });

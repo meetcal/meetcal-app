@@ -1,9 +1,9 @@
 import { clearHttpValidatorCache } from '@/lib/api/revalidated-reads';
 import { deleteSavedSession, deleteSavedSessions, fetchSavedSessions, putSavedSession } from '@/lib/api/saved-sessions-api';
 import { fetchApiAdaptiveRecords, fetchApiIntlRankingsTagged, fetchApiNationalRankingsTagged, fetchApiQualifyingTotalsTagged, fetchApiRecords, fetchApiStandardsTagged, fetchApiWsoAgeGroups, fetchApiWsoListTagged, fetchApiWsoRecordsTagged } from '@/lib/api/reference-api';
-import { fetchApiAthletes, fetchApiAthletesWithSession, fetchApiMeetByName, fetchApiMeets, fetchApiSchedule } from '@/lib/api/meets-api';
+import { fetchApiMeetByName, fetchApiMeets, fetchApiSchedule } from '@/lib/api/meets-api';
 import { fetchApiClubMeets, fetchApiClubMeetStats, fetchApiClubNamesTagged } from '@/lib/api/clubs-api';
-import { fetchApiRecentResultsByNames, fetchApiYearBestsByNames, NAMES_QUERY_CHUNK_SIZE, SMALL_ROWS_NAMES_CHUNK_SIZE, searchApi } from '@/lib/api/results-api';
+import { fetchApiYearBestsByNames, NAMES_QUERY_CHUNK_SIZE, SMALL_ROWS_NAMES_CHUNK_SIZE } from '@/lib/api/results-api';
 import { fetchUserPreferences, patchAutoUnsavePreference } from '@/lib/api/user-preferences-api';
 import { isolateApiTests } from '@/test-support/api-test-state';
 import { apiRequestsStarted, MeetCalApiError, MeetCalApiTimeoutError, request } from '@/lib/api/meetcal-api';
@@ -22,7 +22,7 @@ import { SUBSCRIBER_PASS, subscribeTestUser } from '@/test-support/subscriber';
 import { freshAnswer } from '@/test-support/fresh-answer';
 import { athleteRow, meetRow, resultRow } from '@/test-support/wire-rows';
 import { deferred } from '@/test-support/async';
-import { fetchApiMeetPackageConditional, fetchApiResultsByNames } from '@/test-support/promised';
+import { fetchApiAthletes, fetchApiAthletesWithSession, fetchApiMeetPackageConditional, fetchApiRecentResultsByNames, fetchApiResultsByNames, searchApi } from '@/test-support/promised';
 
 beforeEach(subscribeTestUser);
 isolateApiTests();
@@ -470,7 +470,7 @@ describe('meetcal API client error and auth boundaries', () => {
     expect(dataCalls()).toHaveLength(2);
   });
 
-  it('asks for one session of the roster, matches the platform client-side, and omits an absent filter', async () => {
+  it('asks for one session of the roster, and matches the platform client-side', async () => {
     const athlete = {
       member_id: '1', name: 'Athlete A', adaptive: false, age: 24, club: 'Club',
       entry_total: 250, gender: 'Men', weight_class: '73kg',
@@ -495,14 +495,8 @@ describe('meetcal API client error and auth boundaries', () => {
     expect(itemAt(dataCalls(), 0).args.sessionNumber).toBe(2);
     expect(itemAt(dataCalls(), 0).args.platform).toBeUndefined();
 
-    await fetchApiAthletesWithSession('Test Meet' as never);
-    expect(callQuery(itemAt(dataCalls(), 1))).toEqual({ meet: 'Test Meet' });
-
-    await fetchApiAthletesWithSession('Test Meet' as never, undefined, 'Gold');
-    expect(callQuery(itemAt(dataCalls(), 2))).toEqual({ meet: 'Test Meet', platform: 'Gold' });
-
     installTransport(answer({ athletes: [athlete] }));
-    await expect(fetchApiAthletesWithSession('Test Meet' as never)).rejects.toThrow(
+    await expect(fetchApiAthletesWithSession('Test Meet' as never, 2, 'Blue')).rejects.toThrow(
       '/meets/athletes-sessions expected an array response',
     );
   });
@@ -904,7 +898,7 @@ describe('JSON text answers', () => {
 
   it.each<[string, () => Promise<unknown>, string, (json: unknown) => unknown]>([
     ['fetchApiAthletes', () => fetchApiAthletes('Test Meet' as never), '/meets/athletes', (json) => ({ json })],
-    ['fetchApiAthletesWithSession', () => fetchApiAthletesWithSession('Test Meet' as never), '/meets/athletes-sessions', (json) => ({ json })],
+    ['fetchApiAthletesWithSession', () => fetchApiAthletesWithSession('Test Meet' as never, 2, 'Blue'), '/meets/athletes-sessions', (json) => ({ json })],
     ['fetchApiResultsByNames', () => fetchApiResultsByNames(['Athlete A']), '/lifting-results/by-names', (json) => ({ json })],
     ['fetchApiRecentResultsByNames', () => fetchApiRecentResultsByNames(['Athlete A']), '/lifting-results/recent', (json) => ({ json })],
     ['fetchApiRecords', () => fetchApiRecords(), '/data/records', (json) => ({ etag: '"t1"', json })],
