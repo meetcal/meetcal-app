@@ -52,7 +52,7 @@ export const OLD_FORMATS = {
   downloadsInSeparateCopies: {
     stored: "A downloaded meet's schedule and roster as separate copies, with no package sync time",
     shippedWithoutWriterOn: '2026-12-26',
-    writerRemovedBy: 'pull request PRNUM',
+    writerRemovedBy: 'pull request 990',
     readUntil: '2027-06-26',
   },
 } as const satisfies Record<string, OldFormat>;
