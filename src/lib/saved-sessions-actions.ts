@@ -42,6 +42,7 @@ export interface SavedSessionsActionDeps {
   commitSessions: (nextSessions: SavedSession[]) => Promise<void>;
   syncOutbox: () => Promise<FlushResult | null>;
   reloadWithoutPruning: () => void;
+  unconfirmedEdits: Map<string, () => Promise<unknown>>;
 }
 
 async function projectEdit(
@@ -78,6 +79,7 @@ async function stageEdit<T extends number | number[]>(
   sessions: SavedSession[],
   edit: LocalEdit,
   enqueue: () => Promise<T>,
+  isSentAgain = false,
 ): Promise<T | null> {
   if (!deps.isActive(userId)) throw new Error('Saved sessions: account changed');
   let revisions: T;
@@ -85,6 +87,7 @@ async function stageEdit<T extends number | number[]>(
     revisions = await enqueue();
   } catch (error) {
     if (!(error instanceof UnconfirmedSessionWrite)) throw error;
+    if (!isSentAgain) deps.unconfirmedEdits.set(userId, enqueue);
     if (deps.isActive(userId)) deps.publishPending(sessions);
     return null;
   }
@@ -93,11 +96,19 @@ async function stageEdit<T extends number | number[]>(
   return revisions;
 }
 
+async function queueUnconfirmedEdit(deps: SavedSessionsActionDeps, userId: string): Promise<void> {
+  const enqueue = deps.unconfirmedEdits.get(userId);
+  if (!enqueue || !deps.isActive(userId)) return;
+  if (!(await readOutbox(userId)).local) await enqueue();
+  deps.unconfirmedEdits.delete(userId);
+}
+
 export async function recoverSessions(
   deps: SavedSessionsActionDeps,
   userId: string,
   force = false,
 ): Promise<SavedSession[]> {
+  await queueUnconfirmedEdit(deps, userId);
   const [stored, outbox] = await Promise.all([deps.readStoredSessions(force), readOutbox(userId)]);
   if (!deps.isActive(userId)) throw new Error('Saved sessions: account changed');
   if (!outbox.local) {
@@ -217,7 +228,7 @@ export async function saveSession(
       const upsert = upsertSession(storedSessions, session);
       const edit = { ids: [session.id], at: options?.editedAtMs ?? Date.now() };
       const rev = await stageEdit(deps, userId, upsert.nextSessions, edit, () =>
-        markSessionPut(userId, upsert.updatedSession, edit));
+        markSessionPut(userId, upsert.updatedSession, edit), options?.editedAtMs !== undefined);
       return {
         updatedSession: upsert.updatedSession,
         previousSession: upsert.previousSession,
@@ -281,7 +292,8 @@ export async function removeSession(
       if (await wasEditedLater(userId, sessionId, meet, options)) return false;
       const edit = { ids: [sessionId], at: options?.editedAtMs ?? Date.now() };
       const next = currentSessions.filter(session => session.id !== sessionId);
-      const rev = await stageEdit(deps, userId, next, edit, () => markSessionDelete(userId, sessionId, meet, edit));
+      const rev = await stageEdit(deps, userId, next, edit, () =>
+        markSessionDelete(userId, sessionId, meet, edit), options?.editedAtMs !== undefined);
       return { rev, found };
     });
     if (!removed) return removed === null;

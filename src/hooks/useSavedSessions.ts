@@ -98,6 +98,7 @@ export function useSavedSessions() {
   const confirmedIsSubscribedRef = useRef(confirmedIsSubscribed);
   confirmedIsSubscribedRef.current = confirmedIsSubscribed;
   const mutationQueue = useRef(createSerialQueue()).current;
+  const unconfirmedEdits = useRef<SavedSessionsActionDeps['unconfirmedEdits']>(new Map()).current;
   const isUserConfirmed = (activeUserId !== null && storedSessions !== null) || isSignedOut;
   useEffect(() => {
     setLoadFailed(false);
@@ -128,6 +129,7 @@ export function useSavedSessions() {
   useEffect(
     () =>
       onAccountDeleted((userId) => {
+        unconfirmedEdits.delete(userId);
         if (activeUserIdRef.current !== userId) return;
         store.publish([]);
         setIsLoading(false);
@@ -136,7 +138,7 @@ export function useSavedSessions() {
         clearWidgetAndReindex();
         clearSavedSessionsCache(store.cache);
       }),
-    [store],
+    [store, unconfirmedEdits],
   );
 
   useEffect(() => {
@@ -199,7 +201,7 @@ export function useSavedSessions() {
     try {
       const outbox = await readOutbox(activeUserId);
       if (activeUserIdRef.current !== activeUserId) return;
-      pendingWriteCountRef.current = countPendingWrites(outbox);
+      pendingWriteCountRef.current = countPendingWrites(outbox) + (outbox.refusedRev === undefined ? 0 : 1);
       if (pendingWriteCountRef.current === 0) setHasUnsentWrites(showsUnconfirmedEditRef.current);
       else if (!syncExpected && !isAwaitingSignInRef.current && !outbox.local && !isFlushing(activeUserId)) setHasUnsentWrites(true);
     } catch (error) {
@@ -241,7 +243,7 @@ export function useSavedSessions() {
       pendingWriteCountRef.current = result.remaining;
       if (result.authExpired) setAuthExpired(true);
       else if (result.delivered > 0) setAuthExpired(false);
-      await refreshPendingCount();
+      await refreshPendingCount(result.rejected.size > 0);
     }
     return result;
   }, [activeUserId, clerkUserId, mutationQueue, readStoredSessions, refreshPendingCount, store]);
@@ -260,7 +262,8 @@ export function useSavedSessions() {
     commitSessions,
     syncOutbox,
     reloadWithoutPruning: () => reloadWithoutPruningRef.current(),
-  }), [activeUserId, commitSessions, mutationQueue, readStoredSessions, store, syncOutbox]);
+    unconfirmedEdits,
+  }), [activeUserId, commitSessions, mutationQueue, readStoredSessions, store, syncOutbox, unconfirmedEdits]);
 
   const removeSession = useCallback(
     (sessionId: string, options?: SessionEditOptions) => removeSessionFor(actionDeps, sessionId, options),
