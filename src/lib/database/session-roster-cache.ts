@@ -4,7 +4,7 @@ import * as Effect from 'effect/Effect';
 import type { LiftResult } from '@/data/types/athletes';
 import { MeetName } from '@/data/types/meet';
 import { filterSessionAthletes, normalizePlatformKey } from '@/lib/athletes';
-import { decoding, logged, loggedAs, storage } from '@/lib/device-storage';
+import { allStorageKeys, decoding, logged, loggedAs, storage } from '@/lib/device-storage';
 import { promised } from '@/lib/effects';
 import { inMeetTurn } from './offline-store-index';
 import { SESSION_ATHLETES_KEY_PREFIX, getSessionAthletesKey } from './offline-storage-keys';
@@ -58,7 +58,7 @@ export const sessionAthletesStored = Effect.fnUntraced(function* (meetId: MeetNa
   yield* storeTexts(entries);
 
   const current = new Set(entries.map(([key]) => key));
-  const storedKeys = yield* storage(() => AsyncStorage.getAllKeys());
+  const storedKeys = yield* allStorageKeys;
   yield* removeAllStored(storedKeys.filter((key) => key.startsWith(prefix) && !current.has(key)));
 });
 

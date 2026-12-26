@@ -10,6 +10,7 @@ import {
 import { initStore } from "@/lib/database/offline-store-index";
 import { promised } from "@/lib/effects";
 import { clearStorage, storedItem, storeItem, whileFirstReads } from "@/test-support/stored";
+import { storeSchedule } from "@/test-support/stored-schedule";
 import { getExplicitMeetDownloadEntries, markMeetExplicitlyDownloaded, savePackageEtag } from "@/test-support/promised";
 
 let mockTrustedNow: () => Date | null = () => new Date();
@@ -91,6 +92,36 @@ describe("explicit meet downloads", () => {
     await markMeetExplicitlyDownloaded("Meet B", true);
     await expect(getExplicitlyDownloadedMeetIds()).resolves.toEqual(new Set(["Meet A", "Meet B"]));
     error.mockRestore();
+  });
+
+  it("rebuilds a damaged list from stored results too, with each meet's last scheduled day", async () => {
+    const error = jest.spyOn(console, "error").mockImplementation(() => {});
+    await savePackageEtag("Tagged", '"a"');
+    storeItem("meetcal_lifting_results_Untagged", "{}");
+    storeItem("meetcal_lifting_results_Untagged__chunk_1", "[]");
+    storeItem("meetcal_athletes_Only Opened", "[]");
+    await storeSchedule("Untagged", [
+      { date: "Sunday, June 21", fullDate: "2026-06-21", sessions: [] },
+      { date: "Saturday, June 20", fullDate: "2026-06-20", sessions: [] },
+    ]);
+    storeItem("meetcal_explicit_meet_downloads", "{oops");
+
+    await expect(getExplicitMeetDownloadEntries()).resolves.toEqual([
+      { meet: "Tagged" },
+      { meet: "Untagged", endDate: "2026-06-21" },
+    ]);
+    error.mockRestore();
+  });
+
+  it("still rebuilds a meet whose schedule cannot be read", async () => {
+    const error = jest.spyOn(console, "error").mockImplementation(() => {});
+    const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
+    await savePackageEtag("Meet A", '"a"');
+    storeItem("meetcal_schedule_Meet A", "{oops");
+    storeItem("meetcal_explicit_meet_downloads", "{oops");
+    await expect(getExplicitMeetDownloadEntries()).resolves.toEqual([{ meet: "Meet A" }]);
+    error.mockRestore();
+    warn.mockRestore();
   });
 
   it("leaves a damaged list as it is when a download is removed", async () => {

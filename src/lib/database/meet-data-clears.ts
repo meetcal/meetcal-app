@@ -1,8 +1,7 @@
-import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Effect from 'effect/Effect';
 
 import { inTurn } from '@/lib/data/write-chain';
-import { decoding, logged, loggedAs, removeStored, storage, tallied, totalTally, type ClearTally } from '@/lib/device-storage';
+import { allStorageKeys, decoding, logged, loggedAs, removeStored, tallied, totalTally, type ClearTally } from '@/lib/device-storage';
 import { promised } from '@/lib/effects';
 import { MeetName } from '@/data/types/meet';
 import { packageEtagCleared } from './package-etags';
@@ -12,12 +11,10 @@ import { storedAthletes } from './meet-data-reads';
 import { allDownloadsForgotten, downloadedMeetIds, downloadForgotten, readableDownloadedMeetIds } from './meet-downloads-registry';
 import { liftingResultsCleared } from './lifting-results-blob';
 import {
-  ATHLETES_KEY_PREFIX,
   athletesStorageKey,
   LIFTING_RESULTS_CHUNK_MARKER,
-  LIFTING_RESULTS_KEY_PREFIX,
   liftingResultsStorageKey,
-  SCHEDULE_KEY_PREFIX,
+  meetIdOfStorageKey,
   scheduleStorageKey,
   SESSION_ATHLETES_KEY_PREFIX,
 } from './offline-storage-keys';
@@ -29,8 +26,6 @@ type MeetClearOptions = {
   pruneHistory?: boolean;
   downloadsForgotten?: boolean;
 };
-
-export const allStorageKeys = storage(() => AsyncStorage.getAllKeys());
 
 function leftoverMeetKeys(meet: MeetName, storageKeys: readonly string[]): string[] {
   const sessionAthletesPrefix = `${SESSION_ATHLETES_KEY_PREFIX}${encodeURIComponent(meet)}:`;
@@ -61,27 +56,6 @@ export const meetDataCleared = (meet: MeetName, options: MeetClearOptions = {}) 
 
 export function clearMeetData(meet: MeetName, options?: MeetClearOptions): Promise<void> {
   return promised(meetDataCleared(meet, options));
-}
-
-function meetIdOfStorageKey(key: string): string | null {
-  if (key.startsWith(SESSION_ATHLETES_KEY_PREFIX)) {
-    const rest = key.slice(SESSION_ATHLETES_KEY_PREFIX.length);
-    const end = rest.indexOf(':');
-    if (end <= 0) return null;
-    try {
-      return decodeURIComponent(rest.slice(0, end));
-    } catch {
-      return null;
-    }
-  }
-  for (const prefix of [SCHEDULE_KEY_PREFIX, ATHLETES_KEY_PREFIX, LIFTING_RESULTS_KEY_PREFIX]) {
-    if (!key.startsWith(prefix)) continue;
-    const rest = key.slice(prefix.length);
-    const chunkAt = rest.indexOf(LIFTING_RESULTS_CHUNK_MARKER);
-    const meetId = chunkAt === -1 ? rest : rest.slice(0, chunkAt);
-    return meetId.length > 0 ? meetId : null;
-  }
-  return null;
 }
 
 export const storedMeets = Effect.fnUntraced(function* (extraMeetIds: Iterable<string> = []) {

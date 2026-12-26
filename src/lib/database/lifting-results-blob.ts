@@ -3,7 +3,7 @@ import * as Data from 'effect/Data';
 import * as Effect from 'effect/Effect';
 
 import type { AthleteMeetResult } from '@/data/types/athletes';
-import { decoding, logged, loggedAs, removeStored, storage, storedText } from '@/lib/device-storage';
+import { allStorageKeys, decoding, logged, loggedAs, removeStored, storage, storedText } from '@/lib/device-storage';
 import { caught, type Caught } from '@/lib/effects';
 import { readOldFormat } from '@/lib/old-formats';
 import { Buffer } from 'buffer';
@@ -237,7 +237,7 @@ export const liftingResultsStored = Effect.fnUntraced(function* (writes: readonl
   }
   const listedChunks =
     unverifiedKeys.length > 0
-      ? listLiftingResultsChunks(yield* storage(() => AsyncStorage.getAllKeys()), unverifiedKeys)
+      ? listLiftingResultsChunks(yield* allStorageKeys, unverifiedKeys)
       : new Map<string, ListedLiftingResultsChunks>();
   for (const listed of listedChunks.values()) previousChunkKeys.push(...listed.chunkKeys);
 

@@ -10,7 +10,7 @@ import { initStore } from "@/lib/database/offline-store-index";
 import { saveMeetAthletes } from "@/lib/database/meet-data-saves";
 import { normalizeAthleteName } from "@/lib/athletes";
 import { clearStorage, isStored, removeStoredItem, storeItem, storedItem, storedKeys } from "@/test-support/stored";
-import { findAthleteNamesWithoutHistory, markHistorySynced, markMeetExplicitlyDownloaded, pruneOrphanedAthleteHistory, saveAthleteHistoryBatch, saveMeetLiftingResults, writePendingHistory } from "@/test-support/promised";
+import { findAthleteNamesWithoutHistory, markHistorySynced, markMeetExplicitlyDownloaded, pruneOrphanedAthleteHistory, saveAthleteHistoryBatch, saveMeetLiftingResults, writePackageBestsSnapshot, writePendingHistory } from "@/test-support/promised";
 
 const saveAthleteHistory = (name: string, results: Parameters<typeof saveAthleteHistoryBatch>[0][number]["results"]) =>
   saveAthleteHistoryBatch([{ name, results }]);
@@ -120,6 +120,12 @@ describe("clearAllAthleteHistory", () => {
         k.startsWith("meetcal_lifting_results_"),
       ),
     ).toBe(true);
+  });
+
+  it("forgets the year bests each meet's package came with", async () => {
+    await writePackageBestsSnapshot("Meet A", { "Jane Doe": { snatch_best: 90, cj_best: 110, total: 200 } });
+    await clearAllAthleteHistory();
+    expect(storedKeys()).not.toContain("@meet_package_year_bests_v1");
   });
 
   it("drops the package validators that vouched for the deleted history", async () => {

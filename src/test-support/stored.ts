@@ -64,15 +64,25 @@ export function failNextWriteOf(keyPrefix: string, message = "SQLITE_FULL"): voi
 
 export async function whileRemovalsFail(keys: readonly string[], work: () => Promise<void>): Promise<void> {
   const removeItem = jest.mocked(AsyncStorage.removeItem);
+  const removeMany = jest.mocked(AsyncStorage.removeMany);
   const removeOne = removeItem.getMockImplementation()!;
+  const removeSeveral = removeMany.getMockImplementation()!;
+  const refuseStuck = (removed: readonly string[]) => {
+    if (removed.some((key) => keys.includes(key))) throw new Error("disk");
+  };
   removeItem.mockImplementation(async (key) => {
-    if (keys.includes(key)) throw new Error("disk");
+    refuseStuck([key]);
     return removeOne(key);
+  });
+  removeMany.mockImplementation(async (removed) => {
+    refuseStuck(removed);
+    return removeSeveral(removed);
   });
   try {
     await work();
   } finally {
     removeItem.mockImplementation(removeOne);
+    removeMany.mockImplementation(removeSeveral);
   }
 }
 

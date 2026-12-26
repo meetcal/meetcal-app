@@ -16,6 +16,8 @@ export const decoding = <A>(read: () => A): Effect.Effect<A, StoredUnreadable> =
 
 export const storedText = (key: string) => storage(() => AsyncStorage.getItem(key));
 
+export const allStorageKeys = storage(() => AsyncStorage.getAllKeys());
+
 export const storeJson = (key: string, value: unknown) => storage(() => AsyncStorage.setItem(key, JSON.stringify(value)));
 
 export const removeStored = (...keys: readonly [string, ...string[]]) =>

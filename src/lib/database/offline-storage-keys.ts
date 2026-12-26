@@ -50,3 +50,24 @@ export function getSessionAthletesKey(
 }
 
 export const LIFTING_RESULTS_CHUNK_MARKER = '__chunk_';
+
+export function meetIdOfStorageKey(key: string): string | null {
+  if (key.startsWith(SESSION_ATHLETES_KEY_PREFIX)) {
+    const rest = key.slice(SESSION_ATHLETES_KEY_PREFIX.length);
+    const end = rest.indexOf(':');
+    if (end <= 0) return null;
+    try {
+      return decodeURIComponent(rest.slice(0, end));
+    } catch {
+      return null;
+    }
+  }
+  for (const prefix of [SCHEDULE_KEY_PREFIX, ATHLETES_KEY_PREFIX, LIFTING_RESULTS_KEY_PREFIX]) {
+    if (!key.startsWith(prefix)) continue;
+    const rest = key.slice(prefix.length);
+    const chunkAt = rest.indexOf(LIFTING_RESULTS_CHUNK_MARKER);
+    const meetId = chunkAt === -1 ? rest : rest.slice(0, chunkAt);
+    return meetId.length > 0 ? meetId : null;
+  }
+  return null;
+}

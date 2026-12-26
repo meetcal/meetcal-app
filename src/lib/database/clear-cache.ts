@@ -54,8 +54,8 @@ const cacheClearedAndRefilled = Effect.fnUntraced(function* (deps: ClearCacheDep
   const failedDownloads = yield* downloadedAgain(downloads);
   const selectedMeet = yield* screenRefreshed(deps.refreshSelectedMeet);
 
-  if (notCleared > 0) return { status: 'clear-incomplete', failed: notCleared } satisfies ClearCacheOutcome;
   if (failedDownloads.length > 0) return { status: 'downloads-failed', failed: failedDownloads } satisfies ClearCacheOutcome;
+  if (notCleared > 0) return { status: 'clear-incomplete', failed: notCleared } satisfies ClearCacheOutcome;
   const failedRefresh = [availableMeets, selectedMeet].find(Result.isFailure);
   if (failedRefresh) return { status: 'refresh-failed', error: thrownError(failedRefresh.failure) } satisfies ClearCacheOutcome;
   return { status: 'cleared' } satisfies ClearCacheOutcome;
