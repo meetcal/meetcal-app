@@ -128,12 +128,13 @@ describe('the owned names', () => {
 
   it('exist in the code, so a renamed function cannot switch its row off', () => {
     const exported = (name: string) => new RegExp(`^export (?:default )?(?:async )?(?:const|function|class) ${name}\\b`, 'm');
+    const used = (name: string) => new RegExp(`\\b${name}\\b`);
     const missing = OWNED_NAMES.flatMap((owned) => {
       if (owned.kind === 'literal' || 'source' in owned) return [];
-      const imported = owned.kind === 'import';
-      const files = imported ? productionFiles(owned.in.split('/')[0] ?? '') : owned.owners;
+      const files = owned.kind === 'import' ? productionFiles(owned.in.split('/')[0] ?? '') : owned.owners;
       const sources = files.map((file) => readFileSync(join(ROOT, file), 'utf8'));
-      return owned.names.filter((name) => !sources.some((source) => (imported ? exported(name).test(source) : source.includes(name))));
+      const found = owned.kind === 'member' ? used : exported;
+      return owned.names.filter((name) => !sources.some((source) => found(name).test(source)));
     });
     expect(missing).toEqual([]);
   });
