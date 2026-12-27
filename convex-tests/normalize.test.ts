@@ -2,7 +2,7 @@ import { directoryNames, directoryText, nameMatcher, searchDirectory } from '../
 import { fakeDb } from './support/fakeDb';
 import { disambiguatedMeetName, joinRoster, meetByName, oldestMeet } from '../convex/lib/meetData';
 import { meetStatusAt, meetStatusOn, nextMeetStatus } from '../convex/lib/meetStatus';
-import { distinctNameKeys, normalizeName } from '../convex/lib/names';
+import { athleteLabel, distinctNameKeys, normalizeName, numberedLabels, wrappedLabelYear } from '../convex/lib/names';
 import { athleteGenderLabel, normalizeGender } from '../convex/lib/normalize';
 import { computeStandards, filterWsoRows } from '../convex/lib/referenceData';
 
@@ -20,6 +20,33 @@ describe('normalizeName (#166)', () => {
   it('still folds case and whitespace, and keeps compatibility characters apart (NFC, not NFKC)', () => {
     expect(normalizeName('  John \t  SMITH ')).toBe('john smith');
     expect(normalizeName('\ufb01lip')).not.toBe(normalizeName('filip'));
+  });
+});
+
+describe('labels that tell same-name athletes apart', () => {
+  it('joins the name, the trimmed WSO and the age category', () => {
+    expect(athleteLabel('Sam Lee', ' Carolina ', 'Senior')).toBe('Sam Lee · Carolina · Senior');
+  });
+
+  it('says which part is unknown when the WSO is missing or blank, or there is no age category', () => {
+    expect(athleteLabel('Sam Lee', undefined, 'Senior')).toBe('Sam Lee · Unknown WSO · Senior');
+    expect(athleteLabel('Sam Lee', '  ', null)).toBe('Sam Lee · Unknown WSO · Unknown Age Category');
+  });
+
+  it('numbers only repeated labels, each from 1 in order', () => {
+    expect(numberedLabels(['Sam', 'Ann', 'Sam', 'Bo', 'Bo', 'Sam'])).toEqual(['Sam #1', 'Ann', 'Sam #2', 'Bo #1', 'Bo #2', 'Sam #3']);
+  });
+});
+
+describe('wrappedLabelYear', () => {
+  it('uses the picked year only for a picked label', () => {
+    expect(wrappedLabelYear('Sam Lee · Carolina · Senior', 2026, 2025)).toBe(2025);
+    expect(wrappedLabelYear('Sam Lee · Carolina · Senior', 2026)).toBe(2026);
+    expect(wrappedLabelYear('Sam Lee', 2026, 2025)).toBe(2026);
+  });
+
+  it('does not read a query that starts with the separator as a picked label', () => {
+    expect(wrappedLabelYear(' · Carolina', 2026, 2025)).toBe(2026);
   });
 });
 
