@@ -47,10 +47,10 @@ export function SubscriptionProvider({ children }: { children: React.ReactNode }
   const [confirmedEntitlement, setConfirmedEntitlement] = useState<ConfirmedEntitlement | null>(null);
 
   const generationRef = useRef(0);
-  const beginAnswer = useCallback(() => {
+  const beginAnswer = () => {
     generationRef.current += 1;
     return generationRef.current;
-  }, []);
+  };
   const publish = useCallback((generation: number, next: SubscriptionStatus): boolean => {
     if (generation !== generationRef.current) return false;
     setStatus(next);
@@ -70,26 +70,23 @@ export function SubscriptionProvider({ children }: { children: React.ReactNode }
   }, []);
 
   const [storeInTurn] = useState(createWriteChain);
-  const publishEntitlement = useCallback(
-    (generation: number, { plan, confirmation }: StoreEntitlement) =>
-      Effect.suspend(() => {
-        if (!publish(generation, confirmedStatus(plan))) return Effect.void;
-        devLog('Subscription answer from the store:', plan);
+  const publishEntitlement = (generation: number, { plan, confirmation }: StoreEntitlement) =>
+    Effect.suspend(() => {
+      if (!publish(generation, confirmedStatus(plan))) return Effect.void;
+      devLog('Subscription answer from the store:', plan);
 
-        setConfirmedEntitlement(confirmation);
+      setConfirmedEntitlement(confirmation);
 
-        taggedPlanRef.current = plan;
-        void promised(membershipTagged(plan));
+      taggedPlanRef.current = plan;
+      void promised(membershipTagged(plan));
 
-        return inTurn(
-          storeInTurn,
-          Effect.suspend(() =>
-            generation === generationRef.current ? planStored(plan, confirmation?.appUserId ?? null) : Effect.void,
-          ),
-        );
-      }),
-    [publish, storeInTurn],
-  );
+      return inTurn(
+        storeInTurn,
+        Effect.suspend(() =>
+          generation === generationRef.current ? planStored(plan, confirmation?.appUserId ?? null) : Effect.void,
+        ),
+      );
+    });
 
   const checkSubscriptionStatus = useEffectEvent(({ inBackground } = { inBackground: false }): Promise<void> => {
     const generation = beginAnswer();
