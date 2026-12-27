@@ -194,6 +194,25 @@ describe("useOTAUpdates", () => {
     expect(ota.current.isUpdateAvailable).toBe(true);
   });
 
+  it("reports a check that answers nothing at all", async () => {
+    const errorLog = jest.spyOn(console, "error").mockImplementation(() => {});
+    mockCheckForUpdate.mockResolvedValueOnce(undefined);
+    await mount();
+    expect(errorLog).toHaveBeenCalledWith("[OTA] Error checking for updates:", expect.any(TypeError));
+  });
+
+  it("ends the download when the restart question cannot be shown", async () => {
+    mockCheckForUpdate.mockResolvedValue(available("update-1"));
+    jest.spyOn(console, "error").mockImplementation(() => {});
+    jest.spyOn(Alert, "alert").mockImplementation(() => {
+      throw new Error("no window");
+    });
+    const ota = await mount();
+    await downloadUpdate(ota);
+    expect(ota.current.isDownloading).toBe(false);
+    expect(ota.current.error).toMatch(/^Couldn't download the update/);
+  });
+
   it("does not ask for an update while offline", async () => {
     mockIsNetworkAvailable.mockResolvedValueOnce(false);
     await mount();

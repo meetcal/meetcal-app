@@ -262,6 +262,21 @@ it("says a failed save failed only when the person asked for it", async () => {
   error.mockRestore();
 });
 
+it("says so when the phone refuses the widget write, and lets the person try again", async () => {
+  const error = jest.spyOn(console, "error").mockImplementation(() => {});
+  const refusal = new Error("no app group");
+  const tree = await render();
+  jest.mocked(syncDataWidgets).mockImplementationOnce(() => {
+    throw refusal;
+  });
+  await act(async () => updateButton(tree).props.onPress());
+  expect(error).toHaveBeenCalledWith("Failed to save widget settings", refusal);
+  expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: "error" }));
+  expect(updateButton(tree).props.disabled).toBe(false);
+  act(() => tree.unmount());
+  error.mockRestore();
+});
+
 it("finishes a save after the screen closes", async () => {
   const tree = await render();
   jest.mocked(syncDataWidgets).mockClear();
