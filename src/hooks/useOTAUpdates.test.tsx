@@ -161,6 +161,10 @@ describe("useOTAUpdates", () => {
     await downloadUpdate(ota);
 
     expect(ota.current.error).toBe("Couldn't download the update. Check your connection and try again.");
+
+    mockCheckForUpdate.mockRejectedValueOnce(new Error("ERR_UPDATES_CHECK"));
+    await foreground();
+    expect(ota.current.error).toBeNull();
   });
 
   it("restarts on Restart Now, and says so when the restart fails", async () => {

@@ -185,4 +185,13 @@ describe("watchChangesApplied", () => {
     expect(handled).toEqual(["c2"]);
     warn.mockRestore();
   });
+
+  it("goes on past a change that hits a bug", async () => {
+    const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
+    const malformed = { schedule: [null], isCurrent: true } as unknown as LatestSchedule;
+    const readSchedule = jest.fn<Promise<LatestSchedule>, [string]>().mockResolvedValueOnce(malformed).mockResolvedValue(CURRENT);
+    await expect(applyWatchChanges([change, { ...change, id: "c2" }], deps({ readSchedule }))).resolves.toEqual(["c2"]);
+    expect(warn).toHaveBeenCalledWith("[Watch] A change is still waiting", expect.any(TypeError));
+    warn.mockRestore();
+  });
 });
