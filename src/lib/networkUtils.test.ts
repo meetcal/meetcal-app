@@ -1,7 +1,7 @@
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import { promised } from "@/lib/effects";
-import { deferred } from "@/test-support/async";
+import { deferred, flushPromises, until } from "@/test-support/async";
 import { itemAt } from "@/test-support/checked-access";
 
 type NetInfoMock = {
@@ -129,11 +129,8 @@ describe("confirmation before account changes and cache clears", () => {
   });
 
   it("does not trust a pre-background answer re-emitted by a queued native refresh", async () => {
-    const old = deferred<State>();
-    NetInfo.refresh.mockReturnValue(old.promise.then((state) => {
-      report(state);
-      return state;
-    }));
+    const old = echoedRefresh();
+    NetInfo.refresh.mockReturnValue(old.promise);
     const previous = confirmNetwork();
     report(OFFLINE);
     await expect(previous).resolves.toBe(false);
@@ -143,6 +140,58 @@ describe("confirmation before account changes and cache clears", () => {
     old.resolve(ONLINE);
     await expect(current).resolves.toBeNull();
     expect(ping).toHaveBeenCalledTimes(1);
+  });
+
+  it("ignores a superseded native refresh echo while confirming a newer connection", async () => {
+    const stale = echoedRefresh();
+    NetInfo.refresh.mockReturnValue(stale.promise);
+    const initial = observeNetwork();
+    report(OFFLINE);
+    await expect(initial).resolves.toBe(false);
+    const connected = deferred<number>();
+    ping.mockReturnValue(connected.promise);
+    appChanged("active");
+    const checking = observeNetwork();
+    report(ONLINE);
+    await until(() => ping.mock.calls.length === 1);
+    const shown = jest.fn();
+    const stop = networkUtils.watchNetworkStatus(shown);
+    stale.resolve(OFFLINE);
+    await flushPromises();
+    connected.resolve(1);
+    await expect(checking).resolves.toBe(true);
+    await expect(readNetwork()).resolves.toBe(true);
+    expect(shown.mock.calls).toEqual([[true]]);
+    stop();
+  });
+
+  it("requires a fresh sample when a foreground refresh coalesced with a pre-background offline answer", async () => {
+    const stale = echoedRefresh();
+    NetInfo.refresh.mockReturnValueOnce(stale.promise).mockReturnValueOnce(stale.promise).mockResolvedValueOnce(ONLINE);
+    const first = observeNetwork();
+    appChanged("active");
+    const next = observeNetwork();
+    stale.resolve(OFFLINE);
+    await expect(first).resolves.toBeNull();
+    await expect(next).resolves.toBe(true);
+    expect(NetInfo.refresh).toHaveBeenCalledTimes(3);
+  });
+
+  it("checks a second event against a stalled refresh before an immediate read and bounds native waiters", async () => {
+    const stalled = echoedRefresh();
+    NetInfo.refresh.mockReturnValue(stalled.promise);
+    const initial = observeNetwork();
+    report(OFFLINE);
+    await expect(initial).resolves.toBe(false);
+    report(ONLINE);
+    await expect(observeNetwork()).resolves.toBe(true);
+    for (let index = 0; index < 4; index += 1) appChanged("active");
+    expect(NetInfo.refresh).toHaveBeenCalledTimes(2);
+    NetInfo.refresh.mockResolvedValue(ONLINE);
+    const current = observeNetwork();
+    stalled.resolve(OFFLINE);
+    await expect(current).resolves.toBe(true);
+    expect(NetInfo.refresh).toHaveBeenCalledTimes(3);
   });
 
   it("requires the server to answer again when a foreground refresh carries an old positive", async () => {
@@ -368,6 +417,15 @@ const OFFLINE: State = { isInternetReachable: false };
 
 function report(...states: State[]) {
   for (const state of states) for (const listener of [...NetInfo.__listeners]) listener(state);
+}
+
+function echoedRefresh() {
+  const pending = deferred<State>();
+  const promise = pending.promise.then((state) => {
+    report(state);
+    return state;
+  });
+  return { promise, resolve: pending.resolve };
 }
 
 const settleFirstCheck = () => readNetwork();

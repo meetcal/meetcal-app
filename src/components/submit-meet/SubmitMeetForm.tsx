@@ -31,7 +31,13 @@ function formatSize(bytes: number | null): string {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
-export function SubmitMeetForm({ onDone, bottomInset }: { onDone: () => void; bottomInset: number }) {
+type SubmitMeetFormProps = {
+  canSend: () => boolean;
+  onDone: () => void;
+  bottomInset: number;
+};
+
+export function SubmitMeetForm({ canSend, onDone, bottomInset }: SubmitMeetFormProps) {
   const colors = useAppColors();
   const { getToken } = useAuth();
   const { user } = useUser();
@@ -76,7 +82,7 @@ export function SubmitMeetForm({ onDone, bottomInset }: { onDone: () => void; bo
   };
 
   const send = async () => {
-    if (sendingRef.current) return;
+    if (sendingRef.current || !canSend()) return;
     const checked = checkMeetSubmissionForm({ meetName, startDate, endDate, files });
     if (!checked.ok) {
       setError(checked.error);

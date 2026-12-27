@@ -13,12 +13,14 @@ import React from "react";
 import { ActivityIndicator, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+const submissionSignIn = { from: SUBMIT_MEET_ROUTE, feature: "submit_meet" };
+
 export default function SubmitMeetScreen() {
   const colors = useAppColors();
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const screenInsets = useScreenHorizontalInsets();
-  const { authState } = useAuthGuard();
+  const { readAuthState, requireAuth } = useAuthGuard();
 
   return (
     <ThemedView style={[styles.container, { backgroundColor: colors.background }, screenInsets]}>
@@ -28,11 +30,11 @@ export default function SubmitMeetScreen() {
           headerTitle: "Submit a Meet",
         }}
       />
-      {authState === null ? (
+      {readAuthState === null ? (
         <View style={styles.center}>
           <ActivityIndicator color={colors.link} />
         </View>
-      ) : authState === false ? (
+      ) : readAuthState === false ? (
         <View style={styles.center}>
           <ThemedText style={[styles.signInText, { color: colors.secondaryText }]}>
             Sign in to send us a meet.
@@ -40,12 +42,13 @@ export default function SubmitMeetScreen() {
           <Button
             title="Sign In"
             onPress={() =>
-              router.push({ pathname: "/(auth)/sign-in", params: { from: SUBMIT_MEET_ROUTE, feature: "submit_meet" } })
+              router.push({ pathname: "/(auth)/sign-in", params: submissionSignIn })
             }
           />
         </View>
       ) : (
         <SubmitMeetForm
+          canSend={() => requireAuth({ feature: submissionSignIn.feature, returnPath: submissionSignIn.from })}
           onDone={() => returnToOrigin(router, undefined)}
           bottomInset={Math.max(40, insets.bottom + 24)}
         />

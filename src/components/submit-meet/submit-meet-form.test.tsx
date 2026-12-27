@@ -39,8 +39,8 @@ const text = (tree: ReactTestRenderer) =>
     .map((node) => node.props.children as string)
     .join("\n");
 
-async function render(onDone = jest.fn()) {
-  const tree = renderTree(<SubmitMeetForm onDone={onDone} bottomInset={0} />);
+async function render(onDone = jest.fn(), canSend = () => true) {
+  const tree = renderTree(<SubmitMeetForm onDone={onDone} canSend={canSend} bottomInset={0} />);
   await flushEffects();
   return tree;
 }
@@ -70,6 +70,20 @@ async function press(tree: ReactTestRenderer, testID: string) {
 }
 
 describe("SubmitMeetForm", () => {
+  it("keeps the draft and selected file while the account is being checked, then allows a retry", async () => {
+    const canSend = jest.fn().mockReturnValueOnce(false).mockReturnValue(true);
+    const tree = await render(jest.fn(), canSend);
+    await fill(tree, { name: "Winter Classic", start: "01052027" });
+    await addFile(tree);
+    await press(tree, "submit-meet-send");
+    expect(mockGetToken).not.toHaveBeenCalled();
+    expect(sendMock).not.toHaveBeenCalled();
+    expect(input(tree, "submit-meet-name").props.value).toBe("Winter Classic");
+    expect(text(tree)).toContain("schedule.pdf");
+    await press(tree, "submit-meet-send");
+    expect(sendMock).toHaveBeenCalledTimes(1);
+  });
+
   it("formats the dates as typed and says what to fix before sending anything", async () => {
     const tree = await render();
     await fill(tree, { name: "Example Open", start: "03062027" });

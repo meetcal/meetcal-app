@@ -19,7 +19,7 @@ export function useStorageUser(
   const [hasResolvedUser, setHasResolvedUser] = useState(false);
   const [observed, setObserved] = useState<{ online: boolean | null; epoch: number }>({ online: null, epoch: 0 });
   const isSignedOut = !clerkUserId && isClerkLoaded && observed.online === true;
-  const onlineEpoch = useNetworkConfirmationEpoch(!clerkUserId && isClerkLoaded && hasResolvedUser && !isSignedOut, observed.online);
+  const onlineEpoch = useNetworkConfirmationEpoch(!clerkUserId && isClerkLoaded && !isSignedOut, observed.online);
   const connection = observed.epoch === onlineEpoch ? observed.online : null;
   const canEdit = Boolean(clerkUserId) || canUseCachedSignIn(isClerkLoaded, connection);
 

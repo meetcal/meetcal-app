@@ -23,7 +23,7 @@ export function useAuthGuard() {
   const [cachedIsSignedIn, setCachedIsSignedIn] = useState<boolean | null>(null);
   const [observed, setObserved] = useState<boolean | null>(null);
   const [resolvedEpoch, setResolvedEpoch] = useState<number | null>(null);
-  const onlineEpoch = useNetworkConfirmationEpoch(resolvedEpoch !== null && isLoaded && observed !== true, observed);
+  const onlineEpoch = useNetworkConfirmationEpoch(isLoaded && observed !== true, observed);
   const hasNetwork = resolvedEpoch === onlineEpoch ? observed : null;
 
   useEffect(() => {
@@ -108,6 +108,7 @@ export function useAuthGuard() {
     requireAuth,
     isAuthenticated: authState === true,
     authState,
+    readAuthState: authState ?? (isLoaded && resolvedEpoch !== null ? cachedIsSignedIn === true : null),
     notifyAuthPending,
     isLoaded,
   };

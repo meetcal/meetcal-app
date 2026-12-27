@@ -6,7 +6,7 @@ import { AppState } from 'react-native';
 
 import { isOfflineModeSimulated } from '@/config/development';
 import { callApi, SERVER_PING } from '@/lib/api/transport';
-import { joined, type Flights } from '@/lib/data/flights';
+import { joined, startFlight, type Flights } from '@/lib/data/flights';
 import { loggedAs } from '@/lib/device-storage';
 import { attempting, bugsAsFailures, bugsReported } from '@/lib/effects';
 import { devLog } from './logger';
@@ -71,19 +71,74 @@ function releaseChecks(status: Reachability) {
   Deferred.doneUnsafe(pending, Effect.succeed(status));
 }
 
-addEventListener((state) => releaseChecks(remember(reachability(state))));
+type NativeRead = { event: typeof nextStatus; answer?: NetInfoState };
+const refreshed = attempting(refresh);
+const nativeReads: Flights<NetInfoState, Effect.Error<typeof refreshed>, NativeRead> = new Map();
+const pendingReports = new WeakMap<NetInfoState, Deferred.Deferred<boolean>>();
+const staleReports = new WeakSet<NetInfoState>();
+let reportGeneration = 0;
+let lastPending: Deferred.Deferred<boolean> | null = null;
+
+function supersedePendingReports() {
+  reportGeneration += 1;
+  lastPending = null;
+}
+
+function acceptStatus(state: NetInfoState) {
+  staleReports.delete(state);
+  releaseChecks(remember(reachability(state)));
+}
+
+addEventListener((state) => {
+  const superseded = [...nativeReads.values()].map(({ details }) => details).filter((read) => read.event !== nextStatus);
+  if (!superseded.length) {
+    supersedePendingReports();
+    return acceptStatus(state);
+  }
+  const current = reportGeneration;
+  const decision = Deferred.makeUnsafe<boolean>();
+  lastPending = decision;
+  pendingReports.set(state, decision);
+  Effect.runFork(Effect.sleep(0).pipe(Effect.map(() => {
+    const fresh = reportGeneration === current && !superseded.some((read) => read.answer === state);
+    if (lastPending === decision) lastPending = null;
+    pendingReports.delete(state);
+    if (fresh) acceptStatus(state);
+    else staleReports.add(state);
+    Deferred.doneUnsafe(decision, Effect.succeed(fresh));
+  })));
+});
+
+const refreshSample = (event: typeof nextStatus) => Effect.withFiber(({ context }) => {
+  const key = nativeReads.has('refresh') ? 'queued' : 'refresh';
+  const queued = nativeReads.get(key);
+  if (queued) return queued.result;
+  const read: NativeRead = { event };
+  const sample = refreshed.pipe(Effect.tap((answer) => Effect.sync(() => { read.answer = answer; })));
+  return startFlight(context, nativeReads, key, sample, read);
+});
+
+const nativeStatus = Effect.fnUntraced(function* (event: typeof nextStatus) {
+  const state = yield* refreshSample(event);
+  const pending = pendingReports.get(state);
+  if (pending && !(yield* Deferred.await(pending))) return null;
+  return reachability(state);
+});
 
 const checked = (event: Deferred.Deferred<Reachability>) =>
-  attempting(refresh).pipe(
-    Effect.map(reachability),
+  nativeStatus(event).pipe(
+    Effect.repeat({ while: (status) => status === null && event === nextStatus, times: 1 }),
     Effect.raceFirst(Deferred.await(event)),
     Effect.timeout(REACHABILITY_TIMEOUT_MS),
-    Effect.map((status) => (event === nextStatus ? remember(status) : latest?.status ?? 'unknown')),
+    Effect.map((status) => (event === nextStatus ? remember(status ?? 'unknown') : latest?.status ?? 'unknown')),
+    Effect.ensuring(Effect.sync(() => {
+      if (event === nextStatus) nextStatus = Deferred.makeUnsafe<Reachability>();
+    })),
     bugsAsFailures,
     Effect.catch(loggedAs(null, 'Error checking network availability:')),
   );
 
-const networkStatus = Effect.suspend(() => {
+const sampledStatus = Effect.suspend(() => {
   if (isOfflineModeSimulated()) {
     devLog('[DEV] Simulating offline mode');
     return Effect.succeed('offline' as const);
@@ -92,6 +147,10 @@ const networkStatus = Effect.suspend(() => {
   if (latest && recent(latest.checkedAt)) return Effect.succeed(latest.status);
   return joined(checks, 'reachability', checked(nextStatus));
 });
+
+const networkStatus = Effect.suspend(() =>
+  lastPending ? Effect.andThen(Deferred.await(lastPending), sampledStatus) : sampledStatus,
+);
 
 const available = (status: Reachability | null) => (status ?? latest?.status) !== 'offline';
 const confirmed = () => confirmedAt !== null && recent(confirmedAt);
@@ -126,6 +185,7 @@ export const networkConfirmed = networkObserved.pipe(Effect.map((online) => onli
 
 AppState.addEventListener('change', (state) => {
   if (state !== 'active') return;
+  supersedePendingReports();
   latest = null;
   forgetConfirmation('unknown');
   releaseChecks('unknown');
@@ -138,7 +198,12 @@ type NetworkListener = (online: boolean) => void;
 function listen(report: (status: Reachability) => void, initial: Effect.Effect<void> = Effect.void): () => void {
   let listening = true;
   const notify = (state: NetInfoState) => {
-    if (listening) report(reachability(state));
+    if (!listening || staleReports.has(state)) return;
+    const pending = pendingReports.get(state);
+    if (!pending) return report(reachability(state));
+    Effect.runFork(Deferred.await(pending).pipe(Effect.map((fresh) => {
+      if (listening && fresh) report(reachability(state));
+    })));
   };
   const subscribed = Effect.acquireRelease(
     Effect.sync(() => (isOfflineModeSimulated() ? () => {} : addEventListener(notify))),
