@@ -751,9 +751,8 @@ describe("WeightliftingWrappedScreen tap to advance", () => {
   it("keeps a motion setting changed while the first one was still being read", async () => {
     const first = deferred<boolean>();
     jest.mocked(AccessibilityInfo.isReduceMotionEnabled).mockReturnValueOnce(first.promise);
-    const listen = jest.spyOn(AccessibilityInfo, "addEventListener");
     await openWrapped();
-    const changed = itemAt(listen.mock.calls, -1)[1] as (enabled: boolean) => void;
+    const changed = itemAt(jest.mocked(AccessibilityInfo.addEventListener).mock.calls, -1)[1] as (enabled: boolean) => void;
     act(() => changed(true));
     first.resolve(false);
     await flushEffects();
@@ -761,7 +760,6 @@ describe("WeightliftingWrappedScreen tap to advance", () => {
     const scroll = jest.spyOn(pager, "scrollToIndex").mockImplementation(() => {});
     tapSlide(0, 400, 20);
     expect(scroll).toHaveBeenCalledWith({ index: 1, animated: false });
-    listen.mockRestore();
   });
 
   it("reads the tap's screen position, not its position inside the touched element", async () => {
