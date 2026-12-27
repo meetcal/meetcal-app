@@ -14,7 +14,8 @@ import { BROWSE_CACHE_KEYS } from "@/lib/database/offline-cache";
 import { PACKAGE_ETAG_STORAGE_KEY } from "@/lib/database/package-etags";
 import * as Effect from "effect/Effect";
 import * as meetDataClears from "@/lib/database/meet-data-clears";
-import { failNextWriteOf, whileReadFails, whileRemovalsFail } from "@/test-support/stored";
+import { deferred, flushPromises, until } from "@/test-support/async";
+import { failNextWriteOf, whileFirstReads, whileReadFails, whileRemovalsFail } from "@/test-support/stored";
 import { storeSchedule } from "@/test-support/stored-schedule";
 import { makeEndedMeet, makeMeet } from "@/test-support/meets";
 import { clearExpiredDownloadedMeets, getExplicitMeetDownloadEntries, markMeetExplicitlyDownloaded, savePackageEtag, setCachedMeets } from "@/test-support/promised";
@@ -190,6 +191,54 @@ describe("clearCachedMeetData", () => {
     await expect(getExplicitMeetDownloadEntries()).resolves.toEqual([{ meet: meet.name, endDate: meet.dates.end }]);
   });
 
+  it("retains the last listing of a postponed download when a new list omits it during the clock wait", async () => {
+    mockTrustedNow = new Date("2026-06-20T12:00:00Z");
+    const meet = makeMeet("Postponed");
+    await markMeetExplicitlyDownloaded(meet.name, true, { endDate: "2026-05-31" });
+    await setCachedMeets([meet]);
+    const clock = deferred();
+    mockAwaitServerClock.mockImplementationOnce(() => clock.promise);
+    const other = [makeMeet("Other")];
+    let published = false;
+    const clearing = clearCachedMeetData(deps({ currentMeets: () => published ? other : null }));
+    try {
+      await until(() => mockAwaitServerClock.mock.calls.length > 0);
+      await flushPromises();
+      await promised(withDownloadDates(other, meetsListSaved(other)));
+      published = true;
+    } finally {
+      clock.resolve();
+    }
+    await expect(clearing).resolves.toEqual({ status: "cleared" });
+    await clearExpiredDownloadedMeets();
+    await expect(getExplicitMeetDownloadEntries()).resolves.toEqual([{ meet: meet.name, endDate: meet.dates.end }]);
+  });
+
+  it("starts tracking a saved meet before a listing can change during the registry read", async () => {
+    mockTrustedNow = new Date("2026-06-20T12:00:00Z");
+    const meet = makeMeet("Postponed");
+    let visible = [makeEndedMeet(meet.name)];
+    await markMeetExplicitlyDownloaded(meet.name, true, { endDate: visible[0]!.dates.end });
+    const clock = deferred();
+    mockAwaitServerClock.mockImplementationOnce(() => clock.promise);
+    await whileFirstReads(
+      () => expect(clearCachedMeetData(deps({ currentMeets: () => visible }))).resolves.toEqual({ status: "cleared" }),
+      async () => {
+        try {
+          await until(() => mockAwaitServerClock.mock.calls.length > 0);
+          for (const next of [[meet], [makeMeet("Other")]]) {
+            await promised(withDownloadDates(next, meetsListSaved(next)));
+            visible = next;
+          }
+        } finally {
+          clock.resolve();
+        }
+      },
+    );
+    await clearExpiredDownloadedMeets();
+    await expect(getExplicitMeetDownloadEntries()).resolves.toEqual([{ meet: meet.name, endDate: meet.dates.end }]);
+  });
+
   it("keeps a postponement shown on screen when only the old dates made it to disk", async () => {
     mockTrustedNow = new Date("2026-06-20T12:00:00Z");
     const meet = makeMeet("Postponed");
@@ -268,6 +317,30 @@ describe("clearCachedMeetData", () => {
       { meet: live.name, endDate: live.dates.end },
       { meet: "Missing", endDate: "2026-05-31" },
     ]);
+    await clearExpiredDownloadedMeets(d.currentMeets);
+    expect((await getExplicitMeetDownloadEntries()).map(({ meet }) => meet)).toContain("Missing");
+    await clearExpiredDownloadedMeets(() => [makeEndedMeet("Missing")]);
+    await expect(getExplicitMeetDownloadEntries()).resolves.toEqual([{ meet: live.name, endDate: live.dates.end }]);
+  });
+
+  it("defers expiry of a restored download when another row in the old listing was damaged", async () => {
+    mockTrustedNow = new Date("2026-06-20T12:00:00Z");
+    const meet = makeMeet("Postponed");
+    await markMeetExplicitlyDownloaded(meet.name, true, { endDate: "2026-05-31" });
+    await AsyncStorage.setItem(MEETS_LIST_CACHE_KEY, JSON.stringify([meet, { name: "Damaged" }]));
+    const other = [makeMeet("Other")];
+    let refreshed = false;
+    const d = deps({
+      currentMeets: () => refreshed ? other : null,
+      refreshAvailableMeets: async () => {
+        await promised(withDownloadDates(other, meetsListSaved(other)));
+        refreshed = true;
+      },
+    });
+    await expect(clearCachedMeetData(d)).resolves.toEqual({ status: "cleared" });
+    await clearExpiredDownloadedMeets(d.currentMeets);
+    await clearExpiredDownloadedMeets();
+    await expect(getExplicitMeetDownloadEntries()).resolves.toMatchObject([{ meet: meet.name }]);
   });
 
   it("rebuilds a damaged meet list without dropping a download based on obsolete dates", async () => {

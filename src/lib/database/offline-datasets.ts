@@ -82,7 +82,7 @@ export const meetDownloaded = Effect.fnUntraced(function* (
   yield* trackingDownloadDates([meet.name], meet.currentDates?.());
   yield* attempting(() => prefetchMeetData(meet.name, options));
   yield* wanted;
-  const { name, endDate, currentDates, previous } = meet;
-  yield* downloadRecorded(name, endDate ?? undefined, currentDates && { currentDates, previous });
+  const { name, endDate, currentDates, previous, uncertain } = meet;
+  yield* downloadRecorded(name, endDate ?? undefined, currentDates && { currentDates, previous, uncertain });
   yield* wanted;
 }, Effect.scoped);

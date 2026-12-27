@@ -6,7 +6,7 @@ import { devLog } from '@/lib/logger';
 import { allStorageKeys, logged, loggedAs } from '@/lib/device-storage';
 import { bugsAsFailures } from '@/lib/effects';
 import { type CurrentMeets, downloadDates, liveEndDates } from './meets-list-cache';
-import { downloadEndDatesUpdated, downloadEntries, recordedDownloads, sameDownload, storedDownloads } from './meet-downloads-registry';
+import { downloadEndDatesUpdated, downloadEntries, recordedDownloads, sameDownload, storedDownloads, withDownloadSnapshot } from './meet-downloads-registry';
 import { meetDataCleared } from './meet-data-clears';
 import { latestListedEnd, trackingDownloadDates } from './pending-download-dates';
 
@@ -22,12 +22,17 @@ export function hasMeetEnded(endDate: string, now: number): boolean {
   return endOfMeetDay < now;
 }
 
-export const savedMeetDownloads = Effect.fnUntraced(function* (currentMeets?: CurrentMeets) {
+const downloadSnapshot = Effect.fnUntraced(function* (currentMeets?: CurrentMeets) {
   const initial = liveEndDates(currentMeets)();
-  const trackedDownloads = recordedDownloads.pipe(Effect.tap((entries) => trackingDownloadDates(entries.map(({ meet }) => meet), initial)));
-  const [downloads] = yield* Effect.all([trackedDownloads, awaitServerClock()], { concurrency: 'unbounded' });
+  const downloads = yield* recordedDownloads;
   if (downloads.length === 0) return null;
+  yield* trackingDownloadDates(downloads.map(({ meet }) => meet), initial);
   return { downloads, dates: yield* downloadDates(downloads, currentMeets) };
+});
+
+export const savedMeetDownloads = Effect.fnUntraced(function* (currentMeets?: CurrentMeets) {
+  const [snapshot] = yield* Effect.all([withDownloadSnapshot(downloadSnapshot(currentMeets)), awaitServerClock()], { concurrency: 'unbounded' });
+  return snapshot;
 });
 
 export function downloadsToRefresh(saved: Effect.Success<ReturnType<typeof savedMeetDownloads>>) {
@@ -40,7 +45,8 @@ export function downloadsToRefresh(saved: Effect.Success<ReturnType<typeof saved
     const endDate = listed ?? dates.endOf(meet, original);
     if (now !== undefined && endDate && hasMeetEnded(endDate, now)) return [];
     const savedEndDate = fromSchedule ? listed ?? dates.current()?.get(meet) : endDate ?? original;
-    return [{ name: meet, endDate: savedEndDate, currentDates: dates.live, previous }];
+    const uncertain = !fromSchedule && !previous.endDateReconciled && endDate === undefined && original !== undefined;
+    return [{ name: meet, endDate: savedEndDate, currentDates: dates.live, previous, uncertain }];
   });
 }
 

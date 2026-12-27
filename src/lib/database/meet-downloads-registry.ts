@@ -1,4 +1,5 @@
 import * as Effect from 'effect/Effect';
+import * as Scope from 'effect/Scope';
 
 import { isRecord } from '@/lib/is-record';
 import type { Meet, MeetName } from '@/data/types/meet';
@@ -18,7 +19,7 @@ type ExplicitMeetDownloadEntry = SavedEndDate & { markedAt: number };
 
 type ExplicitMeetDownloads = Record<string, ExplicitMeetDownloadEntry>;
 
-export type DownloadDateSource = { currentDates?: CurrentEndDates; previous?: ExplicitMeetDownloadEntry };
+export type DownloadDateSource = { currentDates?: CurrentEndDates; previous?: ExplicitMeetDownloadEntry; uncertain?: boolean };
 
 export type CanRemoveDownload = (entry: ExplicitMeetDownloadEntry | undefined) => boolean;
 
@@ -41,7 +42,7 @@ function parseExplicitMeetDownloads(raw: string): ExplicitMeetDownloads {
     downloads[meetId] = {
       markedAt: typeof markedAt === 'number' ? markedAt : 0,
       ...(typeof endDate === 'string' ? { endDate } : {}),
-      ...(endDateReconciled === true ? { endDateReconciled: true } : {}),
+      ...(typeof endDateReconciled === 'boolean' ? { endDateReconciled } : {}),
     };
   }
   return downloads;
@@ -58,6 +59,12 @@ export const storedDownloads = readableDownloads.pipe(
 );
 
 const explicitDownloadsWrites = createWriteChain();
+
+export const withDownloadSnapshot = <A, E>(read: Effect.Effect<A, E, Scope.Scope>) =>
+  Effect.scope.pipe(
+    Effect.flatMap((scope) => inTurn(explicitDownloadsWrites, read.pipe(Scope.provide(scope)))),
+    Effect.uninterruptible,
+  );
 
 const lastScheduledDay = (meetId: string) =>
   storedSchedule(meetId).pipe(
@@ -97,7 +104,9 @@ const downloadAdded = Effect.fnUntraced(function* (meetId: MeetName, endDate: st
   const updated = confirmed && !sameDownload(prior, source.previous) ? prior.endDate ?? '' : undefined;
   const listed = latestListedEnd(meetId, live);
   const reconciled = listed !== undefined || Boolean(live || confirmed || source.previous?.endDateReconciled);
-  downloads[meetId] = downloadedUntil(listed ?? updated ?? endDate, reconciled);
+  const next = downloadedUntil(listed ?? updated ?? endDate, reconciled);
+  if (source.uncertain && listed === undefined && updated === undefined) next.endDateReconciled = false;
+  downloads[meetId] = next;
   yield* storeJson(EXPLICIT_MEET_DOWNLOADS_KEY, downloads);
   yield* datesSettled(meetId);
 });

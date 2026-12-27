@@ -72,9 +72,9 @@ export const downloadDates = Effect.fnUntraced(function* (
   const covered = downloads.every(({ meet }) => initial?.has(meet));
   const cached = covered ? new Map<string, string>() : yield* listedEndDates;
   const known = new Map(initial);
-  for (const { meet } of downloads) {
+  for (const { meet, endDateReconciled } of downloads) {
     if (known.has(meet)) continue;
-    const observed = latestListedEnd(meet, initial);
+    const observed = latestListedEnd(meet, initial) ?? (endDateReconciled === false ? '' : undefined);
     if (observed === undefined) continue;
     known.set(meet, observed);
     cached?.set(meet, observed);
