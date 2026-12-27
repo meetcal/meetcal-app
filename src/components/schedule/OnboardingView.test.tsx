@@ -3,11 +3,14 @@ import { Modal, Text } from "react-native";
 import { act, type ReactTestRenderer } from "react-test-renderer";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import * as Calendar from "expo-calendar/legacy";
+import * as Notifications from "expo-notifications";
 import { OnboardingView } from "@/components/schedule/OnboardingView";
 import { CURRENT_VERSION, VERSION_ANNOUNCEMENT_KEY } from "@/config/version-announcements";
-import { checkOnboardingComplete } from "@/lib/onboarding";
+import { onboardingComplete } from "@/lib/onboarding";
 import { flushEffects } from "@/test-support/async";
+import { promising } from "@/test-support/promising";
 import { renderTree } from "@/test-support/render";
+import { failNextWriteOf } from "@/test-support/stored";
 
 jest.mock("expo-calendar/legacy", () => ({
   getCalendarPermissionsAsync: jest.fn(async () => ({ status: "undetermined" })),
@@ -20,6 +23,8 @@ jest.mock("expo-notifications", () => ({
   getPermissionsAsync: jest.fn(async () => ({ status: "undetermined" })),
   requestPermissionsAsync: jest.fn(async () => ({ status: "granted" })),
 }));
+
+const checkOnboardingComplete = promising(() => onboardingComplete);
 
 async function mount(onComplete: () => void): Promise<ReactTestRenderer> {
   const renderer = renderTree(<OnboardingView visible onComplete={onComplete} />);
@@ -110,5 +115,51 @@ describe("OnboardingView", () => {
     expect(onComplete).toHaveBeenCalledTimes(1);
     expect(Calendar.requestCalendarPermissionsAsync).not.toHaveBeenCalled();
     expect(await checkOnboardingComplete()).toBe(true);
+  });
+
+  it("finishes when both permission requests and the save fail", async () => {
+    jest.spyOn(console, "error").mockImplementation(() => {});
+    jest.mocked(Calendar.requestCalendarPermissionsAsync).mockRejectedValueOnce(new Error("calendar"));
+    jest.mocked(Notifications.getPermissionsAsync).mockRejectedValueOnce(new Error("notifications"));
+    const onComplete = jest.fn();
+    const renderer = await mount(onComplete);
+    await act(async () => pressable(renderer, "Skip")!.props.onPress());
+    failNextWriteOf("@onboarding_completed");
+
+    await act(async () => pressable(renderer, "Done")!.props.onPress());
+    await flushEffects();
+
+    expect(onComplete).toHaveBeenCalledTimes(1);
+    expect(jest.mocked(console.error).mock.calls.map(([message]) => message).sort()).toEqual([
+      "Calendar permission error:",
+      "Error saving onboarding status:",
+      "Notification permission error:",
+    ]);
+  });
+
+  it("asks for the calendar and notifications together, not one after the other", async () => {
+    jest.mocked(Calendar.requestCalendarPermissionsAsync).mockReturnValueOnce(new Promise(() => {}));
+    const renderer = await mount(() => {});
+    await act(async () => pressable(renderer, "Skip")!.props.onPress());
+
+    await act(async () => pressable(renderer, "Done")!.props.onPress());
+    await flushEffects();
+
+    expect(Calendar.requestCalendarPermissionsAsync).toHaveBeenCalledTimes(1);
+    expect(Notifications.requestPermissionsAsync).toHaveBeenCalledTimes(1);
+  });
+
+  it("logs a bug in the screen it hands over to", async () => {
+    const error = jest.spyOn(console, "error").mockImplementation(() => {});
+    const bug = new Error("bug");
+    const renderer = await mount(() => {
+      throw bug;
+    });
+    const back = () => renderer.root.findByType(Modal).props.onRequestClose();
+    await act(async () => back());
+    await act(async () => back());
+    await flushEffects();
+
+    expect(error).toHaveBeenCalledWith("Error finishing onboarding:", bug);
   });
 });

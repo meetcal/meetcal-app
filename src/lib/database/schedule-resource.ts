@@ -1,4 +1,3 @@
-import AsyncStorage from "@react-native-async-storage/async-storage";
 import * as Data from "effect/Data";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
@@ -14,7 +13,7 @@ import { getMeetWriteGeneration, inMeetTurn } from "@/lib/database/offline-store
 import { captureClearEpoch, isClearRunning, waitForClears, wasClearedSince } from "./offline-clears";
 import { isOfflineCopy } from "./meet-package-health";
 import { packageRevision } from "./meet-package-store";
-import { StorageFailed, logged, storage, storedText } from "@/lib/device-storage";
+import { logged, StorageFailed, storedText, storeText } from "@/lib/device-storage";
 import { bugsAsFailures, caught, thrownError } from "@/lib/effects";
 import { devLog } from "@/lib/logger";
 import { isSchedule, scheduleShapeProblem } from "@/lib/schedule-shape";
@@ -99,7 +98,7 @@ const scheduleStored = Effect.fnUntraced(function* (meet: string, schedule: Sche
   const next = JSON.stringify(schedule);
   const previous = yield* storedText(scheduleKey);
   if (previous !== next) {
-    yield* storage(() => AsyncStorage.setItem(scheduleKey, next));
+    yield* storeText(scheduleKey, next);
     const before = storedSchedule(previous);
     if (before) yield* calendarEventsFollow(meet, before, schedule);
   }

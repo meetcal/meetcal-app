@@ -4,13 +4,21 @@ import {
   VERSION_ANNOUNCEMENT_KEY,
 } from "@/config/version-announcements";
 import {
-  checkOnboardingComplete,
-  completeOnboarding,
-  markVersionAnnouncementSeen,
+  announcementMarkedSeen,
+  announcementSeen,
   ONBOARDING_PAGE_COUNT,
+  onboardingComplete,
+  onboardingFinished,
+  onboardingReset,
   onboardingSkipAction,
-  resetOnboarding,
 } from "@/lib/onboarding";
+import { promising } from "@/test-support/promising";
+import { failNextWriteOf } from "@/test-support/stored";
+
+const checkOnboardingComplete = promising(() => onboardingComplete);
+const completeOnboarding = promising(() => onboardingFinished);
+const markVersionAnnouncementSeen = promising(announcementMarkedSeen);
+const resetOnboarding = promising(() => onboardingReset);
 
 describe("onboarding", () => {
   beforeEach(async () => {
@@ -35,6 +43,35 @@ describe("onboarding", () => {
     await markVersionAnnouncementSeen("9.9.9");
     await markVersionAnnouncementSeen("9.9.9");
     expect(await AsyncStorage.getItem(VERSION_ANNOUNCEMENT_KEY)).toBe(JSON.stringify(["9.9.9"]));
+  });
+
+  it("knows which versions' news was seen", async () => {
+    await markVersionAnnouncementSeen("9.9.9");
+    await expect(promising(announcementSeen)("9.9.9")).resolves.toBe(true);
+    await expect(promising(announcementSeen)("10.0.0")).resolves.toBe(false);
+  });
+
+  it("completes even when the What's New list cannot be stored", async () => {
+    const error = jest.spyOn(console, "error").mockImplementation(() => {});
+    failNextWriteOf(VERSION_ANNOUNCEMENT_KEY);
+
+    await completeOnboarding();
+
+    expect(await checkOnboardingComplete()).toBe(true);
+    expect(error).toHaveBeenCalledWith("Error marking version announcement seen:", expect.any(Error));
+    error.mockRestore();
+  });
+
+  it("shows the tour when the answer cannot be read", async () => {
+    const error = jest.spyOn(console, "error").mockImplementation(() => {});
+    const damaged = new Error("damaged");
+    await completeOnboarding();
+    jest.spyOn(AsyncStorage, "getItem").mockRejectedValueOnce(damaged);
+
+    await expect(checkOnboardingComplete()).resolves.toBe(false);
+
+    expect(error).toHaveBeenCalledWith("Error checking onboarding status:", damaged);
+    error.mockRestore();
   });
 
   it("can be reset", async () => {

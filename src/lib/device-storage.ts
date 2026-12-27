@@ -18,6 +18,8 @@ export const storedText = (key: string) => storage(() => AsyncStorage.getItem(ke
 
 export const allStorageKeys = storage(() => AsyncStorage.getAllKeys());
 
+export const storeText = (key: string, value: string) => storage(() => AsyncStorage.setItem(key, value));
+
 export const storeJson = (key: string, value: unknown) => storage(() => AsyncStorage.setItem(key, JSON.stringify(value)));
 
 export const removeStored = (...keys: readonly [string, ...string[]]) =>

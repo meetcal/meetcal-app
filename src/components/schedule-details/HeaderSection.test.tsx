@@ -1,7 +1,10 @@
+import * as StoreReview from "expo-store-review";
 import React from "react";
+import AsyncStorage from "@react-native-async-storage/async-storage";
 import { Text } from "react-native";
 import { act, type ReactTestInstance, type ReactTestRenderer } from "react-test-renderer";
 import type { Meet } from "@/data/types/meet";
+import type { Schedule } from "@/types/schedule";
 import HeaderSection from "@/components/schedule-details/HeaderSection";
 import { itemAt } from "@/test-support/checked-access";
 import { flushEffects } from "@/test-support/async";
@@ -9,7 +12,7 @@ import { renderTree } from "@/test-support/render";
 
 const mockPush = jest.fn();
 jest.mock("expo-router", () => ({ useRouter: () => ({ push: mockPush }) }));
-jest.mock("expo-store-review", () => ({}));
+jest.mock("expo-store-review", () => ({ isAvailableAsync: jest.fn(async () => true), requestReview: jest.fn(async () => {}) }));
 jest.mock("@/utils/calendar", () => ({}));
 let mockSignedIn = true;
 jest.mock("@/hooks/useAuthGuard", () => ({
@@ -27,9 +30,10 @@ jest.mock("@/hooks/useCalendarSessionsExport", () => ({
     picker: { visible: false, destinations: [], isLoading: false, onClose: jest.fn(), onSelect: jest.fn() },
   }),
 }));
+const mockSaveSession = jest.fn(async () => false);
 jest.mock("@/contexts/SavedSessionsContext", () => ({
   useSavedSessions: () => ({
-    saveSession: jest.fn(),
+    saveSession: mockSaveSession,
     removeSession: jest.fn(),
     isSessionSaved: () => false,
   }),
@@ -46,7 +50,7 @@ jest.mock("@/contexts/SelectedMeetContext", () => ({
 
 async function render(
   meet: string,
-  { sessionFullDate = "2099-06-20", platformStartTime = "9:00 AM" } = {},
+  { sessionFullDate = "2099-06-20", platformStartTime = "9:00 AM", currentSchedule = [] as Schedule } = {},
 ): Promise<ReactTestRenderer> {
   const renderer = renderTree(
     <HeaderSection
@@ -55,7 +59,7 @@ async function render(
       weightClass="W71"
       startTime="9:00 AM"
       meet={meet}
-      currentSchedule={[]}
+      currentSchedule={currentSchedule}
       sessionId="s-3"
       sessionDate="2099-06-20"
       sessionWeightClass="W71"
@@ -168,6 +172,25 @@ describe("HeaderSection Add to Calendar", () => {
       pathname: "/shared-screens/paywall",
       params: expect.objectContaining({ feature: "add-to-calendar" }),
     });
+  });
+
+  it.each([
+    ["asks for a store review after the first save", true, 1],
+    ["does not ask for a review when the save failed", false, 0],
+  ])("%s", async (_name, isSaved, requests) => {
+    await AsyncStorage.clear();
+    jest.mocked(StoreReview.requestReview).mockClear();
+    mockSaveSession.mockResolvedValueOnce(isSaved);
+    const session = { id: "s-3", number: 3, startTime: "9:00 AM", weighInTime: "7:00 AM", platforms: [{ platform: "Red" as const, weightClass: "W71" }] };
+    const renderer = await render("Selected Open", {
+      currentSchedule: [{ date: "June 20, 2099", fullDate: "2099-06-20", sessions: [session] }],
+    });
+
+    pressText(renderer, "Save Session");
+    await flushEffects();
+
+    expect(mockSaveSession).toHaveBeenCalled();
+    expect(StoreReview.requestReview).toHaveBeenCalledTimes(requests);
   });
 
   it("does not try to write a session the schedule has not timed yet", async () => {

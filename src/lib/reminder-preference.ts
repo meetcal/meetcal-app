@@ -1,8 +1,7 @@
-import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Effect from 'effect/Effect';
 import * as Notifications from 'expo-notifications';
 
-import { storage, storedText } from '@/lib/device-storage';
+import { storedText, storeText } from '@/lib/device-storage';
 import { attempting } from '@/lib/effects';
 import { NOTIFICATION_ENABLED_KEY, NOTIFICATION_PROMPT_SHOWN_KEY, reminderChannel } from '@/utils/notifications';
 
@@ -28,7 +27,7 @@ function tellListeners(): void {
 }
 
 export const remindersSet = (enabled: boolean) =>
-  storage(() => AsyncStorage.setItem(NOTIFICATION_ENABLED_KEY, String(enabled))).pipe(Effect.map(tellListeners));
+  storeText(NOTIFICATION_ENABLED_KEY, String(enabled)).pipe(Effect.map(tellListeners));
 
 export type ReminderPermission = 'granted' | 'declined' | 'blocked';
 
@@ -48,7 +47,7 @@ export const reminderPermission = Effect.gen(function* (): Effect.fn.Return<Remi
     return (yield* notificationsAllowed) ? 'granted' : 'blocked';
   }
   const isGranted = yield* permissionAsked;
-  yield* storage(() => AsyncStorage.setItem(NOTIFICATION_PROMPT_SHOWN_KEY, 'true'));
+  yield* storeText(NOTIFICATION_PROMPT_SHOWN_KEY, 'true');
   if (isGranted) tellListeners();
   return isGranted ? 'granted' : 'declined';
 });

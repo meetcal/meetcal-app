@@ -3,17 +3,38 @@ import { useAppColors } from "@/hooks/useAppColors";
 import { OnboardingViewProps } from "@/types/schedule";
 import { reminderPermission } from "@/lib/reminder-preference";
 import { calendarAccess } from "@/utils/calendar";
-import { promised } from "@/lib/effects";
+import { logged } from "@/lib/device-storage";
+import { bugsAsFailures, thrownError } from "@/lib/effects";
+import * as Effect from "effect/Effect";
 import React, { useState } from "react";
 import { Pressable, StyleSheet, View } from "react-native";
 import { devLog } from "@/lib/logger";
 import {
-  completeOnboarding,
   ONBOARDING_PAGE_COUNT,
+  onboardingFinished,
   onboardingSkipAction,
 } from "@/lib/onboarding";
 import { Palette } from "@/constants/Palette";
 import { ModalCard } from "@/components/ui/ModalCard";
+
+const loggedInDevelopment = (message: string) => (failure: unknown) =>
+  Effect.sync(() => {
+    if (__DEV__) console.error(message, thrownError(failure));
+  });
+
+const calendarAsked = calendarAccess.pipe(
+  Effect.map((isGranted) => devLog(isGranted ? "Calendar access granted" : "Calendar access denied")),
+  bugsAsFailures,
+  Effect.catch(loggedInDevelopment("Calendar permission error:")),
+);
+
+const notificationsAsked = reminderPermission.pipe(
+  Effect.map((permission) => devLog(`Notification access ${permission}`)),
+  bugsAsFailures,
+  Effect.catch(loggedInDevelopment("Notification permission error:")),
+);
+
+const permissionsAsked = Effect.all([calendarAsked, notificationsAsked], { concurrency: "unbounded", discard: true });
 
 function OnboardingPage({ pageCounter }: { pageCounter: number }) {
   const colors = useAppColors();
@@ -151,51 +172,19 @@ export function OnboardingView({ visible, onComplete }: OnboardingViewProps) {
   const colors = useAppColors();
   const [pageCounter, setPageCounter] = useState(1);
 
-  const requestCalendarAccess = async () => {
-    try {
-      const isGranted = await promised(calendarAccess);
-      devLog(isGranted ? "Calendar access granted" : "Calendar access denied");
-    } catch (error) {
-      if (__DEV__) {
-        console.error("Calendar permission error:", error);
-      }
-    }
-  };
-
-  const requestNotificationAccess = async () => {
-    try {
-      devLog(`Notification access ${await promised(reminderPermission)}`);
-    } catch (error) {
-      if (__DEV__) {
-        console.error("Notification permission error:", error);
-      }
-    }
-  };
-
-  const finish = async () => {
-    try {
-      await completeOnboarding();
-    } catch (error) {
-      console.error("Error saving onboarding status:", error);
-    }
-    onComplete();
-  };
-
-  const requestPermissions = async () => {
-    try {
-      await Promise.all([requestCalendarAccess(), requestNotificationAccess()]);
-    } catch (error) {
-      console.warn("Onboarding: a permission request failed", error);
-    }
-    await finish();
-  };
+  const finished = onboardingFinished.pipe(
+    Effect.catch(logged("Error saving onboarding status:")),
+    Effect.andThen(Effect.sync(onComplete)),
+    bugsAsFailures,
+    Effect.catch(logged("Error finishing onboarding:")),
+  );
 
   const skip = () => {
     const action = onboardingSkipAction(pageCounter);
     if (action.kind === "page") {
       setPageCounter(action.page);
     } else {
-      void finish();
+      Effect.runFork(finished);
     }
   };
 
@@ -218,7 +207,7 @@ export function OnboardingView({ visible, onComplete }: OnboardingViewProps) {
             ]}
             onPress={() => {
               if (isLastPage) {
-                void requestPermissions();
+                Effect.runFork(permissionsAsked.pipe(Effect.andThen(finished)));
               } else {
                 setPageCounter(prev => prev + 1);
               }

@@ -1,10 +1,9 @@
-import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Data from 'effect/Data';
 import * as Effect from 'effect/Effect';
 
 import { MeetName } from '@/data/types/meet';
 import { isAccountDeleted } from '@/lib/deleted-accounts';
-import { logged, removeStored, storage, storedText, StorageFailed } from '@/lib/device-storage';
+import { logged, removeStored, StorageFailed, storedText, storeText } from '@/lib/device-storage';
 import { bugsAsFailures, caught, type Caught } from '@/lib/effects';
 import { isRecord } from '@/lib/is-record';
 import { getSavedSessionsKey } from '@/utils/session';
@@ -143,7 +142,7 @@ class SessionWriteUnconfirmed extends Data.TaggedError('SessionWriteUnconfirmed'
 const MAX_WRITE_CONFIRMATION_READS = 3;
 
 const confirmedWrite = Effect.fnUntraced(function* (key: string, value: string) {
-  const failure = yield* storage(() => AsyncStorage.setItem(key, value)).pipe(
+  const failure = yield* storeText(key, value).pipe(
     Effect.as(undefined),
     Effect.catch((failed) => Effect.succeed(failed)),
   );

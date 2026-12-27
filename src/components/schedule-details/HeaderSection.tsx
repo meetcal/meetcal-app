@@ -7,7 +7,7 @@ import { useSelectedMeet } from "@/contexts/SelectedMeetContext";
 import { useAppColors } from "@/hooks/useAppColors";
 import { useRequirePremium } from "@/hooks/useRequirePremium";
 import { hasCalendarTimes } from "@/lib/calendar-export";
-import { requestReviewAfterFirstSave } from "@/lib/review-prompt";
+import { reviewRequestedAfterFirstSave } from "@/lib/review-prompt";
 import { DaySchedule, Session } from "@/types/schedule";
 import { HeaderSectionProps } from "@/types/schedule-details";
 import { CalendarDestinationPickerModal } from "@/components/calendar/CalendarDestinationPickerModal";
@@ -18,6 +18,7 @@ import {
 import { knownMeetZone, meetTimeZoneLabel } from "@/utils/timezone";
 import { PREMIUM_SIGN_IN_MESSAGE } from "@/lib/premium-access";
 import { useRouter } from "expo-router";
+import * as Effect from "effect/Effect";
 import React, { useMemo } from "react";
 import { Pressable, StyleSheet, View } from "react-native";
 import { Palette } from "@/constants/Palette";
@@ -119,7 +120,7 @@ const HeaderSection: React.FC<HeaderSectionProps> = ({
         return;
       }
       showSaveAlert("save");
-      void requestReviewAfterFirstSave();
+      Effect.runFork(reviewRequestedAfterFirstSave);
     }
   };
 

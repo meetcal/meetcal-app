@@ -1,9 +1,8 @@
-import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Effect from 'effect/Effect';
 
 import type { LiftResult, AthleteMeetResult } from '@/data/types/athletes';
 import { devLog } from '@/lib/logger';
-import { logged, loggedAs, storage, storedText } from '@/lib/device-storage';
+import { logged, loggedAs, storedText, storeText } from '@/lib/device-storage';
 import { inMeetTurn, meetEntryUpdated, offlineStore, type MeetIndexEntry } from './offline-store-index';
 import { athletesStorageKey, liftingResultsStorageKey, scheduleStorageKey } from './offline-storage-keys';
 import { sessionAthletesStored } from './session-roster-cache';
@@ -66,7 +65,7 @@ const athletesChanged = Effect.fnUntraced(function* (
   }
   const payload = JSON.stringify(athletes);
   if (payload !== existingPayload) {
-    yield* storage(() => AsyncStorage.setItem(athletesKey, payload));
+    yield* storeText(athletesKey, payload);
     yield* sessionAthletesStored(meetId, athletes);
   }
   yield* meetSaveRecorded(meetId, 'athletes', () => ({

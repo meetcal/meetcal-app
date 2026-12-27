@@ -2,13 +2,15 @@ import { IconSymbol } from "@/components/ui/IconSymbol";
 import {
   CURRENT_VERSION,
   getAnnouncementForVersion,
-  parseSeenVersions,
   VERSION_ANNOUNCEMENT_KEY,
 } from "@/config/version-announcements";
 import { useAppColors } from "@/hooks/useAppColors";
+import { useLatestRun } from "@/hooks/useLatestRun";
+import { logged, removeStored } from "@/lib/device-storage";
 import { isMaestroE2E } from "@/lib/e2e";
-import { markVersionAnnouncementSeen } from "@/lib/onboarding";
-import AsyncStorage from "@react-native-async-storage/async-storage";
+import { bugsAsFailures } from "@/lib/effects";
+import { announcementMarkedSeen, announcementSeen } from "@/lib/onboarding";
+import * as Effect from "effect/Effect";
 import React, { useEffect, useState } from "react";
 import {
   StyleSheet,
@@ -24,42 +26,34 @@ let announcementClaimedThisSession = false;
 export function VersionAnnouncement() {
   const [isVisible, setIsVisible] = useState(false);
   const colors = useAppColors();
+  const { run, stop } = useLatestRun();
 
   const announcement = getAnnouncementForVersion(CURRENT_VERSION);
 
   useEffect(() => {
     if (isMaestroE2E() || !announcement) return;
 
-    let isCancelled = false;
-    const checkIfShouldShow = async () => {
-      try {
-        const stored = await AsyncStorage.getItem(VERSION_ANNOUNCEMENT_KEY);
-        if (isCancelled) return;
-        if (
-          !parseSeenVersions(stored).includes(CURRENT_VERSION) &&
-          !announcementClaimedThisSession
-        ) {
+    void run(
+      announcementSeen(CURRENT_VERSION).pipe(
+        Effect.map((isSeen) => {
+          if (isSeen || announcementClaimedThisSession) return;
           announcementClaimedThisSession = true;
           setIsVisible(true);
-        }
-      } catch (error) {
-        console.error("Error checking version announcement:", error);
-      }
-    };
-    void checkIfShouldShow();
-    return () => {
-      isCancelled = true;
-    };
-  }, [announcement]);
+        }),
+        Effect.catch(logged("Error checking version announcement:")),
+      ),
+    );
+    return stop;
+  }, [announcement, run, stop]);
 
-  const handleDismiss = async () => {
-    try {
-      await markVersionAnnouncementSeen(CURRENT_VERSION);
-    } catch (error) {
-      console.error("Error dismissing version announcement:", error);
-    } finally {
-      setIsVisible(false);
-    }
+  const handleDismiss = () => {
+    Effect.runFork(
+      announcementMarkedSeen(CURRENT_VERSION).pipe(
+        bugsAsFailures,
+        Effect.catch(logged("Error dismissing version announcement:")),
+        Effect.andThen(Effect.sync(() => setIsVisible(false))),
+      ),
+    );
   };
 
   if (!announcement || isMaestroE2E()) {
@@ -70,7 +64,7 @@ export function VersionAnnouncement() {
     <ModalCard
       testID="version-announcement"
       visible={isVisible}
-      onClose={() => void handleDismiss()}
+      onClose={handleDismiss}
       placement="bottom"
       header={
         <View style={styles.header}>
@@ -197,11 +191,9 @@ const styles = StyleSheet.create({
   },
 });
 
-export async function resetVersionAnnouncement(): Promise<void> {
-  try {
-    await AsyncStorage.removeItem(VERSION_ANNOUNCEMENT_KEY);
+export const versionAnnouncementReset = removeStored(VERSION_ANNOUNCEMENT_KEY).pipe(
+  Effect.map(() => {
     announcementClaimedThisSession = false;
-  } catch (error) {
-    console.error("Error resetting version announcement:", error);
-  }
-}
+  }),
+  Effect.catch(logged("Error resetting version announcement:")),
+);

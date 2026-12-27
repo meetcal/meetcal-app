@@ -1,5 +1,8 @@
-import AsyncStorage from '@react-native-async-storage/async-storage';
+import * as Effect from 'effect/Effect';
 import * as StoreReview from 'expo-store-review';
+
+import { logged, loggedAs, storedText, storeJson, storeText } from '@/lib/device-storage';
+import { attempting, bugsAsFailures } from '@/lib/effects';
 
 export const REVIEW_COUNT_KEY = 'startListFilterApplyCount';
 export const REVIEW_PROMPTED_KEY = 'startListReviewPromptedCounts';
@@ -47,24 +50,19 @@ export function shouldRequestReview(
   return REVIEW_COUNTS.includes(applyCount) && !promptedCounts.includes(applyCount);
 }
 
-export async function loadReviewPromptState(): Promise<ReviewPromptState> {
-  const [countRaw, promptedRaw] = await Promise.all([
-    AsyncStorage.getItem(REVIEW_COUNT_KEY),
-    AsyncStorage.getItem(REVIEW_PROMPTED_KEY),
-  ]);
-  return parseReviewPromptState(countRaw, promptedRaw);
-}
+export const reviewPromptState = Effect.all([storedText(REVIEW_COUNT_KEY), storedText(REVIEW_PROMPTED_KEY)], {
+  concurrency: 'unbounded',
+}).pipe(Effect.map(([countRaw, promptedRaw]) => parseReviewPromptState(countRaw, promptedRaw)));
 
-export async function requestStoreReview(): Promise<boolean> {
-  try {
-    if (!(await StoreReview.isAvailableAsync())) return false;
-    await StoreReview.requestReview();
-    return true;
-  } catch (error) {
-    console.warn('Store review request failed', error);
-    return false;
-  }
-}
+export const applyCountSaved = (count: number) => storeText(REVIEW_COUNT_KEY, String(count));
+
+export const promptedCountsSaved = (counts: readonly number[]) => storeJson(REVIEW_PROMPTED_KEY, counts);
+
+export const storeReviewRequested = Effect.gen(function* () {
+  if (!(yield* attempting(() => StoreReview.isAvailableAsync()))) return false;
+  yield* attempting(() => StoreReview.requestReview());
+  return true;
+}).pipe(Effect.catch(loggedAs(false, 'Store review request failed', 'warn')));
 
 export function shouldRequestFirstSaveReview(
   savedBeforeRaw: string | null,
@@ -73,18 +71,11 @@ export function shouldRequestFirstSaveReview(
   return !savedBeforeRaw && !shownRaw;
 }
 
-export async function requestReviewAfterFirstSave(): Promise<void> {
-  try {
-    const [savedBefore, shown] = await Promise.all([
-      AsyncStorage.getItem(FIRST_SAVE_KEY),
-      AsyncStorage.getItem(FIRST_SAVE_REVIEW_SHOWN_KEY),
-    ]);
-    if (!shouldRequestFirstSaveReview(savedBefore, shown)) return;
-    await AsyncStorage.setItem(FIRST_SAVE_KEY, 'true');
-    if (await requestStoreReview()) {
-      await AsyncStorage.setItem(FIRST_SAVE_REVIEW_SHOWN_KEY, 'true');
-    }
-  } catch (error) {
-    console.error('Error checking review status:', error);
-  }
-}
+export const reviewRequestedAfterFirstSave = Effect.gen(function* () {
+  const [savedBefore, shown] = yield* Effect.all([storedText(FIRST_SAVE_KEY), storedText(FIRST_SAVE_REVIEW_SHOWN_KEY)], {
+    concurrency: 'unbounded',
+  });
+  if (!shouldRequestFirstSaveReview(savedBefore, shown)) return;
+  yield* storeText(FIRST_SAVE_KEY, 'true');
+  if (yield* storeReviewRequested) yield* storeText(FIRST_SAVE_REVIEW_SHOWN_KEY, 'true');
+}).pipe(bugsAsFailures, Effect.catch(logged('Error checking review status:')));
