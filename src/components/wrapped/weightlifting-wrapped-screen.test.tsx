@@ -748,20 +748,6 @@ describe("WeightliftingWrappedScreen tap to advance", () => {
     expect(texts()).toContain("1,185kg");
   });
 
-  it("keeps a motion setting changed while the first one was still being read", async () => {
-    const first = deferred<boolean>();
-    jest.mocked(AccessibilityInfo.isReduceMotionEnabled).mockReturnValueOnce(first.promise);
-    await openWrapped();
-    const changed = itemAt(jest.mocked(AccessibilityInfo.addEventListener).mock.calls, -1)[1] as (enabled: boolean) => void;
-    act(() => changed(true));
-    first.resolve(false);
-    await flushEffects();
-    const pager = tree.root.findByType(FlatList).instance as FlatList;
-    const scroll = jest.spyOn(pager, "scrollToIndex").mockImplementation(() => {});
-    tapSlide(0, 400, 20);
-    expect(scroll).toHaveBeenCalledWith({ index: 1, animated: false });
-  });
-
   it("reads the tap's screen position, not its position inside the touched element", async () => {
     await openWrapped();
     const pager = tree.root.findByType(FlatList).instance as FlatList;

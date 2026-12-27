@@ -150,6 +150,30 @@ describe("following the signed-in account", () => {
     expect(OneSignal.User.addEventListener).not.toHaveBeenCalled();
   });
 
+  it("does not sign out of purchases an account that has already come back", async () => {
+    const anonymous = deferred<boolean>();
+    jest.mocked(Purchases.isAnonymous).mockReturnValueOnce(anonymous.promise);
+    await show(null);
+    await show(ANA);
+    anonymous.resolve(false);
+    await flushEffects();
+    expect(Purchases.logOut).not.toHaveBeenCalled();
+    expect(Purchases.logIn).toHaveBeenCalledWith(ANA.id);
+  });
+
+  it("passes on an address the account changed", async () => {
+    await show(ANA);
+    await show({ id: ANA.id, primaryEmailAddress: { emailAddress: "new@example.com" } });
+    expect(Purchases.setEmail).toHaveBeenLastCalledWith("new@example.com");
+    expect(OneSignal.User.addEmail).toHaveBeenLastCalledWith("new@example.com");
+  });
+
+  it("listens for push changes before it signs in to push", async () => {
+    await show(ANA);
+    const order = (mock: jest.Mock) => itemAt(mock.mock.invocationCallOrder, 0);
+    expect(order(OneSignal.User.addEventListener as jest.Mock)).toBeLessThan(order(OneSignal.login as jest.Mock));
+  });
+
   it("does not sign an account in to push when it signs out while its email is saved", async () => {
     const saved = deferred();
     jest.mocked(Purchases.setEmail).mockReturnValueOnce(saved.promise);
@@ -169,6 +193,19 @@ describe("the paywall a sign-in was for", () => {
     recordPremiumIntent(intent);
     await show(ANA);
     expect(mockPush).toHaveBeenCalledWith({ pathname: "/shared-screens/paywall", params: { from: "/(tabs)", feature: "export-csv" } });
+  });
+
+  it.each([
+    ["signs out", null],
+    ["is signing in again", { ...ANA, primaryEmailAddress: { emailAddress: "new@example.com" } }],
+  ])("waits for a new store answer once the account %s", async (_change, next) => {
+    await show(ANA);
+    const login = deferred<LogInAnswer>();
+    if (next) jest.mocked(Purchases.logIn).mockReturnValueOnce(login.promise);
+    await show(next);
+    expect(recordPremiumIntent(intent)).toBeNull();
+    login.resolve(answer());
+    await flushEffects();
   });
 
   it("stays closed for a subscriber", async () => {

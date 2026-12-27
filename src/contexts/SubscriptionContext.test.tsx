@@ -873,6 +873,15 @@ describe("SubscriptionProvider", () => {
       expect(value.current).toMatchObject({ isSubscribed: null, isLoading: false, confirmedEntitlement: null });
     });
 
+    it("shows the last user's subscription to nobody while the next user's is checked", async () => {
+      const value = await mountProvider();
+      expect(value.current.isSubscribed).toBe(true);
+
+      mockGetCustomerInfo.mockReturnValueOnce(new Promise(() => {}));
+      await switchTo("user_b");
+      expect(value.current).toMatchObject({ isSubscribed: null, isLoading: true, confirmedEntitlement: null });
+    });
+
     it("forgets the last user's subscription on sign-out offline, before RevenueCat signs out", async () => {
       const value = await mountProvider();
       setConnected(false);

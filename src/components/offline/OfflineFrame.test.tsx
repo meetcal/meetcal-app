@@ -3,12 +3,14 @@ import { StyleSheet } from "react-native";
 import { type EdgeInsets, SafeAreaInsetsContext, useSafeAreaInsets } from "react-native-safe-area-context";
 import { act, create } from "react-test-renderer";
 
+import { deferred } from "@/test-support/async";
 import { networkListenerCount, setConnected } from "@/test-support/network";
 import { useWindowInsets } from "@/contexts/WindowInsetsContext";
 import { OfflineFrame } from "./OfflineFrame";
 
+let mockMeet = "Meet A";
 jest.mock("@/contexts/SelectedMeetContext", () => ({
-  useSelectedMeet: () => ({ selectedMeet: "Meet A" }),
+  useSelectedMeet: () => ({ selectedMeet: mockMeet }),
 }));
 const mockLastSyncedAt = jest.fn<Promise<number | null>, [string]>(async () => null);
 jest.mock("@/lib/database/meet-data-reads", () => ({
@@ -43,6 +45,7 @@ beforeEach(() => {
   setConnected(true);
   screenMounts = 0;
   seen = null;
+  mockMeet = "Meet A";
 });
 
 afterEach(() => {
@@ -142,6 +145,32 @@ describe("OfflineFrame", () => {
 
     expect(mockLastSyncedAt).toHaveBeenCalledWith("Meet A");
     expect(rendered(tree)).toContain("Meet data synced 3h ago");
+    act(() => {
+      tree.unmount();
+    });
+  });
+
+  it("never shows one meet's age under another", async () => {
+    setConnected(false);
+    const hoursAgo = (hours: number) => Date.now() - hours * 60 * 60 * 1000;
+    const slow = deferred<number | null>();
+    mockLastSyncedAt.mockReturnValueOnce(slow.promise).mockResolvedValueOnce(hoursAgo(2));
+
+    let tree!: ReturnType<typeof create>;
+    await act(async () => {
+      tree = create(<OfflineFrame><Screen /></OfflineFrame>);
+    });
+    mockMeet = "Meet B";
+    await act(async () => {
+      tree.update(<OfflineFrame><Screen /></OfflineFrame>);
+    });
+    await act(async () => {
+      slow.resolve(hoursAgo(9));
+    });
+    await act(async () => {
+      jest.advanceTimersByTime(WELL_PAST_BANNER_DELAY_MS);
+    });
+    expect(rendered(tree)).toContain("Meet data synced 2h ago");
     act(() => {
       tree.unmount();
     });
