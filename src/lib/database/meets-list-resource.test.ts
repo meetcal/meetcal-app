@@ -5,12 +5,17 @@ import { MEETS_LIST_CACHE_KEY } from "@/lib/database/meets-list-cache";
 import { meetsListResource } from "@/lib/database/meets-list-resource";
 import { isOfflineError } from "@/lib/database/tagged-read";
 import { isNetworkAvailable } from "@/lib/networkUtils";
-import { getCachedMeets } from "@/test-support/promised";
+import { clearExpiredDownloadedMeets, clearMeetData, getCachedMeets, getExplicitMeetDownloadEntries, markMeetExplicitlyDownloaded, savePackageEtag, setCachedMeets } from "@/test-support/promised";
+import { PACKAGE_ETAG_STORAGE_KEY } from "@/lib/database/package-etags";
+import { deferred, until } from "@/test-support/async";
+import { failNextWriteOf } from "@/test-support/stored";
+import { storeSchedule } from "@/test-support/stored-schedule";
 import type { Meet } from "@/data/types/meet";
 import { promised } from "@/lib/effects";
 
 const mockFetchApiMeets = jest.fn<Promise<Meet[]>, []>();
 const mockBuildRequest = jest.fn();
+let mockNow: Date | null;
 
 jest.mock("@/lib/api/meets-api", () => ({
   ...jest.requireActual("@/lib/api/meets-api"),
@@ -20,6 +25,7 @@ jest.mock("@/lib/api/meets-api", () => ({
   }),
 }));
 jest.mock("@/lib/networkUtils", () => ({ isNetworkAvailable: jest.fn() }));
+jest.mock("@/lib/api/server-clock", () => jest.requireActual<typeof import("@/test-support/mocked-clock")>("@/test-support/mocked-clock").mockedServerClock(() => mockNow));
 
 const meet = (name: string) =>
   ({
@@ -33,6 +39,7 @@ const storedList = () => AsyncStorage.getItem(MEETS_LIST_CACHE_KEY);
 describe("meetsListResource", () => {
   beforeEach(async () => {
     await AsyncStorage.clear();
+    mockNow = new Date("2026-06-20T12:00:00Z");
     jest.mocked(isNetworkAvailable).mockResolvedValue(true);
     mockFetchApiMeets.mockReset();
   });
@@ -56,6 +63,212 @@ describe("meetsListResource", () => {
     await promised(meetsListResource.revalidate());
 
     expect(JSON.parse((await storedList()) ?? "[]").map((m: { name: string }) => m.name)).toEqual(["Meet C"]);
+  });
+
+  it("remembers a postponement before replacing the last list containing it", async () => {
+    const postponed = meet("Postponed");
+    await markMeetExplicitlyDownloaded(postponed.name, true, { endDate: "2026-05-31" });
+    await setCachedMeets([postponed]);
+    mockFetchApiMeets.mockResolvedValueOnce([meet("Other")]);
+
+    const answer = await promised(meetsListResource.revalidate());
+    await expect(getCachedMeets()).resolves.toEqual(answer.data);
+    await clearExpiredDownloadedMeets(() => answer.data);
+    await expect(getExplicitMeetDownloadEntries()).resolves.toEqual([{ meet: postponed.name, endDate: postponed.dates.end }]);
+  });
+
+  it("keeps a confirmed date when the prior list is damaged and its replacement omits the meet", async () => {
+    const error = jest.spyOn(console, "error").mockImplementation(() => {});
+    const live = meet("Recovered");
+    await markMeetExplicitlyDownloaded(live.name, true);
+    mockFetchApiMeets.mockResolvedValueOnce([live]).mockResolvedValueOnce([meet("Other")]);
+    try {
+      await promised(meetsListResource.revalidate());
+      await AsyncStorage.setItem(MEETS_LIST_CACHE_KEY, "{damaged");
+      await promised(meetsListResource.revalidate());
+      await expect(getExplicitMeetDownloadEntries()).resolves.toEqual([{ meet: live.name, endDate: live.dates.end }]);
+    } finally {
+      error.mockRestore();
+    }
+  });
+
+  it("serves the fresh list without replacing prior dates when remembering a postponement fails", async () => {
+    const warned = jest.spyOn(console, "warn").mockImplementation(() => {});
+    const postponed = meet("Postponed");
+    await markMeetExplicitlyDownloaded(postponed.name, true, { endDate: "2026-05-31" });
+    await setCachedMeets([postponed]);
+    mockFetchApiMeets.mockResolvedValueOnce([meet("Other")]);
+    failNextWriteOf("meetcal_explicit_meet_downloads");
+
+    try {
+      const answer = await promised(meetsListResource.revalidate());
+      expect(answer).toMatchObject({ data: [meet("Other")], stored: false });
+      await expect(getCachedMeets()).resolves.toEqual([postponed]);
+      await clearExpiredDownloadedMeets(() => answer.data);
+      await expect(getExplicitMeetDownloadEntries()).resolves.toEqual([{ meet: postponed.name, endDate: postponed.dates.end }]);
+    } finally {
+      warned.mockRestore();
+    }
+  });
+
+  it.each(["2099-06-22", ""])("remembers a failed date write of %j through an omission without an active download or trusted clock", async (end) => {
+    const warned = jest.spyOn(console, "warn").mockImplementation(() => {});
+    const live = meet("Delayed");
+    live.dates.end = end;
+    const stale = { ...live, dates: { start: "2026-05-29", end: "2026-05-31" } };
+    await markMeetExplicitlyDownloaded(live.name, true, { endDate: stale.dates.end });
+    await setCachedMeets([stale]);
+    mockFetchApiMeets.mockResolvedValueOnce([live]).mockResolvedValueOnce([meet("Other")]);
+    failNextWriteOf("meetcal_explicit_meet_downloads");
+    mockNow = null;
+    try {
+      const first = await promised(meetsListResource.revalidate());
+      expect(first.stored).toBe(false);
+      await clearExpiredDownloadedMeets(() => first.data);
+      const second = await promised(meetsListResource.revalidate());
+      expect(second.stored).toBe(true);
+      mockNow = new Date("2026-06-20T12:00:00Z");
+      await clearExpiredDownloadedMeets(() => second.data);
+      await expect(getExplicitMeetDownloadEntries()).resolves.toEqual([{ meet: live.name, endDate: end }]);
+    } finally {
+      warned.mockRestore();
+    }
+  });
+
+  it.each(["corrected", "removed"])("forgets an unsaved postponement once the meet is %s", async (change) => {
+    const warned = jest.spyOn(console, "warn").mockImplementation(() => {});
+    const live = meet("Corrected");
+    const earlier = { ...live, dates: { start: "2026-05-29", end: "2026-05-31" } };
+    const mark = () => markMeetExplicitlyDownloaded(live.name, true, { endDate: earlier.dates.end });
+    await mark();
+    await setCachedMeets([earlier]);
+    mockFetchApiMeets.mockResolvedValueOnce([live]);
+    failNextWriteOf("meetcal_explicit_meet_downloads");
+    try {
+      await expect(promised(meetsListResource.revalidate())).resolves.toMatchObject({ stored: false });
+      if (change === "corrected") {
+        mockFetchApiMeets.mockResolvedValueOnce([earlier]);
+        await expect(promised(meetsListResource.revalidate())).resolves.toMatchObject({ changed: false });
+      } else {
+        await clearMeetData(live.name);
+        await mark();
+      }
+      mockFetchApiMeets.mockResolvedValueOnce([meet("Other")]);
+      const current = await promised(meetsListResource.revalidate());
+      await clearExpiredDownloadedMeets(() => current.data);
+      await expect(getExplicitMeetDownloadEntries()).resolves.toEqual([]);
+    } finally {
+      warned.mockRestore();
+    }
+  });
+
+  it.each(["earlier", "unchanged"])("keeps the confirmed date over an %s saved date after a failed list write and a restart with only a clock sample", async (saved) => {
+    const warned = jest.spyOn(console, "warn").mockImplementation(() => {});
+    const live = meet("Postponed");
+    const stale = { ...live, dates: { start: "2026-05-29", end: "2026-05-31" } };
+    await markMeetExplicitlyDownloaded(live.name, true, { endDate: saved === "earlier" ? stale.dates.end : live.dates.end });
+    await setCachedMeets([stale]);
+    mockFetchApiMeets.mockResolvedValueOnce([live]);
+    failNextWriteOf(MEETS_LIST_CACHE_KEY);
+    try {
+      const answer = await promised(meetsListResource.revalidate());
+      expect(answer).toMatchObject({ stored: false, data: [live] });
+      await expect(getCachedMeets()).resolves.toEqual([stale]);
+      await clearExpiredDownloadedMeets();
+      await expect(getExplicitMeetDownloadEntries()).resolves.toEqual([{ meet: live.name, endDate: live.dates.end }]);
+    } finally {
+      warned.mockRestore();
+    }
+  });
+
+  it("reconciles a correction matching the disk list without a clock, before the next listing omits it", async () => {
+    const warned = jest.spyOn(console, "warn").mockImplementation(() => {});
+    const listed = meet("Restored");
+    const earlier = { ...listed, dates: { start: "2026-05-29", end: "2026-05-31" } };
+    await markMeetExplicitlyDownloaded(listed.name, true, { endDate: listed.dates.end });
+    await setCachedMeets([listed]);
+    mockNow = null;
+    mockFetchApiMeets.mockResolvedValueOnce([earlier]).mockResolvedValueOnce([listed]).mockResolvedValueOnce([meet("Other")]);
+    failNextWriteOf(MEETS_LIST_CACHE_KEY);
+    try {
+      await expect(promised(meetsListResource.revalidate())).resolves.toMatchObject({ stored: false });
+      await expect(getExplicitMeetDownloadEntries()).resolves.toEqual([{ meet: listed.name, endDate: earlier.dates.end }]);
+      const verified = await promised(meetsListResource.revalidate());
+      expect(verified.changed).toBe(false);
+      await clearExpiredDownloadedMeets(() => verified.data);
+      const next = await promised(meetsListResource.revalidate());
+      mockNow = new Date("2026-06-20T12:00:00Z");
+      await clearExpiredDownloadedMeets(() => next.data);
+      await expect(getExplicitMeetDownloadEntries()).resolves.toEqual([{ meet: listed.name, endDate: listed.dates.end }]);
+    } finally {
+      warned.mockRestore();
+    }
+  });
+
+  it("does not turn an incomplete schedule into an expiry date when saving another download", async () => {
+    const error = jest.spyOn(console, "error").mockImplementation(() => {});
+    const live = meet("Other");
+    await savePackageEtag("Recovered", '"saved"');
+    await storeSchedule("Recovered", [{ date: "Sunday, May 31", fullDate: "2026-05-31", sessions: [] }]);
+    await setCachedMeets([live]);
+    await AsyncStorage.setItem("meetcal_explicit_meet_downloads", "{damaged");
+    try {
+      await markMeetExplicitlyDownloaded(live.name, true, { endDate: live.dates.end });
+      await clearExpiredDownloadedMeets(() => [live]);
+      await expect(getExplicitMeetDownloadEntries()).resolves.toContainEqual(expect.objectContaining({ meet: "Recovered" }));
+    } finally {
+      error.mockRestore();
+    }
+  });
+
+  it("cannot rebuild a removed mark while the cleared package is still on disk", async () => {
+    const error = jest.spyOn(console, "error").mockImplementation(() => {});
+    await savePackageEtag("Removed", '"saved"');
+    await savePackageEtag("Kept", '"kept"');
+    await AsyncStorage.setItem("meetcal_explicit_meet_downloads", "{damaged");
+    mockFetchApiMeets.mockResolvedValueOnce([meet("Removed"), meet("Kept")]);
+    const release = deferred();
+    const set = jest.mocked(AsyncStorage.setItem);
+    const write = set.getMockImplementation()!;
+    let paused = false;
+    set.mockImplementation(async (key, value) => {
+      if (key === PACKAGE_ETAG_STORAGE_KEY) {
+        paused = true;
+        await release.promise;
+      }
+      return write(key, value);
+    });
+    const clearing = clearMeetData("Removed");
+    try {
+      await until(() => paused);
+      await promised(meetsListResource.revalidate());
+    } finally {
+      release.resolve();
+      set.mockImplementation(write);
+      error.mockRestore();
+      await clearing;
+    }
+    await expect(getExplicitMeetDownloadEntries()).resolves.toEqual([{ meet: "Kept", endDate: meet("Kept").dates.end }]);
+  });
+
+  it.each(["postponed", "unknown"])("keeps a recovered package with a %s end date despite its early schedule", async (status) => {
+    const error = jest.spyOn(console, "error").mockImplementation(() => {});
+    const postponed = meet("Recovered");
+    await savePackageEtag(postponed.name, '"saved"');
+    await storeSchedule(postponed.name, [{ date: "Sunday, May 31", fullDate: "2026-05-31", sessions: [] }]);
+    if (status === "postponed") await setCachedMeets([postponed]);
+    await AsyncStorage.setItem("meetcal_explicit_meet_downloads", "{damaged");
+    mockFetchApiMeets.mockResolvedValueOnce([meet("Other")]);
+
+    try {
+      const answer = await promised(meetsListResource.revalidate());
+      await expect(getCachedMeets()).resolves.toEqual(answer.data);
+      await clearExpiredDownloadedMeets(() => answer.data);
+      const endDate = status === "postponed" ? postponed.dates.end : "";
+      await expect(getExplicitMeetDownloadEntries()).resolves.toEqual([{ meet: postponed.name, endDate }]);
+    } finally {
+      error.mockRestore();
+    }
   });
 
   it("writes an empty answer when there was no cache to lose", async () => {

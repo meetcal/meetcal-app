@@ -77,11 +77,10 @@ export const meetAccessTouched = (meet: MeetName) =>
 const evictedUnlessUsed = Effect.fnUntraced(function* (meet: MeetName, snapshot: MeetInfo) {
   const latest = (yield* readableCacheInfo).meets[meet];
   if (latest && latest.lastAccessed !== snapshot.lastAccessed) return false;
-  if (isMeetBeingOpened(meet)) return false;
+  if ((yield* readableDownloadedMeetIds).has(meet) || isMeetBeingOpened(meet)) return false;
   yield* packageEtagCleared(meet);
   if (isMeetBeingOpened(meet)) return false;
-  yield* meetDataCleared(meet);
-  return true;
+  return yield* meetDataCleared(meet, { canRemove: (entry) => !entry && !isMeetBeingOpened(meet) });
 });
 
 const oldMeetDataEvicted = Effect.fnUntraced(function* (info: CacheInfo, explicitlyDownloaded: ReadonlySet<string>) {

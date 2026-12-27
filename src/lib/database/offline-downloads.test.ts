@@ -1,16 +1,17 @@
+import { promised } from "@/lib/effects";
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import { downloadQualifyingTotalsForOffline } from "@/lib/database/fetch-qualifying-totals";
-import { downloadAdaptiveRecordsForOffline } from "@/lib/database/fetch-adaptive-records";
+import { qualifyingTotalsDownloaded } from "@/lib/database/fetch-qualifying-totals";
+import { adaptiveRecordsDownloaded } from "@/lib/database/fetch-adaptive-records";
 import { jsonTransportStub } from "@/test-support/json-transport-stub";
 import { setApiTransportForTests } from "@/lib/api/transport";
 import { OFFLINE_CACHE_KEYS } from "@/lib/database/offline-cache";
-import { downloadStandardsForOffline } from "@/lib/database/fetch-standards";
-import { downloadRecordsForOffline } from "@/lib/database/fetch-records";
+import { standardsDownloaded } from "@/lib/database/fetch-standards";
+import { recordsDownloaded } from "@/lib/database/fetch-records";
 import {
-  downloadWSORecordsForOffline,
+  wsoRecordsDownloaded,
   MAX_OFFLINE_WSO_COUNT,
 } from "@/lib/database/fetch-wso-records";
-import { downloadIntlRankingsForOffline } from "@/lib/database/fetchIntlRankings";
+import { intlRankingsDownloaded } from "@/lib/database/fetchIntlRankings";
 import { subscribeTestUser } from "@/test-support/subscriber";
 
 beforeEach(subscribeTestUser);
@@ -65,11 +66,11 @@ const standardRow = {
   standard_b: 310,
 };
 
-describe("downloadStandardsForOffline", () => {
+describe("standardsDownloaded", () => {
   it("replaces the stored copy with the fresh table", async () => {
     await AsyncStorage.setItem(OFFLINE_CACHE_KEYS.standards, oldEntry);
     mockRespond.mockResolvedValue([standardRow]);
-    await downloadStandardsForOffline();
+    await promised(standardsDownloaded);
     const stored = (await readData(OFFLINE_CACHE_KEYS.standards)) as {
       senior: { men: unknown[] };
     };
@@ -79,9 +80,9 @@ describe("downloadStandardsForOffline", () => {
   it("rejects an empty or all-malformed table and keeps the stored copy", async () => {
     await AsyncStorage.setItem(OFFLINE_CACHE_KEYS.standards, oldEntry);
     mockRespond.mockResolvedValueOnce([]);
-    await expect(downloadStandardsForOffline()).rejects.toThrow("no rows");
+    await expect(promised(standardsDownloaded)).rejects.toThrow("no rows");
     mockRespond.mockResolvedValueOnce([{ ...standardRow, gender: null }]);
-    await expect(downloadStandardsForOffline()).rejects.toThrow("no rows");
+    await expect(promised(standardsDownloaded)).rejects.toThrow("no rows");
     await expect(AsyncStorage.getItem(OFFLINE_CACHE_KEYS.standards)).resolves.toBe(oldEntry);
   });
 
@@ -89,18 +90,18 @@ describe("downloadStandardsForOffline", () => {
     await AsyncStorage.setItem(OFFLINE_CACHE_KEYS.standards, oldEntry);
     mockRespond.mockRejectedValue(new Error("Network request failed"));
 
-    await expect(downloadStandardsForOffline()).rejects.toThrow();
+    await expect(promised(standardsDownloaded)).rejects.toThrow();
     await expect(AsyncStorage.getItem(OFFLINE_CACHE_KEYS.standards)).resolves.toBe(oldEntry);
   });
 
   it("rejects when offline without calling the API", async () => {
     mockIsNetworkAvailable.mockResolvedValue(false);
-    await expect(downloadStandardsForOffline()).rejects.toThrow("Offline");
+    await expect(promised(standardsDownloaded)).rejects.toThrow("Offline");
     expect(mockRespond).not.toHaveBeenCalled();
   });
 });
 
-describe("downloadRecordsForOffline", () => {
+describe("recordsDownloaded", () => {
   it("stores every federation from one request, replacing the old copy", async () => {
     await AsyncStorage.setItem(OFFLINE_CACHE_KEYS.records, oldEntry);
     mockRespond.mockResolvedValue([
@@ -109,7 +110,7 @@ describe("downloadRecordsForOffline", () => {
       recordRow({ record_type: null }),
     ]);
 
-    await downloadRecordsForOffline();
+    await promised(recordsDownloaded);
 
     expect(mockRespond).toHaveBeenCalledTimes(1);
     const stored = (await readData(OFFLINE_CACHE_KEYS.records)) as Record<string, unknown>;
@@ -126,12 +127,12 @@ describe("downloadRecordsForOffline", () => {
     await AsyncStorage.setItem(OFFLINE_CACHE_KEYS.records, oldEntry);
     mockRespond.mockResolvedValue([recordRow({ record_type: null })]);
 
-    await expect(downloadRecordsForOffline()).rejects.toThrow("no federations");
+    await expect(promised(recordsDownloaded)).rejects.toThrow("no federations");
     await expect(AsyncStorage.getItem(OFFLINE_CACHE_KEYS.records)).resolves.toBe(oldEntry);
   });
 });
 
-describe("downloadWSORecordsForOffline", () => {
+describe("wsoRecordsDownloaded", () => {
   it("keeps the whole stored copy when one WSO fails part way", async () => {
     await AsyncStorage.setItem(OFFLINE_CACHE_KEYS.wsoRecords, oldEntry);
     mockRespond.mockImplementation(async (path, query) => {
@@ -140,7 +141,7 @@ describe("downloadWSORecordsForOffline", () => {
       return [];
     });
 
-    await expect(downloadWSORecordsForOffline()).rejects.toThrow();
+    await expect(promised(wsoRecordsDownloaded)).rejects.toThrow();
     await expect(AsyncStorage.getItem(OFFLINE_CACHE_KEYS.wsoRecords)).resolves.toBe(oldEntry);
   });
 
@@ -157,7 +158,7 @@ describe("downloadWSORecordsForOffline", () => {
     });
     const setItem = jest.spyOn(AsyncStorage, "setItem");
 
-    await downloadWSORecordsForOffline();
+    await promised(wsoRecordsDownloaded);
 
     expect(peak).toBe(1);
     expect(setItem).toHaveBeenCalledTimes(1);
@@ -170,28 +171,28 @@ describe("downloadWSORecordsForOffline", () => {
 
   it("rejects an empty or oversized WSO list without per-WSO requests", async () => {
     mockRespond.mockResolvedValueOnce([]);
-    await expect(downloadWSORecordsForOffline()).rejects.toThrow("no WSOs");
+    await expect(promised(wsoRecordsDownloaded)).rejects.toThrow("no WSOs");
 
     const tooMany = Array.from({ length: MAX_OFFLINE_WSO_COUNT + 1 }, (_, i) => `WSO ${i}`);
     mockRespond.mockResolvedValueOnce(tooMany);
-    await expect(downloadWSORecordsForOffline()).rejects.toThrow(`more than ${MAX_OFFLINE_WSO_COUNT}`);
+    await expect(promised(wsoRecordsDownloaded)).rejects.toThrow(`more than ${MAX_OFFLINE_WSO_COUNT}`);
 
     expect(mockRespond).toHaveBeenCalledTimes(2);
     await expect(AsyncStorage.getItem(OFFLINE_CACHE_KEYS.wsoRecords)).resolves.toBeNull();
   });
 });
 
-describe("downloadIntlRankingsForOffline", () => {
+describe("intlRankingsDownloaded", () => {
   it("rejects an empty table and keeps the stored rankings", async () => {
     await AsyncStorage.setItem(OFFLINE_CACHE_KEYS.intlRankings, oldEntry);
     mockRespond.mockResolvedValue([]);
 
-    await expect(downloadIntlRankingsForOffline()).rejects.toThrow("no rows");
+    await expect(promised(intlRankingsDownloaded)).rejects.toThrow("no rows");
     await expect(AsyncStorage.getItem(OFFLINE_CACHE_KEYS.intlRankings)).resolves.toBe(oldEntry);
   });
 });
 
-describe("downloadQualifyingTotalsForOffline", () => {
+describe("qualifyingTotalsDownloaded", () => {
   const totalRow = {
     event_name: "Nationals",
     age_category: "Senior",
@@ -203,7 +204,7 @@ describe("downloadQualifyingTotalsForOffline", () => {
   it("replaces the stored copy with the fresh table", async () => {
     await AsyncStorage.setItem(OFFLINE_CACHE_KEYS.qualifyingTotals, oldEntry);
     mockRespond.mockResolvedValue([totalRow]);
-    await downloadQualifyingTotalsForOffline();
+    await promised(qualifyingTotalsDownloaded);
     await expect(readData(OFFLINE_CACHE_KEYS.qualifyingTotals)).resolves.toEqual({
       Nationals: { Senior: { Men: { "89kg": 250 }, Women: {} } },
     });
@@ -212,14 +213,14 @@ describe("downloadQualifyingTotalsForOffline", () => {
   it("rejects an empty or all-malformed table and keeps the stored copy", async () => {
     await AsyncStorage.setItem(OFFLINE_CACHE_KEYS.qualifyingTotals, oldEntry);
     mockRespond.mockResolvedValueOnce([]);
-    await expect(downloadQualifyingTotalsForOffline()).rejects.toThrow("no rows");
+    await expect(promised(qualifyingTotalsDownloaded)).rejects.toThrow("no rows");
     mockRespond.mockResolvedValueOnce([{ ...totalRow, gender: "Mixed" }]);
-    await expect(downloadQualifyingTotalsForOffline()).rejects.toThrow("no rows");
+    await expect(promised(qualifyingTotalsDownloaded)).rejects.toThrow("no rows");
     await expect(AsyncStorage.getItem(OFFLINE_CACHE_KEYS.qualifyingTotals)).resolves.toBe(oldEntry);
   });
 });
 
-describe("downloadAdaptiveRecordsForOffline", () => {
+describe("adaptiveRecordsDownloaded", () => {
   const adaptiveRow = { weight_class: "73", snatch: 100, cj: 120, total: 220 };
 
   it("stores both genders, replacing the stored copy", async () => {
@@ -227,7 +228,7 @@ describe("downloadAdaptiveRecordsForOffline", () => {
     mockRespond.mockImplementation(async (_path, query) =>
       query.gender === "Men" ? [adaptiveRow] : [],
     );
-    await downloadAdaptiveRecordsForOffline();
+    await promised(adaptiveRecordsDownloaded);
     await expect(readData(OFFLINE_CACHE_KEYS.adaptiveRecords)).resolves.toEqual({
       Adaptive: {
         Men: [{ weightClass: "73kg", snatchRecord: 100, cjRecord: 120, totalRecord: 220 }],
@@ -239,7 +240,7 @@ describe("downloadAdaptiveRecordsForOffline", () => {
   it("rejects when neither gender has a record and keeps the stored copy", async () => {
     await AsyncStorage.setItem(OFFLINE_CACHE_KEYS.adaptiveRecords, oldEntry);
     mockRespond.mockResolvedValue([{ ...adaptiveRow, weight_class: null }]);
-    await expect(downloadAdaptiveRecordsForOffline()).rejects.toThrow("no rows");
+    await expect(promised(adaptiveRecordsDownloaded)).rejects.toThrow("no rows");
     await expect(AsyncStorage.getItem(OFFLINE_CACHE_KEYS.adaptiveRecords)).resolves.toBe(oldEntry);
   });
 });
@@ -262,20 +263,20 @@ describe("a failed storage write", () => {
   };
 
   it.each([
-    ["standards", downloadStandardsForOffline, OFFLINE_CACHE_KEYS.standards],
-    ["records", downloadRecordsForOffline, OFFLINE_CACHE_KEYS.records],
-    ["WSO records", downloadWSORecordsForOffline, OFFLINE_CACHE_KEYS.wsoRecords],
-    ["international rankings", downloadIntlRankingsForOffline, OFFLINE_CACHE_KEYS.intlRankings],
-    ["qualifying totals", downloadQualifyingTotalsForOffline, OFFLINE_CACHE_KEYS.qualifyingTotals],
-    ["adaptive records", downloadAdaptiveRecordsForOffline, OFFLINE_CACHE_KEYS.adaptiveRecords],
+    ["standards", standardsDownloaded, OFFLINE_CACHE_KEYS.standards],
+    ["records", recordsDownloaded, OFFLINE_CACHE_KEYS.records],
+    ["WSO records", wsoRecordsDownloaded, OFFLINE_CACHE_KEYS.wsoRecords],
+    ["international rankings", intlRankingsDownloaded, OFFLINE_CACHE_KEYS.intlRankings],
+    ["qualifying totals", qualifyingTotalsDownloaded, OFFLINE_CACHE_KEYS.qualifyingTotals],
+    ["adaptive records", adaptiveRecordsDownloaded, OFFLINE_CACHE_KEYS.adaptiveRecords],
   ] as const)("%s: rejects and keeps the stored copy", async (_name, download, key) => {
     await AsyncStorage.setItem(key, oldEntry);
     mockRespond.mockImplementation(validAnswer);
-    await download();
+    await promised(download);
     await AsyncStorage.setItem(key, oldEntry);
 
     jest.spyOn(AsyncStorage, "setItem").mockRejectedValueOnce(new Error("SQLITE_FULL"));
-    await expect(download()).rejects.toThrow("SQLITE_FULL");
+    await expect(promised(download)).rejects.toThrow("SQLITE_FULL");
     await expect(AsyncStorage.getItem(key)).resolves.toBe(oldEntry);
   });
 });

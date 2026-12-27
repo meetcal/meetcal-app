@@ -2,8 +2,7 @@ import * as Effect from 'effect/Effect';
 import * as Result from 'effect/Result';
 
 import { createKeyedWriteChain, inTurn } from '@/lib/data/write-chain';
-import { logged, loggedAs, removeStored, storedText, storeJson, tallied, totalTally, type ClearTally } from '@/lib/device-storage';
-import { promised } from '@/lib/effects';
+import { logged, loggedAs, removeStored, storedText, storeJson, tallied, totalTally } from '@/lib/device-storage';
 import { isRecord } from '@/lib/is-record';
 import { decodePersistedTag, encodePersistedTag } from '@/lib/database/persisted-tag';
 import type { ReadCached } from './cached-shapes';
@@ -106,13 +105,8 @@ export const offlineCopy = Effect.fnUntraced(function* <T>(key: string, read: Re
   return data === undefined ? null : withTag({ data, lastSynced: entry.lastSynced }, entry.tag ?? null);
 });
 
-export async function getOfflineCacheSyncedAt(key: string): Promise<number | null> {
-  return (await promised(readStoredEntry(key)))?.lastSynced ?? null;
-}
-
-export function clearOfflineCache(key: string): Promise<void> {
-  return promised(removeStored(key));
-}
+export const offlineCacheSyncedAt = (key: string) =>
+  readStoredEntry(key).pipe(Effect.map((entry) => entry?.lastSynced ?? null));
 
 const browseCacheWrites = createKeyedWriteChain();
 
@@ -200,7 +194,3 @@ export const BROWSE_CACHE_KEYS = [
 ] as const;
 
 export const browseCachesCleared = Effect.forEach(BROWSE_CACHE_KEYS, (key) => inCacheTurn(key, cacheCleared(key))).pipe(Effect.map(totalTally));
-
-export function clearBrowseCaches(): Promise<ClearTally> {
-  return promised(browseCachesCleared);
-}

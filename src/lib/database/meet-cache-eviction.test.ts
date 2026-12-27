@@ -3,7 +3,8 @@ import * as Effect from "effect/Effect";
 import { setApiTransportForTests } from "@/lib/api/transport";
 import { meetDataCleared } from "@/lib/database/meet-data-clears";
 import { prefetchCriticalMeetData, prefetchMeetData } from "@/lib/database/meet-manager";
-import { initStore } from "@/lib/database/offline-store-index";
+import { inMeetTurn, initStore } from "@/lib/database/offline-store-index";
+import { isClearRunning } from "@/lib/database/offline-clears";
 import { PACKAGE_ETAG_STORAGE_KEY } from "@/lib/database/package-etags";
 import { StorageFailed } from "@/lib/device-storage";
 import { caught } from "@/lib/effects";
@@ -11,7 +12,7 @@ import { deferred, until } from "@/test-support/async";
 import { installMeetServer, taggedPackage } from "@/test-support/meet-server";
 import { clearStorage, seedStorage, storedJson, whileFirstReads } from "@/test-support/stored";
 import { subscribeTestUser } from "@/test-support/subscriber";
-import { cleanupOldMeetData, clearCachedMeetsList, markMeetExplicitlyDownloaded, touchMeetAccess } from "@/test-support/promised";
+import { cleanupOldMeetData, clearCachedMeetsList, clearImplicitMeetData, getExplicitlyDownloadedMeetIds, getStoredPackageEtag, markMeetExplicitlyDownloaded, savePackageEtag, touchMeetAccess } from "@/test-support/promised";
 
 jest.mock("@/lib/database/meet-data-clears", () => {
   const actual = jest.requireActual("@/lib/database/meet-data-clears");
@@ -51,6 +52,29 @@ afterEach(() => {
 });
 
 describe("cache eviction during prefetch", () => {
+  it.each([
+    ["eviction", () => cleanupOldMeetData()],
+    ["storage recovery", () => clearImplicitMeetData()],
+  ] as const)("leaves a newly downloaded package alone while %s is waiting its turn", async (_name, sweep) => {
+    openedLongAgo({ A: 1, B: 2, C: 3, D: 4 });
+    seedStorage({ meetcal_athletes_A: "[]" });
+    const release = deferred();
+    const writing = Effect.runPromise(inMeetTurn("A", Effect.promise(() => release.promise)));
+    const clearing = sweep();
+    try {
+      await until(() => isClearRunning("A"));
+      await savePackageEtag("A", '"new"');
+      await markMeetExplicitlyDownloaded("A", true);
+    } finally {
+      release.resolve();
+      await writing;
+      await clearing;
+    }
+    await expect(getExplicitlyDownloadedMeetIds()).resolves.toContain("A");
+    await expect(getStoredPackageEtag("A")).resolves.toBe('"new"');
+    expect(storedCacheInfo().meets.A).toBeDefined();
+  });
+
   it("drops malformed cache entries before eviction and recomputes size", async () => {
     installMeetServer();
     seedStorage({
@@ -89,11 +113,11 @@ describe("cache eviction during prefetch", () => {
       installMeetServer();
       openedLongAgo({ "Meet E": 5, "Meet D": 4, "Meet B": 2 });
       const clearing = deferred();
-      mockMeetDataCleared.mockReturnValueOnce(Effect.promise(() => clearing.promise));
+      mockMeetDataCleared.mockReturnValueOnce(Effect.promise(() => clearing.promise).pipe(Effect.as(true)));
 
       const opening = prefetchCriticalMeetData("Meet F");
       await until(() => mockMeetDataCleared.mock.calls.length > 0);
-      expect(mockMeetDataCleared).toHaveBeenCalledWith("Meet B");
+      expect(clearedMeets()).toContain("Meet B");
       await touchMeetAccess(openedMeanwhile);
       clearing.resolve();
       await opening;
@@ -135,7 +159,7 @@ describe("cache eviction during prefetch", () => {
       etagWrite.resolve();
       await openingF;
 
-      expect(mockMeetDataCleared).not.toHaveBeenCalledWith("Meet B");
+      expect(clearedMeets()).not.toContain("Meet B");
       roster.resolve([]);
       await openingB;
       expect(storedCacheInfo().meets["Meet B"]).toBeDefined();
@@ -152,7 +176,7 @@ describe("cache eviction during prefetch", () => {
     const openingB = prefetchCriticalMeetData("Meet B");
     await prefetchCriticalMeetData("Meet F");
 
-    expect(mockMeetDataCleared).not.toHaveBeenCalledWith("Meet B");
+    expect(clearedMeets()).not.toContain("Meet B");
     roster.resolve([]);
     await openingB;
   });
@@ -195,7 +219,7 @@ describe("eviction during a full prefetch", () => {
 
   it("does not evict a meet opened since the sweep read the list", async () => {
     openedLongAgo({ F: 100, E: 99, D: 98, C: 97, B: 96 });
-    mockMeetDataCleared.mockImplementationOnce(() => Effect.promise(() => touchMeetAccess("B")));
+    mockMeetDataCleared.mockImplementationOnce(() => Effect.promise(() => touchMeetAccess("B")).pipe(Effect.as(true)));
 
     await cleanupOldMeetData();
 
@@ -206,7 +230,7 @@ describe("eviction during a full prefetch", () => {
   it("stops evicting when the list of opened meets turns out damaged during the sweep", async () => {
     const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
     openedLongAgo({ F: 100, E: 99, D: 98, C: 97, B: 96 });
-    mockMeetDataCleared.mockImplementationOnce(() => Effect.sync(() => seedStorage({ "@meet_cache_info": "{damaged" })));
+    mockMeetDataCleared.mockImplementationOnce(() => Effect.sync(() => seedStorage({ "@meet_cache_info": "{damaged" })).pipe(Effect.as(true)));
     jest.spyOn(console, "error").mockImplementationOnce(() => {});
 
     await cleanupOldMeetData();

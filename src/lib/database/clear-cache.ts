@@ -2,15 +2,15 @@ import * as Effect from 'effect/Effect';
 import * as Result from 'effect/Result';
 
 import { cachedMeetsListCleared } from '@/lib/database/meet-cache-eviction';
-import { claimOfflineBulk, releaseOfflineBulk } from '@/lib/database/offline-activity';
+import type { CurrentMeets } from '@/lib/database/meets-list-cache';
+import { withOfflineBulk } from '@/lib/database/offline-activity';
 import { browseCachesCleared } from '@/lib/database/offline-cache';
+import type { RefreshableMeet } from '@/lib/database/offline-datasets';
 import { offlineDownloadsRefreshed } from '@/lib/database/offline-refresh';
 import { allAthleteHistoryCleared } from '@/lib/database/athlete-history-clears';
 import { everyMeetCleared } from '@/lib/database/meet-data-clears';
-import { recordedDownloads } from '@/lib/database/meet-downloads-registry';
-import { hasMeetEnded } from '@/lib/database/downloaded-meet-expiry';
+import { downloadsToRefresh, savedMeetDownloads } from '@/lib/database/downloaded-meet-expiry';
 import { captureClearEpoch } from '@/lib/database/offline-clears';
-import { awaitServerClock, getTrustedNow } from '@/lib/api/server-clock';
 import { attempting, promised, thrownError } from '@/lib/effects';
 import { totalTally } from '@/lib/device-storage';
 import { isNetworkAvailable } from '@/lib/networkUtils';
@@ -24,39 +24,27 @@ export type ClearCacheOutcome =
   | { status: 'clear-incomplete'; failed: number };
 
 export interface ClearCacheDeps {
+  currentMeets?: CurrentMeets;
   refreshAvailableMeets: () => Promise<void>;
   refreshSelectedMeet: () => Promise<void>;
 }
 
-type RecordedDownload = Effect.Success<typeof recordedDownloads>[number];
-
-const downloadsToKeep = Effect.gen(function* () {
-  yield* awaitServerClock();
-  const now = getTrustedNow()?.getTime();
-  const downloads = yield* recordedDownloads;
-  return downloads.filter(({ endDate }) => !(now !== undefined && endDate && hasMeetEnded(endDate, now)));
-});
-
-const downloadedAgain = Effect.fnUntraced(function* (downloads: readonly RecordedDownload[]) {
+const downloadedAgain = Effect.fnUntraced(function* (downloads: readonly RefreshableMeet[]) {
   if (downloads.length === 0) return [];
-  const refreshed = yield* offlineDownloadsRefreshed(
-    [],
-    downloads.map(({ meet, endDate }) => ({ name: meet, endDate })),
-    captureClearEpoch(),
-  );
-  return refreshed.status === 'offline' ? downloads.map(({ meet }) => meet) : refreshed.failed;
+  const refreshed = yield* offlineDownloadsRefreshed([], downloads, captureClearEpoch());
+  return refreshed.status === 'offline' ? downloads.map(({ name }) => name) : refreshed.failed;
 });
 
 const screenRefreshed = (refresh: () => Promise<void>) => Effect.result(attempting(refresh));
 
 const cacheClearedAndRefilled = Effect.fnUntraced(function* (deps: ClearCacheDeps) {
-  const downloads = yield* downloadsToKeep;
+  const downloads = yield* savedMeetDownloads(deps.currentMeets);
   const { failed: notCleared } = totalTally(
     yield* Effect.all([everyMeetCleared, allAthleteHistoryCleared, cachedMeetsListCleared, browseCachesCleared]),
   );
 
   const availableMeets = yield* screenRefreshed(deps.refreshAvailableMeets);
-  const failedDownloads = yield* downloadedAgain(downloads);
+  const failedDownloads = yield* downloadedAgain(downloadsToRefresh(downloads));
   const selectedMeet = yield* screenRefreshed(deps.refreshSelectedMeet);
 
   if (failedDownloads.length > 0) return { status: 'downloads-failed', failed: failedDownloads, notCleared } satisfies ClearCacheOutcome;
@@ -68,8 +56,7 @@ const cacheClearedAndRefilled = Effect.fnUntraced(function* (deps: ClearCacheDep
 
 const cacheCleared = Effect.fnUntraced(function* (deps: ClearCacheDeps) {
   if (!(yield* Effect.promise(() => isNetworkAvailable()))) return { status: 'offline' } satisfies ClearCacheOutcome;
-  if (claimOfflineBulk('delete') !== 'claimed') return { status: 'busy' } satisfies ClearCacheOutcome;
-  return yield* cacheClearedAndRefilled(deps).pipe(Effect.ensuring(Effect.sync(() => releaseOfflineBulk('delete'))));
+  return yield* withOfflineBulk('delete', Effect.scoped(cacheClearedAndRefilled(deps)), () => Effect.succeed({ status: 'busy' } satisfies ClearCacheOutcome));
 });
 
 export function clearCachedMeetData(deps: ClearCacheDeps): Promise<ClearCacheOutcome> {

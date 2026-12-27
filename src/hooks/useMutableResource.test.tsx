@@ -184,9 +184,11 @@ describe("useMutableResource", () => {
     await flushEffects();
     expect(persist).not.toHaveBeenCalled();
 
+    const current = captured!.currentNetworkData;
     await act(async () => {
       await promised(resource.revalidate("a"));
     });
+    expect(current()).toEqual([{ id: "new" }]);
     expect(captured!.data).toEqual([{ id: "new" }]);
     expect(persist).toHaveBeenCalledTimes(1);
 
@@ -196,6 +198,28 @@ describe("useMutableResource", () => {
 
     expect(persist).toHaveBeenCalledTimes(2);
     jest.restoreAllMocks();
+  });
+
+  it("retains the source of the last usable data when an empty refresh is refused", async () => {
+    let fresh: Row[] = [];
+    const resource = createPromisedResource<Row[], [string]>({
+      getKey: (param) => `refused:${param}`,
+      loadCached: async () => ({ data: [{ id: "old" }], lastUpdatedAt: 1 }),
+      source: { kind: "plain", fetch: async () => fresh, persist: async () => null },
+      keepCached: (_, next) => next.length === 0,
+    });
+    const { tree } = harness(resource, "a");
+    await flushEffects();
+    const current = captured!.currentNetworkData;
+    expect(captured!.source).toBe("cache");
+    expect(current()).toBeNull();
+
+    fresh = [{ id: "new" }];
+    await act(async () => { await captured!.refresh(); });
+    fresh = [];
+    await act(async () => { await captured!.refresh(); });
+    expect(current()).toEqual([{ id: "new" }]);
+    act(() => tree.unmount());
   });
 
   it("keeps cached rows on screen when the background revalidate fails", async () => {
@@ -219,6 +243,7 @@ describe("useMutableResource", () => {
     await flushEffects();
 
     expect(captured!.data).toEqual([{ id: "cached" }]);
+    expect(captured!.currentNetworkData()).toBeNull();
     expect(captured!.error).toBeNull();
     expect(captured!.refreshError).toBe("Offline");
     expect(captured!.isInitialLoading).toBe(false);

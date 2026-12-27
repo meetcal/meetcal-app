@@ -1,6 +1,5 @@
 import * as Effect from 'effect/Effect';
 
-import { promised } from '@/lib/effects';
 import { isRecord } from '@/lib/is-record';
 import { arrayOf, finiteNumber } from './cached-shapes';
 import { createMutableResource } from '@/lib/data/mutable-resource';
@@ -83,17 +82,13 @@ function isIntlRankingsEmpty(rankings: readonly IntlRanking[]): boolean {
   return rankings.length === 0;
 }
 
-const intlRankingsDownloaded = Effect.gen(function* () {
+export const intlRankingsDownloaded = Effect.gen(function* () {
   const rankings = yield* untagged(latestIntlRankings(null), '/data/intl-rankings');
   if (isIntlRankingsEmpty(rankings)) {
     return yield* new NothingDownloaded({ message: 'International rankings download returned no rows' });
   }
   yield* offlineCopySaved(OFFLINE_CACHE_KEYS.intlRankings, rankings);
 });
-
-export function downloadIntlRankingsForOffline(): Promise<void> {
-  return promised(intlRankingsDownloaded);
-}
 
 export const intlRankingsResource = createMutableResource<IntlRanking[], []>({
   getKey: () => OFFLINE_CACHE_KEYS.intlRankings,

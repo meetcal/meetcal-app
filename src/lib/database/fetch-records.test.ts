@@ -2,7 +2,7 @@ import { readUnknown } from "@/lib/database/cached-shapes";
 import { jsonTransportStub } from "@/test-support/json-transport-stub";
 import { setApiTransportForTests } from "@/lib/api/transport";
 import {
-  downloadRecordsForOffline,
+  recordsDownloaded,
   federationRecordsResource,
   fetchAgeGroups,
   fetchRecordFederations,
@@ -136,7 +136,7 @@ describe("federationRecordsResource and fetchAgeGroups", () => {
     mockGetJsonArray.mockResolvedValue([row({ snatch_record: 180 }), row({ record_type: "IWF" })]);
     await new Promise((resolve) => setTimeout(resolve, 2));
 
-    await downloadRecordsForOffline();
+    await promised(recordsDownloaded);
 
     await expect(promised(federationRecordsResource.loadCached("USAW"))).resolves.toMatchObject({
       data: { Senior: { Men: [expect.objectContaining({ snatchRecord: 180 })] } },

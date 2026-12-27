@@ -4,9 +4,9 @@ import { IconSymbol } from "@/components/ui/IconSymbol";
 import { ThemedText } from "@/components/ui/ThemedText";
 import { ThemedView } from "@/components/ui/ThemedView";
 import { useAppColors } from "@/hooks/useAppColors";
-import { downloadMeetForOffline, OFFLINE_DATASETS } from "@/lib/database/offline-datasets";
-import { clearOfflineCache } from "@/lib/database/offline-cache";
-import { clearMeetData } from "@/lib/database/meet-data-clears";
+import { meetDownloaded, OFFLINE_DATASETS } from "@/lib/database/offline-datasets";
+import { removeStored } from "@/lib/device-storage";
+import { meetDataCleared } from "@/lib/database/meet-data-clears";
 import { useOfflineData } from "@/hooks/useOfflineData";
 import { getMeetDownloadId, isDownloadIncomplete } from "@/utils/offline";
 import { Stack } from "expo-router";
@@ -43,6 +43,7 @@ function OfflineDataContent() {
     isMeetLoading,
     meetsState,
     filteredMeets,
+    currentDates,
     downloadingItems,
     downloadStatuses,
     statusesLoad,
@@ -195,7 +196,7 @@ function OfflineDataContent() {
               const status = downloadStatuses[id];
               const isDownloading = downloadingItems.has(id);
               const download = () =>
-                handleDownload(id, () => downloadMeetForOffline({ name: meet.name, endDate: meet.dates?.end }));
+                handleDownload(id, meetDownloaded({ name: meet.name, endDate: meet.dates?.end, currentDates }));
               return (
                 <DownloadRow
                   key={id}
@@ -208,7 +209,7 @@ function OfflineDataContent() {
                   onDownload={download}
                   onRetry={statusesLoad === "loaded" && isDownloadIncomplete(status) ? download : undefined}
                   onDelete={() =>
-                    handleDelete(meet.name, id, () => clearMeetData(meet.name))
+                    handleDelete(meet.name, id, meetDataCleared(meet.name))
                   }
                 />
               );
@@ -240,7 +241,7 @@ function OfflineDataContent() {
                   colors={colors}
                   onDownload={() => handleDownload(item.id, item.download)}
                   onDelete={() =>
-                    handleDelete(item.title, item.id, () => clearOfflineCache(item.cacheKey))
+                    handleDelete(item.title, item.id, removeStored(item.cacheKey))
                   }
                 />
               );

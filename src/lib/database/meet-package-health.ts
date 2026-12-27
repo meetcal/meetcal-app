@@ -2,7 +2,6 @@ import * as Effect from 'effect/Effect';
 import type { MeetName } from '@/data/types/meet';
 import { uniqueAthleteNames } from '@/lib/athletes';
 import { storedText } from '@/lib/device-storage';
-import { promised } from '@/lib/effects';
 import { readOldFormat } from '@/lib/old-formats';
 import { storedBests } from './athlete-bests-store';
 import { namesWithoutHistory } from './athlete-history-store';
@@ -57,7 +56,7 @@ const isWholeWithoutPackage = Effect.fnUntraced(function* (meet: MeetName) {
   return (yield* namesWithoutHistory(names)).length === 0;
 });
 
-const downloadSyncTime = Effect.fnUntraced(function* (meet: MeetName) {
+export const downloadSyncTime = Effect.fnUntraced(function* (meet: MeetName) {
   const entry = (yield* offlineStore).meets[meet];
   const time = entry?.packageSyncedAt;
   if (time === undefined) {
@@ -69,7 +68,3 @@ const downloadSyncTime = Effect.fnUntraced(function* (meet: MeetName) {
   if (!names || (yield* namesWithoutHistory(names)).length) return null;
   return time;
 });
-
-export function getDownloadSyncTime(meet: MeetName): Promise<number | null> {
-  return promised(downloadSyncTime(meet));
-}

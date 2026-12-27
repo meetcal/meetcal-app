@@ -1,6 +1,5 @@
 import * as Effect from 'effect/Effect';
 
-import { promised } from '@/lib/effects';
 import { readRecordsData } from './cached-shapes';
 import { createMutableResource } from '@/lib/data/mutable-resource';
 import { RecordsData, WeightClassRecord } from '@/types/records';
@@ -47,17 +46,13 @@ function isAdaptiveRecordsDataEmpty(data: RecordsData): boolean {
 
 const adaptiveRecordsSaved = (data: RecordsData) => offlineCopySaved(OFFLINE_CACHE_KEYS.adaptiveRecords, data);
 
-const adaptiveRecordsDownloaded = Effect.gen(function* () {
+export const adaptiveRecordsDownloaded = Effect.gen(function* () {
   const data = yield* latestAdaptiveRecords;
   if (isAdaptiveRecordsDataEmpty(data)) {
     return yield* new NothingDownloaded({ message: 'Adaptive records download returned no rows' });
   }
   yield* adaptiveRecordsSaved(data);
 });
-
-export function downloadAdaptiveRecordsForOffline(): Promise<void> {
-  return promised(adaptiveRecordsDownloaded);
-}
 
 export const adaptiveRecordsResource = createMutableResource<RecordsData, []>({
   getKey: () => OFFLINE_CACHE_KEYS.adaptiveRecords,

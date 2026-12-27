@@ -4,7 +4,7 @@ import * as Effect from "effect/Effect";
 import { readApiLiftingResult } from "@/lib/api/api-athlete-mappers";
 import { READ_MAX_ATTEMPTS, READ_RETRY_MAX_DELAY_MS } from "@/lib/api/network-policy";
 import { setApiTransportForTests } from "@/lib/api/transport";
-import { clearAllAthleteHistory, orphanedHistoryPruned } from "@/lib/database/athlete-history-clears";
+import { orphanedHistoryPruned } from "@/lib/database/athlete-history-clears";
 import { HISTORY_DEFERRED_RETRY_DELAY_MS } from "@/lib/database/athlete-history-download";
 import { implicitMeetDataCleared } from "@/lib/database/meet-data-clears";
 import { prefetchMeetData } from "@/lib/database/meet-manager";
@@ -17,7 +17,7 @@ import { apiFailure } from "@/test-support/recording-transport";
 import { clearStorage, failNextWriteOf, storedJson } from "@/test-support/stored";
 import { subscribeTestUser } from "@/test-support/subscriber";
 import { resultRow } from "@/test-support/wire-rows";
-import { findAthleteNamesWithoutHistory, getAllCachedLiftingResultsForAthlete, getMeetData, markHistorySynced, planAthleteHistory, writePendingHistory } from "@/test-support/promised";
+import { clearAllAthleteHistory, findAthleteNamesWithoutHistory, getAllCachedLiftingResultsForAthlete, getMeetData, markHistorySynced, planAthleteHistory, writePendingHistory } from "@/test-support/promised";
 
 jest.mock("@/lib/database/meet-data-clears", () => {
   const actual = jest.requireActual("@/lib/database/meet-data-clears");

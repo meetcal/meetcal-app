@@ -1,79 +1,79 @@
-import {
-  useSelectedMeet,
-} from "@/contexts/SelectedMeetContext";
-import {
-  clearOfflineDatasets,
-  OFFLINE_DATASETS,
-  offlineDatasetStatuses,
-  readSyncTime,
-} from "@/lib/database/offline-datasets";
-import {
-  describeOfflineRefresh,
-  refreshOfflineDownloads,
-} from "@/lib/database/offline-refresh";
-import { clearBrowseCaches } from "@/lib/database/offline-cache";
-import { clearAllAthleteHistory } from "@/lib/database/athlete-history-clears";
-import { clearAllMeetData } from "@/lib/database/meet-data-clears";
-import { getExplicitlyDownloadedMeetIds } from "@/lib/database/meet-downloads-registry";
-import { getDownloadSyncTime } from "@/lib/database/meet-package-health";
-import { captureClearEpoch } from "@/lib/database/offline-clears";
-import { totalTally } from "@/lib/device-storage";
+import { useAtomValue } from "@effect/atom-react/Hooks";
+import * as Effect from "effect/Effect";
+import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { Alert } from "react-native";
+
+import { useSelectedMeet } from "@/contexts/SelectedMeetContext";
+import { useLatestRun } from "@/hooks/useLatestRun";
+import { liveEndDates } from "@/lib/database/meets-list-cache";
+import { type BulkClaim, getOfflineActivity, subscribeOfflineActivity, withOfflineBulk, withOfflineItem } from "@/lib/database/offline-activity";
+import { describeOfflineRefresh } from "@/lib/database/offline-refresh";
+import { bugsAsFailures, thrownError } from "@/lib/effects";
+import { offlineData, offlineDataDeleted, savedDownloadsRefreshed } from "@/lib/offline-data";
 import { SUBSCRIPTION_UNCHECKED_TITLE, SubscriptionUnchecked } from "@/lib/subscription-unchecked";
-import {
-  getAnywhereOnEarthDate,
-} from "@/utils/dateTime";
-import {
-  claimOfflineBulk,
-  claimOfflineItem,
-  getOfflineActivity,
-  releaseOfflineBulk,
-  releaseOfflineItem,
-  subscribeOfflineActivity,
-  type OfflineBulkAction,
-} from "@/lib/database/offline-activity";
-import {
-  useCallback,
-  useEffect,
-  useMemo,
-  useState,
-  useSyncExternalStore,
-} from "react";
-import {
-  Alert,
-} from "react-native";
-import {
-  describeDownloadStatus,
-  isRowStatusKnown,
-  getMeetDownloadId,
-  selectDownloadableMeets,
-  type DownloadStatus,
-  type DownloadStatusesLoad,
-} from "@/utils/offline";
+import { getAnywhereOnEarthDate } from "@/utils/dateTime";
+import { describeDownloadStatus, isRowStatusKnown, selectDownloadableMeets, type DownloadStatus } from "@/utils/offline";
+
+const alert = (title: string, message: string) => Effect.sync(() => Alert.alert(title, message));
+
+const failed = (log: string, title: string, message: string) => (failure: unknown) =>
+  Effect.sync(() => {
+    console.error(log, thrownError(failure));
+    Alert.alert(title, message);
+  });
+
+const downloadFailed = (failure: unknown) => {
+  const error = thrownError(failure);
+  return error instanceof SubscriptionUnchecked
+    ? failed("Download failed:", SUBSCRIPTION_UNCHECKED_TITLE, error.message)(failure)
+    : failed("Download failed:", "Download Failed", "Check your connection and available storage, then try again.")(failure);
+};
+
+const busy = (reason: Exclude<BulkClaim, "claimed">) =>
+  reason === "items-running"
+    ? alert("Download in Progress", "Wait for the current download or removal to finish, then try again.")
+    : Effect.void;
+
+const handleDownload = (id: string, download: Effect.Effect<void, unknown>) =>
+  Effect.runPromise(withOfflineItem(id, download.pipe(bugsAsFailures, Effect.catch(downloadFailed))));
+
+const handleDelete = (title: string, id: string, remove: Effect.Effect<unknown, unknown>) => {
+  const activity = getOfflineActivity();
+  if (activity.bulk || activity.items.has(id)) return;
+  const removal = remove.pipe(Effect.asVoid, bugsAsFailures, Effect.catch(failed("Delete failed:", "Remove Failed", "Please try again.")));
+  Alert.alert("Remove Download", `Remove ${title} from this device?`, [
+    { text: "Cancel", style: "cancel" },
+    { text: "Remove", style: "destructive", onPress: () => Effect.runPromise(withOfflineItem(id, removal)) },
+  ]);
+};
+
+const deleteAll = offlineDataDeleted.pipe(
+  bugsAsFailures,
+  Effect.matchEffect({
+    onSuccess: () => alert("Deleted", "All offline data has been removed from your device."),
+    onFailure: failed("Delete all failed:", "Delete Failed", "Please try again."),
+  }),
+);
 
 export const useOfflineData = () => {
-  const { availableMeets, meetsState, isLoading: isMeetLoading } = useSelectedMeet();
-  const [downloadStatuses, setDownloadStatuses] = useState<
-    Record<string, DownloadStatus>
-  >({});
-  const [statusesLoad, setStatusesLoad] =
-    useState<DownloadStatusesLoad>("loading");
-  const activity = useSyncExternalStore(
-    subscribeOfflineActivity,
-    getOfflineActivity,
-  );
-  const downloadingItems = activity.items;
+  const { availableMeets, currentMeets, meetsState, isLoading: isMeetLoading } = useSelectedMeet();
+  const [data] = useState(offlineData);
+  const currentDates = useMemo(() => liveEndDates(currentMeets), [currentMeets]);
+  const { downloadStatuses, statusesLoad } = useAtomValue(data.view);
+  const { run, stop } = useLatestRun();
+  const activity = useSyncExternalStore(subscribeOfflineActivity, getOfflineActivity);
   const isRefreshingAll = activity.bulk === "refresh";
   const isDeletingAll = activity.bulk === "delete";
 
+  useEffect(() => {
+    void run(data.loaded(availableMeets));
+    return stop;
+  }, [activity.settled, availableMeets, data, run, stop]);
+
   const filteredMeets = useMemo(
-    () =>
-      selectDownloadableMeets(
-        availableMeets,
-        getAnywhereOnEarthDate(),
-      ),
+    () => selectDownloadableMeets(availableMeets, getAnywhereOnEarthDate()),
     [availableMeets],
   );
-
   const formatLastSynced = useCallback(
     (status: DownloadStatus | undefined) => describeDownloadStatus(statusesLoad, status),
     [statusesLoad],
@@ -83,181 +83,36 @@ export const useOfflineData = () => {
     [statusesLoad],
   );
 
-      const loadStatuses = useCallback(async () => {
-        const nextStatuses: Record<string, DownloadStatus> = await offlineDatasetStatuses();
+  const confirmRefreshAll = () => {
+    if (isRefreshingAll || isDeletingAll || statusesLoad !== "loaded") return;
+    const refresh = savedDownloadsRefreshed(currentMeets).pipe(
+      Effect.map(describeOfflineRefresh),
+      bugsAsFailures,
+      Effect.matchEffect({
+        onSuccess: ({ title, message }) => alert(title, message),
+        onFailure: failed("Refresh all failed:", "Refresh Failed", "Please try again. Your downloaded data has been kept."),
+      }),
+    );
+    Alert.alert("Refresh All Downloads", "This will re-download everything you already saved for offline use.", [
+      { text: "Cancel", style: "cancel" },
+      { text: "Refresh All", onPress: () => Effect.runPromise(withOfflineBulk("refresh", refresh, busy)) },
+    ]);
+  };
 
-        const downloadedMeetIds = await getExplicitlyDownloadedMeetIds();
-        for (const meet of availableMeets) {
-          const isDownloaded = downloadedMeetIds.has(meet.name);
-          const syncedAt = isDownloaded ? await readSyncTime(meet.name, () => getDownloadSyncTime(meet.name)) : null;
-          nextStatuses[getMeetDownloadId(meet.name)] =
-            syncedAt === "unreadable"
-              ? { isDownloaded, lastSynced: null, isUnreadable: true }
-              : { isDownloaded, lastSynced: syncedAt };
-        }
-
-        return nextStatuses;
-      }, [availableMeets]);
-    
-      useEffect(() => {
-        let cancelled = false;
-        loadStatuses()
-          .then((nextStatuses) => {
-            if (cancelled) return;
-            setDownloadStatuses(nextStatuses);
-            setStatusesLoad("loaded");
-          })
-          .catch((error) => {
-            console.error("Failed to load offline download statuses:", error);
-            if (cancelled) return;
-            setStatusesLoad("failed");
-          });
-        return () => {
-          cancelled = true;
-        };
-      }, [loadStatuses, activity.settled]);
-    
-      const handleDownload = async (id: string, action: () => Promise<void>) => {
-        if (!claimOfflineItem(id)) return;
-        try {
-          await action();
-        } catch (error) {
-          console.error("Download failed:", error);
-          if (error instanceof SubscriptionUnchecked) Alert.alert(SUBSCRIPTION_UNCHECKED_TITLE, error.message);
-          else Alert.alert(
-            "Download Failed",
-            "Check your connection and available storage, then try again.",
-          );
-        } finally {
-          releaseOfflineItem(id);
-        }
-      };
-    
-      const handleDelete = async (
-        title: string,
-        id: string,
-        action: () => Promise<void>,
-      ) => {
-        const busy = getOfflineActivity();
-        if (busy.bulk || busy.items.has(id)) return;
-        Alert.alert("Remove Download", `Remove ${title} from this device?`, [
-          { text: "Cancel", style: "cancel" },
-          {
-            text: "Remove",
-            style: "destructive",
-            onPress: async () => {
-              if (!claimOfflineItem(id)) return;
-              try {
-                await action();
-              } catch (error) {
-                console.error("Delete failed:", error);
-                Alert.alert("Remove Failed", "Please try again.");
-              } finally {
-                releaseOfflineItem(id);
-              }
-            },
-          },
-        ]);
-      };
-    
-      const claimBulkAction = (action: OfflineBulkAction): boolean => {
-        const claim = claimOfflineBulk(action);
-        if (claim === "items-running") {
-          Alert.alert(
-            "Download in Progress",
-            "Wait for the current download or removal to finish, then try again.",
-          );
-        }
-        return claim === "claimed";
-      };
-
-      const refreshAllDownloadedData = async () => {
-        if (!claimBulkAction("refresh")) return;
-
-        try {
-          const requestedAt = captureClearEpoch();
-          const statuses = await loadStatuses();
-          const result = await refreshOfflineDownloads(
-            OFFLINE_DATASETS.filter(({ id }) => statuses[id]?.isDownloaded || statuses[id]?.isUnreadable),
-            availableMeets
-              .filter(
-                (meet) =>
-                  statuses[getMeetDownloadId(meet.name)]?.isDownloaded,
-              )
-              .map((meet) => ({ name: meet.name, endDate: meet.dates?.end })),
-            requestedAt,
-          );
-          const { title, message } = describeOfflineRefresh(result);
-          Alert.alert(title, message);
-        } catch (error) {
-          console.error("Refresh all failed:", error);
-          Alert.alert(
-            "Refresh Failed",
-            "Please try again. Your downloaded data has been kept.",
-          );
-        } finally {
-          releaseOfflineBulk("refresh");
-        }
-      };
-    
-      const deleteAllOfflineData = async () => {
-        if (!claimBulkAction("delete")) return;
-        try {
-          const { failed } = totalTally([
-            await clearOfflineDatasets(),
-            await clearBrowseCaches(),
-            await clearAllMeetData(),
-            await clearAllAthleteHistory(),
-          ]);
-          if (failed > 0) {
-            throw new Error(`Could not clear ${failed} part(s) of the offline data`);
-          }
-
-          Alert.alert(
-            "Deleted",
-            "All offline data has been removed from your device.",
-          );
-        } catch (error) {
-          console.error("Delete all failed:", error);
-          Alert.alert("Delete Failed", "Please try again.");
-        } finally {
-          releaseOfflineBulk("delete");
-        }
-      };
-    
-      const confirmRefreshAll = () => {
-        if (isRefreshingAll || isDeletingAll || statusesLoad !== "loaded") return;
-        Alert.alert(
-          "Refresh All Downloads",
-          "This will re-download everything you already saved for offline use.",
-          [
-            { text: "Cancel", style: "cancel" },
-            { text: "Refresh All", onPress: refreshAllDownloadedData },
-          ],
-        );
-      };
-    
   const confirmDeleteAll = () => {
     if (isRefreshingAll || isDeletingAll) return;
-    Alert.alert(
-      "Delete All Offline Data",
-      "This will remove all offline data from your device.",
-      [
-        { text: "Cancel", style: "cancel" },
-        {
-          text: "Delete All",
-          style: "destructive",
-          onPress: () => deleteAllOfflineData(),
-        },
-      ]
-    );
+    Alert.alert("Delete All Offline Data", "This will remove all offline data from your device.", [
+      { text: "Cancel", style: "cancel" },
+      { text: "Delete All", style: "destructive", onPress: () => Effect.runPromise(withOfflineBulk("delete", deleteAll, busy)) },
+    ]);
   };
 
   return {
     isMeetLoading,
     meetsState,
     filteredMeets,
-    downloadingItems,
+    currentDates,
+    downloadingItems: activity.items,
     downloadStatuses,
     statusesLoad,
     isRefreshingAll,

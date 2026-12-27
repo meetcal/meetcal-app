@@ -1,17 +1,17 @@
 import { clearHttpValidatorCache } from '@/lib/api/revalidated-reads';
-import { adaptiveRecordsResource, downloadAdaptiveRecordsForOffline } from '@/lib/database/fetch-adaptive-records';
+import { adaptiveRecordsResource, adaptiveRecordsDownloaded } from '@/lib/database/fetch-adaptive-records';
 import { clubMeetsResource, clubMeetStatsResource, clubsResource } from '@/lib/database/fetch-club-stats';
 import { nationalRankingsResource } from '@/lib/database/fetch-national-rankings';
 import {
-  downloadQualifyingTotalsForOffline,
+  qualifyingTotalsDownloaded,
   qualifyingTotalCategoriesResource,
   qualifyingTotalsForEventResource,
   qualifyingTotalsResource,
 } from '@/lib/database/fetch-qualifying-totals';
-import { downloadRecordsForOffline, federationRecordsResource, fetchAgeGroups, fetchRecordFederations } from '@/lib/database/fetch-records';
-import { downloadStandardsForOffline, standardsResource } from '@/lib/database/fetch-standards';
-import { downloadWSORecordsForOffline, fetchWSOAgeGroups, wsoListResource, wsoRecordsResource } from '@/lib/database/fetch-wso-records';
-import { downloadIntlRankingsForOffline, intlRankingsResource } from '@/lib/database/fetchIntlRankings';
+import { recordsDownloaded, federationRecordsResource, fetchAgeGroups, fetchRecordFederations } from '@/lib/database/fetch-records';
+import { standardsDownloaded, standardsResource } from '@/lib/database/fetch-standards';
+import { wsoRecordsDownloaded, fetchWSOAgeGroups, wsoListResource, wsoRecordsResource } from '@/lib/database/fetch-wso-records';
+import { intlRankingsDownloaded, intlRankingsResource } from '@/lib/database/fetchIntlRankings';
 import { OFFLINE_CACHE_KEYS } from '@/lib/database/offline-cache';
 import { isOfflineError } from '@/lib/database/tagged-read';
 import { isNetworkAvailable } from '@/lib/networkUtils';
@@ -50,12 +50,12 @@ const refreshes = {
 };
 
 const downloads = {
-  'the records download': downloadRecordsForOffline,
-  'the standards download': downloadStandardsForOffline,
-  'the WSO records download': downloadWSORecordsForOffline,
-  'the adaptive records download': downloadAdaptiveRecordsForOffline,
-  'the international rankings download': downloadIntlRankingsForOffline,
-  'the qualifying totals download': downloadQualifyingTotalsForOffline,
+  'the records download': () => promised(recordsDownloaded),
+  'the standards download': () => promised(standardsDownloaded),
+  'the WSO records download': () => promised(wsoRecordsDownloaded),
+  'the adaptive records download': () => promised(adaptiveRecordsDownloaded),
+  'the international rankings download': () => promised(intlRankingsDownloaded),
+  'the qualifying totals download': () => promised(qualifyingTotalsDownloaded),
   'the age groups of a federation': () => fetchAgeGroups('USAW'),
   'the record federations': fetchRecordFederations,
 };

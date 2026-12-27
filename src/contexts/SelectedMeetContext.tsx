@@ -7,6 +7,7 @@ import { launchNow, useLaunchMeet } from '@/hooks/useLaunchMeet';
 import { useMutableResource } from '@/hooks/useMutableResource';
 import { SyncManager } from '@/lib/database/sync-manager';
 import { expiredDownloadsCleared } from '@/lib/database/downloaded-meet-expiry';
+import type { CurrentMeets } from '@/lib/database/meets-list-cache';
 import { explicitlyDownloaded } from '@/lib/database/meet-downloads-registry';
 import { captureClearEpoch, isClearRunning, wasClearedSince } from '@/lib/database/offline-clears';
 import { prefetchCriticalMeetData, prefetchMeetData, warmMeetData } from '@/lib/database/meet-manager';
@@ -24,6 +25,7 @@ type SelectedMeetContextType = {
   selectedMeet: MeetName | null;
   meetDetails: Meet | null;
   availableMeets: Meet[];
+  currentMeets: CurrentMeets;
   meetsState: MeetsListState;
   setSelectedMeet: (meet: MeetName) => Promise<void>;
   isLoading: boolean;
@@ -53,7 +55,7 @@ export function SelectedMeetProvider({ children }: { children: React.ReactNode }
   const selectedMeet = meetDetails?.name ?? null;
   const shownMeet = useRef<Meet | null>(null);
   const list = useMutableResource({ resource: meetsListResource, params: NO_PARAMS, initialData: NO_MEETS });
-  const { data: availableMeets, refresh: refreshList } = list;
+  const { data: availableMeets, currentNetworkData: currentMeets, refresh: refreshList } = list;
   const meetsState = meetsListState(list);
   const hasMeets = availableMeets.length > 0;
 
@@ -84,8 +86,8 @@ export function SelectedMeetProvider({ children }: { children: React.ReactNode }
       Effect.filterOrFail(Boolean, () => new MeetsListNotRefreshed({ message: 'The meets list could not be refreshed' })),
     );
     const refreshed = hasMeets ? meetsListResource.revalidate().pipe(Effect.asVoid) : shownListRefreshed.pipe(Effect.asVoid);
-    return promised(refreshed.pipe(Effect.ensuring(expiredDownloadsCleared)));
-  }, [hasMeets, refreshList]);
+    return promised(refreshed.pipe(Effect.ensuring(expiredDownloadsCleared(currentMeets))));
+  }, [currentMeets, hasMeets, refreshList]);
 
   useEffect(() => {
     const refreshInterval = setInterval(() => void refreshList(), MEET_LIST_REFRESH_INTERVAL_MS);
@@ -94,8 +96,8 @@ export function SelectedMeetProvider({ children }: { children: React.ReactNode }
 
   const listSettled = !list.isInitialLoading && !list.isRefreshing;
   useEffect(() => {
-    if (listSettled) Effect.runFork(expiredDownloadsCleared);
-  }, [listSettled]);
+    if (listSettled) Effect.runFork(expiredDownloadsCleared(currentMeets));
+  }, [currentMeets, listSettled]);
 
   useEffect(() => {
     if (!selectedMeet) return;
@@ -173,6 +175,7 @@ export function SelectedMeetProvider({ children }: { children: React.ReactNode }
       selectedMeet,
       meetDetails,
       availableMeets,
+      currentMeets,
       meetsState,
       setSelectedMeet,
       isLoading,
@@ -184,6 +187,7 @@ export function SelectedMeetProvider({ children }: { children: React.ReactNode }
       selectedMeet,
       meetDetails,
       availableMeets,
+      currentMeets,
       meetsState,
       setSelectedMeet,
       isLoading,

@@ -64,32 +64,19 @@ jest.mock("@/lib/toast", () => ({ showToast: (toast: unknown) => mockShowToast(t
 jest.mock("@/contexts/SelectedMeetContext", () => ({
   useSelectedMeet: () => ({
     availableMeets: mockMeets,
+    currentMeets: () => mockMeets,
     meetsState: mockMeetsState,
     refreshAvailableMeets: mockRefreshAvailableMeets,
     isLoading: false,
   }),
 }));
 
+jest.mock("@/lib/api/server-clock", () => jest.requireActual<typeof import("@/test-support/mocked-clock")>("@/test-support/mocked-clock").mockedServerClock(() => null));
 jest.mock("@/lib/networkUtils", () => ({ isNetworkAvailable: async () => true, watchNetworkStatus: () => () => undefined }));
 
 const mockDownloadStandards = jest.fn(async () => {});
 jest.mock("@/lib/database/fetch-standards", () => ({
-  downloadStandardsForOffline: () => mockDownloadStandards(),
-}));
-jest.mock("@/lib/database/fetch-qualifying-totals", () => ({
-  downloadQualifyingTotalsForOffline: jest.fn(async () => {}),
-}));
-jest.mock("@/lib/database/fetch-adaptive-records", () => ({
-  downloadAdaptiveRecordsForOffline: jest.fn(async () => {}),
-}));
-jest.mock("@/lib/database/fetch-records", () => ({
-  downloadRecordsForOffline: jest.fn(async () => {}),
-}));
-jest.mock("@/lib/database/fetch-wso-records", () => ({
-  downloadWSORecordsForOffline: jest.fn(async () => {}),
-}));
-jest.mock("@/lib/database/fetchIntlRankings", () => ({
-  downloadIntlRankingsForOffline: jest.fn(async () => {}),
+  standardsDownloaded: jest.requireActual<typeof import("@/lib/effects")>("@/lib/effects").attempting(() => mockDownloadStandards()),
 }));
 
 const mockPrefetchMeetData = jest.fn(async (_meet: string, _options?: unknown) => {});
@@ -108,10 +95,10 @@ const mockMarkMeetExplicitlyDownloaded = jest.fn(
   },
 );
 jest.mock("@/lib/database/athlete-history-clears", () => ({
-  clearAllAthleteHistory: jest.fn(async () => ({ failed: 0 })),
+  allAthleteHistoryCleared: jest.requireActual<typeof import("@/lib/effects")>("@/lib/effects").attempting(jest.fn(async () => ({ failed: 0 }))),
 }));
 jest.mock("@/lib/database/meet-data-clears", () => ({
-  clearMeetData: (meet: string, options?: unknown) => mockClearMeetData(meet, options),
+  meetDataCleared: (meet: string, options?: unknown) => jest.requireActual<typeof import("@/lib/effects")>("@/lib/effects").attempting(() => mockClearMeetData(meet, options)),
 }));
 jest.mock("@/lib/database/meet-downloads-registry", () =>
   jest.requireActual<typeof import("@/test-support/mocked-downloads")>("@/test-support/mocked-downloads").mockedDownloads(() => ({ ids: mockGetExplicitlyDownloadedMeetIds, record: mockMarkMeetExplicitlyDownloaded })),
@@ -120,7 +107,7 @@ const SYNCED_AT = Date.UTC(2099, 5, 1);
 let mockSyncTime: number | null = SYNCED_AT;
 const mockGetDownloadSyncTime = jest.fn(async () => mockSyncTime);
 jest.mock("@/lib/database/meet-package-health", () => ({
-  getDownloadSyncTime: () => mockGetDownloadSyncTime(),
+  downloadSyncTime: () => jest.requireActual<typeof import("@/lib/effects")>("@/lib/effects").attempting(() => mockGetDownloadSyncTime()),
 }));
 
 type AlertButton = { text: string; onPress?: () => unknown };
@@ -279,6 +266,26 @@ describe("OfflineDataScreen", () => {
     act(() => tree.unmount());
   });
 
+  it("stops inspecting the old downloads when a new list replaces them", async () => {
+    const first = deferred<number>();
+    mockDownloadedMeets.add("Meet B");
+    mockGetDownloadSyncTime.mockReturnValueOnce(first.promise);
+    const tree = await mount();
+    expect(mockGetDownloadSyncTime).toHaveBeenCalledTimes(1);
+
+    mockDownloadedMeets.clear();
+    mockMeets = MEETS.slice(0, 2);
+    act(() => tree.update(<OfflineDataScreen />));
+    await flushEffects();
+    expect(row(tree, "Meet A").props.isDownloaded).toBe(false);
+    expect(rowPressable(tree, "Meet A").props.disabled).toBe(false);
+
+    first.resolve(SYNCED_AT);
+    await flushEffects();
+    expect(mockGetDownloadSyncTime).toHaveBeenCalledTimes(1);
+    expect(row(tree, "Meet A").props.isDownloaded).toBe(false);
+  });
+
   it("holds row taps and Refresh All until it knows what is downloaded", async () => {
     const gate = deferred();
     mockGetExplicitlyDownloadedMeetIds.mockImplementationOnce(async () => {
@@ -313,6 +320,20 @@ describe("OfflineDataScreen", () => {
     expect(row(tree, "Meet A").props.isDownloaded).toBe(true);
     expect(row(tree, "Meet B").props.isDownloaded).toBe(false);
     expect(row(tree, "A/B Standards").props.isDownloaded).toBe(true);
+    act(() => tree.unmount());
+  });
+
+  it("uses the latest meet dates when the user confirms Refresh All", async () => {
+    const tree = await mount();
+    act(() => headerItem("Refresh All Offline Data").onPress());
+    const confirm = lastAlertButtons().find((button) => button.text === "Refresh All")?.onPress;
+    mockMeets = MEETS.map((meet) => meet.name === "Meet A" ? { ...meet, dates: { ...meet.dates, end: "2099-06-28" } } : meet);
+    act(() => tree.update(<OfflineDataScreen />));
+    await flushEffects();
+    await act(async () => {
+      await confirm?.();
+    });
+    expect(mockMarkMeetExplicitlyDownloaded).toHaveBeenCalledWith("Meet A", true, { endDate: "2099-06-28" });
     act(() => tree.unmount());
   });
 

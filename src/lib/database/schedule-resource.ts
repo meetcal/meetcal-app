@@ -138,7 +138,7 @@ export const scheduleResource = createMutableResource<Schedule, [MeetName]>({
   isEqual: defaultIsEqual,
   isPublishable: (data) => data.length > 0,
   keepCached: (_cached, fresh) => fresh.length === 0,
-  markVerified: (meet) => scheduleVerified(meet),
+  markVerified: (_schedule, meet) => scheduleVerified(meet),
 });
 
 export const storeRequired = ({ stored, storeError }: ResourceRevalidation<Schedule>): Effect.Effect<void, StorageFailed> =>

@@ -1,3 +1,5 @@
+import * as Effect from 'effect/Effect';
+
 export type OfflineBulkAction = 'refresh' | 'delete';
 
 export type OfflineActivity = {
@@ -56,6 +58,24 @@ export function releaseOfflineBulk(action: OfflineBulkAction): void {
   if (activity.bulk !== action) return;
   publish({ ...activity, bulk: null, settled: activity.settled + 1 });
 }
+
+export const withOfflineItem = <E>(id: string, work: Effect.Effect<void, E>) =>
+  Effect.acquireUseRelease(
+    Effect.sync(() => claimOfflineItem(id)),
+    (claimed) => claimed ? work : Effect.void,
+    (claimed) => claimed ? Effect.sync(() => releaseOfflineItem(id)) : Effect.void,
+  );
+
+export const withOfflineBulk = <A, E, B>(
+  action: OfflineBulkAction,
+  work: Effect.Effect<A, E>,
+  busy: (reason: Exclude<BulkClaim, 'claimed'>) => Effect.Effect<B>,
+) =>
+  Effect.acquireUseRelease(
+    Effect.sync(() => claimOfflineBulk(action)),
+    (claim): Effect.Effect<A | B, E> => claim === 'claimed' ? work : busy(claim),
+    (claim) => claim === 'claimed' ? Effect.sync(() => releaseOfflineBulk(action)) : Effect.void,
+  );
 
 export function resetOfflineActivityForTests(): void {
   activity = IDLE;

@@ -1,7 +1,8 @@
+import { promised } from '@/lib/effects';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
 import { BROWSE_CACHE_KEYS, OFFLINE_CACHE_KEYS } from '@/lib/database/offline-cache';
-import { clearOfflineDatasets, OFFLINE_DATASETS, type OfflineDatasetId, offlineDatasetStatuses } from '@/lib/database/offline-datasets';
+import { offlineDatasetsCleared, OFFLINE_DATASETS, type OfflineDatasetId, offlineDatasetStatuses } from '@/lib/database/offline-datasets';
 import type { DownloadStatus } from '@/utils/offline';
 
 beforeEach(async () => {
@@ -24,7 +25,7 @@ describe('offlineDatasetStatuses', () => {
   it('reads one status for each dataset', async () => {
     await AsyncStorage.setItem(OFFLINE_CACHE_KEYS.records, JSON.stringify({ data: { any: 'rows' }, lastSynced: 7 }));
 
-    const statuses: Record<OfflineDatasetId, DownloadStatus> = await offlineDatasetStatuses();
+    const statuses: Record<OfflineDatasetId, DownloadStatus> = await promised(offlineDatasetStatuses);
 
     expect(Object.keys(statuses)).toEqual(OFFLINE_DATASETS.map(({ id }) => id));
     expect(statuses.records).toEqual({ isDownloaded: true, lastSynced: 7 });
@@ -32,12 +33,12 @@ describe('offlineDatasetStatuses', () => {
   });
 });
 
-describe('clearOfflineDatasets', () => {
+describe('offlineDatasetsCleared', () => {
   it('removes every downloaded dataset and leaves the browse caches', async () => {
     const [browseKey] = BROWSE_CACHE_KEYS;
     for (const key of [...datasetKeys, browseKey]) await AsyncStorage.setItem(key, 'stored');
 
-    await clearOfflineDatasets();
+    await promised(offlineDatasetsCleared);
 
     expect(await AsyncStorage.getAllKeys()).toEqual([browseKey]);
   });

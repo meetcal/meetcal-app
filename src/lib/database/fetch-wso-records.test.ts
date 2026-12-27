@@ -3,7 +3,7 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import { jsonTransportStub } from "@/test-support/json-transport-stub";
 import { setApiTransportForTests } from "@/lib/api/transport";
 import {
-  downloadWSORecordsForOffline,
+  wsoRecordsDownloaded,
   fetchWSOAgeGroups,
   LAST_WSO_STORAGE_KEY,
   MAX_CACHED_WSO_RECORD_VIEWS,
@@ -56,7 +56,7 @@ beforeEach(async () => {
 
 async function fetchWSORecords(wso: string): Promise<RecordsData> {
   mockFetchApiWsoList.mockResolvedValueOnce([wso]);
-  await downloadWSORecordsForOffline();
+  await promised(wsoRecordsDownloaded);
   const stored = await getOfflineCache(WSO_KEY, readRecordsDataByKey);
   return valueAt(stored!.data, wso);
 }
