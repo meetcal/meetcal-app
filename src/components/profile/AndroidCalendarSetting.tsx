@@ -3,8 +3,8 @@ import { ListRow } from "@/components/ui/ListRow";
 import { useLatestRun } from "@/hooks/useLatestRun";
 import { alerted } from "@/lib/alerted";
 import { loggedAs } from "@/lib/device-storage";
-import { bugsAsFailures, thrownError } from "@/lib/effects";
-import { showToast } from "@/lib/toast";
+import { bugsAsFailures } from "@/lib/effects";
+import { failureToasted } from "@/lib/failure-toast";
 import {
   calendarAccess,
   type CalendarDestination,
@@ -15,12 +15,6 @@ import {
 } from "@/utils/calendar";
 import * as Effect from "effect/Effect";
 import React, { useCallback, useEffect, useState } from "react";
-
-const failureShown = (logMessage: string, message: string) => (failure: unknown) =>
-  Effect.sync(() => {
-    console.error(logMessage, thrownError(failure));
-    showToast({ type: "error", message });
-  });
 
 const calendarChoices = Effect.gen(function* () {
   if (!(yield* calendarAccess)) {
@@ -70,7 +64,7 @@ export function AndroidCalendarSetting() {
         }),
         bugsAsFailures,
         Effect.catch(
-          failureShown("Profile: failed to load writable calendars", "Could not load your device calendars. Please try again."),
+          failureToasted("Profile: failed to load writable calendars", "Could not load your device calendars. Please try again."),
         ),
         Effect.ensuring(Effect.sync(() => setIsPickerLoading(false))),
       ),
@@ -86,7 +80,7 @@ export function AndroidCalendarSetting() {
         }),
         bugsAsFailures,
         Effect.catch(
-          failureShown(
+          failureToasted(
             "Profile: failed to save preferred Android calendar",
             "Could not save the selected calendar. Please try again.",
           ),
@@ -104,7 +98,7 @@ export function AndroidCalendarSetting() {
         }),
         bugsAsFailures,
         Effect.catch(
-          failureShown(
+          failureToasted(
             "Profile: failed to clear preferred Android calendar",
             "Could not clear the selected calendar. Please try again.",
           ),

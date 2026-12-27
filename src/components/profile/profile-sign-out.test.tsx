@@ -36,7 +36,7 @@ jest.mock("expo-application", () => ({
 jest.mock("expo-updates", () => ({ updateId: null }));
 jest.mock("@/hooks/useScreenInsets", () => ({ useScreenHorizontalInsets: () => ({}) }));
 jest.mock("@/lib/authCache", () => ({
-  authCacheCleared: jest.requireActual<typeof import("@/lib/effects")>("@/lib/effects").attempting(() => mockClearAuthCache()),
+  authCacheCleared: jest.requireActual<typeof import("effect/Effect")>("effect/Effect").promise(() => mockClearAuthCache()),
 }));
 jest.mock("@/lib/toast", () => ({
   showToast: (toast: unknown) => mockShowToast(toast),
@@ -51,7 +51,7 @@ jest.mock("@/hooks/useAuthGuard", () => ({ useAuthGuard: () => ({ requireAuth: j
 const mockClearCache = jest.fn();
 jest.mock("@/lib/database/clear-cache", () => ({
   ...jest.requireActual<typeof import("@/lib/database/clear-cache")>("@/lib/database/clear-cache"),
-  cachedMeetDataCleared: () => jest.requireActual<typeof import("@/lib/effects")>("@/lib/effects").attempting(() => mockClearCache()),
+  cachedMeetDataCleared: () => jest.requireActual<typeof import("effect/Effect")>("effect/Effect").promise(() => mockClearCache()),
 }));
 const mockPresentCustomerCenter = jest.fn();
 jest.mock("react-native-purchases-ui", () => ({
@@ -124,6 +124,30 @@ describe("Profile Sign Out", () => {
     expect(mockRouter.replace).not.toHaveBeenCalled();
   });
 
+  it("leaves the profile when a bug stops the hint from being forgotten", async () => {
+    const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
+    const bug = new Error("bug");
+    mockClearAuthCache.mockRejectedValueOnce(bug);
+    const renderer = await mount();
+    await act(async () => pressableFor(renderer, "Sign Out").props.onPress());
+    await flushEffects();
+    expect(warn).toHaveBeenCalledWith("[Profile] Signed out, but the offline sign-in hint was not cleared", bug);
+    expect(mockCalls).toEqual(["signOut", "dismissTo /(tabs)/(index)"]);
+    expect(mockShowToast).not.toHaveBeenCalled();
+  });
+
+  it("says so when a bug stops it from leaving the profile", async () => {
+    jest.spyOn(console, "error").mockImplementation(() => {});
+    mockRouter.dismissTo.mockImplementationOnce(() => {
+      throw new Error("bug");
+    });
+    const renderer = await mount();
+    await act(async () => pressableFor(renderer, "Sign Out").props.onPress());
+    await flushEffects();
+    expect(mockShowToast).toHaveBeenCalledWith({ type: "error", message: "Failed to sign out. Please try again." });
+    expect(pressableFor(renderer, "Sign Out")).toBeDefined();
+  });
+
   it("keeps the hint and the screen when Clerk fails, and lets the user retry", async () => {
     mockSignOut.mockRejectedValueOnce(new Error("network"));
     jest.spyOn(console, "error").mockImplementation(() => {});
@@ -149,8 +173,9 @@ describe("Profile Sign Out", () => {
 
 describe("Profile Submit Feedback", () => {
   it("says where to write when no mail app takes the link", async () => {
-    jest.spyOn(console, "warn").mockImplementation(() => {});
-    const openURL = jest.spyOn(Linking, "openURL").mockRejectedValue(new Error("no handler"));
+    const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
+    const noHandler = new Error("no handler");
+    const openURL = jest.spyOn(Linking, "openURL").mockRejectedValue(noHandler);
     const alert = jest.spyOn(Alert, "alert").mockImplementation(() => {});
     const renderer = await mount();
 
@@ -164,6 +189,7 @@ describe("Profile Submit Feedback", () => {
     expect(decodeURIComponent(url)).toContain("App Version: 2.0.0 (42)");
     expect(decodeURIComponent(url)).not.toContain("null null");
     expect(alert).toHaveBeenCalledWith(NO_MAIL_APP_ALERT.title, NO_MAIL_APP_ALERT.message);
+    expect(warn).toHaveBeenCalledWith("[Profile] Could not open the feedback email", noHandler);
   });
 });
 
@@ -213,6 +239,21 @@ describe("Profile Clear Cache", () => {
   });
 });
 
+describe("Profile Clear Cache tapped twice", () => {
+  it("clears once", async () => {
+    mockClearCache.mockReset().mockReturnValue(new Promise(() => {}));
+    const alert = jest.spyOn(Alert, "alert").mockImplementation(() => {});
+    const renderer = await mount();
+    const row = pressableFor(renderer, "Clear Cache");
+    await act(async () => row.props.onPress());
+    await act(async () => alert.mock.lastCall?.[2]?.[1]?.onPress?.());
+    await act(async () => row.props.onPress());
+    await act(async () => alert.mock.lastCall?.[2]?.[1]?.onPress?.());
+    await flushEffects();
+    expect(mockClearCache).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe("Profile Customer Support", () => {
   it("says when Customer Center cannot open", async () => {
     jest.spyOn(console, "error").mockImplementation(() => {});
@@ -244,5 +285,19 @@ describe("signing out in the account sheet", () => {
     if (!cleared) expect(error).toHaveBeenCalledWith("Error clearing the deleted account's data:", disk);
     clearAccountDeleted("user_1");
     removal.mockRestore();
+  });
+
+  it("returns to the tabs and reports a bug while the sign-in is forgotten", async () => {
+    mockCalls.length = 0;
+    const error = jest.spyOn(console, "error").mockImplementation(() => {});
+    const bug = new Error("bug");
+    mockClearAuthCache.mockRejectedValueOnce(bug);
+    const renderer = await mount();
+    await act(async () => pressableFor(renderer, "Edit Profile").props.onPress());
+    await act(async () => jest.mocked(ClerkAccountModal).mock.lastCall?.[0].onSignedOut());
+    await flushEffects();
+    expect(mockCalls).toEqual(["dismissTo /(tabs)/(index)"]);
+    expect(error).toHaveBeenCalledWith("Error leaving the account sheet:", bug);
+    clearAccountDeleted("user_1");
   });
 });

@@ -127,8 +127,7 @@ describe("SubmitMeetForm", () => {
     await flushEffects();
     await fill(tree, { name: "Winter Classic", start: "01052027" });
     await addFile(tree);
-    let sending!: Promise<void>;
-    await act(async () => { sending = pressable(tree, "submit-meet-send").props.onPress(); });
+    await act(async () => pressable(tree, "submit-meet-send").props.onPress());
     expect(mockGetToken).toHaveBeenCalledTimes(1);
     if (change === "switch") {
       mockAccount = "coach";
@@ -137,8 +136,8 @@ describe("SubmitMeetForm", () => {
     if (change === "close") await act(async () => tree.unmount());
     await act(async () => {
       token.resolve(change === "different token" ? coachToken : lifterToken);
-      await sending;
     });
+    await flushEffects();
     expect(mockSend).not.toHaveBeenCalled();
     if (change === "different token") {
       expect(text(tree)).toContain("Sign in again");
@@ -259,13 +258,35 @@ describe("SubmitMeetForm", () => {
     expect(mockSend).not.toHaveBeenCalled();
   });
 
-  it("says when the files cannot be opened, and keeps the ones already added", async () => {
+  it("shows which file is uploading, and stops before the next request once the screen closes", async () => {
+    const upload = deferred();
+    mockSend.mockReturnValueOnce(upload.promise);
+    const tree = await render();
+    await fill(tree, { name: "Example Open", start: "03062027" });
+    await addFile(tree);
+    await press(tree, "submit-meet-send");
+    await flushEffects();
+    const [onProgress, requests] = (mockSend.mock.lastCall ?? []).slice(4) as [(file: number, total: number) => void, { canSend: () => boolean }];
+    await act(async () => onProgress(2, 3));
+    expect(tree.root.findAll((node) => node.props.title === "Uploading 2 of 3…").length).toBeGreaterThan(0);
+    expect(requests.canSend()).toBe(true);
+    await act(async () => tree.unmount());
+    expect(requests.canSend()).toBe(false);
+    upload.resolve();
+    await flushEffects();
+  });
+
+  it.each([
+    ["cannot be opened", () => Promise.reject(new Error("no provider"))],
+    ["hit a bug", async () => ({ canceled: false })],
+  ])("says when the files %s, and keeps the ones already added", async (_why, picked) => {
     const tree = await render();
     await addFile(tree);
-    pickMock.mockRejectedValueOnce(new Error("no provider"));
+    pickMock.mockImplementationOnce(picked);
     await press(tree, "submit-meet-add-files");
     await flushEffects();
     expect(text(tree)).toContain("Couldn't open your files. Try again.");
+    expect(console.warn).toHaveBeenCalledWith("Failed to pick meet files:", expect.any(Error));
     expect(text(tree)).toContain("schedule.pdf");
   });
 

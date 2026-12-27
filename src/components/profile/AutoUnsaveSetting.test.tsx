@@ -119,16 +119,35 @@ describe("AutoUnsaveSetting", () => {
     expect(theSwitch(renderer).props.disabled).toBe(false);
   });
 
-  it.each(["the read fails", "Clerk has no token"])("shows that the setting could not be loaded when %s", async (why) => {
+  it.each(["the read fails", "Clerk has no token", "the answer hits a bug"])("shows that the setting could not be loaded when %s", async (why) => {
     const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
     if (why === "the read fails") mockFetchUserPreferences.mockRejectedValueOnce(new Error("offline"));
-    else mockGetToken.mockResolvedValueOnce(null);
+    else if (why === "Clerk has no token") mockGetToken.mockResolvedValueOnce(null);
+    else mockFetchUserPreferences.mockResolvedValueOnce(null as never);
     mockSubscription = subscriptionAnswer("granted");
     const renderer = renderTree(<AutoUnsaveSetting />);
     await flushEffects();
     expect(JSON.stringify(renderer.toJSON())).toContain("Couldn't load this setting");
     expect(theSwitch(renderer).props.disabled).toBe(true);
     expect(warn).toHaveBeenCalledWith("Failed to load auto-unsave preference:", expect.any(Error));
+  });
+
+  it("shows what the server stored, not what was asked", async () => {
+    mockPatchAutoUnsave.mockResolvedValueOnce({ auto_unsave_started_sessions: false });
+    const renderer = await mount("granted", false);
+    await act(async () => theSwitch(renderer).props.onValueChange(true));
+    await flushEffects();
+    expect(theSwitch(renderer).props.value).toBe(false);
+  });
+
+  it("puts the switch back after a bug in reading the answer", async () => {
+    jest.spyOn(console, "error").mockImplementation(() => {});
+    mockPatchAutoUnsave.mockResolvedValueOnce(null as never);
+    const renderer = await mount("granted", false);
+    await act(async () => theSwitch(renderer).props.onValueChange(true));
+    await flushEffects();
+    expect(theSwitch(renderer).props).toMatchObject({ value: false, disabled: false });
+    expect(showToast).toHaveBeenCalledTimes(1);
   });
 
   it("puts the switch back and says so when the change is not saved, then takes another tap", async () => {

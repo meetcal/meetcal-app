@@ -2,6 +2,7 @@ import React from "react";
 import { act, type ReactTestRenderer } from "react-test-renderer";
 import AuthRoutesLayout from "@/app/(auth)/_layout";
 import { setItemAsync } from "expo-secure-store";
+import { authSignedOut } from "@/lib/authCache";
 import { cacheAuthState, clearAuthCache } from "@/test-support/promised-auth";
 import { watchNetworkStatus } from "@/lib/networkUtils";
 import {
@@ -114,6 +115,20 @@ describe("sign-in return path", () => {
       isSignedIn: true,
       userId: "user_1",
     });
+  });
+
+  it("returns to `from` and reports a bug while the sign-in is cached", async () => {
+    const error = jest.spyOn(console, "error").mockImplementation(() => {});
+    const bug = new Error("bug");
+    mockParams = { from: "/schedule-toolbar/profile", feature: "profile" };
+    const renderer = await mountLayout();
+    const stop = authSignedOut.subscribe(() => {
+      throw bug;
+    });
+    await signIn(renderer);
+    stop();
+    expect(mockRouter.dismissTo).toHaveBeenCalledWith("/schedule-toolbar/profile");
+    expect(error).toHaveBeenCalledWith("Error finishing the sign-in:", bug);
   });
 
   describe("premium intent", () => {

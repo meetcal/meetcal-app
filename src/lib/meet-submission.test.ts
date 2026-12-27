@@ -1,6 +1,9 @@
+import * as Effect from 'effect/Effect';
+
 import * as server from '../../convex/lib/meetSubmissions';
 import { apiError } from '../../convex/lib/validation';
 import type { MeetSubmissionBody } from '@/lib/api/meet-submissions-api';
+import { promised } from '@/lib/effects';
 import { MeetCalApiError, MeetCalApiTimeoutError } from '@/lib/api/meetcal-api';
 import {
   checkMeetSubmissionForm,
@@ -15,6 +18,7 @@ import {
   MAX_MEET_SUBMISSIONS_PER_DAY,
   MEET_SUBMISSION_FILE_EXTENSIONS,
   meetSubmissionErrorMessage,
+  meetSubmissionSent,
   noMeetSubmissionTries,
   MeetSubmissionUploadError,
   MEET_SUBMISSION_UPLOAD_SILENCE_LIMIT_MS,
@@ -201,6 +205,7 @@ describe('sendFileFromDisk', () => {
     }
     finish({ status: 200, body: '{"storageId":"x"}' });
     await expect(sent).resolves.toEqual({ status: 200, body: '{"storageId":"x"}' });
+    expect(jest.getTimerCount()).toBe(0);
     expect(mockCancel).not.toHaveBeenCalled();
   });
 });
@@ -407,6 +412,19 @@ describe('sendMeetSubmission', () => {
     await expect(sendMeetSubmission('token', { ...twoFiles, startDate: '2027-04-10' }, null, tries, undefined, deps)).rejects.toThrow('failed');
     await sendMeetSubmission('token', twoFiles, null, tries, undefined, deps);
     expect(stored).toHaveLength(1);
+  });
+
+  it('treats a bug while submitting as an answer that was lost', async () => {
+    const tries = noMeetSubmissionTries();
+    const bug = new Error('bug');
+    const sent = meetSubmissionSent('token', form([pdf('a.pdf')]), null, tries, undefined, {
+      canSend: () => true,
+      uploadUrl: () => Effect.succeed('https://up.example/1'),
+      fileUploaded: () => Effect.succeed('id-a.pdf'),
+      submitted: () => Effect.die(bug),
+    });
+    await expect(promised(sent)).rejects.toBe(bug);
+    expect(tries.lastSent?.files).toEqual([{ storageId: 'id-a.pdf', name: 'a.pdf' }]);
   });
 
   it('shows why a first try was refused, and does not count it as sent', async () => {
