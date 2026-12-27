@@ -1,5 +1,5 @@
 import { getCachedAuthState } from "@/test-support/promised-auth";
-import { refresh, type NetInfoState } from "@react-native-community/netinfo";
+import { fetch as getNetworkState, refresh, type NetInfoState } from "@react-native-community/netinfo";
 import React from "react";
 import { AppState } from "react-native";
 import { act, create } from "react-test-renderer";
@@ -67,6 +67,30 @@ function expectReadOnly() {
   expect(guard.readAuthState).toBe(true);
   expect(owner).toMatchObject({ canEdit: false, storageUserId: "cached", isSignedOut: false });
 }
+
+it("records a sign-out observed by saved sessions before the first guard opens offline", async () => {
+  function Startup() {
+    useVerifiedAuthCache();
+    owner = useStorageUser(undefined, mockLoaded);
+    return null;
+  }
+  jest.mocked(setItemAsync).mockClear().mockImplementation(async (_key, value) => {
+    jest.mocked(getItemAsync).mockResolvedValue(value);
+  });
+  setConnected(true);
+  setApiTransportForTests(async () => 1);
+  await act(async () => { tree = create(<Startup />); });
+  await flushEffects();
+  expect(owner.isSignedOut).toBe(true);
+  expect(setItemAsync).toHaveBeenCalledTimes(1);
+  expect(await getCachedAuthState()).toMatchObject({ isSignedIn: false });
+  await act(async () => {
+    setConnected(false);
+    tree.update(<Account />);
+  });
+  expect(guard.authState).toBe(false);
+  expect(owner).toMatchObject({ storageUserId: null, canEdit: false, isSignedOut: true });
+});
 
 it("shares the recovered account when a new screen reads the unlocked keychain offline", async () => {
   function Saved() {
@@ -238,6 +262,29 @@ it("observes the first connection while the initial keychain read is still pendi
   expect(guard.authState).toBe(false);
   expect(guard.readAuthState).toBe(false);
   expect(owner).toMatchObject({ storageUserId: null, isSignedOut: true });
+});
+
+it.each(["reconnect", "uncertain", "foreground"])("suspends saved-session edits immediately on %s without waiting for React", async (event) => {
+  await startOffline();
+  const canStillEdit = owner.stillValid;
+  expect(canStillEdit()).toBe(true);
+  const offline = await getNetworkState();
+  const incoming = deferred<NetInfoState>();
+  if (event === "foreground") jest.mocked(refresh).mockReturnValueOnce(incoming.promise);
+  setApiTransportForTests(async () => { throw new Error("not confirmed"); });
+  await act(async () => {
+    if (event === "foreground") jest.mocked(AppState.addEventListener).mock.calls[0]?.[1]("active");
+    else setConnected(event === "reconnect" ? true : null);
+    expect(canStillEdit()).toBe(false);
+    await Promise.resolve();
+    expect(canStillEdit()).toBe(false);
+  });
+  await act(async () => {
+    setConnected(false);
+    incoming.resolve(offline);
+  });
+  await flushEffects();
+  expect(owner.canEdit).toBe(true);
 });
 
 it("withdraws offline permissions throughout a stalled and then rejected foreground refresh", async () => {

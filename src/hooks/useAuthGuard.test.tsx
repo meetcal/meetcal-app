@@ -20,10 +20,15 @@ jest.mock("expo-router", () => ({
   useRouter: jest.fn(),
 }));
 
-jest.mock("@/lib/authCache", () => ({
-  ...jest.requireActual("@/lib/authCache"),
-  ...jest.requireActual<typeof import("@/test-support/mocked-auth-hint")>("@/test-support/mocked-auth-hint").mockedAuthHint(),
-}));
+jest.mock("@/lib/authCache", () => {
+  const actual = jest.requireActual<typeof import("@/lib/authCache")>("@/lib/authCache");
+  return {
+    ...jest.requireActual<typeof import("@/test-support/mocked-auth-hint")>("@/test-support/mocked-auth-hint").mockedAuthHint(),
+    clearAuthCache: actual.clearAuthCache,
+    verifiedAuthCached: actual.verifiedAuthCached,
+    signOutRetried: actual.signOutRetried,
+  };
+});
 
 jest.mock("expo-secure-store", () => ({
   setItemAsync: jest.fn(async () => undefined),

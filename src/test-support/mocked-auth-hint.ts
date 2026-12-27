@@ -10,5 +10,11 @@ export function mockedAuthHint(initial: AuthCacheData | null = null) {
       Effect.map((hint) => ({ hint: hint && { ...hint, timestamp: hint.timestamp ?? Date.now() }, readOnly: false })),
       Effect.catch(() => Effect.succeed({ hint: previous, readOnly: true })),
     );
-  return { getCachedAuthState, authHintForDisplay, authSignedOut: AtomRef.make(false), latestAuthHint: AtomRef.make(undefined) };
+  return {
+    getCachedAuthState,
+    authHintForDisplay,
+    authSignedOut: AtomRef.make(false),
+    latestAuthHint: AtomRef.make(undefined),
+    verifiedAuthCached: () => Effect.void,
+  };
 }

@@ -7,7 +7,7 @@ import { authHintForDisplay, authSignedOut, displayedAuthHint, latestAuthHint, s
 import { hintRemainingMs, signedInHintId } from '@/lib/auth-hint';
 import { viewAtom } from '@/lib/data/view-atom';
 import { bugsReported } from '@/lib/effects';
-import { networkObserved } from '@/lib/networkUtils';
+import { networkObserved, stillOffline } from '@/lib/networkUtils';
 import { resolveStorageUserId } from '@/lib/saved-sessions-user';
 
 type Observation = {
@@ -78,7 +78,7 @@ export function useAccountObservation(userId: string | null, loaded: boolean, pu
     let active = true;
     const check = Effect.gen(function* () {
       const connection = yield* Effect.cached(loaded || purpose === 'guard' ? networkObserved : Effect.succeed(null));
-      if (loaded && purpose === 'guard') {
+      if (loaded) {
         yield* verifiedAuthCached(userId, connection, () => active).pipe(
           bugsReported('Error refreshing the cached sign-in:'),
           Effect.forkDetach({ startImmediately: true }),
@@ -109,10 +109,11 @@ export function useAccountObservation(userId: string | null, loaded: boolean, pu
   });
   const stillValid = useCallback(() => {
     if (userId) return true;
+    if (loaded && !stillOffline()) return false;
     const latest = latestAuthHint.value;
     return Boolean(hint?.isSignedIn && !hasSignedOut() && hintRemainingMs(hint.timestamp) &&
       (latest === undefined || (latest !== 'unavailable' && latest?.isSignedIn && latest.userId === hint.userId)));
-  }, [userId, hint]);
+  }, [userId, loaded, hint]);
   return {
     resolved: !needsAccount || current !== null,
     hint,

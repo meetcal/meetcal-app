@@ -202,6 +202,10 @@ const confirmed = () => confirmedAt !== null && recent(confirmedAt);
 
 export const networkAvailable = networkStatus.pipe(Effect.map(available));
 
+export function stillOffline() {
+  return isOfflineModeSimulated() || (lastPending === null && latest?.status === 'offline');
+}
+
 const serverReached = (lost: Deferred.Deferred<boolean | null>) =>
   Effect.tryPromise((signal) => callApi({ ...SERVER_PING, signal })).pipe(
     Effect.flatMap((answer) => answer === 1 ? Effect.as(reportsSettled, true) : Effect.succeed(null)),
