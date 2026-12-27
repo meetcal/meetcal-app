@@ -10,11 +10,11 @@ import { expiredDownloadsCleared } from '@/lib/database/downloaded-meet-expiry';
 import type { CurrentMeets } from '@/lib/database/meets-list-cache';
 import { explicitlyDownloaded } from '@/lib/database/meet-downloads-registry';
 import { captureClearEpoch, isClearRunning, wasClearedSince } from '@/lib/database/offline-clears';
-import { prefetchCriticalMeetData, prefetchMeetData, warmMeetData } from '@/lib/database/meet-manager';
+import { fullMeetPrefetched, meetWarmed, quickMeetPrefetched, type WarmMeetOptions } from '@/lib/database/meet-manager';
 import { meetsListResource } from '@/lib/database/meets-list-resource';
 import { meetByName } from '@/lib/api/meets-api';
 import { logged } from '@/lib/device-storage';
-import { attempting, bugsAsFailures, promised } from '@/lib/effects';
+import { bugsAsFailures, promised } from '@/lib/effects';
 import { chooseLaunchMeet } from '@/lib/launch-meet';
 import { meetsListState, type MeetsListState } from '@/lib/meets-list-state';
 import { listedMeetStored, storedMeetForgotten, unlistedMeetStored } from '@/lib/selected-meet-store';
@@ -38,9 +38,18 @@ const MEET_LIST_REFRESH_INTERVAL_MS = 5 * 60 * 1000;
 const NO_PARAMS: [] = [];
 const NO_MEETS: Meet[] = [];
 
-function warmMeet(meet: MeetName, options?: { rosterAfter: Promise<void> }): void {
-  Effect.runFork(attempting(() => warmMeetData(meet, options)).pipe(Effect.catch(logged('Error preloading meet data:'))));
+function warmMeet(meet: MeetName, options?: WarmMeetOptions): void {
+  Effect.runFork(meetWarmed(meet, options).pipe(bugsAsFailures, Effect.catch(logged('Error preloading meet data:'))));
 }
+
+const selectionSynced = Effect.fnUntraced(function* (meet: MeetName | null) {
+  if (!meet) return;
+  const epoch = captureClearEpoch();
+  const downloaded = yield* explicitlyDownloaded(meet);
+  if (isClearRunning(meet) || wasClearedSince(meet, epoch)) return;
+  if (downloaded) yield* fullMeetPrefetched(meet);
+  else yield* quickMeetPrefetched(meet);
+}, bugsAsFailures, Effect.tapError(logged('Error forcing sync:')));
 
 class MeetsListNotRefreshed extends Data.TaggedError('MeetsListNotRefreshed')<{ message: string }> {}
 
@@ -55,7 +64,7 @@ export function SelectedMeetProvider({ children }: { children: React.ReactNode }
   const selectedMeet = meetDetails?.name ?? null;
   const shownMeet = useRef<Meet | null>(null);
   const list = useMutableResource({ resource: meetsListResource, params: NO_PARAMS, initialData: NO_MEETS });
-  const { data: availableMeets, currentNetworkData: currentMeets, refresh: refreshList } = list;
+  const { data: availableMeets, currentNetworkData: currentMeets, refreshed: listRefreshed } = list;
   const meetsState = meetsListState(list);
   const hasMeets = availableMeets.length > 0;
 
@@ -82,17 +91,18 @@ export function SelectedMeetProvider({ children }: { children: React.ReactNode }
   });
 
   const refreshAvailableMeets = useCallback(() => {
-    const shownListRefreshed = attempting(refreshList).pipe(
+    const shownListRefreshed = listRefreshed.pipe(
       Effect.filterOrFail(Boolean, () => new MeetsListNotRefreshed({ message: 'The meets list could not be refreshed' })),
     );
     const refreshed = hasMeets ? meetsListResource.revalidate().pipe(Effect.asVoid) : shownListRefreshed.pipe(Effect.asVoid);
     return promised(refreshed.pipe(Effect.ensuring(expiredDownloadsCleared(currentMeets))));
-  }, [currentMeets, hasMeets, refreshList]);
+  }, [currentMeets, hasMeets, listRefreshed]);
 
   useEffect(() => {
-    const refreshInterval = setInterval(() => void refreshList(), MEET_LIST_REFRESH_INTERVAL_MS);
+    const work = listRefreshed.pipe(bugsAsFailures, Effect.catch(logged('Error refreshing the meets list:')));
+    const refreshInterval = setInterval(() => Effect.runFork(work), MEET_LIST_REFRESH_INTERVAL_MS);
     return () => clearInterval(refreshInterval);
-  }, [refreshList]);
+  }, [listRefreshed]);
 
   const listSettled = !list.isInitialLoading && !list.isRefreshing;
   useEffect(() => {
@@ -153,22 +163,7 @@ export function SelectedMeetProvider({ children }: { children: React.ReactNode }
 
   const setSelectedMeet = useCallback((meet: MeetName) => promised(meetSelected(meet)), [meetSelected]);
 
-  const forceSync = useCallback(async () => {
-    if (!selectedMeet) return;
-    const epoch = captureClearEpoch();
-    const isCleared = () => isClearRunning(selectedMeet) || wasClearedSince(selectedMeet, epoch);
-    await promised(
-      explicitlyDownloaded(selectedMeet).pipe(
-        Effect.flatMap((downloaded) =>
-          attempting(async () => {
-            if (!isCleared()) await (downloaded ? prefetchMeetData(selectedMeet) : prefetchCriticalMeetData(selectedMeet));
-          }),
-        ),
-        bugsAsFailures,
-        Effect.tapError(logged('Error forcing sync:')),
-      ),
-    );
-  }, [selectedMeet]);
+  const forceSync = useCallback(() => promised(selectionSynced(selectedMeet)), [selectedMeet]);
 
   const value = useMemo<SelectedMeetContextType>(
     () => ({

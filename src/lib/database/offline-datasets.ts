@@ -9,13 +9,13 @@ import { standardsDownloaded } from '@/lib/database/fetch-standards';
 import { wsoRecordsDownloaded } from '@/lib/database/fetch-wso-records';
 import { intlRankingsDownloaded } from '@/lib/database/fetchIntlRankings';
 import { type DownloadDateSource, downloadRecorded } from '@/lib/database/meet-downloads-registry';
-import { prefetchMeetData } from '@/lib/database/meet-manager';
+import { fullMeetPrefetched } from '@/lib/database/meet-manager';
 import { captureClearEpoch, type ClearEpoch } from './offline-clears';
 import { unlessClearedSince } from './prefetch-requests';
 import { trackingDownloadDates } from './pending-download-dates';
 import { cacheCleared, offlineCacheSyncedAt, OFFLINE_CACHE_KEYS } from '@/lib/database/offline-cache';
 import { loggedAs, totalTally } from '@/lib/device-storage';
-import { attempting, bugsAsFailures } from '@/lib/effects';
+import { bugsAsFailures } from '@/lib/effects';
 import type { DownloadStatus } from '@/utils/offline';
 
 export type RefreshableDownload = {
@@ -80,7 +80,7 @@ export const meetDownloaded = Effect.fnUntraced(function* (
   const wanted = unlessClearedSince(meet.name, requestedAt ?? captureClearEpoch());
   yield* wanted;
   yield* trackingDownloadDates([meet.name], meet.currentDates?.());
-  yield* attempting(() => prefetchMeetData(meet.name, options));
+  yield* fullMeetPrefetched(meet.name, options);
   yield* wanted;
   const { name, endDate, currentDates, previous, uncertain } = meet;
   yield* downloadRecorded(name, endDate ?? undefined, currentDates && { currentDates, previous, uncertain });

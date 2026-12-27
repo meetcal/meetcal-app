@@ -1,3 +1,4 @@
+import { promised } from "@/lib/effects";
 import React from "react";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import * as Effect from "effect/Effect";
@@ -8,7 +9,7 @@ import {
   SelectedMeetProvider,
   useSelectedMeet,
 } from "@/contexts/SelectedMeetContext";
-import { runMeetClear } from "@/lib/database/offline-clears";
+import { withMeetClear } from "@/lib/database/offline-clears";
 import { RECONNECT_REFETCH_JITTER_MAX_MS } from "@/lib/networkUtils";
 import { makeEndedMeet, makeMeet } from "@/test-support/meets";
 import { dropAndRestoreConnection } from "@/test-support/network";
@@ -30,9 +31,9 @@ const mockSyncManagerStops: MeetName[] = [];
 
 jest.mock("@/lib/database/meets-list-cache", () => jest.requireActual<typeof import("@/test-support/mocked-meets")>("@/test-support/mocked-meets").mockedMeetsStorage(() => mockGetCachedMeets()));
 jest.mock("@/lib/database/meet-manager", () => ({
-  warmMeetData: (...args: [string]) => mockWarmMeetData(...args),
-  prefetchMeetData: (...args: [string]) => mockPrefetchMeetData(...args),
-  prefetchCriticalMeetData: (...args: [string]) => mockPrefetchCriticalMeetData(...args),
+  meetWarmed: (...args: [string]) => jest.requireActual<typeof import("@/lib/effects")>("@/lib/effects").attempting(() => mockWarmMeetData(...args)),
+  fullMeetPrefetched: (...args: [string]) => jest.requireActual<typeof import("@/lib/effects")>("@/lib/effects").attempting(() => mockPrefetchMeetData(...args)),
+  quickMeetPrefetched: (...args: [string]) => jest.requireActual<typeof import("@/lib/effects")>("@/lib/effects").attempting(() => mockPrefetchCriticalMeetData(...args)),
 }));
 
 jest.mock("@/lib/database/downloaded-meet-expiry", () => ({
@@ -1133,11 +1134,11 @@ describe("SelectedMeetProvider persisted selection", () => {
     };
 
     it("does not download it when it was removed while the list of downloads was read", () =>
-      forceSyncWhile(() => runMeetClear("Window Meet", async () => {})));
+      forceSyncWhile(() => promised(withMeetClear("Window Meet", Effect.void))));
 
     it("does not download it while the removal is still running", async () => {
       const removed = deferred<void>();
-      const removing = runMeetClear("Window Meet", () => removed.promise);
+      const removing = promised(withMeetClear("Window Meet", Effect.promise(() => removed.promise)));
       await forceSyncWhile(async () => {});
       removed.resolve();
       await removing;

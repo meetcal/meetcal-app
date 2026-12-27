@@ -1,4 +1,3 @@
-import * as Data from 'effect/Data';
 import * as Effect from 'effect/Effect';
 import * as Fiber from 'effect/Fiber';
 import * as Latch from 'effect/Latch';
@@ -15,7 +14,8 @@ import { isNetworkAvailable } from '@/lib/networkUtils';
 import { freshMeetPackage } from '@/lib/api/meet-package-api';
 import { isPassRefusal } from '@/lib/api/meetcal-api';
 import { accessPassGeneration } from '@/lib/api/premium-queries';
-import { attempting, bugsReported, promised, thrownError } from '@/lib/effects';
+import { flightStarted } from '@/lib/data/flights';
+import { attempting, bugsAsFailures, bugsReported, thrownError } from '@/lib/effects';
 import { SubscriptionUnchecked } from '@/lib/subscription-unchecked';
 import { latestRoster } from './queries';
 import { scheduleResource, storeRequired } from './schedule-resource';
@@ -23,7 +23,7 @@ import { ATTEMPT_HISTORY_YEARS, getHistoryCutoffDate } from '@/utils/dateTime';
 import { devLog } from '@/lib/logger';
 import { packageEtagSaved } from './package-etags';
 import { captureClearEpoch, isClearRunning, waitForClears, wasClearedSince, type ClearEpoch } from './offline-clears';
-import { PrefetchCancelledError, criticalPrefetchRequests, fullPrefetchRequests, isMeetBeingOpened, isNotCancelled, unlessClearedSince, type CriticalPrefetchRequest, type FullPrefetchRequest, type StillWanted } from './prefetch-requests';
+import { PrefetchCancelledError, PrefetchIncomplete, criticalPrefetchRequests, fullPrefetchRequests, isMeetBeingOpened, isNotCancelled, unlessClearedSince, type StillWanted } from './prefetch-requests';
 import { meetAccessTouched, oldMeetDataCleanedUp } from './meet-cache-eviction';
 import { packagePairRefreshed } from './meet-package-pair';
 import { isOfflineCopy } from './meet-package-health';
@@ -39,7 +39,7 @@ export const ROSTER_PREFETCH_MAX_DEFER_MS = 3000;
 
 const rosterTurn = (firstScreen: Promise<unknown>, expedited: Latch.Latch) =>
   Effect.raceAllFirst([
-    Effect.promise(() => firstScreen.catch(() => undefined)).pipe(Effect.andThen(Effect.sleep(ROSTER_PREFETCH_AFTER_FIRST_SCREEN_MS))),
+    attempting(() => firstScreen).pipe(Effect.ignore, Effect.andThen(Effect.sleep(ROSTER_PREFETCH_AFTER_FIRST_SCREEN_MS))),
     Effect.sleep(ROSTER_PREFETCH_MAX_DEFER_MS),
     expedited.await,
   ]);
@@ -48,44 +48,9 @@ export type WarmMeetOptions = {
   rosterAfter?: Promise<unknown>;
 };
 
-export type PrefetchMeetOptions = {
+type PrefetchMeetOptions = {
   forceHistoryRefresh?: boolean;
 };
-
-export async function prefetchMeetData(
-  meet: MeetName,
-  options: PrefetchMeetOptions = {},
-): Promise<void> {
-  const startedAt = captureClearEpoch();
-  let waitedForOne = false;
-  for (;;) {
-    if (wasClearedSince(meet, startedAt)) throw new PrefetchCancelledError({ message: `Offline prefetch cancelled by a clear (${meet})` });
-    if (isClearRunning(meet)) {
-      await waitForClears(meet);
-      continue;
-    }
-    const inFlight = fullPrefetchRequests.get(meet);
-    if (!inFlight) break;
-    const superseded = wasClearedSince(meet, inFlight.startedAt) || inFlight.account !== accessPassGeneration();
-    if (!superseded && (!options.forceHistoryRefresh || waitedForOne)) return inFlight.promise;
-    await inFlight.promise.catch(() => undefined);
-    waitedForOne ||= !superseded;
-  }
-
-  const entry: FullPrefetchRequest = {
-    startedAt,
-    account: accessPassGeneration(),
-    promise: promised(meetPrefetched(meet, options, unlessClearedSince(meet, startedAt))).finally(
-      () => {
-        if (fullPrefetchRequests.get(meet) === entry) fullPrefetchRequests.delete(meet);
-      },
-    ),
-  };
-  fullPrefetchRequests.set(meet, entry);
-  return entry.promise;
-}
-
-export class PrefetchIncomplete extends Data.TaggedError('PrefetchIncomplete')<{ message: string; refused?: boolean }> {}
 
 type PackagePass = {
   rosterNames: string[] | null;
@@ -176,6 +141,28 @@ const meetPrefetched = Effect.fnUntraced(function* (meet: MeetName, options: Pre
   if (outcome === 'failed') yield* Effect.fail(new PrefetchIncomplete({ message: `Offline prefetch incomplete (${meet}): ${missing}`, refused }));
 });
 
+export const fullMeetPrefetched = Effect.fnUntraced(function* (meet: MeetName, options: PrefetchMeetOptions = {}) {
+  const startedAt = captureClearEpoch();
+  const stillWanted = unlessClearedSince(meet, startedAt);
+  let waitedForOne = false;
+  for (;;) {
+    yield* stillWanted;
+    if (isClearRunning(meet)) {
+      yield* waitForClears(meet);
+      continue;
+    }
+    const running = fullPrefetchRequests.get(meet);
+    const account = accessPassGeneration();
+    if (!running) {
+      return yield* flightStarted(fullPrefetchRequests, meet, meetPrefetched(meet, options, stillWanted), { startedAt, account });
+    }
+    const superseded = wasClearedSince(meet, running.details.startedAt) || running.details.account !== account;
+    if (!superseded && (!options.forceHistoryRefresh || waitedForOne)) return yield* Fiber.join(running.fiber);
+    yield* Fiber.await(running.fiber);
+    waitedForOne ||= !superseded;
+  }
+});
+
 const rosterSynced = Effect.fnUntraced(function* (meet: MeetName, startedAt: ClearEpoch) {
   const answer = yield* latestRoster(meet, yield* meetAthletesTag(meet));
   if (wasClearedSince(meet, startedAt)) return;
@@ -229,42 +216,35 @@ const criticalMeetPrefetched = Effect.fnUntraced(function* (meet: MeetName, star
   return isRefreshed;
 });
 
-export function prefetchCriticalMeetData(meet: MeetName, { rosterAfter }: WarmMeetOptions = {}): Promise<boolean> {
-  const inFlight = criticalPrefetchRequests.get(meet);
-  if (inFlight && !wasClearedSince(meet, inFlight.startedAt)) {
-    if (!rosterAfter) inFlight.rosterExpedited.openUnsafe();
-    return inFlight.promise;
+export const quickMeetPrefetched = Effect.fnUntraced(function* (meet: MeetName, { rosterAfter }: WarmMeetOptions = {}) {
+  const running = criticalPrefetchRequests.get(meet);
+  if (running && !wasClearedSince(meet, running.details.startedAt)) {
+    if (!rosterAfter) yield* running.details.rosterExpedited.open;
+    return yield* Fiber.join(running.fiber);
   }
 
   const startedAt = captureClearEpoch();
   const rosterExpedited = Latch.makeUnsafe();
-  const request: CriticalPrefetchRequest = {
-    startedAt,
-    rosterExpedited,
-    promise: promised(criticalMeetPrefetched(meet, startedAt, rosterAfter ? rosterTurn(rosterAfter, rosterExpedited) : null)).finally(() => {
-      if (criticalPrefetchRequests.get(meet) === request) criticalPrefetchRequests.delete(meet);
-    }),
-  };
-  criticalPrefetchRequests.set(meet, request);
-  return request.promise;
-}
+  const wait = rosterAfter ? rosterTurn(rosterAfter, rosterExpedited) : null;
+  return yield* flightStarted(criticalPrefetchRequests, meet, criticalMeetPrefetched(meet, startedAt, wait), { startedAt, rosterExpedited });
+});
 
 const downloadRefreshedLater = Effect.fnUntraced(function* (meet: MeetName) {
   yield* Effect.sleep(FULL_PREFETCH_DELAY_MS);
-  yield* Effect.promise(() => waitForClears(meet));
+  yield* waitForClears(meet);
   const epoch = captureClearEpoch();
   if (!(yield* explicitlyDownloaded(meet)) || wasClearedSince(meet, epoch)) return;
-  yield* attempting(() => prefetchMeetData(meet)).pipe(
-    Effect.catch(({ cause }) =>
-      Effect.sync(() => {
-        if (cause instanceof PrefetchCancelledError) devLog('Deferred full meet prefetch stopped by a clear', { meet });
-        else console.error('Deferred full meet prefetch failed:', { meet, error: cause });
-      }),
-    ),
-  );
-});
+  yield* fullMeetPrefetched(meet);
+}, bugsAsFailures, (work, meet) => work.pipe(
+  Effect.catch((failure) =>
+    Effect.sync(() => {
+      if (failure instanceof PrefetchCancelledError) devLog('Deferred full meet prefetch stopped by a clear', { meet });
+      else console.error('Deferred full meet prefetch failed:', { meet, error: thrownError(failure) });
+    }),
+  ),
+));
 
-export async function warmMeetData(meet: MeetName, options: WarmMeetOptions = {}): Promise<void> {
-  await prefetchCriticalMeetData(meet, options);
-  if (await promised(explicitlyDownloaded(meet))) void Effect.runPromise(downloadRefreshedLater(meet));
-}
+export const meetWarmed = Effect.fnUntraced(function* (meet: MeetName, options: WarmMeetOptions = {}) {
+  yield* quickMeetPrefetched(meet, options);
+  if (yield* explicitlyDownloaded(meet)) yield* Effect.forkDetach(downloadRefreshedLater(meet), { startImmediately: true });
+});

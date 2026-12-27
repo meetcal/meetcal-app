@@ -23,9 +23,9 @@ import { subscribeTestUser } from '@/test-support/subscriber';
 import { athleteRow, resultRow } from '@/test-support/wire-rows';
 import { refreshCalendarEvents } from '@/utils/calendar';
 import { meetAthletesSaved } from './meet-data-saves';
-import { prefetchCriticalMeetData, prefetchMeetData } from './meet-manager';
+import { prefetchCriticalMeetData, prefetchMeetData } from '@/test-support/promised-prefetch';
 import { downloadSyncTime } from './meet-package-health';
-import { captureClearEpoch, runMeetClear } from './offline-clears';
+import { captureClearEpoch, withMeetClear } from './offline-clears';
 import { meetDownloaded } from './offline-datasets';
 import { athletesStorageKey, getAthleteHistoryKey, getSessionAthletesKey, liftingResultsStorageKey, packageStorageKey, scheduleStorageKey } from './offline-storage-keys';
 import { latestRoster } from './queries';
@@ -334,11 +334,11 @@ it("keeps a shipped download together and current through the public reads when 
   await storeAsShippedBuild();
   const manager = new SyncManager(meet);
   installMeetServer({ packageForMeet: withoutPass, schedule: () => publicSchedule(146), roster: refused, plainRoster: refused }, { retryReads: false });
-  await manager.syncIfNeeded();
+  await promised(manager.syncIfNeeded());
   expect(await snapshot()).toEqual(['9:00 AM', 143, 143]);
 
   installMeetServer({ packageForMeet: withoutPass, schedule: () => publicSchedule(146), roster: () => publicRoster(146) }, { retryReads: false });
-  await manager.syncIfNeeded();
+  await promised(manager.syncIfNeeded());
   expect(await snapshot()).toEqual(['11:00 AM', 146, 146]);
   expect(await getDownloadSyncTime(meet)).toBeGreaterThan(2_000);
 });
@@ -376,7 +376,7 @@ it('never falls back to older separate copies when the package is damaged', asyn
   expect(await snapshot()).toEqual([undefined, undefined, undefined]);
 
   installMeetServer({ packageForMeet: withoutPass, schedule: () => publicSchedule(146), roster: () => publicRoster(146) }, { retryReads: false });
-  await new SyncManager(meet).syncIfNeeded();
+  await promised(new SyncManager(meet).syncIfNeeded());
   expect(await snapshot()).toEqual(['11:00 AM', 146, 146]);
   expect(await getDownloadSyncTime(meet)).toBeNull();
 });
@@ -447,7 +447,7 @@ it('loads the Start List once a clear that was running when it opened has finish
   installMeetServer({ schedule: () => publicSchedule(146), roster: () => publicRoster(146) });
   await clearMeetData(meet);
   const cleared = deferred<void>();
-  const clearing = runMeetClear(meet, () => cleared.promise);
+  const clearing = promised(withMeetClear(meet, Effect.promise(() => cleared.promise)));
   const startList = renderHook(() => useStartListData(meet));
   await flushEffects();
   cleared.resolve();
@@ -465,7 +465,7 @@ it('retries on the next reconnect when a lost connection cut the sync off', asyn
   manager.start();
   try {
     const reconnect = jest.mocked(onReconnect).mock.calls.at(-1)?.[0];
-    await expect(manager.syncIfNeeded()).rejects.toThrow('meet_package');
+    await expect(promised(manager.syncIfNeeded())).rejects.toThrow('meet_package');
     jest.mocked(isNetworkAvailable).mockResolvedValue(true);
     const server = installMeetServer({ packageForMeet: () => fixture(146), history: () => [result(146)] });
     reconnect?.();
@@ -505,7 +505,7 @@ it('does not mix a shipped copy when the list of downloads is damaged, and refre
   await expectNoMixWithDamagedDownloads();
 
   installMeetServer({ packageForMeet: () => fixture(146), history: () => [result(146)] });
-  await new SyncManager(meet).syncIfNeeded();
+  await promised(new SyncManager(meet).syncIfNeeded());
   expect(await snapshot()).toEqual(['11:00 AM', 146, 146]);
   expect(await getDownloadSyncTime(meet)).toBeGreaterThan(2_000);
 });
@@ -543,7 +543,7 @@ it('downloads a browsed meet whose schedule the server has withdrawn', async () 
 
 it.each([
   ['the warm-up', () => prefetchCriticalMeetData(meet)],
-  ['the periodic sync', () => new SyncManager(meet).syncIfNeeded()],
+  ['the periodic sync', () => promised(new SyncManager(meet).syncIfNeeded())],
 ])('keeps the stored schedule and roster when %s finds the schedule withdrawn and a newer roster', async (_case, refreshed) => {
   const untimed = publicRoster(146).map((row) => ({ ...row, session_number: 2, date: null, start_time: null, weigh_in_time: null }));
   installMeetServer({ packageForMeet: withoutPass, schedule: () => [], roster: () => untimed }, { retryReads: false });
@@ -659,7 +659,7 @@ it('syncs again on the next reconnect when the package was refused and the publi
   manager.start();
   try {
     const reconnect = jest.mocked(onReconnect).mock.calls.at(-1)?.[0];
-    await manager.syncIfNeeded();
+    await promised(manager.syncIfNeeded());
     installMeetServer({ packageForMeet: withoutPass, schedule: () => publicSchedule(146), roster: () => publicRoster(146) }, { retryReads: false });
     reconnect?.();
     await flushEffects();
@@ -701,16 +701,16 @@ it('keeps the pair current while the subscription cannot be checked, and finishe
   manager.start();
   try {
     const reconnect = jest.mocked(onReconnect).mock.calls.at(-1)?.[0];
-    await expect(manager.syncIfNeeded()).rejects.toBeInstanceOf(SubscriptionUnchecked);
+    await expect(promised(manager.syncIfNeeded())).rejects.toBeInstanceOf(SubscriptionUnchecked);
     expect(await snapshot()).toEqual(['11:00 AM', 146, 146]);
     expect(await getAllCachedLiftingResultsForAthlete(name)).toMatchObject([{ total: 143 }]);
     expect(await getDownloadSyncTime(meet)).toBe(syncedAt);
 
     subscribeTestUser();
-    installMeetServer({ packageForMeet: () => fixture(146), history: () => [result(146)] }, { retryReads: false });
-    const sync = jest.spyOn(manager, 'syncIfNeeded');
+    const server = installMeetServer({ packageForMeet: () => fixture(146), history: () => [result(146)] }, { retryReads: false });
     reconnect?.();
-    await sync.mock.results[0]?.value;
+    await until(() => server.historyBatches().length === 1);
+    await flushEffects();
     expect(await getAllCachedLiftingResultsForAthlete(name)).toMatchObject([{ total: 146 }]);
     expect(await getDownloadSyncTime(meet)).toBeGreaterThan(0);
   } finally {
@@ -743,7 +743,7 @@ it('repairs a shipped download without a schedule once a public refresh confirms
   expect(await getDownloadSyncTime(meet)).toBeNull();
   const untimed = publicRoster(143).map((row) => ({ ...row, date: null, start_time: null, weigh_in_time: null }));
   installMeetServer({ packageForMeet: withoutPass, schedule: () => [], roster: () => untimed }, { retryReads: false });
-  await new SyncManager(meet).syncIfNeeded();
+  await promised(new SyncManager(meet).syncIfNeeded());
   expect(await getDownloadSyncTime(meet)).toBeGreaterThan(2_000);
 });
 
@@ -829,7 +829,7 @@ it('syncs once more when the connection came back during a sync that then failed
   manager.start();
   try {
     const reconnect = jest.mocked(onReconnect).mock.calls.at(-1)?.[0];
-    const syncing = manager.syncIfNeeded().catch((error: unknown) => error);
+    const syncing = promised(manager.syncIfNeeded()).catch((error: unknown) => error);
     await until(() => failing.packageTags().length === 1);
     reconnect?.();
     const server = installMeetServer({ packageForMeet: () => fixture(146), history: () => [result(146)], schedule: refused, roster: refused, plainRoster: refused }, { retryReads: false });
@@ -853,7 +853,7 @@ it.each([
   const manager = new SyncManager(meet);
   manager.start();
   try {
-    const syncing = manager.syncIfNeeded().catch((error: unknown) => error);
+    const syncing = promised(manager.syncIfNeeded()).catch((error: unknown) => error);
     await until(() => server.packageTags().length === 1);
     jest.mocked(onReconnect).mock.calls.at(-1)?.[0]();
     afterReconnect(manager);
@@ -899,7 +899,7 @@ it('does not call a shipped download synced after checking only its schedule', a
   await prefetchCriticalMeetData(meet);
   await storeAsShippedBuild();
   installMeetServer({ packageForMeet: withoutPass, schedule: () => publicSchedule(143), roster: refused, plainRoster: refused }, { retryReads: false });
-  await new SyncManager(meet).syncIfNeeded().catch(() => undefined);
+  await promised(new SyncManager(meet).syncIfNeeded()).catch(() => undefined);
   expect(await getDownloadSyncTime(meet)).toBe(2_000);
 });
 
@@ -926,7 +926,7 @@ it('loads the Schedule tab once a clear that overlapped its first request has fi
   const picked = 'Picked Open';
   const { early, server, scheduleTab } = await scheduleTabStillLoading(picked);
   const held = deferred<void>();
-  const clearing = runMeetClear(picked, () => held.promise);
+  const clearing = promised(withMeetClear(picked, Effect.promise(() => held.promise)));
   early.resolve(publicSchedule(143));
   await flushEffects();
   expect(server.asked()).toEqual(['meets:schedule']);
@@ -955,10 +955,10 @@ it('syncs on a reconnect after a failed sync that the timer started a little ear
   installMeetServer({ packageForMeet: () => fixture(143), history: () => [result(143)] });
   manager.start();
   try {
-    await manager.syncIfNeeded();
+    await promised(manager.syncIfNeeded());
     clock.mockReturnValue(now + 280_000);
     installMeetServer({ packageForMeet: refused, schedule: refused, roster: refused, plainRoster: refused }, { retryReads: false });
-    await expect(manager.syncIfNeeded()).rejects.toThrow();
+    await expect(promised(manager.syncIfNeeded())).rejects.toThrow();
     const server = installMeetServer({ packageForMeet: () => fixture(146), history: () => [result(146)] });
     jest.mocked(onReconnect).mock.calls.at(-1)?.[0]();
     await until(() => server.packageTags().length === 1);
@@ -1011,7 +1011,7 @@ it('syncs again on the next reconnect when a clear overtook the sync of a browse
   const manager = new SyncManager('Browsed Open');
   manager.start();
   try {
-    const syncing = manager.syncIfNeeded();
+    const syncing = promised(manager.syncIfNeeded());
     await flushEffects();
     await clearMeetData('Browsed Open');
     early.resolve(publicSchedule(143));
@@ -1093,7 +1093,7 @@ it.each(['before it starts', 'during the download'])('stores nothing for a meet 
   if (isDownloading) jest.mocked(isNetworkAvailable).mockResolvedValueOnce(true);
   jest.mocked(isNetworkAvailable).mockReturnValue(connected.promise);
   try {
-    const syncing = new SyncManager(meet).syncIfNeeded().catch(() => undefined);
+    const syncing = promised(new SyncManager(meet).syncIfNeeded()).catch(() => undefined);
     if (isDownloading) await until(() => server.packageTags().length === 1);
     const removing = clearMeetData(meet);
     answer.resolve(fixture(146));
@@ -1110,6 +1110,6 @@ it.each(['before it starts', 'during the download'])('stores nothing for a meet 
 it('syncs the schedule and roster of a package together when the meet is missing from the list of downloads', async () => {
   removeStoredItem('meetcal_explicit_meet_downloads');
   installMeetServer({ schedule: () => publicSchedule(146), roster: () => publicRoster(146) }, { retryReads: false });
-  await new SyncManager(meet).syncIfNeeded();
+  await promised(new SyncManager(meet).syncIfNeeded());
   expect(await snapshot()).toEqual(['11:00 AM', 146, 146]);
 });

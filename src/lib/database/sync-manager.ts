@@ -3,11 +3,12 @@ import { AppState, type NativeEventSubscription } from 'react-native';
 import type { MeetName } from '@/data/types/meet';
 import { scheduleResource } from '@/lib/database/schedule-resource';
 import { logged } from '@/lib/device-storage';
-import { attempting, bugsAsFailures, promised } from '@/lib/effects';
+import { bugsAsFailures } from '@/lib/effects';
 import { isNetworkAvailable, onReconnect } from '@/lib/networkUtils';
 import { explicitlyDownloaded } from './meet-downloads-registry';
 import { isOfflineCopy } from './meet-package-health';
-import { prefetchCriticalMeetData, prefetchMeetData, PrefetchIncomplete } from './meet-manager';
+import { fullMeetPrefetched, quickMeetPrefetched } from './meet-manager';
+import { PrefetchIncomplete } from './prefetch-requests';
 import { captureClearEpoch, isClearRunning, wasClearedSince, type ClearEpoch } from './offline-clears';
 import { devLog } from '../logger';
 
@@ -48,9 +49,7 @@ export class SyncManager {
   }
 
   private runInBackground() {
-    this.syncIfNeeded().catch((error) => {
-      console.error('Periodic sync failed:', error);
-    });
+    Effect.runFork(this.syncIfNeeded().pipe(Effect.catch(logged('Periodic sync failed:'))));
   }
 
   private startPeriodicSync() {
@@ -63,8 +62,8 @@ export class SyncManager {
     }, SYNC_INTERVAL_MS);
   }
 
-  public syncIfNeeded(): Promise<void> {
-    return promised(Effect.suspend(() => this.syncedUnlessRunning()));
+  public syncIfNeeded() {
+    return Effect.suspend(() => this.syncedUnlessRunning());
   }
 
   private syncedUnlessRunning() {
@@ -98,23 +97,20 @@ export class SyncManager {
       this.lastSyncStartedAt = Date.now();
       let isRefreshed = true;
       if (isDownloaded) isRefreshed = yield* this.downloadSynced(isCleared);
-      else if (isSavedTogether) isRefreshed = yield* this.pairSynced();
+      else if (isSavedTogether) isRefreshed = yield* quickMeetPrefetched(this.meetId);
       else yield* scheduleResource.revalidate(this.meetId);
       if (!isRefreshed || isCleared()) this.lastSyncStartedAt = null;
     });
   }
 
-  private pairSynced() {
-    return attempting(() => prefetchCriticalMeetData(this.meetId));
-  }
-
   private downloadSynced(isCleared: () => boolean) {
-    return attempting(() => prefetchMeetData(this.meetId)).pipe(
+    return fullMeetPrefetched(this.meetId).pipe(
+      bugsAsFailures,
       Effect.as(true),
       Effect.catch((failure) => {
         if (isCleared()) return Effect.fail(failure);
-        const isRefused = failure.cause instanceof PrefetchIncomplete && failure.cause.refused;
-        return this.pairSynced().pipe(Effect.flatMap((isRefreshed) => (isRefused ? Effect.succeed(isRefreshed) : Effect.fail(failure))));
+        const isRefused = failure instanceof PrefetchIncomplete && failure.refused;
+        return quickMeetPrefetched(this.meetId).pipe(Effect.flatMap((isRefreshed) => (isRefused ? Effect.succeed(isRefreshed) : Effect.fail(failure))));
       }),
     );
   }

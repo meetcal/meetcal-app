@@ -1,12 +1,11 @@
 import * as Effect from 'effect/Effect';
 
-import { inTurn } from '@/lib/data/write-chain';
 import { allStorageKeys, loggedAs, tallied } from '@/lib/device-storage';
 import { forgetBests } from './athlete-bests-store';
 import { allPackageEtagsCleared } from './package-etags';
 import { historyStateForgotten } from './history-download-state';
 import { yearBestsForgotten } from './package-bests-snapshot';
-import { runHistoryClear } from './offline-clears';
+import { withHistoryClear } from './offline-clears';
 import { normalizeAthleteName } from '@/lib/athletes';
 import { ATHLETE_BESTS_KEY_PREFIX, ATHLETE_HISTORY_KEY_PREFIX, ATHLETES_KEY_PREFIX, BESTS_MEMBER_MARKER, LIFTING_RESULTS_CHUNK_MARKER, PACKAGE_KEY_PREFIX } from './offline-storage-keys';
 import { removeAllStored } from './storage-batches';
@@ -126,4 +125,4 @@ const allHistoryRemoved = Effect.gen(function* () {
   for (const removal of removals) yield* Effect.fromResult(removal);
 });
 
-export const allAthleteHistoryCleared = inTurn(runHistoryClear, allHistoryRemoved).pipe(tallied('Error clearing athlete history:'));
+export const allAthleteHistoryCleared = withHistoryClear(allHistoryRemoved).pipe(tallied('Error clearing athlete history:'));

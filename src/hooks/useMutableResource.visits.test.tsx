@@ -3,6 +3,7 @@ import { act, create } from "react-test-renderer";
 
 import { useMutableResource, type MutableResourceState } from "@/hooks/useMutableResource";
 import { type ResourceCacheEntry } from "@/lib/data/mutable-resource";
+import { promised } from "@/lib/effects";
 import { createPromisedResource } from "@/test-support/promised-resource";
 import { flushEffects } from "@/test-support/async";
 
@@ -256,6 +257,27 @@ describe("a reconnect", () => {
 });
 
 describe("refresh", () => {
+  it("runs a saved refresh Effect against the resource on screen when it starts", async () => {
+    const { resource, loads, fetches, knownTags } = heldResource();
+    const screen = open(resource, null);
+    const { refreshed } = state;
+    await screen.show("b");
+    await answer(loads, (load) => load.settle({ ...stored(["b"]), tag: "b1" }));
+    await answer(fetches, (fetch) => fetch.fail(new Error("Offline")));
+    expect(knownTags).toEqual(["b1"]);
+    expect(state.refreshed).toBe(refreshed);
+
+    let finished!: Promise<boolean>;
+    act(() => {
+      finished = promised(refreshed);
+    });
+    expect(knownTags).toEqual(["b1", "b1"]);
+    await answer(fetches, (fetch) => fetch.settle(["new b"]));
+    await expect(finished).resolves.toBe(true);
+    expect(state.data).toEqual(["new b"]);
+    await screen.close();
+  });
+
   it("shows loading while nothing is on screen, and refreshing once something is", async () => {
     const { resource, loads, fetches } = heldResource();
     open(resource, "a");

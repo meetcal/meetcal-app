@@ -1,3 +1,4 @@
+import { promised } from "@/lib/effects";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { AppState, type AppStateStatus } from "react-native";
 import { SyncManager } from "@/lib/database/sync-manager";
@@ -46,7 +47,7 @@ describe("SyncManager", () => {
     const schedule = [{ date: "d", fullDate: "2099-01-01", sessions: [] }];
     mockFetchSchedule.mockResolvedValue(schedule);
 
-    await new SyncManager("Test Meet").syncIfNeeded();
+    await promised(new SyncManager("Test Meet").syncIfNeeded());
 
     expect(mockFetchSchedule).toHaveBeenCalledWith("Test Meet");
     expect(rawStoredSchedule("Test Meet")).toEqual(schedule);
@@ -54,7 +55,7 @@ describe("SyncManager", () => {
 
   it("does not overwrite the offline schedule with an empty response", async () => {
     mockFetchSchedule.mockResolvedValue([]);
-    await new SyncManager("Test Meet").syncIfNeeded();
+    await promised(new SyncManager("Test Meet").syncIfNeeded());
     expect(rawStoredSchedule("Test Meet")).toBeNull();
   });
 
@@ -62,7 +63,7 @@ describe("SyncManager", () => {
     const schedule = [{ date: "d", fullDate: "2099-01-01", sessions: [] }];
     mockGetMeetSchedule.mockResolvedValue(schedule);
     mockFetchSchedule.mockResolvedValue(schedule);
-    await new SyncManager("Test Meet").syncIfNeeded();
+    await promised(new SyncManager("Test Meet").syncIfNeeded());
     expect(rawStoredSchedule("Test Meet")).toBeNull();
     expect(mockMarkVerified).toHaveBeenCalledWith("Test Meet");
   });
@@ -70,7 +71,7 @@ describe("SyncManager", () => {
   it("leaves the sync stamp to the save when the schedule changed", async () => {
     mockGetMeetSchedule.mockResolvedValue([]);
     mockFetchSchedule.mockResolvedValue([{ date: "d", fullDate: "2099-01-01", sessions: [] }]);
-    await new SyncManager("Test Meet").syncIfNeeded();
+    await promised(new SyncManager("Test Meet").syncIfNeeded());
     expect(rawStoredSchedule("Test Meet")).not.toBeNull();
     expect(mockMarkVerified).not.toHaveBeenCalled();
   });
@@ -84,7 +85,7 @@ describe("SyncManager", () => {
     const unsubscribe = scheduleResource.subscribe(scheduleResource.getKey("Test Meet"), (result) => {
       seen.push(result.data);
     });
-    await new SyncManager("Test Meet").syncIfNeeded();
+    await promised(new SyncManager("Test Meet").syncIfNeeded());
     unsubscribe();
     expect(seen).toEqual([after]);
   });
@@ -94,7 +95,7 @@ describe("SyncManager", () => {
     mockFetchSchedule.mockResolvedValue([]);
     const listener = jest.fn();
     const unsubscribe = scheduleResource.subscribe(scheduleResource.getKey("Test Meet"), listener);
-    await new SyncManager("Test Meet").syncIfNeeded();
+    await promised(new SyncManager("Test Meet").syncIfNeeded());
     unsubscribe();
     expect(listener).not.toHaveBeenCalled();
   });
@@ -202,18 +203,18 @@ describe("SyncManager", () => {
 
   it("does nothing while offline", async () => {
     mockIsNetworkAvailable.mockResolvedValue(false);
-    await new SyncManager("Test Meet").syncIfNeeded();
+    await promised(new SyncManager("Test Meet").syncIfNeeded());
     expect(mockFetchSchedule).not.toHaveBeenCalled();
   });
 
   it("rethrows a failed sync and clears the in-progress flag", async () => {
     mockFetchSchedule.mockRejectedValueOnce(new Error("boom"));
     const manager = new SyncManager("Test Meet");
-    await expect(manager.syncIfNeeded()).rejects.toThrow("boom");
+    await expect(promised(manager.syncIfNeeded())).rejects.toThrow("boom");
     expect(jest.mocked(console.error).mock.calls).toEqual([["Sync failed:", expect.objectContaining({ message: "boom" })]]);
 
     mockFetchSchedule.mockResolvedValueOnce([]);
-    await expect(manager.syncIfNeeded()).resolves.toBeUndefined();
+    await expect(promised(manager.syncIfNeeded())).resolves.toBeUndefined();
     expect(mockFetchSchedule).toHaveBeenCalledTimes(2);
   });
 
@@ -222,11 +223,11 @@ describe("SyncManager", () => {
     mockIsNetworkAvailable.mockRejectedValueOnce(broken);
     const manager = new SyncManager("Test Meet");
 
-    await expect(manager.syncIfNeeded()).rejects.toBe(broken);
+    await expect(promised(manager.syncIfNeeded())).rejects.toBe(broken);
     expect(jest.mocked(console.error).mock.calls).toEqual([["Sync failed:", broken]]);
 
     mockFetchSchedule.mockResolvedValueOnce([]);
-    await manager.syncIfNeeded();
+    await promised(manager.syncIfNeeded());
     expect(mockFetchSchedule).toHaveBeenCalledTimes(1);
   });
 
@@ -239,9 +240,9 @@ describe("SyncManager", () => {
     );
     const manager = new SyncManager("Test Meet");
 
-    const first = manager.syncIfNeeded();
+    const first = promised(manager.syncIfNeeded());
     await new Promise((resolve) => setTimeout(resolve, 0));
-    await manager.syncIfNeeded();
+    await promised(manager.syncIfNeeded());
     expect(mockFetchSchedule).toHaveBeenCalledTimes(1);
 
     resolveFetch([]);

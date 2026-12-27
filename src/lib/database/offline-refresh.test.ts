@@ -1,12 +1,12 @@
 import * as Effect from "effect/Effect";
-import { attempting } from "@/lib/effects";
+import { attempting, promised } from "@/lib/effects";
 import { promising } from "@/test-support/promising";
 import {
   describeOfflineRefresh,
   offlineDownloadsRefreshed,
   REFRESH_FAILURES_LISTED,
 } from "@/lib/database/offline-refresh";
-import { captureClearEpoch, runMeetClear } from "@/lib/database/offline-clears";
+import { captureClearEpoch, withMeetClear } from "@/lib/database/offline-clears";
 import { SUBSCRIPTION_UNCHECKED_MESSAGE, SubscriptionUnchecked } from "@/lib/subscription-unchecked";
 
 const refreshOfflineDownloads = promising(offlineDownloadsRefreshed);
@@ -17,7 +17,7 @@ jest.mock("@/lib/networkUtils", () => ({
 
 const mockPrefetchMeetData = jest.fn(async (_meet: string, _options?: unknown) => {});
 jest.mock("@/lib/database/meet-manager", () => ({
-  prefetchMeetData: (meet: string, options?: unknown) => mockPrefetchMeetData(meet, options),
+  fullMeetPrefetched: jest.requireActual<typeof import("@/test-support/mocked-downloads")>("@/test-support/mocked-downloads").mockedPrefetch((meet, options) => mockPrefetchMeetData(meet, options)),
 }));
 
 let mockRecordingBug: Error | null = null;
@@ -101,7 +101,7 @@ describe("refreshOfflineDownloads", () => {
 
   it("leaves out a meet removed after the refresh was asked for", async () => {
     const requestedAt = captureClearEpoch();
-    await runMeetClear("Meet A", async () => {});
+    await promised(withMeetClear("Meet A", Effect.void));
 
     await expect(refreshOfflineDownloads([], [{ name: "Meet A" }, { name: "Meet C" }], requestedAt)).resolves.toEqual({
       status: "done",

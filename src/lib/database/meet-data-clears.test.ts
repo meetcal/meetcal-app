@@ -271,12 +271,12 @@ describe("clearMeetData and the package ETag", () => {
     const before = captureClearEpoch();
     const order: string[] = [];
     let release!: () => void;
-    registerInFlightPrefetchSettler(async (meet) => {
+    registerInFlightPrefetchSettler((meet) => Effect.promise(async () => {
       order.push(`settle:${meet}`);
       await new Promise<void>((resolve) => {
         release = resolve;
       });
-    });
+    }));
 
     const clearing = clearMeetData("Meet A" as never);
     expect(wasClearedSince("Meet A", before)).toBe(true);
@@ -293,9 +293,9 @@ describe("clearMeetData and the package ETag", () => {
   it("supersedes every download when all athlete history is cleared", async () => {
     const before = captureClearEpoch();
     const settled: (string | null)[] = [];
-    registerInFlightPrefetchSettler(async (meet) => {
+    registerInFlightPrefetchSettler((meet) => Effect.sync(() => {
       settled.push(meet);
-    });
+    }));
 
     await clearAllAthleteHistory();
 

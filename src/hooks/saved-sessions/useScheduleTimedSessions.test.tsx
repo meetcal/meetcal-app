@@ -1,3 +1,4 @@
+import { promised } from "@/lib/effects";
 import React from "react";
 import { act, create } from "react-test-renderer";
 
@@ -71,7 +72,7 @@ describe("useScheduleTimedSessions follows the background schedule sync (#397)",
 
     mockServerSchedule.mockResolvedValue(scheduleAt("11:00 AM"));
     await act(async () => {
-      await new SyncManager(MEET).syncIfNeeded();
+      await promised(new SyncManager(MEET).syncIfNeeded());
     });
     await flushEffects();
     expect(itemAt(captured, 0).startTime).toBe("11:00 AM");

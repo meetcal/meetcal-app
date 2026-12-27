@@ -63,7 +63,7 @@ export const latestSchedule = Effect.fnUntraced(function* (meet: MeetName) {
   if (yield* isMockedMeet(meet)) return getMockSchedule(meet);
   let isOvertakenByClear = isClearRunning(meet);
   for (;;) {
-    yield* Effect.promise(() => waitForClears(meet));
+    yield* waitForClears(meet);
     const epoch = captureClearEpoch();
     const revision = packageRevision(meet);
     const schedule = yield* meetSchedule(meet, revision);

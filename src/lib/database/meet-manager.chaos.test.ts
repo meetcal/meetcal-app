@@ -6,7 +6,7 @@ import { jsonTransportStub } from '@/test-support/json-transport-stub';
 import { readApiAthletes, readApiLiftingResult } from '@/lib/api/api-athlete-mappers';
 import { NAMES_QUERY_CHUNK_SIZE } from '@/lib/api/results-api';
 import type { ApiCall, Transport } from '@/lib/api/transport';
-import { prefetchMeetData, warmMeetData } from '@/lib/database/meet-manager';
+import { prefetchMeetData, warmMeetData } from '@/test-support/promised-prefetch';
 import { HISTORY_DEFERRED_RETRY_DELAY_MS } from '@/lib/database/athlete-history-download';
 import { corruptedArb, hostileStringArb } from '@/test-support/arbitraries';
 import {

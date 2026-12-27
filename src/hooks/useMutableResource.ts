@@ -12,6 +12,7 @@ import { promised } from "@/lib/effects";
 
 export type MutableResourceState<T> = Omit<ResourceView<T>, "tag" | "isStored"> & {
   currentNetworkData: () => T | null;
+  refreshed: Effect.Effect<boolean>;
   refresh: () => Promise<boolean>;
 };
 
@@ -48,21 +49,24 @@ export function useMutableResource<T, TParams extends readonly unknown[]>(
   }, [atoms, registry]);
 
   const refreshing = useCallback(
-    async (inBackground: boolean) => {
+    (inBackground: boolean) => Effect.suspend(() => {
       const asked = shownAtoms.current;
-      const succeeded = await promised(asked.refreshed({ inBackground }).pipe(Effect.provideService(AtomRegistry, registry)));
-      return succeeded || shownAtoms.current !== asked;
-    },
+      return asked.refreshed({ inBackground }).pipe(
+        Effect.provideService(AtomRegistry, registry),
+        Effect.map((succeeded) => succeeded || shownAtoms.current !== asked),
+      );
+    }),
     [registry],
   );
-  const refresh = useCallback(() => refreshing(false), [refreshing]);
+  const refreshed = useMemo(() => refreshing(false), [refreshing]);
+  const refresh = useCallback(() => promised(refreshed), [refreshed]);
 
   useRetryOnReconnect(params !== null, () => {
-    refreshing(true).catch((refreshError) => {
-      console.error("Failed to revalidate resource after reconnect", { key, error: refreshError });
-    });
+    Effect.runFork(refreshing(true).pipe(
+      Effect.catchDefect((error) => Effect.sync(() => console.error("Failed to revalidate resource after reconnect", { key, error }))),
+    ));
   });
   useScreenTiming(screen ?? null, { source: view.source, failed: view.error !== null });
 
-  return { ...view, currentNetworkData, refresh };
+  return { ...view, currentNetworkData, refreshed, refresh };
 }

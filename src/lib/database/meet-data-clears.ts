@@ -1,12 +1,11 @@
 import * as Effect from 'effect/Effect';
 
-import { inTurn } from '@/lib/data/write-chain';
 import { allStorageKeys, decoding, logged, loggedAs, removeStored, tallied, totalTally } from '@/lib/device-storage';
 import { bugsAsFailures } from '@/lib/effects';
 import { MeetName } from '@/data/types/meet';
 import { meetYearBestsForgotten } from './package-bests-snapshot';
 import { packageEtagCleared } from './package-etags';
-import { runHistoryClear, runMeetClear } from './offline-clears';
+import { withHistoryClear, withMeetClear } from './offline-clears';
 import { inMeetTurn, offlineStore, storeUpdatedInTurn } from './offline-store-index';
 import { storedAthletes } from './meet-data-reads';
 import { allDownloadsForgotten, type CanRemoveDownload, downloadedMeetIds, downloadForgotten, readableDownloadedMeetIds } from './meet-downloads-registry';
@@ -61,8 +60,8 @@ const meetDataRemoved = Effect.fnUntraced(function* (meet: MeetName, options: Me
 });
 
 export const meetDataCleared = (meet: MeetName, options: MeetClearOptions = {}) =>
-  inTurn(
-    (task) => runMeetClear(meet, task),
+  withMeetClear(
+    meet,
     inMeetTurn(meet, meetDataRemoved(meet, options).pipe(Effect.tapError(logged('Error clearing meet data:')))),
   );
 
@@ -94,7 +93,7 @@ const allMeetDataCleared = Effect.gen(function* () {
   return totalTally(tallies);
 });
 
-export const everyMeetCleared = inTurn(runHistoryClear, allMeetDataCleared).pipe(Effect.catch(loggedAs({ failed: 1 }, 'Error clearing all meet data:')));
+export const everyMeetCleared = withHistoryClear(allMeetDataCleared).pipe(Effect.catch(loggedAs({ failed: 1 }, 'Error clearing all meet data:')));
 
 const implicitMeetsCleared = Effect.fnUntraced(function* (exceptMeet: MeetName | undefined, skip: (meet: MeetName) => boolean) {
   const { meetIds, storageKeys } = yield* storedMeets();

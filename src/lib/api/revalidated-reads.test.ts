@@ -83,7 +83,7 @@ describe('reads that share an answer', () => {
     expect(transport.sentTags()).toEqual(['stored', undefined]);
   });
 
-  it('asks again after the cache is cleared while a read is in flight', async () => {
+  it('keeps sharing the replacement read when the one started before a cache clear finishes', async () => {
     const transport = heldTransport();
     const before = read();
     await flushPromises();
@@ -91,10 +91,13 @@ describe('reads that share an answer', () => {
     const after = read();
     await flushPromises();
     transport.answer(0, taggedAnswer('before', 'v1'));
-    transport.answer(1, taggedAnswer('after', 'v2'));
-
     await expect(before).resolves.toMatchObject({ value: 'before' });
+    const joining = read();
+    await flushPromises();
+    expect(transport.sentTags()).toEqual([undefined, undefined]);
+    transport.answer(1, taggedAnswer('after', 'v2'));
     await expect(after).resolves.toMatchObject({ value: 'after' });
+    await expect(joining).resolves.toMatchObject({ value: 'after' });
   });
 
   it('leaves no unhandled rejection behind when a read breaks', async () => {

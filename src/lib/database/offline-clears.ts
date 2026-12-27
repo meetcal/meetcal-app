@@ -1,36 +1,27 @@
+import * as Effect from 'effect/Effect';
+import * as Latch from 'effect/Latch';
+
 export type ClearEpoch = number;
 
 let clearCount = 0;
 const lastMeetClear = new Map<string, number>();
 let lastHistoryClear = 0;
 
-type InFlightSettler = (meet: string | null) => Promise<void>;
+type InFlightSettler = (meet: string | null) => Effect.Effect<void>;
 let settleInFlight: InFlightSettler | null = null;
 
-const runningClears = new Map<string | null, Set<Promise<unknown>>>();
-
-function track<T>(key: string | null, run: Promise<T>): Promise<T> {
-  const set = runningClears.get(key) ?? new Set<Promise<unknown>>();
-  runningClears.set(key, set);
-  set.add(run);
-  const done = () => {
-    set.delete(run);
-    if (set.size === 0 && runningClears.get(key) === set) runningClears.delete(key);
-  };
-  run.then(done, done);
-  return run;
-}
+const runningClears = new Map<string | null, Set<Latch.Latch>>();
 
 export function isClearRunning(meet: string): boolean {
   return runningClears.has(meet) || runningClears.has(null);
 }
 
-export async function waitForClears(meet: string): Promise<void> {
+export const waitForClears = Effect.fnUntraced(function* (meet: string) {
   while (isClearRunning(meet)) {
     const running = [...(runningClears.get(meet) ?? []), ...(runningClears.get(null) ?? [])];
-    await Promise.all(running.map((run) => run.catch(() => undefined)));
+    for (const clear of running) yield* clear.await;
   }
-}
+});
 
 export function captureClearEpoch(): ClearEpoch {
   return clearCount;
@@ -44,29 +35,29 @@ export function registerInFlightPrefetchSettler(settler: InFlightSettler | null)
   settleInFlight = settler;
 }
 
-export function runMeetClear<T>(meet: string, clear: () => Promise<T>): Promise<T> {
-  clearCount += 1;
-  lastMeetClear.set(meet, clearCount);
-  return track(
-    meet,
-    (async () => {
-      await settleInFlight?.(meet);
-      return clear();
-    })(),
-  );
-}
+const withClear = <A, E>(meet: string | null, clear: Effect.Effect<A, E>) =>
+  Effect.acquireUseRelease(
+    Effect.sync(() => {
+      clearCount += 1;
+      if (meet === null) lastHistoryClear = clearCount;
+      else lastMeetClear.set(meet, clearCount);
+      const pending = runningClears.get(meet) ?? new Set<Latch.Latch>();
+      const done = Latch.makeUnsafe();
+      pending.add(done);
+      runningClears.set(meet, pending);
+      return { pending, done };
+    }),
+    () => Effect.andThen(settleInFlight?.(meet) ?? Effect.void, clear),
+    ({ pending, done }) => Effect.sync(() => {
+      pending.delete(done);
+      if (!pending.size && runningClears.get(meet) === pending) runningClears.delete(meet);
+      done.openUnsafe();
+    }),
+  ).pipe(Effect.uninterruptible);
 
-export function runHistoryClear<T>(clear: () => Promise<T>): Promise<T> {
-  clearCount += 1;
-  lastHistoryClear = clearCount;
-  return track(
-    null,
-    (async () => {
-      await settleInFlight?.(null);
-      return clear();
-    })(),
-  );
-}
+export const withMeetClear = <A, E>(meet: string, clear: Effect.Effect<A, E>) => withClear(meet, clear);
+
+export const withHistoryClear = <A, E>(clear: Effect.Effect<A, E>) => withClear(null, clear);
 
 export function resetOfflineClearsForTests(): void {
   clearCount = 0;

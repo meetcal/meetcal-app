@@ -1,11 +1,16 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import type * as Effect from "effect/Effect";
-import { prefetchCriticalMeetData, prefetchMeetData, ROSTER_PREFETCH_AFTER_FIRST_SCREEN_MS, ROSTER_PREFETCH_MAX_DEFER_MS, warmMeetData } from "@/lib/database/meet-manager";
+import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
+import * as Latch from "effect/Latch";
+import { promised } from "@/lib/effects";
+import { fullMeetPrefetched, ROSTER_PREFETCH_AFTER_FIRST_SCREEN_MS, ROSTER_PREFETCH_MAX_DEFER_MS } from "@/lib/database/meet-manager";
+import { prefetchCriticalMeetData, prefetchMeetData, warmMeetData } from "@/test-support/promised-prefetch";
 import { HISTORY_DEFERRED_RETRY_DELAY_MS } from "@/lib/database/athlete-history-download";
 import { HISTORY_REFRESH_TTL_MS } from "@/lib/database/history-download-state";
-import { PrefetchCancelledError } from "@/lib/database/prefetch-requests";
-import { runHistoryClear, runMeetClear } from "@/lib/database/offline-clears";
+import { isMeetBeingOpened, PrefetchCancelledError } from "@/lib/database/prefetch-requests";
+import { withHistoryClear, withMeetClear } from "@/lib/database/offline-clears";
 import { readApiLiftingResult } from "@/lib/api/api-athlete-mappers";
+import { deferred, until } from "@/test-support/async";
 import { itemAt } from "@/test-support/checked-access";
 import { clearStorage, seedStorage } from "@/test-support/stored";
 
@@ -200,9 +205,9 @@ beforeEach(() => {
   clearStorage();
 });
 
-const beginMeetClear = (meet: string) => runMeetClear(meet, async () => {});
+const beginMeetClear = (meet: string) => promised(withMeetClear(meet, Effect.void));
 
-const beginHistoryClear = () => runHistoryClear(async () => {});
+const beginHistoryClear = () => promised(withHistoryClear(Effect.void));
 
 describe("prefetchCriticalMeetData", () => {
   const roster = [
@@ -1098,14 +1103,30 @@ describe("downloads and the clears that remove their data", () => {
     year_bests_by_name: {},
   });
   const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
-  const until = async (done: () => boolean) => {
-    for (let i = 0; i < 100 && !done(); i += 1) await tick();
-    expect(done()).toBe(true);
-  };
 
   beforeEach(() => {
     mockFetchApiResultsByNames.mockResolvedValue([]);
     setExplicitlyDownloaded(() => true);
+  });
+
+  it.each(["first", "second"])("keeps the shared download running when the %s caller stops waiting", async (leaving) => {
+    const meet = "Shared Meet";
+    const answer = deferred<MockPackageFetch>();
+    mockFetchApiMeetPackageConditional.mockReturnValueOnce(answer.promise);
+    const request = fullMeetPrefetched(meet);
+    expect(isMeetBeingOpened(meet)).toBe(false);
+    const first = Effect.runFork(request);
+    await until(() => mockFetchApiMeetPackageConditional.mock.calls.length === 1);
+    const second = Effect.runFork(request);
+    try {
+      await promised(Fiber.interrupt(leaving === "first" ? first : second));
+      expect(isMeetBeingOpened(meet)).toBe(true);
+    } finally {
+      answer.resolve({ status: "fresh", etag: null, package: packageOf(1) });
+    }
+    await expect(promised(Fiber.join(leaving === "first" ? second : first))).resolves.toBeUndefined();
+    expect(mockFetchApiMeetPackageConditional).toHaveBeenCalledTimes(1);
+    expect(isMeetBeingOpened(meet)).toBe(false);
   });
 
   it("stops the history pass at the next batch once the meet is cleared, and the clear waits for it", async () => {
@@ -1165,21 +1186,15 @@ describe("downloads and the clears that remove their data", () => {
 
   it("waits for a clear of the meet that is still running before it starts", async () => {
     mockFetchApiMeetPackage.mockResolvedValue(packageOf(1));
-    let finishClear!: () => void;
-    const clearing = runMeetClear(
-      "Clearing Meet",
-      () =>
-        new Promise<void>((resolve) => {
-          finishClear = resolve;
-        }),
-    );
+    const finishClear = Latch.makeUnsafe();
+    const clearing = promised(withMeetClear("Clearing Meet", finishClear.await));
     await tick();
 
     const download = prefetchMeetData("Clearing Meet" as any);
     await tick();
     expect(mockFetchApiMeetPackageConditional).not.toHaveBeenCalled();
 
-    finishClear();
+    finishClear.openUnsafe();
     await clearing;
     await download;
     expect(mockFetchApiMeetPackageConditional).toHaveBeenCalledTimes(1);
@@ -1199,21 +1214,14 @@ describe("downloads and the clears that remove their data", () => {
     const forced = prefetchMeetData("Forced Meet", { forceHistoryRefresh: true }).catch((error: unknown) => error);
     await tick();
 
-    let finishClear!: () => void;
-    const clearing = runMeetClear(
-      "Forced Meet",
-      () =>
-        new Promise<void>((resolve) => {
-          finishClear = resolve;
-        }),
-    );
+    const finishClear = Latch.makeUnsafe();
+    const clearing = promised(withMeetClear("Forced Meet", finishClear.await));
     answerOld({ status: "fresh", etag: null, package: packageOf(1) });
     await expect(old).resolves.toBeInstanceOf(PrefetchCancelledError);
-    await until(() => typeof finishClear === "function");
     await tick();
     expect(mockFetchApiMeetPackageConditional).toHaveBeenCalledTimes(1);
 
-    finishClear();
+    finishClear.openUnsafe();
     await clearing;
     await expect(forced).resolves.toBeInstanceOf(PrefetchCancelledError);
     expect(mockFetchApiMeetPackageConditional).toHaveBeenCalledTimes(1);
@@ -1225,17 +1233,11 @@ describe("downloads and the clears that remove their data", () => {
     setExplicitlyDownloaded(() => downloaded);
     try {
       await warmMeetData("Warm Removed" as any);
-      let finishClear!: () => void;
-      const clearing = runMeetClear(
-        "Warm Removed",
-        () =>
-          new Promise<void>((resolve) => {
-            finishClear = resolve;
-          }),
-      );
+      const finishClear = Latch.makeUnsafe();
+      const clearing = promised(withMeetClear("Warm Removed", finishClear.await));
       await jest.advanceTimersByTimeAsync(5000);
       downloaded = false;
-      finishClear();
+      finishClear.openUnsafe();
       await clearing;
       await jest.advanceTimersByTimeAsync(0);
       expect(mockFetchApiMeetPackageConditional).not.toHaveBeenCalled();

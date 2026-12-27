@@ -1,8 +1,10 @@
+import * as Effect from 'effect/Effect';
+import { promised } from '@/lib/effects';
 import React from 'react';
 import { act, create } from 'react-test-renderer';
 import { useSessionAthletes } from './useMeetAthletes';
 import { storedMeetData } from '@/lib/database/meet-data-reads';
-import { runMeetClear } from '@/lib/database/offline-clears';
+import { withMeetClear } from '@/lib/database/offline-clears';
 import { deferred } from '@/test-support/async';
 import { renderHook } from '@/test-support/render';
 import type { LiftResult } from '@/data/types/athletes';
@@ -147,7 +149,7 @@ it('neither shows nor saves session athletes that were asked for before the meet
   const session = renderHook(() => useSessionAthletes('Cleared Meet', 5, 'Red'));
   await act(async () => {});
   await act(async () => {
-    await runMeetClear('Cleared Meet', async () => {});
+    await promised(withMeetClear('Cleared Meet', Effect.void));
     answer.resolve([{ name: 'Late Lifter', session: { number: 5, platform: 'Red' } } as unknown as LiftResult]);
   });
   expect(session.current.athletes).toEqual([]);

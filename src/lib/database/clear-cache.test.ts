@@ -29,7 +29,7 @@ jest.mock("@/lib/api/server-clock", () => ({
 }));
 jest.mock("@/lib/database/meet-manager", () => ({
   ...jest.requireActual("@/lib/database/meet-manager"),
-  prefetchMeetData: (meet: string, options?: unknown) => mockPrefetchMeetData(meet, options),
+  fullMeetPrefetched: jest.requireActual<typeof import("@/test-support/mocked-downloads")>("@/test-support/mocked-downloads").mockedPrefetch((meet, options) => mockPrefetchMeetData(meet, options)),
 }));
 
 jest.mock("@/lib/networkUtils", () => ({

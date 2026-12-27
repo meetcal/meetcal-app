@@ -43,7 +43,7 @@ jest.mock("@/lib/database/fetch-qualifying-totals", () => ({
 
 const mockPrefetchMeetData = jest.fn(async (_meet: string, _options?: unknown) => {});
 jest.mock("@/lib/database/meet-manager", () => ({
-  prefetchMeetData: (meet: string, options?: unknown) => mockPrefetchMeetData(meet, options),
+  fullMeetPrefetched: jest.requireActual<typeof import("@/test-support/mocked-downloads")>("@/test-support/mocked-downloads").mockedPrefetch((meet, options) => mockPrefetchMeetData(meet, options)),
 }));
 
 const mockGetExplicitlyDownloadedMeetIds = jest.fn(async () => new Set(["Meet A"]));

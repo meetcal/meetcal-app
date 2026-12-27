@@ -11,3 +11,6 @@ export const mockedDownloads = (mocks: () => DownloadsMock) => ({
   recordedDownloads: attempting(async () => Array.from(await mocks().ids(), (meet) => ({ meet }))),
   downloadRecorded: (meet: string, endDate?: string) => attempting(() => mocks().record(meet, true, { endDate })),
 });
+
+export const mockedPrefetch = (prefetch: (meet: string, options?: unknown) => Promise<void>) =>
+  (meet: string, options?: unknown) => attempting(() => prefetch(meet, options));
