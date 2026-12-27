@@ -84,7 +84,7 @@ describe('mutation targets', () => {
   it('mutates a single module against only its own listed tests', () => {
     const run = defined(runForModule('convex/accessPass.ts') ?? undefined, 'the accessPass run');
     expect(run).toEqual({ name: 'module', mutate: ['convex/accessPass.ts'], tests: ['convex-tests/accessPass.test.ts'] });
-    expect(listedTestsOf('convex/lib/names.ts')).toEqual(['convex-tests/names.property.test.ts', 'convex-tests/normalize.test.ts', 'convex-tests/search.test.ts']);
+    expect(listedTestsOf('convex/lib/names.ts')).toEqual(['convex-tests/names.property.test.ts', 'convex-tests/normalize.test.ts', 'convex-tests/search.test.ts', 'convex-tests/wrapped.test.ts']);
     expect(runForModule('convex/schema.ts')).toBeNull();
   });
 });
