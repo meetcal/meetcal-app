@@ -1,13 +1,16 @@
-import { fetchAccessPass, refreshServerEntitlement } from '@/lib/api/entitlement-api';
-import { MeetCalApiError, MeetCalApiTimeoutError } from '@/lib/api/meetcal-api';
+import * as Effect from 'effect/Effect';
+import { setAccessPassSource } from '@/lib/api/premium-queries';
+import { deferred } from '@/test-support/async';
+import { subscriberPass, serverEntitlementRefreshed } from '@/lib/api/entitlement-api';
+import { MeetCalApiError, MeetCalApiTimeoutError, reading } from '@/lib/api/meetcal-api';
 import { SubscriptionUnchecked } from '@/lib/subscription-unchecked';
 import * as SecureStore from 'expo-secure-store';
 
 import { ACCESS_PASS_STORAGE_KEY, loadAccessPass, parseStoredAccessPass, storedAccessPassFor } from './access-pass';
 
 jest.mock('@/lib/api/entitlement-api', () => ({
-  fetchAccessPass: jest.fn(),
-  refreshServerEntitlement: jest.fn(),
+  subscriberPass: jest.fn(),
+  serverEntitlementRefreshed: jest.fn(),
 }));
 
 const PASS = { pass: 'p1', rotatesAt: 1 };
@@ -17,58 +20,81 @@ beforeEach(() => jest.clearAllMocks());
 
 describe('loadAccessPass', () => {
   it('gets the pass with the Clerk token', async () => {
-    jest.mocked(fetchAccessPass).mockResolvedValueOnce(PASS);
+    jest.mocked(subscriberPass).mockReturnValueOnce(Effect.succeed(PASS));
     await expect(loadAccessPass(async () => 'token')).resolves.toEqual(PASS);
-    expect(fetchAccessPass).toHaveBeenCalledWith('token');
-    expect(refreshServerEntitlement).not.toHaveBeenCalled();
+    expect(subscriberPass).toHaveBeenCalledWith('token');
+    expect(serverEntitlementRefreshed).not.toHaveBeenCalled();
   });
 
   it('has none without a token', async () => {
     await expect(loadAccessPass(async () => null)).resolves.toBeNull();
-    expect(fetchAccessPass).not.toHaveBeenCalled();
+    expect(subscriberPass).not.toHaveBeenCalled();
   });
 
   it('asks the server to check RevenueCat when it knows of no subscription, then asks once more', async () => {
-    jest.mocked(fetchAccessPass).mockRejectedValueOnce(refused()).mockResolvedValueOnce(PASS);
-    jest.mocked(refreshServerEntitlement).mockResolvedValueOnce({ active: true });
+    jest.mocked(subscriberPass).mockReturnValueOnce(Effect.fail(refused())).mockReturnValueOnce(Effect.succeed(PASS));
+    jest.mocked(serverEntitlementRefreshed).mockReturnValueOnce(Effect.succeed({ active: true }));
     await expect(loadAccessPass(async () => 'token')).resolves.toEqual(PASS);
-    expect(fetchAccessPass).toHaveBeenCalledTimes(2);
+    expect(subscriberPass).toHaveBeenCalledTimes(2);
+  });
+
+  it('does not request a second pass for an account replaced during the refresh', async () => {
+    const refresh = deferred<{ active: boolean }>();
+    const started = deferred();
+    setAccessPassSource(async () => PASS);
+    jest.mocked(subscriberPass).mockReturnValueOnce(Effect.fail(refused()));
+    jest.mocked(serverEntitlementRefreshed).mockReturnValueOnce(Effect.promise(() => {
+      started.resolve();
+      return refresh.promise;
+    }));
+    const pending = loadAccessPass(async () => 'token');
+    await started.promise;
+    setAccessPassSource(null);
+    refresh.resolve({ active: true });
+    await expect(pending).resolves.toBeNull();
+    expect(subscriberPass).toHaveBeenCalledTimes(1);
+  });
+
+  it('passes through a Clerk failure even when the error looks like a refusal', async () => {
+    const error = refused();
+    await expect(loadAccessPass(async () => { throw error; })).rejects.toBe(error);
+    expect(subscriberPass).not.toHaveBeenCalled();
   });
 
   it('has none when RevenueCat finds no subscription either', async () => {
-    jest.mocked(fetchAccessPass).mockRejectedValueOnce(refused());
-    jest.mocked(refreshServerEntitlement).mockResolvedValueOnce({ active: false });
+    jest.mocked(subscriberPass).mockReturnValueOnce(Effect.fail(refused()));
+    jest.mocked(serverEntitlementRefreshed).mockReturnValueOnce(Effect.succeed({ active: false }));
     await expect(loadAccessPass(async () => 'token')).resolves.toBeNull();
-    expect(fetchAccessPass).toHaveBeenCalledTimes(1);
+    expect(subscriberPass).toHaveBeenCalledTimes(1);
   });
 
   it('has none when the server does not accept the token', async () => {
-    jest.mocked(fetchAccessPass).mockRejectedValueOnce(new MeetCalApiError('access pass failed with 401', 401, ''));
+    jest.mocked(subscriberPass).mockReturnValueOnce(Effect.fail(new MeetCalApiError('access pass failed with 401', 401, '')));
     await expect(loadAccessPass(async () => 'token')).resolves.toBeNull();
   });
 
   it('has none when the server still refuses after the check', async () => {
-    jest.mocked(fetchAccessPass).mockRejectedValueOnce(refused()).mockRejectedValueOnce(refused());
-    jest.mocked(refreshServerEntitlement).mockResolvedValueOnce({ active: true });
+    jest.mocked(subscriberPass).mockReturnValueOnce(Effect.fail(refused())).mockReturnValueOnce(Effect.fail(refused()));
+    jest.mocked(serverEntitlementRefreshed).mockReturnValueOnce(Effect.succeed({ active: true }));
     await expect(loadAccessPass(async () => 'token')).resolves.toBeNull();
   });
 
   it.each([500, 503])('says the subscription could not be checked when the server answers %s', async (status) => {
-    jest.mocked(fetchAccessPass).mockRejectedValueOnce(refused());
-    jest.mocked(refreshServerEntitlement).mockRejectedValueOnce(new MeetCalApiError(`entitlement failed with ${status}`, status, ''));
+    jest.mocked(subscriberPass).mockReturnValueOnce(Effect.fail(refused()));
+    jest.mocked(serverEntitlementRefreshed).mockReturnValueOnce(Effect.fail(new MeetCalApiError(`entitlement failed with ${status}`, status, '')));
     await expect(loadAccessPass(async () => 'token')).rejects.toBeInstanceOf(SubscriptionUnchecked);
   });
 
   it('says the subscription could not be checked when the server is still checking after the wait', async () => {
-    jest.mocked(fetchAccessPass).mockRejectedValueOnce(refused());
-    jest.mocked(refreshServerEntitlement).mockRejectedValueOnce(new MeetCalApiTimeoutError('POST', '/users/me/entitlement', 7000));
+    jest.mocked(subscriberPass).mockReturnValueOnce(Effect.fail(refused()));
+    jest.mocked(serverEntitlementRefreshed).mockReturnValueOnce(Effect.fail(new MeetCalApiTimeoutError('POST', '/users/me/entitlement', 7000)));
     await expect(loadAccessPass(async () => 'token')).rejects.toBeInstanceOf(SubscriptionUnchecked);
   });
 
   it('passes on a request that got no answer', async () => {
-    jest.mocked(fetchAccessPass).mockRejectedValueOnce(new Error('offline'));
+    jest.mocked(subscriberPass).mockReturnValueOnce(reading(() => { throw new Error('offline'); }));
     await expect(loadAccessPass(async () => 'token')).rejects.toThrow('offline');
-    expect(refreshServerEntitlement).not.toHaveBeenCalled();
+    expect(serverEntitlementRefreshed).not.toHaveBeenCalled();
   });
 });
 

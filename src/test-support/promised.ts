@@ -1,6 +1,8 @@
 import * as Effect from 'effect/Effect';
 
 import type { AthleteBests } from '@/data/types/athletes';
+import { serverEntitlementRefreshed, subscriberPass } from '@/lib/api/entitlement-api';
+import { apiTokenRevoked, siriTokenIssued } from '@/lib/api/siri-tokens-api';
 import { clubMeets, clubMeetStats, clubNamesTagged } from '@/lib/api/clubs-api';
 import { freshMeetPackage, meetPackageUnlessUnchanged } from '@/lib/api/meet-package-api';
 import {
@@ -57,6 +59,11 @@ import { promised } from '@/lib/effects';
 import { sessionsCommitted, storedSessions, storedSessionsRemoved } from '@/lib/saved-sessions-store';
 import { sessionEditsRecorded, sessionEditTimes, sessionsResetRecorded } from '@/lib/session-edit-times';
 import { promising } from '@/test-support/promising';
+
+export const fetchAccessPass = promising(subscriberPass);
+export const refreshServerEntitlement = promising(serverEntitlementRefreshed);
+export const issueSiriToken = promising(siriTokenIssued);
+export const revokeApiToken = promising(apiTokenRevoked);
 
 export const saveAthleteHistoryBatch = promising(athleteHistoriesSaved);
 export const findAthleteNamesWithoutHistory = promising(namesWithoutHistory);

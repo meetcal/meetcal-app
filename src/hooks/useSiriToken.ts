@@ -3,7 +3,8 @@ import { useEffect, useEffectEvent } from 'react';
 import { AppState, Platform } from 'react-native';
 
 import { useSubscription } from '@/contexts/SubscriptionContext';
-import { syncSiriToken } from '@/lib/siri-token';
+import { promised } from '@/lib/effects';
+import { siriTokenSynced } from '@/lib/siri-token';
 
 export function useSiriToken(): void {
   const { isLoaded, isSignedIn, userId, getToken } = useAuth();
@@ -13,7 +14,7 @@ export function useSiriToken(): void {
 
   const sync = useEffectEvent(() => {
     if (Platform.OS !== 'ios') return;
-    void syncSiriToken({ isLoaded, userId: signedInUser, subscribed, getClerkToken: () => getToken() });
+    void promised(siriTokenSynced({ isLoaded, userId: signedInUser, subscribed, getClerkToken: () => getToken() }));
   });
 
   useEffect(() => {
