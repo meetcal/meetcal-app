@@ -191,9 +191,11 @@ const sampledStatus = Effect.suspend(() => {
   return joined(checks, 'reachability', checked(nextStatus));
 });
 
-const networkStatus = Effect.suspend(() =>
-  lastPending ? Effect.andThen(Deferred.await(lastPending), sampledStatus) : sampledStatus,
-);
+const reportsSettled = Effect.gen(function* () {
+  while (lastPending) yield* Deferred.await(lastPending);
+});
+
+const networkStatus = Effect.andThen(reportsSettled, sampledStatus);
 
 const available = (status: Reachability | null) => (status ?? requestFallback) !== 'offline';
 const confirmed = () => confirmedAt !== null && recent(confirmedAt);
@@ -202,8 +204,8 @@ export const networkAvailable = networkStatus.pipe(Effect.map(available));
 
 const serverReached = (lost: Deferred.Deferred<boolean | null>) =>
   Effect.tryPromise((signal) => callApi({ ...SERVER_PING, signal })).pipe(
+    Effect.flatMap((answer) => answer === 1 ? Effect.as(reportsSettled, true) : Effect.succeed(null)),
     Effect.timeout(REACHABILITY_TIMEOUT_MS),
-    Effect.map((answer) => (answer === 1 ? true : null)),
     Effect.raceFirst(Deferred.await(lost)),
     Effect.map((online) => {
       if (lost !== confirmationLost) return latest?.status === 'offline' ? false : null;

@@ -142,6 +142,30 @@ describe("confirmation before account changes and cache clears", () => {
     expect(ping).toHaveBeenCalledTimes(1);
   });
 
+  it.each([
+    ["disconnect", false],
+    ["uncertain report", null],
+    ["stale echo", true],
+  ] as const)("settles a pending %s before accepting a simultaneous successful ping", async (event, expected) => {
+    const stale = echoedRefresh();
+    NetInfo.refresh.mockReturnValue(stale.promise);
+    const initial = readNetwork();
+    report(ONLINE);
+    await expect(initial).resolves.toBe(true);
+    const response = deferred<number>();
+    ping.mockReturnValue(response.promise);
+    const checking = observeNetwork();
+    await until(() => ping.mock.calls.length === 1);
+    if (event === "stale echo") stale.resolve(OFFLINE);
+    else report(event === "disconnect" ? OFFLINE : { isInternetReachable: null });
+    response.resolve(1);
+    await expect(checking).resolves.toBe(expected);
+    await expect(observeNetwork()).resolves.toBe(expected);
+    expect(ping).toHaveBeenCalledTimes(1);
+    if (event !== "stale echo") stale.resolve(ONLINE);
+    await flushPromises();
+  });
+
   it("ignores a superseded native refresh echo while confirming a newer connection", async () => {
     const stale = echoedRefresh();
     NetInfo.refresh.mockReturnValue(stale.promise);
