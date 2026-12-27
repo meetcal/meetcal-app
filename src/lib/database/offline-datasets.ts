@@ -80,6 +80,7 @@ export const meetDownloaded = Effect.fnUntraced(function* (
   yield* wanted;
   yield* attempting(() => prefetchMeetData(meet.name, options));
   yield* wanted;
-  yield* downloadRecorded(meet.name, meet.endDate ?? undefined, meet);
+  const { name, endDate, currentDates, previous } = meet;
+  yield* downloadRecorded(name, endDate ?? undefined, currentDates && { currentDates, previous });
   yield* wanted;
 });
