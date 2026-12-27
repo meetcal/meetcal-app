@@ -2,6 +2,7 @@ import { meetTimeZoneOrNull } from '@/data/meets/config';
 import type { MeetName } from '@/data/types/meet';
 import { getServerClockSample, MAX_PLAUSIBLE_CLOCK_SKEW_MS, type ServerClockSample } from '@/lib/api/server-clock';
 import { exactAlarmsFromStatus, readExactAlarmStatus } from '@/lib/exact-alarms';
+import { promised } from '@/lib/effects';
 import { devLog } from '@/lib/logger';
 import { getMeetSchedule } from '@/lib/database/meet-data-reads';
 import {
@@ -171,7 +172,7 @@ export const defaultReminderSyncDeps: ReminderSyncDeps = {
   now: () => new Date(),
   permissionGranted: isPermissionGranted,
   clockSkewMs: () => reminderClockSkewMs(getServerClockSample()),
-  timeZoneFor: meetTimeZoneOrNull,
+  timeZoneFor: (meet) => promised(meetTimeZoneOrNull(meet)),
   readSchedule: (meet) => getMeetSchedule(meet),
   exactAlarms: async () => exactAlarmsFromStatus(await readExactAlarmStatus()),
   armedReminders: () => (Platform.OS === 'android' ? armedSinceAppStart : null),

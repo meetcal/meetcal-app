@@ -1,7 +1,10 @@
+import * as Effect from "effect/Effect";
 import { clearMeetConfigCache } from "@/data/meets/config";
-import { fetchUserPreferences } from "@/lib/api/user-preferences-api";
-import { findExpiredSessionIds, pruneStartedSessions } from "@/lib/saved-sessions-prune";
+import { mockFetchUserPreferences } from "@/test-support/mocked-user-preferences";
+import { findExpiredSessionIds, pruneStartedSessions } from "@/test-support/promised-prune";
 import { fetchMeetByName } from "@/lib/database/meets-fetch";
+import { promised } from "@/lib/effects";
+import { expiredSessionIds } from "@/lib/saved-sessions-prune";
 import type { SavedSession } from "@/lib/saved-sessions-store";
 import { UNUSABLE_SESSION_STARTS } from "@/test-support/unusable-session-starts";
 
@@ -11,18 +14,13 @@ let mockServerClock: () => { skewMs: number; sampledAt: number } | null = () => 
   skewMs: 0,
   sampledAt: Date.now(),
 });
-jest.mock("@/lib/api/user-preferences-api", () => ({
-  fetchUserPreferences: jest.fn(async () => ({ auto_unsave_started_sessions: true })),
-}));
+jest.mock("@/lib/api/user-preferences-api", () => jest.requireActual<typeof import("@/test-support/mocked-user-preferences")>("@/test-support/mocked-user-preferences").mockedUserPreferencesApi);
 jest.mock("@/lib/api/server-clock", () => ({
-  refreshServerClock: async () => mockServerClock(),
+  serverClockRefreshed: jest.requireActual<typeof import("effect/Effect")>("effect/Effect").sync(() => mockServerClock()),
   MAX_PLAUSIBLE_CLOCK_SKEW_MS: 15 * 60 * 1000,
 }));
 
 const mockFetchMeetByName = jest.mocked(fetchMeetByName);
-const mockFetchUserPreferences = fetchUserPreferences as jest.MockedFunction<
-  typeof fetchUserPreferences
->;
 
 const NOW = new Date("2099-06-20T12:00:00.000Z");
 
@@ -46,12 +44,18 @@ beforeEach(() => {
   jest.clearAllMocks();
   clearMeetConfigCache();
   mockServerClock = () => ({ skewMs: 0, sampledAt: Date.now() });
+  mockFetchUserPreferences.mockResolvedValue({ auto_unsave_started_sessions: true });
   mockFetchMeetByName.mockResolvedValue({
     time: { timeZoneIdentifier: "America/New_York" },
   } as never);
 });
 
 describe("findExpiredSessionIds", () => {
+  it("looks nothing up for a session with no saved time when there is no schedule to read", async () => {
+    await expect(findExpiredSessionIds([session("untimed", "")], NOW)).resolves.toEqual([]);
+    expect(mockFetchMeetByName).not.toHaveBeenCalled();
+  });
+
   it("returns sessions at least two hours past their start", async () => {
     const ids = await findExpiredSessionIds(
       [
@@ -105,6 +109,11 @@ describe("findExpiredSessionIds", () => {
     expect(ids).toEqual([]);
   });
 
+  it("keeps a meet's rows when its config has no time at all", async () => {
+    mockFetchMeetByName.mockResolvedValueOnce({ name: "Meet A" } as never);
+    await expect(findExpiredSessionIds([session("a1", "4:00 AM")], NOW)).resolves.toEqual([]);
+  });
+
   it("keeps a meet's rows when its config has no time zone", async () => {
     mockFetchMeetByName.mockResolvedValueOnce({ time: { timeZoneIdentifier: "" } } as never);
     const ids = await findExpiredSessionIds(
@@ -153,6 +162,25 @@ describe("pruneStartedSessions", () => {
     expect(d.removeSession).toHaveBeenCalledTimes(1);
   });
 
+  it("stops removing once the account leaves mid-prune", async () => {
+    let active = true;
+    const d = deps({
+      isActive: () => active,
+      readStoredSessions: async () => [expired, { ...expired, id: "old-2" }],
+      removeSession: jest.fn(async () => {
+        active = false;
+        return true;
+      }),
+    });
+    await pruneStartedSessions(d);
+    expect(d.removeSession).toHaveBeenCalledTimes(1);
+  });
+
+  it("fails when the saved sessions cannot be read", async () => {
+    const d = deps({ readStoredSessions: async () => { throw new Error("disk"); } });
+    await expect(pruneStartedSessions(d)).rejects.toThrow("disk");
+  });
+
   it("does nothing when the preference is off", async () => {
     mockFetchUserPreferences.mockResolvedValueOnce({ auto_unsave_started_sessions: false } as never);
     const d = deps();
@@ -168,6 +196,17 @@ describe("pruneStartedSessions", () => {
     expect(mockFetchUserPreferences).not.toHaveBeenCalled();
     expect(noUser.removeSession).not.toHaveBeenCalled();
     expect(otherToken.removeSession).not.toHaveBeenCalled();
+  });
+
+  it("skips pruning when the preferences cannot be read", async () => {
+    const errorSpy = jest.spyOn(console, "error").mockImplementation(() => {});
+    const failure = new Error("offline");
+    mockFetchUserPreferences.mockRejectedValueOnce(failure);
+    const d = deps();
+    await expect(pruneStartedSessions(d)).resolves.toBeUndefined();
+    expect(d.removeSession).not.toHaveBeenCalled();
+    expect(errorSpy).toHaveBeenCalledWith("pruneStartedSessions: failed to fetch preferences", failure);
+    errorSpy.mockRestore();
   });
 
   it("skips pruning when Clerk throws", async () => {
@@ -362,5 +401,10 @@ describe("findExpiredSessionIds with the current schedule", () => {
       },
     );
     expect(ids).toEqual(["a"]);
+  });
+
+  it("falls back to the saved time when reading the schedule breaks", async () => {
+    const readSchedule = () => Effect.sync(() => { throw new TypeError("not a function"); });
+    await expect(promised(expiredSessionIds([session("a", "5:00 AM")], NOW, readSchedule))).resolves.toEqual(["a"]);
   });
 });

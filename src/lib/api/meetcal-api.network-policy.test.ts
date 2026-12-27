@@ -1,12 +1,11 @@
 import { MeetCalApiError, MeetCalApiTimeoutError } from './meetcal-api';
 import { clearHttpValidatorCache } from './revalidated-reads';
-import { patchAutoUnsavePreference } from './user-preferences-api';
 import { READ_MAX_ATTEMPTS, REQUEST_INACTIVITY_TIMEOUT_MS } from './network-policy';
 import { resetServerClockForTests } from './server-clock';
 import { setApiTransportForTests, TransportRequestError, type ApiCall } from './transport';
 import { resetAccessPassSourceForTests, setAccessPassSource } from './premium-queries';
 import { subscribeTestUser } from '@/test-support/subscriber';
-import { fetchApiClubMeets } from '@/test-support/promised';
+import { fetchApiClubMeets, patchAutoUnsavePreference } from '@/test-support/promised';
 
 beforeEach(subscribeTestUser);
 

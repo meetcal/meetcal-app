@@ -1,4 +1,7 @@
+import * as Effect from 'effect/Effect';
+
 import { MeetConfig, MeetName } from '../types/meet';
+import { attempting, bugsAsFailures } from '@/lib/effects';
 import { fetchMeetByName } from '@/lib/database/meets-fetch';
 import { formatTo12Hour } from '@/utils/time';
 import { formatVenueLocation } from '@/lib/venue-address';
@@ -42,13 +45,12 @@ export async function getMeetConfig(meetName: MeetName): Promise<MeetConfig> {
   return config;
 }
 
-export async function meetTimeZoneOrNull(meetName: MeetName): Promise<string | null> {
-  try {
-    return resolvedMeetTimeZone(await getMeetConfig(meetName));
-  } catch {
-    return null;
-  }
-}
+export const meetTimeZoneOrNull = (meetName: MeetName): Effect.Effect<string | null> =>
+  attempting(() => getMeetConfig(meetName)).pipe(
+    Effect.map(resolvedMeetTimeZone),
+    bugsAsFailures,
+    Effect.catch(() => Effect.succeed(null)),
+  );
 
 export function formatTimeWithZone(timeStr: string, meet: MeetName, dateYmd: string): string {
   const config = meetConfigCache.get(meet)?.config;

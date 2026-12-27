@@ -1,7 +1,11 @@
+import * as Effect from 'effect/Effect';
+
 import { meetTimeZoneOrNull } from '@/data/meets/config';
 import { MeetName } from '@/data/types/meet';
-import { fetchUserPreferences } from '@/lib/api/user-preferences-api';
-import { refreshServerClock, MAX_PLAUSIBLE_CLOCK_SKEW_MS } from '@/lib/api/server-clock';
+import { userPreferences } from '@/lib/api/user-preferences-api';
+import { MAX_PLAUSIBLE_CLOCK_SKEW_MS, serverClockRefreshed } from '@/lib/api/server-clock';
+import { loggedAs } from '@/lib/device-storage';
+import { attempting, bugsAsFailures } from '@/lib/effects';
 import { devLog } from '@/lib/logger';
 import { buildSessionScheduleLookup, withScheduleTimes } from '@/lib/saved-schedule-lookup';
 import { tokenBelongsTo } from '@/lib/token-claims';
@@ -11,11 +15,24 @@ import type { Schedule } from '@/types/schedule';
 import { hasSessionPassedAutoUnsaveWindow } from '@/utils/time';
 import { sessionStartMs } from '@/utils/timezone';
 
-export async function findExpiredSessionIds(
-  sessions: SavedSession[],
-  now: Date,
-  readSchedule?: (meet: MeetName) => Promise<Schedule>,
-): Promise<string[]> {
+type ReadSchedule = (meet: MeetName) => Effect.Effect<Schedule, Error>;
+
+const NO_SCHEDULE: Schedule = [];
+
+const scheduleLookup = (meet: MeetName, readSchedule: ReadSchedule | undefined) =>
+  (readSchedule?.(meet) ?? Effect.succeed(NO_SCHEDULE)).pipe(
+    bugsAsFailures,
+    Effect.catch(() => Effect.succeed(NO_SCHEDULE)),
+    Effect.map((schedule) => (schedule.length > 0 ? buildSessionScheduleLookup(schedule) : null)),
+  );
+
+function latestStartMs(session: SavedSession, lookup: Map<string, SessionScheduleLookup> | null, timeZone: string, savedStart: number | null) {
+  const scheduled = withScheduleTimes(session, lookup);
+  const scheduleStart = scheduled === session ? null : sessionStartMs(scheduled, timeZone);
+  return savedStart === null ? scheduleStart : Math.max(savedStart, scheduleStart ?? savedStart);
+}
+
+export const expiredSessionIds = Effect.fnUntraced(function* (sessions: SavedSession[], now: Date, readSchedule?: ReadSchedule) {
   const timeZoneByMeet = new Map<MeetName, string | null>();
   const lookupByMeet = new Map<MeetName, Map<string, SessionScheduleLookup> | null>();
   const expiredIds: string[] = [];
@@ -26,7 +43,7 @@ export async function findExpiredSessionIds(
 
     let timeZone = timeZoneByMeet.get(session.meet);
     if (timeZone === undefined) {
-      timeZone = await meetTimeZoneOrNull(session.meet);
+      timeZone = yield* meetTimeZoneOrNull(session.meet);
       timeZoneByMeet.set(session.meet, timeZone);
     }
     if (timeZone === null) continue;
@@ -36,81 +53,67 @@ export async function findExpiredSessionIds(
 
     let lookup = lookupByMeet.get(session.meet);
     if (lookup === undefined) {
-      const schedule = readSchedule
-        ? await readSchedule(session.meet).catch(() => [] as Schedule)
-        : [];
-      lookup = schedule.length > 0 ? buildSessionScheduleLookup(schedule) : null;
+      lookup = yield* scheduleLookup(session.meet, readSchedule);
       lookupByMeet.set(session.meet, lookup);
     }
-    const scheduled = withScheduleTimes(session, lookup);
-    const scheduleStart = scheduled === session ? null : sessionStartMs(scheduled, timeZone);
-    const latestStart =
-      savedStart === null ? scheduleStart : Math.max(savedStart, scheduleStart ?? savedStart);
-    if (latestStart === null) continue;
-
-    if (hasSessionPassedAutoUnsaveWindow(new Date(latestStart), now)) {
-      expiredIds.push(session.id);
-    }
+    const latestStart = latestStartMs(session, lookup, timeZone, savedStart);
+    if (latestStart !== null && hasSessionPassedAutoUnsaveWindow(new Date(latestStart), now)) expiredIds.push(session.id);
   }
   return expiredIds;
-}
+});
 
 export interface PruneStartedSessionsDeps {
   clerkUserId: string | null | undefined;
   isSubscribed: () => boolean | null;
   isActive: (userId: string) => boolean;
   getToken: () => Promise<string | null>;
-  readStoredSessions: () => Promise<SavedSession[]>;
-  removeSession: (sessionId: string) => Promise<boolean>;
-  readSchedule?: (meet: MeetName) => Promise<Schedule>;
+  readStoredSessions: () => Effect.Effect<SavedSession[], Error>;
+  removeSession: (sessionId: string) => Effect.Effect<boolean, Error>;
+  readSchedule?: ReadSchedule;
 }
 
-export async function pruneStartedSessions(deps: PruneStartedSessionsDeps): Promise<void> {
+const autoUnsaveIsOn = (token: string) =>
+  userPreferences(token).pipe(
+    Effect.map((preferences) => preferences.auto_unsave_started_sessions),
+    bugsAsFailures,
+    Effect.catch(loggedAs<boolean>(false, 'pruneStartedSessions: failed to fetch preferences')),
+  );
+
+const trustedSkewMs = Effect.fnUntraced(function* (requestedAt: number) {
+  const clock = yield* serverClockRefreshed;
+  if (!clock || clock.sampledAt < requestedAt) {
+    devLog('pruneStartedSessions: no fresh server clock sample, skipping');
+    return null;
+  }
+  if (Math.abs(clock.skewMs) > MAX_PLAUSIBLE_CLOCK_SKEW_MS) {
+    devLog('pruneStartedSessions: device clock is off by', clock.skewMs, 'ms, skipping');
+    return null;
+  }
+  return clock.skewMs;
+});
+
+export const startedSessionsPruned = Effect.fnUntraced(function* (deps: PruneStartedSessionsDeps) {
   if (!deps.clerkUserId || deps.isSubscribed() !== true) return;
   const userId = deps.clerkUserId;
   const stillThisUser = () => deps.isActive(userId);
 
-  let token: string | null = null;
-  try {
-    token = await deps.getToken();
-  } catch (tokenError) {
-    console.error('pruneStartedSessions: Clerk getToken() failed', tokenError);
-    return;
-  }
+  const token = yield* attempting(deps.getToken).pipe(
+    Effect.catch(loggedAs(null, 'pruneStartedSessions: Clerk getToken() failed')),
+  );
   if (!token || !stillThisUser() || !tokenBelongsTo(token, userId)) return;
 
-  let autoUnsaveEnabled = false;
   const requestedAt = Date.now();
-  try {
-    const prefs = await fetchUserPreferences(token);
-    autoUnsaveEnabled = prefs.auto_unsave_started_sessions;
-  } catch (error) {
-    console.error('pruneStartedSessions: failed to fetch preferences', error);
-    return;
-  }
-  if (!autoUnsaveEnabled || !stillThisUser()) return;
+  if (!(yield* autoUnsaveIsOn(token)) || !stillThisUser()) return;
 
-  const clock = await refreshServerClock();
-  if (!clock || clock.sampledAt < requestedAt) {
-    devLog('pruneStartedSessions: no fresh server clock sample, skipping');
-    return;
-  }
-  if (Math.abs(clock.skewMs) > MAX_PLAUSIBLE_CLOCK_SKEW_MS) {
-    devLog('pruneStartedSessions: device clock is off by', clock.skewMs, 'ms, skipping');
-    return;
-  }
+  const skewMs = yield* trustedSkewMs(requestedAt);
+  if (skewMs === null) return;
 
-  const sessions = await deps.readStoredSessions();
+  const sessions = yield* deps.readStoredSessions();
   if (sessions.length === 0 || !stillThisUser()) return;
 
-  const expiredIds = await findExpiredSessionIds(
-    sessions,
-    new Date(Date.now() + clock.skewMs),
-    deps.readSchedule,
-  );
-
+  const expiredIds = yield* expiredSessionIds(sessions, new Date(Date.now() + skewMs), deps.readSchedule);
   for (const id of expiredIds) {
     if (!stillThisUser() || deps.isSubscribed() !== true) return;
-    await deps.removeSession(id);
+    yield* deps.removeSession(id);
   }
-}
+});
