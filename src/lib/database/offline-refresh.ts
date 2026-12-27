@@ -1,23 +1,12 @@
 import * as Effect from 'effect/Effect';
 import * as Result from 'effect/Result';
 
-import { attempting, bugsAsFailures, promised, thrownError } from '@/lib/effects';
+import { bugsAsFailures, thrownError } from '@/lib/effects';
 import { isNetworkAvailable } from '@/lib/networkUtils';
-import { meetDownloaded } from '@/lib/database/offline-datasets';
+import { meetDownloaded, type RefreshableDownload, type RefreshableMeet } from '@/lib/database/offline-datasets';
 import { SUBSCRIPTION_UNCHECKED_MESSAGE, SubscriptionUnchecked } from '@/lib/subscription-unchecked';
 import type { ClearEpoch } from './offline-clears';
 import { PrefetchCancelledError } from './prefetch-requests';
-
-export type RefreshableDownload = {
-  id: string;
-  title: string;
-  download: () => Promise<void>;
-};
-
-export type RefreshableMeet = {
-  name: string;
-  endDate?: string | null;
-};
 
 export type OfflineRefreshResult =
   | { status: 'offline' }
@@ -39,7 +28,7 @@ export const offlineDownloadsRefreshed = Effect.fnUntraced(function* (
   requestedAt: ClearEpoch,
 ) {
   const steps = [
-    ...items.map(({ title, download }) => ({ title, refreshed: attempting(download) })),
+    ...items.map(({ title, download }) => ({ title, refreshed: download })),
     ...meets.map((meet) => ({ title: meet.name, refreshed: meetDownloaded(meet, requestedAt, { forceHistoryRefresh: true }) })),
   ];
 
@@ -66,14 +55,6 @@ export const offlineDownloadsRefreshed = Effect.fnUntraced(function* (
 
   return { status: 'done', refreshed, failed, connectionLost: false, subscriptionUnchecked } satisfies OfflineRefreshResult;
 });
-
-export function refreshOfflineDownloads(
-  items: readonly RefreshableDownload[],
-  meets: readonly RefreshableMeet[],
-  requestedAt: ClearEpoch,
-): Promise<OfflineRefreshResult> {
-  return promised(offlineDownloadsRefreshed(items, meets, requestedAt));
-}
 
 function listTitles(titles: readonly string[]): string {
   const shown = titles.slice(0, REFRESH_FAILURES_LISTED);

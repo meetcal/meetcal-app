@@ -4,10 +4,9 @@ import { bestsLoaded, storedBestsFor } from "@/lib/athlete-bests";
 import { meetPackageIngested } from "@/lib/database/meet-package-ingest";
 import { PACKAGE_MEET, athleteRow } from "@/test-support/wire-rows";
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import { clearAllAthleteHistory } from "@/lib/database/athlete-history-clears";
 import { athleteBestsSaved, ATHLETE_BESTS_RECHECK_TTL_MS, ATHLETE_BESTS_TTL_MS, isAthleteBestsFresh, recallBests, storedAthleteBests } from "@/lib/database/athlete-bests-store";
 import { clearStorage, failNextWriteOf, isStored, storeItem, storedKeys } from "@/test-support/stored";
-import { getStoredAthleteBestsForNames, saveAthleteBestsBatch } from "@/test-support/promised";
+import { clearAllAthleteHistory, getStoredAthleteBestsForNames, saveAthleteBestsBatch } from "@/test-support/promised";
 
 let mockTrustedNow: () => Date | null = () => new Date();
 

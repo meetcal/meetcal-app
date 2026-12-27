@@ -1,11 +1,15 @@
+import * as Effect from "effect/Effect";
+import { attempting } from "@/lib/effects";
+import { promising } from "@/test-support/promising";
 import {
   describeOfflineRefresh,
-  refreshOfflineDownloads,
+  offlineDownloadsRefreshed,
   REFRESH_FAILURES_LISTED,
 } from "@/lib/database/offline-refresh";
 import { captureClearEpoch, runMeetClear } from "@/lib/database/offline-clears";
 import { SUBSCRIPTION_UNCHECKED_MESSAGE, SubscriptionUnchecked } from "@/lib/subscription-unchecked";
 
+const refreshOfflineDownloads = promising(offlineDownloadsRefreshed);
 const mockIsNetworkAvailable = jest.fn<Promise<boolean>, []>(async () => true);
 jest.mock("@/lib/networkUtils", () => ({
   isNetworkAvailable: () => mockIsNetworkAvailable(),
@@ -54,8 +58,8 @@ describe("refreshOfflineDownloads", () => {
 
     const result = await refreshOfflineDownloads(
       [
-        { id: "standards", title: "Standards", download: step("Standards") },
-        { id: "records", title: "Records", download: step("Records", true) },
+        { id: "standards", title: "Standards", download: attempting(step("Standards")) },
+        { id: "records", title: "Records", download: attempting(step("Records", true)) },
       ],
       [{ name: "Meet A", endDate: "2099-06-22" }, { name: "Meet B" }],
       captureClearEpoch(),
@@ -76,7 +80,7 @@ describe("refreshOfflineDownloads", () => {
 
   it("logs what went wrong with a download", async () => {
     const error = new Error("down");
-    await refreshOfflineDownloads([{ id: "a", title: "A", download: () => Promise.reject(error) }], [], captureClearEpoch());
+    await refreshOfflineDownloads([{ id: "a", title: "A", download: Effect.fail(error) }], [], captureClearEpoch());
 
     const [message, details] = jest.mocked(console.error).mock.calls[0]!;
     expect(message).toBe("Offline refresh item failed:");
@@ -111,8 +115,8 @@ describe("refreshOfflineDownloads", () => {
   it("remembers that a subscription could not be checked when a later download fails for another reason", async () => {
     const result = await refreshOfflineDownloads(
       [
-        { id: "a", title: "A", download: () => Promise.reject(new SubscriptionUnchecked()) },
-        { id: "b", title: "B", download: () => Promise.reject(new Error("disk")) },
+        { id: "a", title: "A", download: Effect.fail(new SubscriptionUnchecked()) },
+        { id: "b", title: "B", download: Effect.fail(new Error("disk")) },
       ],
       [],
       captureClearEpoch(),
@@ -126,7 +130,7 @@ describe("refreshOfflineDownloads", () => {
     const download = jest.fn(async () => {});
 
     await expect(
-      refreshOfflineDownloads([{ id: "a", title: "A", download }], [{ name: "Meet A" }], captureClearEpoch()),
+      refreshOfflineDownloads([{ id: "a", title: "A", download: attempting(download) }], [{ name: "Meet A" }], captureClearEpoch()),
     ).resolves.toEqual({ status: "offline" });
     expect(download).not.toHaveBeenCalled();
     expect(mockPrefetchMeetData).not.toHaveBeenCalled();
@@ -138,8 +142,8 @@ describe("refreshOfflineDownloads", () => {
 
     const result = await refreshOfflineDownloads(
       [
-        { id: "a", title: "A", download: async () => { throw new Error("Network request failed"); } },
-        { id: "b", title: "B", download: second },
+        { id: "a", title: "A", download: Effect.fail(new Error("Network request failed")) },
+        { id: "b", title: "B", download: attempting(second) },
       ],
       [{ name: "Meet A" }],
       captureClearEpoch(),

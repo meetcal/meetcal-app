@@ -2,7 +2,7 @@ import * as Effect from 'effect/Effect';
 import * as Result from 'effect/Result';
 
 import { cachedMeetsListCleared } from '@/lib/database/meet-cache-eviction';
-import { claimOfflineBulk, releaseOfflineBulk } from '@/lib/database/offline-activity';
+import { withOfflineBulk } from '@/lib/database/offline-activity';
 import { browseCachesCleared } from '@/lib/database/offline-cache';
 import { offlineDownloadsRefreshed } from '@/lib/database/offline-refresh';
 import { allAthleteHistoryCleared } from '@/lib/database/athlete-history-clears';
@@ -68,8 +68,7 @@ const cacheClearedAndRefilled = Effect.fnUntraced(function* (deps: ClearCacheDep
 
 const cacheCleared = Effect.fnUntraced(function* (deps: ClearCacheDeps) {
   if (!(yield* Effect.promise(() => isNetworkAvailable()))) return { status: 'offline' } satisfies ClearCacheOutcome;
-  if (claimOfflineBulk('delete') !== 'claimed') return { status: 'busy' } satisfies ClearCacheOutcome;
-  return yield* cacheClearedAndRefilled(deps).pipe(Effect.ensuring(Effect.sync(() => releaseOfflineBulk('delete'))));
+  return yield* withOfflineBulk('delete', cacheClearedAndRefilled(deps), () => Effect.succeed({ status: 'busy' } satisfies ClearCacheOutcome));
 });
 
 export function clearCachedMeetData(deps: ClearCacheDeps): Promise<ClearCacheOutcome> {

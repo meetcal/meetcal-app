@@ -6,6 +6,6 @@ type DownloadsMock = {
 };
 
 export const mockedDownloads = (mocks: () => DownloadsMock) => ({
-  getExplicitlyDownloadedMeetIds: () => mocks().ids(),
+  downloadedMeetIds: attempting(() => mocks().ids()),
   downloadRecorded: (meet: string, endDate?: string) => attempting(() => mocks().record(meet, true, { endDate })),
 });

@@ -1,8 +1,7 @@
 import * as Effect from 'effect/Effect';
 
 import { inTurn } from '@/lib/data/write-chain';
-import { allStorageKeys, loggedAs, tallied, type ClearTally } from '@/lib/device-storage';
-import { promised } from '@/lib/effects';
+import { allStorageKeys, loggedAs, tallied } from '@/lib/device-storage';
 import { forgetBests } from './athlete-bests-store';
 import { allPackageEtagsCleared } from './package-etags';
 import { historyStateForgotten } from './history-download-state';
@@ -128,7 +127,3 @@ const allHistoryRemoved = Effect.gen(function* () {
 });
 
 export const allAthleteHistoryCleared = inTurn(runHistoryClear, allHistoryRemoved).pipe(tallied('Error clearing athlete history:'));
-
-export function clearAllAthleteHistory(): Promise<ClearTally> {
-  return promised(allAthleteHistoryCleared);
-}

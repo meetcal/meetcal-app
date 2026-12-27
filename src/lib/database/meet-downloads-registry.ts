@@ -4,7 +4,6 @@ import { isRecord } from '@/lib/is-record';
 import { MeetName } from '@/data/types/meet';
 import { createWriteChain, inTurn } from '@/lib/data/write-chain';
 import { allStorageKeys, decoding, logged, loggedAs, removeStored, storedText, storeJson } from '@/lib/device-storage';
-import { promised } from '@/lib/effects';
 import { toMeetCalendarDate } from '@/utils/dateTime';
 import { storedSchedule } from './meet-data-reads';
 import { listedEndDates } from './meets-list-cache';
@@ -121,10 +120,6 @@ const meetIdsOf = (downloads: ExplicitMeetDownloads) => new Set(Object.keys(down
 export const downloadedMeetIds = storedDownloads.pipe(Effect.map(meetIdsOf));
 
 export const readableDownloadedMeetIds = readableDownloads.pipe(Effect.map(meetIdsOf));
-
-export function getExplicitlyDownloadedMeetIds(): Promise<Set<string>> {
-  return promised(downloadedMeetIds);
-}
 
 export const recordedDownloads = downloadsRebuiltIfDamaged.pipe(
   Effect.map((downloads) => Object.entries(downloads).map(([meet, { endDate }]) => ({ meet: meet as MeetName, endDate }))),

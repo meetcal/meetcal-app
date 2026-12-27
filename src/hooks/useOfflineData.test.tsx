@@ -1,10 +1,12 @@
+import * as Effect from "effect/Effect";
+import { attempting } from "@/lib/effects";
 import React from "react";
 import { Alert } from "react-native";
 import { act, create } from "react-test-renderer";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { BROWSE_CACHE_KEYS, OFFLINE_CACHE_KEYS } from "@/lib/database/offline-cache";
 import { resetOfflineActivityForTests } from "@/lib/database/offline-activity";
-import { downloadMeetForOffline } from "@/lib/database/offline-datasets";
+import { meetDownloaded } from "@/lib/database/offline-datasets";
 import { useOfflineData } from "@/hooks/useOfflineData";
 import { SUBSCRIPTION_UNCHECKED_MESSAGE, SubscriptionUnchecked } from "@/lib/subscription-unchecked";
 import { describeDownloadStatus, isRowStatusKnown } from "@/utils/offline";
@@ -32,22 +34,10 @@ jest.mock("@/contexts/SelectedMeetContext", () => ({
 const mockFetchStandards = jest.fn(async () => {});
 const mockFetchQualifyingTotals = jest.fn(async () => {});
 jest.mock("@/lib/database/fetch-standards", () => ({
-  downloadStandardsForOffline: () => mockFetchStandards(),
+  standardsDownloaded: jest.requireActual<typeof import("@/lib/effects")>("@/lib/effects").attempting(() => mockFetchStandards()),
 }));
 jest.mock("@/lib/database/fetch-qualifying-totals", () => ({
-  downloadQualifyingTotalsForOffline: () => mockFetchQualifyingTotals(),
-}));
-jest.mock("@/lib/database/fetch-adaptive-records", () => ({
-  downloadAdaptiveRecordsForOffline: jest.fn(),
-}));
-jest.mock("@/lib/database/fetch-records", () => ({
-  downloadRecordsForOffline: jest.fn(),
-}));
-jest.mock("@/lib/database/fetch-wso-records", () => ({
-  downloadWSORecordsForOffline: jest.fn(),
-}));
-jest.mock("@/lib/database/fetchIntlRankings", () => ({
-  downloadIntlRankingsForOffline: jest.fn(),
+  qualifyingTotalsDownloaded: jest.requireActual<typeof import("@/lib/effects")>("@/lib/effects").attempting(() => mockFetchQualifyingTotals()),
 }));
 
 const mockPrefetchMeetData = jest.fn(async (_meet: string, _options?: unknown) => {});
@@ -61,16 +51,16 @@ const mockClearAllAthleteHistory = jest.fn(async () => ({ failed: 0 }));
 const mockMarkMeetExplicitlyDownloaded = jest.fn(async (..._args: unknown[]) => {});
 const mockClearAllMeetData = jest.fn(async () => ({ failed: 0 }));
 jest.mock("@/lib/database/athlete-history-clears", () => ({
-  clearAllAthleteHistory: () => mockClearAllAthleteHistory(),
+  allAthleteHistoryCleared: jest.requireActual<typeof import("@/lib/effects")>("@/lib/effects").attempting(() => mockClearAllAthleteHistory()),
 }));
 jest.mock("@/lib/database/meet-data-clears", () => ({
-  clearMeetData: (meet: string, options?: unknown) => mockClearMeetData(meet, options),
-  clearAllMeetData: () => mockClearAllMeetData(),
+  meetDataCleared: (meet: string, options?: unknown) => jest.requireActual<typeof import("@/lib/effects")>("@/lib/effects").attempting(() => mockClearMeetData(meet, options)),
+  everyMeetCleared: jest.requireActual<typeof import("@/lib/effects")>("@/lib/effects").attempting(() => mockClearAllMeetData()),
 }));
 jest.mock("@/lib/database/meet-downloads-registry", () =>
   jest.requireActual<typeof import("@/test-support/mocked-downloads")>("@/test-support/mocked-downloads").mockedDownloads(() => ({ ids: mockGetExplicitlyDownloadedMeetIds, record: mockMarkMeetExplicitlyDownloaded })),
 );
-jest.mock("@/lib/database/meet-package-health", () => ({ getDownloadSyncTime: async () => 1 }));
+jest.mock("@/lib/database/meet-package-health", () => ({ downloadSyncTime: () => jest.requireActual<typeof import("@/lib/effects")>("@/lib/effects").attempting(async () => 1) }));
 
 type Hook = ReturnType<typeof useOfflineData>;
 let captured: Hook | null = null;
@@ -247,7 +237,7 @@ describe("useOfflineData download", () => {
     [new Error("Network request failed"), "Download Failed", "Check your connection and available storage, then try again."],
   ])("gives the reason a download failed: %s", async (error, title, message) => {
     const tree = await mount();
-    await act(() => captured!.handleDownload("standards", () => Promise.reject(error)));
+    await act(() => captured!.handleDownload("standards", Effect.fail(error)));
     expect(alertSpy).toHaveBeenLastCalledWith(title, message);
     act(() => tree.unmount());
   });
@@ -373,7 +363,7 @@ describe("useOfflineData delete all", () => {
 });
 
 describe("useOfflineData single download", () => {
-  const downloadMeetB = () => downloadMeetForOffline({ name: "Meet B", endDate: "2099-07-02" });
+  const downloadMeetB = meetDownloaded({ name: "Meet B", endDate: "2099-07-02" });
 
   it("marks a meet downloaded, with its end date, only after the download succeeds", async () => {
     const tree = await mount();
@@ -418,7 +408,7 @@ describe("useOfflineData single actions vs bulk actions", () => {
 
     const removeStandards = jest.fn(async () => {});
     await act(async () => {
-      await captured!.handleDelete("A/B Standards", "standards", removeStandards);
+      await captured!.handleDelete("A/B Standards", "standards", attempting(removeStandards));
     });
     expect(alertSpy.mock.calls.at(-1)?.[0]).toBe("Remove Download");
     const removeButtons = alertSpy.mock.calls.at(-1)?.[2] as AlertButton[];
@@ -461,7 +451,7 @@ describe("useOfflineData single actions vs bulk actions", () => {
 
     const download = jest.fn(async () => {});
     await act(async () => {
-      await captured!.handleDownload("meet:Meet B", download);
+      await captured!.handleDownload("meet:Meet B", attempting(download));
     });
     expect(download).not.toHaveBeenCalled();
     expect(mockMarkMeetExplicitlyDownloaded).not.toHaveBeenCalledWith("Meet B", true, expect.anything());
@@ -504,7 +494,7 @@ describe("useOfflineData single actions vs bulk actions", () => {
 
     let downloading!: Promise<void>;
     await act(async () => {
-      downloading = captured!.handleDownload("meet:Meet B", () => gate.promise);
+      downloading = captured!.handleDownload("meet:Meet B", attempting(() => gate.promise));
     });
 
     act(() => captured!.confirmRefreshAll());
@@ -539,8 +529,8 @@ describe("useOfflineData single actions vs bulk actions", () => {
     let taps!: Promise<unknown>;
     await act(async () => {
       taps = Promise.all([
-        captured!.handleDownload("standards", download),
-        captured!.handleDownload("standards", download),
+        captured!.handleDownload("standards", attempting(download)),
+        captured!.handleDownload("standards", attempting(download)),
       ]);
       await new Promise((r) => setTimeout(r, 0));
     });
@@ -586,7 +576,7 @@ describe("useOfflineData across a remount of the screen", () => {
     expect(mockClearAllAthleteHistory).not.toHaveBeenCalled();
 
     await act(async () => {
-      await captured!.handleDownload("meet:Meet B", async () => {});
+      await captured!.handleDownload("meet:Meet B", Effect.void);
     });
     expect(mockMarkMeetExplicitlyDownloaded).not.toHaveBeenCalledWith(
       "Meet B",
@@ -614,7 +604,7 @@ describe("useOfflineData across a remount of the screen", () => {
     const first = await mount();
     let downloading!: Promise<void>;
     await act(async () => {
-      downloading = captured!.handleDownload("standards", () => gate.promise);
+      downloading = captured!.handleDownload("standards", attempting(() => gate.promise));
     });
     act(() => first.unmount());
 
@@ -622,7 +612,7 @@ describe("useOfflineData across a remount of the screen", () => {
     expect(captured!.downloadingItems.has("standards")).toBe(true);
     const again = jest.fn(async () => {});
     await act(async () => {
-      await captured!.handleDownload("standards", again);
+      await captured!.handleDownload("standards", attempting(again));
     });
     expect(again).not.toHaveBeenCalled();
 
@@ -711,7 +701,7 @@ describe("useOfflineData failure paths release their claim", () => {
     });
 
     await act(async () => {
-      await captured!.handleDelete("A/B Standards", "standards", remove);
+      await captured!.handleDelete("A/B Standards", "standards", attempting(remove));
     });
     await tap("Remove");
 
@@ -720,7 +710,7 @@ describe("useOfflineData failure paths release their claim", () => {
     expect(captured!.downloadingItems.has("standards")).toBe(false);
     const again = jest.fn(async () => {});
     await act(async () => {
-      await captured!.handleDownload("standards", again);
+      await captured!.handleDownload("standards", attempting(again));
     });
     expect(again).toHaveBeenCalledTimes(1);
     act(() => tree.unmount());

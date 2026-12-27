@@ -1,16 +1,12 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 
 import type { MeetName } from "@/data/types/meet";
-import {
-  allDownloadsForgotten,
-  downloadEndDatesUpdated,
-  getExplicitlyDownloadedMeetIds,
-} from "@/lib/database/meet-downloads-registry";
+import { allDownloadsForgotten, downloadEndDatesUpdated } from "@/lib/database/meet-downloads-registry";
 import { initStore } from "@/lib/database/offline-store-index";
 import { promised } from "@/lib/effects";
 import { clearStorage, storedItem, storeItem, whileFirstReads } from "@/test-support/stored";
 import { storeSchedule } from "@/test-support/stored-schedule";
-import { getExplicitMeetDownloadEntries, isMeetExplicitlyDownloaded, markMeetExplicitlyDownloaded, savePackageEtag } from "@/test-support/promised";
+import { getExplicitlyDownloadedMeetIds, getExplicitMeetDownloadEntries, isMeetExplicitlyDownloaded, markMeetExplicitlyDownloaded, savePackageEtag } from "@/test-support/promised";
 
 let mockTrustedNow: () => Date | null = () => new Date();
 

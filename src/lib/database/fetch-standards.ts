@@ -1,6 +1,5 @@
 import * as Effect from 'effect/Effect';
 
-import { promised } from '@/lib/effects';
 import { readStandardsData } from './cached-shapes';
 import { createMutableResource } from '@/lib/data/mutable-resource';
 import { StandardsData } from '@/types/standards';
@@ -48,17 +47,13 @@ function isStandardsDataEmpty(data: StandardsData): boolean {
   return Object.values(data).every((group) => (group.men?.length ?? 0) + (group.women?.length ?? 0) === 0);
 }
 
-const standardsDownloaded = Effect.gen(function* () {
+export const standardsDownloaded = Effect.gen(function* () {
   const data = yield* untagged(latestStandards(null), '/data/standards');
   if (isStandardsDataEmpty(data)) {
     return yield* new NothingDownloaded({ message: 'Standards download returned no rows' });
   }
   yield* offlineCopySaved(OFFLINE_CACHE_KEYS.standards, data);
 });
-
-export function downloadStandardsForOffline(): Promise<void> {
-  return promised(standardsDownloaded);
-}
 
 export const standardsResource = createMutableResource<StandardsData, []>({
   getKey: () => OFFLINE_CACHE_KEYS.standards,

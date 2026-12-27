@@ -88,7 +88,7 @@ function recordsByFederation(allRows: readonly Readonly<ApiRecordRow>[]): Record
   return nextCache;
 }
 
-const recordsDownloaded = Effect.gen(function* () {
+export const recordsDownloaded = Effect.gen(function* () {
   yield* networkRequired;
   const records = recordsByFederation(yield* allRecords);
   if (Object.keys(records).length === 0) {
@@ -96,10 +96,6 @@ const recordsDownloaded = Effect.gen(function* () {
   }
   yield* offlineCopySaved(OFFLINE_CACHE_KEYS.records, records);
 });
-
-export function downloadRecordsForOffline(): Promise<void> {
-  return promised(recordsDownloaded);
-}
 
 export const federationRecordsResource = createMutableResource<
   RecordsData,

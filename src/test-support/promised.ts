@@ -26,15 +26,15 @@ import { autoUnsaveChanged, userPreferences } from '@/lib/api/user-preferences-a
 import { wrappedAnswer } from '@/lib/api/wrapped-api';
 import { meetByName, meetSchedule, meetsList, plainRoster, sessionRoster, taggedRoster } from '@/lib/api/meets-api';
 import { athleteBestsSaved, storedAthleteBests } from '@/lib/database/athlete-bests-store';
-import { orphanedHistoryPruned } from '@/lib/database/athlete-history-clears';
+import { allAthleteHistoryCleared, orphanedHistoryPruned } from '@/lib/database/athlete-history-clears';
 import { athleteHistoryDownloaded, athleteHistoryPlanned, type HistoryPass } from '@/lib/database/athlete-history-download';
 import { athleteHistoriesSaved, cachedAthleteResults, cachedResults, namesWithoutHistory } from '@/lib/database/athlete-history-store';
 import { browsedResults, browsedResultsSaved } from '@/lib/database/browsed-athlete-results';
 import { expiredDownloadsCleared } from '@/lib/database/downloaded-meet-expiry';
 import { historyDownloadPlanned, historySynced, historySyncedAt, pendingHistory, pendingHistorySaved, pendingNamesSaved } from '@/lib/database/history-download-state';
 import { cachedMeetsListCleared, meetAccessTouched, oldMeetDataCleanedUp } from '@/lib/database/meet-cache-eviction';
-import { implicitMeetDataCleared } from '@/lib/database/meet-data-clears';
-import { downloadForgotten, downloadRecorded, explicitlyDownloaded, recordedDownloads } from '@/lib/database/meet-downloads-registry';
+import { everyMeetCleared, implicitMeetDataCleared, meetDataCleared } from '@/lib/database/meet-data-clears';
+import { downloadedMeetIds, downloadForgotten, downloadRecorded, explicitlyDownloaded, recordedDownloads } from '@/lib/database/meet-downloads-registry';
 import { storedMeetData, storedMeetResults } from '@/lib/database/meet-data-reads';
 import { meetAthletesSaved, meetLiftingResultsSaved, scheduleVerified, storedRosterCurrent } from '@/lib/database/meet-data-saves';
 import { cachedMeetNamed, cachedMeets, meetsListSaved } from '@/lib/database/meets-list-cache';
@@ -45,6 +45,8 @@ import {
   boundedCacheEntryRemoved,
   boundedCacheEntryWritten,
   boundedCacheKeys,
+  browseCachesCleared,
+  offlineCacheSyncedAt,
   offlineCopy,
   offlineCopySaved,
   type OfflineCacheEntry,
@@ -81,6 +83,11 @@ export const getMeetAthletesTag = promising(meetAthletesTag);
 export const fetchRosterTagged = promising(latestRoster);
 export const saveMeetLiftingResults = promising(meetLiftingResultsSaved);
 export const getMeetLiftingResults = promising(storedMeetResults);
+export const clearAllAthleteHistory = promising(() => allAthleteHistoryCleared);
+export const clearAllMeetData = promising(() => everyMeetCleared);
+export const clearMeetData = promising(meetDataCleared);
+export const clearBrowseCaches = promising(() => browseCachesCleared);
+export const getExplicitlyDownloadedMeetIds = promising(() => downloadedMeetIds);
 export const clearImplicitMeetData = promising(implicitMeetDataCleared);
 export const pruneOrphanedAthleteHistory = promising(orphanedHistoryPruned);
 
@@ -157,6 +164,7 @@ export const fetchApiClubMeets = promising(clubMeets);
 export const fetchApiClubMeetStats = promising(clubMeetStats);
 export const revalidateTagged = <T>(...asked: Parameters<typeof revalidated<T>>): Promise<TaggedAnswer<T>> => promised(revalidated(...asked));
 
+export const getOfflineCacheSyncedAt = promising(offlineCacheSyncedAt);
 export const getOfflineCache = <T>(key: string, read: ReadCached<T>): Promise<OfflineCacheEntry<T> | null> => promised(offlineCopy(key, read));
 export const setOfflineCache = <T>(key: string, data: T, tag?: string | null) => promised(offlineCopySaved(key, data, tag));
 export const readBoundedCacheEntry = <T>(cacheKey: string, entryKey: string, read: ReadCached<T>) =>

@@ -1,35 +1,39 @@
+import * as Data from 'effect/Data';
 import * as Effect from 'effect/Effect';
 
 import type { MeetName } from '@/data/types/meet';
-import { downloadAdaptiveRecordsForOffline } from '@/lib/database/fetch-adaptive-records';
-import { downloadQualifyingTotalsForOffline } from '@/lib/database/fetch-qualifying-totals';
-import { downloadRecordsForOffline } from '@/lib/database/fetch-records';
-import { downloadStandardsForOffline } from '@/lib/database/fetch-standards';
-import { downloadWSORecordsForOffline } from '@/lib/database/fetch-wso-records';
-import { downloadIntlRankingsForOffline } from '@/lib/database/fetchIntlRankings';
+import { adaptiveRecordsDownloaded } from '@/lib/database/fetch-adaptive-records';
+import { qualifyingTotalsDownloaded } from '@/lib/database/fetch-qualifying-totals';
+import { recordsDownloaded } from '@/lib/database/fetch-records';
+import { standardsDownloaded } from '@/lib/database/fetch-standards';
+import { wsoRecordsDownloaded } from '@/lib/database/fetch-wso-records';
+import { intlRankingsDownloaded } from '@/lib/database/fetchIntlRankings';
 import { downloadRecorded } from '@/lib/database/meet-downloads-registry';
 import { prefetchMeetData } from '@/lib/database/meet-manager';
 import { captureClearEpoch, type ClearEpoch } from './offline-clears';
 import { unlessClearedSince } from './prefetch-requests';
-import { cacheCleared, getOfflineCacheSyncedAt, OFFLINE_CACHE_KEYS } from '@/lib/database/offline-cache';
-import { totalTally, type ClearTally } from '@/lib/device-storage';
-import { attempting, promised } from '@/lib/effects';
+import { cacheCleared, offlineCacheSyncedAt, OFFLINE_CACHE_KEYS } from '@/lib/database/offline-cache';
+import { loggedAs, totalTally } from '@/lib/device-storage';
+import { attempting, bugsAsFailures } from '@/lib/effects';
 import type { DownloadStatus } from '@/utils/offline';
 
-type OfflineDataset = {
+export type RefreshableDownload = {
   id: string;
   title: string;
+  download: Effect.Effect<void, unknown>;
+};
+
+type OfflineDataset = RefreshableDownload & {
   cacheKey: (typeof OFFLINE_CACHE_KEYS)[keyof typeof OFFLINE_CACHE_KEYS];
-  download: () => Promise<void>;
 };
 
 export const OFFLINE_DATASETS = [
-  { id: 'standards', title: 'A/B Standards', cacheKey: OFFLINE_CACHE_KEYS.standards, download: downloadStandardsForOffline },
-  { id: 'adaptiveRecords', title: 'Adaptive Records', cacheKey: OFFLINE_CACHE_KEYS.adaptiveRecords, download: downloadAdaptiveRecordsForOffline },
-  { id: 'records', title: 'National & World Records', cacheKey: OFFLINE_CACHE_KEYS.records, download: downloadRecordsForOffline },
-  { id: 'intlRankings', title: 'International Rankings', cacheKey: OFFLINE_CACHE_KEYS.intlRankings, download: downloadIntlRankingsForOffline },
-  { id: 'qualifyingTotals', title: 'Qualifying Totals', cacheKey: OFFLINE_CACHE_KEYS.qualifyingTotals, download: downloadQualifyingTotalsForOffline },
-  { id: 'wsoRecords', title: 'WSO Records', cacheKey: OFFLINE_CACHE_KEYS.wsoRecords, download: downloadWSORecordsForOffline },
+  { id: 'standards', title: 'A/B Standards', cacheKey: OFFLINE_CACHE_KEYS.standards, download: standardsDownloaded },
+  { id: 'adaptiveRecords', title: 'Adaptive Records', cacheKey: OFFLINE_CACHE_KEYS.adaptiveRecords, download: adaptiveRecordsDownloaded },
+  { id: 'records', title: 'National & World Records', cacheKey: OFFLINE_CACHE_KEYS.records, download: recordsDownloaded },
+  { id: 'intlRankings', title: 'International Rankings', cacheKey: OFFLINE_CACHE_KEYS.intlRankings, download: intlRankingsDownloaded },
+  { id: 'qualifyingTotals', title: 'Qualifying Totals', cacheKey: OFFLINE_CACHE_KEYS.qualifyingTotals, download: qualifyingTotalsDownloaded },
+  { id: 'wsoRecords', title: 'WSO Records', cacheKey: OFFLINE_CACHE_KEYS.wsoRecords, download: wsoRecordsDownloaded },
 ] as const satisfies readonly OfflineDataset[];
 
 export type OfflineDatasetId = (typeof OFFLINE_DATASETS)[number]['id'];
@@ -40,46 +44,42 @@ function coversEveryDataset(statuses: Partial<DatasetStatuses>): statuses is Dat
   return OFFLINE_DATASETS.every(({ id }) => statuses[id] !== undefined);
 }
 
-export async function readSyncTime(name: string, read: () => Promise<number | null>): Promise<number | null | 'unreadable'> {
-  try {
-    return await read();
-  } catch (error) {
-    console.error(`Could not read when ${name} was downloaded:`, error);
-    return 'unreadable';
-  }
-}
+class MissingDatasetStatus extends Data.TaggedError('MissingDatasetStatus')<{ message: string }> {}
 
-export async function offlineDatasetStatuses(): Promise<DatasetStatuses> {
-  const entries = await Promise.all(
-    OFFLINE_DATASETS.map(async ({ id, cacheKey }): Promise<[OfflineDatasetId, DownloadStatus]> => {
-      const lastSynced = await readSyncTime(id, () => getOfflineCacheSyncedAt(cacheKey));
-      if (lastSynced === 'unreadable') return [id, { isDownloaded: false, lastSynced: null, isUnreadable: true }];
-      return [id, { isDownloaded: lastSynced !== null, lastSynced }];
-    }),
+export const downloadStatus = <E>(name: string, syncedAt: Effect.Effect<number | null, E>, explicitlyDownloaded = false) =>
+  syncedAt.pipe(
+    Effect.map((lastSynced): DownloadStatus => ({ isDownloaded: explicitlyDownloaded || lastSynced !== null, lastSynced })),
+    bugsAsFailures,
+    Effect.catch(loggedAs<DownloadStatus>(
+      { isDownloaded: explicitlyDownloaded, lastSynced: null, isUnreadable: true },
+      `Could not read when ${name} was downloaded:`,
+    )),
+  );
+
+export const offlineDatasetStatuses = Effect.gen(function* () {
+  const entries = yield* Effect.forEach(
+    OFFLINE_DATASETS,
+    ({ id, cacheKey }) => downloadStatus(id, offlineCacheSyncedAt(cacheKey)).pipe(Effect.map((status) => [id, status] as const)),
+    { concurrency: 'unbounded' },
   );
   const statuses: Partial<DatasetStatuses> = Object.fromEntries(entries);
-  if (!coversEveryDataset(statuses)) throw new Error('An offline dataset has no download status');
+  if (!coversEveryDataset(statuses)) return yield* new MissingDatasetStatus({ message: 'An offline dataset has no download status' });
   return statuses;
-}
+});
 
-export function clearOfflineDatasets(): Promise<ClearTally> {
-  return promised(Effect.forEach(OFFLINE_DATASETS, ({ cacheKey }) => cacheCleared(cacheKey)).pipe(Effect.map(totalTally)));
-}
+export const offlineDatasetsCleared = Effect.forEach(OFFLINE_DATASETS, ({ cacheKey }) => cacheCleared(cacheKey)).pipe(Effect.map(totalTally));
 
-export const meetDownloaded = (
-  meet: { name: MeetName; endDate?: string | null },
-  requestedAt: ClearEpoch,
+export type RefreshableMeet = { name: MeetName; endDate?: string | null };
+
+export const meetDownloaded = Effect.fnUntraced(function* (
+  meet: RefreshableMeet,
+  requestedAt?: ClearEpoch,
   options?: { forceHistoryRefresh?: boolean },
-) => {
-  const wanted = unlessClearedSince(meet.name, requestedAt);
-  return wanted.pipe(
-    Effect.andThen(attempting(() => prefetchMeetData(meet.name, options))),
-    Effect.andThen(wanted),
-    Effect.andThen(downloadRecorded(meet.name, meet.endDate ?? undefined)),
-    Effect.andThen(wanted),
-  );
-};
-
-export function downloadMeetForOffline(meet: { name: MeetName; endDate?: string | null }): Promise<void> {
-  return promised(meetDownloaded(meet, captureClearEpoch()));
-}
+) {
+  const wanted = unlessClearedSince(meet.name, requestedAt ?? captureClearEpoch());
+  yield* wanted;
+  yield* attempting(() => prefetchMeetData(meet.name, options));
+  yield* wanted;
+  yield* downloadRecorded(meet.name, meet.endDate ?? undefined);
+  yield* wanted;
+});

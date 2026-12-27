@@ -1,16 +1,18 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import * as Effect from "effect/Effect";
 import { removeAllStored } from "@/lib/database/storage-batches";
-import { clearAllAthleteHistory } from "@/lib/database/athlete-history-clears";
-import { clearAllMeetData, clearMeetData, storedMeets } from "@/lib/database/meet-data-clears";
+import { storedMeets } from "@/lib/database/meet-data-clears";
 import { promised } from "@/lib/effects";
 import { meetYearBestsForgotten } from "@/lib/database/package-bests-snapshot";
 import { PACKAGE_ETAG_STORAGE_KEY } from "@/lib/database/package-etags";
-import { getExplicitlyDownloadedMeetIds } from "@/lib/database/meet-downloads-registry";
 import { initStore } from "@/lib/database/offline-store-index";
 import { captureClearEpoch, registerInFlightPrefetchSettler, resetOfflineClearsForTests, wasClearedSince } from "@/lib/database/offline-clears";
 import { clearStorage, failNextWriteOf, isStored, removeStoredItem, storeItem, storedItem, storedKeys, whileFirstReads } from "@/test-support/stored";
 import {
+  clearAllAthleteHistory,
+  clearAllMeetData,
+  clearMeetData,
+  getExplicitlyDownloadedMeetIds,
   clearExpiredDownloadedMeets,
   clearImplicitMeetData,
   getMeetData,

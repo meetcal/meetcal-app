@@ -1,10 +1,12 @@
+import { promised } from "@/lib/effects";
+import { removeStored } from "@/lib/device-storage";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import { readUnknown } from "@/lib/database/cached-shapes";
-import { boundedCacheEntry, BROWSE_CACHE_KEYS, clearBrowseCaches, clearOfflineCache, getOfflineCacheSyncedAt, OFFLINE_CACHE_KEYS } from "@/lib/database/offline-cache";
+import { boundedCacheEntry, BROWSE_CACHE_KEYS, OFFLINE_CACHE_KEYS } from "@/lib/database/offline-cache";
 import { clearStorage, holdNextRead, isStored, storeItem, storedKeys } from "@/test-support/stored";
-import { getOfflineCache, readBoundedCacheEntry, readBoundedCacheKeys, removeBoundedCacheEntry, setOfflineCache, writeBoundedCacheEntry } from "@/test-support/promised";
+import { clearBrowseCaches, getOfflineCacheSyncedAt, getOfflineCache, readBoundedCacheEntry, readBoundedCacheKeys, removeBoundedCacheEntry, setOfflineCache, writeBoundedCacheEntry } from "@/test-support/promised";
 
 describe("offline cache", () => {
   beforeEach(() => {
@@ -42,7 +44,7 @@ describe("offline cache", () => {
   it("does not report a download as removed when storage refuses", async () => {
     const broken = new Error("disk");
     jest.mocked(AsyncStorage.removeItem).mockRejectedValueOnce(broken);
-    await expect(clearOfflineCache("k").catch((error: unknown) => error)).resolves.toBe(broken);
+    await expect(promised(removeStored("k")).catch((error: unknown) => error)).resolves.toBe(broken);
   });
 
   it("logs the error storage threw when a read or a clear fails, and goes on", async () => {

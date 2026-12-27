@@ -1,6 +1,5 @@
 import * as Effect from 'effect/Effect';
 
-import { promised } from '@/lib/effects';
 import { readQualifyingTotalCategories, readQualifyingTotalsData } from './cached-shapes';
 import { createMutableResource } from '@/lib/data/mutable-resource';
 import { boundedCacheEntry, boundedCacheEntryWritten, OFFLINE_CACHE_KEYS, offlineCopy, offlineCopySaved } from './offline-cache';
@@ -49,17 +48,13 @@ function isQualifyingTotalsDataEmpty(data: QualifyingTotalsData): boolean {
   return Object.keys(data).length === 0;
 }
 
-const qualifyingTotalsDownloaded = Effect.gen(function* () {
+export const qualifyingTotalsDownloaded = Effect.gen(function* () {
   const data = yield* untagged(latestQualifyingTotals(null), '/data/qualifying-totals');
   if (isQualifyingTotalsDataEmpty(data)) {
     return yield* new NothingDownloaded({ message: 'Qualifying totals download returned no rows' });
   }
   yield* offlineCopySaved(OFFLINE_CACHE_KEYS.qualifyingTotals, data);
 });
-
-export function downloadQualifyingTotalsForOffline(): Promise<void> {
-  return promised(qualifyingTotalsDownloaded);
-}
 
 export const qualifyingTotalsResource = createMutableResource<
   QualifyingTotalsData,

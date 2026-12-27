@@ -112,7 +112,7 @@ export async function rememberWso(wso: string): Promise<void> {
 
 class TooManyWsos extends Data.TaggedError('TooManyWsos')<{ message: string }> {}
 
-const wsoRecordsDownloaded = Effect.gen(function* () {
+export const wsoRecordsDownloaded = Effect.gen(function* () {
   const wsos = yield* untagged(latestWsoList(null), '/data/wso/');
   if (wsos.length === 0) return yield* new NothingDownloaded({ message: 'WSO records download returned no WSOs' });
   if (wsos.length > MAX_OFFLINE_WSO_COUNT) {
@@ -125,10 +125,6 @@ const wsoRecordsDownloaded = Effect.gen(function* () {
   }
   yield* offlineCopySaved(OFFLINE_CACHE_KEYS.wsoRecords, nextCache);
 });
-
-export function downloadWSORecordsForOffline(): Promise<void> {
-  return promised(wsoRecordsDownloaded);
-}
 
 export const wsoRecordsResource = createMutableResource<RecordsData, [string, string, 'Men' | 'Women']>({
   getKey: (wso, ageGroup, gender) => `${OFFLINE_CACHE_KEYS.wsoRecords}:${wso}:${ageGroup}:${gender}`,
