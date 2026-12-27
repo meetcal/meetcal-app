@@ -1,13 +1,13 @@
 import * as Effect from 'effect/Effect';
 
-import { MeetName } from '@/data/types/meet';
+import type { Meet, MeetName } from '@/data/types/meet';
 import { meetCalendarDateAnchor, toMeetCalendarDate } from '@/utils/dateTime';
 import { awaitServerClock, getTrustedNow } from '@/lib/api/server-clock';
 import { devLog } from '@/lib/logger';
 import { allStorageKeys, logged } from '@/lib/device-storage';
 import { bugsAsFailures } from '@/lib/effects';
-import { listedEndDates } from './meets-list-cache';
-import { downloadEndDatesUpdated, storedDownloads } from './meet-downloads-registry';
+import { endDatesOf, listedEndDates } from './meets-list-cache';
+import { downloadEndDatesUpdated, recordedDownloads, storedDownloads } from './meet-downloads-registry';
 import { meetDataCleared } from './meet-data-clears';
 
 const WESTERNMOST_MEET_OFFSET_MS = 12 * 60 * 60 * 1000;
@@ -21,6 +21,18 @@ export function hasMeetEnded(endDate: string, now: number): boolean {
     anchor.getTime() + NOON_TO_NEXT_MIDNIGHT_MS + WESTERNMOST_MEET_OFFSET_MS;
   return endOfMeetDay < now;
 }
+
+export const downloadsToRefresh = Effect.fnUntraced(function* (availableMeets?: readonly Meet[]) {
+  const [downloads, listed] = yield* Effect.all(
+    [recordedDownloads, availableMeets ? Effect.succeed(endDatesOf(availableMeets)) : listedEndDates, awaitServerClock()],
+    { concurrency: 'unbounded' },
+  );
+  const now = getTrustedNow()?.getTime();
+  return downloads.flatMap(({ meet, endDate: saved }) => {
+    const endDate = listed.get(meet) ?? saved;
+    return now !== undefined && endDate && hasMeetEnded(endDate, now) ? [] : [{ name: meet, endDate }];
+  });
+});
 
 export const expiredDownloadsCleared = Effect.gen(function* () {
   yield* awaitServerClock();

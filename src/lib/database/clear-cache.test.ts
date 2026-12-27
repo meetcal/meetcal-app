@@ -14,7 +14,8 @@ import * as Effect from "effect/Effect";
 import * as meetDataClears from "@/lib/database/meet-data-clears";
 import { failNextWriteOf, whileRemovalsFail } from "@/test-support/stored";
 import { storeSchedule } from "@/test-support/stored-schedule";
-import { getExplicitMeetDownloadEntries, markMeetExplicitlyDownloaded, savePackageEtag } from "@/test-support/promised";
+import { makeMeet } from "@/test-support/meets";
+import { getExplicitMeetDownloadEntries, markMeetExplicitlyDownloaded, savePackageEtag, setCachedMeets } from "@/test-support/promised";
 
 const mockPrefetchMeetData = jest.fn(async (_meet: string, _options?: unknown) => {});
 let mockTrustedNow: Date | null = null;
@@ -175,6 +176,16 @@ describe("clearCachedMeetData", () => {
 
     expect(mockAwaitServerClock).toHaveBeenCalled();
     expect(mockPrefetchMeetData.mock.calls.map(([meet]) => meet)).toEqual(["Upcoming"]);
+  });
+
+  it("keeps a postponed download using the current dates before clearing the list", async () => {
+    mockTrustedNow = new Date("2026-06-20T12:00:00Z");
+    const meet = makeMeet("Postponed");
+    await markMeetExplicitlyDownloaded(meet.name, true, { endDate: "2026-05-31" });
+    await setCachedMeets([meet]);
+
+    await expect(clearCachedMeetData(deps())).resolves.toEqual({ status: "cleared" });
+    await expect(getExplicitMeetDownloadEntries()).resolves.toEqual([{ meet: meet.name, endDate: meet.dates.end }]);
   });
 
   it("downloads an ended meet again while no server clock says it is over", async () => {

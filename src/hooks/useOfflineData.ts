@@ -1,6 +1,6 @@
 import { useAtomValue } from "@effect/atom-react/Hooks";
 import * as Effect from "effect/Effect";
-import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { Alert } from "react-native";
 
 import { useSelectedMeet } from "@/contexts/SelectedMeetContext";
@@ -62,6 +62,11 @@ export const useOfflineData = () => {
   const activity = useSyncExternalStore(subscribeOfflineActivity, getOfflineActivity);
   const isRefreshingAll = activity.bulk === "refresh";
   const isDeletingAll = activity.bulk === "delete";
+  const currentMeets = useRef(availableMeets);
+
+  useLayoutEffect(() => {
+    currentMeets.current = availableMeets;
+  }, [availableMeets]);
 
   useEffect(() => {
     void run(data.loaded(availableMeets));
@@ -83,7 +88,7 @@ export const useOfflineData = () => {
 
   const confirmRefreshAll = () => {
     if (isRefreshingAll || isDeletingAll || statusesLoad !== "loaded") return;
-    const refresh = savedDownloadsRefreshed(availableMeets).pipe(
+    const refresh = Effect.suspend(() => savedDownloadsRefreshed(currentMeets.current)).pipe(
       Effect.map(describeOfflineRefresh),
       bugsAsFailures,
       Effect.matchEffect({

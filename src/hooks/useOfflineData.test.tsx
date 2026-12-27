@@ -15,6 +15,7 @@ import { renderTree } from "@/test-support/render";
 import { whileRemovalsFail } from "@/test-support/stored";
 
 const mockIsNetworkAvailable = jest.fn<Promise<boolean>, []>(async () => true);
+jest.mock("@/lib/api/server-clock", () => jest.requireActual<typeof import("@/test-support/mocked-clock")>("@/test-support/mocked-clock").mockedServerClock(() => null));
 jest.mock("@/lib/networkUtils", () => ({
   isNetworkAvailable: () => mockIsNetworkAvailable(),
 }));

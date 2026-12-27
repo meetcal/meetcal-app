@@ -70,6 +70,7 @@ jest.mock("@/contexts/SelectedMeetContext", () => ({
   }),
 }));
 
+jest.mock("@/lib/api/server-clock", () => jest.requireActual<typeof import("@/test-support/mocked-clock")>("@/test-support/mocked-clock").mockedServerClock(() => null));
 jest.mock("@/lib/networkUtils", () => ({ isNetworkAvailable: async () => true, watchNetworkStatus: () => () => undefined }));
 
 const mockDownloadStandards = jest.fn(async () => {});
@@ -318,6 +319,20 @@ describe("OfflineDataScreen", () => {
     expect(row(tree, "Meet A").props.isDownloaded).toBe(true);
     expect(row(tree, "Meet B").props.isDownloaded).toBe(false);
     expect(row(tree, "A/B Standards").props.isDownloaded).toBe(true);
+    act(() => tree.unmount());
+  });
+
+  it("uses the latest meet dates when the user confirms Refresh All", async () => {
+    const tree = await mount();
+    act(() => headerItem("Refresh All Offline Data").onPress());
+    const confirm = lastAlertButtons().find((button) => button.text === "Refresh All")?.onPress;
+    mockMeets = MEETS.map((meet) => meet.name === "Meet A" ? { ...meet, dates: { ...meet.dates, end: "2099-06-28" } } : meet);
+    act(() => tree.update(<OfflineDataScreen />));
+    await flushEffects();
+    await act(async () => {
+      await confirm?.();
+    });
+    expect(mockMarkMeetExplicitlyDownloaded).toHaveBeenCalledWith("Meet A", true, { endDate: "2099-06-28" });
     act(() => tree.unmount());
   });
 
