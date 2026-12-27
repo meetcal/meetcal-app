@@ -1,6 +1,10 @@
 import Purchases from "react-native-purchases";
 
-import { signInToPurchases, signOutOfPurchases } from "@/lib/purchases-account";
+import { signedInToPurchases, signedOutOfPurchases } from "@/lib/purchases-account";
+import { promising } from "@/test-support/promising";
+
+const signInToPurchases = promising(signedInToPurchases);
+const signOutOfPurchases = promising(signedOutOfPurchases);
 
 jest.mock("react-native-purchases", () => ({
   __esModule: true,
@@ -32,6 +36,11 @@ describe("signOutOfPurchases", () => {
     isAnonymous.mockResolvedValue(true);
     await signOutOfPurchases(() => true);
     expect(logOut).not.toHaveBeenCalled();
+  });
+
+  it("asks RevenueCat nothing about a user who signed in before its turn", async () => {
+    await signOutOfPurchases(() => false);
+    expect(isAnonymous).not.toHaveBeenCalled();
   });
 
   it("leaves alone a user who signed in while RevenueCat was answering", async () => {
