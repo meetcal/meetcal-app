@@ -12,7 +12,7 @@ Source map: "how a club name is compared with the search text" is `matching` in 
 ## Merge Gates
 
 1. **UI approved:** no app or website change.
-2. **Checks pass:** GitHub checks are running on the last push.
+2. **Checks pass:** the merge gate has not passed on the last push yet.
 3. **Reviewed:** a fresh `review-diff` subagent found nothing.
 4. **Does what the task asked:** yes, compared line by line.
 5. **One source:** see the source map.

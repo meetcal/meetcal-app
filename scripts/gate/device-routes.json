@@ -1,0 +1,11 @@
+{
+  "android": [
+    { "host": "macmini", "lastResort": false },
+    { "host": "macmini-android", "lastResort": false },
+    { "host": "macbook", "lastResort": false }
+  ],
+  "ios": [
+    { "host": "macbook", "lastResort": false },
+    { "host": "amp-mac-satellite", "lastResort": true }
+  ]
+}

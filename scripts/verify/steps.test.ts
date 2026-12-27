@@ -1,4 +1,4 @@
-import { checksLeftToGitHub, chooseTests, verdict, verifySteps } from './steps';
+import { checksLeftToTheGate, chooseTests, verdict, verifySteps } from './steps';
 
 const namesFor = (...paths: string[]) => verifySteps(paths, []).map(({ name }) => name);
 
@@ -35,37 +35,37 @@ describe('verifySteps', () => {
 
 describe('chooseTests', () => {
   it('runs every related test file while there are few', () => {
-    expect(chooseTests(['src/lib/a.ts'], ['src/lib/b.test.ts'])).toEqual({ files: ['src/lib/b.test.ts'], leftToGitHub: 0 });
+    expect(chooseTests(['src/lib/a.ts'], ['src/lib/b.test.ts'])).toEqual({ files: ['src/lib/b.test.ts'], leftToTheGate: 0 });
   });
 
   it('keeps to the tests of the changed modules when a change reaches the whole app, and counts the rest', () => {
     const others = Array.from({ length: 100 }, (_, index) => `src/lib/other${index}.test.ts`);
     expect(chooseTests(['src/lib/a.ts'], ['src/lib/a.test.ts', 'src/lib/a.chaos.test.ts', ...others])).toEqual({
       files: ['src/lib/a.test.ts', 'src/lib/a.chaos.test.ts'],
-      leftToGitHub: 100,
+      leftToTheGate: 100,
     });
   });
 
   it('finds the tests of a shared Convex module in convex-tests, and never runs none', () => {
     const others = Array.from({ length: 100 }, (_, index) => `convex-tests/other${index}.test.ts`);
     expect(chooseTests(['convex/lib/access.ts'], ['convex-tests/access.test.ts', ...others]).files).toEqual(['convex-tests/access.test.ts']);
-    expect(chooseTests(['convex/lib/errors.ts'], others)).toEqual({ files: others.slice(0, 60), leftToGitHub: 40 });
+    expect(chooseTests(['convex/lib/errors.ts'], others)).toEqual({ files: others.slice(0, 60), leftToTheGate: 40 });
   });
 });
 
 describe('verdict', () => {
-  it('says what it left to GitHub', () => {
-    const left = checksLeftToGitHub(['web/Cargo.lock'], 26);
+  it('says what it left to the merge gate', () => {
+    const left = checksLeftToTheGate(['web/Cargo.lock'], 26);
     expect(verdict([{ name: 'Lint', outcome: 'passed', detail: '' }], left)).toBe(
-      'Passed 1 checks. Left to GitHub: 26 more test files that reach this change, the web dependency audit.',
+      'Passed 1 checks. Left to the merge gate: 26 more test files that reach this change, the web dependency audit.',
     );
   });
 
   it('says that a file every unit test loads needs the whole suite', () => {
-    expect(checksLeftToGitHub(['jest.setup.js', 'metro/plain-effect-yields.js'], 0)).toEqual([
+    expect(checksLeftToTheGate(['jest.setup.js', 'metro/plain-effect-yields.js'], 0)).toEqual([
       'every unit test, since each one loads jest.setup.js and metro/plain-effect-yields.js',
     ]);
-    expect(checksLeftToGitHub(['src/lib/logger.ts'], 0)).toEqual([]);
+    expect(checksLeftToTheGate(['src/lib/logger.ts'], 0)).toEqual([]);
   });
 
   it('never counts a check that could not run as passed', () => {

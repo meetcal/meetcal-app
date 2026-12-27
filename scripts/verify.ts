@@ -11,7 +11,7 @@ import { attempt, ScriptError } from './effects/script-error';
 import { temporaryDirectory } from './effects/temporary-directory';
 import { askToRead, questionsFor } from './verify/questions';
 import { lintRuleTests, linesChangedSinceMaster, linesThatRead, testsThatReadAsText, unmergedPaths, whatWasChecked } from './verify/read-diff';
-import { checksLeftToGitHub, chooseTests, isTestFile, verdict, verifySteps, type StepResult, type VerifyStep } from './verify/steps';
+import { checksLeftToTheGate, chooseTests, isTestFile, verdict, verifySteps, type StepResult, type VerifyStep } from './verify/steps';
 
 const CHECKS_AT_ONCE = verificationConcurrency(process.env);
 const FAILURE_LINES_SHOWN = 60;
@@ -55,12 +55,12 @@ const main = Effect.gen(function* () {
     console.log('Nothing changed since origin/master.');
     return 0;
   }
-  const { files, leftToGitHub } = chooseTests(paths, yield* attempt(() => relatedTests(paths)));
+  const { files, leftToTheGate } = chooseTests(paths, yield* attempt(() => relatedTests(paths)));
   const outputs = yield* temporaryDirectory('meetcal-verify-');
   const results = yield* Effect.forEach(verifySteps(paths, files), (step, index) => runStep(step, join(outputs, String(index))), { concurrency: CHECKS_AT_ONCE });
   const questions = yield* attempt(() => questionsFor(linesChangedSinceMaster(), linesThatRead));
   if (questions.length > 0) console.log(askToRead(questions));
-  console.log(`${checked} ${verdict(results, checksLeftToGitHub(paths, leftToGitHub))}`);
+  console.log(`${checked} ${verdict(results, checksLeftToTheGate(paths, leftToTheGate))}`);
   return results.some(({ outcome }) => outcome === 'failed') ? 1 : 0;
 }).pipe(Effect.scoped);
 

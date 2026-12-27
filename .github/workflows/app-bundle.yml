@@ -1,11 +1,7 @@
 name: App Bundle
 
 on:
-  push:
-    branches: [main, master]
-    paths: ["src/**", "assets/**", "metro/**", "patches/**", "package.json", "bun.lock", "bunfig.toml", "app.config.js", "metro.config.js", "babel.config.js", "tsconfig.json", "scripts/bundle/**", "scripts/check-bundle.ts", "scripts/effects/**", "scripts/check/exit-status.ts", "convex/lib/errors.ts", ".github/workflows/app-bundle.yml"]
-  pull_request:
-    paths: ["src/**", "assets/**", "metro/**", "patches/**", "package.json", "bun.lock", "bunfig.toml", "app.config.js", "metro.config.js", "babel.config.js", "tsconfig.json", "scripts/bundle/**", "scripts/check-bundle.ts", "scripts/effects/**", "scripts/check/exit-status.ts", "convex/lib/errors.ts", ".github/workflows/app-bundle.yml"]
+  workflow_call:
   workflow_dispatch:
 
 permissions:
@@ -42,7 +38,6 @@ jobs:
         run: bun scripts/check-bundle.ts
 
       - name: Save Metro's transform cache
-        if: github.event_name != 'pull_request'
         uses: actions/cache/save@v4
         with:
           path: /tmp/metro-cache

@@ -1,15 +1,9 @@
 # Testing
 
 MeetCal Web uses complementary Rust and browser test layers. Run every command below from
-`web/`. CI (`.github/workflows/web.yml` at the repository root) runs all of them except the
-dependency audits on every change to `web/` or the shared crate (`crates/`); the audits have their own workflow
-(`.github/workflows/dependency-audit.yml`), which runs one when a pull request changes its
-manifest, lockfile or `cargo-audit` version, and all of them every day. A pull request that changes only what the
-Rust tests read from elsewhere (`convex/`) runs the Rust checks and skips
-the site build, the config tests and the browser tests: the site is built from `web/` and `crates/` alone and tested in the
-browser from `web/` and `fixtures/wire/`, which CI enforces by checking out no other folder for those two
-jobs. Pushes to `master` always run everything, and a newer push waits for the run in
-progress instead of cancelling it.
+`web/`. The merge gate (`mise run gate` at the repository root) runs all of them before a merge, and
+`.github/workflows/web.yml` runs all but the dependency audits every night on `master`. The audits have their own daily
+workflow (`.github/workflows/dependency-audit.yml`).
 
 ## Rust checks
 
@@ -158,7 +152,7 @@ joins that list. The suite also checks deep links, subscription handoffs, route
 metadata, mobile navigation, text zoom, landscape layouts, viewport overflow,
 touch-target sizing, semantic HTML, and WCAG issues.
 
-CI splits the suite across six runners, two for Chromium and four WebKit shards, since
+The nightly splits the suite across six runners, two for Chromium and four WebKit shards, since
 WebKit is about three times slower (the `browser-tests` matrix in
 `.github/workflows/web.yml`). Every runner tests the one site the `build` job made.
 `tests/config/browser-matrix.test.mjs` asks Playwright to list the tests selected by
@@ -177,27 +171,29 @@ and look in `$RUNNER_TEMP`.
 `tests/webkit-ms.json` holds median durations of at least three seconds, in milliseconds.
 Shorter tests and new or renamed tests get two seconds, close to the suite median.
 When the shards drift apart, refresh the file from the four WebKit reports of several
-successful full Web CI runs. Group each test's duration by its Playwright list entry
+successful nightly runs. Group each test's duration by its Playwright list entry
 (`[project] › file › suites › title`, without line or column), take the median and
 keep only current entries at or above 3,000 ms. Stale entries never add tests.
 
-Every job has a time limit, because `master` runs one Web CI at a time and a stuck job would
-hold up the runs behind it. Ubuntu's mirror sometimes serves a runner at a crawl, so a
+Every job has a time limit, so a stuck job cannot hold up the night's report. Ubuntu's mirror sometimes serves a runner at a crawl, so a
 browser's system packages are downloaded first, in up to three tries of four minutes that
 each continue the last one, and installed after that. The limit never covers the
 installation, because stopping `dpkg` halfway breaks every later try.
 
 Each runner uploads its Playwright screenshots, traces, and HTML report as its own
 workflow artifact, `playwright-report-<shard>`.
-Recording a trace slows every test, so only a test's first retry records one: CI retries a
-failure, and a local run does not. A test that fails once and passes on retry leaves the
+Recording a trace slows every test, so only a test's first retry records one: the merge gate and the nightly retry a
+failure, and a plain local run does not. A test that fails once and passes on retry leaves the
 first failure's error and screenshot, and a trace of the passing run only. To trace a local
 failure, run that test again with `--trace on`.
+
+The merge gate runs one browser worker for every two CPUs. With two workers on a 2-CPU orb, the longest
+Schedule Builder tests pass their 30-second limit in WebKit on every try.
 
 Run one project while iterating (`npm run test:e2e:desktop`,
 `npm run test:e2e:mobile`, or `npx playwright test --project=desktop-chromium`).
 WebKit needs system libraries that `npx playwright install --with-deps webkit`
-installs; where that is not possible, leave WebKit to CI.
+installs, as `.agents/setup` does in an orb; where that is not possible, leave WebKit to the merge gate.
 
 A page's prerendered shell draws some controls the live app draws too: the Schedule Builder's,
 Wrapped's and Meet Center's form fields (`inert` or disabled, with the live fields' labels), the home

@@ -7,6 +7,9 @@ case "${1:-}" in
     case "$task" in
       setup) echo "Dependencies are installed." ;;
       check) exec bun scripts/check-lock.ts bun scripts/check.ts "$@" ;;
+      gate) exec gh pr checks --watch ;;
+      gate:status) exec gh pr checks ;;
+      gate:merge) gh pr checks "$1" >&2 && exec gh pr merge "$1" --squash --match-head-commit "$(git rev-parse HEAD)" ;;
       app:test) exec bun run test:ci "$@" ;;
       *) echo "mise: task $task needs a machine or an account this checkout does not have" >&2; exit 1 ;;
     esac ;;

@@ -47,6 +47,7 @@ describe('planChecks', () => {
   it('audits the dependencies of each manifest that changes', () => {
     expect(planChecks(['bun.lock']).audits).toEqual(['js']);
     expect(planChecks(['web/Cargo.lock', 'cli/Cargo.toml', 'crates/meetcal-wire/Cargo.lock']).audits).toEqual(['wire', 'web', 'cli']);
+    expect(planChecks(['web/package-lock.json']).audits).toEqual(['web-js']);
     expect(planChecks(['src/utils/time.ts']).audits).toEqual([]);
     const audit = checkSteps(planChecks(['package.json'])).find((step) => step.name === 'JS dependency audit');
     expect(audit?.command).toEqual(expect.arrayContaining(['bun', 'audit', '--audit-level=high', '--ignore', 'GHSA-37g9-w4hg-h9qr']));
@@ -114,7 +115,7 @@ describe('planChecks', () => {
   });
 
   it('runs everything when the gate or its toolchain changes', () => {
-    for (const path of ['scripts/check.ts', 'scripts/check-lock.ts', 'scripts/check/plan.ts', 'mise.toml', '.agents/setup', 'scripts/cloud-setup.sh']) {
+    for (const path of ['scripts/check.ts', 'scripts/check-lock.ts', 'scripts/check/plan.ts', 'scripts/gate.ts', 'scripts/gate/merge.ts', 'mise.toml', '.agents/setup', '.agents/resume', 'scripts/cloud-setup.sh']) {
       expect(planChecks([path]).suites).toEqual(['app', 'wire', 'web', 'cli']);
     }
   });
@@ -128,7 +129,7 @@ describe('planChecks', () => {
   it("classifies every file in the repository without falling back to 'everything'", () => {
     const root = join(__dirname, '..', '..');
     const tracked = execFileSync('git', ['ls-files'], { cwd: root, encoding: 'utf8' }).split('\n').filter(Boolean);
-    const gate = /^(?:scripts\/check(?:-lock)?\.ts|scripts\/check\/|mise\.toml)/;
+    const gate = /^(?:scripts\/(?:check|check-lock|gate)\.ts|scripts\/(?:check|gate)\/|mise\.toml)/;
     const unclassified = tracked.filter((path) => !gate.test(path) && planChecks([path]).reason.startsWith('Unclassified'));
     expect(unclassified).toEqual([]);
   });
@@ -137,6 +138,7 @@ describe('planChecks', () => {
 describe('checkSteps', () => {
   it('runs the app gate in its documented order', () => {
     expect(names({ suites: ['app'], audits: [], comments: true, reason: '' })).toEqual([
+      'JavaScript install',
       'Comments',
       'Doc references',
       'Convex callers',
@@ -151,6 +153,7 @@ describe('checkSteps', () => {
       'Convex simulation',
       'Golden scraper snapshots',
       'Coverage gaps',
+      'iOS bundle budget',
       'Duplicate code',
     ]);
   });
@@ -167,9 +170,11 @@ describe('checkSteps', () => {
     for (const run of jestRuns) expect(run).toContain(`--testTimeout=${LOCAL_GATE_TEST_TIMEOUT_MS}`);
   });
 
-  it("runs the shared crate's, the website's and the CLI's Cargo gates in their own folders, as CI does", () => {
+  it("runs the shared crate's, the website's and the CLI's checks in their own folders, as the nightly does", () => {
     const steps = checkSteps({ suites: ['wire', 'web', 'cli'], audits: [], comments: false, reason: '' });
     expect(steps.map((step) => [step.name, step.cwd])).toEqual([
+      ['JavaScript install', undefined],
+      ['Browser test install', 'web'],
       ['Doc references', undefined],
       ['Convex callers', undefined],
       ['Shared crate format', 'crates/meetcal-wire'],
@@ -178,14 +183,23 @@ describe('checkSteps', () => {
       ['Website format', 'web'],
       ['Website clippy', 'web'],
       ['Website tests', 'web'],
+      ['Bash syntax of scripts/vercel-build.sh', 'web'],
+      ['Bash syntax of scripts/generate-bootstrap.sh', 'web'],
+      ['Website deploy scripts', 'web'],
+      ['Website release build', 'web'],
+      ['Browser test types', 'web'],
+      ['Website configuration', 'web'],
+      ['Browser tests', 'web'],
       ['CLI changelog', undefined],
       ['CLI format', 'cli'],
       ['CLI clippy', 'cli'],
       ['CLI tests', 'cli'],
+      ['CLI release build', 'cli'],
+      ['CLI release size', 'cli'],
       ['Duplicate code', undefined],
     ]);
-    expect(itemAt(steps, 3).command).toEqual(['mise', 'exec', '--', 'cargo', 'clippy', '--all-targets', '--locked', '--', '-D', 'warnings']);
-    expect(itemAt(steps, 8).command).toEqual(['bun', 'scripts/check-cli-changelog.ts', 'branch']);
+    expect(itemAt(steps, 5).command).toEqual(['mise', 'exec', '--', 'cargo', 'clippy', '--all-targets', '--locked', '--', '-D', 'warnings']);
+    expect(itemAt(steps, 17).command).toEqual(['bun', 'scripts/check-cli-changelog.ts', 'branch']);
   });
 
   it('checks duplicated code whenever any suite runs, whichever surface changed', () => {

@@ -16,8 +16,20 @@ for project in crates/meetcal-wire cli web; do
   time mise -C "$project" exec -- cargo fetch --locked --target "$host" --quiet
 done
 
+echo 'Adding the WebAssembly target'
+time mise -C web exec -- rustup target add wasm32-unknown-unknown
+
 echo 'Installing website test dependencies'
 time mise exec -- npm --prefix web ci --prefer-offline --no-audit --no-fund
+
+browser_libraries="$HOME/.cache/meetcal-browser-libraries-$(mise exec -- node -p "require('./web/node_modules/@playwright/test/package.json').version")"
+if [[ ! -e $browser_libraries ]]; then
+  echo 'Installing the system libraries of the website test browsers'
+  (cd web && time mise exec -- npx playwright install-deps chromium webkit)
+  touch "$browser_libraries"
+fi
+echo 'Checking the website test browsers'
+(cd web && time mise exec -- npx playwright install --only-shell chromium webkit)
 
 for program in bun bunx node; do
   binary=$(mise which "$program")

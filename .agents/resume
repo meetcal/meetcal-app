@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+sudo sysctl -q -w vm.overcommit_memory=1

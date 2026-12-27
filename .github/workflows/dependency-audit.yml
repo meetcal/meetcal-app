@@ -1,8 +1,6 @@
 name: Dependency Audit
 
 on:
-  pull_request:
-    paths: ["crates/meetcal-wire/Cargo.toml", "crates/meetcal-wire/Cargo.lock", "crates/meetcal-wire/mise.toml", "web/Cargo.toml", "web/Cargo.lock", "web/mise.toml", "web/package.json", "web/package-lock.json", "cli/Cargo.toml", "cli/Cargo.lock", "cli/mise.toml", ".github/workflows/dependency-audit.yml"]
   schedule:
     - cron: "23 7 * * *"
   workflow_dispatch:
@@ -13,7 +11,7 @@ permissions:
 
 concurrency:
   group: dependency-audit-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  cancel-in-progress: false
 
 jobs:
   audit:
@@ -27,25 +25,21 @@ jobs:
           - name: Shared crate Rust audit
             folder: crates/meetcal-wire
             labels: web,cli
-            manifests: Cargo.toml Cargo.lock mise.toml
             language: rust
             command: cargo audit --deny unsound --deny yanked
           - name: Website Rust audit
             folder: web
             labels: web
-            manifests: Cargo.toml Cargo.lock mise.toml
             language: rust
             command: cargo audit
           - name: Website JavaScript audit
             folder: web
             labels: web
-            manifests: package.json package-lock.json
             language: javascript
             command: npm audit --audit-level=high
           - name: CLI Rust audit
             folder: cli
             labels: cli
-            manifests: Cargo.toml Cargo.lock mise.toml
             language: rust
             command: cargo audit --deny unsound --deny yanked
     defaults:
@@ -54,36 +48,24 @@ jobs:
         working-directory: ${{ matrix.folder }}
     steps:
       - uses: actions/checkout@v7
-        with:
-          fetch-depth: 2
-
-      - name: Check whether the pull request changes these dependencies
-        id: scope
-        run: |
-          if [ "$GITHUB_EVENT_NAME" = pull_request ] && git diff --quiet HEAD^1 HEAD -- ${{ matrix.manifests }} ":(top).github/workflows/dependency-audit.yml"; then
-            echo "Unchanged here; the daily run audits them."
-          else
-            echo "audit=true" >> "$GITHUB_OUTPUT"
-          fi
 
       - name: Read the cargo-audit version from mise.toml
         id: cargo_audit
-        if: steps.scope.outputs.audit && matrix.language == 'rust'
+        if: matrix.language == 'rust'
         run: sed -nE 's/^"cargo:cargo-audit" = "([^"]+)"$/tool=cargo-audit@\1/p' mise.toml | tee -a "$GITHUB_OUTPUT" | grep .
 
       - uses: taiki-e/install-action@v2
-        if: steps.scope.outputs.audit && matrix.language == 'rust'
+        if: matrix.language == 'rust'
         with:
           tool: ${{ steps.cargo_audit.outputs.tool }}
 
       - uses: actions/setup-node@v7
-        if: steps.scope.outputs.audit && matrix.language == 'javascript'
+        if: matrix.language == 'javascript'
         with:
           node-version: 24
 
       - name: Audit
         id: audit
-        if: steps.scope.outputs.audit
         run: ${{ matrix.command }} 2>&1 | tee "$RUNNER_TEMP/report.txt"
 
       - name: Keep one open issue while the daily audit fails

@@ -28,8 +28,7 @@ Changelog: none
 ```
 
 `scripts/check-cli-changelog.ts branch` enforces this against the branch's merge base with
-`origin/master`; `mise run check` runs it with the CLI suite, and the CLI CI's Changelog job runs it
-on every pull request against the pull request's base commit. The rule itself is
+`origin/master`; `mise run check` runs it with the CLI suite, and the merge gate runs it before every merge. The rule itself is
 `scripts/check/cli-changelog.ts`.
 
 ## 1. Bump the version

@@ -36,6 +36,30 @@ run = "bun scripts/harness-eval/run.ts"
 description = "Run the checks this branch's changes need, one worktree at a time (--all for every suite; --plan to inspect)"
 run = "bun scripts/check-lock.ts bun scripts/check.ts"
 
+[tasks.gate]
+description = "Run full CI here on the checked-out commit, except checks that already passed on it, and record the result gate:merge needs"
+run = "bun scripts/check-lock.ts bun scripts/gate.ts run"
+
+[tasks."gate:status"]
+description = "Say what still blocks merging the checked-out commit"
+run = "bun scripts/gate.ts status"
+
+[tasks."gate:device"]
+description = "On a device host, run a command and record it for the checked-out commit (--platform, --host, --device, then -- <command>)"
+run = "bun scripts/gate.ts device"
+
+[tasks."gate:accept"]
+description = "Take in a device run recorded on another machine (mise run gate:accept -- <file>)"
+run = "bun scripts/gate.ts accept"
+
+[tasks."gate:invalidate"]
+description = "Make a check, or the android or ios device run, pass again on the checked-out commit (mise run gate:invalidate -- <name>)"
+run = "bun scripts/gate.ts invalidate"
+
+[tasks."gate:merge"]
+description = "Squash-merge a pull request whose exact head passed the gate and merges cleanly into master (mise run gate:merge -- <number>)"
+run = "bun scripts/gate.ts merge"
+
 [tasks."app:start"]
 description = "Start the Expo development server (waits for the simulator lock)"
 run = "bun run start"

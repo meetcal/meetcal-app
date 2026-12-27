@@ -31,6 +31,7 @@ android/
 .vscode/
 **/.agents/*
 !/.agents/setup
+!/.agents/resume
 .amp/portals/
 /.mise/conf.d/amp.toml
 

@@ -1,15 +1,15 @@
-name: CI
+name: CI (nightly)
 
 on:
-  push:
-    branches: [main, master]
-    paths: ["**", "!web/**", "!cli/**", "!crates/**", "!.github/workflows/wire.yml", "!.github/workflows/web.yml", "!.github/workflows/cli.yml", "!.github/workflows/cli-release.yml", "web/src/utils/api/catalog.rs", "web/src/utils/api/meet_submissions.rs", "web/src/utils/api/pass.rs", "web/src/pages/comp_data/ranking_divisions.json", "web/vercel.json", "cli/src/utils/access.rs", "cli/tests/fixtures/scores.json"]
-  pull_request:
-    paths: ["**", "!web/**", "!cli/**", "!crates/**", "!.github/workflows/wire.yml", "!.github/workflows/web.yml", "!.github/workflows/cli.yml", "!.github/workflows/cli-release.yml", "web/src/utils/api/catalog.rs", "web/src/utils/api/meet_submissions.rs", "web/src/utils/api/pass.rs", "web/src/pages/comp_data/ranking_divisions.json", "web/vercel.json", "cli/src/utils/access.rs", "cli/tests/fixtures/scores.json"]
+  schedule:
+    - cron: "7 10 * * *"
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 concurrency:
-  group: ci-${{ github.workflow }}-${{ github.ref }}
+  group: ci-nightly-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -103,7 +103,6 @@ jobs:
           overwrite: true
 
       - name: Save Jest's transform cache
-        if: github.event_name != 'pull_request'
         uses: actions/cache/save@v4
         with:
           path: ~/.cache/jest
@@ -139,3 +138,56 @@ jobs:
 
       - name: Coverage inventory
         run: bun .codex/skills/review-code-performance-tests/scripts/report-coverage-gaps.ts
+
+  bundle:
+    name: App bundle
+    uses: ./.github/workflows/app-bundle.yml
+
+  duplicates:
+    name: Duplicate code
+    uses: ./.github/workflows/duplicate-code.yml
+
+  wire:
+    name: Shared crate
+    uses: ./.github/workflows/wire.yml
+
+  web:
+    name: Website
+    uses: ./.github/workflows/web.yml
+
+  cli:
+    name: CLI
+    uses: ./.github/workflows/cli.yml
+
+  cli-size:
+    name: CLI size
+    uses: ./.github/workflows/cli-size.yml
+
+  report:
+    name: Keep one open issue while the nightly fails
+    needs: [static, unit, test, bundle, duplicates, wire, web, cli, cli-size]
+    if: ${{ always() && github.event_name == 'schedule' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      issues: write
+    steps:
+      - name: Open, update or close the issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TITLE: Nightly CI failure
+          FAILED: ${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') || contains(needs.*.result, 'skipped') }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          open_issue=$(gh issue list --state open --search "in:title \"$TITLE\"" --json number,title --jq 'map(select(.title == env.TITLE))[0].number // empty')
+          if [ "$FAILED" = false ]; then
+            if [ -n "$open_issue" ]; then gh issue close "$open_issue" --comment "The nightly passes again: $RUN_URL"; fi
+            exit 0
+          fi
+          body="The full hosted run of $GITHUB_SHA failed: $RUN_URL. The next nightly that passes closes this issue."
+          if [ -n "$open_issue" ]; then
+            gh issue comment "$open_issue" --body "$body"
+          else
+            gh issue create --title "$TITLE" --body "$body"
+          fi
