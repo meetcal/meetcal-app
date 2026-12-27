@@ -148,7 +148,7 @@ export type VerifyOptions = {
 
 export type VerifiedJobRun = { report: JobReport; documents: SourceDocument[] };
 
-export function jobNotVerified(job: string, error: unknown): JobReport {
+function jobNotVerified(job: string, error: unknown): JobReport {
   const { label, federations } = verifiedJob(job);
   const checks = failureChecks(error).map((check): Check => ({ ...check, severity: 'error' }));
   return { job, label, federations: [...federations], verdict: 'problems', durationMs: 0, checks, tables: [], showsRefusedChanges: false, changes: [], documents: [] };
