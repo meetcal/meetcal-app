@@ -2,7 +2,7 @@ import * as Effect from 'effect/Effect';
 import * as StoreReview from 'expo-store-review';
 
 import { logged, loggedAs, storedText, storeJson, storeText } from '@/lib/device-storage';
-import { attempting } from '@/lib/effects';
+import { attempting, bugsAsFailures } from '@/lib/effects';
 
 export const REVIEW_COUNT_KEY = 'startListFilterApplyCount';
 export const REVIEW_PROMPTED_KEY = 'startListReviewPromptedCounts';
@@ -78,4 +78,4 @@ export const reviewRequestedAfterFirstSave = Effect.gen(function* () {
   if (!shouldRequestFirstSaveReview(savedBefore, shown)) return;
   yield* storeText(FIRST_SAVE_KEY, 'true');
   if (yield* storeReviewRequested) yield* storeText(FIRST_SAVE_REVIEW_SHOWN_KEY, 'true');
-}).pipe(Effect.catch(logged('Error checking review status:')));
+}).pipe(bugsAsFailures, Effect.catch(logged('Error checking review status:')));

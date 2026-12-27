@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef } from "react";
 
 import { useLatestRun } from "@/hooks/useLatestRun";
 import { logged } from "@/lib/device-storage";
+import { bugsAsFailures } from "@/lib/effects";
 import {
   applyCountSaved,
   promptedCountsSaved,
@@ -34,6 +35,7 @@ export function useFilterApplyReviewPrompt(): () => void {
     applyCountRef.current = nextCount;
     Effect.runFork(
       applyCountSaved(nextCount).pipe(
+        bugsAsFailures,
         Effect.catch(logged("Review prompt: failed to persist filter apply count", "warn")),
       ),
     );
@@ -44,7 +46,7 @@ export function useFilterApplyReviewPrompt(): () => void {
       yield* promptedCountsSaved(promptedCountsRef.current);
     });
     Effect.runFork(
-      reviewAsked.pipe(Effect.catch(logged("Review prompt: failed to persist prompted counts", "warn"))),
+      reviewAsked.pipe(bugsAsFailures, Effect.catch(logged("Review prompt: failed to persist prompted counts", "warn"))),
     );
   }, []);
 }

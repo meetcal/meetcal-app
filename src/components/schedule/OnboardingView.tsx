@@ -175,6 +175,8 @@ export function OnboardingView({ visible, onComplete }: OnboardingViewProps) {
   const finished = onboardingFinished.pipe(
     Effect.catch(logged("Error saving onboarding status:")),
     Effect.andThen(Effect.sync(onComplete)),
+    bugsAsFailures,
+    Effect.catch(logged("Error finishing onboarding:")),
   );
 
   const skip = () => {

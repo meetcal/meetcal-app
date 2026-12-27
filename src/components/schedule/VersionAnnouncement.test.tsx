@@ -7,7 +7,7 @@ import { CURRENT_VERSION, VERSION_ANNOUNCEMENT_KEY } from "@/config/version-anno
 import { promised } from "@/lib/effects";
 import { flushEffects } from "@/test-support/async";
 import { renderTree } from "@/test-support/render";
-import { failNextWriteOf } from "@/test-support/stored";
+import { failNextWriteOf, holdNextRead } from "@/test-support/stored";
 
 jest.mock("@/config/version-announcements", () => ({
   ...jest.requireActual<typeof import("@/config/version-announcements")>("@/config/version-announcements"),
@@ -42,6 +42,17 @@ describe("VersionAnnouncement", () => {
 
     expect(isShown(first)).toBe(false);
     expect(JSON.parse((await AsyncStorage.getItem(VERSION_ANNOUNCEMENT_KEY)) ?? "[]")).toEqual([CURRENT_VERSION]);
+  });
+
+  it("still shows on the next screen when the first one closes before the answer", async () => {
+    const release = holdNextRead();
+    const first = renderTree(<VersionAnnouncement />);
+    await flushEffects();
+    await act(async () => first.unmount());
+    release();
+    await flushEffects();
+
+    expect(isShown(await mount())).toBe(true);
   });
 
   it("stays hidden for a version already seen", async () => {

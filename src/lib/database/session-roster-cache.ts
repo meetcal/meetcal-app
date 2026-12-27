@@ -1,10 +1,9 @@
-import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Effect from 'effect/Effect';
 
 import type { LiftResult } from '@/data/types/athletes';
 import { MeetName } from '@/data/types/meet';
 import { filterSessionAthletes, normalizePlatformKey } from '@/lib/athletes';
-import { allStorageKeys, decoding, logged, loggedAs, storage } from '@/lib/device-storage';
+import { allStorageKeys, decoding, logged, loggedAs, storedText, storeJson } from '@/lib/device-storage';
 import { inMeetTurn } from './offline-store-index';
 import { getSessionAthletesKey, sessionAthletesKeyPrefix } from './offline-storage-keys';
 import { removeAllStored, storeTexts } from './storage-batches';
@@ -37,7 +36,7 @@ const sessionStored = Effect.fnUntraced(function* (
   requestedAt: ClearEpoch,
 ) {
   if (isClearRunning(meetId) || wasClearedSince(meetId, requestedAt) || (yield* isOfflineCopy(meetId))) return;
-  yield* storage(async () => AsyncStorage.setItem(getSessionAthletesKey(meetId, sessionNumber, platform), JSON.stringify(athletes)));
+  yield* storeJson(getSessionAthletesKey(meetId, sessionNumber, platform), athletes);
 });
 
 export const sessionRosterSaved = (meetId: MeetName, sessionNumber: number, platform: string, athletes: LiftResult[], requestedAt: ClearEpoch) =>
@@ -67,7 +66,7 @@ export const sessionAthletesStored = Effect.fnUntraced(function* (meetId: MeetNa
 });
 
 const cachedSessionRoster = Effect.fnUntraced(function* (meetId: MeetName, sessionNumber: number, platform: string) {
-  const payload = yield* storage(() => AsyncStorage.getItem(getSessionAthletesKey(meetId, sessionNumber, platform)));
+  const payload = yield* storedText(getSessionAthletesKey(meetId, sessionNumber, platform));
   return yield* decoding(() => filterSessionAthletes((payload && completeRoster(payload)) || [], sessionNumber, platform));
 });
 

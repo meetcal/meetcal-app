@@ -178,7 +178,6 @@ setScreenTimingSender((event, properties) => {
 
 if (isMaestroE2E()) LogBox.ignoreAllLogs();
 
-
 const ONESIGNAL_APP_ID =
   process.env.EXPO_PUBLIC_ONESIGNAL_APP_ID ??
   "184c93ff-546a-4db8-945c-203091782fc9";

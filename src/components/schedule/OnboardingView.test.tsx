@@ -136,4 +136,30 @@ describe("OnboardingView", () => {
       "Notification permission error:",
     ]);
   });
+
+  it("asks for the calendar and notifications together, not one after the other", async () => {
+    jest.mocked(Calendar.requestCalendarPermissionsAsync).mockReturnValueOnce(new Promise(() => {}));
+    const renderer = await mount(() => {});
+    await act(async () => pressable(renderer, "Skip")!.props.onPress());
+
+    await act(async () => pressable(renderer, "Done")!.props.onPress());
+    await flushEffects();
+
+    expect(Calendar.requestCalendarPermissionsAsync).toHaveBeenCalledTimes(1);
+    expect(Notifications.requestPermissionsAsync).toHaveBeenCalledTimes(1);
+  });
+
+  it("logs a bug in the screen it hands over to", async () => {
+    const error = jest.spyOn(console, "error").mockImplementation(() => {});
+    const bug = new Error("bug");
+    const renderer = await mount(() => {
+      throw bug;
+    });
+    const back = () => renderer.root.findByType(Modal).props.onRequestClose();
+    await act(async () => back());
+    await act(async () => back());
+    await flushEffects();
+
+    expect(error).toHaveBeenCalledWith("Error finishing onboarding:", bug);
+  });
 });

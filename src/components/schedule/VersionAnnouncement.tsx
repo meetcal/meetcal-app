@@ -8,6 +8,7 @@ import { useAppColors } from "@/hooks/useAppColors";
 import { useLatestRun } from "@/hooks/useLatestRun";
 import { logged, removeStored } from "@/lib/device-storage";
 import { isMaestroE2E } from "@/lib/e2e";
+import { bugsAsFailures } from "@/lib/effects";
 import { announcementMarkedSeen, announcementSeen } from "@/lib/onboarding";
 import * as Effect from "effect/Effect";
 import React, { useEffect, useState } from "react";
@@ -48,6 +49,7 @@ export function VersionAnnouncement() {
   const handleDismiss = () => {
     Effect.runFork(
       announcementMarkedSeen(CURRENT_VERSION).pipe(
+        bugsAsFailures,
         Effect.catch(logged("Error dismissing version announcement:")),
         Effect.andThen(Effect.sync(() => setIsVisible(false))),
       ),
