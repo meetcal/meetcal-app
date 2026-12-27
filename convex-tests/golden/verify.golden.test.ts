@@ -9,7 +9,7 @@ import { loadGolden } from '../../scripts/verify-scrapers/golden';
 import type { TableRows } from '../../scripts/verify-scrapers/memory-convex';
 import { replayTransport, type Transport } from '../../scripts/verify-scrapers/network';
 import { passes } from '../../scripts/verify-scrapers/report';
-import { runJob, verifyJob } from '../../scripts/verify-scrapers/run';
+import { linkChecks, reportedWhenBroken, runJob, verifyJob } from '../../scripts/verify-scrapers/run';
 
 const verifyOptions = (seed: TableRows, transport: Transport) => ({ seed, transport, federations: [], baseline: null });
 
@@ -18,6 +18,18 @@ const goldenRows = async (name: string) => {
   const transport = replayTransport(golden.exchanges);
   const { rows } = await Effect.runPromise(runJob(golden.job, { seed: golden.seed, transport }));
   return { transport, exchanges: golden.exchanges, rows };
+};
+
+const withoutRetryDelays = async <A>(run: () => Promise<A>) => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  onTestFinished(() => void vi.useRealTimers());
+  let running = true;
+  const answer = run().finally(() => { running = false; });
+  while (running) {
+    await vi.advanceTimersByTimeAsync(1_000);
+    await new Promise((resolve) => { setImmediate(resolve); });
+  }
+  return await answer;
 };
 
 describe('verifying a scraper', () => {
@@ -62,6 +74,13 @@ describe('a run that read less than it should', () => {
     const { report } = await Effect.runPromise(verifyJob('bwl-standards', verifyOptions({}, () => Effect.succeed({ status: 403, contentType: 'text/html', body: new Uint8Array() }))));
     expect(report.checks.map(({ kind }) => kind)).toContain('source-unreachable');
     expect(passes(report)).toBe(false);
+  });
+
+  it('names every source that failed, not only the job', async () => {
+    const down: Transport = () => Effect.succeed({ status: 503, contentType: 'text/html', body: new Uint8Array() });
+    const { report } = await withoutRetryDelays(() => Effect.runPromise(verifyJob('bwl-home-nation-records', verifyOptions({}, down))));
+    const unreachable = report.checks.filter(({ kind }) => kind === 'source-unreachable').map(({ message }) => message);
+    expect(unreachable).toEqual([expect.stringMatching(/Scotland/), expect.stringMatching(/Wales/), expect.stringMatching(/Northern Ireland/)]);
   });
 
   it('is not clean when --only names no source', async () => {
@@ -159,6 +178,19 @@ describe('verifying the watched pages', () => {
     ]));
   });
 
+  it('gives up on a PDF link that never answers, and stops its download', async () => {
+    const stopped: string[] = [];
+    const site: Transport = ({ url }) => url.endsWith('/hangs.pdf')
+      ? Effect.never.pipe(Effect.onInterrupt(() => Effect.sync(() => stopped.push(url))))
+      : Effect.succeed({ status: 404, contentType: '', body: new Uint8Array() });
+    const checks = await Effect.runPromise(linkChecks(['https://a.test/hangs.pdf', 'https://a.test/gone.pdf'], site, 20));
+    expect(checks.map(({ kind, message }) => [kind, message])).toEqual([
+      ['broken-pdf', expect.stringMatching(/hangs\.pdf: .*time/i)],
+      ['broken-pdf', 'https://a.test/gone.pdf answered 404'],
+    ]);
+    expect(stopped).toEqual(['https://a.test/hangs.pdf']);
+  });
+
   it('flags a PDF link that is broken', async () => {
     const page = WATCHED_PAGES.find(({ url }) => url.endsWith('/british-championships/'));
     const site: Transport = ({ url }) => {
@@ -171,4 +203,13 @@ describe('verifying the watched pages', () => {
       'https://britishweightlifting.org/totals.pdf answered 404',
     ]);
   });
+});
+
+it.each([
+  ['a bug in a check', Effect.die(new Error('undefined is not a row'))],
+  ['a failed read', Effect.fail(new ScriptError({ message: 'wrapped', cause: new Error('undefined is not a row') }))],
+])('reports a job broken by %s instead of ending the run', async (_reason, broken) => {
+  const { report, documents } = await Effect.runPromise(reportedWhenBroken('bwl-standards', broken));
+  expect(documents).toBeNull();
+  expect(report).toMatchObject({ job: 'bwl-standards', verdict: 'problems', checks: [{ severity: 'error', message: expect.stringContaining('undefined is not a row') }] });
 });

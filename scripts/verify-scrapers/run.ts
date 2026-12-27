@@ -114,9 +114,9 @@ function watchedPdfLinks(pages: readonly StoredRow[], federations: readonly Fede
   return { links: [...new Set(links)], checks: found.filter(({ address }) => address === null).map(({ href, page }) => brokenLinkCheck(href, page)) };
 }
 
-const linkChecks = Effect.fnUntraced(function* (urls: readonly string[], transport: Transport) {
+export const linkChecks = Effect.fnUntraced(function* (urls: readonly string[], transport: Transport, timeoutMs = LINK_TIMEOUT_MS) {
   const { exchanges, refused, send } = sourceRequests((request) => transport(request).pipe(
-    Effect.timeout(LINK_TIMEOUT_MS),
+    Effect.timeout(timeoutMs),
     Effect.catchTag('TimeoutError', (cause) => Effect.fail(new ScriptError({ message: cause.message, cause }))),
   ));
   yield* Effect.forEach(
@@ -153,6 +153,12 @@ export function jobNotVerified(job: string, error: unknown): JobReport {
   const checks = failureChecks(error).map((check): Check => ({ ...check, severity: 'error' }));
   return { job, label, federations: [...federations], verdict: 'problems', durationMs: 0, checks, tables: [], showsRefusedChanges: false, changes: [], documents: [] };
 }
+
+export const reportedWhenBroken = (job: string, verified: Effect.Effect<VerifiedJobRun, ScriptError>) =>
+  verified.pipe(
+    Effect.catchDefect((cause) => Effect.fail(new ScriptError({ message: errorMessage(cause), cause }))),
+    Effect.catch((failure) => Effect.succeed({ report: jobNotVerified(job, failure.cause ?? failure), documents: null })),
+  );
 
 export const verifyJob = Effect.fnUntraced(function* (job: string, { seed, transport, federations, only = null, baseline, now = Date.now() }: VerifyOptions) {
   const started = performance.now();

@@ -15,7 +15,7 @@ import { withoutSystemFields, type TableRows } from './verify-scrapers/memory-co
 import { liveTransport } from './verify-scrapers/network';
 import { recordGolden } from './verify-scrapers/record';
 import { passes, REPORT_VERSION, reportText, type JobReport, type Report } from './verify-scrapers/report';
-import { jobNotVerified, runJob, tablesFor, verifyJob } from './verify-scrapers/run';
+import { reportedWhenBroken, runJob, tablesFor, verifyJob } from './verify-scrapers/run';
 import { reportHtml } from './verify-scrapers/viewer';
 
 const OUTPUT_ROOT = join(import.meta.dirname, '../.verify-scrapers');
@@ -110,14 +110,11 @@ const verifyAll = Effect.fnUntraced(function* (jobs: readonly string[], federati
   const reports: JobReport[] = [];
   for (const job of jobs) {
     console.error(`Checking ${VERIFIED_JOBS[job]?.label ?? job}…`);
-    const verified = yield* baselineOf(root, job).pipe(
+    const { report, documents } = yield* reportedWhenBroken(job, baselineOf(root, job).pipe(
       Effect.flatMap((baseline) => verifyJob(job, { seed, transport: liveTransport, federations, only, baseline })),
-      Effect.catchDefect((cause) => Effect.fail(new ScriptError({ message: errorMessage(cause), cause }))),
-      Effect.catch((failure) => Effect.succeed({ report: jobNotVerified(job, failure.cause ?? failure), documents: null })),
-    );
-    const { documents } = verified;
+    ));
     if (documents !== null) yield* attempt(() => saveLatest(root, startedAt, job, { documents }));
-    reports.push(verified.report);
+    reports.push(report);
   }
   return reports;
 });
