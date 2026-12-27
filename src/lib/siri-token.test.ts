@@ -21,6 +21,7 @@ import {
 
 const syncSiriToken = promising(siriTokenSynced);
 const readStoredSiriToken = () => promised(storedSiriToken);
+const revoked = jest.fn<void, [string]>();
 const mockStore = new Map<string, string>();
 const mockStoreOptions: unknown[] = [];
 
@@ -65,7 +66,8 @@ beforeEach(() => {
   mockStoreOptions.length = 0;
   resetSiriTokenForTests();
   jest.mocked(siriTokenIssued).mockReset().mockReturnValue(Effect.succeed(issued("t1")));
-  jest.mocked(apiTokenRevoked).mockReset().mockReturnValue(Effect.void);
+  revoked.mockReset();
+  jest.mocked(apiTokenRevoked).mockReset().mockImplementation((token) => Effect.sync(() => revoked(token)));
   jest.spyOn(console, "warn").mockImplementation(() => {});
 });
 
@@ -83,7 +85,7 @@ describe("syncSiriToken", () => {
     store({ ...issued("t0", NOW + SIRI_TOKEN_RENEW_BEFORE_MS + 1), userId: "user_a" });
     await syncSiriToken(state(), clock);
     expect(siriTokenIssued).not.toHaveBeenCalled();
-    expect(apiTokenRevoked).not.toHaveBeenCalled();
+    expect(revoked).not.toHaveBeenCalled();
     expect(stored()?.tokenId).toBe("t0");
   });
 
@@ -91,15 +93,14 @@ describe("syncSiriToken", () => {
     store({ ...issued("t0", NOW + SIRI_TOKEN_RENEW_BEFORE_MS), userId: "user_a" });
     await syncSiriToken(state(), clock);
     expect(stored()?.tokenId).toBe("t1");
-    expect(apiTokenRevoked).toHaveBeenCalledWith("jwt-t0");
+    expect(revoked).toHaveBeenCalledWith("jwt-t0");
   });
 
   it("does not revoke the token Siri still reads until its replacement is stored", async () => {
     store({ ...issued("old", NOW + 1000), userId: "user_a" });
     const seen: (string | undefined)[] = [];
-    jest.mocked(apiTokenRevoked).mockImplementation(() => {
+    revoked.mockImplementationOnce(() => {
       seen.push(stored()?.tokenId);
-      return Effect.void;
     });
     await syncSiriToken(state(), clock);
     expect(seen).toEqual(["t1"]);
@@ -109,7 +110,7 @@ describe("syncSiriToken", () => {
     store({ ...issued("t0", NOW - 1), userId: "user_a" });
     await syncSiriToken(state(), clock);
     expect(stored()?.tokenId).toBe("t1");
-    expect(apiTokenRevoked).not.toHaveBeenCalled();
+    expect(revoked).not.toHaveBeenCalled();
   });
 
   it("issues nothing for a free user or before Clerk loads, and leaves a held token alone", async () => {
@@ -119,14 +120,14 @@ describe("syncSiriToken", () => {
     store({ ...issued("t0"), userId: "user_a" });
     await syncSiriToken(state({ subscribed: false }), clock);
     await syncSiriToken(state({ isLoaded: false, userId: null }), clock);
-    expect(apiTokenRevoked).not.toHaveBeenCalled();
+    expect(revoked).not.toHaveBeenCalled();
     expect(stored()?.tokenId).toBe("t0");
   });
 
   it("on sign-out, ends the token with itself and deletes it", async () => {
     store({ ...issued("t0"), userId: "user_a" });
     await syncSiriToken(state({ userId: null }), clock);
-    expect(apiTokenRevoked).toHaveBeenCalledWith("jwt-t0");
+    expect(revoked).toHaveBeenCalledWith("jwt-t0");
     expect(stored()).toBeNull();
     expect(siriTokenIssued).not.toHaveBeenCalled();
   });
@@ -134,7 +135,7 @@ describe("syncSiriToken", () => {
   it("on a change of user, ends the previous user's token and issues the new user one", async () => {
     store({ ...issued("t0"), userId: "user_a" });
     await syncSiriToken(state({ userId: "user_b" }), clock);
-    expect(apiTokenRevoked).toHaveBeenCalledWith("jwt-t0");
+    expect(revoked).toHaveBeenCalledWith("jwt-t0");
     expect(stored()).toEqual({ ...issued("t1"), userId: "user_b" });
   });
 
@@ -142,7 +143,7 @@ describe("syncSiriToken", () => {
     store({ ...issued("t0"), userId: "user_a" });
     jest.mocked(SecureStore.deleteItemAsync).mockRejectedValueOnce(new Error("delete failed"));
     await syncSiriToken(state({ userId: null }), clock);
-    expect(apiTokenRevoked).toHaveBeenCalledWith("jwt-t0");
+    expect(revoked).toHaveBeenCalledWith("jwt-t0");
     expect(stored()).toBeNull();
   });
 
@@ -152,7 +153,7 @@ describe("syncSiriToken", () => {
     jest.mocked(SecureStore.deleteItemAsync).mockRejectedValueOnce(locked);
     jest.mocked(SecureStore.setItemAsync).mockRejectedValueOnce(locked);
     await syncSiriToken(state({ userId: null }), clock);
-    expect(apiTokenRevoked).toHaveBeenCalledWith("jwt-old");
+    expect(revoked).toHaveBeenCalledWith("jwt-old");
     expect(console.warn).toHaveBeenCalledWith("[siri-token] could not update the Siri token", locked);
     expect(siriTokenIssued).not.toHaveBeenCalled();
   });
@@ -164,7 +165,7 @@ describe("syncSiriToken", () => {
     await syncSiriToken(state(), clock);
     expect(stored()?.tokenId).toBe("old");
     expect(siriTokenIssued).not.toHaveBeenCalled();
-    expect(apiTokenRevoked).not.toHaveBeenCalled();
+    expect(revoked).not.toHaveBeenCalled();
     expect(console.warn).toHaveBeenCalledWith("[siri-token] could not update the Siri token", locked);
   });
 
@@ -213,7 +214,7 @@ describe("syncSiriToken", () => {
     const SecureStore = jest.requireMock("expo-secure-store") as { setItemAsync: jest.Mock };
     SecureStore.setItemAsync.mockRejectedValueOnce(new Error("keychain locked"));
     await expect(syncSiriToken(state(), clock)).resolves.toBeUndefined();
-    expect(apiTokenRevoked).toHaveBeenCalledWith("jwt-t1");
+    expect(revoked).toHaveBeenCalledWith("jwt-t1");
     expect(stored()).toBeNull();
   });
 
@@ -223,8 +224,8 @@ describe("syncSiriToken", () => {
     await syncSiriToken(state(), clock);
     await syncSiriToken(state(), () => NOW + SIRI_TOKEN_RETRY_AFTER_MS - 1);
     expect(siriTokenIssued).toHaveBeenCalledTimes(1);
-    expect(apiTokenRevoked).toHaveBeenCalledTimes(1);
-    expect(apiTokenRevoked).toHaveBeenCalledWith("jwt-t1");
+    expect(revoked).toHaveBeenCalledTimes(1);
+    expect(revoked).toHaveBeenCalledWith("jwt-t1");
     expect(stored()?.tokenId).toBe("old");
     await syncSiriToken(state(), () => NOW + SIRI_TOKEN_RETRY_AFTER_MS);
     expect(stored()?.tokenId).toBe("t1");
