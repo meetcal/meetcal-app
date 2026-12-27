@@ -19,7 +19,7 @@ import { latestSchedule, scheduleResource } from "@/lib/database/schedule-resour
 import { logged, loggedAs } from "@/lib/device-storage";
 import { bugsAsFailures, bugsReported } from "@/lib/effects";
 import { emptyLoadFailure, type LoadFailure } from "@/lib/load-failure";
-import { isNetworkAvailable } from "@/lib/networkUtils";
+import { networkAvailable } from "@/lib/networkUtils";
 import { showToast } from "@/lib/toast";
 import type { Schedule } from "@/types/schedule";
 
@@ -128,7 +128,7 @@ export function startListOf(meet: MeetName): StartList {
 
   const asked = Effect.fnUntraced(function* (stored: StoredCopy, onFailure: Effect.Effect<void>) {
     const { athletes, schedule, startedAt, isSavedTogether } = stored;
-    if (!(yield* Effect.promise(isNetworkAvailable))) {
+    if (!(yield* networkAvailable)) {
       yield* onFailure;
       const loadFailure = emptyLoadFailure({ shownCount: athletes.length, hasNetwork: false, requestFailed: false });
       return yield* change({ athletes, schedule, loadFailure, loading: false });

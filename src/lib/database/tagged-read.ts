@@ -3,7 +3,7 @@ import * as Effect from 'effect/Effect';
 
 import type { TaggedAnswer } from '@/lib/api/revalidated-reads';
 import type { ResourceCacheEntry, TaggedFresh } from '@/lib/data/mutable-resource';
-import { isNetworkAvailable } from '@/lib/networkUtils';
+import { networkAvailable } from '@/lib/networkUtils';
 import type { OfflineCacheEntry } from './offline-cache';
 
 class OfflineError extends Data.TaggedError('OfflineError')<{ message: string }> {}
@@ -12,7 +12,7 @@ export function isOfflineError(error: unknown): boolean {
   return error instanceof OfflineError;
 }
 
-export const networkRequired = Effect.promise(isNetworkAvailable).pipe(
+export const networkRequired = networkAvailable.pipe(
   Effect.flatMap((isAvailable) => (isAvailable ? Effect.void : Effect.fail(new OfflineError({ message: 'Offline' })))),
 );
 

@@ -1,3 +1,4 @@
+import { mockIsNetworkAvailable } from "@/test-support/mocked-network";
 import React from "react";
 import { setItemAsync } from "expo-secure-store";
 import { Alert, AppState } from "react-native";
@@ -7,7 +8,6 @@ import { useVerifiedAuthCache } from "@/hooks/useVerifiedAuthCache";
 import { useUser } from "@clerk/expo";
 import { useRouter } from "expo-router";
 import { clearAuthCache, getCachedAuthState } from "@/lib/authCache";
-import { isNetworkAvailable } from "@/lib/networkUtils";
 import { showToast } from "@/lib/toast";
 import { deferred, flushEffects } from "@/test-support/async";
 
@@ -29,9 +29,7 @@ jest.mock("expo-secure-store", () => ({
   deleteItemAsync: jest.fn(async () => undefined),
 }));
 
-jest.mock("@/lib/networkUtils", () => ({
-  isNetworkAvailable: jest.fn(),
-}));
+jest.mock("@/lib/networkUtils", () => jest.requireActual("@/test-support/mocked-network"));
 
 jest.mock("@/lib/toast", () => ({ showToast: jest.fn() }));
 const mockShowToast = showToast as jest.MockedFunction<typeof showToast>;
@@ -50,9 +48,6 @@ function writtenAuthState(): unknown {
   expect(call[0]).toBe("auth_state_cache");
   return JSON.parse(call[1]);
 }
-const mockIsNetworkAvailable = isNetworkAvailable as jest.MockedFunction<
-  typeof isNetworkAvailable
->;
 
 describe("useAuthGuard offline behavior", () => {
   const push = jest.fn();

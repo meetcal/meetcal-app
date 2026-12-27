@@ -4,7 +4,7 @@ import Purchases from 'react-native-purchases';
 
 import type { ConfirmedEntitlement } from '@/lib/confirmed-entitlement';
 import { attempting } from '@/lib/effects';
-import { isNetworkAvailable } from '@/lib/networkUtils';
+import { networkAvailable } from '@/lib/networkUtils';
 import { signedInToPurchases, signedOutOfPurchases } from '@/lib/purchases-account';
 import {
   isSubscribedPlan,
@@ -27,7 +27,7 @@ export const storeUserId: Effect.Effect<string | null> = attempting(() => Purcha
 );
 
 export const storeIsReachable = Effect.suspend(() =>
-  simulatedPlan() !== null ? Effect.succeed(true) : attempting(isNetworkAvailable),
+  simulatedPlan() !== null ? Effect.succeed(true) : networkAvailable,
 );
 
 const accountMatched = Effect.fnUntraced(function* (account: AppAccount, isCurrent: () => boolean) {

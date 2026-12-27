@@ -14,7 +14,7 @@ import {
 } from '@/lib/api/network-policy';
 import { e2eAnswer } from '@/lib/api/e2e-rows';
 import { callApi, retriesReads, TransportRequestError, type ApiCall } from '@/lib/api/transport';
-import { isNetworkAvailable } from '@/lib/networkUtils';
+import { networkAvailable } from '@/lib/networkUtils';
 import { sampleServerClockWhenStale } from '@/lib/api/server-clock';
 
 const SLOW_API_LOG_THRESHOLD_MS = 500;
@@ -83,7 +83,7 @@ export const isNotFound = (failure: unknown) => failure instanceof MeetCalApiErr
 
 export const isPassRefusal = (failure: unknown) => failure instanceof MeetCalApiError && (failure.status === 401 || failure.status === 403);
 
-const failWhenOffline = Effect.promise(() => isNetworkAvailable()).pipe(Effect.flatMap((online) => (online ? Effect.void : Effect.fail(connectionFailure()))));
+const failWhenOffline = networkAvailable.pipe(Effect.flatMap((online) => (online ? Effect.void : Effect.fail(connectionFailure()))));
 
 const withoutPass = (refusal: ApiFailure) => Effect.catch(({ problem }: { problem: PassProblem }): Effect.Effect<never, ApiFailure> => {
   if (problem === 'refused') return Effect.fail(refusal);
@@ -138,7 +138,7 @@ function sentWithPolicy(call: ApiCall, timeoutMs: number, generation?: number): 
     ? Effect.fail(connectionFailure())
     : sent(call, timeoutMs).pipe(Effect.tapError(noted)));
   if (call.kind !== 'query' || !retriesReads()) return attempt;
-  return withReadRetries(attempt, { classify: readFailureFacts, isOnline: isNetworkAvailable });
+  return withReadRetries(attempt, { classify: readFailureFacts, isOnline: networkAvailable });
 }
 
 function now(): number {

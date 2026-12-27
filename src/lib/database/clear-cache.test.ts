@@ -1,6 +1,6 @@
+import { mockIsNetworkAvailable } from "@/test-support/mocked-network";
 import { mockPrefetchMeetData } from "@/test-support/mocked-downloads";
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import { isNetworkAvailable } from "@/lib/networkUtils";
 import {
   claimOfflineBulk,
   claimOfflineItem,
@@ -32,14 +32,7 @@ jest.mock("@/lib/database/meet-manager", () => ({
   ...jest.requireActual<typeof import("@/test-support/mocked-downloads")>("@/test-support/mocked-downloads").mockedMeetManager,
 }));
 
-jest.mock("@/lib/networkUtils", () => ({
-  isNetworkAvailable: jest.fn(async () => true),
-  onReconnect: () => () => {},
-}));
-
-const mockIsNetworkAvailable = isNetworkAvailable as jest.MockedFunction<
-  typeof isNetworkAvailable
->;
+jest.mock("@/lib/networkUtils", () => jest.requireActual("@/test-support/mocked-network"));
 
 const HISTORY_KEY = "meetcal_athlete_history_Jane Doe";
 

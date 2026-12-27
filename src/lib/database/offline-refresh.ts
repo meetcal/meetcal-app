@@ -3,7 +3,7 @@ import * as Result from 'effect/Result';
 
 import { loggedAs } from '@/lib/device-storage';
 import { bugsAsFailures, thrownError } from '@/lib/effects';
-import { isNetworkAvailable } from '@/lib/networkUtils';
+import { networkAvailable } from '@/lib/networkUtils';
 import { meetDownloaded, type RefreshableDownload, type RefreshableMeet } from '@/lib/database/offline-datasets';
 import { SUBSCRIPTION_UNCHECKED_MESSAGE, SubscriptionUnchecked } from '@/lib/subscription-unchecked';
 import { readableDownloadedMeetIds } from './meet-downloads-registry';
@@ -21,8 +21,6 @@ export type OfflineRefreshResult =
     };
 
 export const REFRESH_FAILURES_LISTED = 5;
-
-const isOnline = Effect.promise(() => isNetworkAvailable());
 
 const removalConfirmed = (meet: string) =>
   waitForClears(meet).pipe(
@@ -42,7 +40,7 @@ export const offlineDownloadsRefreshed = Effect.fnUntraced(function* (
     ...meets.map((meet) => ({ title: meet.name, meet: meet.name, refreshed: meetDownloaded(meet, requestedAt, { forceHistoryRefresh: true }) })),
   ];
 
-  if (!(yield* isOnline)) return { status: 'offline' } satisfies OfflineRefreshResult;
+  if (!(yield* networkAvailable)) return { status: 'offline' } satisfies OfflineRefreshResult;
 
   const refreshed: string[] = [];
   const failed: string[] = [];
@@ -58,7 +56,7 @@ export const offlineDownloadsRefreshed = Effect.fnUntraced(function* (
     console.error('Offline refresh item failed:', { item: step.title, error });
     subscriptionUnchecked ||= error instanceof SubscriptionUnchecked;
     failed.push(step.title);
-    if (yield* isOnline) continue;
+    if (yield* networkAvailable) continue;
     const skipped = steps.slice(index + 1).map(({ title }) => title);
     return { status: 'done', refreshed, failed: [...failed, ...skipped], connectionLost: true, subscriptionUnchecked } satisfies OfflineRefreshResult;
   }

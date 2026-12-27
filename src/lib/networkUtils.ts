@@ -1,18 +1,30 @@
 import { addEventListener, configure, fetch as fetchNetInfo, type NetInfoState } from '@react-native-community/netinfo';
+import * as Effect from 'effect/Effect';
+import type * as Fiber from 'effect/Fiber';
+
 import { isOfflineModeSimulated } from '@/config/development';
+import { joined, type Flights } from '@/lib/data/flights';
+import { loggedAs } from '@/lib/device-storage';
+import { attempting, bugsAsFailures, bugsReported } from '@/lib/effects';
 import { devLog } from './logger';
 
 const REACHABILITY_TIMEOUT_MS = 3000;
+const NETWORK_CACHE_MS = 3000;
 
 function isReachable(state: NetInfoState): boolean {
   if (state.isConnected === false) return false;
   return state.isInternetReachable !== false;
 }
 
-let lastKnownNetwork: boolean | null = null;
-let lastCheckedAt = 0;
-let inFlightCheck: Promise<boolean> | null = null;
-const NETWORK_CACHE_MS = 3000;
+type Observation = { online: boolean; checkedAt: number };
+
+let latest: Observation | null = null;
+const checks: Flights<boolean, never> = new Map();
+
+function remember(online: boolean): boolean {
+  latest = { online, checkedAt: Date.now() };
+  return online;
+}
 
 configure({
   reachabilityUrl: 'https://clients3.google.com/generate_204',
@@ -21,78 +33,69 @@ configure({
   useNativeReachability: true,
 });
 
-addEventListener(state => {
-  lastKnownNetwork = isReachable(state);
-  lastCheckedAt = Date.now();
+addEventListener((state) => {
+  remember(isReachable(state));
+  checks.clear();
 });
 
-export async function isNetworkAvailable(): Promise<boolean> {
+const checked = (previous: Observation | null) =>
+  attempting(() => fetchNetInfo()).pipe(
+    Effect.map((state) => (latest && latest !== previous ? latest.online : remember(isReachable(state)))),
+    bugsAsFailures,
+    Effect.catch((failure) => loggedAs(latest?.online ?? true, 'Error checking network availability:')(failure)),
+  );
+
+export const networkAvailable = Effect.suspend(() => {
   if (isOfflineModeSimulated()) {
     devLog('[DEV] Simulating offline mode');
-    return false;
+    return Effect.succeed(false);
   }
 
-  try {
-    const now = Date.now();
-    if (lastKnownNetwork !== null && now - lastCheckedAt < NETWORK_CACHE_MS) {
-      return lastKnownNetwork;
-    }
-
-    if (inFlightCheck) {
-      return await inFlightCheck;
-    }
-
-    inFlightCheck = fetchNetInfo()
-      .then(state => {
-        const isConnectedAndReachable = isReachable(state);
-        lastKnownNetwork = isConnectedAndReachable;
-        lastCheckedAt = Date.now();
-        return isConnectedAndReachable;
-      })
-      .finally(() => {
-        inFlightCheck = null;
-      });
-
-    return await inFlightCheck;
-  } catch (error) {
-    console.error('Error checking network availability:', error);
-    if (lastKnownNetwork !== null) {
-      return lastKnownNetwork;
-    }
-    return true;
+  if (latest) {
+    const age = Date.now() - latest.checkedAt;
+    if (age >= 0 && age < NETWORK_CACHE_MS) return Effect.succeed(latest.online);
   }
-}
+  return joined(checks, 'reachability', checked(latest));
+});
 
-function subscribeToNetworkChanges(
-  callback: (isConnected: boolean) => void
-): () => void {
-  if (isOfflineModeSimulated()) {
-    return () => {};
-  }
+type NetworkListener = (online: boolean) => void;
 
-  return addEventListener(state => {
-    callback(isReachable(state));
-  });
-}
-
-export function watchNetworkStatus(listener: (isConnected: boolean) => void): () => void {
-  let stopped = false;
-  let reported: boolean | null = null;
-  const report = (isConnected: boolean) => {
-    if (stopped || reported === isConnected) return;
-    reported = isConnected;
-    listener(isConnected);
+function listen(report: NetworkListener, initial: Effect.Effect<void> = Effect.void): () => void {
+  let listening = true;
+  const notify = (state: NetInfoState) => {
+    if (listening) report(isReachable(state));
   };
-
-  const unsubscribe = subscribeToNetworkChanges(report);
-  void isNetworkAvailable().then((isConnected) => {
-    if (reported === null) report(isConnected);
-  });
-
+  const subscribed = Effect.acquireRelease(
+    Effect.sync(() => (isOfflineModeSimulated() ? () => {} : addEventListener(notify))),
+    (stop) => Effect.sync(stop),
+  );
+  const watch = subscribed.pipe(
+    Effect.andThen(initial),
+    Effect.andThen(Effect.never),
+    Effect.scoped,
+    bugsReported('Error watching network availability:'),
+  );
+  const watching = Effect.runFork(watch);
   return () => {
-    stopped = true;
-    unsubscribe();
+    listening = false;
+    watching.interruptUnsafe();
   };
+}
+
+export function watchNetworkStatus(listener: NetworkListener): () => void {
+  let reported: boolean | null = null;
+  const report = (online: boolean) => {
+    if (reported === online) return;
+    reported = online;
+    listener(online);
+  };
+
+  const initial = networkAvailable.pipe(
+    Effect.map((online) => {
+      if (reported === null) report(online);
+    }),
+  );
+  return listen(report, initial);
 }
 
 export const RECONNECT_REFETCH_JITTER_MAX_MS = 1500;
@@ -106,24 +109,24 @@ export type ReconnectOptions = { jitter?: boolean };
 
 export function onReconnect(listener: () => void, { jitter = true }: ReconnectOptions = {}): () => void {
   let wasConnected: boolean | null = null;
-  let timer: ReturnType<typeof setTimeout> | null = null;
-
-  const unsubscribe = subscribeToNetworkChanges((isConnected) => {
-    const cameBack = isConnected && wasConnected === false;
-    wasConnected = isConnected;
-    if (!cameBack || timer !== null) return;
+  let waiting: Fiber.Fiber<void, unknown> | null = null;
+  const retry = Effect.sync(() => {
+    waiting = null;
+    listener();
+  }).pipe(bugsReported('Error retrying after reconnect:'));
+  const unsubscribe = listen((online) => {
+    const cameBack = online && wasConnected === false;
+    wasConnected = online;
+    if (!cameBack || waiting) return;
     if (!jitter) {
       listener();
       return;
     }
-    timer = setTimeout(() => {
-      timer = null;
-      listener();
-    }, reconnectRefetchDelayMs());
+    waiting = Effect.runFork(Effect.andThen(Effect.sleep(reconnectRefetchDelayMs()), retry));
   });
 
   return () => {
-    if (timer !== null) clearTimeout(timer);
     unsubscribe();
+    waiting?.interruptUnsafe();
   };
 }

@@ -1,7 +1,8 @@
+import { promised } from '@/lib/effects';
 import { useEffect, useState } from 'react';
 import { getCachedAuthState } from '@/lib/authCache';
 import { useRetryOnReconnect } from '@/hooks/useRetryOnReconnect';
-import { isNetworkAvailable } from '@/lib/networkUtils';
+import { networkAvailable } from '@/lib/networkUtils';
 import { resolveStorageUserId } from '@/lib/saved-sessions-user';
 
 export function useStorageUser(
@@ -36,7 +37,7 @@ export function useStorageUser(
 
       const [cachedAuthState, hasNetwork] = await Promise.all([
         getCachedAuthState().catch(() => null),
-        isClerkLoaded ? isNetworkAvailable() : Promise.resolve(false),
+        isClerkLoaded ? promised(networkAvailable) : Promise.resolve(false),
       ]);
       if (cancelled) return;
 

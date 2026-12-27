@@ -1,3 +1,4 @@
+import { mockIsNetworkAvailable } from "@/test-support/mocked-network";
 import React, { useEffect } from "react";
 import { ActivityIndicator, Text } from "react-native";
 import { act, type ReactTestRenderer } from "react-test-renderer";
@@ -52,10 +53,7 @@ jest.mock("@/config/development", () => ({
   getSimulatedSubscriptionStatus: () => null,
 }));
 
-jest.mock("@/lib/networkUtils", () => ({
-  isNetworkAvailable: jest.fn(async () => true),
-  watchNetworkStatus: () => () => {},
-}));
+jest.mock("@/lib/networkUtils", () => jest.requireActual("@/test-support/mocked-network"));
 let mockScreenOptions: Record<string, unknown> | null = null;
 jest.mock("expo-router", () => ({
   usePathname: () => "/(tabs)/records",
@@ -73,8 +71,6 @@ jest.mock("@/components/paywall/PaywallView", () => {
   return { PaywallView: () => <MockText>Paywall</MockText> };
 });
 
-const mockIsNetworkAvailable = jest.requireMock("@/lib/networkUtils")
-  .isNetworkAvailable as jest.Mock;
 const mockGetCustomerInfo = Purchases.getCustomerInfo as jest.MockedFunction<
   typeof Purchases.getCustomerInfo
 >;

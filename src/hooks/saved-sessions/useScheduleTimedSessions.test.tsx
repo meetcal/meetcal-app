@@ -12,10 +12,7 @@ import { mockServerSchedule, mockStoredSchedule } from "@/test-support/mocked-sc
 
 jest.mock("@/lib/database/meet-data-reads", () => jest.requireActual<typeof import("@/test-support/mocked-schedules")>("@/test-support/mocked-schedules").mockedScheduleReads);
 jest.mock("@/lib/api/meets-api", () => jest.requireActual<typeof import("@/test-support/mocked-schedules")>("@/test-support/mocked-schedules").mockedScheduleRequests);
-jest.mock("@/lib/networkUtils", () => ({
-  onReconnect: jest.fn(() => () => {}),
-  isNetworkAvailable: async () => true,
-}));
+jest.mock("@/lib/networkUtils", () => jest.requireActual("@/test-support/mocked-network"));
 
 const MEET = "Test Meet" as never;
 

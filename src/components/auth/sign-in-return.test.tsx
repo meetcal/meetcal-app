@@ -28,11 +28,7 @@ jest.mock("@clerk/expo", () => ({
 }));
 jest.mock("@clerk/expo/native-components", () => ({ AuthView: () => null }));
 
-jest.mock("@/lib/networkUtils", () => ({
-  isNetworkAvailable: jest.fn(async () => true),
-  onReconnect: () => () => {},
-  watchNetworkStatus: () => () => {},
-}));
+jest.mock("@/lib/networkUtils", () => jest.requireActual("@/test-support/mocked-network"));
 
 const mockRouter = {
   dismissTo: jest.fn(),

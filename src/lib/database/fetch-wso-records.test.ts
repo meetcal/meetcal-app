@@ -26,9 +26,7 @@ const mockGetJsonArray = jest.fn();
 const mockFetchApiWsoList = jest.fn();
 const mockFetchApiWsoAgeGroups = jest.fn();
 
-jest.mock("@/lib/networkUtils", () => ({
-  isNetworkAvailable: jest.fn(async () => true),
-}));
+jest.mock("@/lib/networkUtils", () => jest.requireActual("@/test-support/mocked-network"));
 
 beforeAll(() => {
   setApiTransportForTests(

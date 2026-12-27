@@ -1,10 +1,11 @@
+import { promised } from '@/lib/effects';
 import { useUser } from '@clerk/expo';
 import { useRouter } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
 import { Alert } from 'react-native';
 import { getCachedAuthState, refreshAuthCacheForVerifiedUser } from '@/lib/authCache';
 import { isMaestroE2E } from '@/lib/e2e';
-import { isNetworkAvailable } from '@/lib/networkUtils';
+import { networkAvailable } from '@/lib/networkUtils';
 import { showToast } from '@/lib/toast';
 import {
   authPendingReason,
@@ -24,19 +25,19 @@ export function useAuthGuard() {
   useEffect(() => {
     let cancelled = false;
 
-    const network = isNetworkAvailable().catch(() => false);
+    const network = promised(networkAvailable).catch(() => false);
     if (isLoaded) {
       void refreshAuthCacheForVerifiedUser(userId, () => network, () => !cancelled);
     }
 
     async function loadCachedAuthAndNetwork() {
-      const [cachedState, networkAvailable] = await Promise.all([
+      const [cachedState, online] = await Promise.all([
         getCachedAuthState().catch(() => null),
         network,
       ]);
       if (cancelled) return;
       setCachedIsSignedIn(cachedState?.isSignedIn ?? null);
-      setHasNetwork(networkAvailable);
+      setHasNetwork(online);
       setIsCacheResolved(true);
     }
 

@@ -1,3 +1,4 @@
+import { mockIsNetworkAvailable } from "@/test-support/mocked-network";
 import { deferred } from "@/test-support/async";
 import {
   cacheAuthState,
@@ -24,9 +25,7 @@ jest.mock("expo-secure-store", () => ({
   }),
 }));
 
-jest.mock("@/lib/networkUtils", () => ({
-  isNetworkAvailable: jest.fn(async () => true),
-}));
+jest.mock("@/lib/networkUtils", () => jest.requireActual("@/test-support/mocked-network"));
 
 describe("auth cache", () => {
   beforeEach(async () => {
@@ -269,7 +268,7 @@ describe("auth cache", () => {
   });
 
   it("expires signed-in hints after seven days even while offline", async () => {
-    jest.requireMock("@/lib/networkUtils").isNetworkAvailable.mockResolvedValue(false);
+    mockIsNetworkAvailable.mockResolvedValue(false);
     mockStore.set("auth_state_cache", JSON.stringify({
       isSignedIn: true,
       userId: "user-1",

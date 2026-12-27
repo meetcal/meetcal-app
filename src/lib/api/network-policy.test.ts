@@ -1,5 +1,6 @@
 import * as Effect from 'effect/Effect';
 
+import { attempting } from '@/lib/effects';
 import {
   isRetryableReadFailure,
   READ_MAX_ATTEMPTS,
@@ -12,8 +13,12 @@ import {
 
 type Options = { classify: () => ReadFailureFacts; isOnline: () => Promise<boolean>; wait: (ms: number) => Promise<void>; random?: () => number };
 
-const withReadRetries = (run: () => Promise<unknown>, { wait, ...options }: Options): Promise<unknown> =>
-  Effect.runPromise(readRetries(Effect.tryPromise({ try: run, catch: (error) => error }), { ...options, wait: (ms) => Effect.promise(() => wait(ms)) }));
+const withReadRetries = (run: () => Promise<unknown>, { wait, isOnline, ...options }: Options): Promise<unknown> =>
+  Effect.runPromise(readRetries(Effect.tryPromise({ try: run, catch: (error) => error }), {
+    ...options,
+    isOnline: attempting(isOnline),
+    wait: (ms) => Effect.promise(() => wait(ms)),
+  }));
 
 describe('startInactivityTimer', () => {
   beforeEach(() => jest.useFakeTimers());

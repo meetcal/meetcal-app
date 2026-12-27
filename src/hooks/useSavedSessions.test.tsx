@@ -54,7 +54,7 @@ jest.mock("@/lib/networkUtils", () => {
   const { onReconnect } = jest.requireActual<typeof import("@/lib/networkUtils")>("@/lib/networkUtils");
   return {
     onReconnect: (listener: () => void) => onReconnect(listener, { jitter: false }),
-    isNetworkAvailable: async () => mockIsNetworkAvailable,
+    networkAvailable: jest.requireActual<typeof import("effect/Effect")>("effect/Effect").sync(() => mockIsNetworkAvailable),
   };
 });
 

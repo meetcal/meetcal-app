@@ -27,7 +27,7 @@ import { findAthleteNamesWithoutHistory, getAllCachedLiftingResultsForAthlete, m
 
 beforeEach(subscribeTestUser);
 
-jest.mock('@/lib/networkUtils', () => ({ isNetworkAvailable: jest.fn(async () => true) }));
+jest.mock('@/lib/networkUtils', () => jest.requireActual('@/test-support/mocked-network'));
 
 jest.mock('@/lib/api/meets-api', () => {
   const { fail, succeed } = jest.requireActual<typeof import('effect/Effect')>('effect/Effect');

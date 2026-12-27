@@ -11,9 +11,7 @@ import type { LiftResult } from '@/data/types/athletes';
 import { setAccessPassSource } from '@/lib/api/premium-queries';
 import { subscribeTestUser } from '@/test-support/subscriber';
 
-jest.mock('@/lib/networkUtils', () => ({
-  onReconnect: jest.fn(() => () => {}),
-}));
+jest.mock('@/lib/networkUtils', () => jest.requireActual('@/test-support/mocked-network'));
 jest.mock('@/lib/database/meet-data-reads', () => ({ storedMeetData: jest.fn() }));
 const { attempting: mockAttempting } = jest.requireActual<typeof import('@/lib/effects')>('@/lib/effects');
 const mockStored = jest.fn(async (): Promise<LiftResult[]> => []);

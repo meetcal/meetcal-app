@@ -8,6 +8,7 @@ const mockWaitingToReconnect = new Set<() => void>();
 
 jest.mock("@/lib/athlete-bests", () => jest.requireActual("@/test-support/athlete-bests"));
 jest.mock("@/lib/networkUtils", () => ({
+  ...jest.requireActual("@/test-support/mocked-network"),
   onReconnect: (retry: () => void) => {
     mockWaitingToReconnect.add(retry);
     return () => mockWaitingToReconnect.delete(retry);
