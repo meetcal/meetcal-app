@@ -43,7 +43,7 @@ const permissionAsked = Effect.gen(function* () {
   return status === 'granted';
 });
 
-export const reminderPermission = Effect.gen(function* () {
+export const reminderPermission = Effect.gen(function* (): Effect.fn.Return<ReminderPermission, Error> {
   if (yield* storedText(NOTIFICATION_PROMPT_SHOWN_KEY)) {
     return (yield* notificationsAllowed) ? 'granted' : 'blocked';
   }

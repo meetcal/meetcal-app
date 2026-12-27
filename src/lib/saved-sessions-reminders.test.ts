@@ -690,6 +690,7 @@ describe("sessionRemindersSynced", () => {
   it.each([
     ["the stored choice", () => jest.spyOn(AsyncStorage, "getItem").mockRejectedValueOnce(new Error("damaged")), {}],
     ["the phone's permission", () => undefined, { permissionGranted: Effect.fail(new Error("binder")) }],
+    ["the phone's permission, for a bug,", () => undefined, { permissionGranted: Effect.die(new Error("bug")) }],
   ])("keeps what is scheduled when %s cannot be read", async (_name, broken, overrides) => {
     const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
     mockListScheduled.mockResolvedValue([
@@ -704,6 +705,60 @@ describe("sessionRemindersSynced", () => {
     expect(mockScheduleNotification).not.toHaveBeenCalled();
     expect(warn).toHaveBeenCalledTimes(1);
     warn.mockRestore();
+  });
+
+  it.each([
+    ["fails", Effect.fail(new Error("damaged"))],
+    ["throws a bug", Effect.die(new Error("bug"))],
+  ])("still sets every other meet's reminders when one meet's read %s", async (_name, broken) => {
+    const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
+    const forBrokenMeet = <A>(meet: string, answer: A) => (meet === "Broken Meet" ? broken : Effect.succeed(answer));
+    mockListScheduled.mockResolvedValue([{ identifier: "b", data: { kind: SESSION_REMINDER_KIND, triggerAtMs: 1 } }]);
+
+    await syncSessionReminders(
+      [saved("b", { meet: "Broken Meet" as never }), saved("a")],
+      true,
+      deps({
+        readSchedule: (meet) => forBrokenMeet(meet, [] as Schedule),
+        timeZoneFor: (meet) => forBrokenMeet(meet, "UTC"),
+      }),
+    );
+
+    expect(mockScheduleNotification.mock.calls.map((call) => call[3])).toEqual(["a"]);
+    expect(mockCancelNotification).not.toHaveBeenCalled();
+    expect(warn).toHaveBeenCalledTimes(1);
+    warn.mockRestore();
+  });
+
+  it("falls back to the saved time when only the schedule cannot be read", async () => {
+    await syncSessionReminders([saved("a")], true, deps({ readSchedule: () => Effect.die(new Error("bug")) }));
+    expect(itemAt(mockScheduleNotification.mock.calls, 0)[2]).toEqual(new Date("2099-06-20T10:00:00.000Z"));
+  });
+
+  it("logs a bug inside the sync as the sync's own failure", async () => {
+    const error = jest.spyOn(console, "error").mockImplementation(() => {});
+    const bug = new Error("bug");
+
+    await expect(syncSessionReminders([saved("a")], true, deps({ exactAlarms: Effect.die(bug) }))).resolves.toBeUndefined();
+
+    expect(error.mock.calls).toEqual([["Session reminders: sync failed", bug]]);
+    error.mockRestore();
+  });
+
+  it("sets the later reminders after one of them hits a bug", async () => {
+    const error = jest.spyOn(console, "error").mockImplementation(() => {});
+    const bug = new Error("bug");
+    const armed = new Set<string>();
+    jest.spyOn(armed, "add").mockImplementationOnce(() => {
+      throw bug;
+    });
+
+    await syncSessionReminders([saved("a"), saved("b", { date: "2099-06-21" })], true, deps({ armedReminders: () => armed }));
+
+    expect(mockScheduleNotification.mock.calls.map((call) => call[3])).toEqual(["a", "b"]);
+    expect(error).toHaveBeenCalledTimes(1);
+    expect(error).toHaveBeenCalledWith("Session reminders: could not schedule a", bug);
+    error.mockRestore();
   });
 
   it("logs the failure when the scheduled reminders cannot be listed", async () => {

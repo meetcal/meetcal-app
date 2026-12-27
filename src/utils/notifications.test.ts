@@ -151,6 +151,14 @@ describe("reminderChannel", () => {
     });
   });
 
+  it("creates the channel once when two reminders are set at the same moment", async () => {
+    jest.replaceProperty(Platform, "OS", "android");
+
+    await Promise.all(["sess-4", "sess-5"].map((id) => scheduleNotification("t", "b", new Date(NOW + 60_000), id)));
+
+    expect(mockSetNotificationChannelAsync).toHaveBeenCalledTimes(1);
+  });
+
   it("creates the channel before scheduling, however reminders were reached", async () => {
     jest.replaceProperty(Platform, "OS", "android");
     const order: string[] = [];

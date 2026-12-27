@@ -179,6 +179,25 @@ describe("NotificationSettings", () => {
     expect(error).toHaveBeenCalledWith("Error toggling notifications:", full);
   });
 
+  it("puts the switch back and says so when a listener to the change has a bug", async () => {
+    jest.spyOn(console, "error").mockImplementation(() => {});
+    await AsyncStorage.setItem(NOTIFICATION_ENABLED_KEY, "true");
+    const renderer = await mount("granted");
+    const unsubscribe = subscribeToReminderPreference(() => {
+      throw new Error("bug");
+    });
+
+    await act(async () => {
+      theSwitch(renderer).props.onValueChange();
+    });
+    await flushEffects();
+    unsubscribe();
+
+    expect(theSwitch(renderer).props.value).toBe(true);
+    expect(theSwitch(renderer).props.disabled).toBe(false);
+    expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: "error" }));
+  });
+
   it("shows reminders off, and turns nothing on, when the stored choice cannot be read", async () => {
     jest.spyOn(console, "error").mockImplementation(() => {});
     jest.spyOn(AsyncStorage, "getItem").mockRejectedValueOnce(new Error("damaged"));

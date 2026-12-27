@@ -69,10 +69,10 @@ export function NotificationSettings() {
   useEffect(() => {
     void run(
       reminderPreference.pipe(
-        Effect.catch(loggedAs("unread" as const, "Error loading notification settings:")),
+        Effect.catch(loggedAs(false, "Error loading notification settings:")),
         Effect.map((preference) => {
           setIsEnabled(preference === true);
-          if (preference !== "unread") setIsNeverWritten(preference === null);
+          setIsNeverWritten(preference === null);
           setIsLoading(false);
         }),
       ),
