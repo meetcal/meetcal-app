@@ -14,7 +14,7 @@ import { isNetworkAvailable } from '@/lib/networkUtils';
 import { freshMeetPackage } from '@/lib/api/meet-package-api';
 import { isPassRefusal } from '@/lib/api/meetcal-api';
 import { accessPassGeneration } from '@/lib/api/premium-queries';
-import { flightStarted } from '@/lib/data/flights';
+import { startFlight } from '@/lib/data/flights';
 import { attempting, bugsAsFailures, bugsReported, thrownError } from '@/lib/effects';
 import { SubscriptionUnchecked } from '@/lib/subscription-unchecked';
 import { latestRoster } from './queries';
@@ -144,9 +144,10 @@ const meetPrefetched = Effect.fnUntraced(function* (meet: MeetName, options: Pre
 export const fullMeetPrefetched = Effect.fnUntraced(function* (meet: MeetName, options: PrefetchMeetOptions = {}) {
   const startedAt = captureClearEpoch();
   const stillWanted = unlessClearedSince(meet, startedAt);
+  const context = yield* Effect.context();
   let waitedForOne = false;
   for (;;) {
-    yield* stillWanted;
+    if (wasClearedSince(meet, startedAt)) return yield* stillWanted;
     if (isClearRunning(meet)) {
       yield* waitForClears(meet);
       continue;
@@ -154,11 +155,11 @@ export const fullMeetPrefetched = Effect.fnUntraced(function* (meet: MeetName, o
     const running = fullPrefetchRequests.get(meet);
     const account = accessPassGeneration();
     if (!running) {
-      return yield* flightStarted(fullPrefetchRequests, meet, meetPrefetched(meet, options, stillWanted), { startedAt, account });
+      return yield* startFlight(context, fullPrefetchRequests, meet, meetPrefetched(meet, options, stillWanted), { startedAt, account });
     }
     const superseded = wasClearedSince(meet, running.details.startedAt) || running.details.account !== account;
-    if (!superseded && (!options.forceHistoryRefresh || waitedForOne)) return yield* Fiber.join(running.fiber);
-    yield* Fiber.await(running.fiber);
+    if (!superseded && (!options.forceHistoryRefresh || waitedForOne)) return yield* running.result;
+    yield* Effect.exit(running.result);
     waitedForOne ||= !superseded;
   }
 });
@@ -217,16 +218,17 @@ const criticalMeetPrefetched = Effect.fnUntraced(function* (meet: MeetName, star
 });
 
 export const quickMeetPrefetched = Effect.fnUntraced(function* (meet: MeetName, { rosterAfter }: WarmMeetOptions = {}) {
+  const context = yield* Effect.context();
   const running = criticalPrefetchRequests.get(meet);
   if (running && !wasClearedSince(meet, running.details.startedAt)) {
     if (!rosterAfter) yield* running.details.rosterExpedited.open;
-    return yield* Fiber.join(running.fiber);
+    return yield* running.result;
   }
 
   const startedAt = captureClearEpoch();
   const rosterExpedited = Latch.makeUnsafe();
   const wait = rosterAfter ? rosterTurn(rosterAfter, rosterExpedited) : null;
-  return yield* flightStarted(criticalPrefetchRequests, meet, criticalMeetPrefetched(meet, startedAt, wait), { startedAt, rosterExpedited });
+  return yield* startFlight(context, criticalPrefetchRequests, meet, criticalMeetPrefetched(meet, startedAt, wait), { startedAt, rosterExpedited });
 });
 
 const downloadRefreshedLater = Effect.fnUntraced(function* (meet: MeetName) {

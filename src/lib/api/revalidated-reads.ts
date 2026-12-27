@@ -1,11 +1,10 @@
 import * as Effect from 'effect/Effect';
-import * as Fiber from 'effect/Fiber';
 
 import { HTTP_VALIDATOR_CACHE_LIMIT, usableEtag, ValidatorCache, type ValidatorEntry } from '@/lib/api/http-cache';
 import { assertObject } from '@/lib/api/api-validators';
 import { decodeJsonText, reading, requested, type ReadFailure } from '@/lib/api/meetcal-api';
 import { accessPassGeneration, isPremiumCall } from '@/lib/api/premium-queries';
-import { flightStarted, type Flights } from '@/lib/data/flights';
+import { startFlight, type Flights } from '@/lib/data/flights';
 
 type ConditionalAnswer =
   | { status: 'full'; body: unknown; etag: string | null }
@@ -55,14 +54,14 @@ export const revalidated = <T>(
   validate: (json: unknown) => T,
   { keyArgs = args, knownTag = null, joinScope = 0 }: RevalidateOptions = {},
 ): Effect.Effect<TaggedAnswer<T>, ReadFailure> =>
-  Effect.suspend(() => {
+  Effect.withFiber(({ context }) => {
     const scope = isPremiumCall(fn, args) ? `${accessPassGeneration()}:` : '';
     const key = scope + stableKey(fn, keyArgs);
     const flightKey = `${joinScope}:${key}\u0000${knownTag ?? ''}`;
     const joined = revalidationsInFlight.get(flightKey);
-    if (joined) return Fiber.join(joined.fiber).pipe(Effect.flatMap(({ shared }) => validatedShare(shared, validate)));
+    if (joined) return joined.result.pipe(Effect.flatMap(({ shared }) => validatedShare(shared, validate)));
     const read = revalidateOnce(key, path, fn, args, validate, knownTag);
-    return flightStarted(revalidationsInFlight, flightKey, read, undefined).pipe(Effect.map(({ answer }) => answer));
+    return startFlight(context, revalidationsInFlight, flightKey, read, undefined).pipe(Effect.map(({ answer }) => answer));
   });
 
 function validatedShare<T>(shared: SharedAnswer, validate: (json: unknown) => T): Effect.Effect<TaggedAnswer<T>, ReadFailure> {

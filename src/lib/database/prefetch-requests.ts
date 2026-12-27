@@ -1,6 +1,5 @@
 import * as Data from 'effect/Data';
 import * as Effect from 'effect/Effect';
-import * as Fiber from 'effect/Fiber';
 import type * as Latch from 'effect/Latch';
 
 import { MeetName } from '@/data/types/meet';
@@ -35,10 +34,10 @@ export const isNotCancelled = <E>(failure: E): failure is Exclude<E, PrefetchCan
 
 registerInFlightPrefetchSettler((meet) => {
   if (meet === null) {
-    return Effect.forEach(Array.from(fullPrefetchRequests.values()), ({ fiber }) => Fiber.await(fiber), { discard: true });
+    return Effect.forEach(Array.from(fullPrefetchRequests.values()), ({ result }) => Effect.exit(result), { discard: true });
   }
   const running = fullPrefetchRequests.get(meet);
-  return running ? Fiber.await(running.fiber).pipe(Effect.asVoid) : Effect.void;
+  return running ? Effect.exit(running.result).pipe(Effect.asVoid) : Effect.void;
 });
 
 export function isMeetBeingOpened(meet: MeetName): boolean {
