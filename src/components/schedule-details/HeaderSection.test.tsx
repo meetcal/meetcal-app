@@ -1,7 +1,7 @@
 import * as StoreReview from "expo-store-review";
 import React from "react";
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import { Alert, Text } from "react-native";
+import { Text } from "react-native";
 import { act, type ReactTestInstance, type ReactTestRenderer } from "react-test-renderer";
 import type { Meet } from "@/data/types/meet";
 import type { Schedule } from "@/types/schedule";
@@ -180,7 +180,6 @@ describe("HeaderSection Add to Calendar", () => {
   ])("%s", async (_name, isSaved, requests) => {
     await AsyncStorage.clear();
     jest.mocked(StoreReview.requestReview).mockClear();
-    jest.spyOn(Alert, "alert").mockImplementation(() => {});
     mockSaveSession.mockResolvedValueOnce(isSaved);
     const session = { id: "s-3", number: 3, startTime: "9:00 AM", weighInTime: "7:00 AM", platforms: [{ platform: "Red" as const, weightClass: "W71" }] };
     const renderer = await render("Selected Open", {
