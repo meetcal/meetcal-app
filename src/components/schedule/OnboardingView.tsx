@@ -1,7 +1,7 @@
 import { ThemedText } from "@/components/ui/ThemedText";
 import { useAppColors } from "@/hooks/useAppColors";
 import { OnboardingViewProps } from "@/types/schedule";
-import { requestReminderPermission } from "@/lib/reminder-preference";
+import { reminderPermission } from "@/lib/reminder-preference";
 import { calendarAccess } from "@/utils/calendar";
 import { promised } from "@/lib/effects";
 import React, { useState } from "react";
@@ -164,7 +164,7 @@ export function OnboardingView({ visible, onComplete }: OnboardingViewProps) {
 
   const requestNotificationAccess = async () => {
     try {
-      devLog(`Notification access ${await requestReminderPermission()}`);
+      devLog(`Notification access ${await promised(reminderPermission)}`);
     } catch (error) {
       if (__DEV__) {
         console.error("Notification permission error:", error);

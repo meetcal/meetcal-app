@@ -1,17 +1,18 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import * as Effect from 'effect/Effect';
 import * as Notifications from 'expo-notifications';
-import {
-  ensureReminderChannel,
-  NOTIFICATION_ENABLED_KEY,
-  NOTIFICATION_PROMPT_SHOWN_KEY,
-} from '@/utils/notifications';
 
-export async function readReminderPreference(): Promise<boolean | null> {
-  const value = await AsyncStorage.getItem(NOTIFICATION_ENABLED_KEY);
-  if (value === 'true') return true;
-  if (value === 'false') return false;
-  return null;
-}
+import { storage, storedText } from '@/lib/device-storage';
+import { attempting } from '@/lib/effects';
+import { NOTIFICATION_ENABLED_KEY, NOTIFICATION_PROMPT_SHOWN_KEY, reminderChannel } from '@/utils/notifications';
+
+export const reminderPreference = storedText(NOTIFICATION_ENABLED_KEY).pipe(
+  Effect.map((value) => {
+    if (value === 'true') return true;
+    if (value === 'false') return false;
+    return null;
+  }),
+);
 
 const listeners = new Set<() => void>();
 
@@ -22,32 +23,35 @@ export function subscribeToReminderPreference(listener: () => void): () => void 
   };
 }
 
-export async function setRemindersEnabled(enabled: boolean): Promise<void> {
-  await AsyncStorage.setItem(NOTIFICATION_ENABLED_KEY, String(enabled));
+function tellListeners(): void {
   for (const listener of [...listeners]) listener();
 }
 
+export const remindersSet = (enabled: boolean) =>
+  storage(() => AsyncStorage.setItem(NOTIFICATION_ENABLED_KEY, String(enabled))).pipe(Effect.map(tellListeners));
+
 export type ReminderPermission = 'granted' | 'declined' | 'blocked';
 
-export async function isPermissionGranted(): Promise<boolean> {
-  return (await Notifications.getPermissionsAsync()).status === 'granted';
-}
+export const notificationsAllowed = attempting(() => Notifications.getPermissionsAsync()).pipe(
+  Effect.map(({ status }) => status === 'granted'),
+);
 
-async function askForPermission(): Promise<boolean> {
-  await ensureReminderChannel();
-  if (await isPermissionGranted()) return true;
-  return (await Notifications.requestPermissionsAsync()).status === 'granted';
-}
+const permissionAsked = Effect.gen(function* () {
+  yield* reminderChannel;
+  if (yield* notificationsAllowed) return true;
+  const { status } = yield* attempting(() => Notifications.requestPermissionsAsync());
+  return status === 'granted';
+});
 
-export async function requestReminderPermission(): Promise<ReminderPermission> {
-  if (await AsyncStorage.getItem(NOTIFICATION_PROMPT_SHOWN_KEY)) {
-    return (await isPermissionGranted()) ? 'granted' : 'blocked';
+export const reminderPermission = Effect.gen(function* (): Effect.fn.Return<ReminderPermission, Error> {
+  if (yield* storedText(NOTIFICATION_PROMPT_SHOWN_KEY)) {
+    return (yield* notificationsAllowed) ? 'granted' : 'blocked';
   }
-  const granted = await askForPermission();
-  await AsyncStorage.setItem(NOTIFICATION_PROMPT_SHOWN_KEY, 'true');
-  if (granted) for (const listener of [...listeners]) listener();
-  return granted ? 'granted' : 'declined';
-}
+  const isGranted = yield* permissionAsked;
+  yield* storage(() => AsyncStorage.setItem(NOTIFICATION_PROMPT_SHOWN_KEY, 'true'));
+  if (isGranted) tellListeners();
+  return isGranted ? 'granted' : 'declined';
+});
 
 export type RemindersPolicy = 'on' | 'off' | 'unknown';
 

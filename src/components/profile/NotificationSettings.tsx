@@ -1,15 +1,19 @@
 import { showToast } from "@/lib/toast";
 import { useExactAlarmStatus } from "@/hooks/useExactAlarmStatus";
+import { useLatestRun } from "@/hooks/useLatestRun";
 import { useRequirePremium } from "@/hooks/useRequirePremium";
+import { loggedAs } from "@/lib/device-storage";
+import { bugsAsFailures, thrownError } from "@/lib/effects";
 import {
   type ExactAlarmStatus,
-  offerExactAlarmSettingsIfDenied,
+  exactAlarmSettingsOffered,
 } from "@/lib/exact-alarms";
 import {
-  readReminderPreference,
-  requestReminderPermission,
-  setRemindersEnabled,
+  reminderPermission,
+  reminderPreference,
+  remindersSet,
 } from "@/lib/reminder-preference";
+import * as Effect from "effect/Effect";
 import React, { useEffect, useRef, useState } from "react";
 import { Alert, Linking } from "react-native";
 import { ProfileSwitchSetting } from "./ProfileSwitchSetting";
@@ -60,27 +64,21 @@ export function NotificationSettings() {
   const isSubscribed = access === "granted";
   const isOn = isSubscribed && (isEnabled || isNeverWritten);
 
+  const { run, stop } = useLatestRun();
+
   useEffect(() => {
-    let isCancelled = false;
-    const load = async () => {
-      try {
-        const preference = await readReminderPreference();
-        if (!isCancelled) {
+    void run(
+      reminderPreference.pipe(
+        Effect.catch(loggedAs(false, "Error loading notification settings:")),
+        Effect.map((preference) => {
           setIsEnabled(preference === true);
           setIsNeverWritten(preference === null);
-        }
-      } catch (error) {
-        console.error("Error loading notification settings:", error);
-        if (!isCancelled) setIsEnabled(false);
-      } finally {
-        if (!isCancelled) setIsLoading(false);
-      }
-    };
-    void load();
-    return () => {
-      isCancelled = true;
-    };
-  }, []);
+          setIsLoading(false);
+        }),
+      ),
+    );
+    return stop;
+  }, [run, stop]);
 
   useEffect(() => {
     if (isSubscribed && isNeverWritten && !isLoading && !autoEnableAttempted) {
@@ -88,64 +86,58 @@ export function NotificationSettings() {
         "Subscription active and reminders off, attempting to enable automatically.",
       );
       setAutoEnableAttempted(true);
-      void handleToggle({ auto: true });
+      handleToggle({ auto: true });
     }
     // oxlint-disable-next-line react/exhaustive-deps -- turns reminders on once for a subscriber who has never chosen
   }, [isSubscribed, isNeverWritten, isLoading, autoEnableAttempted]);
 
-  const recordDeclinedAutoEnable = async () => {
-    setIsEnabled(false);
-    setIsNeverWritten(false);
-    await setRemindersEnabled(false);
-  };
-
-  const handleToggle = async (options: { auto?: boolean } = {}) => {
-    if (togglingRef.current) return;
-    togglingRef.current = true;
-    setIsToggling(true);
-    try {
-      await toggle(options);
-    } finally {
-      togglingRef.current = false;
-      setIsToggling(false);
+  const toggled = Effect.fnUntraced(function* (newEnabledState: boolean, auto: boolean) {
+    if (newEnabledState) {
+      const permission = yield* reminderPermission;
+      if (permission !== "granted") {
+        if (auto) {
+          setIsEnabled(false);
+          setIsNeverWritten(false);
+          yield* remindersSet(false);
+        } else if (permission === "blocked") offerNotificationSettings();
+        return;
+      }
     }
-  };
 
-  const toggle = async ({ auto = false }: { auto?: boolean } = {}) => {
+    setIsEnabled(newEnabledState);
+    setIsNeverWritten(false);
+
+    yield* remindersSet(newEnabledState);
+    if (newEnabledState && !auto) yield* exactAlarmSettingsOffered;
+  });
+
+  const handleToggle = ({ auto = false }: { auto?: boolean } = {}) => {
+    if (togglingRef.current) return;
     const newEnabledState = auto || !isOn;
     if (!auto) {
       const isAllowed = newEnabledState ? requirePremium(REMINDERS_GUARD) : requireAuth(REMINDERS_GUARD);
       if (!isAllowed) return;
     }
 
-    const previous = { enabled: isEnabled, neverWritten: isNeverWritten };
-
-    try {
-      if (newEnabledState) {
-        const permission = await requestReminderPermission();
-        if (permission !== "granted") {
-          if (auto) await recordDeclinedAutoEnable();
-          else if (permission === "blocked") offerNotificationSettings();
-          return;
+    togglingRef.current = true;
+    setIsToggling(true);
+    const restored = (failure: unknown) =>
+      Effect.sync(() => {
+        console.error("Error toggling notifications:", thrownError(failure));
+        if (!auto) {
+          showToast({
+            type: "error",
+            message: "Failed to update notification settings. Please try again.",
+          });
         }
-      }
-
-      setIsEnabled(newEnabledState);
-      setIsNeverWritten(false);
-
-      await setRemindersEnabled(newEnabledState);
-      if (newEnabledState && !auto) await offerExactAlarmSettingsIfDenied();
-    } catch (error) {
-      console.error("Error toggling notifications:", error);
-      if (!auto) {
-        showToast({
-          type: "error",
-          message: "Failed to update notification settings. Please try again.",
-        });
-      }
-      setIsEnabled(previous.enabled);
-      setIsNeverWritten(previous.neverWritten);
-    }
+        setIsEnabled(isEnabled);
+        setIsNeverWritten(isNeverWritten);
+      });
+    const settled = Effect.sync(() => {
+      togglingRef.current = false;
+      setIsToggling(false);
+    });
+    Effect.runFork(toggled(newEnabledState, auto).pipe(bugsAsFailures, Effect.catch(restored), Effect.ensuring(settled)));
   };
 
   if (isLoading) {
@@ -157,7 +149,7 @@ export function NotificationSettings() {
       label="Session Reminders"
       description={remindersDescription(exactAlarmStatus)}
       value={isOn}
-      onToggle={() => void handleToggle()}
+      onToggle={() => handleToggle()}
       showPremiumBadge={!isSubscribed}
       switchDisabled={!isSubscribed}
       isLoading={isLoading || isToggling}

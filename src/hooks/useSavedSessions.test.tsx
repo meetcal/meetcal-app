@@ -6,13 +6,10 @@ import { AppState, type AppStateStatus } from "react-native";
 import { SIGN_IN_GRACE_MS, useSavedSessions } from "@/hooks/useSavedSessions";
 import { clearLocalUserData } from "@/lib/account-deletion";
 import { clearAccountDeleted } from "@/lib/deleted-accounts";
-import {
-  NOTIFICATION_ENABLED_KEY,
-  cancelNotification,
-  listScheduledNotifications,
-  scheduleNotification,
-} from "@/utils/notifications";
-import { setRemindersEnabled } from "@/lib/reminder-preference";
+import { NOTIFICATION_ENABLED_KEY } from "@/utils/notifications";
+import { remindersSet } from "@/lib/reminder-preference";
+import { promised } from "@/lib/effects";
+import { mockCancelNotification, mockListScheduled, mockScheduleNotification } from "@/test-support/mocked-notifications";
 import { mockDeleteSavedSession, mockDeleteSavedSessions, mockFetchSavedSessions, mockPutSavedSession } from "@/test-support/mocked-saved-sessions-api";
 import { mockFetchUserPreferences } from "@/test-support/mocked-user-preferences";
 import { MeetCalApiError } from "@/lib/api/meetcal-api";
@@ -115,12 +112,7 @@ jest.mock("@/utils/appIntents", () => ({ reindexAppEntities: jest.fn() }));
 jest.mock("expo-notifications", () => ({ getPermissionsAsync: async () => ({ status: "granted" }) }));
 jest.mock("@/utils/watchBridge", () => ({ hasWatchBridge: () => true }));
 
-jest.mock("@/utils/notifications", () => ({
-  NOTIFICATION_ENABLED_KEY: "notificationsEnabled",
-  scheduleNotification: jest.fn(async () => "notification-id"),
-  cancelNotification: jest.fn(async () => undefined),
-  listScheduledNotifications: jest.fn(async () => []),
-}));
+jest.mock("@/utils/notifications", () => jest.requireActual<typeof import("@/test-support/mocked-notifications")>("@/test-support/mocked-notifications").mockedNotifications);
 
 jest.mock("@/lib/database/meets-fetch", () => jest.requireActual<typeof import("@/test-support/mocked-known-meet")>("@/test-support/mocked-known-meet").mockedKnownMeet);
 mockFetchMeetByName.mockImplementation((async () => ({ time: { timeZoneIdentifier: "America/New_York" } })) as never);
@@ -143,10 +135,6 @@ beforeEach(() => {
   mockSelectedMeetSchedule = [];
   mockListScheduled.mockResolvedValue([]);
 });
-
-const mockListScheduled = listScheduledNotifications as jest.MockedFunction<
-  typeof listScheduledNotifications
->;
 
 const SCHEDULE: Schedule = [
   {
@@ -352,7 +340,7 @@ describe("saveAllFromAthletes", () => {
     });
     await flushEffects();
 
-    expect(scheduleNotification).toHaveBeenCalledTimes(3);
+    expect(mockScheduleNotification).toHaveBeenCalledTimes(3);
     expect(hook.current.savedSessions).toHaveLength(3);
   });
 
@@ -730,7 +718,7 @@ describe("server reconcile with the pending-writes outbox", () => {
 
     expect(saved).toBe(false);
     expect(countPendingWrites(await readOutbox("user_1"))).toBe(0);
-    expect(scheduleNotification).not.toHaveBeenCalled();
+    expect(mockScheduleNotification).not.toHaveBeenCalled();
     expect(hook.current.savedSessions).toEqual([]);
     expect(hook.current.isSessionSaved("Test-Meet-1-Red")).toBe(false);
   });
@@ -1014,7 +1002,7 @@ describe("server reconcile with the pending-writes outbox", () => {
     const hook = await mountHook();
 
     expect(hook.current.savedSessions).toEqual([]);
-    expect(cancelNotification).toHaveBeenCalledWith("Test-Meet-1-Red");
+    expect(mockCancelNotification).toHaveBeenCalledWith("Test-Meet-1-Red");
   });
 
   it("prunes only once RevenueCat confirms the subscription, not on the cached hint", async () => {
@@ -2092,7 +2080,7 @@ describe("destructive writes: resets, removals and batch saves", () => {
       jest.requireMock("@/lib/authCache").getCachedAuthState.mockResolvedValueOnce(null);
       await hook.rerender();
       expect(hook.current).toMatchObject({ userId: null, isUserConfirmed: false });
-      expect(cancelNotification).not.toHaveBeenCalled();
+      expect(mockCancelNotification).not.toHaveBeenCalled();
       jest.mocked(clearSavedWidget).mockClear();
     }
     mockClerkUser = { id: "user_2" };
@@ -2105,7 +2093,7 @@ describe("destructive writes: resets, removals and batch saves", () => {
       await hook.rerender();
       expect(hook.current.savedSessions).toEqual([]);
       expect(clearSavedWidget).toHaveBeenCalled();
-      expect(cancelNotification).toHaveBeenCalledWith("Test-Meet-1-Red");
+      expect(mockCancelNotification).toHaveBeenCalledWith("Test-Meet-1-Red");
       expect(await stale()).toBe(false);
       expect(countPendingWrites(await readOutbox("user_1"))).toBe(0);
     } finally {
@@ -2280,7 +2268,7 @@ describe("signed-out Clerk and the cached user", () => {
     const hook = await mountHook();
     expect(hook.current).toMatchObject({ userId: null, isUserConfirmed: true, savedSessions: [] });
     expect(clearSavedWidget).toHaveBeenCalled();
-    expect(cancelNotification).toHaveBeenCalledWith("Test-Meet-1-Red");
+    expect(mockCancelNotification).toHaveBeenCalledWith("Test-Meet-1-Red");
   });
 
   it("cancels reminders and refuses an old save callback after an explicit offline sign-out", async () => {
@@ -2298,7 +2286,7 @@ describe("signed-out Clerk and the cached user", () => {
       await flushEffects();
       expect(hook.current).toMatchObject({ userId: null, isUserConfirmed: true, savedSessions: [] });
       expect(clearSavedWidget).toHaveBeenCalled();
-      expect(cancelNotification).toHaveBeenCalledWith("Test-Meet-1-Red");
+      expect(mockCancelNotification).toHaveBeenCalledWith("Test-Meet-1-Red");
       expect(await save(makeSession("after-sign-out"))).toBe(false);
       expect(countPendingWrites(await readOutbox("user_1"))).toBe(0);
     } finally {
@@ -2380,10 +2368,6 @@ describe("signed-out Clerk and the cached user", () => {
 });
 
 describe("session reminders follow the saved list", () => {
-  const mockScheduleNotification = scheduleNotification as jest.MockedFunction<
-    typeof scheduleNotification
-  >;
-
   beforeEach(async () => {
     jest.clearAllMocks();
     jest.spyOn(console, "error").mockImplementation(() => {});
@@ -2422,7 +2406,7 @@ describe("session reminders follow the saved list", () => {
     expect(mockScheduleNotification).not.toHaveBeenCalled();
 
     await act(async () => {
-      await setRemindersEnabled(true);
+      await promised(remindersSet(true));
     });
     await flushEffects();
 
@@ -2453,7 +2437,7 @@ describe("session reminders follow the saved list", () => {
     await hook.rerender();
 
     expect(hook.current.savedSessions).toEqual([]);
-    expect(cancelNotification).toHaveBeenCalledWith("Test-Meet-1-Red");
+    expect(mockCancelNotification).toHaveBeenCalledWith("Test-Meet-1-Red");
   });
 
   it("keeps reminders through a cold start with an expired auth hint until Clerk answers", async () => {
@@ -2465,20 +2449,20 @@ describe("session reminders follow the saved list", () => {
     ]);
     try {
       const hook = await mountHook();
-      expect(cancelNotification).not.toHaveBeenCalled();
+      expect(mockCancelNotification).not.toHaveBeenCalled();
       expect(hook.current).toMatchObject({ userId: null, isLoading: false, isUserConfirmed: false });
 
       mockIsNetworkAvailable.mockResolvedValue(null);
       mockClerkLoaded = true;
       await hook.rerender();
       expect(hook.current.isUserConfirmed).toBe(false);
-      expect(cancelNotification).not.toHaveBeenCalled();
+      expect(mockCancelNotification).not.toHaveBeenCalled();
 
       mockIsNetworkAvailable.mockResolvedValue(true);
       await act(async () => setConnected(true));
       await flushEffects();
       expect(hook.current.isUserConfirmed).toBe(true);
-      expect(cancelNotification).toHaveBeenCalledWith("Test-Meet-1-Red");
+      expect(mockCancelNotification).toHaveBeenCalledWith("Test-Meet-1-Red");
     } finally {
       getCachedAuthState.mockResolvedValue({ isSignedIn: true, userId: "user_1" });
     }
@@ -2860,9 +2844,6 @@ describe("saved widget at launch", () => {
 });
 
 describe("other devices' changes reach the list on resume (#399)", () => {
-  const mockScheduleNotification = scheduleNotification as jest.MockedFunction<
-    typeof scheduleNotification
-  >;
   let appStateListeners: ((state: AppStateStatus) => void)[] = [];
   let now = Date.UTC(2026, 9, 12, 12);
 
@@ -2917,7 +2898,7 @@ describe("other devices' changes reach the list on resume (#399)", () => {
 
     expect(mockFetchSavedSessions).toHaveBeenCalledTimes(2);
     expect(hook.current.savedSessions.map((s) => s.id)).toEqual(["Test-Meet-14-Red"]);
-    expect(cancelNotification).toHaveBeenCalledWith("Test-Meet-9-Blue");
+    expect(mockCancelNotification).toHaveBeenCalledWith("Test-Meet-9-Blue");
     expect(mockScheduleNotification.mock.calls.map((call) => call[3])).toContain("Test-Meet-14-Red");
     expect(syncSavedWidget).toHaveBeenCalled();
   });

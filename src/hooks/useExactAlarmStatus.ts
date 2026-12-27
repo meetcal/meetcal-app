@@ -1,30 +1,25 @@
+import * as Effect from 'effect/Effect';
 import { useEffect, useState } from 'react';
 import { AppState } from 'react-native';
 
-import { type ExactAlarmStatus, readExactAlarmStatus } from '@/lib/exact-alarms';
+import { useLatestRun } from '@/hooks/useLatestRun';
+import { type ExactAlarmStatus, exactAlarmStatus } from '@/lib/exact-alarms';
 
 export function useExactAlarmStatus(): ExactAlarmStatus | null {
   const [status, setStatus] = useState<ExactAlarmStatus | null>(null);
+  const { run, stop } = useLatestRun();
 
   useEffect(() => {
-    let isCancelled = false;
-    let latestRead = 0;
-    const read = () => {
-      latestRead += 1;
-      const thisRead = latestRead;
-      void readExactAlarmStatus().then((next) => {
-        if (!isCancelled && thisRead === latestRead) setStatus(next);
-      });
-    };
+    const read = () => void run(exactAlarmStatus.pipe(Effect.map(setStatus)));
     read();
     const subscription = AppState.addEventListener('change', (state) => {
       if (state === 'active') read();
     });
     return () => {
-      isCancelled = true;
+      stop();
       subscription.remove();
     };
-  }, []);
+  }, [run, stop]);
 
   return status;
 }

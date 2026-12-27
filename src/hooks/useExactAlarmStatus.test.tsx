@@ -3,14 +3,14 @@ import { AppState, type AppStateStatus } from 'react-native';
 import { act, create } from 'react-test-renderer';
 
 import { useExactAlarmStatus } from './useExactAlarmStatus';
-import { type ExactAlarmStatus, readExactAlarmStatus } from '@/lib/exact-alarms';
+import type { ExactAlarmStatus } from '@/lib/exact-alarms';
 import { deferred } from '@/test-support/async';
 
-jest.mock('@/lib/exact-alarms', () => ({
-  readExactAlarmStatus: jest.fn(),
-}));
+const mockRead = jest.fn<Promise<ExactAlarmStatus>, []>();
 
-const mockRead = readExactAlarmStatus as jest.MockedFunction<typeof readExactAlarmStatus>;
+jest.mock('@/lib/exact-alarms', () => ({
+  exactAlarmStatus: jest.requireActual<typeof import('@/lib/effects')>('@/lib/effects').attempting(() => mockRead()),
+}));
 
 let seen: (ExactAlarmStatus | null)[] = [];
 function Harness() {

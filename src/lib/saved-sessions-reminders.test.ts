@@ -1,4 +1,5 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
+import * as Effect from "effect/Effect";
 import {
   createReminderSyncRunner,
   defaultReminderSyncDeps,
@@ -10,50 +11,36 @@ import {
   planReminderSync,
   reminderTriggerDate,
   type ReminderSyncDeps,
-  resolveDesiredReminders,
+  desiredReminders,
   SESSION_REMINDER_KIND,
-  syncSessionReminders,
+  sessionRemindersSynced,
   toScheduledReminders,
 } from "@/lib/saved-sessions-reminders";
 import type { SavedSession } from "@/lib/saved-sessions-store";
 import type { Schedule } from "@/types/schedule";
-import {
-  cancelNotification,
-  listScheduledNotifications,
-  NOTIFICATION_ENABLED_KEY,
-  scheduleNotification,
-} from "@/utils/notifications";
+import { attempting, promised } from "@/lib/effects";
+import { NOTIFICATION_ENABLED_KEY } from "@/utils/notifications";
+import { mockCancelNotification, mockListScheduled, mockScheduleNotification } from "@/test-support/mocked-notifications";
+import { promising } from "@/test-support/promising";
 import { itemAt } from "@/test-support/checked-access";
 import { UNUSABLE_SESSION_STARTS } from "@/test-support/unusable-session-starts";
 import { clearMeetConfigCache } from "@/data/meets/config";
 import { mockFetchMeetByName } from "@/test-support/mocked-known-meet";
 import { Platform } from "react-native";
 
-jest.mock("@/utils/notifications", () => ({
-  NOTIFICATION_ENABLED_KEY: "notificationsEnabled",
-  scheduleNotification: jest.fn(async () => "notification-id"),
-  cancelNotification: jest.fn(async () => undefined),
-  listScheduledNotifications: jest.fn(async () => []),
-}));
+jest.mock("@/utils/notifications", () => jest.requireActual<typeof import("@/test-support/mocked-notifications")>("@/test-support/mocked-notifications").mockedNotifications);
 
 jest.mock("@/lib/exact-alarms", () => ({
-  readExactAlarmStatus: jest.fn(async () => "not-needed"),
+  exactAlarmStatus: jest.requireActual<typeof import("effect/Effect")>("effect/Effect").succeed("not-needed"),
   exactAlarmsFromStatus: jest.fn(() => null),
 }));
 
-jest.mock("@/lib/database/meet-data-reads", () => ({ getMeetSchedule: jest.fn(async () => []) }));
+jest.mock("@/lib/database/meet-data-reads", () => jest.requireActual<typeof import("@/test-support/mocked-schedules")>("@/test-support/mocked-schedules").mockedScheduleReads);
 
 jest.mock("@/lib/database/meets-fetch", () => jest.requireActual<typeof import("@/test-support/mocked-known-meet")>("@/test-support/mocked-known-meet").mockedKnownMeet);
 
-const mockScheduleNotification = scheduleNotification as jest.MockedFunction<
-  typeof scheduleNotification
->;
-const mockCancelNotification = cancelNotification as jest.MockedFunction<
-  typeof cancelNotification
->;
-const mockListScheduled = listScheduledNotifications as jest.MockedFunction<
-  typeof listScheduledNotifications
->;
+const syncSessionReminders = promising(sessionRemindersSynced);
+const resolveDesiredReminders = promising(desiredReminders);
 
 const NOW = new Date("2099-06-20T08:00:00.000Z");
 
@@ -90,8 +77,8 @@ const MOVED_SCHEDULE = [
 function deps(overrides: Partial<ReminderSyncDeps> = {}): ReminderSyncDeps {
   return {
     now: () => NOW,
-    timeZoneFor: jest.fn(async () => "UTC"),
-    readSchedule: jest.fn(async () => [] as Schedule),
+    timeZoneFor: jest.fn(() => Effect.succeed("UTC")),
+    readSchedule: jest.fn(() => Effect.succeed([] as Schedule)),
     ...overrides,
   };
 }
@@ -240,11 +227,11 @@ describe("planReminderSync", () => {
   });
 });
 
-describe("resolveDesiredReminders", () => {
+describe("desiredReminders", () => {
   it("uses the schedule's current start time over the one saved", async () => {
     const { desired } = await resolveDesiredReminders(
       [saved("a")],
-      deps({ readSchedule: jest.fn(async () => MOVED_SCHEDULE) }),
+      deps({ readSchedule: jest.fn(() => Effect.succeed(MOVED_SCHEDULE)) }),
     );
     expect(desired.get("a")?.triggerAtMs).toBe(Date.parse("2099-06-20T13:00:00.000Z"));
     expect(desired.get("a")?.session.startTime).toBe("2:00 PM");
@@ -258,7 +245,7 @@ describe("resolveDesiredReminders", () => {
   it("leaves sessions whose meet zone is unknown unresolved", async () => {
     const { desired, unresolvedIds } = await resolveDesiredReminders(
       [saved("a"), saved("b", { startTime: "" })],
-      deps({ timeZoneFor: jest.fn(async () => null) }),
+      deps({ timeZoneFor: jest.fn(() => Effect.succeed(null)) }),
     );
     expect(desired.size).toBe(0);
     expect([...unresolvedIds].sort()).toEqual(["a", "b"]);
@@ -267,7 +254,7 @@ describe("resolveDesiredReminders", () => {
   it("reads the start time in the meet's own zone", async () => {
     const { desired } = await resolveDesiredReminders(
       [saved("a")],
-      deps({ timeZoneFor: jest.fn(async () => "America/Los_Angeles") }),
+      deps({ timeZoneFor: jest.fn(() => Effect.succeed("America/Los_Angeles")) }),
     );
     expect(desired.get("a")?.triggerAtMs).toBe(Date.parse("2099-06-20T17:00:00.000Z"));
   });
@@ -275,7 +262,7 @@ describe("resolveDesiredReminders", () => {
   it.each(UNUSABLE_SESSION_STARTS)("leaves a session with %s unresolved", async (_name, overrides, timeZone) => {
     const { desired, unresolvedIds } = await resolveDesiredReminders(
       [saved("a", { date: "2099-07-20", ...overrides })],
-      deps({ timeZoneFor: jest.fn(async () => timeZone) }),
+      deps({ timeZoneFor: jest.fn(() => Effect.succeed(timeZone)) }),
     );
     expect(desired.size).toBe(0);
     expect([...unresolvedIds]).toEqual(["a"]);
@@ -317,17 +304,17 @@ describe("resolveDesiredReminders", () => {
   it("reminds a session whose saved day is past but whose schedule moved it ahead", async () => {
     const { desired } = await resolveDesiredReminders(
       [saved("a", { date: "2099-06-17" })],
-      deps({ readSchedule: jest.fn(async () => MOVED_SCHEDULE) }),
+      deps({ readSchedule: jest.fn(() => Effect.succeed(MOVED_SCHEDULE)) }),
     );
     expect(desired.get("a")?.triggerAtMs).toBe(Date.parse("2099-06-20T13:00:00.000Z"));
     expect(desired.get("a")?.session.date).toBe("2099-06-20");
   });
 });
 
-describe("syncSessionReminders", () => {
+describe("sessionRemindersSynced", () => {
   it("replaces a moved alarm once, cancels on revocation and restores only eligible alarms", async () => {
     const alarms = new Map<string, Record<string, unknown>>([["other", { kind: "other" }]]);
-    const device = deps({ permissionGranted: async () => true });
+    const device = deps({ permissionGranted: Effect.succeed(true) });
     mockListScheduled.mockImplementation(async () => [...alarms].map(([identifier, data]) => ({ identifier, data })));
     mockScheduleNotification.mockImplementation(async (_title, _body, _date, id, _session, data) => {
       if (id && data) alarms.set(id, data);
@@ -338,12 +325,12 @@ describe("syncSessionReminders", () => {
       const rows = [saved("a")];
       await syncSessionReminders(rows, true, device);
       expect(alarms.get("a")?.fireAtMs).toBe(Date.parse("2099-06-20T10:00:00Z"));
-      device.readSchedule = async () => MOVED_SCHEDULE;
+      device.readSchedule = () => Effect.succeed(MOVED_SCHEDULE);
       await syncSessionReminders(rows, true, device);
       await syncSessionReminders(rows, true, device);
       expect(mockScheduleNotification).toHaveBeenCalledTimes(2);
       expect(alarms.get("a")?.fireAtMs).toBe(Date.parse("2099-06-20T13:00:00Z"));
-      await syncSessionReminders(rows, true, { ...device, permissionGranted: async () => false });
+      await syncSessionReminders(rows, true, { ...device, permissionGranted: Effect.succeed(false) });
       expect([...alarms.keys()]).toEqual(["other"]);
       await syncSessionReminders(rows, true, device);
       expect(alarms.get("a")?.fireAtMs).toBe(Date.parse("2099-06-20T13:00:00Z"));
@@ -505,7 +492,7 @@ describe("syncSessionReminders", () => {
         await syncSessionReminders(
           [saved("a")],
           true,
-          deps({ now: () => NOW, clockSkewMs: () => null, readSchedule: jest.fn(async () => MOVED_SCHEDULE) }),
+          deps({ now: () => NOW, clockSkewMs: () => null, readSchedule: jest.fn(() => Effect.succeed(MOVED_SCHEDULE)) }),
         );
 
         expect(mockScheduleNotification).toHaveBeenCalledTimes(1);
@@ -570,7 +557,7 @@ describe("syncSessionReminders", () => {
     const triggerAtMs = Date.parse("2099-06-20T10:00:00.000Z");
 
     it("records whether the reminder was set as an exact alarm", async () => {
-      await syncSessionReminders([saved("a")], true, deps({ exactAlarms: async () => false }));
+      await syncSessionReminders([saved("a")], true, deps({ exactAlarms: Effect.succeed(false) }));
 
       expect(itemAt(mockScheduleNotification.mock.calls, 0)[5]).toEqual({
         kind: SESSION_REMINDER_KIND,
@@ -585,7 +572,7 @@ describe("syncSessionReminders", () => {
         { identifier: "a", data: { kind: SESSION_REMINDER_KIND, triggerAtMs, fireAtMs: triggerAtMs, exact: false } },
       ]);
 
-      await syncSessionReminders([saved("a")], true, deps({ exactAlarms: async () => true }));
+      await syncSessionReminders([saved("a")], true, deps({ exactAlarms: Effect.succeed(true) }));
 
       expect(mockScheduleNotification).toHaveBeenCalledTimes(1);
       expect(itemAt(mockScheduleNotification.mock.calls, 0)[5]).toEqual(
@@ -597,7 +584,7 @@ describe("syncSessionReminders", () => {
       await AsyncStorage.setItem(NOTIFICATION_ENABLED_KEY, "false");
       const exactAlarms = jest.fn(async () => true);
 
-      await syncSessionReminders([saved("a")], true, deps({ exactAlarms }));
+      await syncSessionReminders([saved("a")], true, deps({ exactAlarms: attempting(exactAlarms) }));
 
       expect(exactAlarms).not.toHaveBeenCalled();
     });
@@ -610,12 +597,12 @@ describe("syncSessionReminders", () => {
     ];
     const appStart = (overrides: Partial<ReminderSyncDeps> = {}) => {
       const armed = new Set<string>();
-      return deps({ exactAlarms: async () => true, armedReminders: () => armed, ...overrides });
+      return deps({ exactAlarms: Effect.succeed(true), armedReminders: () => armed, ...overrides });
     };
 
     it.each([true, false])("sets a stored reminder again once per app start (exact: %s)", async (exact) => {
       mockListScheduled.mockResolvedValue(stored({ exact }));
-      const process = appStart({ exactAlarms: async () => exact });
+      const process = appStart({ exactAlarms: Effect.succeed(exact) });
 
       await syncSessionReminders([saved("a")], true, process);
       await syncSessionReminders([saved("a")], true, process);
@@ -625,7 +612,7 @@ describe("syncSessionReminders", () => {
       expect(extra).toMatchObject({ kind: SESSION_REMINDER_KIND, exact });
       expect(mockCancelNotification).not.toHaveBeenCalled();
 
-      await syncSessionReminders([saved("a")], true, appStart({ exactAlarms: async () => exact }));
+      await syncSessionReminders([saved("a")], true, appStart({ exactAlarms: Effect.succeed(exact) }));
       expect(mockScheduleNotification).toHaveBeenCalledTimes(2);
     });
 
@@ -700,6 +687,92 @@ describe("syncSessionReminders", () => {
     expect(mockCancelNotification).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ["the stored choice", () => jest.spyOn(AsyncStorage, "getItem").mockRejectedValueOnce(new Error("damaged")), {}],
+    ["the phone's permission", () => undefined, { permissionGranted: Effect.fail(new Error("binder")) }],
+    ["the phone's permission, for a bug,", () => undefined, { permissionGranted: Effect.die(new Error("bug")) }],
+  ])("keeps what is scheduled when %s cannot be read", async (_name, broken, overrides) => {
+    const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
+    mockListScheduled.mockResolvedValue([
+      { identifier: "a", data: { kind: SESSION_REMINDER_KIND, triggerAtMs: 1 } },
+      { identifier: "gone", data: { kind: SESSION_REMINDER_KIND, triggerAtMs: 1 } },
+    ]);
+    broken();
+
+    await syncSessionReminders([saved("a")], true, deps(overrides));
+
+    expect(mockCancelNotification.mock.calls).toEqual([["gone"]]);
+    expect(mockScheduleNotification).not.toHaveBeenCalled();
+    expect(warn).toHaveBeenCalledTimes(1);
+    warn.mockRestore();
+  });
+
+  it.each([
+    ["fails", Effect.fail(new Error("damaged"))],
+    ["throws a bug", Effect.die(new Error("bug"))],
+  ])("still sets every other meet's reminders when one meet's read %s", async (_name, broken) => {
+    const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
+    const forBrokenMeet = <A>(meet: string, answer: A) => (meet === "Broken Meet" ? broken : Effect.succeed(answer));
+    mockListScheduled.mockResolvedValue([{ identifier: "b", data: { kind: SESSION_REMINDER_KIND, triggerAtMs: 1 } }]);
+
+    await syncSessionReminders(
+      [saved("b", { meet: "Broken Meet" as never }), saved("a")],
+      true,
+      deps({
+        readSchedule: (meet) => forBrokenMeet(meet, [] as Schedule),
+        timeZoneFor: (meet) => forBrokenMeet(meet, "UTC"),
+      }),
+    );
+
+    expect(mockScheduleNotification.mock.calls.map((call) => call[3])).toEqual(["a"]);
+    expect(mockCancelNotification).not.toHaveBeenCalled();
+    expect(warn).toHaveBeenCalledTimes(1);
+    warn.mockRestore();
+  });
+
+  it("falls back to the saved time when only the schedule cannot be read", async () => {
+    await syncSessionReminders([saved("a")], true, deps({ readSchedule: () => Effect.die(new Error("bug")) }));
+    expect(itemAt(mockScheduleNotification.mock.calls, 0)[2]).toEqual(new Date("2099-06-20T10:00:00.000Z"));
+  });
+
+  it("logs a bug inside the sync as the sync's own failure", async () => {
+    const error = jest.spyOn(console, "error").mockImplementation(() => {});
+    const bug = new Error("bug");
+
+    await expect(syncSessionReminders([saved("a")], true, deps({ exactAlarms: Effect.die(bug) }))).resolves.toBeUndefined();
+
+    expect(error.mock.calls).toEqual([["Session reminders: sync failed", bug]]);
+    error.mockRestore();
+  });
+
+  it("sets the later reminders after one of them hits a bug", async () => {
+    const error = jest.spyOn(console, "error").mockImplementation(() => {});
+    const bug = new Error("bug");
+    const armed = new Set<string>();
+    jest.spyOn(armed, "add").mockImplementationOnce(() => {
+      throw bug;
+    });
+
+    await syncSessionReminders([saved("a"), saved("b", { date: "2099-06-21" })], true, deps({ armedReminders: () => armed }));
+
+    expect(mockScheduleNotification.mock.calls.map((call) => call[3])).toEqual(["a", "b"]);
+    expect(error).toHaveBeenCalledTimes(1);
+    expect(error).toHaveBeenCalledWith("Session reminders: could not schedule a", bug);
+    error.mockRestore();
+  });
+
+  it("logs the failure when the scheduled reminders cannot be listed", async () => {
+    const error = jest.spyOn(console, "error").mockImplementation(() => {});
+    const refused = new Error("binder");
+    mockListScheduled.mockRejectedValueOnce(refused);
+
+    await expect(syncSessionReminders([saved("a")], true, deps())).resolves.toBeUndefined();
+
+    expect(error.mock.calls).toEqual([["Session reminders: sync failed", refused]]);
+    expect(mockScheduleNotification).not.toHaveBeenCalled();
+    error.mockRestore();
+  });
+
   it("logs rather than throws when the OS refuses", async () => {
     const errorSpy = jest.spyOn(console, "error").mockImplementation(() => {});
     mockScheduleNotification.mockRejectedValueOnce(new Error("denied"));
@@ -718,24 +791,34 @@ describe("createReminderSyncRunner", () => {
     const runner = createReminderSyncRunner();
     const ran: string[] = [];
     let release: () => void = () => {};
-    const first = runner.run(
-      () =>
-        new Promise<void>((resolve) => {
-          ran.push("first");
-          release = resolve;
-        }),
-    );
-    void runner.run(async () => {
-      ran.push("stale");
-    });
-    const last = runner.run(async () => {
-      ran.push("latest");
-    });
+    const first = promised(runner.run(
+      Effect.callback<void>((resume) => {
+        ran.push("first");
+        release = () => resume(Effect.void);
+      }),
+    ));
+    const noted = (name: string) => Effect.sync(() => void ran.push(name));
+    void promised(runner.run(noted("stale")));
+    const last = promised(runner.run(noted("latest")));
 
     release();
     await first;
     await last;
     expect(ran).toEqual(["first", "latest"]);
+  });
+
+  it("logs a sync that throws and still runs the next one", async () => {
+    const error = jest.spyOn(console, "error").mockImplementation(() => {});
+    const runner = createReminderSyncRunner();
+    const bug = new Error("bug");
+    const ran = jest.fn();
+
+    await promised(runner.run(Effect.die(bug)));
+    await promised(runner.run(Effect.sync(ran)));
+
+    expect(error.mock.calls).toEqual([["Session reminders: sync task failed", bug]]);
+    expect(ran).toHaveBeenCalledTimes(1);
+    error.mockRestore();
   });
 });
 

@@ -8,9 +8,9 @@ import type { SavedSession } from "@/lib/saved-sessions-store";
 const mockSync = jest.fn(async (_sessions: readonly SavedSession[], _isSubscribed: boolean | null) => {});
 
 jest.mock("@/lib/saved-sessions-reminders", () => ({
-  createReminderSyncRunner: () => ({ run: (task: () => Promise<void>) => task() }),
-  syncSessionReminders: (sessions: readonly SavedSession[], isSubscribed: boolean | null) =>
-    mockSync(sessions, isSubscribed),
+  createReminderSyncRunner: () => ({ run: (task: unknown) => task }),
+  sessionRemindersSynced: (sessions: readonly SavedSession[], isSubscribed: boolean | null) =>
+    jest.requireActual<typeof import("@/lib/effects")>("@/lib/effects").attempting(() => mockSync(sessions, isSubscribed)),
 }));
 
 jest.mock("@/lib/reminder-preference", () => ({

@@ -1,23 +1,25 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import * as Notifications from "expo-notifications";
 import {
-  readReminderPreference,
-  requestReminderPermission,
+  reminderPermission,
+  reminderPreference,
+  remindersSet,
   resolveRemindersPolicy,
-  setRemindersEnabled,
   subscribeToReminderPreference,
 } from "@/lib/reminder-preference";
+import { mockReminderChannel } from "@/test-support/mocked-notifications";
+import { promising } from "@/test-support/promising";
 import { NOTIFICATION_ENABLED_KEY } from "@/utils/notifications";
 
-jest.mock("@/utils/notifications", () => ({
-  NOTIFICATION_ENABLED_KEY: "notificationsEnabled",
-  NOTIFICATION_PROMPT_SHOWN_KEY: "notificationPromptShown",
-  ensureReminderChannel: jest.fn(async () => undefined),
-}));
+jest.mock("@/utils/notifications", () => jest.requireActual<typeof import("@/test-support/mocked-notifications")>("@/test-support/mocked-notifications").mockedNotifications);
 jest.mock("expo-notifications", () => ({
   getPermissionsAsync: jest.fn(),
   requestPermissionsAsync: jest.fn(),
 }));
+
+const readReminderPreference = promising(() => reminderPreference);
+const requestReminderPermission = promising(() => reminderPermission);
+const setRemindersEnabled = promising(remindersSet);
 
 beforeEach(async () => {
   await AsyncStorage.clear();
@@ -59,7 +61,7 @@ describe("the stored preference", () => {
   });
 });
 
-describe("requestReminderPermission", () => {
+describe("reminderPermission", () => {
   const phoneAnswers = (current: string, asked: string) => {
     jest.mocked(Notifications.getPermissionsAsync).mockResolvedValue({ status: current } as never);
     jest.mocked(Notifications.requestPermissionsAsync).mockReset().mockResolvedValue({ status: asked } as never);
@@ -70,6 +72,22 @@ describe("requestReminderPermission", () => {
     await expect(requestReminderPermission()).resolves.toBe("declined");
     await expect(requestReminderPermission()).resolves.toBe("blocked");
     expect(Notifications.requestPermissionsAsync).toHaveBeenCalledTimes(1);
+  });
+
+  it("creates the reminders channel before it asks, and tells subscribers of a grant", async () => {
+    const order: string[] = [];
+    phoneAnswers("undetermined", "granted");
+    mockReminderChannel.mockImplementationOnce(async () => void order.push("channel"));
+    jest.mocked(Notifications.requestPermissionsAsync).mockImplementationOnce((async () => {
+      order.push("asked");
+      return { status: "granted" };
+    }) as never);
+    const unsubscribe = subscribeToReminderPreference(() => order.push("told"));
+
+    await expect(requestReminderPermission()).resolves.toBe("granted");
+    unsubscribe();
+
+    expect(order).toEqual(["channel", "asked", "told"]);
   });
 
   it("is granted without asking when the phone already allows it", async () => {

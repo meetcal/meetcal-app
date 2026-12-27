@@ -22,7 +22,7 @@ jest.mock("@/hooks/useOTAUpdates", () => ({
     dismissUpdate: jest.fn(),
   }),
 }));
-jest.mock("@/lib/reminder-preference", () => ({ requestReminderPermission: jest.fn() }));
+jest.mock("@/utils/notifications", () => jest.requireActual<typeof import("@/test-support/mocked-notifications")>("@/test-support/mocked-notifications").mockedNotifications);
 jest.mock("expo-calendar/legacy", () => ({ requestCalendarPermissionsAsync: jest.fn() }));
 jest.mock("@/contexts/SelectedMeetContext", () => ({
   useSelectedMeet: () => ({

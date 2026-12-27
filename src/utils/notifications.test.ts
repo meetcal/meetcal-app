@@ -1,4 +1,6 @@
+import * as Effect from "effect/Effect";
 import { Platform } from "react-native";
+import { promising } from "@/test-support/promising";
 import { getNotificationDeepLink, normalizeDeepLinkHref } from "@/utils/deepLinks";
 const mockScheduleNotificationAsync = jest.fn(async (_request: unknown) => "notif-1");
 const mockCancelScheduledNotificationAsync = jest.fn(async (_id: string) => {});
@@ -19,11 +21,15 @@ jest.mock("expo-notifications", () => ({
 
 const {
   ANDROID_NOTIFICATION_CHANNEL_ID,
-  cancelNotification,
-  ensureReminderChannel,
+  notificationCancelled,
+  notificationScheduled,
+  reminderChannel,
   resetReminderChannelForTests,
-  scheduleNotification,
 } = require("@/utils/notifications") as typeof import("@/utils/notifications");
+
+const cancelNotification = promising(notificationCancelled);
+const ensureReminderChannel = promising(() => reminderChannel);
+const scheduleNotification = promising(notificationScheduled);
 
 const NOW = Date.UTC(2026, 5, 20, 15, 0, 0);
 
@@ -39,7 +45,7 @@ function lastRequest(): ScheduledRequest {
 
 beforeEach(() => {
   mockScheduleNotificationAsync.mockClear();
-  mockCancelScheduledNotificationAsync.mockReset();
+  mockCancelScheduledNotificationAsync.mockReset().mockResolvedValue(undefined);
   jest.spyOn(Date, "now").mockReturnValue(NOW);
 });
 
@@ -61,7 +67,7 @@ describe("notification handler", () => {
   });
 });
 
-describe("scheduleNotification", () => {
+describe("notificationScheduled", () => {
   it("schedules a wall-clock trigger at the instant", async () => {
     const trigger = new Date(NOW + 90_999);
     await expect(
@@ -122,7 +128,7 @@ describe("scheduleNotification", () => {
   });
 });
 
-describe("ensureReminderChannel", () => {
+describe("reminderChannel", () => {
   beforeEach(() => {
     resetReminderChannelForTests();
     mockSetNotificationChannelAsync.mockReset();
@@ -143,6 +149,14 @@ describe("ensureReminderChannel", () => {
       vibrationPattern: [0, 250, 250, 250],
       lightColor: "#FF231F7C",
     });
+  });
+
+  it("creates the channel once when two reminders are set at the same moment", async () => {
+    jest.replaceProperty(Platform, "OS", "android");
+
+    await Promise.all(["sess-4", "sess-5"].map((id) => scheduleNotification("t", "b", new Date(NOW + 60_000), id)));
+
+    expect(mockSetNotificationChannelAsync).toHaveBeenCalledTimes(1);
   });
 
   it("creates the channel before scheduling, however reminders were reached", async () => {
@@ -181,25 +195,20 @@ describe("ensureReminderChannel", () => {
   });
 });
 
-describe("cancelNotification", () => {
+describe("notificationCancelled", () => {
   it("cancels by identifier", async () => {
     await cancelNotification("sess-4");
     expect(mockCancelScheduledNotificationAsync).toHaveBeenCalledWith("sess-4");
   });
 
-  it("wraps a failure with the original as its cause", async () => {
+  it("fails with the original error", async () => {
     const original = new Error("no such notification");
     mockCancelScheduledNotificationAsync.mockRejectedValueOnce(original);
-    const failure: unknown = await cancelNotification("sess-4").catch((e: unknown) => e);
-    expect(failure).toBeInstanceOf(Error);
-    expect((failure as Error).message).toBe("cancelNotification failed: no such notification");
-    expect((failure as Error).cause).toBe(original);
+    await expect(cancelNotification("sess-4")).rejects.toBe(original);
   });
 
-  it("wraps a non-Error rejection too", async () => {
+  it("says what a non-Error rejection was", async () => {
     mockCancelScheduledNotificationAsync.mockRejectedValueOnce("boom");
-    const failure = (await cancelNotification("x").catch((e: unknown) => e)) as Error;
-    expect(failure.message).toBe("cancelNotification failed: boom");
-    expect(failure.cause).toBeInstanceOf(Error);
+    await expect(Effect.runPromise(notificationCancelled("x"))).rejects.toThrow("boom");
   });
 });

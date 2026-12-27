@@ -1,13 +1,17 @@
+import * as Deferred from 'effect/Deferred';
+import * as Effect from 'effect/Effect';
+
 import { meetTimeZoneOrNull } from '@/data/meets/config';
 import type { MeetName } from '@/data/types/meet';
 import { getServerClockSample, MAX_PLAUSIBLE_CLOCK_SKEW_MS, type ServerClockSample } from '@/lib/api/server-clock';
-import { exactAlarmsFromStatus, readExactAlarmStatus } from '@/lib/exact-alarms';
-import { promised } from '@/lib/effects';
+import { exactAlarmsFromStatus, exactAlarmStatus } from '@/lib/exact-alarms';
+import { logged, loggedAs } from '@/lib/device-storage';
+import { bugsAsFailures } from '@/lib/effects';
 import { devLog } from '@/lib/logger';
-import { getMeetSchedule } from '@/lib/database/meet-data-reads';
+import { storedScheduleOrEmpty } from '@/lib/database/meet-data-reads';
 import {
-  isPermissionGranted,
-  readReminderPreference,
+  notificationsAllowed,
+  reminderPreference,
   type RemindersPolicy,
   resolveRemindersPolicy,
 } from '@/lib/reminder-preference';
@@ -16,9 +20,9 @@ import type { SavedSession } from '@/lib/saved-sessions-store';
 import { utcCalendarDate } from '@/utils/dateTime';
 import type { Schedule as ScheduleType } from '@/types/schedule';
 import {
-  cancelNotification,
-  listScheduledNotifications,
-  scheduleNotification,
+  notificationCancelled,
+  notificationScheduled,
+  scheduledNotifications,
   type ScheduledNotificationSummary,
 } from '@/utils/notifications';
 import { sessionStartMs } from '@/utils/timezone';
@@ -158,11 +162,11 @@ export function planReminderSync({
 
 export interface ReminderSyncDeps {
   now: () => Date;
-  permissionGranted?: () => Promise<boolean>;
+  permissionGranted?: Effect.Effect<boolean, Error>;
   clockSkewMs?: () => number | null;
-  timeZoneFor: (meet: MeetName) => Promise<string | null>;
-  readSchedule: (meet: MeetName) => Promise<ScheduleType>;
-  exactAlarms?: () => Promise<boolean | null>;
+  timeZoneFor: (meet: MeetName) => Effect.Effect<string | null, Error>;
+  readSchedule: (meet: MeetName) => Effect.Effect<ScheduleType, Error>;
+  exactAlarms?: Effect.Effect<boolean | null, Error>;
   armedReminders?: () => Set<string> | null;
 }
 
@@ -170,11 +174,11 @@ const armedSinceAppStart = new Set<string>();
 
 export const defaultReminderSyncDeps: ReminderSyncDeps = {
   now: () => new Date(),
-  permissionGranted: isPermissionGranted,
+  permissionGranted: notificationsAllowed,
   clockSkewMs: () => reminderClockSkewMs(getServerClockSample()),
-  timeZoneFor: (meet) => promised(meetTimeZoneOrNull(meet)),
-  readSchedule: (meet) => getMeetSchedule(meet),
-  exactAlarms: async () => exactAlarmsFromStatus(await readExactAlarmStatus()),
+  timeZoneFor: meetTimeZoneOrNull,
+  readSchedule: storedScheduleOrEmpty,
+  exactAlarms: exactAlarmStatus.pipe(Effect.map(exactAlarmsFromStatus)),
   armedReminders: () => (Platform.OS === 'android' ? armedSinceAppStart : null),
 };
 
@@ -182,10 +186,9 @@ function pastDateCutoff(now: Date): string {
   return utcCalendarDate(new Date(now.getTime() - PAST_DATE_SLACK_DAYS * 24 * 60 * 60 * 1000));
 }
 
-export async function resolveDesiredReminders(
-  sessions: readonly SavedSession[],
-  deps: ReminderSyncDeps,
-): Promise<{ desired: Map<string, DesiredReminder>; unresolvedIds: Set<string> }> {
+const NO_SCHEDULE: ScheduleType = [];
+
+export const desiredReminders = Effect.fnUntraced(function* (sessions: readonly SavedSession[], deps: ReminderSyncDeps) {
   const desired = new Map<string, DesiredReminder>();
   const unresolvedIds = new Set<string>();
   const sampledSkewMs = deps.clockSkewMs ? deps.clockSkewMs() : 0;
@@ -202,7 +205,7 @@ export async function resolveDesiredReminders(
   }
 
   for (const [meet, meetSessions] of byMeet) {
-    const schedule = await deps.readSchedule(meet).catch(() => [] as ScheduleType);
+    const schedule = yield* deps.readSchedule(meet).pipe(bugsAsFailures, Effect.catch(() => Effect.succeed(NO_SCHEDULE)));
     const lookup = schedule.length > 0 ? buildSessionScheduleLookup(schedule) : null;
     const timedSessions = meetSessions.map((saved) => withScheduleTimes(saved, lookup));
     if (timedSessions.every((session) => session.date && session.date < cutoff)) {
@@ -210,10 +213,10 @@ export async function resolveDesiredReminders(
       continue;
     }
 
-    const timeZone = await deps.timeZoneFor(meet).catch((error: unknown) => {
-      console.warn('Session reminders: meet zone unavailable', error);
-      return null;
-    });
+    const timeZone = yield* deps.timeZoneFor(meet).pipe(
+      bugsAsFailures,
+      Effect.catch(loggedAs(null, 'Session reminders: meet zone unavailable', 'warn')),
+    );
 
     for (const session of timedSessions) {
       const startMs = sessionStartMs(session, timeZone);
@@ -244,13 +247,10 @@ export async function resolveDesiredReminders(
     };
   }
   return { desired, unresolvedIds };
-}
+});
 
-async function scheduleReminder(
-  { session, triggerAtMs, fireAtMs }: DesiredReminder,
-  exactAlarms: boolean | null,
-): Promise<string | undefined> {
-  return scheduleNotification(
+const reminderScheduled = ({ session, triggerAtMs, fireAtMs }: DesiredReminder, exactAlarms: boolean | null) =>
+  notificationScheduled(
     'Session Reminder',
     `Session ${session.sessionNumber} ${session.platform} starts in 1 hour.`,
     new Date(fireAtMs),
@@ -272,36 +272,33 @@ async function scheduleReminder(
       ...(exactAlarms === null ? {} : { exact: exactAlarms }),
     },
   );
-}
 
-export async function syncSessionReminders(
-  sessions: readonly SavedSession[],
-  isSubscribed: boolean | null,
-  deps: ReminderSyncDeps = defaultReminderSyncDeps,
-): Promise<void> {
-  try {
-    let policy = await readReminderPreference().then(
-      (preference) => resolveRemindersPolicy(preference, isSubscribed),
-      (error: unknown) => {
-        console.warn('Session reminders: preference unavailable', error);
-        return isSubscribed === false ? 'off' as const : 'unknown' as const;
-      },
-    );
-    if (policy !== 'off' && deps.permissionGranted) {
-      const granted = await deps.permissionGranted().catch((error: unknown) => {
-        console.warn('Session reminders: permission unavailable', error);
-        return null;
-      });
-      if (granted === false) policy = 'off';
-      if (granted === null) policy = 'unknown';
-    }
-    const notifications = await listScheduledNotifications();
+const currentPolicy = Effect.fnUntraced(function* (isSubscribed: boolean | null, permissionGranted: ReminderSyncDeps['permissionGranted']) {
+  const policy: RemindersPolicy = yield* reminderPreference.pipe(
+    Effect.map((preference) => resolveRemindersPolicy(preference, isSubscribed)),
+    Effect.catch(
+      loggedAs(isSubscribed === false ? ('off' as const) : ('unknown' as const), 'Session reminders: preference unavailable', 'warn'),
+    ),
+  );
+  if (policy === 'off' || !permissionGranted) return policy;
+  const isGranted = yield* permissionGranted.pipe(
+    bugsAsFailures,
+    Effect.catch(loggedAs(null, 'Session reminders: permission unavailable', 'warn')),
+  );
+  if (isGranted === null) return 'unknown';
+  return isGranted ? policy : 'off';
+});
+
+export const sessionRemindersSynced = Effect.fnUntraced(
+  function* (sessions: readonly SavedSession[], isSubscribed: boolean | null, deps: ReminderSyncDeps = defaultReminderSyncDeps) {
+    const policy = yield* currentPolicy(isSubscribed, deps.permissionGranted);
+    const notifications = yield* scheduledNotifications;
     const scheduled = toScheduledReminders(notifications);
     const { desired, unresolvedIds } =
       policy === 'on'
-        ? await resolveDesiredReminders(sessions, deps)
+        ? yield* desiredReminders(sessions, deps)
         : { desired: new Map<string, DesiredReminder>(), unresolvedIds: new Set<string>() };
-    const exactAlarms = policy === 'on' && deps.exactAlarms ? await deps.exactAlarms() : null;
+    const exactAlarms = policy === 'on' && deps.exactAlarms ? yield* deps.exactAlarms : null;
     const armedIds = deps.armedReminders?.() ?? null;
     const limit = Platform.OS === 'ios'
       ? Math.min(MAX_PENDING_REMINDERS, IOS_NOTIFICATION_LIMIT - (notifications.length - scheduled.length))
@@ -320,65 +317,64 @@ export async function syncSessionReminders(
     });
 
     const occupied = new Set(scheduled.map(({ id }) => id));
-    const cancel = async (id: string) => {
-      try {
-        await cancelNotification(id);
-        occupied.delete(id);
-        armedIds?.delete(id);
-      } catch (error) {
-        available -= 1;
-        console.error(`Session reminders: could not cancel ${id}`, error);
-      }
-    };
-    for (const id of plan.cancel) await cancel(id);
+    const reminderCancelled = (id: string) =>
+      notificationCancelled(id).pipe(
+        Effect.map(() => {
+          occupied.delete(id);
+          armedIds?.delete(id);
+        }),
+        Effect.catch((failure) => {
+          available -= 1;
+          return logged(`Session reminders: could not cancel ${id}`)(failure);
+        }),
+      );
+    for (const id of plan.cancel) yield* reminderCancelled(id);
     while (ordered.length > Math.max(0, available)) {
       const { session } = ordered.pop()!;
       desired.delete(session.id);
-      if (occupied.has(session.id)) await cancel(session.id);
+      if (occupied.has(session.id)) yield* reminderCancelled(session.id);
     }
     for (const reminder of plan.schedule.sort((a, b) => a.triggerAtMs - b.triggerAtMs)) {
-      const id = reminder.session.id;
+      const { id } = reminder.session;
       if (!desired.has(id)) continue;
-      try {
-        if (await scheduleReminder(reminder, exactAlarms)) {
-          armedIds?.add(id);
-        }
-      } catch (error) {
-        console.error(`Session reminders: could not schedule ${reminder.session.id}`, error);
-      }
+      yield* reminderScheduled(reminder, exactAlarms).pipe(
+        Effect.map((notificationId) => {
+          if (notificationId) armedIds?.add(id);
+        }),
+        bugsAsFailures,
+        Effect.catch(logged(`Session reminders: could not schedule ${id}`)),
+      );
     }
-  } catch (error) {
-    console.error('Session reminders: sync failed', error);
-  }
-}
+  },
+  (work) => work.pipe(bugsAsFailures, Effect.catch(logged('Session reminders: sync failed'))),
+);
 
 export interface ReminderSyncRunner {
-  run(task: () => Promise<void>): Promise<void>;
+  run(task: Effect.Effect<void>): Effect.Effect<void>;
 }
 
 export function createReminderSyncRunner(): ReminderSyncRunner {
-  let running: Promise<void> | null = null;
-  let next: (() => Promise<void>) | null = null;
+  let drained: Deferred.Deferred<void> | null = null;
+  let next: Effect.Effect<void> | null = null;
 
-  const drain = async () => {
-    try {
-      while (next) {
-        const task = next;
-        next = null;
-        await task().catch((error: unknown) => {
-          console.error('Session reminders: sync task failed', error);
-        });
-      }
-    } finally {
-      running = null;
+  const drain = Effect.fnUntraced(function* (done: Deferred.Deferred<void>) {
+    while (next) {
+      const task: Effect.Effect<void> = next;
+      next = null;
+      yield* task.pipe(bugsAsFailures, Effect.catch(logged('Session reminders: sync task failed')));
     }
-  };
+    drained = null;
+    yield* Deferred.succeed(done, undefined);
+  });
 
   return {
-    run(task) {
-      next = task;
-      if (!running) running = drain();
-      return running;
-    },
+    run: (task) =>
+      Effect.suspend(() => {
+        next = task;
+        if (drained) return Deferred.await(drained);
+        const done = Deferred.makeUnsafe<void>();
+        drained = done;
+        return Effect.forkDetach(drain(done), { startImmediately: true }).pipe(Effect.andThen(Deferred.await(done)));
+      }),
   };
 }
