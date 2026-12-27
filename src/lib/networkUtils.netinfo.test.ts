@@ -78,6 +78,19 @@ it("refreshes once when the implicit startup reads arrive after the first native
   expect(native).toHaveBeenCalledTimes(3);
 });
 
+it("rechecks a stale Android startup read taken before the same connection was validated", async () => {
+  const launch = deferred<Signal>();
+  const { changed, network } = loadRadio(true, [launch.promise, launch.promise]);
+  const shown = jest.fn();
+  const stop = network.watchNetworkStatus(shown);
+  changed(signal(true));
+  launch.resolve({ ...signal(true), isInternetReachable: false });
+  await flushPromises();
+  expect(shown).toHaveBeenLastCalledWith(true);
+  await expect(promised(network.networkAvailable)).resolves.toBe(true);
+  stop();
+});
+
 describe("while iOS has not finished its first reachability request", () => {
   let cancelReachabilityTimers: () => Promise<void>;
 
