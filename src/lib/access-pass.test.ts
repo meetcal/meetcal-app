@@ -16,7 +16,7 @@ jest.mock('@/lib/api/entitlement-api', () => ({
 const PASS = { pass: 'p1', rotatesAt: 1 };
 const refused = () => new MeetCalApiError('access pass failed with 403', 403, '');
 
-beforeEach(() => jest.clearAllMocks());
+beforeEach(() => jest.resetAllMocks());
 
 describe('loadAccessPass', () => {
   it('gets the pass with the Clerk token', async () => {
@@ -36,6 +36,25 @@ describe('loadAccessPass', () => {
     jest.mocked(serverEntitlementRefreshed).mockReturnValueOnce(Effect.succeed({ active: true }));
     await expect(loadAccessPass(async () => 'token')).resolves.toEqual(PASS);
     expect(subscriberPass).toHaveBeenCalledTimes(2);
+  });
+
+  it('does not refresh an account replaced before the first refusal arrives', async () => {
+    const started = deferred();
+    const finish = deferred();
+    jest.mocked(serverEntitlementRefreshed).mockReturnValue(Effect.succeed({ active: true }));
+    setAccessPassSource(async () => PASS);
+    jest.mocked(subscriberPass).mockReturnValueOnce(
+      Effect.promise(() => {
+        started.resolve();
+        return finish.promise;
+      }).pipe(Effect.andThen(Effect.fail(refused()))),
+    );
+    const pending = loadAccessPass(async () => 'token');
+    await started.promise;
+    setAccessPassSource(null);
+    finish.resolve();
+    await expect(pending).resolves.toBeNull();
+    expect(serverEntitlementRefreshed).not.toHaveBeenCalled();
   });
 
   it('does not request a second pass for an account replaced during the refresh', async () => {

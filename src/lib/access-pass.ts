@@ -14,6 +14,7 @@ const passForSubscriber = Effect.fnUntraced(function* (token: string, isSameAcco
   const first = yield* Effect.result(subscriberPass(token));
   if (Result.isSuccess(first)) return first.success;
   if (!(first.failure instanceof MeetCalApiError) || first.failure.status !== 403) return yield* Effect.fail(first.failure);
+  if (!isSameAccount()) return null;
 
   const { active } = yield* serverEntitlementRefreshed(token).pipe(
     Effect.mapError((error) => error instanceof MeetCalApiTimeoutError ? new SubscriptionUnchecked() : error),

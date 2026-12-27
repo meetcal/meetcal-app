@@ -3,7 +3,7 @@ import React from 'react';
 import { AppState, Platform, type AppStateStatus } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
-import { siriTokenSynced } from '@/lib/siri-token';
+import { siriTokenSynced, type SiriTokenState } from '@/lib/siri-token';
 import { useSiriToken } from './useSiriToken';
 
 const mockAuth = { isLoaded: true as boolean, isSignedIn: true as boolean, userId: 'user_a' as string | null, getToken: jest.fn(async () => 'clerk-token') };
@@ -27,9 +27,10 @@ const render = () =>
 
 let listener: ((state: AppStateStatus) => void) | undefined;
 const originalOS = Platform.OS;
+const synced = jest.fn<void, [SiriTokenState]>();
 
 beforeEach(() => {
-  jest.mocked(siriTokenSynced).mockReturnValue(Effect.void);
+  jest.mocked(siriTokenSynced).mockImplementation((state) => Effect.sync(() => synced(state)));
   jest.clearAllMocks();
   Object.defineProperty(Platform, 'OS', { configurable: true, value: 'ios' });
   mockAuth.isLoaded = true;
@@ -49,7 +50,7 @@ afterEach(() => {
   Object.defineProperty(Platform, 'OS', { configurable: true, value: originalOS });
 });
 
-const lastState = () => jest.mocked(siriTokenSynced).mock.calls.at(-1)?.[0];
+const lastState = () => synced.mock.calls.at(-1)?.[0];
 
 describe('useSiriToken', () => {
   it('checks the token at mount, on each change of user or subscription, and on return to the foreground', async () => {
@@ -58,14 +59,14 @@ describe('useSiriToken', () => {
     await expect(lastState()?.getClerkToken()).resolves.toBe('clerk-token');
 
     act(() => listener?.('background'));
-    expect(siriTokenSynced).toHaveBeenCalledTimes(1);
+    expect(synced).toHaveBeenCalledTimes(1);
     act(() => listener?.('active'));
-    expect(siriTokenSynced).toHaveBeenCalledTimes(2);
+    expect(synced).toHaveBeenCalledTimes(2);
 
     mockAuth.isSignedIn = false;
     mockAuth.userId = null;
     render();
-    expect(siriTokenSynced).toHaveBeenCalledTimes(3);
+    expect(synced).toHaveBeenCalledTimes(3);
     expect(lastState()).toMatchObject({ userId: null });
   });
 
@@ -80,6 +81,6 @@ describe('useSiriToken', () => {
     Object.defineProperty(Platform, 'OS', { configurable: true, value: 'android' });
     render();
     act(() => listener?.('active'));
-    expect(siriTokenSynced).not.toHaveBeenCalled();
+    expect(synced).not.toHaveBeenCalled();
   });
 });
