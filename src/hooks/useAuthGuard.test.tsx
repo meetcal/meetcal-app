@@ -9,6 +9,7 @@ import { useUser } from "@clerk/expo";
 import { useRouter } from "expo-router";
 import { clearAuthCache, getCachedAuthState } from "@/lib/authCache";
 import { showToast } from "@/lib/toast";
+import { renderTree } from "@/test-support/render";
 import { deferred, flushEffects } from "@/test-support/async";
 
 jest.mock("@clerk/expo", () => ({
@@ -93,9 +94,7 @@ describe("useAuthGuard offline behavior", () => {
     });
     mockIsNetworkAvailable.mockResolvedValue(false);
 
-    await act(async () => {
-      create(<Harness />);
-    });
+    renderTree(<Harness />);
     await flushEffects();
 
     const result = captured?.requireAuth({
@@ -112,9 +111,7 @@ describe("useAuthGuard offline behavior", () => {
     mockGetCachedAuthState.mockResolvedValue(null);
     mockIsNetworkAvailable.mockResolvedValue(true);
 
-    await act(async () => {
-      create(<Harness />);
-    });
+    renderTree(<Harness />);
     await flushEffects();
 
     const result = captured?.requireAuth({
@@ -135,9 +132,7 @@ describe("useAuthGuard offline behavior", () => {
     });
     mockIsNetworkAvailable.mockResolvedValue(true);
 
-    await act(async () => {
-      create(<Harness />);
-    });
+    renderTree(<Harness />);
     await flushEffects();
 
     const result = captured?.requireAuth({ feature: "saved-sessions" });
@@ -151,9 +146,7 @@ describe("useAuthGuard offline behavior", () => {
     mockGetCachedAuthState.mockResolvedValue(null);
     mockIsNetworkAvailable.mockResolvedValue(true);
 
-    await act(async () => {
-      create(<Harness />);
-    });
+    renderTree(<Harness />);
     await flushEffects();
 
     const result = captured?.requireAuth({
@@ -169,9 +162,7 @@ describe("useAuthGuard offline behavior", () => {
     mockGetCachedAuthState.mockRejectedValue(new Error("keychain unavailable"));
     mockIsNetworkAvailable.mockResolvedValue(true);
 
-    await act(async () => {
-      create(<Harness />);
-    });
+    renderTree(<Harness />);
     await flushEffects();
 
     expect(captured?.requireAuth({ feature: "saved-sessions" })).toBe(false);
@@ -187,9 +178,7 @@ describe("useAuthGuard offline behavior", () => {
     });
     mockIsNetworkAvailable.mockResolvedValue(status);
 
-    await act(async () => {
-      create(<Harness />);
-    });
+    renderTree(<Harness />);
     await flushEffects();
 
     expect(captured?.requireAuth({ feature: "saved-sessions" })).toBe(status === false);
@@ -202,9 +191,7 @@ describe("useAuthGuard offline behavior", () => {
     mockGetCachedAuthState.mockResolvedValue(null);
     mockIsNetworkAvailable.mockResolvedValue(true);
 
-    await act(async () => {
-      create(<Harness />);
-    });
+    renderTree(<Harness />);
     await flushEffects();
 
     expect(writtenAuthState()).toMatchObject({ isSignedIn: false });
@@ -252,9 +239,7 @@ describe("useAuthGuard offline behavior", () => {
     mockGetCachedAuthState.mockResolvedValue(null);
     mockIsNetworkAvailable.mockResolvedValue(true);
 
-    await act(async () => {
-      create(<Harness />);
-    });
+    renderTree(<Harness />);
     await flushEffects();
 
     captured?.requireAuth({
@@ -293,9 +278,7 @@ describe("useAuthGuard offline behavior", () => {
       mockGetCachedAuthState.mockResolvedValue(null);
       mockIsNetworkAvailable.mockResolvedValue(false);
 
-      await act(async () => {
-        create(<Harness />);
-      });
+      renderTree(<Harness />);
       await flushEffects();
 
       expect(captured?.authState).toBeNull();
@@ -313,9 +296,7 @@ describe("useAuthGuard offline behavior", () => {
       mockGetCachedAuthState.mockResolvedValue(null);
       mockIsNetworkAvailable.mockResolvedValue(true);
 
-      await act(async () => {
-        create(<Harness />);
-      });
+      renderTree(<Harness />);
       await flushEffects();
 
       expect(captured?.requireAuth({ feature: "save-session" })).toBe(false);
@@ -330,9 +311,7 @@ describe("useAuthGuard offline behavior", () => {
       mockGetCachedAuthState.mockResolvedValue(null);
       mockIsNetworkAvailable.mockResolvedValue(true);
 
-      await act(async () => {
-        create(<Harness />);
-      });
+      renderTree(<Harness />);
       await flushEffects();
 
       expect(captured?.authState).toBe(true);

@@ -5,6 +5,7 @@ import { useSubscription } from '@/contexts/SubscriptionContext';
 import { prefetchAccessPass, setAccessPassSource } from '@/lib/api/premium-queries';
 import { forgetStoredAccessPass, loadAccessPass, storedAccessPassFor } from '@/lib/access-pass';
 import { getCachedAuthState } from '@/lib/authCache';
+import { signedInHintId } from '@/lib/auth-hint';
 
 function clerkLoaded() {
   let resolve!: () => void;
@@ -38,8 +39,7 @@ export function useServerDataAccess(): void {
     };
   }, [isLoaded]);
 
-  const hintUserId = authHint?.isSignedIn && authHint.userId ? authHint.userId : null;
-  const passUserId = isLoaded ? (isSignedIn === true ? userId ?? null : null) : hintUserId;
+  const passUserId = isLoaded ? (isSignedIn === true ? userId ?? null : null) : signedInHintId(authHint);
   const holdsPass = isSubscribed === true && passUserId !== null;
   const signedOut = isLoaded && isSignedIn !== true;
   const hintedSignedOut = !isLoaded && authHint?.isSignedIn === false;

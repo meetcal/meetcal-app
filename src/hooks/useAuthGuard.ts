@@ -1,6 +1,6 @@
 import { useUser } from '@clerk/expo';
 import { useRouter } from 'expo-router';
-import { useCallback } from 'react';
+import { useCallback, useRef } from 'react';
 import { Alert } from 'react-native';
 import { useAccountObservation } from '@/hooks/useAccountObservation';
 import { isMaestroE2E } from '@/lib/e2e';
@@ -17,15 +17,17 @@ export function useAuthGuard() {
   const { user, isLoaded } = useUser();
   const userId = user?.id ?? null;
   const router = useRouter();
-  const { resolved, hint, readOnly, online } = useAccountObservation(userId, isLoaded, 'guard');
+  const { resolved, hint, readOnly, online, ownerId, signedOut, stillValid } = useAccountObservation(userId, isLoaded, 'guard');
   const hasNetwork = readOnly && online !== true ? null : online;
-  const authState = resolveAuthState({
+  const authState = signedOut ? false : resolveAuthState({
     userId,
     isLoaded,
     cachedIsSignedIn: readOnly ? null : hint?.isSignedIn ?? null,
     hasNetwork,
     isCacheResolved: resolved,
   });
+  const current = useRef({ ownerId, authState, stillValid });
+  current.current = { ownerId, authState, stillValid };
 
   const notifyAuthPending = useCallback(() => {
     if (isLoaded && hasNetwork === null) retryPendingAccountChecks();
@@ -37,7 +39,10 @@ export function useAuthGuard() {
       return true;
     }
 
-    if (authState === true) return true;
+    if (authState === true) {
+      const now = current.current;
+      return now.ownerId === ownerId && now.authState === true && now.stillValid();
+    }
     if (authState === null) {
       notifyAuthPending();
       return false;
@@ -69,12 +74,13 @@ export function useAuthGuard() {
     );
 
     return false;
-  }, [authState, notifyAuthPending, router]);
+  }, [authState, notifyAuthPending, router, ownerId]);
 
   return {
     requireAuth,
     isAuthenticated: authState === true,
     authState,
+    ownerId,
     readAuthState: authState ?? (isLoaded && resolved ? hint?.isSignedIn === true : null),
     notifyAuthPending,
     isLoaded,

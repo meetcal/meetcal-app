@@ -20,7 +20,7 @@ export default function SubmitMeetScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const screenInsets = useScreenHorizontalInsets();
-  const { readAuthState, requireAuth } = useAuthGuard();
+  const { readAuthState, ownerId, requireAuth } = useAuthGuard();
 
   return (
     <ThemedView style={[styles.container, { backgroundColor: colors.background }, screenInsets]}>
@@ -48,6 +48,7 @@ export default function SubmitMeetScreen() {
         </View>
       ) : (
         <SubmitMeetForm
+          key={ownerId}
           canSend={() => requireAuth({ feature: submissionSignIn.feature, returnPath: submissionSignIn.from })}
           onDone={() => returnToOrigin(router, undefined)}
           bottomInset={Math.max(40, insets.bottom + 24)}

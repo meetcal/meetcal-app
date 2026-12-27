@@ -86,7 +86,7 @@ export function useSavedSessions() {
   const { selectedMeet, isLoading: isLoadingMeets, isResolvingStoredMeet } = useSelectedMeet();
   const { isSubscribed, confirmedEntitlement } = useSubscription();
   const clerkUserId = user?.id;
-  const { storageUserId, hasResolvedUser, isSignedOut, canEdit } = useStorageUser(clerkUserId, Boolean(isClerkLoaded));
+  const { storageUserId, hasResolvedUser, isSignedOut, canEdit, stillValid } = useStorageUser(clerkUserId, Boolean(isClerkLoaded));
   const activeUserId = clerkUserId ?? storageUserId;
   const activeUserIdRef = useRef(activeUserId);
   const [published, setPublished] = useState<{ owner: string | null; sessions: SavedSession[] } | null>(null);
@@ -265,12 +265,12 @@ export function useSavedSessions() {
 
   const reloadWithoutPruningRef = useRef(() => {});
   const editableUserId = canEdit ? activeUserId : null;
-  const editableUserIdRef = useRef(editableUserId);
-  editableUserIdRef.current = editableUserId;
+  const editor = useRef({ editableUserId, stillValid });
+  editor.current = { editableUserId, stillValid };
   const actionDeps = useMemo<SavedSessionsActionDeps>(() => ({
     userId: editableUserId,
     queue: mutationQueue,
-    isActive: (id) => editableUserIdRef.current === id && store.isActive(id),
+    isActive: (id) => editor.current.editableUserId === id && editor.current.stillValid() && store.isActive(id),
     publishPending: (sessions) => {
       store.publish(sessions);
       showsUnconfirmedEditRef.current = true;

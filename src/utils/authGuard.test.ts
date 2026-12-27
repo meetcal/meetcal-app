@@ -29,6 +29,7 @@ describe('resolveAuthState', () => {
   it('lets a live Clerk session through', () => {
     expect(resolveAuthState(inputs({ userId: 'user_1' }))).toBe(true);
     expect(resolveAuthState(inputs({ userId: 'user_1', hasNetwork: null }))).toBe(true);
+    expect(resolveAuthState(inputs({ userId: 'user_1', hasNetwork: null, isCacheResolved: false }))).toBe(true);
     expect(
       resolveAuthState(inputs({ userId: 'user_1', isLoaded: false })),
     ).toBe(true);

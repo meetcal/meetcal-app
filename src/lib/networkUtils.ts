@@ -85,6 +85,9 @@ const staleReports = new WeakSet<NetInfoState>();
 let reportGeneration = 0;
 let lastPending: Deferred.Deferred<boolean> | null = null;
 let receiving: { state: NetInfoState; decision: Deferred.Deferred<boolean> } | null = null;
+const startedAt = Date.now();
+const endOfNativeReport = Effect.promise(() => Promise.resolve());
+let startup: 'listening' | 'checking' | 'finished' = 'listening';
 
 function supersedePendingReports() {
   reportGeneration += 1;
@@ -94,7 +97,21 @@ function supersedePendingReports() {
 
 function acceptStatus(state: NetInfoState) {
   staleReports.delete(state);
-  releaseChecks(remember(reachability(state)));
+  const status = reachability(state);
+  const conflict = latest && latest.status !== status && latest.status !== 'unknown' && status !== 'unknown';
+  releaseChecks(remember(status));
+  if (conflict && startup === 'listening' && recent(startedAt) && !isOfflineModeSimulated()) {
+    startup = 'checking';
+    const pending = nativeReads.get('refresh');
+    Effect.runFork(Effect.gen(function* () {
+      if (pending) yield* Effect.result(pending.result.pipe(Effect.timeout(REACHABILITY_TIMEOUT_MS)));
+      yield* endOfNativeReport;
+      yield* Effect.sleep(0);
+      if (startup !== 'checking' || !recent(startedAt)) return;
+      startup = 'finished';
+      yield* joined(checks, 'reachability', checked(nextStatus));
+    }));
+  }
 }
 
 addEventListener((state) => {
@@ -117,7 +134,7 @@ addEventListener((state) => {
   lastPending = decision;
   pendingReports.set(state, decision);
   Effect.runFork(Effect.gen(function* () {
-    yield* Effect.promise(() => Promise.resolve());
+    yield* endOfNativeReport;
     if (receiving === batch) receiving = null;
     if (superseded.length) yield* Effect.sleep(0);
     const fresh = reportGeneration === current && !superseded.some((read) => read.answer === batch.state);
@@ -211,6 +228,7 @@ export const networkConfirmed = networkObserved.pipe(Effect.map((online) => onli
 
 AppState.addEventListener('change', (state) => {
   if (state !== 'active') return;
+  startup = 'finished';
   supersedePendingReports();
   latest = null;
   requestFallback = null;

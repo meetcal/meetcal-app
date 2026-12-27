@@ -2263,6 +2263,29 @@ describe("signed-out Clerk and the cached user", () => {
     expect(clearSavedWidget).toHaveBeenCalled();
   });
 
+  it("cancels reminders and refuses an old save callback after an explicit offline sign-out", async () => {
+    mockClerkLoaded = true;
+    mockIsNetworkAvailable.mockResolvedValue(false);
+    const hook = await mountHook();
+    const { authSignedOut } = jest.requireMock("@/lib/authCache");
+    const save = hook.current.saveSession;
+    expect(hook.current.savedSessions).toHaveLength(1);
+    mockListScheduled.mockResolvedValue([
+      { identifier: "Test-Meet-1-Red", data: { kind: "session-reminder", triggerAtMs: 1 } },
+    ]);
+    try {
+      await act(async () => { authSignedOut.set(true); });
+      await flushEffects();
+      expect(hook.current).toMatchObject({ userId: null, isUserConfirmed: true, savedSessions: [] });
+      expect(clearSavedWidget).toHaveBeenCalled();
+      expect(cancelNotification).toHaveBeenCalledWith("Test-Meet-1-Red");
+      expect(await save(makeSession("after-sign-out"))).toBe(false);
+      expect(countPendingWrites(await readOutbox("user_1"))).toBe(0);
+    } finally {
+      await act(async () => { authSignedOut.set(false); });
+    }
+  });
+
   it.each([false, null])("keeps the cached user with connectivity %s, then drops them when the network returns", async (status) => {
     mockIsNetworkAvailable.mockResolvedValue(status);
     mockClerkLoaded = true;

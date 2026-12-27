@@ -25,8 +25,8 @@ export function resolveAuthState({
   hasNetwork,
   isCacheResolved,
 }: AuthGuardInputs): boolean | null {
-  if (!isCacheResolved) return null;
   if (userId) return true;
+  if (!isCacheResolved) return null;
   if (cachedIsSignedIn === true && canUseCachedSignIn(isLoaded, hasNetwork)) return true;
   if (!isLoaded || hasNetwork === null) return null;
   return false;

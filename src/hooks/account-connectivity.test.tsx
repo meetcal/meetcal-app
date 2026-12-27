@@ -6,14 +6,17 @@ import { act, create } from "react-test-renderer";
 import { useStorageUser } from "@/hooks/saved-sessions/useStorageUser";
 import { useAuthGuard } from "@/hooks/useAuthGuard";
 import { setApiTransportForTests } from "@/lib/api/transport";
-import { getItemAsync } from "expo-secure-store";
+import { cacheAuthState, clearAuthCache } from "@/lib/authCache";
+import { signOutThenForgetHint } from "@/lib/profile-actions";
+import { deleteItemAsync, getItemAsync } from "expo-secure-store";
 import { promised } from "@/lib/effects";
 import { networkAvailable, networkObserved } from "@/lib/networkUtils";
 import { deferred, flushEffects } from "@/test-support/async";
 import { setConnected } from "@/test-support/network";
 
 jest.mock("react-native", () => ({ AppState: { addEventListener: jest.fn() } }));
-jest.mock("@clerk/expo", () => ({ useUser: () => ({ isLoaded: true, user: null }) }));
+let mockAccount: string | null = null;
+jest.mock("@clerk/expo", () => ({ useUser: () => ({ isLoaded: true, user: mockAccount ? { id: mockAccount } : null }) }));
 jest.mock("expo-router", () => ({ useRouter: () => ({}) }));
 jest.mock("@/lib/toast", () => ({ showToast: jest.fn() }));
 jest.mock("expo-secure-store", () => ({
@@ -30,12 +33,14 @@ let tree: ReturnType<typeof create>;
 
 function Account() {
   guard = useAuthGuard();
-  owner = useStorageUser(undefined, true);
+  owner = useStorageUser(mockAccount ?? undefined, true);
   return null;
 }
 
-beforeEach(() => {
+beforeEach(async () => {
+  mockAccount = null;
   jest.spyOn(console, "error").mockImplementation(() => {});
+  await cacheAuthState(true, "cached");
   jest.mocked(getItemAsync).mockImplementation(async () => storedAccount());
 });
 
@@ -57,6 +62,57 @@ function expectReadOnly() {
   expect(guard.readAuthState).toBe(true);
   expect(owner).toMatchObject({ canEdit: false, storageUserId: "cached", isSignedOut: false });
 }
+
+it("revokes the offline hint even if Clerk drops the live account before sign-out finishes", async () => {
+  mockAccount = "cached";
+  await startOffline();
+  const signedOut = deferred<void>();
+  const pending = signOutThenForgetHint(() => signedOut.promise, clearAuthCache);
+  mockAccount = null;
+  await act(async () => tree.update(<Account />));
+  await flushEffects();
+  expect(owner.storageUserId).toBe("cached");
+  const stale = guard.requireAuth;
+  jest.mocked(deleteItemAsync).mockImplementationOnce(async () => {
+    jest.mocked(getItemAsync).mockResolvedValue(null);
+  });
+  await act(async () => {
+    signedOut.resolve();
+    await pending;
+  });
+  expect(guard.authState).toBe(false);
+  expect(owner).toMatchObject({ canEdit: false, storageUserId: null, isSignedOut: true });
+  expect(stale({ feature: "submit_meet" })).toBe(false);
+});
+
+it("ends offline access at the seven-day boundary without a rerender or a network change", async () => {
+  jest.useFakeTimers();
+  try {
+    const timestamp = Date.now() - 7 * 86_400_000 + 5000;
+    jest.mocked(getItemAsync).mockResolvedValue(JSON.stringify({ isSignedIn: true, userId: "cached", timestamp }));
+    await startOffline();
+    const oldAction = guard.requireAuth;
+    await act(async () => jest.advanceTimersByTimeAsync(5001));
+    expect(guard.authState).toBe(false);
+    expect(oldAction({ feature: "submit_meet" })).toBe(false);
+    expect(owner).toMatchObject({ storageUserId: null, isSignedOut: false });
+  } finally {
+    jest.useRealTimers();
+  }
+});
+
+it("discards an outstanding keychain read when sign-out clears the hint", async () => {
+  const old = deferred<string>();
+  setConnected(false);
+  jest.mocked(getItemAsync).mockReturnValue(old.promise);
+  await act(async () => { tree = create(<Account />); });
+  expect(guard.readAuthState).toBeNull();
+  await act(async () => clearAuthCache());
+  expect(owner.isSignedOut).toBe(true);
+  await act(async () => old.resolve(storedAccount()));
+  expect(guard.authState).toBe(false);
+  expect(owner).toMatchObject({ canEdit: false, storageUserId: null });
+});
 
 it("observes the first connection while the initial keychain read is still pending", async () => {
   const cached = deferred<string>();

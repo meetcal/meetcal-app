@@ -1,13 +1,14 @@
 import { useAtom } from '@effect/atom-react/Hooks';
 import * as Effect from 'effect/Effect';
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 
 import { useNetworkConfirmationEpoch } from '@/hooks/useRetryOnReconnect';
-import { authHintForDisplay, refreshAuthCacheForVerifiedUser, type AuthCacheData } from '@/lib/authCache';
+import { authHintForDisplay, authSignedOut, verifiedAuthCached, type AuthCacheData } from '@/lib/authCache';
+import { hintRemainingMs, signedInHintId } from '@/lib/auth-hint';
 import { viewAtom } from '@/lib/data/view-atom';
-import { logged } from '@/lib/device-storage';
-import { attempting, bugsReported, promised } from '@/lib/effects';
+import { bugsReported } from '@/lib/effects';
 import { networkObserved } from '@/lib/networkUtils';
+import { resolveStorageUserId } from '@/lib/saved-sessions-user';
 
 type Observation = {
   userId: string | null | undefined;
@@ -18,18 +19,39 @@ type Observation = {
 };
 
 const UNCHECKED: Observation = { userId: undefined, hint: null, readOnly: false, online: null, epoch: -1 };
+const subscribe = (changed: () => void) => authSignedOut.subscribe(changed);
+const hasSignedOut = () => authSignedOut.value;
+
+function useHintExpiry(answer: Observation, update: (f: (prior: Observation) => Observation) => void) {
+  useEffect(() => {
+    const hint = answer.hint;
+    if (!hint) return;
+    const expiry = Effect.runFork(Effect.gen(function* () {
+      let remaining = hintRemainingMs(hint.timestamp);
+      while (remaining > 0) {
+        yield* Effect.sleep(remaining);
+        remaining = hintRemainingMs(hint.timestamp);
+      }
+      update((current) => current.hint === hint ? { ...current, hint: null } : current);
+    }));
+    return () => expiry.interruptUnsafe();
+  }, [answer.hint, update]);
+}
 
 export function useAccountObservation(userId: string | null, loaded: boolean, purpose: 'guard' | 'storage') {
   const [observation] = useState(() => viewAtom(UNCHECKED));
   const [answer, setAnswer] = useAtom(observation);
+  useHintExpiry(answer, setAnswer);
+  const cleared = useSyncExternalStore(subscribe, hasSignedOut);
+  const signedOut = !userId && cleared;
   const prior = useRef<AuthCacheData | null>(null);
-  const current = answer.userId === userId ? answer : null;
-  const needsAccount = purpose === 'guard' || !userId;
+  const current = !signedOut && answer.userId === userId ? answer : null;
+  const needsAccount = !signedOut && (purpose === 'guard' || !userId);
   const observed = current?.online ?? null;
   const epoch = useNetworkConfirmationEpoch(needsAccount && loaded && observed !== true, observed);
 
   useEffect(() => {
-    if (userId) prior.current = null;
+    if (userId || signedOut) prior.current = null;
     if (!needsAccount) {
       setAnswer(UNCHECKED);
       return;
@@ -38,12 +60,13 @@ export function useAccountObservation(userId: string | null, loaded: boolean, pu
     const check = Effect.gen(function* () {
       const connection = yield* Effect.cached(loaded || purpose === 'guard' ? networkObserved : Effect.succeed(null));
       if (loaded && purpose === 'guard') {
-        yield* attempting(() => refreshAuthCacheForVerifiedUser(userId, () => promised(connection), () => active)).pipe(
-          Effect.catch(logged('Error refreshing the cached sign-in:')),
+        yield* verifiedAuthCached(userId, connection, () => active).pipe(
+          bugsReported('Error refreshing the cached sign-in:'),
           Effect.forkDetach({ startImmediately: true }),
         );
       }
-      const [cache, online] = yield* Effect.all([authHintForDisplay(prior.current), connection], { concurrency: 2 });
+      const read = userId ? Effect.succeed({ hint: null, readOnly: false }) : authHintForDisplay(prior.current);
+      const [cache, online] = yield* Effect.all([read, connection], { concurrency: 2 });
       if (!active) return;
       prior.current = !userId && !(loaded && online) ? cache.hint : null;
       setAnswer({ userId, hint: prior.current, readOnly: cache.readOnly, online, epoch });
@@ -53,12 +76,25 @@ export function useAccountObservation(userId: string | null, loaded: boolean, pu
       active = false;
       fiber.interruptUnsafe();
     };
-  }, [userId, loaded, needsAccount, purpose, epoch, setAnswer]);
+  }, [userId, loaded, needsAccount, purpose, epoch, setAnswer, signedOut]);
 
+  const hint = current?.hint && hintRemainingMs(current.hint.timestamp) ? current.hint : null;
+  const online = current?.epoch === epoch ? observed : null;
+  const ownerId = resolveStorageUserId({
+    clerkUserId: userId,
+    isClerkLoaded: loaded,
+    hasNetwork: online === true,
+    cachedUserId: signedInHintId(hint),
+  });
+  const stillValid = useCallback(() => Boolean(userId) ||
+    Boolean(hint?.isSignedIn && !hasSignedOut() && hintRemainingMs(hint.timestamp)), [userId, hint]);
   return {
     resolved: !needsAccount || current !== null,
-    hint: current?.hint ?? null,
+    hint,
+    ownerId,
+    signedOut,
+    stillValid,
     readOnly: current?.readOnly ?? false,
-    online: current?.epoch === epoch ? observed : null,
+    online,
   };
 }

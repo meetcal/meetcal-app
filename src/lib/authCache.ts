@@ -1,15 +1,15 @@
 import { isRecord } from '@/lib/is-record';
+import { hintRemainingMs } from '@/lib/auth-hint';
 import { createWriteChain, inTurn } from '@/lib/data/write-chain';
 import { joined, type Flights } from '@/lib/data/flights';
 import { decoding, logged, loggedAs, storage, type StorageFailed } from '@/lib/device-storage';
-import { attempting, bugsAsFailures, promised } from '@/lib/effects';
+import { bugsAsFailures, promised } from '@/lib/effects';
 import * as Effect from 'effect/Effect';
+import * as AtomRef from 'effect/reactivity/AtomRef';
 import * as SecureStore from 'expo-secure-store';
 import { devLog } from './logger';
 
 const AUTH_CACHE_KEY = 'auth_state_cache';
-const CACHE_EXPIRY_MS = 7 * 24 * 60 * 60 * 1000;
-
 const CACHE_REFRESH_INTERVAL_MS = 24 * 60 * 60 * 1000;
 
 const reads: Flights<AuthCacheData | null, StorageFailed> = new Map();
@@ -20,14 +20,15 @@ let mutationRevision = 0;
 let pendingVerification: { userId: string | null } | undefined;
 const writesAndClearsInOrder = createWriteChain();
 let clearFailed = false;
+const signedOut = AtomRef.make(false);
+export const authSignedOut: AtomRef.ReadonlyRef<boolean> = signedOut;
+let latestDecision = 0;
 
 export interface AuthCacheData {
   isSignedIn: boolean;
   timestamp: number;
   userId?: string;
 }
-
-const MAX_CLOCK_SKEW_MS = CACHE_EXPIRY_MS;
 
 function isAuthCacheData(obj: unknown): obj is AuthCacheData {
   if (!isRecord(obj)) {
@@ -53,56 +54,76 @@ function getAuthSignature(
   });
 }
 
-export async function cacheAuthState(
-  isSignedIn: boolean,
-  userId?: string
-) {
-  pendingVerification = undefined;
-  const signature = getAuthSignature(isSignedIn, userId);
-  await writesAndClearsInOrder(async () => {
-    const age = Date.now() - lastPersistedAt;
-    const alreadyPersistedAfterEarlierWritesSettled =
-      signature === lastPersistedSignature && age >= 0 && age < CACHE_REFRESH_INTERVAL_MS;
-    if (alreadyPersistedAfterEarlierWritesSettled) return;
-    mutationRevision += 1;
-    try {
-      const cacheData: AuthCacheData = {
-        isSignedIn,
-        timestamp: Date.now(),
-        userId,
-      };
-      await SecureStore.setItemAsync(AUTH_CACHE_KEY, JSON.stringify(cacheData));
-      lastPersistedSignature = signature;
-      lastPersistedAt = cacheData.timestamp;
-      clearFailed = false;
-      devLog('Auth state cached successfully');
-    } catch (error) {
-      console.error('Error caching auth state:', error);
-    }
-  });
+function beginMutation() {
+  mutationRevision += 1;
+  reads.clear();
 }
 
-export async function refreshAuthCacheForVerifiedUser(
+function recordDecision(isSignedIn: boolean) {
+  pendingVerification = undefined;
+  latestDecision += 1;
+  if (!isSignedIn) signedOut.set(true);
+  return latestDecision;
+}
+
+const saveHint = (data: AuthCacheData) => storage(() => SecureStore.setItemAsync(AUTH_CACHE_KEY, JSON.stringify(data)));
+
+const authStateCached = Effect.fnUntraced(function* (isSignedIn: boolean, userId?: string) {
+  const decision = recordDecision(isSignedIn);
+  const signature = getAuthSignature(isSignedIn, userId);
+  yield* inTurn(writesAndClearsInOrder, Effect.gen(function* () {
+    const age = Date.now() - lastPersistedAt;
+    if (signature !== lastPersistedSignature || age < 0 || age >= CACHE_REFRESH_INTERVAL_MS) {
+      beginMutation();
+      const data: AuthCacheData = { isSignedIn, timestamp: Date.now(), userId };
+      yield* saveHint(data);
+      lastPersistedSignature = signature;
+      lastPersistedAt = data.timestamp;
+      clearFailed = false;
+      devLog('Auth state cached successfully');
+    }
+    if (decision === latestDecision) signedOut.set(!isSignedIn);
+  })).pipe(Effect.catch(logged('Error caching auth state:')));
+});
+
+export function cacheAuthState(isSignedIn: boolean, userId?: string) {
+  return promised(authStateCached(isSignedIn, userId));
+}
+
+export const verifiedAuthCached = Effect.fnUntraced(function* <E>(
   userId: string | null,
-  isOnline: () => Promise<boolean | null>,
+  connection: Effect.Effect<boolean | null, E>,
   isCurrent: () => boolean = () => true,
-): Promise<void> {
+) {
   if (userId === '') return;
   if (pendingVerification?.userId !== userId) pendingVerification = { userId };
   const verification = pendingVerification;
-  const online = await isOnline().catch(() => false);
+  const online = yield* connection.pipe(Effect.catch(() => Effect.succeed(false)));
   if (!online || verification !== pendingVerification || !isCurrent()) return;
-  if (userId === null) await cacheAuthState(false);
-  else await cacheAuthState(true, userId);
-}
+  yield* authStateCached(userId !== null, userId ?? undefined);
+});
 
-const discardInvalidHint = (revision: number) => attempting(() => removeCachedHint(revision)).pipe(
-  Effect.catch(logged('Error getting cached auth state:')),
-);
+const hintRemoved = (expectedRevision?: number) => inTurn(writesAndClearsInOrder, Effect.gen(function* () {
+  if (expectedRevision !== undefined && mutationRevision !== expectedRevision) return;
+  beginMutation();
+  lastPersistedSignature = null;
+  lastPersistedAt = 0;
+  const removal = yield* Effect.result(storage(() => SecureStore.deleteItemAsync(AUTH_CACHE_KEY)));
+  if (removal._tag === 'Failure') {
+    clearFailed = true;
+    yield* logged('Error clearing auth cache:')(removal.failure);
+    yield* saveHint({ isSignedIn: false, timestamp: Date.now() }).pipe(
+      Effect.catch(logged('Error overwriting auth cache after a failed clear:')),
+    );
+    return;
+  }
+  clearFailed = false;
+  devLog('Auth cache cleared');
+}));
 
-function validAge(timestamp: number) {
-  const age = Date.now() - timestamp;
-  return age >= -MAX_CLOCK_SKEW_MS && age <= CACHE_EXPIRY_MS;
+export function clearAuthCache() {
+  recordDecision(false);
+  return promised(hintRemoved());
 }
 
 const storedAuthHint = Effect.gen(function* () {
@@ -117,15 +138,15 @@ const storedAuthHint = Effect.gen(function* () {
   if (parsed === undefined) return null;
   if (!isAuthCacheData(parsed)) {
     console.warn('Invalid auth cache data structure, clearing cache');
-    yield* discardInvalidHint(readRevision);
+    yield* hintRemoved(readRevision);
     return null;
   }
-  if (!validAge(parsed.timestamp)) {
+  if (!hintRemainingMs(parsed.timestamp)) {
     if (parsed.timestamp > Date.now()) {
       devLog('Auth cache timestamp is implausibly far ahead of the device clock; not using it');
     } else {
       devLog('Auth cache expired (older than 7 days)');
-      yield* discardInvalidHint(readRevision);
+      yield* hintRemoved(readRevision);
     }
     return null;
   }
@@ -139,7 +160,7 @@ const storedAuthHint = Effect.gen(function* () {
 );
 
 function previousHint(previous: AuthCacheData | null) {
-  if (!previous?.isSignedIn || readableRevision !== mutationRevision || !validAge(previous.timestamp)) return null;
+  if (!previous?.isSignedIn || readableRevision !== mutationRevision || !hintRemainingMs(previous.timestamp)) return null;
   return lastPersistedAt === previous.timestamp && lastPersistedSignature === getAuthSignature(true, previous.userId)
     ? previous
     : null;
@@ -158,32 +179,3 @@ export function getCachedAuthState(): Promise<AuthCacheData | null> {
     Effect.catch(loggedAs(null, 'Error getting cached auth state:')),
   ));
 }
-
-export function clearAuthCache() {
-  pendingVerification = undefined;
-  return removeCachedHint();
-}
-
-async function removeCachedHint(expectedRevision?: number) {
-  await writesAndClearsInOrder(async () => {
-    if (expectedRevision !== undefined && mutationRevision !== expectedRevision) return;
-    mutationRevision += 1;
-    lastPersistedSignature = null;
-    lastPersistedAt = 0;
-    try {
-      await SecureStore.deleteItemAsync(AUTH_CACHE_KEY);
-      clearFailed = false;
-      devLog('Auth cache cleared');
-    } catch (error) {
-      console.error('Error clearing auth cache:', error);
-      clearFailed = true;
-      try {
-        const signedOut: AuthCacheData = { isSignedIn: false, timestamp: Date.now() };
-        await SecureStore.setItemAsync(AUTH_CACHE_KEY, JSON.stringify(signedOut));
-      } catch (overwriteError) {
-        console.error('Error overwriting auth cache after a failed clear:', overwriteError);
-      }
-    }
-  });
-}
-

@@ -10,9 +10,10 @@ const signal = (connected: boolean) => ({
 
 type Signal = ReturnType<typeof signal>;
 
-async function withNativeRadio(connected: boolean) {
+function loadRadio(connected: boolean, pending: Promise<Signal>[] = []) {
   jest.resetModules();
   const native = jest.fn().mockImplementation(async () => signal(connected));
+  for (const sample of pending) native.mockReturnValueOnce(sample);
   const ping = jest.fn().mockResolvedValue(1);
   let changed!: (sample: Signal) => void;
   let resume!: (state: string) => void;
@@ -30,11 +31,44 @@ async function withNativeRadio(connected: boolean) {
   }));
   jest.doMock("@/lib/api/transport", () => ({ ...jest.requireActual("@/lib/api/transport"), callApi: ping }));
   const network: typeof import("@/lib/networkUtils") = require("@/lib/networkUtils");
-  await flushPromises();
   const observe = () => promised(network.networkObserved);
-  await expect(observe()).resolves.toBe(connected);
   return { network, native, observe, changed, active: () => resume("active"), ping };
 }
+
+async function withNativeRadio(connected: boolean) {
+  const radio = loadRadio(connected);
+  await flushPromises();
+  await expect(radio.observe()).resolves.toBe(connected);
+  return radio;
+}
+
+it.each([true, false])("rechecks conflicting startup samples after a newer %s event during a refresh", async (connected) => {
+  const launch = deferred<Signal>();
+  const listener = deferred<Signal>();
+  const refresh = deferred<Signal>();
+  const { native, observe, changed } = loadRadio(connected, [launch.promise, listener.promise, refresh.promise]);
+  const initial = observe();
+  expect(native).toHaveBeenCalledTimes(3);
+  changed(signal(connected));
+  await expect(initial).resolves.toBe(connected);
+  launch.resolve(signal(!connected));
+  await flushPromises();
+  listener.resolve(signal(!connected));
+  refresh.resolve(signal(!connected));
+  await flushPromises();
+  await expect(observe()).resolves.toBe(connected);
+  expect(native).toHaveBeenCalledTimes(4);
+});
+
+it("refreshes once when the implicit startup reads arrive after the first native event without any caller", async () => {
+  const delayed = deferred<Signal>();
+  const { changed, native, observe } = loadRadio(true, [delayed.promise, delayed.promise]);
+  changed(signal(true));
+  delayed.resolve(signal(false));
+  await flushPromises();
+  await expect(observe()).resolves.toBe(true);
+  expect(native).toHaveBeenCalledTimes(3);
+});
 
 it("takes the final native interface after NetInfo first updates reachability on the old interface", async () => {
   const { network, native, observe, active } = await withNativeRadio(false);

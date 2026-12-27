@@ -1,13 +1,16 @@
 import { mockIsNetworkAvailable } from "@/test-support/mocked-network";
 import { deferred } from "@/test-support/async";
-import { promised } from "@/lib/effects";
+import { attempting, promised } from "@/lib/effects";
 import {
   authHintForDisplay,
   cacheAuthState,
   clearAuthCache,
   getCachedAuthState,
-  refreshAuthCacheForVerifiedUser,
+  verifiedAuthCached,
 } from "@/lib/authCache";
+
+const refreshAuthCacheForVerifiedUser = (userId: string, online: () => Promise<boolean>, active?: () => boolean) =>
+  promised(verifiedAuthCached(userId, attempting(online), active));
 
 const mockStore = new Map<string, string>();
 
