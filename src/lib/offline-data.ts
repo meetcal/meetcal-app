@@ -7,7 +7,7 @@ import { viewAtom } from '@/lib/data/view-atom';
 import { allAthleteHistoryCleared } from '@/lib/database/athlete-history-clears';
 import { downloadsToRefresh, savedMeetDownloads } from '@/lib/database/downloaded-meet-expiry';
 import { everyMeetCleared } from '@/lib/database/meet-data-clears';
-import { recordedDownloads } from '@/lib/database/meet-downloads-registry';
+import { recoveredMeetIds } from '@/lib/database/meet-downloads-registry';
 import type { CurrentMeets } from '@/lib/database/meets-list-cache';
 import { downloadSyncTime } from '@/lib/database/meet-package-health';
 import { browseCachesCleared } from '@/lib/database/offline-cache';
@@ -24,8 +24,7 @@ type DownloadView = {
 };
 
 const downloadStatusesFor = Effect.fnUntraced(function* (availableMeets: readonly Meet[]) {
-  const [datasets, downloads] = yield* Effect.all([offlineDatasetStatuses, recordedDownloads], { concurrency: 'unbounded' });
-  const meets = new Set(downloads.map(({ meet }) => meet));
+  const [datasets, meets] = yield* Effect.all([offlineDatasetStatuses, recoveredMeetIds], { concurrency: 'unbounded' });
   const statuses: Record<string, DownloadStatus> = datasets;
   for (const { name } of availableMeets) {
     statuses[getMeetDownloadId(name)] = meets.has(name)

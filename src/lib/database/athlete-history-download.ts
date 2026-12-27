@@ -15,7 +15,7 @@ import { MeetCalApiError, type ReadFailure } from '@/lib/api/meetcal-api';
 import { thrownError } from '@/lib/effects';
 import { SubscriptionUnchecked } from '@/lib/subscription-unchecked';
 import { storedAthletes } from './meet-data-reads';
-import { downloadedMeetIds } from './meet-downloads-registry';
+import { recoveredMeetIds } from './meet-downloads-registry';
 import { fullPrefetchRequests, type StillWanted } from './prefetch-requests';
 import { historyDownloadPlanned, historySynced, historySyncedAt, pendingHistory, pendingHistorySaved } from './history-download-state';
 
@@ -97,7 +97,7 @@ const batchDownloaded = Effect.fnUntraced(function* (meet: MeetName, batch: read
 const downloadRoster = Effect.fnUntraced(function* (meet: MeetName, names: readonly string[], stillWanted: StillWanted) {
   const roster = new Map<string, Set<string>>();
   const wanted = new Set(names.map(normalizeAthleteName));
-  const downloaded = yield* downloadedMeetIds;
+  const downloaded = yield* recoveredMeetIds;
   const meets = new Set([meet, ...downloaded, ...fullPrefetchRequests.keys()]);
   for (const title of meets) {
     yield* stillWanted;

@@ -121,6 +121,8 @@ const meetIdsOf = (downloads: ExplicitMeetDownloads) => new Set(Object.keys(down
 
 export const downloadedMeetIds = storedDownloads.pipe(Effect.map(meetIdsOf));
 
+export const recoveredMeetIds = downloadsRebuiltIfDamaged.pipe(Effect.map(meetIdsOf));
+
 export const readableDownloadedMeetIds = readableDownloads.pipe(Effect.map(meetIdsOf));
 
 export const recordedDownloads = downloadsRebuiltIfDamaged.pipe(

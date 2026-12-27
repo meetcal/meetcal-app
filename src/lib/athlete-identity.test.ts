@@ -18,12 +18,12 @@ import { athleteBestsSaved, forgetBests } from '@/lib/database/athlete-bests-sto
 import { getAthleteBestsKey } from '@/lib/database/offline-storage-keys';
 import { athleteHistoriesSaved } from '@/lib/database/athlete-history-store';
 import {
-  fetchApiRecentResultsByNames, fetchAthlete, findAthleteNamesWithoutHistory, getAllCachedLiftingResultsForAthlete, markHistorySynced, markMeetExplicitlyDownloaded, planAthleteHistory, runAthleteHistory, saveMeetAthletes,
+  fetchApiRecentResultsByNames, fetchAthlete, findAthleteNamesWithoutHistory, getAllCachedLiftingResultsForAthlete, markHistorySynced, markMeetExplicitlyDownloaded, planAthleteHistory, runAthleteHistory, saveMeetAthletes, savePackageEtag,
 } from '@/test-support/promised';
 import { calculateEstimates } from '@/lib/attempt-estimator';
 import { getHistoryCutoffDate, YEAR_BESTS_YEARS } from '@/utils/dateTime';
 import { deriveDownloadedBests, emptyBests } from '@/lib/year-bests';
-import { failNextWriteOf } from '@/test-support/stored';
+import { failNextWriteOf, storeItem } from '@/test-support/stored';
 import { itemAt } from '@/test-support/checked-access';
 import { subscribeTestUser } from '@/test-support/subscriber';
 
@@ -294,6 +294,15 @@ it('refreshes the shared history for every downloaded meet without forgetting an
     rowsForRequest(await getAllCachedLiftingResultsForAthlete(name), { name, membership }).map((row) => row.total);
   expect(await own('111111')).toEqual([190]);
   expect(await own('222222')).toEqual([200]);
+  await savePackageEtag('Spring Open', '"spring"');
+  await savePackageEtag('Fall Open', '"fall"');
+  storeItem('meetcal_explicit_meet_downloads', '{damaged');
+  const logged = jest.spyOn(console, 'error').mockImplementation(() => {});
+  await download('Fall Open', '222222');
+  logged.mockRestore();
+  expect(await own('111111')).toEqual([190]);
+  expect(await own('222222')).toEqual([200]);
+
   await markMeetExplicitlyDownloaded('Spring Open', false);
   await download('Fall Open', '222222');
   expect(await own('111111')).toEqual([]);
