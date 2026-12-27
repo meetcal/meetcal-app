@@ -2,7 +2,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as fc from 'fast-check';
 import { HISTORY_REFRESH_TTL_MS, pruneHistorySyncedAt } from '@/lib/database/history-download-state';
 
-jest.mock('@/lib/networkUtils', () => ({ isNetworkAvailable: jest.fn(async () => true) }));
+jest.mock('@/lib/networkUtils', () => jest.requireActual('@/test-support/mocked-network'));
 
 beforeEach(async () => {
   await AsyncStorage.clear();

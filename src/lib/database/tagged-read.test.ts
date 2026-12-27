@@ -1,11 +1,11 @@
-import { isNetworkAvailable } from '@/lib/networkUtils';
+import { mockIsNetworkAvailable } from '@/test-support/mocked-network';
 import * as Effect from 'effect/Effect';
 
 import { promised } from '@/lib/effects';
 import { isOfflineError, newestOffline } from './tagged-read';
 import { requireNetwork } from '@/test-support/promised';
 
-jest.mock('@/lib/networkUtils', () => ({ isNetworkAvailable: jest.fn() }));
+jest.mock('@/lib/networkUtils', () => jest.requireActual('@/test-support/mocked-network'));
 
 const entry = (data: string, lastUpdatedAt: number | null) => Effect.succeed({ data, lastUpdatedAt });
 
@@ -28,14 +28,14 @@ describe('newestOffline', () => {
 
 describe('networkRequired', () => {
   it('fails offline with an error only isOfflineError recognizes', async () => {
-    jest.mocked(isNetworkAvailable).mockResolvedValue(false);
+    mockIsNetworkAvailable.mockResolvedValue(false);
     const failure = await requireNetwork().catch((error: unknown) => error);
     expect(isOfflineError(failure)).toBe(true);
     expect(isOfflineError(new Error('Offline'))).toBe(false);
   });
 
   it('passes online', async () => {
-    jest.mocked(isNetworkAvailable).mockResolvedValue(true);
+    mockIsNetworkAvailable.mockResolvedValue(true);
     await expect(requireNetwork()).resolves.toBeUndefined();
   });
 });

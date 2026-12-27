@@ -6,6 +6,7 @@ import { isRecord } from '@/lib/is-record';
 import { isRealCalendarDay } from '@/utils/timezone';
 
 export const SUBMIT_MEET_ROUTE = '/schedule-toolbar/submit-meet';
+export const MEET_SUBMISSION_SIGN_IN_REQUIRED = 'Sign in again to send this meet.';
 
 export const MAX_MEET_SUBMISSION_FILES = 10;
 export const MAX_MEET_SUBMISSION_FILE_BYTES = 20 * 1024 * 1024;
@@ -205,16 +206,22 @@ export async function uploadMeetSubmissionFile(
 }
 
 export interface MeetSubmissionDeps {
+  canSend: () => boolean;
   generateUploadUrl: (token: string) => Promise<string>;
   uploadFile: (uploadUrl: string, file: PickedFile) => Promise<string>;
   submit: (token: string, body: MeetSubmissionBody) => Promise<void>;
 }
 
-const DEFAULT_DEPS: MeetSubmissionDeps = {
+export const meetSubmissionRequests = (canSend: () => boolean): MeetSubmissionDeps => ({
+  canSend,
   generateUploadUrl: generateMeetSubmissionUploadUrl,
   uploadFile: (uploadUrl, file) => uploadMeetSubmissionFile(uploadUrl, file),
   submit: submitMeet,
-};
+});
+
+function checkSubmissionOwner(deps: MeetSubmissionDeps) {
+  if (!deps.canSend()) throw new MeetSubmissionUploadError(MEET_SUBMISSION_SIGN_IN_REQUIRED);
+}
 
 const REFUSAL_STATUSES = [400, 413, 429];
 
@@ -250,7 +257,10 @@ async function uploadMeetSubmissionFiles(
     onProgress(index + 1, picked.length);
     let storageId = unsentUploads.get(file.uri);
     if (storageId === undefined) {
-      storageId = await deps.uploadFile(await deps.generateUploadUrl(token), file);
+      checkSubmissionOwner(deps);
+      const url = await deps.generateUploadUrl(token);
+      checkSubmissionOwner(deps);
+      storageId = await deps.uploadFile(url, file);
       unsentUploads.set(file.uri, storageId);
     }
     files.push({ storageId, name: file.name });
@@ -264,11 +274,12 @@ export async function sendMeetSubmission(
   contactEmail: string | null,
   tries: MeetSubmissionTries,
   onProgress: (file: number, total: number) => void = () => {},
-  deps: MeetSubmissionDeps = DEFAULT_DEPS,
+  deps: MeetSubmissionDeps,
 ): Promise<void> {
   const unchangedSince = tries.lastSent !== null && isSameMeetSubmission(tries.lastSent.form, form) ? tries.lastSent : null;
   const reusesUploads = unchangedSince !== null || form.files.some((file) => tries.unsentUploads.has(file.uri));
   const files = unchangedSince?.files ?? (await uploadMeetSubmissionFiles(token, form.files, tries.unsentUploads, onProgress, deps));
+  checkSubmissionOwner(deps);
   try {
     await deps.submit(token, {
       meetName: form.meetName,
@@ -304,7 +315,7 @@ export function meetSubmissionErrorMessage(error: unknown): string {
       const reason = serverReason(error.body);
       return reason ? `${sentence(reason)} Try again tomorrow.` : `You can send ${MAX_MEET_SUBMISSIONS_PER_DAY} meets a day. Try again tomorrow.`;
     }
-    if (error.status === 401) return 'Sign in again to send this meet.';
+    if (error.status === 401) return MEET_SUBMISSION_SIGN_IN_REQUIRED;
     if (error.status === 413) return `A file is larger than ${formatMegabytes(MAX_MEET_SUBMISSION_FILE_BYTES)}.`;
     if (error.status === 400) {
       const reason = serverReason(error.body);

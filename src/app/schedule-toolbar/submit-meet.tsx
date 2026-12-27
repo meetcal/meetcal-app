@@ -5,20 +5,26 @@ import { ThemedText } from "@/components/ui/ThemedText";
 import { ThemedView } from "@/components/ui/ThemedView";
 import { useAppColors } from "@/hooks/useAppColors";
 import { SUBMIT_MEET_ROUTE } from "@/lib/meet-submission";
+import { tokenBelongsTo } from "@/lib/token-claims";
 import { useScreenHorizontalInsets } from "@/hooks/useScreenInsets";
 import { useAuthGuard } from "@/hooks/useAuthGuard";
 import { returnToOrigin } from "@/utils/returnToOrigin";
 import { Stack, useRouter } from "expo-router";
-import React from "react";
+import React, { useState } from "react";
 import { ActivityIndicator, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+
+const submissionSignIn = { from: SUBMIT_MEET_ROUTE, feature: "submit_meet" };
 
 export default function SubmitMeetScreen() {
   const colors = useAppColors();
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const screenInsets = useScreenHorizontalInsets();
-  const { authState } = useAuthGuard();
+  const { readAuthState, ownerId, requireAuth } = useAuthGuard();
+  const [draftOwner, setDraftOwner] = useState(ownerId);
+  const retainedOwner = readAuthState === null ? draftOwner : ownerId;
+  if (retainedOwner !== draftOwner) setDraftOwner(retainedOwner);
 
   return (
     <ThemedView style={[styles.container, { backgroundColor: colors.background }, screenInsets]}>
@@ -28,11 +34,11 @@ export default function SubmitMeetScreen() {
           headerTitle: "Submit a Meet",
         }}
       />
-      {authState === null ? (
+      {readAuthState === null ? (
         <View style={styles.center}>
           <ActivityIndicator color={colors.link} />
         </View>
-      ) : authState === false ? (
+      ) : readAuthState === false ? (
         <View style={styles.center}>
           <ThemedText style={[styles.signInText, { color: colors.secondaryText }]}>
             Sign in to send us a meet.
@@ -40,12 +46,19 @@ export default function SubmitMeetScreen() {
           <Button
             title="Sign In"
             onPress={() =>
-              router.push({ pathname: "/(auth)/sign-in", params: { from: SUBMIT_MEET_ROUTE, feature: "submit_meet" } })
+              router.push({ pathname: "/(auth)/sign-in", params: submissionSignIn })
             }
           />
         </View>
-      ) : (
+      ) : null}
+      {(readAuthState === true || (readAuthState === null && retainedOwner !== null)) && (
         <SubmitMeetForm
+          key={retainedOwner}
+          hidden={readAuthState === null}
+          canSend={(token) =>
+            requireAuth({ feature: submissionSignIn.feature, returnPath: submissionSignIn.from }) &&
+            (token === undefined || (ownerId !== null && tokenBelongsTo(token, ownerId)))
+          }
           onDone={() => returnToOrigin(router, undefined)}
           bottomInset={Math.max(40, insets.bottom + 24)}
         />

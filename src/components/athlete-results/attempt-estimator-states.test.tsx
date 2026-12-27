@@ -1,3 +1,4 @@
+import { mockIsNetworkAvailable } from "@/test-support/mocked-network";
 import React from "react";
 import { Animated, Pressable, ScrollView, Text } from "react-native";
 import { act, type ReactTestRenderer } from "react-test-renderer";
@@ -6,7 +7,6 @@ import type { AthleteMeetResult, LiftResult } from "@/data/types/athletes";
 import type { RosterMembers } from "@/lib/athletes";
 import { athleteHistoriesSaved } from "@/lib/database/athlete-history-store";
 import { meetAthletesSaved } from "@/lib/database/meet-data-saves";
-import { isNetworkAvailable } from "@/lib/networkUtils";
 import { flushEffects } from "@/test-support/async";
 import { renderTree } from "@/test-support/render";
 import { ATTEMPT_HISTORY_YEARS, getHistoryCutoffDate } from "@/utils/dateTime";
@@ -40,7 +40,7 @@ jest.mock("@/lib/database/queries", () => ({
 jest.mock("@/lib/api/results-api", () => ({
   recentResults: (...args: [string[], string, RosterMembers]) => mockAttempted(() => mockRecentResults(...args)),
 }));
-jest.mock("@/lib/networkUtils", () => ({ isNetworkAvailable: jest.fn(async () => true) }));
+jest.mock("@/lib/networkUtils", () => jest.requireActual("@/test-support/mocked-network"));
 
 const athlete = (name: string, number = 1, platform: "Red" | "Blue" = "Red") => ({
   memberId: name,
@@ -74,7 +74,7 @@ describe("attempt estimator states", () => {
   beforeEach(() => {
     jest.clearAllMocks();
     mockParams = { meet: "test-meet", sessionNumber: "1", platform: "Red" };
-    jest.mocked(isNetworkAvailable).mockResolvedValue(true);
+    mockIsNetworkAvailable.mockResolvedValue(true);
     mockStoredRoster.mockResolvedValue([]);
     mockStoredResults.mockResolvedValue({});
   });
@@ -167,7 +167,7 @@ describe("attempt estimator states", () => {
   });
 
   it("explains an offline session that was never downloaded", async () => {
-    jest.mocked(isNetworkAvailable).mockResolvedValue(false);
+    mockIsNetworkAvailable.mockResolvedValue(false);
 
     const tree = await render();
 

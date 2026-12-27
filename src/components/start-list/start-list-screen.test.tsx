@@ -1,3 +1,4 @@
+import { mockIsNetworkAvailable } from "@/test-support/mocked-network";
 import * as Effect from "effect/Effect";
 import React from "react";
 import { Alert, Animated, Pressable, ScrollView, TextInput } from "react-native";
@@ -141,10 +142,7 @@ jest.mock("@/lib/database/schedule-resource", () => ({
     revalidate: () => jest.requireActual<typeof import("effect/Effect")>("effect/Effect").succeed({ data: [] }),
   },
 }));
-jest.mock("@/lib/networkUtils", () => ({
-  isNetworkAvailable: jest.fn(async () => false),
-  watchNetworkStatus: () => () => undefined,
-}));
+jest.mock("@/lib/networkUtils", () => jest.requireActual("@/test-support/mocked-network"));
 jest.mock("@/lib/athlete-bests", () => jest.requireActual("@/test-support/athlete-bests"));
 jest.mock("@/lib/share-image", () => ({ captureViewAsPng: jest.fn() }));
 jest.mock("@/lib/haptics", () => ({
@@ -224,6 +222,7 @@ async function mount() {
 }
 
 beforeEach(() => {
+  mockIsNetworkAvailable.mockResolvedValue(false);
   jest.clearAllMocks();
   loadBests.mockResolvedValue({});
   mockMeet.selectedMeet = "Meet A";

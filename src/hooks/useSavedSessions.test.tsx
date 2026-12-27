@@ -29,6 +29,7 @@ import type { LiftResult } from "@/data/types/athletes";
 import type { Schedule } from "@/types/schedule";
 import { itemAt } from "@/test-support/checked-access";
 import { dropAndRestoreConnection, setConnected } from "@/test-support/network";
+import { mockIsNetworkAvailable } from "@/test-support/mocked-network";
 import { deferred, flushEffects } from "@/test-support/async";
 import { mockServerSchedule, mockStoredSchedule } from "@/test-support/mocked-schedules";
 import { requireSavedSessionWhen } from "../../convex/users";
@@ -49,12 +50,12 @@ jest.mock("@clerk/expo", () => ({
   useAuth: () => ({ getToken: mockGetToken }),
 }));
 
-let mockIsNetworkAvailable = true;
 jest.mock("@/lib/networkUtils", () => {
-  const { onReconnect } = jest.requireActual<typeof import("@/lib/networkUtils")>("@/lib/networkUtils");
+  const { onNetworkResolved, onReconnect } = jest.requireActual<typeof import("@/lib/networkUtils")>("@/lib/networkUtils");
   return {
+    ...jest.requireActual("@/test-support/mocked-network"),
+    onNetworkResolved,
     onReconnect: (listener: () => void) => onReconnect(listener, { jitter: false }),
-    isNetworkAvailable: async () => mockIsNetworkAvailable,
   };
 });
 
@@ -94,12 +95,13 @@ jest.mock("@/lib/api/meets-api", () => jest.requireActual<typeof import("@/test-
 
 jest.mock("@/lib/database/meet-data-reads", () => jest.requireActual<typeof import("@/test-support/mocked-schedules")>("@/test-support/mocked-schedules").mockedScheduleReads);
 
-jest.mock("@/lib/authCache", () => ({
-  getCachedAuthState: jest.fn(async () => ({
+jest.mock("@/lib/authCache", () =>
+  jest.requireActual<typeof import("@/test-support/mocked-auth-hint")>("@/test-support/mocked-auth-hint").mockedAuthHint({
     isSignedIn: true,
     userId: "user_1",
-  })),
-}));
+    timestamp: Date.now(),
+  }),
+);
 
 jest.mock("@/lib/posthog", () => ({ posthog: { capture: jest.fn() } }));
 
@@ -135,7 +137,7 @@ jest.mock("@/lib/api/server-clock", () => ({
 beforeEach(() => {
   clearMeetConfigCache();
   mockClerkLoaded = false;
-  mockIsNetworkAvailable = true;
+  mockIsNetworkAvailable.mockResolvedValue(true);
   mockIsSubscribed = true;
   mockConfirmedIsSubscribed = true;
   mockConfirmedFor = "user_1";
@@ -2075,7 +2077,8 @@ describe("destructive writes: resets, removals and batch saves", () => {
     expect(hook.current.savedSessions).toHaveLength(2);
   });
 
-  it.each([true, false])("clears external state when new reads fail after a switch (first published: %s)", async (published) => {
+  it.each(["published", "unavailable", "unknown between accounts"])("clears external state when new reads fail after a switch (%s)", async (initial) => {
+    const published = initial !== "unavailable";
     const read = jest.mocked(AsyncStorage.getItem);
     const original = read.getMockImplementation()!;
     if (!published) read.mockImplementation(async (key) => {
@@ -2085,6 +2088,14 @@ describe("destructive writes: resets, removals and batch saves", () => {
     const hook = published ? await mountWithTwoMeets() : await mountHook();
     const stale = hook.current.resetAllSessions;
     mockListScheduled.mockResolvedValue([{ identifier: "Test-Meet-1-Red", data: { kind: "session-reminder" } }]);
+    if (initial === "unknown between accounts") {
+      mockClerkUser = null;
+      jest.requireMock("@/lib/authCache").getCachedAuthState.mockResolvedValueOnce(null);
+      await hook.rerender();
+      expect(hook.current).toMatchObject({ userId: null, isUserConfirmed: false });
+      expect(cancelNotification).not.toHaveBeenCalled();
+      jest.mocked(clearSavedWidget).mockClear();
+    }
     mockClerkUser = { id: "user_2" };
     mockGetToken.mockResolvedValue(jwtFor("user_2"));
     read.mockImplementation(async (key) => {
@@ -2261,23 +2272,97 @@ describe("signed-out Clerk and the cached user", () => {
     expect(clearSavedWidget).toHaveBeenCalled();
   });
 
-  it("keeps the cached user while offline, then drops them when the network returns", async () => {
-    mockIsNetworkAvailable = false;
+  it("clears reminders after restarting offline with a stored sign-out before Clerk answers", async () => {
+    jest.requireMock("@/lib/authCache").getCachedAuthState.mockResolvedValueOnce({ isSignedIn: false, timestamp: Date.now() });
+    mockIsNetworkAvailable.mockResolvedValue(false);
+    mockListScheduled.mockResolvedValue([
+      { identifier: "Test-Meet-1-Red", data: { kind: "session-reminder", triggerAtMs: 1 } },
+    ]);
+    const hook = await mountHook();
+    expect(hook.current).toMatchObject({ userId: null, isUserConfirmed: true, savedSessions: [] });
+    expect(clearSavedWidget).toHaveBeenCalled();
+    expect(cancelNotification).toHaveBeenCalledWith("Test-Meet-1-Red");
+  });
+
+  it("cancels reminders and refuses an old save callback after an explicit offline sign-out", async () => {
+    mockClerkLoaded = true;
+    mockIsNetworkAvailable.mockResolvedValue(false);
+    const hook = await mountHook();
+    const { authSignedOut } = jest.requireMock("@/lib/authCache");
+    const save = hook.current.saveSession;
+    expect(hook.current.savedSessions).toHaveLength(1);
+    mockListScheduled.mockResolvedValue([
+      { identifier: "Test-Meet-1-Red", data: { kind: "session-reminder", triggerAtMs: 1 } },
+    ]);
+    try {
+      await act(async () => { authSignedOut.set(true); });
+      await flushEffects();
+      expect(hook.current).toMatchObject({ userId: null, isUserConfirmed: true, savedSessions: [] });
+      expect(clearSavedWidget).toHaveBeenCalled();
+      expect(cancelNotification).toHaveBeenCalledWith("Test-Meet-1-Red");
+      expect(await save(makeSession("after-sign-out"))).toBe(false);
+      expect(countPendingWrites(await readOutbox("user_1"))).toBe(0);
+    } finally {
+      await act(async () => { authSignedOut.set(false); });
+    }
+  });
+
+  it.each([false, null])("keeps the cached user with connectivity %s, then drops them when the network returns", async (status) => {
+    mockIsNetworkAvailable.mockResolvedValue(status);
     mockClerkLoaded = true;
     const hook = await mountHook();
     expect(hook.current.savedSessions).toHaveLength(1);
+    expect(clearSavedWidget).not.toHaveBeenCalled();
 
-    mockIsNetworkAvailable = true;
+    mockIsNetworkAvailable.mockResolvedValue(true);
     await act(async () => {
-      dropAndRestoreConnection();
+      setConnected(true);
     });
     await flushEffects();
 
     expect(hook.current.savedSessions).toEqual([]);
   });
 
+  it("keeps an unverified owner's sessions read-only until an explicit offline report", async () => {
+    mockClerkLoaded = true;
+    mockIsNetworkAvailable.mockResolvedValue(null);
+    const hook = await mountHook();
+    expect(hook.current.isUserConfirmed).toBe(false);
+    expect(hook.current.savedSessions).toHaveLength(1);
+    const stored = await AsyncStorage.getItem(SESSION_KEY);
+    const pending = await AsyncStorage.getItem(getSavedSessionsOutboxKey("user_1"));
+    await act(async () => {
+      expect(await hook.current.saveSession(makeSession("new"))).toBe(false);
+      expect(await hook.current.removeSession("Test-Meet-1-Red")).toBe(false);
+      expect(await hook.current.resetAllSessions()).toBe(false);
+    });
+    expect(await AsyncStorage.getItem(SESSION_KEY)).toBe(stored);
+    expect(await AsyncStorage.getItem(getSavedSessionsOutboxKey("user_1"))).toBe(pending);
+    expect(mockPutSavedSession).not.toHaveBeenCalled();
+    expect(mockDeleteSavedSession).not.toHaveBeenCalled();
+    mockIsNetworkAvailable.mockResolvedValue(false);
+    await act(async () => setConnected(false));
+    await flushEffects();
+    expect(hook.current.isUserConfirmed).toBe(true);
+    await act(async () => { expect(await hook.current.saveSession(makeSession("new"))).toBe(true); });
+    expect(await AsyncStorage.getItem(getSavedSessionsOutboxKey("user_1"))).not.toBe(pending);
+    const offlineEdits = await AsyncStorage.getItem(getSavedSessionsOutboxKey("user_1"));
+    const checking = deferred<null>();
+    mockIsNetworkAvailable.mockReturnValue(checking.promise);
+    await act(async () => setConnected(null));
+    expect(hook.current.isUserConfirmed).toBe(false);
+    await act(async () => { expect(await hook.current.removeSession("new")).toBe(false); });
+    await act(async () => checking.resolve(null));
+    expect(hook.current.isUserConfirmed).toBe(false);
+    expect(await AsyncStorage.getItem(getSavedSessionsOutboxKey("user_1"))).toBe(offlineEdits);
+    mockIsNetworkAvailable.mockResolvedValue(false);
+    await act(async () => setConnected(false));
+    await flushEffects();
+    expect(hook.current.isUserConfirmed).toBe(true);
+  });
+
   it("blanks a deleted account's sessions and widget at once, even offline with the cached user active (#250)", async () => {
-    mockIsNetworkAvailable = false;
+    mockIsNetworkAvailable.mockResolvedValue(false);
     mockClerkLoaded = true;
     const hook = await mountHook();
     expect(hook.current.savedSessions).toHaveLength(1);
@@ -2384,8 +2469,15 @@ describe("session reminders follow the saved list", () => {
       expect(cancelNotification).not.toHaveBeenCalled();
       expect(hook.current).toMatchObject({ userId: null, isLoading: false, isUserConfirmed: false });
 
+      mockIsNetworkAvailable.mockResolvedValue(null);
       mockClerkLoaded = true;
       await hook.rerender();
+      expect(hook.current.isUserConfirmed).toBe(false);
+      expect(cancelNotification).not.toHaveBeenCalled();
+
+      mockIsNetworkAvailable.mockResolvedValue(true);
+      await act(async () => setConnected(true));
+      await flushEffects();
       expect(hook.current.isUserConfirmed).toBe(true);
       expect(cancelNotification).toHaveBeenCalledWith("Test-Meet-1-Red");
     } finally {

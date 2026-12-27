@@ -11,13 +11,15 @@ import {
   MAX_MEET_SUBMISSION_FILES,
   MEET_SUBMISSION_PICKER_TYPES,
   meetSubmissionErrorMessage,
+  meetSubmissionRequests,
+  MEET_SUBMISSION_SIGN_IN_REQUIRED,
   noMeetSubmissionTries,
   sendMeetSubmission,
   type PickedFile,
 } from "@/lib/meet-submission";
 import { useAuth, useUser } from "@clerk/expo";
 import * as DocumentPicker from "expo-document-picker";
-import React, { useRef, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { Pressable, ScrollView, StyleSheet, TextInput, View } from "react-native";
 
 type Status =
@@ -31,7 +33,14 @@ function formatSize(bytes: number | null): string {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
-export function SubmitMeetForm({ onDone, bottomInset }: { onDone: () => void; bottomInset: number }) {
+type SubmitMeetFormProps = {
+  hidden?: boolean;
+  canSend: (token?: string) => boolean;
+  onDone: () => void;
+  bottomInset: number;
+};
+
+export function SubmitMeetForm({ canSend, onDone, bottomInset, hidden }: SubmitMeetFormProps) {
   const colors = useAppColors();
   const { getToken } = useAuth();
   const { user } = useUser();
@@ -43,6 +52,8 @@ export function SubmitMeetForm({ onDone, bottomInset }: { onDone: () => void; bo
   const [status, setStatus] = useState<Status>({ kind: "editing" });
   const sendingRef = useRef(false);
   const triesRef = useRef(noMeetSubmissionTries());
+
+  useEffect(() => () => { sendingRef.current = false; }, []);
 
   const isSending = status.kind === "sending";
 
@@ -76,7 +87,7 @@ export function SubmitMeetForm({ onDone, bottomInset }: { onDone: () => void; bo
   };
 
   const send = async () => {
-    if (sendingRef.current) return;
+    if (sendingRef.current || !canSend()) return;
     const checked = checkMeetSubmissionForm({ meetName, startDate, endDate, files });
     if (!checked.ok) {
       setError(checked.error);
@@ -87,8 +98,9 @@ export function SubmitMeetForm({ onDone, bottomInset }: { onDone: () => void; bo
     setStatus({ kind: "sending", file: 0, total: checked.value.files.length });
     try {
       const token = await getToken();
-      if (!token) {
-        setError("Sign in again to send this meet.");
+      if (!sendingRef.current) return;
+      if (!token || !canSend(token)) {
+        setError(MEET_SUBMISSION_SIGN_IN_REQUIRED);
         setStatus({ kind: "editing" });
         return;
       }
@@ -98,6 +110,7 @@ export function SubmitMeetForm({ onDone, bottomInset }: { onDone: () => void; bo
         user?.primaryEmailAddress?.emailAddress ?? null,
         triesRef.current,
         (file, total) => setStatus({ kind: "sending", file, total }),
+        meetSubmissionRequests(() => sendingRef.current && canSend(token)),
       );
       setStatus({ kind: "sent" });
     } catch (sendError) {
@@ -117,6 +130,8 @@ export function SubmitMeetForm({ onDone, bottomInset }: { onDone: () => void; bo
     setError(null);
     setStatus({ kind: "editing" });
   };
+
+  if (hidden) return null;
 
   if (status.kind === "sent") {
     return (

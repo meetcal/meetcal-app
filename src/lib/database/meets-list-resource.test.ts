@@ -1,10 +1,10 @@
+import { mockIsNetworkAvailable } from "@/test-support/mocked-network";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 
 import { MeetCalApiTimeoutError } from "@/lib/api/meetcal-api";
 import { MEETS_LIST_CACHE_KEY } from "@/lib/database/meets-list-cache";
 import { meetsListResource } from "@/lib/database/meets-list-resource";
 import { isOfflineError } from "@/lib/database/tagged-read";
-import { isNetworkAvailable } from "@/lib/networkUtils";
 import { clearExpiredDownloadedMeets, clearMeetData, getCachedMeets, getExplicitMeetDownloadEntries, markMeetExplicitlyDownloaded, savePackageEtag, setCachedMeets } from "@/test-support/promised";
 import { PACKAGE_ETAG_STORAGE_KEY } from "@/lib/database/package-etags";
 import { deferred, until } from "@/test-support/async";
@@ -24,7 +24,7 @@ jest.mock("@/lib/api/meets-api", () => ({
     return jest.requireActual<typeof import("@/lib/effects")>("@/lib/effects").attempting(() => mockFetchApiMeets());
   }),
 }));
-jest.mock("@/lib/networkUtils", () => ({ isNetworkAvailable: jest.fn() }));
+jest.mock("@/lib/networkUtils", () => jest.requireActual("@/test-support/mocked-network"));
 jest.mock("@/lib/api/server-clock", () => jest.requireActual<typeof import("@/test-support/mocked-clock")>("@/test-support/mocked-clock").mockedServerClock(() => mockNow));
 
 const meet = (name: string) =>
@@ -40,7 +40,7 @@ describe("meetsListResource", () => {
   beforeEach(async () => {
     await AsyncStorage.clear();
     mockNow = new Date("2026-06-20T12:00:00Z");
-    jest.mocked(isNetworkAvailable).mockResolvedValue(true);
+    mockIsNetworkAvailable.mockResolvedValue(true);
     mockFetchApiMeets.mockReset();
   });
 
@@ -315,7 +315,7 @@ describe("meetsListResource", () => {
 
   it("asks nothing offline and does not report the missing connection as an error", async () => {
     const reported = jest.spyOn(console, "error").mockImplementation(() => {});
-    jest.mocked(isNetworkAvailable).mockResolvedValue(false);
+    mockIsNetworkAvailable.mockResolvedValue(false);
 
     expect(isOfflineError(await promised(meetsListResource.revalidate()).catch((error: unknown) => error))).toBe(true);
 

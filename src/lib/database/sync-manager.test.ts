@@ -1,3 +1,4 @@
+import { mockIsNetworkAvailable } from "@/test-support/mocked-network";
 import { promised } from "@/lib/effects";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { AppState, type AppStateStatus } from "react-native";
@@ -9,7 +10,6 @@ import { rawStoredSchedule } from "@/test-support/stored-schedule";
 const mockGetMeetSchedule = jest.fn(async (): Promise<unknown[]> => []);
 const mockFetchSchedule = jest.fn();
 const mockMarkVerified = jest.fn(async () => true);
-const mockIsNetworkAvailable = jest.fn(async () => true);
 
 const { attempting: mockAttempting } = jest.requireActual<typeof import("@/lib/effects")>("@/lib/effects");
 jest.mock("@/lib/database/meet-data-saves", () => ({
@@ -21,10 +21,7 @@ jest.mock("@/lib/database/meet-data-reads", () => ({
 jest.mock("@/lib/api/meets-api", () => ({
   meetSchedule: (meet: string) => mockAttempting(() => mockFetchSchedule(meet)),
 }));
-jest.mock("@/lib/networkUtils", () => ({
-  isNetworkAvailable: () => mockIsNetworkAvailable(),
-  onReconnect: jest.fn(() => () => {}),
-}));
+jest.mock("@/lib/networkUtils", () => jest.requireActual("@/test-support/mocked-network"));
 jest.mock("@/lib/logger", () => ({ devLog: jest.fn() }));
 
 const SYNC_INTERVAL_MS = 5 * 60 * 1000;

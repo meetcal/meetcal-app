@@ -1,10 +1,11 @@
 import { useAuth } from '@clerk/expo';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef } from 'react';
 
 import { useSubscription } from '@/contexts/SubscriptionContext';
 import { prefetchAccessPass, setAccessPassSource } from '@/lib/api/premium-queries';
 import { forgetStoredAccessPass, loadAccessPass, storedAccessPassFor } from '@/lib/access-pass';
-import { getCachedAuthState } from '@/lib/authCache';
+import { useCachedSignIn } from '@/hooks/useAccountObservation';
+import { signedInHintId } from '@/lib/auth-hint';
 
 function clerkLoaded() {
   let resolve!: () => void;
@@ -20,28 +21,15 @@ export function useServerDataAccess(): void {
   const getTokenRef = useRef(getToken);
   getTokenRef.current = getToken;
   const loadedRef = useRef(clerkLoaded());
-  const [authHint, setAuthHint] = useState<{ isSignedIn: boolean; userId?: string } | null>(null);
+  const { hint: authHint, signedOut: revoked } = useCachedSignIn(!isLoaded);
 
   useEffect(() => {
-    if (isLoaded) {
-      loadedRef.current.resolve();
-      return;
-    }
-    let cancelled = false;
-    void getCachedAuthState()
-      .then((state) => {
-        if (!cancelled) setAuthHint(state);
-      })
-      .catch(() => {});
-    return () => {
-      cancelled = true;
-    };
+    if (isLoaded) loadedRef.current.resolve();
   }, [isLoaded]);
 
-  const hintUserId = authHint?.isSignedIn && authHint.userId ? authHint.userId : null;
-  const passUserId = isLoaded ? (isSignedIn === true ? userId ?? null : null) : hintUserId;
+  const passUserId = isLoaded ? (isSignedIn === true ? userId ?? null : null) : signedInHintId(authHint);
   const holdsPass = isSubscribed === true && passUserId !== null;
-  const signedOut = isLoaded && isSignedIn !== true;
+  const signedOut = isLoaded ? isSignedIn !== true : revoked;
   const hintedSignedOut = !isLoaded && authHint?.isSignedIn === false;
   const mayYetSubscribe = isSubscribed === true || (isSubscribed === null && isSubscriptionLoading);
   const sourceMayYetArrive = !holdsPass && mayYetSubscribe && !signedOut && !hintedSignedOut;

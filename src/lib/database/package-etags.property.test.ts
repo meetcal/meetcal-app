@@ -4,7 +4,7 @@ import { corruptedArb, hostileStringArb } from '@/test-support/arbitraries';
 import { storedJson } from '@/test-support/stored';
 import { getStoredPackageEtag, savePackageEtag } from '@/test-support/promised';
 
-jest.mock('@/lib/networkUtils', () => ({ isNetworkAvailable: jest.fn(async () => true) }));
+jest.mock('@/lib/networkUtils', () => jest.requireActual('@/test-support/mocked-network'));
 
 const ETAG_KEY = '@meet_package_etag_v1';
 

@@ -1,3 +1,4 @@
+import * as Data from 'effect/Data';
 import * as Effect from 'effect/Effect';
 import * as Result from 'effect/Result';
 
@@ -13,7 +14,9 @@ import { downloadsToRefresh, savedMeetDownloads } from '@/lib/database/downloade
 import { captureClearEpoch } from '@/lib/database/offline-clears';
 import { attempting, promised, thrownError } from '@/lib/effects';
 import { totalTally } from '@/lib/device-storage';
-import { isNetworkAvailable } from '@/lib/networkUtils';
+import { networkObserved } from '@/lib/networkUtils';
+
+class ConnectionUnconfirmed extends Data.TaggedError('ConnectionUnconfirmed')<{ message: string }> {}
 
 export type ClearCacheOutcome =
   | { status: 'cleared' }
@@ -39,6 +42,9 @@ const screenRefreshed = (refresh: () => Promise<void>) => Effect.result(attempti
 
 const cacheClearedAndRefilled = Effect.fnUntraced(function* (deps: ClearCacheDeps) {
   const downloads = yield* savedMeetDownloads(deps.currentMeets);
+  const online = yield* networkObserved;
+  if (online === null) return yield* Effect.fail(new ConnectionUnconfirmed({ message: 'Could not confirm connectivity before clearing cached meet data' }));
+  if (!online) return { status: 'offline' } satisfies ClearCacheOutcome;
   const { failed: notCleared } = totalTally(
     yield* Effect.all([everyMeetCleared, allAthleteHistoryCleared, cachedMeetsListCleared, browseCachesCleared]),
   );
@@ -54,13 +60,8 @@ const cacheClearedAndRefilled = Effect.fnUntraced(function* (deps: ClearCacheDep
   return { status: 'cleared' } satisfies ClearCacheOutcome;
 });
 
-const cacheCleared = Effect.fnUntraced(function* (deps: ClearCacheDeps) {
-  if (!(yield* Effect.promise(() => isNetworkAvailable()))) return { status: 'offline' } satisfies ClearCacheOutcome;
-  return yield* withOfflineBulk('delete', Effect.scoped(cacheClearedAndRefilled(deps)), () => Effect.succeed({ status: 'busy' } satisfies ClearCacheOutcome));
-});
-
 export function clearCachedMeetData(deps: ClearCacheDeps): Promise<ClearCacheOutcome> {
-  return promised(cacheCleared(deps));
+  return promised(withOfflineBulk('delete', Effect.scoped(cacheClearedAndRefilled(deps)), () => Effect.succeed({ status: 'busy' } satisfies ClearCacheOutcome)));
 }
 
 export function clearCacheToast(outcome: ClearCacheOutcome): {

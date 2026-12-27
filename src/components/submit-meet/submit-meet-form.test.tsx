@@ -1,17 +1,32 @@
 import React from "react";
 import { act, type ReactTestInstance, type ReactTestRenderer } from "react-test-renderer";
 import * as DocumentPicker from "expo-document-picker";
+import { getItemAsync } from "expo-secure-store";
+import SubmitMeetScreen from "@/app/schedule-toolbar/submit-meet";
 import { SubmitMeetForm } from "@/components/submit-meet/SubmitMeetForm";
 import { MeetCalApiError } from "@/lib/api/meetcal-api";
 import { sendMeetSubmission } from "@/lib/meet-submission";
-import { flushEffects } from "@/test-support/async";
+import { deferred, flushEffects } from "@/test-support/async";
+import { mockIsNetworkAvailable } from "@/test-support/mocked-network";
 import { renderTree } from "@/test-support/render";
 
 jest.mock("expo-document-picker", () => ({ getDocumentAsync: jest.fn() }));
 const mockGetToken = jest.fn();
+const coachToken = "header.eyJzdWIiOiJjb2FjaCJ9.sig";
+const lifterToken = "header.eyJzdWIiOiJsaWZ0ZXIifQ.sig";
+let mockAccount: string | null = "lifter";
+let mockLoaded = true;
+jest.mock("expo-router", () => ({ Stack: { Screen: () => null }, useRouter: () => ({}) }));
+jest.mock("@/lib/networkUtils", () => jest.requireActual("@/test-support/mocked-network"));
+jest.mock("expo-secure-store", () => ({
+  getItemAsync: jest.fn(async () => JSON.stringify({ userId: "lifter", isSignedIn: true, timestamp: Date.now() })),
+}));
 jest.mock("@clerk/expo", () => ({
   useAuth: () => ({ getToken: mockGetToken }),
-  useUser: () => ({ user: { primaryEmailAddress: { emailAddress: "lifter@example.com" } } }),
+  useUser: () => ({
+    isLoaded: mockLoaded,
+    user: mockAccount ? { id: mockAccount, primaryEmailAddress: { emailAddress: "lifter@example.com" } } : null,
+  }),
 }));
 jest.mock("@/lib/meet-submission", () => ({
   ...jest.requireActual("@/lib/meet-submission"),
@@ -22,6 +37,9 @@ const pickMock = DocumentPicker.getDocumentAsync as jest.Mock;
 const sendMock = sendMeetSubmission as jest.Mock;
 
 beforeEach(() => {
+  mockAccount = "lifter";
+  mockLoaded = true;
+  mockIsNetworkAvailable.mockResolvedValue(false);
   pickMock.mockReset();
   sendMock.mockReset();
   mockGetToken.mockReset().mockResolvedValue("clerk-token");
@@ -39,8 +57,8 @@ const text = (tree: ReactTestRenderer) =>
     .map((node) => node.props.children as string)
     .join("\n");
 
-async function render(onDone = jest.fn()) {
-  const tree = renderTree(<SubmitMeetForm onDone={onDone} bottomInset={0} />);
+async function render(onDone = jest.fn(), canSend = () => true) {
+  const tree = renderTree(<SubmitMeetForm onDone={onDone} canSend={canSend} bottomInset={0} />);
   await flushEffects();
   return tree;
 }
@@ -70,6 +88,98 @@ async function press(tree: ReactTestRenderer, testID: string) {
 }
 
 describe("SubmitMeetForm", () => {
+  it.each(["lifter", "coach"])("hides a live draft until the keychain resolves to %s", async (owner) => {
+    const tree = renderTree(<SubmitMeetScreen />);
+    await flushEffects();
+    await fill(tree, { name: "Winter Classic" });
+    await addFile(tree);
+    const hint = deferred<string>();
+    jest.mocked(getItemAsync).mockReturnValueOnce(hint.promise);
+    mockAccount = null;
+    mockLoaded = false;
+    await act(async () => tree.update(<SubmitMeetScreen />));
+    expect(tree.root.findAllByProps({ testID: "submit-meet-form" })).toHaveLength(0);
+    expect(text(tree)).not.toContain("schedule.pdf");
+    await act(async () => hint.resolve(JSON.stringify({ userId: owner, isSignedIn: true, timestamp: Date.now() })));
+    const same = owner === "lifter";
+    expect(input(tree, "submit-meet-name").props.value).toBe(same ? "Winter Classic" : "");
+    expect(text(tree).includes("schedule.pdf")).toBe(same);
+  });
+
+  it("keeps a cached draft when connectivity is lost while Clerk finishes loading", async () => {
+    mockLoaded = false;
+    mockAccount = null;
+    mockIsNetworkAvailable.mockResolvedValue(true);
+    const tree = renderTree(<SubmitMeetScreen />);
+    await flushEffects();
+    await fill(tree, { name: "Winter Classic" });
+    await addFile(tree);
+    mockIsNetworkAvailable.mockResolvedValue(false);
+    mockLoaded = true;
+    await act(async () => tree.update(<SubmitMeetScreen />));
+    expect(input(tree, "submit-meet-name").props.value).toBe("Winter Classic");
+    expect(text(tree)).toContain("schedule.pdf");
+  });
+
+  it.each(["switch", "close", "different token"])("does not start an upload after a %s during token lookup", async (change) => {
+    const token = deferred<string>();
+    mockGetToken.mockReturnValue(token.promise);
+    const tree = renderTree(<SubmitMeetScreen />);
+    await flushEffects();
+    await fill(tree, { name: "Winter Classic", start: "01052027" });
+    await addFile(tree);
+    let sending!: Promise<void>;
+    await act(async () => { sending = pressable(tree, "submit-meet-send").props.onPress(); });
+    expect(mockGetToken).toHaveBeenCalledTimes(1);
+    if (change === "switch") {
+      mockAccount = "coach";
+      await act(async () => tree.update(<SubmitMeetScreen />));
+    }
+    if (change === "close") await act(async () => tree.unmount());
+    await act(async () => {
+      token.resolve(change === "different token" ? coachToken : lifterToken);
+      await sending;
+    });
+    expect(sendMock).not.toHaveBeenCalled();
+    if (change === "different token") {
+      expect(text(tree)).toContain("Sign in again");
+      mockGetToken.mockResolvedValue(lifterToken);
+      await press(tree, "submit-meet-send");
+      expect(sendMock).toHaveBeenCalledTimes(1);
+    }
+  });
+
+  it("retains the offline draft for the returning account and clears it for a different one", async () => {
+    mockAccount = null;
+    const tree = renderTree(<SubmitMeetScreen />);
+    await flushEffects();
+    await fill(tree, { name: "Winter Classic", start: "01052027" });
+    await addFile(tree);
+    mockAccount = "lifter";
+    await act(async () => tree.update(<SubmitMeetScreen />));
+    expect(input(tree, "submit-meet-name").props.value).toBe("Winter Classic");
+    expect(text(tree)).toContain("schedule.pdf");
+    mockAccount = "coach";
+    await act(async () => tree.update(<SubmitMeetScreen />));
+    expect(input(tree, "submit-meet-name").props.value).toBe("");
+    expect(text(tree)).not.toContain("schedule.pdf");
+    expect(mockGetToken).not.toHaveBeenCalled();
+  });
+
+  it("keeps the draft and selected file while the account is being checked, then allows a retry", async () => {
+    const canSend = jest.fn().mockReturnValueOnce(false).mockReturnValue(true);
+    const tree = await render(jest.fn(), canSend);
+    await fill(tree, { name: "Winter Classic", start: "01052027" });
+    await addFile(tree);
+    await press(tree, "submit-meet-send");
+    expect(mockGetToken).not.toHaveBeenCalled();
+    expect(sendMock).not.toHaveBeenCalled();
+    expect(input(tree, "submit-meet-name").props.value).toBe("Winter Classic");
+    expect(text(tree)).toContain("schedule.pdf");
+    await press(tree, "submit-meet-send");
+    expect(sendMock).toHaveBeenCalledTimes(1);
+  });
+
   it("formats the dates as typed and says what to fix before sending anything", async () => {
     const tree = await render();
     await fill(tree, { name: "Example Open", start: "03062027" });
@@ -102,6 +212,7 @@ describe("SubmitMeetForm", () => {
       "lifter@example.com",
       { unsentUploads: new Map(), lastSent: null },
       expect.any(Function),
+      expect.objectContaining({ canSend: expect.any(Function) }),
     );
     expect(text(tree)).toContain("Thanks!");
     await press(tree, "submit-meet-done");

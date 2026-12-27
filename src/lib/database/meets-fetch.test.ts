@@ -1,14 +1,14 @@
+import { mockIsNetworkAvailable } from '@/test-support/mocked-network';
 import { mapApiMeet, validateApiMeetDetails } from '@/lib/api/api-meet-mappers';
 import { fetchMeetByName } from '@/lib/database/meets-fetch';
 import { MEETS_LIST_CACHE_KEY } from '@/lib/database/meets-list-cache';
-import { isNetworkAvailable } from '@/lib/networkUtils';
 import { isolateApiTests } from '@/test-support/api-test-state';
 import { setCachedMeets } from '@/test-support/promised';
 import { answer, apiFailure, installTransport } from '@/test-support/recording-transport';
 import { clearStorage, storeItem } from '@/test-support/stored';
 import { meetRow } from '@/test-support/wire-rows';
 
-jest.mock('@/lib/networkUtils', () => ({ ...jest.requireActual('@/lib/networkUtils'), isNetworkAvailable: jest.fn() }));
+jest.mock('@/lib/networkUtils', () => ({ ...jest.requireActual('@/lib/networkUtils'), networkAvailable: jest.requireActual('@/test-support/mocked-network').networkAvailable }));
 
 isolateApiTests();
 
@@ -19,7 +19,7 @@ const listed = () => mapApiMeet(validateApiMeetDetails(meetRow(NAME, 'Listed Hal
 describe('fetchMeetByName', () => {
   beforeEach(() => {
     clearStorage();
-    jest.mocked(isNetworkAvailable).mockResolvedValue(true);
+    mockIsNetworkAvailable.mockResolvedValue(true);
   });
 
   it('answers a listed meet without a request', async () => {
@@ -42,7 +42,7 @@ describe('fetchMeetByName', () => {
   });
 
   it('answers no meet for an unlisted one without a connection, and asks nothing', async () => {
-    jest.mocked(isNetworkAvailable).mockResolvedValue(false);
+    mockIsNetworkAvailable.mockResolvedValue(false);
     const { transport } = installTransport(answer(meetRow(NAME)));
 
     await expect(fetchMeetByName(NAME)).resolves.toBeNull();
@@ -59,7 +59,7 @@ describe('fetchMeetByName', () => {
   it('answers no meet when the connection check itself breaks, and logs why', async () => {
     const error = jest.spyOn(console, 'error').mockImplementation(() => {});
     const broken = new Error('no network module');
-    jest.mocked(isNetworkAvailable).mockRejectedValue(broken);
+    mockIsNetworkAvailable.mockRejectedValue(broken);
 
     await expect(fetchMeetByName(NAME)).resolves.toBeNull();
     expect(error.mock.calls[0]?.[1]).toBe(broken);

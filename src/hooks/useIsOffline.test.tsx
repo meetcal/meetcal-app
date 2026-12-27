@@ -3,7 +3,7 @@ import { act, create } from 'react-test-renderer';
 import { useIsOffline, type OfflineStatus } from './useIsOffline';
 import { watchNetworkStatus } from '@/lib/networkUtils';
 
-jest.mock('@/lib/networkUtils', () => ({ watchNetworkStatus: jest.fn() }));
+jest.mock('@/lib/networkUtils', () => jest.requireActual('@/test-support/mocked-network'));
 
 it('reports online until the first check, then follows every status, and stops watching on unmount', () => {
   let notify!: (connected: boolean) => void;

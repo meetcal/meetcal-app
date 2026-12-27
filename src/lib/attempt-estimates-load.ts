@@ -15,7 +15,7 @@ import { latestSessionRoster } from '@/lib/database/queries';
 import { sessionRosterSaved, storedSessionRoster } from '@/lib/database/session-roster-cache';
 import { logged } from '@/lib/device-storage';
 import { bugsAsFailures, bugsReported, thrownError } from '@/lib/effects';
-import { isNetworkAvailable } from '@/lib/networkUtils';
+import { networkAvailable } from '@/lib/networkUtils';
 import { earlyHistoryStarted, historyForNames } from '@/lib/session-history';
 import { SubscriptionUnchecked } from '@/lib/subscription-unchecked';
 import { ATTEMPT_HISTORY_YEARS, getHistoryCutoffDate } from '@/utils/dateTime';
@@ -55,7 +55,7 @@ export function attemptEstimatesOf({ meet, sessionNumber, platform }: EstimatedS
 
   const storedThenAsked = Effect.gen(function* () {
     const requestedAt = captureClearEpoch();
-    const hasNetwork = yield* Effect.promise(isNetworkAvailable);
+    const hasNetwork = yield* networkAvailable;
     const stored = yield* storedSessionRoster(meetId, sessionNumber, platform).pipe(
       bugsReported('Reading the stored session athletes hit a bug'),
       Effect.catch(() => Effect.succeed<LiftResult[]>([])),

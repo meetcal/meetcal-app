@@ -24,7 +24,7 @@ jest.mock("expo-updates", () => ({
   }),
 }));
 
-jest.mock("@/lib/networkUtils", () => ({ isNetworkAvailable: async () => true }));
+jest.mock("@/lib/networkUtils", () => jest.requireActual("@/test-support/mocked-network"));
 
 type AppStateListener = (state: string) => void;
 let appStateListener: AppStateListener | null = null;

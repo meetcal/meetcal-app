@@ -1,10 +1,17 @@
+import { getCachedAuthState } from "@/test-support/promised-auth";
+import { mockIsNetworkAvailable } from "@/test-support/mocked-network";
 import { deferred } from "@/test-support/async";
+import { attempting, promised } from "@/lib/effects";
 import {
+  authHintForDisplay,
   cacheAuthState,
   clearAuthCache,
-  getCachedAuthState,
-  refreshAuthCacheForVerifiedUser,
+  latestAuthHint,
+  verifiedAuthCached,
 } from "@/lib/authCache";
+
+const refreshAuthCacheForVerifiedUser = (userId: string, online: () => Promise<boolean>, active?: () => boolean) =>
+  promised(verifiedAuthCached(userId, attempting(online), active));
 
 const mockStore = new Map<string, string>();
 
@@ -24,9 +31,7 @@ jest.mock("expo-secure-store", () => ({
   }),
 }));
 
-jest.mock("@/lib/networkUtils", () => ({
-  isNetworkAvailable: jest.fn(async () => true),
-}));
+jest.mock("@/lib/networkUtils", () => jest.requireActual("@/test-support/mocked-network"));
 
 describe("auth cache", () => {
   beforeEach(async () => {
@@ -40,6 +45,42 @@ describe("auth cache", () => {
 
   afterEach(() => {
     jest.restoreAllMocks();
+  });
+
+  it.each(["expired", "signed-out", "replaced", "removed", "failed write"])(
+    "only reuses a previously read hint for display until it is %s",
+    async (change) => {
+      const now = jest.spyOn(Date, "now").mockReturnValue(100);
+      const secure = jest.requireMock("expo-secure-store");
+      await cacheAuthState(true, "original");
+      const initial = await getCachedAuthState();
+      expect(initial?.userId).toBe("original");
+      const unavailable = () => secure.getItemAsync.mockRejectedValueOnce(new Error("phone locked"));
+      unavailable();
+      await expect(Promise.all([promised(authHintForDisplay(initial)), getCachedAuthState()])).resolves.toEqual([
+        { hint: initial, readOnly: true },
+        null,
+      ]);
+      if (change === "expired") now.mockReturnValue(8 * 86_400_000);
+      if (change === "signed-out") await cacheAuthState(false);
+      if (change === "replaced") await cacheAuthState(true, "replacement");
+      if (change === "removed") await clearAuthCache();
+      if (change === "failed write") {
+        secure.setItemAsync.mockRejectedValueOnce(new Error("write failed"));
+        await cacheAuthState(true, "replacement");
+      }
+      unavailable();
+      await expect(promised(authHintForDisplay(initial))).resolves.toEqual({ hint: null, readOnly: true });
+    },
+  );
+
+  it("ignores the previous account after a replacement fails until a new decision is stored", async () => {
+    await cacheAuthState(true, "original");
+    jest.requireMock("expo-secure-store").setItemAsync.mockRejectedValueOnce(new Error("locked"));
+    await cacheAuthState(true, "replacement");
+    await expect(getCachedAuthState()).resolves.toBeNull();
+    await cacheAuthState(true, "replacement");
+    await expect(getCachedAuthState()).resolves.toMatchObject({ userId: "replacement" });
   });
 
   it("shares one keychain read between concurrent callers", async () => {
@@ -87,6 +128,17 @@ describe("auth cache", () => {
     );
     await expect(getCachedAuthState()).resolves.toBeNull();
     expect(mockStore.has("auth_state_cache")).toBe(false);
+  });
+
+  it.each(["invalid", "expired"])("does not manufacture a sign-out when removing an %s entry fails", async (kind) => {
+    const entry = JSON.stringify(kind === "invalid" ? {} : { isSignedIn: true, timestamp: Date.now() - 8 * 86_400_000 });
+    mockStore.set("auth_state_cache", entry);
+    const secure = jest.requireMock("expo-secure-store");
+    secure.deleteItemAsync.mockRejectedValueOnce(new Error("locked"));
+    secure.setItemAsync.mockClear();
+    await expect(getCachedAuthState()).resolves.toBeNull();
+    expect(secure.setItemAsync).not.toHaveBeenCalled();
+    expect(mockStore.get("auth_state_cache")).toBe(entry);
   });
 
   it("can be cleared after a successful write", async () => {
@@ -269,7 +321,7 @@ describe("auth cache", () => {
   });
 
   it("expires signed-in hints after seven days even while offline", async () => {
-    jest.requireMock("@/lib/networkUtils").isNetworkAvailable.mockResolvedValue(false);
+    mockIsNetworkAvailable.mockResolvedValue(false);
     mockStore.set("auth_state_cache", JSON.stringify({
       isSignedIn: true,
       userId: "user-1",
@@ -300,6 +352,24 @@ describe("auth cache", () => {
     await expect(getCachedAuthState()).resolves.toMatchObject({
       isSignedIn: true,
     });
+  });
+
+  it.each(["missing", "malformed"])("restores a %s entry on the next successful verification", async (state) => {
+    await cacheAuthState(true, "user-1");
+    if (state === "missing") mockStore.delete("auth_state_cache");
+    else mockStore.set("auth_state_cache", "{");
+    await expect(getCachedAuthState()).resolves.toBeNull();
+    await refreshAuthCacheForVerifiedUser("user-1", async () => true);
+    await expect(getCachedAuthState()).resolves.toMatchObject({ isSignedIn: true, userId: "user-1" });
+  });
+
+  it("publishes the exact stored hint when concurrent decisions agree on a replacement", async () => {
+    await cacheAuthState(true, "original");
+    const writes = jest.requireMock("expo-secure-store").setItemAsync.mockClear();
+    await Promise.all([cacheAuthState(true, "next"), cacheAuthState(true, "next")]);
+    expect(writes).toHaveBeenCalledTimes(1);
+    expect(latestAuthHint.value).toMatchObject({ isSignedIn: true, userId: "next" });
+    expect(JSON.stringify(latestAuthHint.value)).toBe(mockStore.get("auth_state_cache"));
   });
 
   it("does not rewrite an unchanged entry within the refresh interval", async () => {

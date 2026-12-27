@@ -8,7 +8,7 @@ import { subscribeTestUser } from '@/test-support/subscriber';
 import { setApiTransportForTests } from './transport';
 import { promised } from '@/lib/effects';
 
-jest.mock('@/lib/networkUtils', () => ({ isNetworkAvailable: jest.fn(async () => true) }));
+jest.mock('@/lib/networkUtils', () => jest.requireActual('@/test-support/mocked-network'));
 
 const SERVER_ORDER = ['88+kg', '94kg'];
 

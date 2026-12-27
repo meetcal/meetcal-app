@@ -1,6 +1,12 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useReducer, useRef } from "react";
 
-import { onReconnect, type ReconnectOptions } from "@/lib/networkUtils";
+import { onNetworkResolved, onReconnect, type ReconnectOptions } from "@/lib/networkUtils";
+
+export function useNetworkConfirmationEpoch(waiting: boolean, previous?: boolean | null): number {
+  const [epoch, retry] = useReducer((previous: number) => previous + 1, 0);
+  useEffect(() => (waiting ? onNetworkResolved(retry, previous) : undefined), [waiting, previous]);
+  return epoch;
+}
 
 export function useRetryOnReconnect(
   active: boolean,

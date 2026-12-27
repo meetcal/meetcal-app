@@ -1,7 +1,8 @@
 import { useEffect, useState, useCallback, useRef } from 'react';
 import * as Updates from 'expo-updates';
 import { Alert, AppState, Platform } from 'react-native';
-import { isNetworkAvailable } from '@/lib/networkUtils';
+import { promised } from '@/lib/effects';
+import { networkAvailable } from '@/lib/networkUtils';
 import { devLog } from '@/lib/logger';
 
 export interface OTAUpdateState {
@@ -106,7 +107,7 @@ export function useOTAUpdates(): OTAUpdateState & OTAUpdateActions {
       return;
     }
 
-    const hasNetwork = await isNetworkAvailable();
+    const hasNetwork = await promised(networkAvailable);
     if (!hasNetwork) {
       devLog('[OTA] Skipping update check - no network available');
       return;

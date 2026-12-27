@@ -4,7 +4,7 @@ import type { MeetName } from '@/data/types/meet';
 import { scheduleResource } from '@/lib/database/schedule-resource';
 import { logged } from '@/lib/device-storage';
 import { bugsAsFailures } from '@/lib/effects';
-import { isNetworkAvailable, onReconnect } from '@/lib/networkUtils';
+import { networkAvailable, onReconnect } from '@/lib/networkUtils';
 import { explicitlyDownloaded } from './meet-downloads-registry';
 import { isOfflineCopy } from './meet-package-health';
 import { fullMeetPrefetched, quickMeetPrefetched } from './meet-manager';
@@ -90,7 +90,7 @@ export class SyncManager {
   private synced(startedAt: ClearEpoch) {
     const isCleared = () => isClearRunning(this.meetId) || wasClearedSince(this.meetId, startedAt);
     return Effect.gen({ self: this }, function* () {
-      if (!(yield* Effect.promise(isNetworkAvailable))) return;
+      if (!(yield* networkAvailable)) return;
       const isDownloaded = yield* explicitlyDownloaded(this.meetId);
       const isSavedTogether = isDownloaded || (yield* isOfflineCopy(this.meetId));
       if (isCleared()) return;

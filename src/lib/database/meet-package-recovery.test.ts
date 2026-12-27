@@ -1,3 +1,4 @@
+import { mockIsNetworkAvailable } from '@/test-support/mocked-network';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Effect from 'effect/Effect';
 import { createElement, useEffect } from 'react';
@@ -11,7 +12,7 @@ import { setAccessPassSource } from '@/lib/api/premium-queries';
 import { setApiTransportForTests } from '@/lib/api/transport';
 import { promising } from '@/test-support/promising';
 import { promised } from '@/lib/effects';
-import { isNetworkAvailable, onReconnect } from '@/lib/networkUtils';
+import { onReconnect } from '@/lib/networkUtils';
 import { SubscriptionUnchecked } from '@/lib/subscription-unchecked';
 import { deferred, flushEffects, until } from '@/test-support/async';
 import { installMeetServer, taggedPackage } from '@/test-support/meet-server';
@@ -32,7 +33,7 @@ import { latestRoster } from './queries';
 import { scheduleResource } from './schedule-resource';
 import { SyncManager } from './sync-manager';
 
-jest.mock('@/lib/networkUtils', () => ({ isNetworkAvailable: jest.fn(async () => true), onReconnect: jest.fn(() => () => {}) }));
+jest.mock('@/lib/networkUtils', () => jest.requireActual('@/test-support/mocked-network'));
 jest.mock('@/lib/api/meets-api', () => ({ __esModule: true, ...jest.requireActual('@/lib/api/meets-api') }));
 jest.mock('@/utils/calendar', () => ({ ...jest.requireActual('@/utils/calendar'), refreshCalendarEvents: jest.fn(async () => 0) }));
 
@@ -461,12 +462,12 @@ it('loads the Start List once a clear that was running when it opened has finish
 it('retries on the next reconnect when a lost connection cut the sync off', async () => {
   const manager = new SyncManager(meet);
   installMeetServer({ packageForMeet: () => Promise.reject(new TypeError('Network request failed')), schedule: refused, roster: refused, plainRoster: refused }, { retryReads: false });
-  jest.mocked(isNetworkAvailable).mockResolvedValueOnce(true).mockResolvedValue(false);
+  mockIsNetworkAvailable.mockResolvedValueOnce(true).mockResolvedValue(false);
   manager.start();
   try {
     const reconnect = jest.mocked(onReconnect).mock.calls.at(-1)?.[0];
     await expect(promised(manager.syncIfNeeded())).rejects.toThrow('meet_package');
-    jest.mocked(isNetworkAvailable).mockResolvedValue(true);
+    mockIsNetworkAvailable.mockResolvedValue(true);
     const server = installMeetServer({ packageForMeet: () => fixture(146), history: () => [result(146)] });
     reconnect?.();
     await until(() => server.historyBatches().length === 1);
@@ -1090,8 +1091,8 @@ it.each(['before it starts', 'during the download'])('stores nothing for a meet 
   const answer = deferred<ReturnType<typeof fixture>>();
   const server = installMeetServer({ packageForMeet: () => answer.promise, schedule: () => publicSchedule(146), roster: () => publicRoster(146) }, { retryReads: false });
   const isDownloading = moment === 'during the download';
-  if (isDownloading) jest.mocked(isNetworkAvailable).mockResolvedValueOnce(true);
-  jest.mocked(isNetworkAvailable).mockReturnValue(connected.promise);
+  if (isDownloading) mockIsNetworkAvailable.mockResolvedValueOnce(true);
+  mockIsNetworkAvailable.mockReturnValue(connected.promise);
   try {
     const syncing = promised(new SyncManager(meet).syncIfNeeded()).catch(() => undefined);
     if (isDownloading) await until(() => server.packageTags().length === 1);
@@ -1101,7 +1102,7 @@ it.each(['before it starts', 'during the download'])('stores nothing for a meet 
     connected.resolve(true);
     await syncing;
   } finally {
-    jest.mocked(isNetworkAvailable).mockResolvedValue(true);
+    mockIsNetworkAvailable.mockResolvedValue(true);
   }
   expect(storedKeys().filter((key) => key.includes('schedule') || key.includes('athletes_'))).toEqual([]);
   expect(await snapshot()).toEqual([undefined, undefined, undefined]);

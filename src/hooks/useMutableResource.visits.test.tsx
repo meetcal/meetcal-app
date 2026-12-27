@@ -9,6 +9,7 @@ import { flushEffects } from "@/test-support/async";
 
 const mockReconnects = new Set<() => void>();
 jest.mock("@/lib/networkUtils", () => ({
+  ...jest.requireActual("@/test-support/mocked-network"),
   onReconnect: (retry: () => void) => {
     mockReconnects.add(retry);
     return () => mockReconnects.delete(retry);

@@ -12,7 +12,11 @@ const mockSubscription: { isSubscribed: boolean | null; isLoading: boolean } = {
 
 jest.mock("@clerk/expo", () => ({ useAuth: () => mockAuth }));
 jest.mock("@/contexts/SubscriptionContext", () => ({ useSubscription: () => mockSubscription }));
-jest.mock("@/lib/authCache", () => ({ getCachedAuthState: jest.fn(async () => mockHint.state) }));
+jest.mock("@/lib/authCache", () => {
+  const cache = jest.requireActual<typeof import("@/test-support/mocked-auth-hint")>("@/test-support/mocked-auth-hint").mockedAuthHint();
+  cache.getCachedAuthState.mockImplementation(async () => mockHint.state);
+  return cache;
+});
 const mockStored: { value: { owner: string; pass: string; rotatesAt: number } | null } = { value: null };
 jest.mock("@/lib/access-pass", () => ({
   loadAccessPass: jest.fn(async () => ({ pass: "p1", rotatesAt: Date.now() + 60_000 })),
@@ -206,6 +210,29 @@ describe("useServerDataAccess", () => {
 });
 
 describe("the pass kept across restarts", () => {
+  it.each(["expiry", "sign-out"])("stops using the held pass on %s even while Clerk is starting", async (event) => {
+    const { authSignedOut } = jest.requireMock("@/lib/authCache");
+    jest.useFakeTimers();
+    try {
+      mockAuth.isLoaded = false;
+      mockHint.state = { isSignedIn: true, userId: "user_a", timestamp: Date.now() - 7 * 86_400_000 + 5000 };
+      mockStored.value = { owner: "user_a", pass: "kept", rotatesAt: Date.now() + 60_000 };
+      render();
+      await act(async () => {});
+      await expect(passForRead()).resolves.toBe("kept");
+      await act(async () => {
+        if (event === "expiry") await jest.advanceTimersByTimeAsync(5001);
+        else authSignedOut.set(true);
+      });
+      await expect(passForRead()).resolves.toBeUndefined();
+      if (event === "sign-out") expect(mockStored.value).toBeNull();
+      expect(loadAccessPass).not.toHaveBeenCalled();
+    } finally {
+      await act(async () => { authSignedOut.set(false); });
+      jest.useRealTimers();
+    }
+  });
+
   it("uses the stored pass until it rotates, without fetching or waiting for Clerk", async () => {
     mockAuth.isLoaded = false;
     mockHint.state = { isSignedIn: true, timestamp: Date.now(), userId: "user_a" };

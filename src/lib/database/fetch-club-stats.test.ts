@@ -1,3 +1,4 @@
+import { mockIsNetworkAvailable } from "@/test-support/mocked-network";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import {
   clubMeetsResource,
@@ -16,10 +17,7 @@ jest.mock("@/lib/api/clubs-api", () => ({
   clubMeets: (...args: unknown[]) => mockAttempting(() => mockFetchApiClubMeets(...args)),
   clubMeetStats: (...args: unknown[]) => mockAttempting(() => mockFetchApiClubMeetStats(...args)),
 }));
-jest.mock("@/lib/networkUtils", () => ({
-  isNetworkAvailable: jest.fn(async () => true),
-}));
-
+jest.mock("@/lib/networkUtils", () => jest.requireActual("@/test-support/mocked-network"));
 
 const STATS_ROW = {
   total_athletes: 3,
@@ -221,8 +219,7 @@ describe("a club's meets (#209)", () => {
   });
 
   it("are not fetched offline", async () => {
-    const { isNetworkAvailable } = jest.requireMock("@/lib/networkUtils") as { isNetworkAvailable: jest.Mock };
-    isNetworkAvailable.mockResolvedValueOnce(false);
+    mockIsNetworkAvailable.mockResolvedValueOnce(false);
     await expect(promised(clubMeetsResource.revalidate("Club"))).rejects.toThrow("Offline");
     expect(mockFetchApiClubMeets).not.toHaveBeenCalled();
   });

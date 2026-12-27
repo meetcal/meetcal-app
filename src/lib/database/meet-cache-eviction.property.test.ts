@@ -4,7 +4,7 @@ import { corruptedArb, hostileStringArb } from '@/test-support/arbitraries';
 import { storedJson } from '@/test-support/stored';
 import { touchMeetAccess } from '@/test-support/promised';
 
-jest.mock('@/lib/networkUtils', () => ({ isNetworkAvailable: jest.fn(async () => true) }));
+jest.mock('@/lib/networkUtils', () => jest.requireActual('@/test-support/mocked-network'));
 
 const CACHE_INFO_KEY = '@meet_cache_info';
 

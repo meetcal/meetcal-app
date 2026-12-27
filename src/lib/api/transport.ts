@@ -21,6 +21,8 @@ export type ApiCall = {
 
 export type Transport = (call: ApiCall) => Promise<unknown>;
 
+export const SERVER_PING: ApiCall = { path: '/ping', fn: 'system:ping', kind: 'query', args: {} };
+
 export { TransportRequestError };
 
 const PRODUCTION_CONVEX_URL = 'https://disciplined-hare-790.convex.cloud';

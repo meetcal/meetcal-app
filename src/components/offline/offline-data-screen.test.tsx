@@ -73,7 +73,7 @@ jest.mock("@/contexts/SelectedMeetContext", () => ({
 }));
 
 jest.mock("@/lib/api/server-clock", () => jest.requireActual<typeof import("@/test-support/mocked-clock")>("@/test-support/mocked-clock").mockedServerClock(() => null));
-jest.mock("@/lib/networkUtils", () => ({ isNetworkAvailable: async () => true, watchNetworkStatus: () => () => undefined }));
+jest.mock("@/lib/networkUtils", () => jest.requireActual("@/test-support/mocked-network"));
 
 const mockDownloadStandards = jest.fn(async () => {});
 jest.mock("@/lib/database/fetch-standards", () => ({

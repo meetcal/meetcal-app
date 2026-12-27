@@ -1,28 +1,37 @@
 import { isRecord } from '@/lib/is-record';
-import { createWriteChain } from '@/lib/data/write-chain';
+import { hintRemainingMs } from '@/lib/auth-hint';
+import { createWriteChain, inTurn } from '@/lib/data/write-chain';
+import { joined, type Flights } from '@/lib/data/flights';
+import { decoding, logged, loggedAs, storage } from '@/lib/device-storage';
+import { bugsAsFailures, promised } from '@/lib/effects';
+import * as Effect from 'effect/Effect';
+import * as AtomRef from 'effect/reactivity/AtomRef';
 import * as SecureStore from 'expo-secure-store';
 import { devLog } from './logger';
 
 const AUTH_CACHE_KEY = 'auth_state_cache';
-const CACHE_EXPIRY_MS = 7 * 24 * 60 * 60 * 1000;
-
 const CACHE_REFRESH_INTERVAL_MS = 24 * 60 * 60 * 1000;
 
-let inFlightRead: Promise<AuthCacheData | null> | null = null;
-let lastPersistedSignature: string | null = null;
-let lastPersistedAt = 0;
+type HintReading = AuthCacheData | null | 'unavailable';
+const reads: Flights<HintReading, never> = new Map();
+let readableRevision = -1;
+let lastPersisted: AuthCacheData | null = null;
 let mutationRevision = 0;
 let pendingVerification: { userId: string | null } | undefined;
 const writesAndClearsInOrder = createWriteChain();
-let clearFailed = false;
+let ignoreStoredHint = false;
+const observedHint = AtomRef.make<HintReading | undefined>(undefined);
+export const latestAuthHint: AtomRef.ReadonlyRef<HintReading | undefined> = observedHint;
+const signedOut = AtomRef.make(false);
+export const authSignedOut: AtomRef.ReadonlyRef<boolean> = signedOut;
+let latestDecision = 0;
+let pendingSignOut = false;
 
-interface AuthCacheData {
+export interface AuthCacheData {
   isSignedIn: boolean;
   timestamp: number;
   userId?: string;
 }
-
-const MAX_CLOCK_SKEW_MS = CACHE_EXPIRY_MS;
 
 function isAuthCacheData(obj: unknown): obj is AuthCacheData {
   if (!isRecord(obj)) {
@@ -38,138 +47,148 @@ function isAuthCacheData(obj: unknown): obj is AuthCacheData {
   );
 }
 
-function getAuthSignature(
-  isSignedIn: boolean,
-  userId?: string
-): string {
-  return JSON.stringify({
-    isSignedIn,
-    userId: userId ?? null,
-  });
+function sameAccount(hint: AuthCacheData | null, isSignedIn: boolean, userId?: string) {
+  return hint?.isSignedIn === isSignedIn && hint.userId === userId;
 }
 
-export async function cacheAuthState(
-  isSignedIn: boolean,
-  userId?: string
-) {
+function beginMutation() {
+  mutationRevision += 1;
+  reads.clear();
+  observedHint.set(undefined);
+}
+
+function recordDecision(isSignedIn: boolean) {
   pendingVerification = undefined;
-  const signature = getAuthSignature(isSignedIn, userId);
-  await writesAndClearsInOrder(async () => {
-    const age = Date.now() - lastPersistedAt;
-    const alreadyPersistedAfterEarlierWritesSettled =
-      signature === lastPersistedSignature && age >= 0 && age < CACHE_REFRESH_INTERVAL_MS;
-    if (alreadyPersistedAfterEarlierWritesSettled) return;
-    mutationRevision += 1;
-    try {
-      const cacheData: AuthCacheData = {
-        isSignedIn,
-        timestamp: Date.now(),
-        userId,
-      };
-      await SecureStore.setItemAsync(AUTH_CACHE_KEY, JSON.stringify(cacheData));
-      lastPersistedSignature = signature;
-      lastPersistedAt = cacheData.timestamp;
-      clearFailed = false;
-      devLog('Auth state cached successfully');
-    } catch (error) {
-      console.error('Error caching auth state:', error);
-    }
-  });
+  pendingSignOut = false;
+  latestDecision += 1;
+  if (!isSignedIn) signedOut.set(true);
+  return latestDecision;
 }
 
-export async function refreshAuthCacheForVerifiedUser(
+const saveHint = (data: AuthCacheData, decision?: number) =>
+  storage(() => SecureStore.setItemAsync(AUTH_CACHE_KEY, JSON.stringify(data))).pipe(
+    Effect.tapError(() => Effect.sync(() => {
+      if (!data.isSignedIn && decision === latestDecision) pendingSignOut = true;
+    })),
+  );
+
+const authStateCached = Effect.fnUntraced(function* (isSignedIn: boolean, userId?: string) {
+  const decision = recordDecision(isSignedIn);
+  yield* inTurn(writesAndClearsInOrder, Effect.gen(function* () {
+    const unchanged = sameAccount(lastPersisted, isSignedIn, userId);
+    const age = lastPersisted ? Date.now() - lastPersisted.timestamp : Infinity;
+    if (ignoreStoredHint || !unchanged || age < 0 || age >= CACHE_REFRESH_INTERVAL_MS) {
+      beginMutation();
+      const data: AuthCacheData = { isSignedIn, timestamp: Date.now(), userId };
+      if (isSignedIn && !unchanged) {
+        ignoreStoredHint = true;
+        observedHint.set(null);
+      }
+      yield* saveHint(data, decision);
+      lastPersisted = data;
+      ignoreStoredHint = false;
+      devLog('Auth state cached successfully');
+    }
+    if (decision === latestDecision) {
+      if (observedHint.value !== 'unavailable') observedHint.set(lastPersisted);
+      signedOut.set(!isSignedIn);
+    }
+  })).pipe(Effect.catch(logged('Error caching auth state:')));
+});
+
+export function cacheAuthState(isSignedIn: boolean, userId?: string) {
+  return promised(authStateCached(isSignedIn, userId));
+}
+
+export const signOutRetried = Effect.suspend(() => pendingSignOut ? authStateCached(false) : Effect.void);
+
+export const verifiedAuthCached = Effect.fnUntraced(function* <E>(
   userId: string | null,
-  isOnline: () => Promise<boolean>,
+  connection: Effect.Effect<boolean | null, E>,
   isCurrent: () => boolean = () => true,
-): Promise<void> {
+) {
   if (userId === '') return;
   if (pendingVerification?.userId !== userId) pendingVerification = { userId };
   const verification = pendingVerification;
-  const online = await isOnline().catch(() => false);
+  const online = yield* connection.pipe(Effect.catch(() => Effect.succeed(false)));
   if (!online || verification !== pendingVerification || !isCurrent()) return;
-  if (userId === null) await cacheAuthState(false);
-  else await cacheAuthState(true, userId);
-}
+  yield* authStateCached(userId !== null, userId ?? undefined);
+});
 
-export async function getCachedAuthState(): Promise<AuthCacheData | null> {
-  if (inFlightRead) {
-    return inFlightRead;
-  }
-
-  inFlightRead = (async () => {
-  try {
-    await writesAndClearsInOrder(async () => undefined);
-    if (clearFailed) return null;
-    const readRevision = mutationRevision;
-    const cachedData = await SecureStore.getItemAsync(AUTH_CACHE_KEY);
-    if (readRevision !== mutationRevision) return null;
-    if (!cachedData) return null;
-
-    const parsed: unknown = JSON.parse(cachedData);
-
-    if (!isAuthCacheData(parsed)) {
-      console.warn('Invalid auth cache data structure, clearing cache');
-      await removeCachedHint(readRevision);
-      return null;
-    }
-
-    const now = Date.now();
-
-    if (parsed.timestamp > now + MAX_CLOCK_SKEW_MS) {
-      devLog('Auth cache timestamp is implausibly far ahead of the device clock; not using it');
-      return null;
-    }
-
-    const isExpired = now - parsed.timestamp > CACHE_EXPIRY_MS;
-
-    if (isExpired) {
-      devLog('Auth cache expired (older than 7 days)');
-      await removeCachedHint(readRevision);
-      return null;
-    }
-
-    lastPersistedSignature = getAuthSignature(
-      parsed.isSignedIn,
-      parsed.userId
+const hintRemoved = (expectedRevision?: number, signOutDecision?: number) => inTurn(writesAndClearsInOrder, Effect.gen(function* () {
+  if (expectedRevision !== undefined && mutationRevision !== expectedRevision) return;
+  beginMutation();
+  lastPersisted = null;
+  observedHint.set(null);
+  const removal = yield* Effect.result(storage(() => SecureStore.deleteItemAsync(AUTH_CACHE_KEY)));
+  if (removal._tag === 'Failure') {
+    ignoreStoredHint = true;
+    yield* logged('Error clearing auth cache:')(removal.failure);
+    if (signOutDecision === undefined) return;
+    yield* saveHint({ isSignedIn: false, timestamp: Date.now() }, signOutDecision).pipe(
+      Effect.catch(logged('Error overwriting auth cache after a failed clear:')),
     );
-    lastPersistedAt = parsed.timestamp;
-    return parsed;
-  } catch (error) {
-    console.error('Error getting cached auth state:', error);
-    return null;
-  } finally {
-    inFlightRead = null;
+    return;
   }
-  })();
-
-  return inFlightRead;
-}
+  ignoreStoredHint = false;
+  devLog('Auth cache cleared');
+}));
 
 export function clearAuthCache() {
-  pendingVerification = undefined;
-  return removeCachedHint();
+  return promised(hintRemoved(undefined, recordDecision(false)));
 }
 
-async function removeCachedHint(expectedRevision?: number) {
-  await writesAndClearsInOrder(async () => {
-    if (expectedRevision !== undefined && mutationRevision !== expectedRevision) return;
-    mutationRevision += 1;
-    lastPersistedSignature = null;
-    lastPersistedAt = 0;
-    try {
-      await SecureStore.deleteItemAsync(AUTH_CACHE_KEY);
-      clearFailed = false;
-      devLog('Auth cache cleared');
-    } catch (error) {
-      console.error('Error clearing auth cache:', error);
-      clearFailed = true;
-      try {
-        const signedOut: AuthCacheData = { isSignedIn: false, timestamp: Date.now() };
-        await SecureStore.setItemAsync(AUTH_CACHE_KEY, JSON.stringify(signedOut));
-      } catch (overwriteError) {
-        console.error('Error overwriting auth cache after a failed clear:', overwriteError);
-      }
+const readHint = Effect.fnUntraced(function* (readRevision: number) {
+  const cachedData = yield* storage(() => SecureStore.getItemAsync(AUTH_CACHE_KEY));
+  if (ignoreStoredHint || readRevision !== mutationRevision || !cachedData) return null;
+  const parsed = yield* decoding((): unknown => JSON.parse(cachedData)).pipe(
+    Effect.catch(loggedAs(undefined, 'Error getting cached auth state:')),
+  );
+  if (parsed === undefined) return null;
+  if (!isAuthCacheData(parsed)) {
+    console.warn('Invalid auth cache data structure, clearing cache');
+    yield* hintRemoved(readRevision);
+    return null;
+  }
+  if (!hintRemainingMs(parsed.timestamp)) {
+    if (parsed.timestamp > Date.now()) {
+      devLog('Auth cache timestamp is implausibly far ahead of the device clock; not using it');
+    } else {
+      devLog('Auth cache expired (older than 7 days)');
+      yield* hintRemoved(readRevision);
     }
-  });
+    return null;
+  }
+
+  return parsed;
+});
+
+const storedAuthHint = Effect.gen(function* () {
+  yield* inTurn(writesAndClearsInOrder, Effect.void);
+  const revision = mutationRevision;
+  const result = yield* readHint(revision).pipe(
+    bugsAsFailures,
+    Effect.catch(loggedAs('unavailable' as const, 'Error getting cached auth state:')),
+  );
+  if (revision !== mutationRevision) return null;
+  if (result !== 'unavailable') {
+    lastPersisted = result;
+    readableRevision = result ? revision : -1;
+  }
+  observedHint.set(result);
+  return result;
+});
+
+function previousHint(previous: AuthCacheData | null) {
+  if (!previous?.isSignedIn || readableRevision !== mutationRevision || !hintRemainingMs(previous.timestamp)) return null;
+  return lastPersisted?.timestamp === previous.timestamp && sameAccount(lastPersisted, true, previous.userId)
+    ? previous
+    : null;
 }
 
+export function displayedAuthHint(read: HintReading, previous: AuthCacheData | null) {
+  return read === 'unavailable' ? { hint: previousHint(previous), readOnly: true } : { hint: read, readOnly: false };
+}
+
+export const authHintForDisplay = (previous: AuthCacheData | null) =>
+  joined(reads, AUTH_CACHE_KEY, storedAuthHint).pipe(Effect.map((read) => displayedAuthHint(read, previous)));

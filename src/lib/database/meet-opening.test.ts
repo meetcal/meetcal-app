@@ -1,3 +1,4 @@
+import { mockIsNetworkAvailable } from "@/test-support/mocked-network";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 
 import type { MeetName } from "@/data/types/meet";
@@ -5,7 +6,6 @@ import { setApiTransportForTests } from "@/lib/api/transport";
 import { ROSTER_PREFETCH_AFTER_FIRST_SCREEN_MS, ROSTER_PREFETCH_MAX_DEFER_MS } from "@/lib/database/meet-manager";
 import { prefetchCriticalMeetData, warmMeetData } from "@/test-support/promised-prefetch";
 import { athletesStorageKey } from "@/lib/database/offline-storage-keys";
-import * as networkUtils from "@/lib/networkUtils";
 import { deferred } from "@/test-support/async";
 import { installMeetServer } from "@/test-support/meet-server";
 import { apiFailure } from "@/test-support/recording-transport";
@@ -13,6 +13,8 @@ import { clearStorage, isStored, seedStorage, storedJson } from "@/test-support/
 import { subscribeTestUser } from "@/test-support/subscriber";
 import { athleteRow } from "@/test-support/wire-rows";
 import { clearMeetData, getMeetData, markMeetExplicitlyDownloaded } from "@/test-support/promised";
+
+jest.mock("@/lib/networkUtils", () => jest.requireActual("@/test-support/mocked-network"));
 
 const MEET = "Opened Meet" as MeetName;
 const FULL_PREFETCH_DELAY_MS = 5000;
@@ -90,7 +92,7 @@ it("counts the meet as opened, and removes the oldest meet not downloaded", asyn
 it("counts the roster's longest wait from the launch, not from a slow connection check", async () => {
   const { asked } = serve();
   const checkTakes = ROSTER_PREFETCH_MAX_DEFER_MS - 1000;
-  jest.spyOn(networkUtils, "isNetworkAvailable").mockImplementationOnce(() => new Promise((resolve) => setTimeout(() => resolve(true), checkTakes)));
+  mockIsNetworkAvailable.mockImplementationOnce(() => new Promise((resolve) => setTimeout(() => resolve(true), checkTakes)));
   const warming = warmMeetData(MEET, { rosterAfter: deferred<void>().promise });
 
   await jest.advanceTimersByTimeAsync(ROSTER_PREFETCH_MAX_DEFER_MS - 1);
