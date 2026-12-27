@@ -1,11 +1,12 @@
-import { promised } from '@/lib/effects';
 import { useUser } from '@clerk/expo';
 import { useRouter } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
 import { Alert } from 'react-native';
+import { useNetworkConfirmationEpoch } from '@/hooks/useRetryOnReconnect';
 import { getCachedAuthState, refreshAuthCacheForVerifiedUser } from '@/lib/authCache';
 import { isMaestroE2E } from '@/lib/e2e';
-import { networkAvailable } from '@/lib/networkUtils';
+import { promised } from '@/lib/effects';
+import { networkConfirmed } from '@/lib/networkUtils';
 import { showToast } from '@/lib/toast';
 import {
   authPendingReason,
@@ -21,11 +22,12 @@ export function useAuthGuard() {
   const [cachedIsSignedIn, setCachedIsSignedIn] = useState<boolean | null>(null);
   const [hasNetwork, setHasNetwork] = useState<boolean | null>(null);
   const [isCacheResolved, setIsCacheResolved] = useState(false);
+  const onlineEpoch = useNetworkConfirmationEpoch(isLoaded && hasNetwork === false);
 
   useEffect(() => {
     let cancelled = false;
 
-    const network = promised(networkAvailable).catch(() => false);
+    const network = promised(networkConfirmed).catch(() => false);
     if (isLoaded) {
       void refreshAuthCacheForVerifiedUser(userId, () => network, () => !cancelled);
     }
@@ -46,7 +48,7 @@ export function useAuthGuard() {
     return () => {
       cancelled = true;
     };
-  }, [userId, isLoaded]);
+  }, [userId, isLoaded, onlineEpoch]);
 
   const authState = resolveAuthState({
     userId,

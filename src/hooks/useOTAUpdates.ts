@@ -1,7 +1,7 @@
-import { promised } from '@/lib/effects';
 import { useEffect, useState, useCallback, useRef } from 'react';
 import * as Updates from 'expo-updates';
 import { Alert, AppState, Platform } from 'react-native';
+import { promised } from '@/lib/effects';
 import { networkAvailable } from '@/lib/networkUtils';
 import { devLog } from '@/lib/logger';
 

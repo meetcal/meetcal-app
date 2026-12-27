@@ -29,6 +29,7 @@ import type { LiftResult } from "@/data/types/athletes";
 import type { Schedule } from "@/types/schedule";
 import { itemAt } from "@/test-support/checked-access";
 import { dropAndRestoreConnection, setConnected } from "@/test-support/network";
+import { mockIsNetworkAvailable } from "@/test-support/mocked-network";
 import { deferred, flushEffects } from "@/test-support/async";
 import { mockServerSchedule, mockStoredSchedule } from "@/test-support/mocked-schedules";
 import { requireSavedSessionWhen } from "../../convex/users";
@@ -49,12 +50,12 @@ jest.mock("@clerk/expo", () => ({
   useAuth: () => ({ getToken: mockGetToken }),
 }));
 
-let mockIsNetworkAvailable = true;
 jest.mock("@/lib/networkUtils", () => {
-  const { onReconnect } = jest.requireActual<typeof import("@/lib/networkUtils")>("@/lib/networkUtils");
+  const { onNetworkConfirmed, onReconnect } = jest.requireActual<typeof import("@/lib/networkUtils")>("@/lib/networkUtils");
   return {
+    ...jest.requireActual("@/test-support/mocked-network"),
+    onNetworkConfirmed,
     onReconnect: (listener: () => void) => onReconnect(listener, { jitter: false }),
-    networkAvailable: jest.requireActual<typeof import("effect/Effect")>("effect/Effect").sync(() => mockIsNetworkAvailable),
   };
 });
 
@@ -135,7 +136,7 @@ jest.mock("@/lib/api/server-clock", () => ({
 beforeEach(() => {
   clearMeetConfigCache();
   mockClerkLoaded = false;
-  mockIsNetworkAvailable = true;
+  mockIsNetworkAvailable.mockResolvedValue(true);
   mockIsSubscribed = true;
   mockConfirmedIsSubscribed = true;
   mockConfirmedFor = "user_1";
@@ -2261,15 +2262,16 @@ describe("signed-out Clerk and the cached user", () => {
     expect(clearSavedWidget).toHaveBeenCalled();
   });
 
-  it("keeps the cached user while offline, then drops them when the network returns", async () => {
-    mockIsNetworkAvailable = false;
+  it.each([false, null])("keeps the cached user with connectivity %s, then drops them when the network returns", async (status) => {
+    mockIsNetworkAvailable.mockResolvedValue(status);
     mockClerkLoaded = true;
     const hook = await mountHook();
     expect(hook.current.savedSessions).toHaveLength(1);
+    expect(clearSavedWidget).not.toHaveBeenCalled();
 
-    mockIsNetworkAvailable = true;
+    mockIsNetworkAvailable.mockResolvedValue(true);
     await act(async () => {
-      dropAndRestoreConnection();
+      setConnected(true);
     });
     await flushEffects();
 
@@ -2277,7 +2279,7 @@ describe("signed-out Clerk and the cached user", () => {
   });
 
   it("blanks a deleted account's sessions and widget at once, even offline with the cached user active (#250)", async () => {
-    mockIsNetworkAvailable = false;
+    mockIsNetworkAvailable.mockResolvedValue(false);
     mockClerkLoaded = true;
     const hook = await mountHook();
     expect(hook.current.savedSessions).toHaveLength(1);

@@ -64,11 +64,13 @@ describe("the network subscription", () => {
 });
 
 const readNetwork = () => promised(networkUtils.networkAvailable);
+const confirmNetwork = () => promised(networkUtils.networkConfirmed);
 
 describe("networkAvailable", () => {
   it("short-circuits to false when offline mode is simulated", async () => {
     isOfflineModeSimulated.mockReturnValue(true);
     await expect(readNetwork()).resolves.toBe(false);
+    await expect(confirmNetwork()).resolves.toBe(false);
     expect(NetInfo.fetch).not.toHaveBeenCalled();
   });
 
@@ -88,6 +90,24 @@ describe("networkAvailable", () => {
       isInternetReachable: null,
     });
     await expect(readNetwork()).resolves.toBe(true);
+    await expect(confirmNetwork()).resolves.toBe(false);
+    report(ONLINE);
+    await expect(confirmNetwork()).resolves.toBe(true);
+    report({ isConnected: false, isInternetReachable: true });
+    await expect(confirmNetwork()).resolves.toBe(false);
+    expect(NetInfo.fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not treat a previously reachable network as confirmed after a failed read", async () => {
+    const now = jest.spyOn(Date, "now").mockReturnValue(0);
+    report(ONLINE);
+    now.mockReturnValue(3000);
+    NetInfo.fetch.mockRejectedValueOnce(new Error("radio")).mockResolvedValueOnce(ONLINE);
+    await expect(Promise.all([readNetwork(), confirmNetwork()])).resolves.toEqual([true, false]);
+    expect(NetInfo.fetch).toHaveBeenCalledTimes(1);
+    expect(console.error).toHaveBeenCalledTimes(1);
+    await expect(confirmNetwork()).resolves.toBe(true);
+    expect(NetInfo.fetch).toHaveBeenCalledTimes(2);
   });
 
   it("returns false when the interface is down even if reachability is unknown", async () => {
@@ -146,11 +166,11 @@ describe("networkAvailable", () => {
       if (!fallback) report(OFFLINE);
       await jest.advanceTimersByTimeAsync(3000);
       NetInfo.fetch.mockReturnValueOnce(stale.promise).mockResolvedValueOnce(fallback ? OFFLINE : ONLINE);
-      const checking = Promise.all([readNetwork(), readNetwork()]);
+      const checking = Promise.all([readNetwork(), readNetwork(), confirmNetwork()]);
       await jest.advanceTimersByTimeAsync(2999);
       expect(console.error).not.toHaveBeenCalled();
       await jest.advanceTimersByTimeAsync(1);
-      await expect(checking).resolves.toEqual([fallback, fallback]);
+      await expect(checking).resolves.toEqual([fallback, fallback, false]);
       expect(console.error).toHaveBeenCalledTimes(1);
       expect(console.error).toHaveBeenCalledWith("Error checking network availability:", expect.objectContaining({ _tag: "TimeoutError" }));
       await expect(readNetwork()).resolves.toBe(!fallback);
@@ -281,6 +301,18 @@ describe("watchNetworkStatus", () => {
     expect(listener.mock.calls).toEqual([[false]]);
     expect(NetInfo.__listeners.size).toBe(listenersBefore);
   });
+});
+
+it("reports the first confirmed connection without requiring an earlier disconnect", () => {
+  const listener = jest.fn();
+  const stop = networkUtils.onNetworkConfirmed(listener);
+  report({ isConnected: true, isInternetReachable: null });
+  expect(listener).not.toHaveBeenCalled();
+  report(ONLINE);
+  expect(listener).toHaveBeenCalledTimes(1);
+  stop();
+  report(ONLINE);
+  expect(listener).toHaveBeenCalledTimes(1);
 });
 
 describe("onReconnect", () => {

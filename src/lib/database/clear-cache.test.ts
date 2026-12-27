@@ -65,8 +65,8 @@ describe("clearCachedMeetData", () => {
     jest.restoreAllMocks();
   });
 
-  it("refuses offline without deleting any download", async () => {
-    mockIsNetworkAvailable.mockResolvedValue(false);
+  it.each([false, null])("refuses to delete any download without confirmed connectivity (%s)", async (status) => {
+    mockIsNetworkAvailable.mockResolvedValue(status);
     await seedDownloads();
     const d = deps();
 

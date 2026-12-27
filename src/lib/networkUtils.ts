@@ -12,20 +12,22 @@ import { devLog } from './logger';
 const REACHABILITY_TIMEOUT_MS = 3000;
 const NETWORK_CACHE_MS = 3000;
 
-function isReachable(state: NetInfoState): boolean {
-  if (state.isConnected === false) return false;
-  return state.isInternetReachable !== false;
+type Reachability = 'online' | 'offline' | 'unknown';
+
+function reachability(state: NetInfoState): Reachability {
+  if (state.isConnected === false || state.isInternetReachable === false) return 'offline';
+  return state.isInternetReachable === true ? 'online' : 'unknown';
 }
 
-type Observation = { online: boolean; checkedAt: number };
+type Observation = { status: Reachability; checkedAt: number };
 
 let latest: Observation | null = null;
-let nextStatus = Deferred.makeUnsafe<boolean>();
-const checks: Flights<boolean, never> = new Map();
+let nextStatus = Deferred.makeUnsafe<Reachability>();
+const checks: Flights<Reachability | null, never> = new Map();
 
-function remember(online: boolean): boolean {
-  latest = { online, checkedAt: Date.now() };
-  return online;
+function remember(status: Reachability): Reachability {
+  latest = { status, checkedAt: Date.now() };
+  return status;
 }
 
 configure({
@@ -36,42 +38,48 @@ configure({
 });
 
 addEventListener((state) => {
-  const online = remember(isReachable(state));
+  const status = remember(reachability(state));
   const pending = nextStatus;
-  nextStatus = Deferred.makeUnsafe<boolean>();
+  nextStatus = Deferred.makeUnsafe<Reachability>();
   checks.clear();
-  Deferred.doneUnsafe(pending, Effect.succeed(online));
+  Deferred.doneUnsafe(pending, Effect.succeed(status));
 });
 
 const checked = (previous: Observation | null) =>
   attempting(() => fetchNetInfo()).pipe(
-    Effect.map(isReachable),
+    Effect.map(reachability),
     Effect.raceFirst(Deferred.await(nextStatus)),
     Effect.timeout(REACHABILITY_TIMEOUT_MS),
-    Effect.map((online) => (latest && latest !== previous ? latest.online : remember(online))),
+    Effect.map((status) => (latest && latest !== previous ? latest.status : remember(status))),
     bugsAsFailures,
-    Effect.catch((failure) => loggedAs(latest?.online ?? true, 'Error checking network availability:')(failure)),
+    Effect.catch(loggedAs(null, 'Error checking network availability:')),
   );
 
-export const networkAvailable = Effect.suspend(() => {
+const networkStatus = Effect.suspend(() => {
   if (isOfflineModeSimulated()) {
     devLog('[DEV] Simulating offline mode');
-    return Effect.succeed(false);
+    return Effect.succeed('offline' as const);
   }
 
   if (latest) {
     const age = Date.now() - latest.checkedAt;
-    if (age >= 0 && age < NETWORK_CACHE_MS) return Effect.succeed(latest.online);
+    if (age >= 0 && age < NETWORK_CACHE_MS) return Effect.succeed(latest.status);
   }
   return joined(checks, 'reachability', checked(latest));
 });
 
+const available = (status: Reachability | null) => (status ?? latest?.status) !== 'offline';
+const confirmed = (status: Reachability | null) => status === 'online';
+
+export const networkAvailable = networkStatus.pipe(Effect.map(available));
+export const networkConfirmed = networkStatus.pipe(Effect.map(confirmed));
+
 type NetworkListener = (online: boolean) => void;
 
-function listen(report: NetworkListener, initial: Effect.Effect<void> = Effect.void): () => void {
+function listen(report: (status: Reachability) => void, initial: Effect.Effect<void> = Effect.void): () => void {
   let listening = true;
   const notify = (state: NetInfoState) => {
-    if (listening) report(isReachable(state));
+    if (listening) report(reachability(state));
   };
   const subscribed = Effect.acquireRelease(
     Effect.sync(() => (isOfflineModeSimulated() ? () => {} : addEventListener(notify))),
@@ -103,7 +111,13 @@ export function watchNetworkStatus(listener: NetworkListener): () => void {
       if (reported === null) report(online);
     }),
   );
-  return listen(report, initial);
+  return listen((status) => report(available(status)), initial);
+}
+
+export function onNetworkConfirmed(listener: () => void): () => void {
+  return listen((status) => {
+    if (confirmed(status)) listener();
+  });
 }
 
 export const RECONNECT_REFETCH_JITTER_MAX_MS = 1500;
@@ -122,7 +136,8 @@ export function onReconnect(listener: () => void, { jitter = true }: ReconnectOp
     waiting = null;
     listener();
   }).pipe(bugsReported('Error retrying after reconnect:'));
-  const unsubscribe = listen((online) => {
+  const unsubscribe = listen((status) => {
+    const online = available(status);
     const cameBack = online && wasConnected === false;
     wasConnected = online;
     if (!cameBack || waiting) return;

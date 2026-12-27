@@ -87,7 +87,7 @@ const OWNED_NAMES = [
     source: '@react-native-community/netinfo',
     in: 'src/',
     owners: ['src/lib/networkUtils.ts', NETINFO_CONNECTION_TYPE],
-    instead: 'Use the networkAvailable Effect, watchNetworkStatus or onReconnect from @/lib/networkUtils, or useIsOffline or useRetryOnReconnect in a component. Configuring NetInfo drops every subscription made before it, so networkUtils does it once.',
+    instead: 'Use networkAvailable for requests, networkConfirmed for cache changes, watchNetworkStatus or onReconnect from @/lib/networkUtils, or useIsOffline or useRetryOnReconnect in a component. Configuring NetInfo drops every subscription made before it, so networkUtils does it once.',
   },
   {
     kind: 'import',

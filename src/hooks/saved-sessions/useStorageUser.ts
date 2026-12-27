@@ -1,8 +1,8 @@
-import { promised } from '@/lib/effects';
 import { useEffect, useState } from 'react';
 import { getCachedAuthState } from '@/lib/authCache';
-import { useRetryOnReconnect } from '@/hooks/useRetryOnReconnect';
-import { networkAvailable } from '@/lib/networkUtils';
+import { useNetworkConfirmationEpoch } from '@/hooks/useRetryOnReconnect';
+import { promised } from '@/lib/effects';
+import { networkConfirmed } from '@/lib/networkUtils';
 import { resolveStorageUserId } from '@/lib/saved-sessions-user';
 
 export function useStorageUser(
@@ -16,11 +16,7 @@ export function useStorageUser(
   const [storageUserId, setStorageUserId] = useState<string | null>(null);
   const [hasResolvedUser, setHasResolvedUser] = useState(false);
   const [isSignedOut, setIsSignedOut] = useState(false);
-  const [onlineEpoch, setOnlineEpoch] = useState(0);
-
-  useRetryOnReconnect(!clerkUserId && isClerkLoaded, () => setOnlineEpoch((epoch) => epoch + 1), {
-    jitter: false,
-  });
+  const onlineEpoch = useNetworkConfirmationEpoch(!clerkUserId && isClerkLoaded && hasResolvedUser && !isSignedOut);
 
   useEffect(() => {
     let cancelled = false;
@@ -37,7 +33,7 @@ export function useStorageUser(
 
       const [cachedAuthState, hasNetwork] = await Promise.all([
         getCachedAuthState().catch(() => null),
-        isClerkLoaded ? promised(networkAvailable) : Promise.resolve(false),
+        isClerkLoaded ? promised(networkConfirmed) : Promise.resolve(false),
       ]);
       if (cancelled) return;
 

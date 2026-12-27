@@ -13,7 +13,7 @@ import { downloadsToRefresh, savedMeetDownloads } from '@/lib/database/downloade
 import { captureClearEpoch } from '@/lib/database/offline-clears';
 import { attempting, promised, thrownError } from '@/lib/effects';
 import { totalTally } from '@/lib/device-storage';
-import { networkAvailable } from '@/lib/networkUtils';
+import { networkConfirmed } from '@/lib/networkUtils';
 
 export type ClearCacheOutcome =
   | { status: 'cleared' }
@@ -55,7 +55,7 @@ const cacheClearedAndRefilled = Effect.fnUntraced(function* (deps: ClearCacheDep
 });
 
 const cacheCleared = Effect.fnUntraced(function* (deps: ClearCacheDeps) {
-  if (!(yield* networkAvailable)) return { status: 'offline' } satisfies ClearCacheOutcome;
+  if (!(yield* networkConfirmed)) return { status: 'offline' } satisfies ClearCacheOutcome;
   return yield* withOfflineBulk('delete', Effect.scoped(cacheClearedAndRefilled(deps)), () => Effect.succeed({ status: 'busy' } satisfies ClearCacheOutcome));
 });
 
