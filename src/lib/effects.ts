@@ -23,4 +23,8 @@ export const bugsReported =
 
 export const thrownError = (failure: unknown): unknown => (failure instanceof Error && Object.hasOwn(failure, 'cause') ? failure.cause : failure);
 
+export const tryQuietly = (work: () => Promise<unknown>): void => {
+  Effect.runFork(attempting(work).pipe(Effect.ignore));
+};
+
 export const promised = <A, E>(work: Effect.Effect<A, E>): Promise<A> => Effect.runPromise(work.pipe(Effect.mapError(thrownError)));

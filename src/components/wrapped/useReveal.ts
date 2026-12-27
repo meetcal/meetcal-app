@@ -1,27 +1,9 @@
-import { useEffect, useLayoutEffect, useState } from "react";
-import { AccessibilityInfo } from "react-native";
+import { useLayoutEffect } from "react";
 import { Easing, ReduceMotion, useReducedMotion, useSharedValue, withDelay, withTiming } from "react-native-reanimated";
 import { usePosterLayout } from "@/components/wrapped/SlideText";
+import { REDUCE_MOTION, useAccessibilitySetting } from "@/hooks/useAccessibilitySetting";
 
-export function useStoryReducedMotion() {
-  const [reduced, setReduced] = useState(useReducedMotion());
-  useEffect(() => {
-    let reading = true;
-    const subscription = AccessibilityInfo.addEventListener("reduceMotionChanged", (enabled) => {
-      reading = false;
-      setReduced(enabled);
-    });
-    void AccessibilityInfo.isReduceMotionEnabled().then(
-      (enabled) => { if (reading) setReduced(enabled); },
-      () => { if (reading) setReduced(true); },
-    );
-    return () => {
-      reading = false;
-      subscription.remove();
-    };
-  }, []);
-  return reduced;
-}
+export const useStoryReducedMotion = () => useAccessibilitySetting(REDUCE_MOTION, useReducedMotion());
 
 export function useReveal(animate: boolean, duration: number, delay = 0) {
   const waiting = usePosterLayout()?.waiting;

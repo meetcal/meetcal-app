@@ -1,6 +1,9 @@
+import * as Effect from "effect/Effect";
 import { usePathname } from "expo-router";
 import { useEffect } from "react";
 
+import { attempting, thrownError } from "@/lib/effects";
+import { devWarn } from "@/lib/logger";
 import { posthog } from "@/lib/posthog";
 
 export function PostHogScreenTracker(): null {
@@ -8,9 +11,11 @@ export function PostHogScreenTracker(): null {
 
   useEffect(() => {
     if (!pathname) return;
-    void posthog.screen(pathname).catch((error: unknown) => {
-      if (__DEV__) console.warn("[posthog] screen capture failed", error);
-    });
+    Effect.runFork(
+      attempting(() => posthog.screen(pathname)).pipe(
+        Effect.catch((failure) => Effect.sync(() => devWarn("[posthog] screen capture failed", thrownError(failure)))),
+      ),
+    );
   }, [pathname]);
 
   return null;

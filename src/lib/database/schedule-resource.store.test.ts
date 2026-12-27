@@ -1,6 +1,6 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 
-import { getLastSyncTime } from "@/lib/database/meet-data-reads";
+import { lastSyncedAt } from "@/lib/database/meet-data-reads";
 import { UNCHANGED_SYNC_STAMP_INTERVAL_MS } from "@/lib/database/meet-data-saves";
 import { primeScheduleCache, scheduleResource, storeRequired } from "@/lib/database/schedule-resource";
 import { scheduleShapeProblem } from "@/lib/schedule-shape";
@@ -64,18 +64,18 @@ describe("storing a schedule", () => {
     now.mockReturnValue(1_000 + UNCHANGED_SYNC_STAMP_INTERVAL_MS);
     await storeSchedule("Test Meet", saturday("10:00 AM"));
     now.mockRestore();
-    await expect(getLastSyncTime("Test Meet")).resolves.toBe(1_000 + UNCHANGED_SYNC_STAMP_INTERVAL_MS);
+    await expect(promised(lastSyncedAt("Test Meet"))).resolves.toBe(1_000 + UNCHANGED_SYNC_STAMP_INTERVAL_MS);
   });
 
   it("lists the meet again when an unchanged check finds its index entry was never written", async () => {
     const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
     failNextWriteOf("meetcal_offline_store");
     await storeSchedule("Test Meet", saturday("10:00 AM"));
-    await expect(getLastSyncTime("Test Meet")).resolves.toBeNull();
+    await expect(promised(lastSyncedAt("Test Meet"))).resolves.toBeNull();
 
     await storeSchedule("Test Meet", saturday("10:00 AM"));
 
-    await expect(getLastSyncTime("Test Meet")).resolves.toEqual(expect.any(Number));
+    await expect(promised(lastSyncedAt("Test Meet"))).resolves.toEqual(expect.any(Number));
     warn.mockRestore();
   });
 });

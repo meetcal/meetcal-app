@@ -1,5 +1,7 @@
+import * as Effect from 'effect/Effect';
 import * as Device from 'expo-device';
 import { fetch as fetchNetInfo, type NetInfoState } from '@react-native-community/netinfo';
+import { attempting, bugsAsFailures } from '@/lib/effects';
 import { isRecord } from '@/lib/is-record';
 
 const BYTES_PER_MB = 1024 * 1024;
@@ -27,10 +29,8 @@ export function networkTypeOf(state: Pick<NetInfoState, 'type' | 'isConnected' |
   return state.type;
 }
 
-export async function currentNetworkType(): Promise<string> {
-  try {
-    return networkTypeOf(await fetchNetInfo());
-  } catch {
-    return 'unknown';
-  }
-}
+export const currentNetworkType = attempting(() => fetchNetInfo()).pipe(
+  Effect.map(networkTypeOf),
+  bugsAsFailures,
+  Effect.catch(() => Effect.succeed('unknown')),
+);

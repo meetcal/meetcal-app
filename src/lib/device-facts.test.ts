@@ -1,4 +1,7 @@
-import { networkTypeOf } from '@/lib/device-facts';
+import { fetch as fetchNetInfo } from '@react-native-community/netinfo';
+
+import { currentNetworkType, networkTypeOf } from '@/lib/device-facts';
+import { promised } from '@/lib/effects';
 
 describe('networkTypeOf', () => {
   it.each([
@@ -10,5 +13,18 @@ describe('networkTypeOf', () => {
     [{ type: 'unknown', isConnected: null, details: null }, 'unknown'],
   ])('%j is %s', (state, expected) => {
     expect(networkTypeOf(state as never)).toBe(expected);
+  });
+});
+
+describe('currentNetworkType', () => {
+  it('is the type the device reports, and unknown when it cannot say', async () => {
+    jest.mocked(fetchNetInfo).mockResolvedValueOnce({ type: 'cellular', isConnected: true, details: { cellularGeneration: '5g' } } as never);
+    await expect(promised(currentNetworkType)).resolves.toBe('cellular-5g');
+
+    jest.mocked(fetchNetInfo).mockRejectedValueOnce(new Error('no radio'));
+    await expect(promised(currentNetworkType)).resolves.toBe('unknown');
+
+    jest.mocked(fetchNetInfo).mockResolvedValueOnce(undefined as never);
+    await expect(promised(currentNetworkType)).resolves.toBe('unknown');
   });
 });

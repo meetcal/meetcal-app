@@ -1,7 +1,7 @@
 import { startupTiming } from "@/lib/startup-timing";
 import { currentNetworkType, deviceFacts } from "@/lib/device-facts";
 import { setScreenTimingSender } from "@/lib/screen-timing";
-import { ClerkProvider, useUser } from "@clerk/expo";
+import { ClerkProvider } from "@clerk/expo";
 import { tokenCache } from "@clerk/expo/token-cache";
 import {
   DarkTheme,
@@ -10,6 +10,7 @@ import {
   Stack,
   ThemeProvider,
 } from "expo-router";
+import * as Effect from "effect/Effect";
 import * as Notifications from "expo-notifications";
 import * as SplashScreen from "expo-splash-screen";
 import { StatusBar } from "expo-status-bar";
@@ -41,17 +42,17 @@ import {
   ThemeProvider as CustomThemeProvider,
   useTheme,
 } from "@/contexts/ThemeContext";
-import { posthog } from "@/lib/posthog";
-import { promised } from "@/lib/effects";
-import { signedInToPurchases, signedOutOfPurchases } from "@/lib/purchases-account";
+import { tryQuietly } from "@/lib/effects";
+import { capturedOnceReady, posthog } from "@/lib/posthog";
 import {
+  externalLinkOpened,
   getNotificationDeepLink,
   getOneSignalDeepLink,
   normalizeDeepLinkHref,
-  openExternalLink,
 } from "@/utils/deepLinks";
 import { tagOneSignalUserAsMeetCal } from "@/utils/oneSignalAppTag";
 import * as Sentry from '@sentry/react-native';
+import { useAccountServices } from "@/hooks/useAccountServices";
 import { useDataWidgetRefresh } from "@/hooks/useDataWidgetRefresh";
 import { useServerDataAccess } from "@/hooks/useServerDataAccess";
 import { useSiriToken } from "@/hooks/useSiriToken";
@@ -62,12 +63,6 @@ import { isMaestroE2E } from "@/lib/e2e";
 import { ROOT_STACK_SETTINGS } from "@/lib/root-navigation";
 import { splashGate } from "@/lib/startup-splash";
 import { usesNativeTabs } from "@/lib/tab-bar-layout";
-import {
-  confirmRevenueCatIdentity,
-  forgetRevenueCatIdentity,
-  hasSubscriptionEntitlement,
-  paywallRouteFor,
-} from "@/lib/premium-intent";
 
 export const unstable_settings = ROOT_STACK_SETTINGS;
 
@@ -130,7 +125,7 @@ if (!REVENUECAT_IOS_KEY || !REVENUECAT_ANDROID_KEY) {
   throw new Error("RevenueCat API keys are required");
 }
 
-SplashScreen.preventAutoHideAsync().catch(() => undefined);
+tryQuietly(() => SplashScreen.preventAutoHideAsync());
 splashGate.arm(() => SplashScreen.hideAsync());
 
 startupTiming.setFlags({
@@ -140,7 +135,7 @@ startupTiming.setFlags({
   appStateAtStart: AppState.currentState ?? "unknown",
   ...deviceFacts(),
 });
-void currentNetworkType().then((networkType) => startupTiming.setFlags({ networkType }));
+Effect.runFork(currentNetworkType.pipe(Effect.map((networkType) => startupTiming.setFlags({ networkType }))));
 {
   const backgroundWatch = AppState.addEventListener("change", (state) => {
     if (startupTiming.isSent()) {
@@ -152,28 +147,26 @@ void currentNetworkType().then((networkType) => startupTiming.setFlags({ network
 }
 startupTiming.begin((event, properties) => {
   if (__DEV__) console.info("[perf] startup timing", properties);
-  posthog
-    .ready()
-    .then(() => posthog.capture(event, properties))
-    .catch(() => undefined);
+  Effect.runFork(capturedOnceReady(event, properties).pipe(Effect.ignore));
 });
 
 setScreenTimingSender((event, properties) => {
   if (__DEV__) console.info("[perf] screen timing", properties);
   const { deviceModel, deviceMemoryMb } = deviceFacts();
-  posthog
-    .ready()
-    .then(() => currentNetworkType())
-    .then((networkType) =>
-      posthog.capture(event, {
-        ...properties,
-        platform: Platform.OS,
-        device_model: deviceModel,
-        device_memory_mb: deviceMemoryMb,
-        network_type: networkType,
-      }),
-    )
-    .catch(() => undefined);
+  Effect.runFork(
+    currentNetworkType.pipe(
+      Effect.flatMap((networkType) =>
+        capturedOnceReady(event, {
+          ...properties,
+          platform: Platform.OS,
+          device_model: deviceModel,
+          device_memory_mb: deviceMemoryMb,
+          network_type: networkType,
+        }),
+      ),
+      Effect.ignore,
+    ),
+  );
 });
 
 if (isMaestroE2E()) LogBox.ignoreAllLogs();
@@ -189,7 +182,7 @@ try {
     Purchases.configure({ apiKey: REVENUECAT_ANDROID_KEY, appUserID: null });
   }
   if (__DEV__) {
-    Purchases.setLogLevel(Purchases.LOG_LEVEL.DEBUG).catch(() => undefined);
+    tryQuietly(() => Purchases.setLogLevel(Purchases.LOG_LEVEL.DEBUG));
   }
 } catch (error) {
   console.warn("RevenueCat initialization error:", error);
@@ -229,11 +222,6 @@ export default Sentry.wrap(function RootLayout() {
 
 function RootLayoutContent() {
   const { currentTheme } = useTheme();
-  const {
-    isLoaded: isUserLoaded,
-    user,
-  } = useUser();
-
   useDataWidgetRefresh();
 
   useServerDataAccess();
@@ -251,90 +239,10 @@ function RootLayoutContent() {
       return;
     }
 
-    void openExternalLink(value).catch((error) => {
-      console.warn("[DeepLinks] Failed to open external link:", error);
-    });
+    Effect.runFork(externalLinkOpened(value));
   }, []);
 
-  useEffect(() => {
-    if (!isUserLoaded) {
-      return;
-    }
-
-    let cancelled = false;
-    let listenerAdded = false;
-
-    const syncOneSignalIdToRevenueCat = async (userState?: {
-      current: { externalId?: string; onesignalId?: string };
-    }) => {
-      const externalId =
-        userState?.current.externalId ?? (await OneSignal.User.getExternalId());
-      const oneSignalId =
-        userState?.current.onesignalId ??
-        (await OneSignal.User.getOnesignalId());
-
-      if (!cancelled && externalId === user?.id && oneSignalId) {
-        await Purchases.setAttributes({
-          $onesignalUserId: oneSignalId,
-        });
-      }
-    };
-
-    const handleOneSignalUserChange = (state: {
-      current: { externalId?: string; onesignalId?: string };
-    }) => {
-      syncOneSignalIdToRevenueCat(state).catch((error) => {
-        console.error("Error syncing OneSignal ID to RevenueCat:", error);
-      });
-    };
-
-    const syncUser = async () => {
-      try {
-        forgetRevenueCatIdentity();
-        if (user?.id) {
-          const userId = user.id;
-          const customerInfo = await promised(signedInToPurchases(userId, () => !cancelled));
-          if (customerInfo === null) return;
-          const paywall = confirmRevenueCatIdentity(
-            userId,
-            hasSubscriptionEntitlement(customerInfo),
-          );
-          if (paywall) router.push(paywallRouteFor(paywall));
-
-          const email = user.primaryEmailAddress?.emailAddress;
-          if (email) {
-            await Purchases.setEmail(email);
-          }
-
-          if (cancelled) return;
-          OneSignal.User.addEventListener("change", handleOneSignalUserChange);
-          listenerAdded = true;
-          OneSignal.login(user.id);
-          tagOneSignalUserAsMeetCal();
-          if (email) {
-            OneSignal.User.addEmail(email);
-          }
-
-          await syncOneSignalIdToRevenueCat();
-        } else {
-          OneSignal.logout();
-          tagOneSignalUserAsMeetCal();
-          await promised(signedOutOfPurchases(() => !cancelled));
-        }
-      } catch (error) {
-        console.error("Error syncing authenticated user services:", error);
-      }
-    };
-
-    void syncUser();
-
-    return () => {
-      cancelled = true;
-      if (listenerAdded) {
-        OneSignal.User.removeEventListener("change", handleOneSignalUserChange);
-      }
-    };
-  }, [isUserLoaded, user?.id, user?.primaryEmailAddress?.emailAddress]);
+  useAccountServices();
 
   const { run: askForPushPermission, stop: stopAskingForPushPermission } = useLatestRun();
 

@@ -720,6 +720,24 @@ describe("SubscriptionProvider", () => {
     });
   });
 
+  it("does not ask the store twice when it answers before the stored subscription is read", async () => {
+    const read = deferred<string | null>();
+    jest.mocked(SecureStore.getItemAsync).mockReturnValueOnce(read.promise);
+    mockGetCustomerInfo.mockResolvedValue(customerInfo("meetcal_quarterly"));
+    const value = await mountProvider();
+    const listener = jest.mocked(Purchases.addCustomerInfoUpdateListener).mock.calls[0]![0];
+    await act(async () => listener(customerInfo("meetcal_quarterly")));
+    await flushEffects();
+    expect(value.current.isSubscribed).toBe(true);
+    expect(mockGetCustomerInfo).toHaveBeenCalledTimes(1);
+
+    await act(async () => read.resolve(null));
+    await flushEffects();
+    expect(mockGetCustomerInfo).toHaveBeenCalledTimes(1);
+    await runInitialRefresh();
+    expect(mockGetCustomerInfo).toHaveBeenCalledTimes(2);
+  });
+
   it("does nothing after unmounting while the SecureStore read is pending", async () => {
     const getItem = jest.requireMock("expo-secure-store").getItemAsync as jest.Mock;
     let finishRead!: (raw: string | null) => void;
@@ -853,6 +871,15 @@ describe("SubscriptionProvider", () => {
       await switchTo(null);
 
       expect(value.current).toMatchObject({ isSubscribed: null, isLoading: false, confirmedEntitlement: null });
+    });
+
+    it("shows the last user's subscription to nobody while the next user's is checked", async () => {
+      const value = await mountProvider();
+      expect(value.current.isSubscribed).toBe(true);
+
+      mockGetCustomerInfo.mockReturnValueOnce(new Promise(() => {}));
+      await switchTo("user_b");
+      expect(value.current).toMatchObject({ isSubscribed: null, isLoading: true, confirmedEntitlement: null });
     });
 
     it("forgets the last user's subscription on sign-out offline, before RevenueCat signs out", async () => {

@@ -135,4 +135,18 @@ describe("PostHogScreenTracker", () => {
     expect(mockScreen).toHaveBeenCalledTimes(2);
     expect(mockScreen).toHaveBeenLastCalledWith("/comp-data/records");
   });
+
+  it("warns about a screen view it could not send", async () => {
+    const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
+    const refusal = new Error("queue full");
+    mockScreen.mockRejectedValueOnce(refusal);
+    let renderer!: ReactTestRenderer;
+    act(() => {
+      renderer = create(<PostHogScreenTracker />);
+    });
+    await act(async () => {});
+    expect(warn).toHaveBeenCalledWith("[posthog] screen capture failed", refusal);
+    act(() => renderer.unmount());
+    warn.mockRestore();
+  });
 });

@@ -1,3 +1,4 @@
+import * as Effect from 'effect/Effect';
 import React, { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, StyleSheet, View } from 'react-native';
 import { Stack, useRouter } from 'expo-router';
@@ -13,6 +14,8 @@ import { EmptyState } from '@/components/ui/EmptyState';
 import { FallbackHeader } from '@/components/ui/FallbackHeader';
 import { useAppColors } from '@/hooks/useAppColors';
 import { showToast } from '@/lib/toast';
+import { loggedAs } from '@/lib/device-storage';
+import { attempting, bugsAsFailures } from '@/lib/effects';
 import { devLog } from '@/lib/logger';
 import { hasSubscriptionEntitlement } from '@/lib/premium-intent';
 import {
@@ -35,6 +38,14 @@ type OfferingState =
   | { status: 'loading' }
   | { status: 'ready'; offering: Purchases.PurchasesOffering }
   | { status: 'error'; error: Exclude<PaywallLoadError, 'offline'> };
+
+const offeringLoaded: Effect.Effect<OfferingState> = attempting(() => Purchases.default.getOfferings()).pipe(
+  Effect.map(({ current }): OfferingState =>
+    current ? { status: 'ready', offering: current } : { status: 'error', error: 'empty' },
+  ),
+  bugsAsFailures,
+  Effect.catch(loggedAs<OfferingState>({ status: 'error', error: 'failed' }, 'Error fetching offerings:')),
+);
 
 export function PaywallView({ from, feature, inline = false }: PaywallViewProps) {
   const screenInsets = useScreenHorizontalInsets();
@@ -65,27 +76,9 @@ export function PaywallView({ from, feature, inline = false }: PaywallViewProps)
       return;
     }
 
-    let cancelled = false;
     setOfferingState({ status: 'loading' });
-
-    const getOffering = async () => {
-      try {
-        const offerings = await Purchases.default.getOfferings();
-        if (cancelled) return;
-        const current = offerings.current;
-        setOfferingState(
-          current ? { status: 'ready', offering: current } : { status: 'error', error: 'empty' },
-        );
-      } catch (e) {
-        console.error('Error fetching offerings:', e);
-        if (!cancelled) setOfferingState({ status: 'error', error: 'failed' });
-      }
-    };
-
-    void getOffering();
-    return () => {
-      cancelled = true;
-    };
+    const loading = Effect.runFork(offeringLoaded.pipe(Effect.map(setOfferingState)));
+    return () => loading.interruptUnsafe();
   }, [isLoaded, userId, loadAttempt]);
 
   const retry = useCallback(() => {

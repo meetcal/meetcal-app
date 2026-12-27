@@ -1,5 +1,9 @@
+import * as Effect from 'effect/Effect';
 import PostHog from 'posthog-react-native';
 import Constants from 'expo-constants';
+
+import { attempting, bugsAsFailures, thrownError } from '@/lib/effects';
+import { devWarn } from '@/lib/logger';
 
 const POSTHOG_API_KEY = process.env.EXPO_PUBLIC_POSTHOG_API_KEY ?? '';
 const POSTHOG_HOST =
@@ -25,17 +29,18 @@ const posthog = new PostHog(POSTHOG_API_KEY, {
   before_send: withoutLinkQueries,
 });
 
+export const capturedOnceReady = (...event: Parameters<typeof posthog.capture>) =>
+  attempting(() => posthog.ready()).pipe(
+    Effect.andThen(Effect.sync(() => posthog.capture(...event))),
+    bugsAsFailures,
+  );
+
 if (isPostHogConfigured) {
-  posthog
-    .ready()
-    .then(() => {
-      posthog.capture('$app_version', {
-        version: Constants.expoConfig?.version || 'unknown',
-      });
-    })
-    .catch((error: unknown) => {
-      if (__DEV__) console.warn('[posthog] client failed to initialise', error);
-    });
+  Effect.runFork(
+    capturedOnceReady('$app_version', { version: Constants.expoConfig?.version || 'unknown' }).pipe(
+      Effect.catch((failure) => Effect.sync(() => devWarn('[posthog] client failed to initialise', thrownError(failure)))),
+    ),
+  );
 }
 
 export { posthog };

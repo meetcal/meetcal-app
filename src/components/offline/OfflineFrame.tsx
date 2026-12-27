@@ -2,8 +2,10 @@ import { IconSymbol } from '@/components/ui/IconSymbol';
 import { useSelectedMeet } from '@/contexts/SelectedMeetContext';
 import { WindowInsetsProvider } from '@/contexts/WindowInsetsContext';
 import { useIsOffline } from '@/hooks/useIsOffline';
-import { getLastSyncTime } from '@/lib/database/meet-data-reads';
+import { lastSyncedAt } from '@/lib/database/meet-data-reads';
+import { bugsAsFailures } from '@/lib/effects';
 import { offlineBannerText } from '@/utils/offlineBanner';
+import * as Effect from 'effect/Effect';
 import React, { useEffect, useMemo, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { SafeAreaInsetsContext, useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -60,17 +62,14 @@ function useBannerText(): string | null {
       setMeetSyncedAt(null);
       return;
     }
-    let cancelled = false;
-    getLastSyncTime(selectedMeet)
-      .then((syncedAt) => {
-        if (!cancelled) setMeetSyncedAt(syncedAt);
-      })
-      .catch(() => {
-        if (!cancelled) setMeetSyncedAt(null);
-      });
-    return () => {
-      cancelled = true;
-    };
+    const reading = Effect.runFork(
+      lastSyncedAt(selectedMeet).pipe(
+        bugsAsFailures,
+        Effect.catch(() => Effect.succeed(null)),
+        Effect.map(setMeetSyncedAt),
+      ),
+    );
+    return () => reading.interruptUnsafe();
   }, [isOffline, selectedMeet]);
 
   return isOffline && minDelayPassed ? offlineBannerText(meetSyncedAt, Date.now()) : null;

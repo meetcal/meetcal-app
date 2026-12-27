@@ -1,6 +1,7 @@
 import { IconSymbol } from "@/components/ui/IconSymbol";
 import type { AppIconName } from "@/components/ui/ionicon-for-sf-symbol";
 import { Radius, Shadows, Spacing, Type } from "@/constants/Layout";
+import { SCREEN_READER, useAccessibilitySetting } from "@/hooks/useAccessibilitySetting";
 import { useAppColors } from "@/hooks/useAppColors";
 import { errorNotification, successNotification } from "@/lib/haptics";
 import React, { useCallback, useEffect, useRef, useState } from "react";
@@ -60,29 +61,11 @@ function getToastVisual(
   }
 }
 
-function useScreenReaderEnabled(): boolean {
-  const [enabled, setEnabled] = useState(false);
-  useEffect(() => {
-    let cancelled = false;
-    AccessibilityInfo.isScreenReaderEnabled()
-      .then((value) => {
-        if (!cancelled) setEnabled(value);
-      })
-      .catch(() => {});
-    const subscription = AccessibilityInfo.addEventListener("screenReaderChanged", setEnabled);
-    return () => {
-      cancelled = true;
-      subscription.remove();
-    };
-  }, []);
-  return enabled;
-}
-
 export function ToastHost() {
   const insets = useSafeAreaInsets();
   const colors = useAppColors();
   const [toast, setToast] = useState<ToastData | null>(null);
-  const isScreenReaderEnabled = useScreenReaderEnabled();
+  const isScreenReaderEnabled = useAccessibilitySetting(SCREEN_READER, false);
   const visibleToastRef = useRef<ToastData | null>(null);
   const announcedIdRef = useRef(0);
   const translateY = useSharedValue(HIDDEN_OFFSET);

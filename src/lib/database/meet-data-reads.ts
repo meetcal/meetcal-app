@@ -6,7 +6,6 @@ import { MeetName } from '@/data/types/meet';
 import { isSchedule, scheduleShapeProblem } from '@/lib/schedule-shape';
 import { normalizeLiftResults } from '@/lib/athletes';
 import { decoding, logged, loggedAs, storedText } from '@/lib/device-storage';
-import { promised } from '@/lib/effects';
 import { offlineStore } from './offline-store-index';
 import { athletesStorageKey, liftingResultsStorageKey, scheduleStorageKey } from './offline-storage-keys';
 import { storedLiftingResults } from './lifting-results-blob';
@@ -93,9 +92,8 @@ export const storedMeetData = Effect.fnUntraced(
   (work) => work.pipe(Effect.tapError(logged('Error getting meet data:'))),
 );
 
-export async function getLastSyncTime(meetId: MeetName): Promise<number | null> {
-  return (await promised(storedMeetData(meetId))).lastSyncTime || null;
-}
+export const lastSyncedAt = (meetId: MeetName) =>
+  storedMeetData(meetId).pipe(Effect.map(({ lastSyncTime }) => lastSyncTime || null));
 
 export const storedMeetResults = (meetId: MeetName) =>
   storedLiftingResults(liftingResultsStorageKey(meetId)).pipe(
