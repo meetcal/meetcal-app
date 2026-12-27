@@ -37,10 +37,10 @@ const busy = (reason: Exclude<BulkClaim, "claimed">) =>
 const handleDownload = (id: string, download: Effect.Effect<void, unknown>) =>
   Effect.runPromise(withOfflineItem(id, download.pipe(bugsAsFailures, Effect.catch(downloadFailed))));
 
-const handleDelete = (title: string, id: string, remove: Effect.Effect<void, unknown>) => {
+const handleDelete = (title: string, id: string, remove: Effect.Effect<unknown, unknown>) => {
   const activity = getOfflineActivity();
   if (activity.bulk || activity.items.has(id)) return;
-  const removal = remove.pipe(bugsAsFailures, Effect.catch(failed("Delete failed:", "Remove Failed", "Please try again.")));
+  const removal = remove.pipe(Effect.asVoid, bugsAsFailures, Effect.catch(failed("Delete failed:", "Remove Failed", "Please try again.")));
   Alert.alert("Remove Download", `Remove ${title} from this device?`, [
     { text: "Cancel", style: "cancel" },
     { text: "Remove", style: "destructive", onPress: () => Effect.runPromise(withOfflineItem(id, removal)) },

@@ -8,7 +8,7 @@ import { deferred, until } from "@/test-support/async";
 import { clearStorage, removeStoredItem, storeItem, storedItem, whileReadFails } from "@/test-support/stored";
 import { MEETS_LIST_CACHE_KEY } from "@/lib/database/meets-list-cache";
 import { makeEndedMeet, makeMeet } from "@/test-support/meets";
-import { getExplicitlyDownloadedMeetIds, clearExpiredDownloadedMeets, getMeetData, markMeetExplicitlyDownloaded, saveMeetAthletes } from "@/test-support/promised";
+import { getExplicitlyDownloadedMeetIds, clearExpiredDownloadedMeets, getMeetData, getStoredPackageEtag, markMeetExplicitlyDownloaded, saveMeetAthletes, savePackageEtag } from "@/test-support/promised";
 
 let mockTrustedNow: () => Date | null = () => new Date();
 let mockAwaitServerClock = async (): Promise<void> => {};
@@ -200,6 +200,29 @@ describe("downloaded meet expiry on the server's clock", () => {
     await expect(isMeetExplicitlyDownloadedFor(live.name)).resolves.toBe(true);
   });
 
+  it.each([
+    ["2026-05-20", "2026-07-03"],
+    ["2026-07-03", "2026-05-20"],
+    ["2026-05-20", ""],
+  ])("keeps an omitted download when its saved and previously listed dates are %j and %j", async (saved, listed) => {
+    mockTrustedNow = () => new Date("2026-06-20T12:00:00Z");
+    await markMeetExplicitlyDownloaded("Postponed", true, { endDate: saved });
+    listMeets([{ name: "Postponed", end: listed }]);
+
+    await clearExpiredDownloadedMeets(() => [makeMeet("Other")]);
+    await expect(isMeetExplicitlyDownloadedFor("Postponed")).resolves.toBe(true);
+    removeStoredItem(MEETS_LIST_CACHE_KEY);
+    await clearExpiredDownloadedMeets();
+    await expect(isMeetExplicitlyDownloadedFor("Postponed")).resolves.toBe(true);
+  });
+
+  it("does not need the disk list when the network lists every downloaded meet", async () => {
+    mockTrustedNow = () => new Date("2026-06-20T12:00:00Z");
+    await markMeetExplicitlyDownloaded("Ended", true, { endDate: "2026-08-01" });
+    await whileReadFails(MEETS_LIST_CACHE_KEY, () => clearExpiredDownloadedMeets(() => [makeEndedMeet("Ended")]));
+    await expect(isMeetExplicitlyDownloadedFor("Ended")).resolves.toBe(false);
+  });
+
   it("defers expiry when the cached dates cannot be read", async () => {
     const logged = jest.spyOn(console, "error").mockImplementation(() => {});
     await markMeetExplicitlyDownloaded("Postponed", true, { endDate: "2020-01-01" });
@@ -217,6 +240,7 @@ describe("downloaded meet expiry on the server's clock", () => {
       await markMeetExplicitlyDownloaded("Postponed", true, { endDate: "2020-01-01" });
       storeItem(MEETS_LIST_CACHE_KEY, damaged);
       await clearExpiredDownloadedMeets();
+      await clearExpiredDownloadedMeets(() => [makeMeet("Other")]);
       logged.mockRestore();
       await expect(isMeetExplicitlyDownloadedFor("Postponed")).resolves.toBe(true);
     },
@@ -260,6 +284,37 @@ describe("downloaded meet expiry on the server's clock", () => {
       await sweep;
     }
     await expect(isMeetExplicitlyDownloadedFor("Postponed")).resolves.toBe(true);
+  });
+
+  it.each(["postponed", "replaced", "damaged"])("keeps the whole package if the download is %s at the last registry read", async (change) => {
+    mockTrustedNow = () => new Date("2026-06-20T12:00:00Z");
+    const meet = "Postponed";
+    let current = [makeEndedMeet(meet)];
+    await saveMeetAthletes(meet, [athlete(meet)] as never);
+    await savePackageEtag(meet, '"original"');
+    await markMeetExplicitlyDownloaded(meet, true, { endDate: "2026-05-31" });
+    const key = "meetcal_explicit_meet_downloads";
+    const get = jest.mocked(AsyncStorage.getItem);
+    const read = get.getMockImplementation()!;
+    const logged = jest.spyOn(console, "error").mockImplementation(() => {});
+    get.mockImplementation(async (asked) => {
+      if (asked === key && isClearRunning(meet)) {
+        if (change === "postponed") current = [makeMeet(meet)];
+        if (change === "replaced") storeItem(key, JSON.stringify({ [meet]: { markedAt: 1, endDate: "2026-08-01" } }));
+        if (change === "damaged") storeItem(key, "{damaged");
+      }
+      return read(asked);
+    });
+    try {
+      await clearExpiredDownloadedMeets(() => current);
+    } finally {
+      get.mockImplementation(read);
+      logged.mockRestore();
+    }
+    await expect(getStoredPackageEtag(meet)).resolves.toBe('"original"');
+    await expect(getMeetData(meet)).resolves.toMatchObject({ athletes: [expect.objectContaining({ name: "Athlete Postponed" })] });
+    if (change === "damaged") expect(storedItem(key)).toBe("{damaged");
+    else await expect(isMeetExplicitlyDownloadedFor(meet)).resolves.toBe(true);
   });
 
   it("expires a meet the list says has ended even though the stored date is later", async () => {

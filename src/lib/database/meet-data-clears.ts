@@ -9,7 +9,7 @@ import { packageEtagCleared } from './package-etags';
 import { runHistoryClear, runMeetClear } from './offline-clears';
 import { inMeetTurn, offlineStore, storeUpdatedInTurn } from './offline-store-index';
 import { storedAthletes } from './meet-data-reads';
-import { allDownloadsForgotten, downloadedMeetIds, downloadForgotten, readableDownloadedMeetIds } from './meet-downloads-registry';
+import { allDownloadsForgotten, type CanRemoveDownload, downloadedMeetIds, downloadForgotten, readableDownloadedMeetIds } from './meet-downloads-registry';
 import { liftingResultsCleared } from './lifting-results-blob';
 import {
   athletesStorageKey,
@@ -24,7 +24,7 @@ import { removeAllStored } from './storage-batches';
 import { historyExclusiveToRosterPruned } from './athlete-history-clears';
 
 type MeetClearOptions = {
-  stillExpired?: () => boolean;
+  canRemove?: CanRemoveDownload;
   storageKeys?: readonly string[];
   pruneHistory?: boolean;
   downloadsForgotten?: boolean;
@@ -43,11 +43,10 @@ const rosterNamesToPrune = (meet: MeetName) =>
   );
 
 const meetDataRemoved = Effect.fnUntraced(function* (meet: MeetName, options: MeetClearOptions) {
-  if (options.stillExpired && !options.stillExpired()) return;
+  if (!options.downloadsForgotten && !(yield* downloadForgotten(meet, options.canRemove))) return false;
   yield* packageEtagCleared(meet);
   yield* meetYearBestsForgotten(meet);
   const rosterNames = options.pruneHistory === false ? [] : yield* rosterNamesToPrune(meet);
-  if (!options.downloadsForgotten) yield* downloadForgotten(meet);
   yield* removeStored(scheduleStorageKey(meet));
   yield* removeStored(athletesStorageKey(meet));
   yield* liftingResultsCleared(liftingResultsStorageKey(meet));
@@ -58,6 +57,7 @@ const meetDataRemoved = Effect.fnUntraced(function* (meet: MeetName, options: Me
   yield* storeUpdatedInTurn((store) => {
     delete store.meets[meet];
   });
+  return true;
 });
 
 export const meetDataCleared = (meet: MeetName, options: MeetClearOptions = {}) =>
@@ -101,7 +101,10 @@ const implicitMeetsCleared = Effect.fnUntraced(function* (exceptMeet: MeetName |
   const explicitlyDownloaded = yield* readableDownloadedMeetIds;
   for (const meetId of meetIds) {
     if (meetId === exceptMeet || explicitlyDownloaded.has(meetId) || skip(meetId)) continue;
-    yield* meetDataCleared(meetId, { storageKeys }).pipe(bugsAsFailures, Effect.catch(logged('Error clearing implicit meet:')));
+    yield* meetDataCleared(meetId, { storageKeys, canRemove: (entry) => !entry && !skip(meetId) }).pipe(
+      bugsAsFailures,
+      Effect.catch(logged('Error clearing implicit meet:')),
+    );
   }
 });
 

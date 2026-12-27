@@ -85,7 +85,7 @@ export const saveMeetLiftingResults = promising(meetLiftingResultsSaved);
 export const getMeetLiftingResults = promising(storedMeetResults);
 export const clearAllAthleteHistory = promising(() => allAthleteHistoryCleared);
 export const clearAllMeetData = promising(() => everyMeetCleared);
-export const clearMeetData = promising(meetDataCleared);
+export const clearMeetData = promising((meet: string) => meetDataCleared(meet).pipe(Effect.asVoid));
 export const clearBrowseCaches = promising(() => browseCachesCleared);
 export const getExplicitlyDownloadedMeetIds = promising(() => downloadedMeetIds);
 export const clearImplicitMeetData = promising(implicitMeetDataCleared);
@@ -94,7 +94,7 @@ export const pruneOrphanedAthleteHistory = promising(orphanedHistoryPruned);
 export const touchMeetAccess = promising(meetAccessTouched);
 export const clearCachedMeetsList = promising(() => cachedMeetsListCleared);
 export const markMeetExplicitlyDownloaded = (meet: string, downloaded: boolean, options?: { endDate?: string }) =>
-  promised(downloaded ? downloadRecorded(meet, options?.endDate) : downloadForgotten(meet));
+  promised(downloaded ? downloadRecorded(meet, options?.endDate) : downloadForgotten(meet).pipe(Effect.asVoid));
 export const isMeetExplicitlyDownloaded = promising(explicitlyDownloaded);
 export const clearExpiredDownloadedMeets = promising(expiredDownloadsCleared);
 export const getExplicitMeetDownloadEntries = promising(() => recordedDownloads);

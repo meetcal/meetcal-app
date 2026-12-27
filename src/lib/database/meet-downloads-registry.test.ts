@@ -1,7 +1,7 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 
 import type { MeetName } from "@/data/types/meet";
-import { allDownloadsForgotten, downloadEndDatesUpdated } from "@/lib/database/meet-downloads-registry";
+import { allDownloadsForgotten, downloadEndDatesUpdated, storedDownloads } from "@/lib/database/meet-downloads-registry";
 import { initStore } from "@/lib/database/offline-store-index";
 import { promised } from "@/lib/effects";
 import { clearStorage, storedItem, storeItem, whileFirstReads } from "@/test-support/stored";
@@ -46,8 +46,9 @@ describe("explicit meet downloads", () => {
 
   it("keeps a download marked while end dates are updated", async () => {
     await markMeetExplicitlyDownloaded("Meet A" as MeetName, true);
+    const snapshot = await promised(storedDownloads);
     await whileFirstReads(
-      () => promised(downloadEndDatesUpdated(() => new Map([["Meet A", "2026-06-21"]]))),
+      () => promised(downloadEndDatesUpdated(() => new Map([["Meet A", "2026-06-21"]]), snapshot)),
       () => markMeetExplicitlyDownloaded("Meet B" as MeetName, true),
     );
     await expect(getExplicitMeetDownloadEntries()).resolves.toEqual([{ meet: "Meet A", endDate: "2026-06-21" }, { meet: "Meet B" }]);
@@ -56,6 +57,13 @@ describe("explicit meet downloads", () => {
   it("forgets every download, along with one being marked", async () => {
     await whileFirstReads(() => markMeetExplicitlyDownloaded("Meet A" as MeetName, true), () => promised(allDownloadsForgotten));
     await expect(getExplicitlyDownloadedMeetIds()).resolves.toEqual(new Set());
+  });
+
+  it("does not replace end dates of downloads added after the sweep started", async () => {
+    const snapshot = await promised(storedDownloads);
+    await markMeetExplicitlyDownloaded("New", true, { endDate: "2026-07-03" });
+    await promised(downloadEndDatesUpdated(() => new Map([["New", "2026-05-20"]]), snapshot));
+    await expect(getExplicitMeetDownloadEntries()).resolves.toEqual([{ meet: "New", endDate: "2026-07-03" }]);
   });
 
   it("counts a meet as not downloaded while the list cannot be read, and logs why", async () => {

@@ -213,6 +213,16 @@ describe("clearCachedMeetData", () => {
     expect(getOfflineActivity().bulk).toBeNull();
   });
 
+  it("restores a postponement from disk when the network lists only other meets", async () => {
+    mockTrustedNow = new Date("2026-06-20T12:00:00Z");
+    const meet = makeMeet("Postponed");
+    await markMeetExplicitlyDownloaded(meet.name, true, { endDate: "2026-05-31" });
+    await setCachedMeets([meet]);
+
+    await expect(clearCachedMeetData(deps({ currentMeets: () => [makeMeet("Other")] }))).resolves.toEqual({ status: "cleared" });
+    await expect(getExplicitMeetDownloadEntries()).resolves.toEqual([{ meet: meet.name, endDate: meet.dates.end }]);
+  });
+
   it("rebuilds a damaged meet list without dropping a download based on obsolete dates", async () => {
     mockTrustedNow = new Date("2026-06-20T12:00:00Z");
     await markMeetExplicitlyDownloaded("Postponed", true, { endDate: "2026-05-31" });

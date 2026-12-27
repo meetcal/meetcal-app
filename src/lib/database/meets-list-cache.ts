@@ -2,6 +2,7 @@ import * as Effect from 'effect/Effect';
 
 import type { Meet } from '@/data/types/meet';
 import { decoding, loggedAs, storedText, storeJson } from '@/lib/device-storage';
+import { toMeetCalendarDate } from '@/utils/dateTime';
 import { isValidTimeZone } from '@/utils/timezone';
 
 export const MEETS_LIST_CACHE_KEY = '@meets_list_cache_v1';
@@ -59,12 +60,38 @@ export function liveEndDates(currentMeets?: CurrentMeets): CurrentEndDates {
 
 export const listedEndDates = readList.pipe(Effect.map((list) => list?.complete ? endDatesOf(list.meets) : null));
 
-export const downloadDates = Effect.fnUntraced(function* (currentMeets?: CurrentMeets) {
+function lastKnownEnd(listed: string, saved?: string) {
+  if (saved === undefined) return listed;
+  const previous = toMeetCalendarDate(listed);
+  const recorded = toMeetCalendarDate(saved);
+  if (!previous || !recorded) return '';
+  return previous < recorded ? saved : listed;
+}
+
+export const downloadDates = Effect.fnUntraced(function* (
+  downloads: readonly { meet: string; endDate?: string }[],
+  currentMeets?: CurrentMeets,
+) {
   const live = liveEndDates(currentMeets);
-  const initial = live() ?? (yield* listedEndDates);
-  const current = () => live() ?? initial;
-  const endOf = (meet: string, saved?: string) => current()?.get(meet) ?? initial?.get(meet) ?? saved;
-  return { current, endOf };
+  const coversDownloads = (dates: ReadonlyMap<string, string> | null) => downloads.every(({ meet }) => dates?.has(meet));
+  const initial = live();
+  const cached = coversDownloads(initial) ? initial : yield* listedEndDates;
+  const known = new Map(initial);
+  if (cached) {
+    for (const { meet, endDate } of downloads) {
+      const listed = cached.get(meet);
+      if (listed !== undefined && !known.has(meet)) known.set(meet, initial ? lastKnownEnd(listed, endDate) : listed);
+    }
+  }
+  let previous = initial;
+  return (): ReadonlyMap<string, string> | null => {
+    const latest = live();
+    if (latest && latest !== previous) {
+      for (const [meet, end] of latest) known.set(meet, end);
+      previous = latest;
+    }
+    return cached || coversDownloads(known) ? known : null;
+  };
 });
 
 export const meetsListSaved = (meets: Meet[]) => storeJson(MEETS_LIST_CACHE_KEY, meets);

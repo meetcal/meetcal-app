@@ -20,6 +20,8 @@ type ExplicitMeetDownloadEntry = {
 
 type ExplicitMeetDownloads = Record<string, ExplicitMeetDownloadEntry>;
 
+export type CanRemoveDownload = (entry: ExplicitMeetDownloadEntry | undefined) => boolean;
+
 const downloadedUntil = (endDate: string | undefined): ExplicitMeetDownloadEntry => ({
   markedAt: Date.now(),
   ...(endDate ? { endDate } : {}),
@@ -78,15 +80,18 @@ const downloadAdded = Effect.fnUntraced(function* (meetId: MeetName, endDate: st
   yield* storeJson(EXPLICIT_MEET_DOWNLOADS_KEY, downloads);
 });
 
-const downloadRemoved = Effect.fnUntraced(function* (meetId: MeetName) {
+const downloadRemoved = Effect.fnUntraced(function* (meetId: MeetName, canRemove?: CanRemoveDownload) {
   const downloads = yield* readableDownloads;
+  if (canRemove && !canRemove(downloads[meetId])) return false;
+  if (!downloads[meetId]) return true;
   delete downloads[meetId];
   yield* storeJson(EXPLICIT_MEET_DOWNLOADS_KEY, downloads);
+  return true;
 });
 
-export const downloadForgotten = (meetId: MeetName) =>
-  inTurn(explicitDownloadsWrites, downloadRemoved(meetId)).pipe(
-    Effect.catchTag('StoredUnreadable', logged('Left the damaged list of downloads as it is:')),
+export const downloadForgotten = (meetId: MeetName, canRemove?: CanRemoveDownload) =>
+  inTurn(explicitDownloadsWrites, downloadRemoved(meetId, canRemove)).pipe(
+    Effect.catchTag('StoredUnreadable', loggedAs(!canRemove, 'Left the damaged list of downloads as it is:')),
   );
 
 export const downloadRecorded = (meetId: MeetName, endDate?: string, current?: CurrentEndDates) =>
@@ -94,22 +99,22 @@ export const downloadRecorded = (meetId: MeetName, endDate?: string, current?: C
 
 export const allDownloadsForgotten = inTurn(explicitDownloadsWrites, removeStored(EXPLICIT_MEET_DOWNLOADS_KEY));
 
-const endDatesUpdated = Effect.fnUntraced(function* (current: CurrentEndDates) {
+const endDatesUpdated = Effect.fnUntraced(function* (current: CurrentEndDates, snapshot: ExplicitMeetDownloads) {
   const downloads = yield* storedDownloads;
   const endDates = current();
   if (!endDates) return;
   let changed = false;
   for (const [meetId, endDate] of endDates) {
     const entry = downloads[meetId];
-    if (!entry || entry.endDate === endDate) continue;
+    if (!entry || entry.markedAt !== snapshot[meetId]?.markedAt || entry.endDate === endDate) continue;
     downloads[meetId] = { ...entry, endDate };
     changed = true;
   }
   if (changed) yield* storeJson(EXPLICIT_MEET_DOWNLOADS_KEY, downloads);
 });
 
-export const downloadEndDatesUpdated = (current: CurrentEndDates) =>
-  inTurn(explicitDownloadsWrites, endDatesUpdated(current));
+export const downloadEndDatesUpdated = (current: CurrentEndDates, snapshot: ExplicitMeetDownloads) =>
+  inTurn(explicitDownloadsWrites, endDatesUpdated(current, snapshot));
 
 export const explicitlyDownloaded = (meetId: MeetName) =>
   downloadsRebuiltIfDamaged.pipe(
@@ -125,6 +130,7 @@ export const recoveredMeetIds = downloadsRebuiltIfDamaged.pipe(Effect.map(meetId
 
 export const readableDownloadedMeetIds = readableDownloads.pipe(Effect.map(meetIdsOf));
 
-export const recordedDownloads = downloadsRebuiltIfDamaged.pipe(
-  Effect.map((downloads) => Object.entries(downloads).map(([meet, { endDate }]) => ({ meet: meet as MeetName, endDate }))),
-);
+export const downloadEntries = (downloads: ExplicitMeetDownloads) =>
+  Object.entries(downloads).map(([meet, { endDate }]) => ({ meet: meet as MeetName, endDate }));
+
+export const recordedDownloads = downloadsRebuiltIfDamaged.pipe(Effect.map(downloadEntries));
