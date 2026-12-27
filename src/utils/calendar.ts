@@ -1,10 +1,9 @@
-import AsyncStorage from "@react-native-async-storage/async-storage";
 import * as Data from "effect/Data";
 import * as Effect from "effect/Effect";
 import * as Calendar from "expo-calendar/legacy";
 import { Platform } from "react-native";
 import { createWriteChain, inTurn } from "@/lib/data/write-chain";
-import { decoding, logged, loggedAs, removeStored, storage, storedText, storeJson } from "@/lib/device-storage";
+import { decoding, logged, loggedAs, removeStored, storedText, storeJson, storeText } from "@/lib/device-storage";
 import { bugsAsFailures, caught, thrownError, type Caught } from "@/lib/effects";
 import { isRecord } from "@/lib/is-record";
 import { MeetName } from "@/data/types/meet";
@@ -222,7 +221,7 @@ export const writableCalendars = eventCalendars.pipe(
 );
 
 export const preferredCalendarSaved = (calendarId: string) =>
-  storage(() => AsyncStorage.setItem(PREFERRED_ANDROID_CALENDAR_ID_KEY, calendarId));
+  storeText(PREFERRED_ANDROID_CALENDAR_ID_KEY, calendarId);
 
 export const preferredCalendarCleared = removeStored(PREFERRED_ANDROID_CALENDAR_ID_KEY);
 

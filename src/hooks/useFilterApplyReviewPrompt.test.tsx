@@ -43,4 +43,15 @@ describe("useFilterApplyReviewPrompt", () => {
     await flushEffects();
     expect(StoreReview.requestReview).not.toHaveBeenCalled();
   });
+
+  it("does not record a prompt the store could not show", async () => {
+    await AsyncStorage.setItem(REVIEW_COUNT_KEY, "4");
+    jest.mocked(StoreReview.isAvailableAsync).mockResolvedValueOnce(false);
+    const track = renderHook(useFilterApplyReviewPrompt);
+    await flushEffects();
+    act(() => track.current());
+    await flushEffects();
+    expect(await AsyncStorage.getItem(REVIEW_COUNT_KEY)).toBe("5");
+    expect(await AsyncStorage.getItem(REVIEW_PROMPTED_KEY)).toBeNull();
+  });
 });

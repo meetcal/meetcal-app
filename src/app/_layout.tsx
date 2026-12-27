@@ -56,7 +56,8 @@ import { useDataWidgetRefresh } from "@/hooks/useDataWidgetRefresh";
 import { useServerDataAccess } from "@/hooks/useServerDataAccess";
 import { useSiriToken } from "@/hooks/useSiriToken";
 import { useVerifiedAuthCache } from "@/hooks/useVerifiedAuthCache";
-import { checkOnboardingComplete } from "@/lib/onboarding";
+import { pushPermissionAskedAfterFirstPaint } from "@/lib/push-permission";
+import { useLatestRun } from "@/hooks/useLatestRun";
 import { isMaestroE2E } from "@/lib/e2e";
 import { ROOT_STACK_SETTINGS } from "@/lib/root-navigation";
 import { splashGate } from "@/lib/startup-splash";
@@ -177,7 +178,6 @@ setScreenTimingSender((event, properties) => {
 
 if (isMaestroE2E()) LogBox.ignoreAllLogs();
 
-const PUSH_PERMISSION_PROMPT_DELAY_MS = 8000;
 
 const ONESIGNAL_APP_ID =
   process.env.EXPO_PUBLIC_ONESIGNAL_APP_ID ??
@@ -337,23 +337,12 @@ function RootLayoutContent() {
     };
   }, [isUserLoaded, user?.id, user?.primaryEmailAddress?.emailAddress]);
 
-  useEffect(() => {
-    let cancelled = false;
-    const onboardingDoneAtLaunch = checkOnboardingComplete();
-    const requestPermissionAfterFirstPaint = setTimeout(() => {
-      void onboardingDoneAtLaunch.then((completed) => {
-        if (cancelled || !completed) return;
-        OneSignal.Notifications.requestPermission(false).catch((error) => {
-          console.warn("OneSignal permission request failed:", error);
-        });
-      });
-    }, PUSH_PERMISSION_PROMPT_DELAY_MS);
+  const { run: askForPushPermission, stop: stopAskingForPushPermission } = useLatestRun();
 
-    return () => {
-      cancelled = true;
-      clearTimeout(requestPermissionAfterFirstPaint);
-    };
-  }, []);
+  useEffect(() => {
+    void askForPushPermission(pushPermissionAskedAfterFirstPaint);
+    return stopAskingForPushPermission;
+  }, [askForPushPermission, stopAskingForPushPermission]);
 
   useEffect(() => {
     const handleOneSignalClick = (event: unknown) => {

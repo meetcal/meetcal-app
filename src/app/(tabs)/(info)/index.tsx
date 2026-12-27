@@ -4,8 +4,8 @@ import ListButton from "@/components/info/ListButton";
 import SectionTitle from "@/components/info/SectionTitle";
 import { OnboardingView } from "@/components/schedule/OnboardingView";
 import {
-  resetVersionAnnouncement,
   VersionAnnouncement,
+  versionAnnouncementReset,
 } from "@/components/schedule/VersionAnnouncement";
 import { ThemedView } from "@/components/ui/ThemedView";
 import { showToast } from "@/lib/toast";
@@ -16,9 +16,10 @@ import {
 import { useSelectedMeet } from "@/contexts/SelectedMeetContext";
 import { useAppColors } from "@/hooks/useAppColors";
 import { useAuthGuard } from "@/hooks/useAuthGuard";
-import { resetOnboarding } from "@/lib/onboarding";
+import { onboardingReset } from "@/lib/onboarding";
 import { PREMIUM_SIGN_IN_MESSAGE } from "@/lib/premium-access";
 import * as Sentry from '@sentry/react-native';
+import * as Effect from "effect/Effect";
 import { type Href, Stack, useRouter } from "expo-router";
 import { useCallback, useState } from "react";
 import { ScrollView, StyleSheet, View } from "react-native";
@@ -161,16 +162,16 @@ export default function InfoScreen() {
             <View style={[styles.card, { backgroundColor: colors.card }]}>
               <ListButton
                 title="Show Onboarding"
-                onPress={async () => {
-                  await resetOnboarding();
-                  setShowOnboarding(true);
+                onPress={() => {
+                  Effect.runFork(onboardingReset.pipe(Effect.map(() => setShowOnboarding(true))));
                 }}
               />
               <ListButton
                 title="Show Version Announcement"
-                onPress={async () => {
-                  await resetVersionAnnouncement();
-                  setVersionAnnouncementKey((prev) => prev + 1);
+                onPress={() => {
+                  Effect.runFork(
+                    versionAnnouncementReset.pipe(Effect.map(() => setVersionAnnouncementKey((prev) => prev + 1))),
+                  );
                 }}
               />
               <ListButton

@@ -24,7 +24,7 @@ jest.mock("@/components/schedule/OnboardingView", () => {
 });
 jest.mock("@/lib/onboarding", () => ({
   ...jest.requireActual<typeof import("@/lib/onboarding")>("@/lib/onboarding"),
-  checkOnboardingComplete: jest.fn(async () => false),
+  onboardingComplete: jest.requireActual<typeof import("effect/Effect")>("effect/Effect").succeed(false),
 }));
 jest.mock("@/components/schedule/ScheduleSkeleton", () => {
   const { Text: MockText } = jest.requireActual<typeof import("react-native")>("react-native");

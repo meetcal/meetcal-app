@@ -1,8 +1,7 @@
-import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Data from 'effect/Data';
 import * as Effect from 'effect/Effect';
 
-import { logged, storage, storedText } from '@/lib/device-storage';
+import { logged, storedText, storeText } from '@/lib/device-storage';
 import { bugsAsFailures, promised } from '@/lib/effects';
 import { readRecordsData, readRecordsDataByKey, readStringList } from './cached-shapes';
 import { createMutableResource } from '@/lib/data/mutable-resource';
@@ -104,7 +103,7 @@ export function wsoToShow(current: string, remembered: string | null, available:
 }
 
 const wsoRemembered = (wso: string) =>
-  storage(() => AsyncStorage.setItem(LAST_WSO_STORAGE_KEY, wso)).pipe(Effect.catch(logged('Could not remember the WSO', 'warn')));
+  storeText(LAST_WSO_STORAGE_KEY, wso).pipe(Effect.catch(logged('Could not remember the WSO', 'warn')));
 
 export async function rememberWso(wso: string): Promise<void> {
   if (wso.trim().length > 0) await promised(wsoRemembered(wso));

@@ -1,53 +1,42 @@
-import AsyncStorage from "@react-native-async-storage/async-storage";
+import * as Effect from "effect/Effect";
+
 import {
   CURRENT_VERSION,
   parseSeenVersions,
   VERSION_ANNOUNCEMENT_KEY,
 } from "@/config/version-announcements";
+import { logged, loggedAs, removeStored, storedText, storeJson, storeText } from "@/lib/device-storage";
 
 const ONBOARDING_COMPLETED_KEY = "@onboarding_completed";
 
 export const ONBOARDING_PAGE_COUNT = 9;
 
-export async function checkOnboardingComplete(): Promise<boolean> {
-  try {
-    const completed = await AsyncStorage.getItem(ONBOARDING_COMPLETED_KEY);
-    return completed === "true";
-  } catch (error) {
-    console.error("Error checking onboarding status:", error);
-    return false;
-  }
-}
+export const onboardingComplete = storedText(ONBOARDING_COMPLETED_KEY).pipe(
+  Effect.map((completed) => completed === "true"),
+  Effect.catch(loggedAs(false, "Error checking onboarding status:")),
+);
 
-export async function resetOnboarding(): Promise<void> {
-  try {
-    await AsyncStorage.removeItem(ONBOARDING_COMPLETED_KEY);
-  } catch (error) {
-    console.error("Error resetting onboarding:", error);
-  }
-}
+export const onboardingReset = removeStored(ONBOARDING_COMPLETED_KEY).pipe(
+  Effect.catch(logged("Error resetting onboarding:")),
+);
 
-export async function markVersionAnnouncementSeen(
-  version: string = CURRENT_VERSION,
-): Promise<void> {
-  const stored = await AsyncStorage.getItem(VERSION_ANNOUNCEMENT_KEY);
-  const seenVersions = parseSeenVersions(stored);
-  if (!seenVersions.includes(version)) {
-    await AsyncStorage.setItem(
-      VERSION_ANNOUNCEMENT_KEY,
-      JSON.stringify([...seenVersions, version]),
-    );
-  }
-}
+const seenVersions = storedText(VERSION_ANNOUNCEMENT_KEY).pipe(Effect.map(parseSeenVersions));
 
-export async function completeOnboarding(): Promise<void> {
-  await AsyncStorage.setItem(ONBOARDING_COMPLETED_KEY, "true");
-  try {
-    await markVersionAnnouncementSeen();
-  } catch (error) {
-    console.error("Error marking version announcement seen:", error);
-  }
-}
+export const announcementSeen = (version: string) =>
+  seenVersions.pipe(Effect.map((seen) => seen.includes(version)));
+
+export const announcementMarkedSeen = Effect.fnUntraced(function* (version: string) {
+  const seen = yield* seenVersions;
+  if (!seen.includes(version)) yield* storeJson(VERSION_ANNOUNCEMENT_KEY, [...seen, version]);
+});
+
+export const onboardingFinished = storeText(ONBOARDING_COMPLETED_KEY, "true").pipe(
+  Effect.andThen(
+    announcementMarkedSeen(CURRENT_VERSION).pipe(
+      Effect.catch(logged("Error marking version announcement seen:")),
+    ),
+  ),
+);
 
 export function onboardingSkipAction(page: number): { kind: "page"; page: number } | { kind: "finish" } {
   return page < ONBOARDING_PAGE_COUNT

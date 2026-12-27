@@ -4,16 +4,21 @@ import * as StoreReview from "expo-store-review";
 import {
   FIRST_SAVE_KEY,
   FIRST_SAVE_REVIEW_SHOWN_KEY,
-  loadReviewPromptState,
   parseReviewPromptState,
   REVIEW_COUNT_KEY,
   REVIEW_COUNTS,
   REVIEW_PROMPTED_KEY,
-  requestReviewAfterFirstSave,
-  requestStoreReview,
+  reviewPromptState,
+  reviewRequestedAfterFirstSave,
   shouldRequestFirstSaveReview,
   shouldRequestReview,
+  storeReviewRequested,
 } from "@/lib/review-prompt";
+import { promising } from "@/test-support/promising";
+
+const loadReviewPromptState = promising(() => reviewPromptState);
+const requestReviewAfterFirstSave = promising(() => reviewRequestedAfterFirstSave);
+const requestStoreReview = promising(() => storeReviewRequested);
 
 jest.mock("expo-store-review", () => ({
   isAvailableAsync: jest.fn(async () => true),
@@ -25,7 +30,7 @@ beforeEach(async () => {
   await AsyncStorage.clear();
 });
 
-describe("loadReviewPromptState", () => {
+describe("reviewPromptState", () => {
   it("reads both persisted values", async () => {
     await AsyncStorage.setItem(REVIEW_COUNT_KEY, "7");
     await AsyncStorage.setItem(REVIEW_PROMPTED_KEY, "[5]");
@@ -36,7 +41,7 @@ describe("loadReviewPromptState", () => {
   });
 });
 
-describe("requestStoreReview", () => {
+describe("storeReviewRequested", () => {
   it("never rejects", async () => {
     const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
     jest.mocked(StoreReview.requestReview).mockRejectedValueOnce(new Error("no"));
@@ -45,7 +50,7 @@ describe("requestStoreReview", () => {
   });
 });
 
-describe("requestReviewAfterFirstSave", () => {
+describe("reviewRequestedAfterFirstSave", () => {
   it("asks once, on the first save, and remembers both flags", async () => {
     expect(shouldRequestFirstSaveReview(null, null)).toBe(true);
     await requestReviewAfterFirstSave();
