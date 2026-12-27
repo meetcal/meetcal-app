@@ -1,7 +1,7 @@
 import { startupTiming } from "@/lib/startup-timing";
 import { currentNetworkType, deviceFacts } from "@/lib/device-facts";
 import { setScreenTimingSender } from "@/lib/screen-timing";
-import { ClerkProvider, useUser } from "@clerk/expo";
+import { ClerkProvider } from "@clerk/expo";
 import { tokenCache } from "@clerk/expo/token-cache";
 import {
   DarkTheme,
@@ -42,8 +42,6 @@ import {
   useTheme,
 } from "@/contexts/ThemeContext";
 import { posthog } from "@/lib/posthog";
-import { promised } from "@/lib/effects";
-import { signedInToPurchases, signedOutOfPurchases } from "@/lib/purchases-account";
 import {
   getNotificationDeepLink,
   getOneSignalDeepLink,
@@ -52,6 +50,7 @@ import {
 } from "@/utils/deepLinks";
 import { tagOneSignalUserAsMeetCal } from "@/utils/oneSignalAppTag";
 import * as Sentry from '@sentry/react-native';
+import { useAccountServices } from "@/hooks/useAccountServices";
 import { useDataWidgetRefresh } from "@/hooks/useDataWidgetRefresh";
 import { useServerDataAccess } from "@/hooks/useServerDataAccess";
 import { useSiriToken } from "@/hooks/useSiriToken";
@@ -62,12 +61,6 @@ import { isMaestroE2E } from "@/lib/e2e";
 import { ROOT_STACK_SETTINGS } from "@/lib/root-navigation";
 import { splashGate } from "@/lib/startup-splash";
 import { usesNativeTabs } from "@/lib/tab-bar-layout";
-import {
-  confirmRevenueCatIdentity,
-  forgetRevenueCatIdentity,
-  hasSubscriptionEntitlement,
-  paywallRouteFor,
-} from "@/lib/premium-intent";
 
 export const unstable_settings = ROOT_STACK_SETTINGS;
 
@@ -229,11 +222,6 @@ export default Sentry.wrap(function RootLayout() {
 
 function RootLayoutContent() {
   const { currentTheme } = useTheme();
-  const {
-    isLoaded: isUserLoaded,
-    user,
-  } = useUser();
-
   useDataWidgetRefresh();
 
   useServerDataAccess();
@@ -256,85 +244,7 @@ function RootLayoutContent() {
     });
   }, []);
 
-  useEffect(() => {
-    if (!isUserLoaded) {
-      return;
-    }
-
-    let cancelled = false;
-    let listenerAdded = false;
-
-    const syncOneSignalIdToRevenueCat = async (userState?: {
-      current: { externalId?: string; onesignalId?: string };
-    }) => {
-      const externalId =
-        userState?.current.externalId ?? (await OneSignal.User.getExternalId());
-      const oneSignalId =
-        userState?.current.onesignalId ??
-        (await OneSignal.User.getOnesignalId());
-
-      if (!cancelled && externalId === user?.id && oneSignalId) {
-        await Purchases.setAttributes({
-          $onesignalUserId: oneSignalId,
-        });
-      }
-    };
-
-    const handleOneSignalUserChange = (state: {
-      current: { externalId?: string; onesignalId?: string };
-    }) => {
-      syncOneSignalIdToRevenueCat(state).catch((error) => {
-        console.error("Error syncing OneSignal ID to RevenueCat:", error);
-      });
-    };
-
-    const syncUser = async () => {
-      try {
-        forgetRevenueCatIdentity();
-        if (user?.id) {
-          const userId = user.id;
-          const customerInfo = await promised(signedInToPurchases(userId, () => !cancelled));
-          if (customerInfo === null) return;
-          const paywall = confirmRevenueCatIdentity(
-            userId,
-            hasSubscriptionEntitlement(customerInfo),
-          );
-          if (paywall) router.push(paywallRouteFor(paywall));
-
-          const email = user.primaryEmailAddress?.emailAddress;
-          if (email) {
-            await Purchases.setEmail(email);
-          }
-
-          if (cancelled) return;
-          OneSignal.User.addEventListener("change", handleOneSignalUserChange);
-          listenerAdded = true;
-          OneSignal.login(user.id);
-          tagOneSignalUserAsMeetCal();
-          if (email) {
-            OneSignal.User.addEmail(email);
-          }
-
-          await syncOneSignalIdToRevenueCat();
-        } else {
-          OneSignal.logout();
-          tagOneSignalUserAsMeetCal();
-          await promised(signedOutOfPurchases(() => !cancelled));
-        }
-      } catch (error) {
-        console.error("Error syncing authenticated user services:", error);
-      }
-    };
-
-    void syncUser();
-
-    return () => {
-      cancelled = true;
-      if (listenerAdded) {
-        OneSignal.User.removeEventListener("change", handleOneSignalUserChange);
-      }
-    };
-  }, [isUserLoaded, user?.id, user?.primaryEmailAddress?.emailAddress]);
+  useAccountServices();
 
   const { run: askForPushPermission, stop: stopAskingForPushPermission } = useLatestRun();
 
