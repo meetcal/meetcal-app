@@ -31,10 +31,12 @@ export function downloadsToRefresh(saved: Effect.Success<ReturnType<typeof saved
   if (!saved) return [];
   const { downloads, dates } = saved;
   const now = getTrustedNow()?.getTime();
-  return downloads.flatMap(({ meet, endDate: original }) => {
+  return downloads.flatMap((previous) => {
+    const { meet, endDate: original, fromSchedule } = previous;
     const endDate = dates.endOf(meet, original);
     if (now !== undefined && endDate && hasMeetEnded(endDate, now)) return [];
-    return [{ name: meet, endDate: endDate ?? original, currentDates: dates.current }];
+    const savedEndDate = fromSchedule ? dates.current()?.get(meet) : endDate ?? original;
+    return [{ name: meet, endDate: savedEndDate, currentDates: dates.live, previous }];
   });
 }
 

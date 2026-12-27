@@ -101,7 +101,7 @@ export const downloadDates = Effect.fnUntraced(function* (
     return known;
   };
   const endOf = (meet: string, saved?: string) => current()?.get(meet) ?? (cached ? saved : undefined);
-  return { current, endOf };
+  return { current, endOf, live };
 });
 
 export const meetsListSaved = (meets: Meet[]) => storeJson(MEETS_LIST_CACHE_KEY, meets);

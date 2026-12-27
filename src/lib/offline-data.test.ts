@@ -3,22 +3,28 @@ import * as AtomRegistry from 'effect/reactivity/AtomRegistry';
 
 import { setApiTransportForTests } from '@/lib/api/transport';
 import { meetDownloaded } from '@/lib/database/offline-datasets';
+import { withDownloadDates } from '@/lib/database/meet-downloads-registry';
+import { meetsListSaved } from '@/lib/database/meets-list-cache';
 import { promised } from '@/lib/effects';
 import { offlineData, savedDownloadsRefreshed } from '@/lib/offline-data';
-import { installMeetServer } from '@/test-support/meet-server';
+import { installMeetServer, taggedPackage } from '@/test-support/meet-server';
 import { makeEndedMeet, makeMeet } from '@/test-support/meets';
-import { clearExpiredDownloadedMeets, getExplicitMeetDownloadEntries, markMeetExplicitlyDownloaded, setCachedMeets } from '@/test-support/promised';
+import { clearExpiredDownloadedMeets, getExplicitMeetDownloadEntries, markMeetExplicitlyDownloaded, savePackageEtag, setCachedMeets } from '@/test-support/promised';
 import { clearStorage, storeItem } from '@/test-support/stored';
+import { storeSchedule } from '@/test-support/stored-schedule';
 import { subscribeTestUser } from '@/test-support/subscriber';
 import { getMeetDownloadId } from '@/utils/offline';
+
+let mockNow: Date | null;
 
 jest.mock('@/lib/networkUtils', () => ({ isNetworkAvailable: async () => true }));
 jest.mock('@/lib/api/server-clock', () => ({
   ...jest.requireActual('@/lib/api/server-clock'),
-  ...jest.requireActual<typeof import('@/test-support/mocked-clock')>('@/test-support/mocked-clock').mockedServerClock(() => new Date('2026-06-20T12:00:00Z')),
+  ...jest.requireActual<typeof import('@/test-support/mocked-clock')>('@/test-support/mocked-clock').mockedServerClock(() => mockNow),
 }));
 
 beforeEach(() => {
+  mockNow = new Date('2026-06-20T12:00:00Z');
   clearStorage();
   subscribeTestUser();
   jest.spyOn(console, 'error').mockImplementation(() => {});
@@ -53,6 +59,62 @@ it('refreshes a saved meet missing from the list, preserving its end date and sk
 
   await expect(promised(savedDownloadsRefreshed(() => []))).resolves.toMatchObject({ refreshed: ['Missing'], failed: [] });
   await expect(getExplicitMeetDownloadEntries()).resolves.toContainEqual({ meet: 'Missing', endDate: '2026-06-30' });
+});
+
+it('never saves an incomplete recovered schedule as an expiry date while the clock is unavailable', async () => {
+  mockNow = null;
+  await savePackageEtag('Recovered', '"old"');
+  await storeSchedule('Recovered', [{ date: 'Sunday, May 31', fullDate: '2026-05-31', sessions: [] }]);
+  storeItem('meetcal_explicit_meet_downloads', '{damaged');
+  await expect(promised(savedDownloadsRefreshed(() => [makeMeet('Other')]))).resolves.toMatchObject({ refreshed: ['Recovered'] });
+  mockNow = new Date('2026-06-20T12:00:00Z');
+  await clearExpiredDownloadedMeets();
+  await expect(getExplicitMeetDownloadEntries()).resolves.toEqual([{ meet: 'Recovered' }]);
+});
+
+it.each(['2026-07-20', ''])('keeps the new date %j after a second list omits the meet during refresh', async (end) => {
+  const meet = makeMeet('Moved');
+  await markMeetExplicitlyDownloaded(meet.name, true, { endDate: meet.dates.end });
+  let live = [meet];
+  installMeetServer({
+    packageForMeet: async () => {
+      live = [{ ...meet, dates: { start: '2026-07-18', end } }];
+      await promised(withDownloadDates(live, meetsListSaved(live)));
+      live = [makeMeet('Other')];
+      await promised(withDownloadDates(live, meetsListSaved(live)));
+      return taggedPackage([]);
+    },
+  });
+  await expect(promised(savedDownloadsRefreshed(() => live))).resolves.toMatchObject({ refreshed: [meet.name] });
+  mockNow = new Date('2026-06-25T12:00:00Z');
+  await clearExpiredDownloadedMeets(() => live);
+  await expect(getExplicitMeetDownloadEntries()).resolves.toEqual([{ meet: meet.name, endDate: end || undefined }]);
+});
+
+it('keeps a postponement visible only in memory if a later list omits it during refresh', async () => {
+  const meet = makeMeet('Postponed');
+  await markMeetExplicitlyDownloaded(meet.name, true, { endDate: meet.dates.end });
+  await promised(withDownloadDates([meet], meetsListSaved([meet])));
+  let live = [{ ...meet, dates: { start: '2026-07-18', end: '2026-07-20' } }];
+  installMeetServer({
+    packageForMeet: () => {
+      live = [makeMeet('Other')];
+      return taggedPackage([]);
+    },
+  });
+  await expect(promised(savedDownloadsRefreshed(() => live))).resolves.toMatchObject({ refreshed: [meet.name] });
+  mockNow = new Date('2026-06-25T12:00:00Z');
+  await clearExpiredDownloadedMeets();
+  await expect(getExplicitMeetDownloadEntries()).resolves.toEqual([{ meet: meet.name, endDate: '2026-07-20' }]);
+});
+
+it('remembers the saved postponement selected over an older listing when the network omits it', async () => {
+  const meet = makeMeet('Postponed');
+  await markMeetExplicitlyDownloaded(meet.name, true, { endDate: meet.dates.end });
+  await setCachedMeets([makeEndedMeet(meet.name)]);
+  await expect(promised(savedDownloadsRefreshed(() => [makeMeet('Other')]))).resolves.toMatchObject({ refreshed: [meet.name] });
+  await clearExpiredDownloadedMeets();
+  await expect(getExplicitMeetDownloadEntries()).resolves.toEqual([{ meet: meet.name, endDate: meet.dates.end }]);
 });
 
 it.each(['offline', 'omitted'])('keeps an unknown end date through a refresh when the next list is %s', async (source) => {

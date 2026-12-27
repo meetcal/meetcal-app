@@ -75,6 +75,21 @@ describe("meetsListResource", () => {
     await expect(getExplicitMeetDownloadEntries()).resolves.toEqual([{ meet: postponed.name, endDate: postponed.dates.end }]);
   });
 
+  it("keeps a confirmed date when the prior list is damaged and its replacement omits the meet", async () => {
+    const error = jest.spyOn(console, "error").mockImplementation(() => {});
+    const live = meet("Recovered");
+    await markMeetExplicitlyDownloaded(live.name, true);
+    mockFetchApiMeets.mockResolvedValueOnce([live]).mockResolvedValueOnce([meet("Other")]);
+    try {
+      await promised(meetsListResource.revalidate());
+      await AsyncStorage.setItem(MEETS_LIST_CACHE_KEY, "{damaged");
+      await promised(meetsListResource.revalidate());
+      await expect(getExplicitMeetDownloadEntries()).resolves.toEqual([{ meet: live.name, endDate: live.dates.end }]);
+    } finally {
+      error.mockRestore();
+    }
+  });
+
   it("serves the fresh list without replacing prior dates when remembering a postponement fails", async () => {
     const warned = jest.spyOn(console, "warn").mockImplementation(() => {});
     const postponed = meet("Postponed");
