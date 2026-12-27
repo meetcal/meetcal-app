@@ -17,7 +17,7 @@ import * as meetDataClears from "@/lib/database/meet-data-clears";
 import { failNextWriteOf, whileReadFails, whileRemovalsFail } from "@/test-support/stored";
 import { storeSchedule } from "@/test-support/stored-schedule";
 import { makeEndedMeet, makeMeet } from "@/test-support/meets";
-import { getExplicitMeetDownloadEntries, markMeetExplicitlyDownloaded, savePackageEtag, setCachedMeets } from "@/test-support/promised";
+import { clearExpiredDownloadedMeets, getExplicitMeetDownloadEntries, markMeetExplicitlyDownloaded, savePackageEtag, setCachedMeets } from "@/test-support/promised";
 
 const mockPrefetchMeetData = jest.fn(async (_meet: string, _options?: unknown) => {});
 let mockTrustedNow: Date | null = null;
@@ -198,6 +198,22 @@ describe("clearCachedMeetData", () => {
 
     await expect(clearCachedMeetData(deps({ currentMeets: () => [meet] }))).resolves.toEqual({ status: "cleared" });
     await expect(getExplicitMeetDownloadEntries()).resolves.toEqual([{ meet: meet.name, endDate: meet.dates.end }]);
+  });
+
+  it("remembers a confirmed postponement through a refill that can neither clear nor refresh the old listing", async () => {
+    mockTrustedNow = new Date("2026-06-20T12:00:00Z");
+    const postponed = makeMeet("Postponed");
+    const old = makeEndedMeet(postponed.name);
+    await markMeetExplicitlyDownloaded(postponed.name, true, { endDate: old.dates.end });
+    await setCachedMeets([old]);
+    failNextWriteOf(MEETS_LIST_CACHE_KEY);
+    await expect(promised(withDownloadDates([postponed], meetsListSaved([postponed])))).rejects.toThrow();
+    const refilling = deps({ refreshAvailableMeets: () => Promise.reject(new Error("offline")) });
+    await whileRemovalsFail([MEETS_LIST_CACHE_KEY], async () => {
+      await expect(clearCachedMeetData(refilling)).resolves.toEqual({ status: "clear-incomplete", failed: 1 });
+    });
+    await clearExpiredDownloadedMeets();
+    await expect(getExplicitMeetDownloadEntries()).resolves.toEqual([{ meet: postponed.name, endDate: postponed.dates.end }]);
   });
 
   it("leaves a postponed download untouched when reading the current dates fails", async () => {

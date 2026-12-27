@@ -96,7 +96,8 @@ const downloadAdded = Effect.fnUntraced(function* (meetId: MeetName, endDate: st
   const confirmed = source.currentDates && prior?.endDateReconciled;
   const updated = confirmed && !sameDownload(prior, source.previous) ? prior.endDate ?? '' : undefined;
   const listed = latestListedEnd(meetId, live);
-  downloads[meetId] = downloadedUntil(listed ?? updated ?? endDate, listed !== undefined || Boolean(live || confirmed));
+  const reconciled = listed !== undefined || Boolean(live || confirmed || source.previous?.endDateReconciled);
+  downloads[meetId] = downloadedUntil(listed ?? updated ?? endDate, reconciled);
   yield* storeJson(EXPLICIT_MEET_DOWNLOADS_KEY, downloads);
 });
 
