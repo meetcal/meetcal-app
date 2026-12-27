@@ -21,7 +21,7 @@ jest.mock("expo-router", () => ({
 
 jest.mock("@/lib/authCache", () => ({
   ...jest.requireActual("@/lib/authCache"),
-  getCachedAuthState: jest.fn(),
+  ...jest.requireActual<typeof import("@/test-support/mocked-auth-hint")>("@/test-support/mocked-auth-hint").mockedAuthHint(),
 }));
 
 jest.mock("expo-secure-store", () => ({

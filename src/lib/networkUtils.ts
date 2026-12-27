@@ -23,11 +23,15 @@ function reachability(state: NetInfoState): Reachability {
 
 type Observation = { status: Reachability; checkedAt: number };
 type ResolutionListener = (online: boolean | null) => void;
-const resolutionListeners = new Set<ResolutionListener>();
+const resolutionListeners = new Set<{ notify: ResolutionListener; retry: () => void }>();
 const observed = (status: Reachability | null) => (status === null || status === 'unknown' ? null : status === 'online');
 
 function publishResolution(online: boolean | null) {
-  for (const listener of resolutionListeners) listener(online);
+  for (const { notify } of resolutionListeners) notify(online);
+}
+
+export function retryPendingAccountChecks() {
+  for (const { retry } of resolutionListeners) retry();
 }
 
 let latest: Observation | null = null;
@@ -266,11 +270,12 @@ export function onNetworkResolved(listener: () => void, previous?: boolean | nul
   const notify: ResolutionListener = (online) => {
     if (previous === undefined ? online === true : online !== previous) listener();
   };
-  resolutionListeners.add(notify);
+  const subscription = { notify, retry: listener };
+  resolutionListeners.add(subscription);
   if (confirmed()) notify(true);
   else if (latest?.status === 'offline' && recent(latest.checkedAt)) notify(false);
   else if (previous === false && latest?.status !== 'offline') notify(null);
-  return () => { resolutionListeners.delete(notify); };
+  return () => { resolutionListeners.delete(subscription); };
 }
 
 export const RECONNECT_REFETCH_JITTER_MAX_MS = 1500;

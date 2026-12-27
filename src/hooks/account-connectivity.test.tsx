@@ -6,7 +6,7 @@ import { act, create } from "react-test-renderer";
 import { useStorageUser } from "@/hooks/saved-sessions/useStorageUser";
 import { useAuthGuard } from "@/hooks/useAuthGuard";
 import { setApiTransportForTests } from "@/lib/api/transport";
-import { getCachedAuthState } from "@/lib/authCache";
+import { getItemAsync } from "expo-secure-store";
 import { promised } from "@/lib/effects";
 import { networkAvailable, networkObserved } from "@/lib/networkUtils";
 import { deferred, flushEffects } from "@/test-support/async";
@@ -16,10 +16,13 @@ jest.mock("react-native", () => ({ AppState: { addEventListener: jest.fn() } }))
 jest.mock("@clerk/expo", () => ({ useUser: () => ({ isLoaded: true, user: null }) }));
 jest.mock("expo-router", () => ({ useRouter: () => ({}) }));
 jest.mock("@/lib/toast", () => ({ showToast: jest.fn() }));
-jest.mock("@/lib/authCache", () => ({
-  getCachedAuthState: jest.fn(),
-  refreshAuthCacheForVerifiedUser: jest.fn(),
+jest.mock("expo-secure-store", () => ({
+  getItemAsync: jest.fn(),
+  setItemAsync: jest.fn(async () => undefined),
+  deleteItemAsync: jest.fn(async () => undefined),
 }));
+
+const storedAccount = () => JSON.stringify({ isSignedIn: true, userId: "cached", timestamp: Date.now() });
 
 let guard: ReturnType<typeof useAuthGuard>;
 let owner: ReturnType<typeof useStorageUser>;
@@ -31,9 +34,9 @@ function Account() {
   return null;
 }
 
-beforeEach(async () => {
+beforeEach(() => {
   jest.spyOn(console, "error").mockImplementation(() => {});
-  jest.mocked(getCachedAuthState).mockResolvedValue({ isSignedIn: true, userId: "cached", timestamp: 1 });
+  jest.mocked(getItemAsync).mockImplementation(async () => storedAccount());
 });
 
 async function startOffline() {
@@ -56,15 +59,15 @@ function expectReadOnly() {
 }
 
 it("observes the first connection while the initial keychain read is still pending", async () => {
-  const cached = deferred<Awaited<ReturnType<typeof getCachedAuthState>>>();
-  jest.mocked(getCachedAuthState).mockReturnValue(cached.promise);
+  const cached = deferred<string>();
+  jest.mocked(getItemAsync).mockReturnValue(cached.promise);
   const ping = jest.fn().mockResolvedValue(1);
   setApiTransportForTests(ping);
   setConnected(null);
   await act(async () => { tree = create(<Account />); });
   expect(guard.readAuthState).toBeNull();
   await act(async () => setConnected(true));
-  await act(async () => cached.resolve({ isSignedIn: true, userId: "cached", timestamp: 1 }));
+  await act(async () => cached.resolve(storedAccount()));
   expect(ping).toHaveBeenCalledTimes(1);
   expect(guard.authState).toBe(false);
   expect(guard.readAuthState).toBe(false);
@@ -119,4 +122,44 @@ it.each(["another screen", "a guarded action"])("shares recovery on the same con
   expect(guard.authState).toBe(false);
   expect(owner).toMatchObject({ canEdit: false, storageUserId: null, isSignedOut: true });
   expect(ping).toHaveBeenCalledTimes(2);
+});
+
+it("holds the draft and the current list read-only if a keychain recheck fails, then accepts a verified sign-out", async () => {
+  await startOffline();
+  jest.mocked(getItemAsync).mockRejectedValue(new Error("locked"));
+  await act(async () => setConnected(null));
+  await flushEffects();
+  expectReadOnly();
+  await act(async () => { expect(guard.requireAuth({ feature: "submit_meet" })).toBe(false); });
+  await act(async () => setConnected(false));
+  await flushEffects();
+  expectReadOnly();
+  setApiTransportForTests(async () => 1);
+  await act(async () => setConnected(true));
+  await flushEffects();
+  expect(guard.readAuthState).toBe(false);
+  expect(owner).toMatchObject({ isSignedOut: true, storageUserId: null });
+});
+
+it("removes a missing hint even when connectivity is inconclusive", async () => {
+  await startOffline();
+  jest.mocked(getItemAsync).mockResolvedValue(null);
+  await act(async () => setConnected(null));
+  await flushEffects();
+  expect(guard.readAuthState).toBe(false);
+  expect(owner.storageUserId).toBeNull();
+});
+
+it("rechecks a locked keychain when the user tries again without a network change", async () => {
+  await startOffline();
+  jest.mocked(getItemAsync).mockRejectedValue(new Error("locked"));
+  await act(async () => setConnected(null));
+  await act(async () => setConnected(false));
+  await flushEffects();
+  expectReadOnly();
+  jest.mocked(getItemAsync).mockResolvedValue(storedAccount());
+  await act(async () => guard.notifyAuthPending());
+  await flushEffects();
+  expect(guard.authState).toBe(true);
+  expect(owner.canEdit).toBe(true);
 });

@@ -1,6 +1,8 @@
 import { mockIsNetworkAvailable } from "@/test-support/mocked-network";
 import { deferred } from "@/test-support/async";
+import { promised } from "@/lib/effects";
 import {
+  authHintForDisplay,
   cacheAuthState,
   clearAuthCache,
   getCachedAuthState,
@@ -40,6 +42,33 @@ describe("auth cache", () => {
   afterEach(() => {
     jest.restoreAllMocks();
   });
+
+  it.each(["expired", "signed-out", "replaced", "removed", "failed write"])(
+    "only reuses a previously read hint for display until it is %s",
+    async (change) => {
+      const now = jest.spyOn(Date, "now").mockReturnValue(100);
+      const secure = jest.requireMock("expo-secure-store");
+      await cacheAuthState(true, "original");
+      const initial = await getCachedAuthState();
+      expect(initial?.userId).toBe("original");
+      const unavailable = () => secure.getItemAsync.mockRejectedValueOnce(new Error("phone locked"));
+      unavailable();
+      await expect(Promise.all([promised(authHintForDisplay(initial)), getCachedAuthState()])).resolves.toEqual([
+        { hint: initial, readOnly: true },
+        null,
+      ]);
+      if (change === "expired") now.mockReturnValue(8 * 86_400_000);
+      if (change === "signed-out") await cacheAuthState(false);
+      if (change === "replaced") await cacheAuthState(true, "replacement");
+      if (change === "removed") await clearAuthCache();
+      if (change === "failed write") {
+        secure.setItemAsync.mockRejectedValueOnce(new Error("write failed"));
+        await cacheAuthState(true, "replacement");
+      }
+      unavailable();
+      await expect(promised(authHintForDisplay(initial))).resolves.toEqual({ hint: null, readOnly: true });
+    },
+  );
 
   it("shares one keychain read between concurrent callers", async () => {
     await cacheAuthState(true, "user-1");

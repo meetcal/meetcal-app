@@ -1,13 +1,10 @@
 import { useUser } from '@clerk/expo';
-import * as Effect from 'effect/Effect';
 import { useRouter } from 'expo-router';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback } from 'react';
 import { Alert } from 'react-native';
-import { useNetworkConfirmationEpoch } from '@/hooks/useRetryOnReconnect';
-import { getCachedAuthState, refreshAuthCacheForVerifiedUser } from '@/lib/authCache';
+import { useAccountObservation } from '@/hooks/useAccountObservation';
 import { isMaestroE2E } from '@/lib/e2e';
-import { promised } from '@/lib/effects';
-import { networkObserved } from '@/lib/networkUtils';
+import { retryPendingAccountChecks } from '@/lib/networkUtils';
 import { showToast } from '@/lib/toast';
 import {
   authPendingReason,
@@ -20,48 +17,18 @@ export function useAuthGuard() {
   const { user, isLoaded } = useUser();
   const userId = user?.id ?? null;
   const router = useRouter();
-  const [cachedIsSignedIn, setCachedIsSignedIn] = useState<boolean | null>(null);
-  const [observed, setObserved] = useState<boolean | null>(null);
-  const [resolvedEpoch, setResolvedEpoch] = useState<number | null>(null);
-  const onlineEpoch = useNetworkConfirmationEpoch(isLoaded && observed !== true, observed);
-  const hasNetwork = resolvedEpoch === onlineEpoch ? observed : null;
-
-  useEffect(() => {
-    let cancelled = false;
-
-    const network = promised(networkObserved).catch(() => null);
-    if (isLoaded) {
-      void refreshAuthCacheForVerifiedUser(userId, () => network, () => !cancelled);
-    }
-
-    async function loadCachedAuthAndNetwork() {
-      const [cachedState, online] = await Promise.all([
-        getCachedAuthState().catch(() => null),
-        network,
-      ]);
-      if (cancelled) return;
-      setCachedIsSignedIn(cachedState?.isSignedIn ?? null);
-      setObserved(online);
-      setResolvedEpoch(onlineEpoch);
-    }
-
-    void loadCachedAuthAndNetwork();
-
-    return () => {
-      cancelled = true;
-    };
-  }, [userId, isLoaded, onlineEpoch]);
-
+  const { resolved, hint, readOnly, online } = useAccountObservation(userId, isLoaded, 'guard');
+  const hasNetwork = readOnly && online !== true ? null : online;
   const authState = resolveAuthState({
     userId,
     isLoaded,
-    cachedIsSignedIn,
+    cachedIsSignedIn: readOnly ? null : hint?.isSignedIn ?? null,
     hasNetwork,
-    isCacheResolved: resolvedEpoch !== null,
+    isCacheResolved: resolved,
   });
 
   const notifyAuthPending = useCallback(() => {
-    if (isLoaded && hasNetwork === null) Effect.runFork(networkObserved);
+    if (isLoaded && hasNetwork === null) retryPendingAccountChecks();
     showToast(authPendingToast(authPendingReason(hasNetwork)));
   }, [hasNetwork, isLoaded]);
 
@@ -108,7 +75,7 @@ export function useAuthGuard() {
     requireAuth,
     isAuthenticated: authState === true,
     authState,
-    readAuthState: authState ?? (isLoaded && resolvedEpoch !== null ? cachedIsSignedIn === true : null),
+    readAuthState: authState ?? (isLoaded && resolved ? hint?.isSignedIn === true : null),
     notifyAuthPending,
     isLoaded,
   };

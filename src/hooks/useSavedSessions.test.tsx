@@ -95,12 +95,13 @@ jest.mock("@/lib/api/meets-api", () => jest.requireActual<typeof import("@/test-
 
 jest.mock("@/lib/database/meet-data-reads", () => jest.requireActual<typeof import("@/test-support/mocked-schedules")>("@/test-support/mocked-schedules").mockedScheduleReads);
 
-jest.mock("@/lib/authCache", () => ({
-  getCachedAuthState: jest.fn(async () => ({
+jest.mock("@/lib/authCache", () =>
+  jest.requireActual<typeof import("@/test-support/mocked-auth-hint")>("@/test-support/mocked-auth-hint").mockedAuthHint({
     isSignedIn: true,
     userId: "user_1",
-  })),
-}));
+    timestamp: Date.now(),
+  }),
+);
 
 jest.mock("@/lib/posthog", () => ({ posthog: { capture: jest.fn() } }));
 

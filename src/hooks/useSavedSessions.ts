@@ -88,9 +88,10 @@ export function useSavedSessions() {
   const clerkUserId = user?.id;
   const { storageUserId, hasResolvedUser, isSignedOut, canEdit } = useStorageUser(clerkUserId, Boolean(isClerkLoaded));
   const activeUserId = clerkUserId ?? storageUserId;
+  const activeUserIdRef = useRef(activeUserId);
   const [published, setPublished] = useState<{ owner: string | null; sessions: SavedSession[] } | null>(null);
   const storedSessions = published?.owner === activeUserId ? published.sessions : null;
-  const previousOwner = published?.owner ?? storageUserId;
+  const previousOwner = published?.owner ?? activeUserIdRef.current;
   const changedOwner = Boolean(clerkUserId && previousOwner && previousOwner !== clerkUserId);
   const savedSessions = useScheduleTimedSessions(storedSessions ?? NO_SESSIONS, selectedMeet);
   const isMeetSettled = selectedMeet !== null || !(isLoadingMeets || isResolvingStoredMeet);
@@ -127,7 +128,6 @@ export function useSavedSessions() {
   useEffect(() => {
     if (changedOwner) clearWidgetAndReindex();
   }, [changedOwner]);
-  const activeUserIdRef = useRef(activeUserId);
   activeUserIdRef.current = activeUserId;
   const clerkUserIdRef = useRef(clerkUserId);
   clerkUserIdRef.current = clerkUserId;
