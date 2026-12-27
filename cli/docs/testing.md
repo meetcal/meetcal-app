@@ -7,8 +7,8 @@ mise run check-all    # cargo fmt --check, clippy -D warnings, cargo test
 cargo test            # tests only
 ```
 
-The merge gate (`mise run gate` at the repository root) and the nightly (`.github/workflows/cli.yml`) run the same
-checks with `--locked`.
+CI (`.github/workflows/cli.yml` at the repository root) runs the same checks with `--locked` on
+every change to `cli/`, `convex/` or the shared crate (`crates/`).
 
 ## What the suites cover
 

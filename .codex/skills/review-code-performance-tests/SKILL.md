@@ -66,7 +66,7 @@ Assert user-visible results, stored state, requests, and invariants rather than 
 ## Verify / Deliver
 
 1. Run the smallest relevant checks while iterating.
-2. The merge gate (`mise run gate`) runs the full suites before a merge; use `docs/testing.md` for optional device and Maestro checks.
+2. The GitHub checks run the full suites on the PR; use `docs/testing.md` for optional device and Maestro checks.
 3. If the task calls for a PR, describe passes run, measured findings, fixes, tests, deferred gaps, and command evidence.
 
 If a pass finds no justified change, say so with evidence. Validate this skill after editing with the skill-creator `quick_validate.py` script.

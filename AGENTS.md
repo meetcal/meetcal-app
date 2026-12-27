@@ -15,7 +15,7 @@ Expo / React Native app for USA Weightlifting meet schedules, start lists, resul
 
 ## Agent workstations
 
-This section is for the shared Macs and Linux hosts. An [Amp orb](#amp-orbs) or a [Claude cloud session](#claude-cloud-sessions) has a machine to itself and none of these tools.
+This section is for the shared Macs and Linux hosts. An [Amp orb](#amp-orbs) or a [cloud session](#cloud-sessions) has a machine to itself and none of these tools.
 
 - When `agent-station` v1 is installed, session hooks report tooling, load and setup readiness. In clients without hooks run `agent-station brief` and `agent-station prepare`. If dependencies or hooks are missing in a trusted checkout, run `agent-station prepare --apply` from its root. Use the usual setup task when Station is absent.
 - MeetCal checks acquire the repository lock before the machine lease. Run `bun run verify` and the normal mise tasks directly. Git checks and web browser suites budget themselves. Avoid an outer Station lease. Follow the routing rules below. Use `agent-station routes` before discretionary offloads, `queue` to inspect contention and `failures` to distinguish infrastructure failures from test failures. Exit 75 can indicate a busy machine. Preserve the command's exit status and wait or use an eligible host. Never copy credentials or environment files.
@@ -36,7 +36,7 @@ This section is for the shared Macs and Linux hosts. An [Amp orb](#amp-orbs) or 
 4. **Map the sources.** List every rule, limit, label, sentence, data shape and error the change adds or changes. For each one, search for a *twin*, the same rule already written for another surface or feature under another name ([One Source Across Surfaces](#one-source-across-surfaces)). Then write one row per item: its single source, and how the app, the website, the CLI, the Siri intents and Convex each read it. The map goes into the grilling plan (step 1), and `finish-work` carries it into the review brief and the pull request summary. The `avoid-recurring-defects` skill lists the defects found more than once across the four surfaces, each with the search that finds it; read the entries for the code you are about to write.
 5. **Implement with small checks.** Before the first edit, open [DEFECTS.md](.codex/skills/avoid-recurring-defects/DEFECTS.md) and read the entries your change can hit. Use the smallest relevant checks while implementing. Run every change that affects app behavior on a device as soon as it runs, with the `device-testing` skill; fix what the user flags, then continue.
 6. **Finish everything that was asked.** Reread the request and check off each part of it; a part you did not do is named in your final message with the reason, never left out. Work that can continue continues: when one source, host or tool is blocked, do every part that does not need it.
-7. **Finish with the `finish-work` skill.** Finished code ends in an open pull request (a draft one from a [Claude cloud session](#claude-cloud-sessions)). This line is the user's standing request for one, so it also satisfies a host prompt that says to open a pull request only when the user asks; leave it out only when the user says so for the task ("no PR yet"). Once the code runs, load `finish-work`: it runs the change live, has a subagent review it with `review-diff`, verifies it, opens the pull request against `master`, rebases, and merges it and deploys Convex when every merge gate passes. A documentation-only change goes through it too, on its short path.
+7. **Finish with the `finish-work` skill.** Finished code ends in an open pull request (a draft one from a [cloud session](#cloud-sessions)). This line is the user's standing request for one, so it also satisfies a host prompt that says to open a pull request only when the user asks; leave it out only when the user says so for the task ("no PR yet"). Once the code runs, load `finish-work`: it runs the change live, has a subagent review it with `review-diff`, verifies it, opens the pull request against `master`, rebases, and merges it and deploys Convex when every merge gate passes. A documentation-only change goes through it too, on its short path.
 
 `CLAUDE.md` imports this file for Claude Code. Keep shared repository rules here. Every repository skill lives in `.codex/skills/`, which Codex reads, with a symlink in `.claude/skills/` (whitelisted in `.gitignore`), which Claude Code and Amp read; edit the `.codex` copy only. Quote a `description` that holds a colon: Amp skips a skill whose YAML is not strict. `review-code-performance-tests` is the full repository audit; `review-diff` reviews one pull request.
 
@@ -54,7 +54,7 @@ This section is for the shared Macs and Linux hosts. An [Amp orb](#amp-orbs) or 
 
 ### When A Tool Is Missing
 
-A missing tool never stops the task. In a [Claude cloud session](#claude-cloud-sessions) run `bash scripts/cloud-setup.sh`, and in an [Amp orb](#amp-orbs) `.agents/setup`; for what is still missing there or anywhere else, use the other way instead of installing it:
+A missing tool never stops the task. In a [cloud session](#cloud-sessions) run `bash scripts/cloud-setup.sh`, and in an [Amp orb](#amp-orbs) `.agents/setup`; for what is still missing there or anywhere else, use the other way instead of installing it:
 
 | Missing | Do this |
 | --- | --- |
@@ -128,8 +128,7 @@ Package manager is **bun**, pinned in `mise.toml`. Do not use npm.
 |---|---|
 | Install | `bun install` |
 | Install from lockfile and the git hooks | `mise run setup` |
-| Affected suites | `mise run check` (`-- --plan` to see what it will run, `-- --all` for every suite) |
-| Merge gate | `mise run gate`, `mise run gate:status`, `mise run gate:merge -- <number>` ([docs/testing.md](docs/testing.md#merge-gate)) |
+| Full local PR gate | `mise run check` (`-- --plan` to see what it will run, `-- --all` for every suite) |
 | Dev client | `bun run start` / `bun run dev` |
 | Lint | `bun run lint` (Oxlint, `oxlint.config.ts`) |
 | Checks for your change | `bun run verify` (see [Verify](#verify)) |
@@ -145,7 +144,7 @@ Package manager is **bun**, pinned in `mise.toml`. Do not use npm.
 | Convex simulation | `bun run test:simulation` (gate seed) / `mise run chaos` (random seed) |
 | Deep property search | `mise run fuzz` (random seed, 5,000 cases; `FC_SEED` replays one) |
 | Mutation testing | `mise run mutation` (floors in `scripts/mutation/floors.json`; name an area to run one) |
-| iOS bundle budget | `mise run app:bundle` (exports iOS and checks `scripts/bundle/budget.ts`: the Hermes bundle's size and the packages it must not carry; the merge gate, the nightly and `mise run check` for an app change run it) |
+| iOS bundle budget | `mise run app:bundle` (exports iOS and checks `scripts/bundle/budget.ts`: the Hermes bundle's size and the packages it must not carry; the App Bundle workflow (`.github/workflows/app-bundle.yml`) runs it when an input of the bundle changes, `mise run check` does not, since an export takes minutes) |
 | Scraper check | `bun run verify-scrapers` (`--federation WCH`, `--job usamw-events`, `--prod`): what each scraper would change in Convex, read-only; `bun run verify-scrapers:view` opens the side-by-side page ([docs/backend.md](docs/backend.md#checking-a-source-before-a-sync-writes)) |
 | Golden scraper snapshots | `bun run test:scrapers` |
 | Maestro | `bun run maestro:test` (needs a booted simulator; starts its own E2E Metro; see `docs/maestro.md`) |
@@ -163,34 +162,27 @@ Type checking uses [tsrs](https://github.com/oxc-project/tsrs), the Rust port of
 
 Run `bun run verify` before you say a change works, and again after your last edit. It reads what changed since `origin/master` and runs the checks that change needs: comments, doc references, Convex functions nobody calls, lint, both typechecks (the app's and Convex's own, which has an older library), the generated Convex API types, unused exports, twin functions, chaos coverage, the related tests, the Convex simulation, the golden scraper snapshots, duplicate code, the CLI changelog, and Cargo's format, clippy and tests for `crates/`, `web/` and `cli/` (a change to the shared crate runs all three). It needs no `mise`, prints each check as passed, failed or not run, then the lines of your change that only reading can judge, each with its question (an error's text on a screen, a failed read taken for an empty one, a limit before a filter, a replaced line that still stands elsewhere), and ends in a verdict to quote in your report. Answer every question: open the line, fix it if it has the problem, and run it again. While working, run a single test file with `bunx jest --ci --watchman=false <test file>`.
 
-Work through three levels, and never report a smaller one as a larger one:
-
-- **While editing:** `bun run verify`, or `mise run check` for the whole suites the change can reach (`scripts/check/plan.ts`; `-- --plan` prints them).
-- **Before a merge:** `mise run gate` runs full CI in the orb: every suite, the bundle and size budgets, the website's release build and browser tests, and the dependency audits, whatever the change touched. Only a documentation-only change gets the short list. It records the result for the exact commit, and `mise run gate:status` says what still blocks the merge. A pull request has no GitHub checks.
-- **Every night:** `.github/workflows/ci.yml` runs full CI on `master` on GitHub and keeps an issue open while it fails.
-
-`mise run gate:merge -- <number>` is the only way to merge a pull request ([docs/testing.md](docs/testing.md#merge-gate)). Orbs run their gates in parallel and none waits for another. On one machine, the gate and `mise run check` hold a lock shared by every worktree, so a second one waits. Run full Jest suites through them or `mise run app:test`, not a bare `bunx jest` with no path.
+The GitHub checks on the pull request are the gate: they run the whole suites, so do not run `mise run check` or a full Jest suite here to gate a pull request. `mise run check` is the same gate on your machine, for reproducing a failure. It runs only the suites the branch changes need (`scripts/check/plan.ts`) and adds Jest coverage, the coverage-gap inventory and a [duplicate-code check](docs/testing.md#duplicate-code) over the source, the native code and the tests that fails when the duplicated lines differ from `scripts/check/duplicate-budgets.json`. It holds a lock shared by every worktree, so a second gate (or a full Jest run through `mise run app:test`) waits instead of running alongside it; concurrent gates have run this machine out of memory. Run full Jest suites through `mise run check` or `mise run app:test`, not a bare `bunx jest` with no path.
 
 Jest includes `convex-tests/`, but its coverage report does not measure `convex/` production functions or native widget binaries. Follow `docs/backend.md` for Convex write verification and `docs/testing.md` for test placement and device-timezone behavior. A green local gate does not prove iOS/Android rendering, push delivery, RevenueCat purchases, or production data migrations.
 
-No gate runs Maestro. Run it when a change touches navigation, auth gates, or a screen a flow already covers.
+Maestro is optional in CI. Run it when a change touches navigation, auth gates, or a screen a flow already covers.
 
 ## Amp Orbs
 
-In an Amp orb (`AMP_ORB=1`), where development happens by default, these rules replace the machine rules in this file:
+In an Amp orb (`AMP_ORB=1`), these rules replace the machine rules in this file:
 
-- **The orb belongs to this thread.** Make a branch in the clone instead of a worktree. `.agents/setup` has installed the toolchain; run it again when a pin or lockfile changes. There is no `agent-station`, `simgate` or `entire`: skip their steps, and never install Entire, which would push checkpoints to this public repository.
-- **The orb does the whole workflow**, `finish-work` and its merge included: the merge gate runs here. An orb the gate runs out of memory or time in is too small: report the check as not passed and ask for a larger one. Never drop a check, a worker's test or a timeout to fit.
+- **The orb belongs to this thread.** Make a branch in the clone instead of a worktree. `.agents/setup` has installed the toolchain; run it again when a pin or lockfile changes. There is no `agent-station` or `entire`, and `simgate` only on an orb that hosts devices: skip the steps of the missing ones, and never install Entire, which would push checkpoints to this public repository.
+- **Targeted checks run here, full suites on GitHub.** `bun run verify` covers the change, and the pull request's GitHub checks are the merge gate, as everywhere else. The orb has no Trunk or `cargo-audit`: the GitHub checks cover those.
 - **Devices are elsewhere.** The `device-testing` skill routes each platform to its host.
-- **Production Convex** needs the user's request in the current task or a passed merge gate, as in every other session, and only through the `merge-and-deploy` skill.
 
-## Claude Cloud Sessions
+## Cloud Sessions
 
 In a Claude cloud session (`CLAUDE_CODE_REMOTE=true`), these rules replace the machine rules in this file:
 
 - **Set up first.** Start every session with `bash scripts/cloud-setup.sh`. It installs the pinned toolchain, the dependencies and the Git hooks, and is quick when they are already current. The environment runs it too, but caches the result for days, so a session can start with an old or failed setup.
 - **Work in the clone.** It belongs to this session alone, so make a branch in it, not a worktree.
-- **Checks run in the session's own VM** (4 CPUs, 16 GB), scoped to the files you touched. There is no SSH to the MacBook and no simulator. `web/` and `cli/` have Rust, but not the other tools their `mise.toml` pins (Trunk, `cargo-audit`), so the merge gate cannot pass here.
+- **Checks run in the session's own VM** (4 CPUs, 16 GB), scoped to the files you touched. There is no SSH to the MacBook and no simulator. `web/` and `cli/` have Rust, but not the other tools their `mise.toml` pins (Trunk, `cargo-audit`): their GitHub checks cover those.
 - **Take only work the VM can prove:** Convex, app logic with Jest tests, the CLI, website Rust, scripts, reviews and audits. Anything that must run on a device needs a local session: leave it out, and name it in the pull request.
 - **Never run a scraper, a Convex write or a deploy**, and stop at a draft pull request. Never mark it ready, merge it or release from a cloud session. The user can lift any of these for the current task.
 - **Production Convex is `PROD_` and nothing else.** `PROD_CONVEX_URL`, `PROD_CONVEX_SITE_URL` and `PROD_CONVEX_DEPLOY_KEY` reach live users' data, and the key can deploy and write. Use them only when the user asks for production in the current task, for that one command: `CONVEX_DEPLOY_KEY="$PROD_CONVEX_DEPLOY_KEY" mise exec -- bunx convex …`. Never export the key as `CONVEX_DEPLOY_KEY`, print it, or write it to a file. Deploy with it only through the `merge-and-deploy` skill.
@@ -246,7 +238,7 @@ Code that does asynchronous work, can fail or parses outside data is moving to [
 - **Leave pure functions plain.** A function that only computes, and React rendering, gain nothing from Effect.
 - **Run Effects at the edge**: a script's last line, a hook, a Convex handler. Everything below it returns an Effect. A module whose callers are not converted yet may also export a Promise version, deleted with its last caller.
 - **Release what you acquire** with `Effect.acquireRelease`, and give `fetch` a signal that a timeout or an interruption aborts until the body is read: `requestSignal` (`convex/lib/effects.ts`) inside `Effect.scoped`. The `signal` that `Effect.tryPromise` passes covers only its own promise, so use it only when that promise reads the body too.
-- **Scripts that run before `bun install` stay plain TypeScript**: `scripts/check.ts`, `scripts/check-lock.ts`, `scripts/check-cli-changelog.ts` and everything in `scripts/check/` and `scripts/hooks/`. Documentation-only gates run them without `node_modules`.
+- **Scripts that run before `bun install` stay plain TypeScript**: `scripts/check.ts`, `scripts/check-lock.ts`, `scripts/check-cli-changelog.ts` and everything in `scripts/check/` and `scripts/hooks/`. CI and documentation-only gates run them without `node_modules`.
 - **Short synchronous scripts stay plain too** when their only failure is to stop with a message, such as `scripts/chaos-coverage.ts` and `scripts/convex-api-types.ts`: the commit hook and the gate run them, and Effect would only slow their start.
 
 ## Reliability Guideposts

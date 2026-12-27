@@ -3,8 +3,6 @@ set -euo pipefail
 
 MISE_VERSION=2026.12.17
 SLOW_OR_UNREACHABLE_TOOLS="java,ruby,cargo:cargo-audit,cargo:trunk,cargo:leptosfmt,cargo:wasm-bindgen-cli"
-CARGO_BINSTALL_VERSION=1.31.0
-SHELLCHECK_VERSION=0.12.0
 
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 
@@ -24,15 +22,7 @@ if [[ ! -x $bin/mise || $(mise --version) != "$MISE_VERSION "* ]]; then
 fi
 if [[ ${AMP_ORB:-} == 1 ]]; then
   config="$PWD/.mise/conf.d/amp.toml"
-  mkdir -p "$(dirname "$config")"
-  cat > "$config" <<TOML
-[settings]
-disable_tools = ["java", "ruby", "cargo:leptosfmt", "cargo:wasm-bindgen-cli", "npm:prettier"]
-
-[tools]
-cargo-binstall = "$CARGO_BINSTALL_VERSION"
-shellcheck = "$SHELLCHECK_VERSION"
-TOML
+  MISE_GLOBAL_CONFIG_FILE="$config" mise settings set disable_tools "$SLOW_OR_UNREACHABLE_TOOLS,npm:prettier"
   mise trust "$config"
 else
   mise settings set yes true

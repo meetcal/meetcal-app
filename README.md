@@ -37,20 +37,17 @@ The [cloud setup script](scripts/cloud-setup.sh) installs mise, reads Bun and No
 for the frozen Bun install and Git hooks. Amp also installs the website test packages from
 `web/package-lock.json` and fetches the host dependencies from all three Cargo lockfiles. Run
 `mise exec -- bun run verify` at the root or `mise exec -- cargo test --locked` in `crates/meetcal-wire/`,
-`cli/` or `web/`. Setup also installs what the merge gate needs: Trunk, cargo-audit, shellcheck, the WebAssembly target and
-Playwright's Chromium and WebKit. [`.agents/resume`](.agents/resume) runs each time the orb wakes and lets Linux overcommit memory,
-which Oxlint's JavaScript plugins need. Native app builds are outside this setup.
+`cli/` or `web/`. Native app builds, browser binaries, Trunk and cargo-audit are outside this setup.
+[`.agents/resume`](.agents/resume) runs during setup and each time the orb wakes, and lets Linux overcommit memory, which Oxlint's JavaScript plugins need.
 
 ## CI and releases
 
 | Workflow | Runs on | Does |
 |---|---|---|
-| `.github/workflows/ci.yml` | Every night, on `master` | Full CI: lint, typecheck, Jest with coverage, the iOS bundle budget, and the workflows below |
-| `.github/workflows/web.yml` | Called by the nightly | Rust checks, the production build and Playwright (Chromium and WebKit, desktop and mobile) |
-| `.github/workflows/cli.yml` | Called by the nightly | `cargo fmt`, `clippy`, tests |
+| `.github/workflows/ci.yml` | App changes | Lint, typecheck, Jest with coverage |
+| `.github/workflows/web.yml` | Changes to `web/` or `convex/` | Rust checks; for changes to `web/`, and on every push to `master`, the production build and Playwright too (Chromium and WebKit, desktop and mobile) |
+| `.github/workflows/cli.yml` | Changes to `cli/` or `convex/` | `cargo fmt`, `clippy`, tests |
 | `.github/workflows/cli-release.yml` | A `cli-vX.Y.Z` tag | Builds the CLI for macOS and Linux and publishes the release |
-
-No workflow runs on a pull request: `mise run gate` runs full CI in the orb, and `mise run gate:merge` merges on its result ([docs/testing.md](docs/testing.md#merge-gate)).
 
 Convex deploys with `npx convex deploy`, the website deploys on Vercel when someone deploys it, never on a merge (project root
 `web/`; [web/docs/architecture.md](web/docs/architecture.md#deploying)), and the app ships through EAS Build and EAS Update.

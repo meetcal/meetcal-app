@@ -1,7 +1,11 @@
 name: CLI CI
 
 on:
-  workflow_call:
+  push:
+    branches: [main, master]
+    paths: ["cli/**", "crates/**", "convex/**", "fixtures/wire/**", "fixtures/title-case.json", "fixtures/performances.json", "jest/fast-check-config.js", ".github/workflows/cli.yml", "scripts/check-cli-changelog.ts", "scripts/check/cli-changelog.ts", "scripts/check/repository-files.ts"]
+  pull_request:
+    paths: ["cli/**", "crates/**", "convex/**", "fixtures/wire/**", "fixtures/title-case.json", "fixtures/performances.json", "jest/fast-check-config.js", ".github/workflows/cli.yml", "scripts/check-cli-changelog.ts", "scripts/check/cli-changelog.ts", "scripts/check/repository-files.ts"]
   workflow_dispatch:
 
 permissions:
@@ -16,6 +20,26 @@ defaults:
     working-directory: cli
 
 jobs:
+  doc-references:
+    name: Doc references
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: .
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.0
+
+      - name: Doc references
+        run: bun scripts/check/doc-refs.ts
+
+      - name: Convex callers
+        run: bun scripts/check/convex-callers.ts
+
   check:
     name: Format, lint and test
     runs-on: ubuntu-latest
@@ -39,3 +63,25 @@ jobs:
 
       - name: Run tests
         run: cargo test --locked
+
+  changelog:
+    name: Changelog
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: .
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.0
+
+      - name: Require a changelog line for a CLI source change
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: bun scripts/check-cli-changelog.ts branch --base "${BASE_SHA}"

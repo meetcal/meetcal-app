@@ -8,8 +8,8 @@ The repository root's `AGENTS.md` applies here too: its hard rules (worktrees, n
 
 - The toolchain is Cargo, Trunk and mise (`mise.toml` in this folder), not Bun. The Playwright tests use **npm** (`package.json`, `package-lock.json`); this folder is the one exception to the root's "never use npm" rule.
 - `mise.toml` pins Rust (CI and Vercel's build use the same release) and runs Cargo through mr boxington (mbx, https://mr-boxington.jdx.dev), which caches build output across worktrees: run Cargo through mise (`mise exec -- cargo …`, `mise run …`), which needs mise 2026.9.2 or later. `target/` is a symlink into mbx's store (`mbx clean` removes it); `MBX_DISABLE=1` runs plain Cargo for one command. Change the Rust version in this file, `../cli/mise.toml`, `../crates/meetcal-wire/mise.toml`, the workflows and `scripts/vercel-build.sh` together. Every other tool in `mise.toml` is pinned to an exact version too, except Node, which follows the major version the workflow installs (`tests/config/toolchain.test.mjs` checks every entry of `[tools]`). Trunk's version is the same in `mise.toml`, `.github/workflows/web.yml` and `scripts/vercel-build.sh`, and cargo-audit's the same in `mise.toml` and the workflow; change them together (the same test compares them). The deploy downloads Trunk's prebuilt binary, so a new Trunk version also needs the new archive's SHA-256 in `trunk_sha256` in `scripts/vercel-build.sh`. `wasm-bindgen-cli`'s is the `wasm-bindgen` crate's in `Cargo.lock`.
-- The root's `mise run check` runs this folder's Cargo format, clippy and tests when the branch changes `web/` or `crates/`, one worktree at a time. It runs the Trunk build, the config tests and the browser tests too.
-- A change to a Convex query in `../convex/` can change what this site shows. The Rust tests read `convex/` and its wire fixtures for that reason; the browser tests mock Convex's answers. When you change a query's answer, check the pages that read it (`src/pages/comp_data/`).
+- The root's `mise run check` runs this folder's Cargo format, clippy and tests when the branch changes `web/` or `crates/`, one worktree at a time. It does not run the Trunk build or the browser tests; run those from [Verify](#verify).
+- A change to a Convex query in `../convex/` can change what this site shows. The Web CI runs the Rust tests, which read `convex/` and its wire fixtures, on changes to `convex/` for that reason, and not the browser tests, whose Convex answers are mocked; when you change a query's answer, check the pages that read it (`src/pages/comp_data/`).
 
 ## Layout
 
@@ -59,9 +59,9 @@ Run before opening or updating a PR that touches this folder:
 | Rust | `mise run check-all` (without `mise`, `bun run verify` from the root runs the same Cargo checks) | Exit 0 |
 | Release build | `CLERK_PUBLISHABLE_KEY=pk_test_e2e POSTHOG_API_KEY=phc_test_placeholder mise exec -- trunk build --release --locked` | Exit 0 |
 | Config | `npm run test:config` | Exit 0 |
-| Browser tests | `npm run typecheck` then `npm run test:e2e` | Exit 0, Chromium and WebKit |
+| Browser tests | `npm run typecheck` then `npm run test:e2e` | Exit 0; WebKit runs in CI if it is not installed locally |
 
-The root's merge gate (`mise run gate`) runs all of them and the audits before a merge. On GitHub, `.github/workflows/web.yml` runs the same gates every night, and the Dependency Audit workflow (`.github/workflows/dependency-audit.yml`) runs each audit every day and keeps an issue open while it fails. A UI change should come with a screenshot or a running demo when asked.
+CI (`.github/workflows/web.yml` at the root) runs the same gates except the audits. The Dependency Audit workflow (`.github/workflows/dependency-audit.yml`) runs each audit on a pull request that changes its manifest, lockfile or `cargo-audit` version and every day, and keeps an issue open while the daily run fails. A UI change should come with a screenshot or a running demo when asked.
 
 ## Code Quality
 

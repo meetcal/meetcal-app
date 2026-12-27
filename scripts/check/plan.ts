@@ -1,15 +1,15 @@
 export const CHECK_SUITES = ['app', 'wire', 'web', 'cli'] as const;
 export type Suite = (typeof CHECK_SUITES)[number];
 
-const AUDITS = ['js', 'wire', 'web', 'web-js', 'cli'] as const;
+const AUDITS = ['js', 'wire', 'web', 'cli'] as const;
 export type Audit = (typeof AUDITS)[number];
 
 export type CheckPlan = { suites: Suite[]; audits: Audit[]; comments: boolean; reason: string };
-export type CheckStep = { name: string; command: string[]; cwd?: string; reads?: string; installs?: true };
+export type CheckStep = { name: string; command: string[]; cwd?: string };
 
 const allChecks = (reason: string): CheckPlan => ({ suites: [...CHECK_SUITES], audits: [...AUDITS], comments: true, reason });
 
-const GATE_FILES = /^(?:scripts\/(?:check|check-lock|gate)\.ts|scripts\/(?:check|gate)\/.*|mise\.toml|\.agents\/(?:setup|resume)|scripts\/cloud-setup\.sh)$/;
+const GATE_FILES = /^(?:scripts\/check(?:-lock)?\.ts|scripts\/check\/.*|mise\.toml|\.agents\/(?:setup|resume)|scripts\/cloud-setup\.sh)$/;
 
 export const APP_TESTS_READ_FROM_THE_WEBSITE_AND_CLI = [
   'web/src/utils/api/catalog.rs',
@@ -80,7 +80,6 @@ const AUDITED_MANIFESTS: Readonly<Record<Audit, RegExp>> = {
   js: /^(?:package\.json|bun\.lock)$/,
   wire: /^crates\/meetcal-wire\/Cargo\.(?:toml|lock)$/,
   web: /^web\/Cargo\.(?:toml|lock)$/,
-  'web-js': /^web\/package(?:-lock)?\.json$/,
   cli: /^cli\/Cargo\.(?:toml|lock)$/,
 };
 
@@ -113,8 +112,7 @@ export const LOCAL_GATE_TEST_TIMEOUT_MS = 20_000;
 
 const COVERAGE_GAPS = '.codex/skills/review-code-performance-tests/scripts/report-coverage-gaps.ts';
 
-const MISE_EXEC = ['mise', 'exec', '--'];
-const CARGO = [...MISE_EXEC, 'cargo'];
+const CARGO = ['mise', 'exec', '--', 'cargo'];
 
 const cargoSteps = (label: string, cwd: string): CheckStep[] => [
   { name: `${label} format`, command: [...CARGO, 'fmt', '--all', '--', '--check'], cwd },
@@ -145,10 +143,9 @@ const AUDIT_STEPS: Readonly<Record<Audit, CheckStep>> = {
     name: 'JS dependency audit',
     command: ['bun', 'audit', '--audit-level=high', ...JS_AUDIT_EXCEPTIONS.flatMap((advisory) => ['--ignore', advisory])],
   },
-  wire: { name: 'Shared crate dependency audit', command: [...CARGO, 'audit', '--deny', 'unsound', '--deny', 'yanked'], cwd: 'crates/meetcal-wire' },
+  wire: { name: 'Shared crate dependency audit', command: [...CARGO, 'audit'], cwd: 'crates/meetcal-wire' },
   web: { name: 'Website dependency audit', command: [...CARGO, 'audit'], cwd: 'web' },
-  'web-js': { name: 'Website JavaScript audit', command: [...MISE_EXEC, 'npm', 'audit', '--audit-level=high'], cwd: 'web' },
-  cli: { name: 'CLI dependency audit', command: [...CARGO, 'audit', '--deny', 'unsound', '--deny', 'yanked'], cwd: 'cli' },
+  cli: { name: 'CLI dependency audit', command: [...CARGO, 'audit'], cwd: 'cli' },
 };
 
 export const COMMENTS_STEP: CheckStep = { name: 'Comments', command: ['bun', 'scripts/comments/run-comment-check.ts'] };
@@ -158,9 +155,6 @@ export const CONVEX_CALLERS_STEP: CheckStep = { name: 'Convex callers', command:
 export const CONVEX_API_TYPES_STEP: CheckStep = { name: 'Convex API types', command: ['bun', 'scripts/convex-api-types.ts'] };
 
 const APP_LINT_STEP: CheckStep = { name: 'App lint', command: ['bun', 'run', 'lint'] };
-
-const APP_INSTALL_STEP: CheckStep = { name: 'JavaScript install', command: ['bun', 'install', '--frozen-lockfile'], installs: true };
-const SITE_INSTALL_STEP: CheckStep = { name: 'Browser test install', command: [...MISE_EXEC, 'npm', 'ci', '--prefer-offline', '--no-audit', '--no-fund'], cwd: 'web', installs: true };
 
 const appSteps = (): CheckStep[] => [
   APP_LINT_STEP,
@@ -174,27 +168,6 @@ const appSteps = (): CheckStep[] => [
   { name: 'Convex simulation', command: ['bun', 'run', 'test:simulation'] },
   { name: 'Golden scraper snapshots', command: ['bun', 'run', 'test:scrapers'] },
   { name: 'Coverage gaps', command: ['bun', COVERAGE_GAPS] },
-  { name: 'iOS bundle budget', command: ['bun', 'scripts/check-bundle.ts'] },
-];
-
-const PLACEHOLDER_SITE_KEYS = ['CLERK_PUBLISHABLE_KEY=pk_test_ci_placeholder', 'POSTHOG_API_KEY=phc_test_placeholder'];
-
-const DEPLOY_SCRIPTS = ['scripts/vercel-build.sh', 'scripts/generate-bootstrap.sh'];
-const SITE_BUILD = 'Website release build';
-const CLI_BUILD = 'CLI release build';
-
-const siteSteps = (): CheckStep[] => [
-  ...DEPLOY_SCRIPTS.map((script) => ({ name: `Bash syntax of ${script}`, command: ['bash', '-n', script], cwd: 'web' })),
-  { name: 'Website deploy scripts', command: [...MISE_EXEC, 'shellcheck', ...DEPLOY_SCRIPTS], cwd: 'web' },
-  { name: SITE_BUILD, command: ['env', '-u', 'NO_COLOR', ...PLACEHOLDER_SITE_KEYS, ...MISE_EXEC, 'trunk', 'build', '--release', '--locked'], cwd: 'web' },
-  { name: 'Browser test types', command: [...MISE_EXEC, 'npm', 'run', 'typecheck'], cwd: 'web' },
-  { name: 'Website configuration', command: [...MISE_EXEC, 'npm', 'run', 'test:config'], cwd: 'web', reads: SITE_BUILD },
-  { name: 'Browser tests', command: ['env', 'CI=1', ...MISE_EXEC, 'npm', 'run', 'test:e2e', '--', '--workers=50%'], cwd: 'web', reads: SITE_BUILD },
-];
-
-const cliReleaseSteps = (): CheckStep[] => [
-  { name: CLI_BUILD, command: [...CARGO, 'build', '--release', '--locked'], cwd: 'cli' },
-  { name: 'CLI release size', command: ['bash', 'scripts/check-size.sh', 'target/release/meetcal'], cwd: 'cli', reads: CLI_BUILD },
 ];
 
 export const DUPLICATE_CODE_STEP: CheckStep = { name: 'Duplicate code', command: ['bun', 'scripts/check/duplicates.ts'] };
@@ -203,15 +176,13 @@ export const CLI_CHANGELOG_STEP: CheckStep = { name: 'CLI changelog', command: [
 
 export function checkSteps(plan: CheckPlan): CheckStep[] {
   const steps: CheckStep[] = [];
-  if (plan.suites.length > 0) steps.push(APP_INSTALL_STEP);
-  if (plan.suites.includes('web')) steps.push(SITE_INSTALL_STEP);
   if (plan.comments) steps.push(COMMENTS_STEP);
   steps.push(DOC_REFERENCES_STEP, CONVEX_CALLERS_STEP);
   for (const audit of plan.audits) steps.push(AUDIT_STEPS[audit]);
   if (plan.suites.includes('app')) steps.push(...appSteps());
   if (plan.suites.includes('wire')) steps.push(...cargoSteps('Shared crate', 'crates/meetcal-wire'));
-  if (plan.suites.includes('web')) steps.push(...cargoSteps('Website', 'web'), ...siteSteps());
-  if (plan.suites.includes('cli')) steps.push(CLI_CHANGELOG_STEP, ...cargoSteps('CLI', 'cli'), ...cliReleaseSteps());
+  if (plan.suites.includes('web')) steps.push(...cargoSteps('Website', 'web'));
+  if (plan.suites.includes('cli')) steps.push(CLI_CHANGELOG_STEP, ...cargoSteps('CLI', 'cli'));
   if (plan.suites.length > 0) steps.push(DUPLICATE_CODE_STEP);
   return steps;
 }

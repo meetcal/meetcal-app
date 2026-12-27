@@ -26,13 +26,13 @@ const testsNamedAfter = (paths: readonly string[], tests: readonly string[]): st
   return tests.filter((test) => modules.has(moduleName(test)));
 };
 
-export type TestChoice = { files: string[]; leftToTheGate: number };
+export type TestChoice = { files: string[]; leftToGitHub: number };
 
 export const chooseTests = (paths: readonly string[], related: readonly string[]): TestChoice => {
-  if (related.length <= MOST_RELATED_TEST_FILES) return { files: [...related], leftToTheGate: 0 };
+  if (related.length <= MOST_RELATED_TEST_FILES) return { files: [...related], leftToGitHub: 0 };
   const named = testsNamedAfter(paths, related);
   const files = (named.length > 0 ? named : [...related]).slice(0, MOST_RELATED_TEST_FILES);
-  return { files, leftToTheGate: related.length - files.length };
+  return { files, leftToGitHub: related.length - files.length };
 };
 
 const rustSteps = (label: string, cwd: string, paths: readonly string[]): VerifyStep[] => [
@@ -84,7 +84,7 @@ const everyUnitTest = (paths: readonly string[]): string[] => {
   return loaded.length > 0 ? [`every unit test, since each one loads ${loaded.join(' and ')}`] : [];
 };
 
-export const checksLeftToTheGate = (paths: readonly string[], testFilesLeft: number): string[] => [
+export const checksLeftToGitHub = (paths: readonly string[], testFilesLeft: number): string[] => [
   ...everyUnitTest(paths),
   ...(testFilesLeft > 0 ? [`${testFilesLeft} more test files that reach this change`] : []),
   ...planChecks(paths).audits.map((audit) => `the ${audit} dependency audit`),
@@ -92,14 +92,14 @@ export const checksLeftToTheGate = (paths: readonly string[], testFilesLeft: num
 
 export type StepResult = { name: string; outcome: 'passed' | 'failed' | 'not run'; detail: string };
 
-export const verdict = (results: readonly StepResult[], leftToTheGate: readonly string[] = []): string => {
+export const verdict = (results: readonly StepResult[], leftToGitHub: readonly string[] = []): string => {
   const named = (outcome: StepResult['outcome']) => results.filter((result) => result.outcome === outcome).map(({ name }) => name);
   const failed = named('failed');
   const notRun = named('not run');
   const parts = [
     failed.length > 0 ? `Failed: ${failed.join(', ')}.` : `Passed ${named('passed').length} checks.`,
-    ...(notRun.length > 0 ? [`Not run here: ${notRun.join(', ')}. Say so when you report; the merge gate has to pass them.`] : []),
-    ...(leftToTheGate.length > 0 ? [`Left to the merge gate: ${leftToTheGate.join(', ')}.`] : []),
+    ...(notRun.length > 0 ? [`Not run here: ${notRun.join(', ')}. Say so when you report; only GitHub can pass them.`] : []),
+    ...(leftToGitHub.length > 0 ? [`Left to GitHub: ${leftToGitHub.join(', ')}.`] : []),
   ];
   return parts.join(' ');
 };

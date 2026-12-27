@@ -5,7 +5,7 @@ description: "Merge MeetCal pull requests and deploy Convex to production safely
 
 # Merge And Deploy
 
-Merge only a pull request that passes every [merge gate](../finish-work/SKILL.md#merge-gates) (your own), a documentation-only one (only the short gate, no deploy), or one the user asked in the current task to merge. Deploy Convex to production only when what is being merged changes what Convex runs (anything under `convex/`, scrapers included), or when the user asks. A single pull request is a batch of one: its branch is the integration tree. Deploy once from a tree that contains every pull request being merged, so one pull request's deploy never drops another's functions, and merge right after the deploy, so the next OTA never calls a function prod lacks. The website deploys only when someone deploys it (`web/docs/architecture.md`, Deploying), so the live site can be older than `master`: before removing or tightening a function, check the deployed site does not call it, not only `master`'s.
+Merge only a pull request that passes every [merge gate](../finish-work/SKILL.md#merge-gates) (your own), a documentation-only one (no gates but green GitHub checks, no deploy), or one the user asked in the current task to merge. Deploy Convex to production only when what is being merged changes what Convex runs (anything under `convex/`, scrapers included), or when the user asks. A single pull request is a batch of one: its branch is the integration tree. Deploy once from a tree that contains every pull request being merged, so one pull request's deploy never drops another's functions, and merge right after the deploy, so the next OTA never calls a function prod lacks. The website deploys only when someone deploys it (`web/docs/architecture.md`, Deploying), so the live site can be older than `master`: before removing or tightening a function, check the deployed site does not call it, not only `master`'s.
 
 This skill deploys Convex code only. It never publishes an OTA update, submits a store build, releases the CLI, installs the hosted report worker, or writes production documents: a migration, backfill or derived-data rebuild (`docs/backend.md`) needs the user's explicit go-ahead with the payload shown first.
 
@@ -15,7 +15,7 @@ In a detached worktree off `origin/master`, merge each pull request's branch in 
 
 ## 2. Check It
 
-Each pull request passes `mise run gate:status` before you start. On the integration tree, run the checks for every file a conflict touched. A failure that also fails on a clean `origin/master` is not the batch's: fix it in its own pull request that lands first.
+Each pull request's GitHub checks are green before you start. On the integration tree, run the checks for every file a conflict touched. A failure that also fails on a clean `origin/master` is not the batch's: fix it in its own pull request that lands first.
 
 ## 3. Diff Against Prod
 
@@ -41,7 +41,7 @@ Another session may have merged and deployed since step 1, so fetch again and de
 
 ## 5. Merge In Order
 
-For each pull request: bring in `origin/master` as finish-work step 5 says, repeat the conflict resolution from step 1, confirm with `git diff --stat <branch> <integration tree>` that the branch matches the deployed tree outside the files of pull requests still to land, check `entire status` (finish-work, step 4), `git push`, run `mise run gate`, then `mise run gate:merge -- <number>`. Run `bun run verify` after each update, conflict or not, before the push.
+For each pull request: bring in `origin/master` as finish-work step 5 says, repeat the conflict resolution from step 1, confirm with `git diff --stat <branch> <integration tree>` that the branch matches the deployed tree outside the files of pull requests still to land, check `entire status` (finish-work, step 4), `git push`, wait for `gh pr checks <number>` to go green, then `gh pr merge <number> --squash`. Run `bun run verify` after each update, conflict or not, before the push.
 
 ## 6. Confirm
 
