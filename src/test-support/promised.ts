@@ -35,7 +35,7 @@ import { historyDownloadPlanned, historySynced, historySyncedAt, pendingHistory,
 import { cachedMeetsListCleared, meetAccessTouched, oldMeetDataCleanedUp } from '@/lib/database/meet-cache-eviction';
 import { everyMeetCleared, implicitMeetDataCleared, meetDataCleared } from '@/lib/database/meet-data-clears';
 import { downloadedMeetIds, downloadForgotten, downloadRecorded, explicitlyDownloaded, recordedDownloads } from '@/lib/database/meet-downloads-registry';
-import { storedMeetData, storedMeetResults } from '@/lib/database/meet-data-reads';
+import { storedMeetData, storedMeetResults, storedScheduleOrEmpty } from '@/lib/database/meet-data-reads';
 import { meetAthletesSaved, meetLiftingResultsSaved, scheduleVerified, storedRosterCurrent } from '@/lib/database/meet-data-saves';
 import { cachedMeetNamed, cachedMeets, meetsListSaved } from '@/lib/database/meets-list-cache';
 import { meetAthletesSyncedAt, meetAthletesTag, meetEntryUpdated } from '@/lib/database/offline-store-index';
@@ -83,6 +83,7 @@ export const getMeetAthletesTag = promising(meetAthletesTag);
 export const fetchRosterTagged = promising(latestRoster);
 export const saveMeetLiftingResults = promising(meetLiftingResultsSaved);
 export const getMeetLiftingResults = promising(storedMeetResults);
+export const getMeetSchedule = promising(storedScheduleOrEmpty);
 export const clearAllAthleteHistory = promising(() => allAthleteHistoryCleared);
 export const clearAllMeetData = promising(() => everyMeetCleared);
 export const clearMeetData = promising((meet: string) => meetDataCleared(meet).pipe(Effect.asVoid));

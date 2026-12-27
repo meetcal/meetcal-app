@@ -1,14 +1,15 @@
 import { Alert, Linking, Platform } from "react-native";
 import * as Notifications from "expo-notifications";
 import {
+  exactAlarmSettingsOffered,
   exactAlarmsFromStatus,
-  offerExactAlarmSettingsIfDenied,
+  exactAlarmStatus,
   openExactAlarmSettings,
-  readExactAlarmStatus,
   remindersNeedExactAlarms,
 } from "@/lib/exact-alarms";
 import { itemAt } from "@/test-support/checked-access";
 import { flushPromises } from "@/test-support/async";
+import { promising } from "@/test-support/promising";
 
 jest.mock("expo-notifications", () => ({
   __esModule: true,
@@ -22,6 +23,9 @@ const notifications = Notifications as unknown as {
 };
 const realGet = notifications.getExactAlarmPermissionsAsync;
 const realRequest = notifications.requestExactAlarmPermissionsAsync;
+
+const readExactAlarmStatus = promising(() => exactAlarmStatus);
+const offerExactAlarmSettingsIfDenied = promising(() => exactAlarmSettingsOffered);
 
 function onAndroid(level: number): void {
   jest.replaceProperty(Platform, "OS", "android");
@@ -50,7 +54,7 @@ describe("remindersNeedExactAlarms", () => {
   });
 });
 
-describe("readExactAlarmStatus", () => {
+describe("exactAlarmStatus", () => {
   it("is not needed on iOS or before Android 12, without asking Android", async () => {
     jest.replaceProperty(Platform, "OS", "ios");
     await expect(readExactAlarmStatus()).resolves.toBe("not-needed");
@@ -117,7 +121,7 @@ describe("openExactAlarmSettings", () => {
   });
 });
 
-describe("offerExactAlarmSettingsIfDenied", () => {
+describe("exactAlarmSettingsOffered", () => {
   function offers(): unknown[][] {
     return (Alert.alert as jest.Mock).mock.calls.filter(([title]) => title === "Get Reminders on Time");
   }

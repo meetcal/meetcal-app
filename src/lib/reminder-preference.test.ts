@@ -1,23 +1,24 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import * as Notifications from "expo-notifications";
 import {
-  readReminderPreference,
-  requestReminderPermission,
+  reminderPermission,
+  reminderPreference,
+  remindersSet,
   resolveRemindersPolicy,
-  setRemindersEnabled,
   subscribeToReminderPreference,
 } from "@/lib/reminder-preference";
+import { promising } from "@/test-support/promising";
 import { NOTIFICATION_ENABLED_KEY } from "@/utils/notifications";
 
-jest.mock("@/utils/notifications", () => ({
-  NOTIFICATION_ENABLED_KEY: "notificationsEnabled",
-  NOTIFICATION_PROMPT_SHOWN_KEY: "notificationPromptShown",
-  ensureReminderChannel: jest.fn(async () => undefined),
-}));
+jest.mock("@/utils/notifications", () => jest.requireActual<typeof import("@/test-support/mocked-notifications")>("@/test-support/mocked-notifications").mockedNotifications);
 jest.mock("expo-notifications", () => ({
   getPermissionsAsync: jest.fn(),
   requestPermissionsAsync: jest.fn(),
 }));
+
+const readReminderPreference = promising(() => reminderPreference);
+const requestReminderPermission = promising(() => reminderPermission);
+const setRemindersEnabled = promising(remindersSet);
 
 beforeEach(async () => {
   await AsyncStorage.clear();
@@ -59,7 +60,7 @@ describe("the stored preference", () => {
   });
 });
 
-describe("requestReminderPermission", () => {
+describe("reminderPermission", () => {
   const phoneAnswers = (current: string, asked: string) => {
     jest.mocked(Notifications.getPermissionsAsync).mockResolvedValue({ status: current } as never);
     jest.mocked(Notifications.requestPermissionsAsync).mockReset().mockResolvedValue({ status: asked } as never);

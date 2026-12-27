@@ -158,6 +158,38 @@ describe("NotificationSettings", () => {
     expect(showToast).not.toHaveBeenCalled();
   });
 
+  it("puts the switch back and says so when the user's change cannot be stored", async () => {
+    const error = jest.spyOn(console, "error").mockImplementation(() => {});
+    await AsyncStorage.setItem(NOTIFICATION_ENABLED_KEY, "true");
+    const renderer = await mount("granted");
+    const full = new Error("storage full");
+    setItemSpy.mockRejectedValueOnce(full);
+
+    await act(async () => {
+      theSwitch(renderer).props.onValueChange();
+    });
+    await flushEffects();
+
+    expect(theSwitch(renderer).props.value).toBe(true);
+    expect(theSwitch(renderer).props.disabled).toBe(false);
+    expect(showToast).toHaveBeenCalledWith({
+      type: "error",
+      message: "Failed to update notification settings. Please try again.",
+    });
+    expect(error).toHaveBeenCalledWith("Error toggling notifications:", full);
+  });
+
+  it("shows reminders off, and turns nothing on, when the stored choice cannot be read", async () => {
+    jest.spyOn(console, "error").mockImplementation(() => {});
+    jest.spyOn(AsyncStorage, "getItem").mockRejectedValueOnce(new Error("damaged"));
+
+    const renderer = await mount("granted");
+
+    expect(theSwitch(renderer).props.value).toBe(false);
+    expect(reminderWrites()).toEqual([]);
+    expect(showToast).not.toHaveBeenCalled();
+  });
+
   it("auto-enables while the sign-in check is still resolving, without a toast", async () => {
     mockRequireAuth.mockReturnValue(false);
     try {

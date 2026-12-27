@@ -1,6 +1,6 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 
-import { getLastSyncTime, getMeetSchedule } from "@/lib/database/meet-data-reads";
+import { getLastSyncTime } from "@/lib/database/meet-data-reads";
 import { UNCHANGED_SYNC_STAMP_INTERVAL_MS } from "@/lib/database/meet-data-saves";
 import { primeScheduleCache, scheduleResource, storeRequired } from "@/lib/database/schedule-resource";
 import { scheduleShapeProblem } from "@/lib/schedule-shape";
@@ -9,6 +9,7 @@ import { rawStoredSchedule, storeSchedule } from "@/test-support/stored-schedule
 import type { Schedule } from "@/types/schedule";
 import { mockMeetEventsMoved } from "@/test-support/mocked-calendar";
 import { promised } from "@/lib/effects";
+import { getMeetSchedule } from "@/test-support/promised";
 
 jest.mock("@/utils/calendar", () => jest.requireActual<typeof import("@/test-support/mocked-calendar")>("@/test-support/mocked-calendar").mockedCalendar());
 

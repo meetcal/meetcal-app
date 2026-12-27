@@ -48,7 +48,7 @@ jest.mock("@/lib/database/schedule-resource", () => ({
   primeScheduleCache: () => undefined,
   primeScheduleFetch: () => undefined,
 }));
-jest.mock("@/lib/database/meet-data-reads", () => ({ getMeetSchedule: async () => [] }));
+jest.mock("@/lib/database/meet-data-reads", () => jest.requireActual<typeof import("@/test-support/mocked-schedules")>("@/test-support/mocked-schedules").mockedScheduleReads);
 jest.mock("@/lib/database/sync-manager", () => ({
   SyncManager: class {
     start() {}

@@ -1,3 +1,4 @@
+import * as Effect from 'effect/Effect';
 import { useEffect, useRef, useState } from 'react';
 import { AppState } from 'react-native';
 
@@ -5,7 +6,7 @@ import { subscribeToReminderPreference } from '@/lib/reminder-preference';
 import {
   createReminderSyncRunner,
   type ReminderSyncRunner,
-  syncSessionReminders,
+  sessionRemindersSynced,
 } from '@/lib/saved-sessions-reminders';
 import type { SavedSession } from '@/lib/saved-sessions-store';
 
@@ -34,6 +35,6 @@ export function useReminderSync(
 
   useEffect(() => {
     if (!ready) return;
-    void runner.run(() => syncSessionReminders(sessions, isSubscribed));
+    Effect.runFork(runner.run(sessionRemindersSynced(sessions, isSubscribed)));
   }, [foregroundVersion, isSubscribed, preferenceVersion, ready, runner, sessions]);
 }

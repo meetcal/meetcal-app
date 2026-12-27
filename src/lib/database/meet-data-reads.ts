@@ -107,7 +107,3 @@ export const storedScheduleOrEmpty = (meetId: string) =>
     Effect.map((schedule) => schedule ?? []),
     Effect.catch(loggedAs<Schedule>([], 'Error getting meet schedule:')),
   );
-
-export function getMeetSchedule(meetId: string): Promise<Schedule> {
-  return promised(storedScheduleOrEmpty(meetId));
-}
