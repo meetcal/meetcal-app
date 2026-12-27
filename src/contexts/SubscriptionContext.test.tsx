@@ -619,6 +619,7 @@ describe("SubscriptionProvider", () => {
       expect(value.current.isSubscribed).toBe(true);
       expect(value.current.subscriptionType).toBe("quarterly");
       expect(value.current.isLoading).toBe(false);
+      expect(value.current.confirmedEntitlement).toEqual({ appUserId: "user_a", isSubscribed: true });
     });
 
     it("drops a check a listener update superseded, without leaving the provider loading", async () => {

@@ -1,23 +1,26 @@
-import Purchases, { type CustomerInfo } from "react-native-purchases";
+import * as Effect from "effect/Effect";
+import Purchases from "react-native-purchases";
 
-import { createWriteChain } from "@/lib/data/write-chain";
+import { createWriteChain, inTurn } from "@/lib/data/write-chain";
+import { attempting } from "@/lib/effects";
 
 const accountChangesOneAtATime = createWriteChain();
 
-export function signInToPurchases(
-  userId: string,
-  isStillSignedIn: () => boolean,
-): Promise<CustomerInfo | null> {
-  return accountChangesOneAtATime(async () => {
-    if (!isStillSignedIn()) return null;
-    const { customerInfo } = await Purchases.logIn(userId);
-    return isStillSignedIn() ? customerInfo : null;
-  });
-}
+export const signedInToPurchases = (userId: string, isStillSignedIn: () => boolean) =>
+  inTurn(
+    accountChangesOneAtATime,
+    Effect.gen(function* () {
+      if (!isStillSignedIn()) return null;
+      const { customerInfo } = yield* attempting(() => Purchases.logIn(userId));
+      return isStillSignedIn() ? customerInfo : null;
+    }),
+  );
 
-export function signOutOfPurchases(isStillSignedOut: () => boolean): Promise<void> {
-  return accountChangesOneAtATime(async () => {
-    if (!isStillSignedOut() || (await Purchases.isAnonymous())) return;
-    if (isStillSignedOut()) await Purchases.logOut();
-  });
-}
+export const signedOutOfPurchases = (isStillSignedOut: () => boolean) =>
+  inTurn(
+    accountChangesOneAtATime,
+    Effect.gen(function* () {
+      if (!isStillSignedOut() || (yield* attempting(() => Purchases.isAnonymous()))) return;
+      if (isStillSignedOut()) yield* attempting(() => Purchases.logOut());
+    }),
+  );
