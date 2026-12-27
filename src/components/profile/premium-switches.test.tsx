@@ -23,10 +23,7 @@ jest.mock("@clerk/expo", () => {
   const getToken = async () => "token";
   return { useUser: () => ({ user }), useAuth: () => ({ getToken }) };
 });
-jest.mock("@/lib/api/user-preferences-api", () => ({
-  fetchUserPreferences: jest.fn(async () => ({ auto_unsave_started_sessions: false })),
-  patchAutoUnsavePreference: jest.fn(),
-}));
+jest.mock("@/lib/api/user-preferences-api", () => jest.requireActual<typeof import("@/test-support/mocked-user-preferences")>("@/test-support/mocked-user-preferences").mockedUserPreferencesApi);
 jest.mock("expo-notifications", () => ({
   AndroidImportance: { MAX: 5 },
   setNotificationHandler: jest.fn(),

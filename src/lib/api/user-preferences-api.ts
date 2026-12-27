@@ -1,35 +1,34 @@
-import { requireToken, userCall } from '@/lib/api/meetcal-api';
+import * as Effect from 'effect/Effect';
+
 import { assertHasFields } from '@/lib/api/api-validators';
+import { reading, requested, requireToken } from '@/lib/api/meetcal-api';
+import type { ApiCall } from '@/lib/api/transport';
 
-export async function fetchUserPreferences(
-  token: string,
-): Promise<{ auto_unsave_started_sessions: boolean }> {
-  const authToken = requireToken(token, 'fetchUserPreferences');
-  const row = assertHasFields(
-    await userCall('/users/me/preferences', 'users:preferences', 'query', authToken),
-    '/users/me/preferences',
-    ['auto_unsave_started_sessions'],
-  );
+type UserPreferences = { auto_unsave_started_sessions: boolean };
+
+const PREFERENCES_PATH = '/users/me/preferences';
+
+function readPreferences(response: unknown, path: string): UserPreferences {
+  const row = assertHasFields(response, path, ['auto_unsave_started_sessions']);
   if (typeof row.auto_unsave_started_sessions !== 'boolean') {
-    throw new Error('/users/me/preferences.auto_unsave_started_sessions expected a boolean');
+    throw new Error(`${path}.auto_unsave_started_sessions expected a boolean`);
   }
   return { auto_unsave_started_sessions: row.auto_unsave_started_sessions };
 }
 
-export async function patchAutoUnsavePreference(
-  token: string,
-  enabled: boolean,
-): Promise<{ auto_unsave_started_sessions: boolean }> {
-  const authToken = requireToken(token, 'patchAutoUnsavePreference');
-  const row = assertHasFields(
-    await userCall('/users/me/preferences/auto-unsave', 'users:setAutoUnsave', 'mutation', authToken, {
-      enabled,
-    }),
-    '/users/me/preferences/auto-unsave',
-    ['auto_unsave_started_sessions'],
-  );
-  if (typeof row.auto_unsave_started_sessions !== 'boolean') {
-    throw new Error('/users/me/preferences/auto-unsave.auto_unsave_started_sessions expected a boolean');
-  }
-  return { auto_unsave_started_sessions: row.auto_unsave_started_sessions };
-}
+const preferencesAnswered = Effect.fnUntraced(function* (label: string, token: string, call: Omit<ApiCall, 'token'>) {
+  const authToken = yield* reading(() => requireToken(token, label));
+  const response = yield* requested({ ...call, token: authToken });
+  return yield* reading(() => readPreferences(response, call.path));
+});
+
+export const userPreferences = (token: string) =>
+  preferencesAnswered('fetchUserPreferences', token, { path: PREFERENCES_PATH, fn: 'users:preferences', kind: 'query', args: {} });
+
+export const autoUnsaveChanged = (token: string, enabled: boolean) =>
+  preferencesAnswered('patchAutoUnsavePreference', token, {
+    path: `${PREFERENCES_PATH}/auto-unsave`,
+    fn: 'users:setAutoUnsave',
+    kind: 'mutation',
+    args: { enabled },
+  });

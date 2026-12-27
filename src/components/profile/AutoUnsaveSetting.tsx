@@ -1,5 +1,6 @@
 import { useRequirePremium } from "@/hooks/useRequirePremium";
-import { fetchUserPreferences, patchAutoUnsavePreference } from "@/lib/api/user-preferences-api";
+import { autoUnsaveChanged, userPreferences } from "@/lib/api/user-preferences-api";
+import { promised } from "@/lib/effects";
 import { showToast } from "@/lib/toast";
 import { useAuth, useUser } from "@clerk/expo";
 import React, { useEffect, useRef, useState } from "react";
@@ -36,7 +37,7 @@ export function AutoUnsaveSetting() {
       try {
         const token = await getToken();
         if (!token) throw new Error("Missing Clerk token");
-        const result = await fetchUserPreferences(token);
+        const result = await promised(userPreferences(token));
         if (!cancelled) {
           setIsEnabled(result.auto_unsave_started_sessions);
           setLoadFailed(false);
@@ -80,7 +81,7 @@ export function AutoUnsaveSetting() {
     try {
       const token = await getToken();
       if (!token) throw new Error("Missing Clerk token");
-      const result = await patchAutoUnsavePreference(token, nextValue);
+      const result = await promised(autoUnsaveChanged(token, nextValue));
       setIsEnabled(result.auto_unsave_started_sessions);
     } catch (error) {
       setIsEnabled(!nextValue);

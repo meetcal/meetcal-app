@@ -42,10 +42,9 @@ export function sampleServerClockWhenStale(): void {
   if (isStale) void sampleServerClock();
 }
 
-export async function refreshServerClock(): Promise<ServerClockSample | null> {
-  await sampleServerClock();
-  return serverClockSample;
-}
+export const serverClockRefreshed: Effect.Effect<ServerClockSample | null> = Effect.promise(sampleServerClock).pipe(
+  Effect.map(() => serverClockSample),
+);
 
 export const awaitServerClock = (maxWaitMs: number = SERVER_CLOCK_DECISION_GRACE_MS): Effect.Effect<ServerClockSample | null> =>
   Effect.suspend(() => (serverClockSample ? Effect.void : settledWithin(sampleServerClock, maxWaitMs))).pipe(

@@ -9,7 +9,7 @@ import { resolvedMeetTimeZone } from '@/utils/timezone';
 import { useSelectedMeet } from '@/contexts/SelectedMeetContext';
 import { useSubscription } from '@/contexts/SubscriptionContext';
 import { confirmedSubscriptionFor } from '@/lib/confirmed-entitlement';
-import { getMeetSchedule } from '@/lib/database/meet-data-reads';
+import { storedScheduleOrEmpty } from '@/lib/database/meet-data-reads';
 import { syncSavedWidget, clearSavedWidget } from '@/utils/savedWidget';
 import { reindexAppEntities } from '@/utils/appIntents';
 import type { Schedule as ScheduleType } from '@/types/schedule';
@@ -38,7 +38,7 @@ import {
   savedSessionsLoadKey,
   storedSessionsSettled,
 } from '@/lib/saved-sessions-load';
-import { pruneStartedSessions as pruneStartedSessionsFor } from '@/lib/saved-sessions-prune';
+import { startedSessionsPruned } from '@/lib/saved-sessions-prune';
 import {
   athletesSaved,
   type SavedSessionsActionDeps,
@@ -65,6 +65,20 @@ function clearWidgetAndReindex(): void {
   clearSavedWidget();
   void reindexAppEntities();
 }
+
+const widgetTimeZone = (meet: MeetName, lastKnown: Map<MeetName, string | null>) =>
+  attempting(() => getMeetConfig(meet)).pipe(
+    Effect.map((config) => {
+      const timeZone = resolvedMeetTimeZone(config);
+      lastKnown.set(meet, timeZone);
+      return timeZone;
+    }),
+    Effect.catch((failure) =>
+      logged('[Widget] Meet config unavailable; using the last known zone', 'warn')(failure).pipe(
+        Effect.map(() => lastKnown.get(meet) ?? null),
+      ),
+    ),
+  );
 
 export function useSavedSessions() {
   const { user, isLoaded: isClerkLoaded } = useUser();
@@ -165,26 +179,17 @@ export function useSavedSessions() {
       return;
     }
     let cancelled = false;
-    const syncWidget = (timeZone: string | null) => {
-      if (cancelled) return;
-      syncSavedWidget(selectedMeet, savedSessions, timeZone);
-      void reindexAppEntities();
-    };
-    getMeetConfig(selectedMeet)
-      .then(
-        config => {
-          const timeZone = resolvedMeetTimeZone(config);
-          widgetZonesRef.current.set(selectedMeet, timeZone);
-          syncWidget(timeZone);
-        },
-        (error: unknown) => {
-          console.warn('[Widget] Meet config unavailable; using the last known zone', error);
-          syncWidget(widgetZonesRef.current.get(selectedMeet) ?? null);
-        },
-      )
-      .catch((error: unknown) => {
-        console.error('Error syncing the saved-sessions widget:', error);
-      });
+    void promised(
+      widgetTimeZone(selectedMeet, widgetZonesRef.current).pipe(
+        Effect.map((timeZone) => {
+          if (cancelled) return;
+          syncSavedWidget(selectedMeet, savedSessions, timeZone);
+          void reindexAppEntities();
+        }),
+        bugsAsFailures,
+        Effect.catch(logged('Error syncing the saved-sessions widget:')),
+      ),
+    );
     return () => {
       cancelled = true;
     };
@@ -280,14 +285,14 @@ export function useSavedSessions() {
     [actionDeps],
   );
 
-  const pruneStartedSessions = useCallback(() => pruneStartedSessionsFor({
+  const pruneStartedSessions = useMemo(() => startedSessionsPruned({
     clerkUserId,
     isSubscribed: () => confirmedIsSubscribedRef.current,
     isActive: store.isActive,
     getToken: () => getTokenRef.current(),
-    readStoredSessions: () => promised(readStoredSessions()),
-    removeSession: (sessionId) => promised(sessionRemoved(actionDeps, sessionId)),
-    readSchedule: getMeetSchedule,
+    readStoredSessions,
+    removeSession: (sessionId) => sessionRemoved(actionDeps, sessionId),
+    readSchedule: storedScheduleOrEmpty,
   }), [actionDeps, clerkUserId, readStoredSessions, store]);
 
   const runLoad = useCallback((prunes = true) => promised(savedSessionsLoaded({
@@ -296,7 +301,7 @@ export function useSavedSessions() {
     store,
     getToken: () => getTokenRef.current(),
     refreshPendingCount,
-    pruneStartedSessions: prunes ? attempting(pruneStartedSessions) : Effect.void,
+    pruneStartedSessions: prunes ? pruneStartedSessions : Effect.void,
     setIsLoading,
     setAuthExpired,
     setSyncFailed: setLoadFailed,

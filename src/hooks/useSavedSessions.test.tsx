@@ -14,7 +14,7 @@ import {
 } from "@/utils/notifications";
 import { setRemindersEnabled } from "@/lib/reminder-preference";
 import { mockDeleteSavedSession, mockDeleteSavedSessions, mockFetchSavedSessions, mockPutSavedSession } from "@/test-support/mocked-saved-sessions-api";
-import { fetchUserPreferences } from "@/lib/api/user-preferences-api";
+import { mockFetchUserPreferences } from "@/test-support/mocked-user-preferences";
 import { MeetCalApiError } from "@/lib/api/meetcal-api";
 import { clearMeetConfigCache } from "@/data/meets/config";
 import { fetchMeetByName } from "@/lib/database/meets-fetch";
@@ -125,20 +125,12 @@ jest.mock("@/lib/database/meets-fetch", () => ({
 }));
 
 jest.mock("@/lib/api/saved-sessions-api", () => jest.requireActual<typeof import("@/test-support/mocked-saved-sessions-api")>("@/test-support/mocked-saved-sessions-api").mockedSavedSessionsApi);
-jest.mock("@/lib/api/user-preferences-api", () => ({
-  fetchUserPreferences: jest.fn(async () => ({
-    auto_unsave_started_sessions: false,
-  })),
-}));
+jest.mock("@/lib/api/user-preferences-api", () => jest.requireActual<typeof import("@/test-support/mocked-user-preferences")>("@/test-support/mocked-user-preferences").mockedUserPreferencesApi);
 jest.mock("@/lib/api/server-clock", () => ({
-  refreshServerClock: async () => ({ skewMs: 0, sampledAt: Date.now() }),
+  serverClockRefreshed: jest.requireActual<typeof import("effect/Effect")>("effect/Effect").sync(() => ({ skewMs: 0, sampledAt: Date.now() })),
   getServerClockSample: () => null,
   MAX_PLAUSIBLE_CLOCK_SKEW_MS: 15 * 60 * 1000,
 }));
-
-const mockFetchUserPreferences = fetchUserPreferences as jest.MockedFunction<
-  typeof fetchUserPreferences
->;
 
 beforeEach(() => {
   clearMeetConfigCache();

@@ -2,7 +2,7 @@ import { clearMeetConfigCache } from "@/data/meets/config";
 import { fetchMeetByName } from "@/lib/database/meets-fetch";
 import { resetServerClockForTests } from "@/lib/api/server-clock";
 import { setApiTransportForTests, type ApiCall } from "@/lib/api/transport";
-import { pruneStartedSessions } from "@/lib/saved-sessions-prune";
+import { pruneStartedSessions } from "@/test-support/promised-prune";
 import type { SavedSession } from "@/lib/saved-sessions-store";
 import { fetchApiMeets } from "@/test-support/promised";
 

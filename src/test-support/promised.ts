@@ -20,6 +20,7 @@ import {
 import { revalidated, type TaggedAnswer } from '@/lib/api/revalidated-reads';
 import { athleteLookup, athleteSearch, recentResults, resultsByNames, yearBestsOf } from '@/lib/api/results-api';
 import { savedSessionDeleted, savedSessionPut, savedSessionRows, savedSessionsDeleted } from '@/lib/api/saved-sessions-api';
+import { autoUnsaveChanged, userPreferences } from '@/lib/api/user-preferences-api';
 import { wrappedAnswer } from '@/lib/api/wrapped-api';
 import { meetByName, meetSchedule, meetsList, plainRoster, sessionRoster, taggedRoster } from '@/lib/api/meets-api';
 import { athleteBestsSaved, storedAthleteBests } from '@/lib/database/athlete-bests-store';
@@ -172,3 +173,5 @@ export const fetchSavedSessions = promising(savedSessionRows);
 export const putSavedSession = promising(savedSessionPut);
 export const deleteSavedSession = promising(savedSessionDeleted);
 export const deleteSavedSessions = promising(savedSessionsDeleted);
+export const fetchUserPreferences = promising(userPreferences);
+export const patchAutoUnsavePreference = promising(autoUnsaveChanged);

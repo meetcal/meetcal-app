@@ -1,6 +1,6 @@
 import { clearMeetConfigCache } from "@/data/meets/config";
-import { fetchUserPreferences } from "@/lib/api/user-preferences-api";
-import { findExpiredSessionIds, pruneStartedSessions } from "@/lib/saved-sessions-prune";
+import { mockFetchUserPreferences } from "@/test-support/mocked-user-preferences";
+import { findExpiredSessionIds, pruneStartedSessions } from "@/test-support/promised-prune";
 import { fetchMeetByName } from "@/lib/database/meets-fetch";
 import type { SavedSession } from "@/lib/saved-sessions-store";
 import { UNUSABLE_SESSION_STARTS } from "@/test-support/unusable-session-starts";
@@ -11,18 +11,13 @@ let mockServerClock: () => { skewMs: number; sampledAt: number } | null = () => 
   skewMs: 0,
   sampledAt: Date.now(),
 });
-jest.mock("@/lib/api/user-preferences-api", () => ({
-  fetchUserPreferences: jest.fn(async () => ({ auto_unsave_started_sessions: true })),
-}));
+jest.mock("@/lib/api/user-preferences-api", () => jest.requireActual<typeof import("@/test-support/mocked-user-preferences")>("@/test-support/mocked-user-preferences").mockedUserPreferencesApi);
 jest.mock("@/lib/api/server-clock", () => ({
-  refreshServerClock: async () => mockServerClock(),
+  serverClockRefreshed: jest.requireActual<typeof import("effect/Effect")>("effect/Effect").sync(() => mockServerClock()),
   MAX_PLAUSIBLE_CLOCK_SKEW_MS: 15 * 60 * 1000,
 }));
 
 const mockFetchMeetByName = jest.mocked(fetchMeetByName);
-const mockFetchUserPreferences = fetchUserPreferences as jest.MockedFunction<
-  typeof fetchUserPreferences
->;
 
 const NOW = new Date("2099-06-20T12:00:00.000Z");
 
@@ -46,6 +41,7 @@ beforeEach(() => {
   jest.clearAllMocks();
   clearMeetConfigCache();
   mockServerClock = () => ({ skewMs: 0, sampledAt: Date.now() });
+  mockFetchUserPreferences.mockResolvedValue({ auto_unsave_started_sessions: true });
   mockFetchMeetByName.mockResolvedValue({
     time: { timeZoneIdentifier: "America/New_York" },
   } as never);
