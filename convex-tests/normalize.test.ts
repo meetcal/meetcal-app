@@ -2,7 +2,7 @@ import { directoryNames, directoryText, nameMatcher, searchDirectory } from '../
 import { fakeDb } from './support/fakeDb';
 import { disambiguatedMeetName, joinRoster, meetByName, oldestMeet } from '../convex/lib/meetData';
 import { meetStatusAt, meetStatusOn, nextMeetStatus } from '../convex/lib/meetStatus';
-import { distinctNameKeys, normalizeName } from '../convex/lib/names';
+import { athleteLabel, distinctNameKeys, normalizeName, wrappedLabelYear } from '../convex/lib/names';
 import { athleteGenderLabel, normalizeGender } from '../convex/lib/normalize';
 import { computeStandards, filterWsoRows } from '../convex/lib/referenceData';
 
@@ -20,6 +20,17 @@ describe('normalizeName (#166)', () => {
   it('still folds case and whitespace, and keeps compatibility characters apart (NFC, not NFKC)', () => {
     expect(normalizeName('  John \t  SMITH ')).toBe('john smith');
     expect(normalizeName('\ufb01lip')).not.toBe(normalizeName('filip'));
+  });
+});
+
+describe('athlete labels', () => {
+  it('trims the WSO, and calls a blank one unknown', () => {
+    expect(athleteLabel('Sam Lee', ' Carolina ', 'Senior')).toBe('Sam Lee · Carolina · Senior');
+    expect(athleteLabel('Sam Lee', '  ', 'Senior')).toBe('Sam Lee · Unknown WSO · Senior');
+  });
+
+  it('does not read a query that starts with the separator as a picked label', () => {
+    expect(wrappedLabelYear(' · Carolina', 2026, 2025)).toBe(2026);
   });
 });
 
