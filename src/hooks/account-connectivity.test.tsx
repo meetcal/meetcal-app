@@ -114,6 +114,20 @@ it("shares the recovered account when a new screen reads the unlocked keychain o
   expect(owner).toMatchObject({ storageUserId: "cached", canEdit: true });
 });
 
+it("switches mounted offline readers when two screens cache the same new owner", async () => {
+  await startOffline();
+  const oldAction = guard.requireAuth;
+  jest.mocked(setItemAsync).mockImplementation(async (_key, value) => {
+    jest.mocked(getItemAsync).mockResolvedValue(value);
+  });
+  await act(async () => {
+    await Promise.all([cacheAuthState(true, "replacement"), cacheAuthState(true, "replacement")]);
+  });
+  expect(guard.ownerId).toBe("replacement");
+  expect(owner).toMatchObject({ storageUserId: "replacement", canEdit: true });
+  expect(oldAction({ feature: "saved" })).toBe(false);
+});
+
 it("revokes a mounted owner's rights when a replacement cannot be written", async () => {
   await startOffline();
   const beforeSwitch = guard.requireAuth;
@@ -140,6 +154,10 @@ it("makes existing offline screens read-only when another screen encounters a lo
   expect(owner.canEdit).toBe(true);
   jest.mocked(getItemAsync).mockRejectedValue(new Error("locked"));
   await act(async () => tree.update(<Screens open />));
+  expectReadOnly();
+  jest.mocked(setItemAsync).mockClear();
+  await act(async () => cacheAuthState(true, "cached"));
+  expect(setItemAsync).not.toHaveBeenCalled();
   expectReadOnly();
   expect(oldAction({ feature: "saved" })).toBe(false);
   jest.mocked(getItemAsync).mockResolvedValue(storedAccount());

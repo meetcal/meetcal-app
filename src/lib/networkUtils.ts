@@ -312,14 +312,15 @@ export function reconnectRefetchDelayMs(random: () => number = Math.random): num
 export type ReconnectOptions = { jitter?: boolean };
 
 export function onReconnect(listener: () => void, { jitter = true }: ReconnectOptions = {}): () => void {
-  let wasConnected: boolean | null = requestFallback === null ? null : available(requestFallback);
+  let wasConnected = observed(requestFallback);
   let waiting: Fiber.Fiber<void, unknown> | null = null;
   const retry = Effect.sync(() => {
     waiting = null;
     listener();
   }).pipe(bugsReported('Error retrying after reconnect:'));
   const unsubscribe = listen((status) => {
-    const online = available(status);
+    const online = observed(status);
+    if (online === null) return;
     const cameBack = online && wasConnected === false;
     wasConnected = online;
     if (!cameBack || waiting) return;

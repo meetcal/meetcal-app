@@ -15,8 +15,7 @@ const CACHE_REFRESH_INTERVAL_MS = 24 * 60 * 60 * 1000;
 type HintReading = AuthCacheData | null | 'unavailable';
 const reads: Flights<HintReading, never> = new Map();
 let readableRevision = -1;
-let lastPersistedSignature: string | null = null;
-let lastPersistedAt = 0;
+let lastPersisted: AuthCacheData | null = null;
 let mutationRevision = 0;
 let pendingVerification: { userId: string | null } | undefined;
 const writesAndClearsInOrder = createWriteChain();
@@ -48,14 +47,8 @@ function isAuthCacheData(obj: unknown): obj is AuthCacheData {
   );
 }
 
-function getAuthSignature(
-  isSignedIn: boolean,
-  userId?: string
-): string {
-  return JSON.stringify({
-    isSignedIn,
-    userId: userId ?? null,
-  });
+function sameAccount(hint: AuthCacheData | null, isSignedIn: boolean, userId?: string) {
+  return hint?.isSignedIn === isSignedIn && hint.userId === userId;
 }
 
 function beginMutation() {
@@ -81,24 +74,25 @@ const saveHint = (data: AuthCacheData, decision?: number) =>
 
 const authStateCached = Effect.fnUntraced(function* (isSignedIn: boolean, userId?: string) {
   const decision = recordDecision(isSignedIn);
-  const signature = getAuthSignature(isSignedIn, userId);
   yield* inTurn(writesAndClearsInOrder, Effect.gen(function* () {
-    const age = Date.now() - lastPersistedAt;
-    if (ignoreStoredHint || signature !== lastPersistedSignature || age < 0 || age >= CACHE_REFRESH_INTERVAL_MS) {
+    const unchanged = sameAccount(lastPersisted, isSignedIn, userId);
+    const age = lastPersisted ? Date.now() - lastPersisted.timestamp : Infinity;
+    if (ignoreStoredHint || !unchanged || age < 0 || age >= CACHE_REFRESH_INTERVAL_MS) {
       beginMutation();
       const data: AuthCacheData = { isSignedIn, timestamp: Date.now(), userId };
-      if (isSignedIn && signature !== lastPersistedSignature) {
+      if (isSignedIn && !unchanged) {
         ignoreStoredHint = true;
         observedHint.set(null);
       }
       yield* saveHint(data, decision);
-      lastPersistedSignature = signature;
-      lastPersistedAt = data.timestamp;
+      lastPersisted = data;
       ignoreStoredHint = false;
-      if (decision === latestDecision) observedHint.set(data);
       devLog('Auth state cached successfully');
     }
-    if (decision === latestDecision) signedOut.set(!isSignedIn);
+    if (decision === latestDecision) {
+      if (observedHint.value !== 'unavailable') observedHint.set(lastPersisted);
+      signedOut.set(!isSignedIn);
+    }
   })).pipe(Effect.catch(logged('Error caching auth state:')));
 });
 
@@ -124,8 +118,7 @@ export const verifiedAuthCached = Effect.fnUntraced(function* <E>(
 const hintRemoved = (expectedRevision?: number, signOutDecision?: number) => inTurn(writesAndClearsInOrder, Effect.gen(function* () {
   if (expectedRevision !== undefined && mutationRevision !== expectedRevision) return;
   beginMutation();
-  lastPersistedSignature = null;
-  lastPersistedAt = 0;
+  lastPersisted = null;
   observedHint.set(null);
   const removal = yield* Effect.result(storage(() => SecureStore.deleteItemAsync(AUTH_CACHE_KEY)));
   if (removal._tag === 'Failure') {
@@ -167,8 +160,6 @@ const readHint = Effect.fnUntraced(function* (readRevision: number) {
     return null;
   }
 
-  lastPersistedSignature = getAuthSignature(parsed.isSignedIn, parsed.userId);
-  lastPersistedAt = parsed.timestamp;
   return parsed;
 });
 
@@ -180,14 +171,17 @@ const storedAuthHint = Effect.gen(function* () {
     Effect.catch(loggedAs('unavailable' as const, 'Error getting cached auth state:')),
   );
   if (revision !== mutationRevision) return null;
-  if (result !== 'unavailable') readableRevision = result ? revision : -1;
+  if (result !== 'unavailable') {
+    lastPersisted = result;
+    readableRevision = result ? revision : -1;
+  }
   observedHint.set(result);
   return result;
 });
 
 function previousHint(previous: AuthCacheData | null) {
   if (!previous?.isSignedIn || readableRevision !== mutationRevision || !hintRemainingMs(previous.timestamp)) return null;
-  return lastPersistedAt === previous.timestamp && lastPersistedSignature === getAuthSignature(true, previous.userId)
+  return lastPersisted?.timestamp === previous.timestamp && sameAccount(lastPersisted, true, previous.userId)
     ? previous
     : null;
 }

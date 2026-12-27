@@ -6,6 +6,7 @@ import {
   authHintForDisplay,
   cacheAuthState,
   clearAuthCache,
+  latestAuthHint,
   verifiedAuthCached,
 } from "@/lib/authCache";
 
@@ -351,6 +352,24 @@ describe("auth cache", () => {
     await expect(getCachedAuthState()).resolves.toMatchObject({
       isSignedIn: true,
     });
+  });
+
+  it.each(["missing", "malformed"])("restores a %s entry on the next successful verification", async (state) => {
+    await cacheAuthState(true, "user-1");
+    if (state === "missing") mockStore.delete("auth_state_cache");
+    else mockStore.set("auth_state_cache", "{");
+    await expect(getCachedAuthState()).resolves.toBeNull();
+    await refreshAuthCacheForVerifiedUser("user-1", async () => true);
+    await expect(getCachedAuthState()).resolves.toMatchObject({ isSignedIn: true, userId: "user-1" });
+  });
+
+  it("publishes the exact stored hint when concurrent decisions agree on a replacement", async () => {
+    await cacheAuthState(true, "original");
+    const writes = jest.requireMock("expo-secure-store").setItemAsync.mockClear();
+    await Promise.all([cacheAuthState(true, "next"), cacheAuthState(true, "next")]);
+    expect(writes).toHaveBeenCalledTimes(1);
+    expect(latestAuthHint.value).toMatchObject({ isSignedIn: true, userId: "next" });
+    expect(JSON.stringify(latestAuthHint.value)).toBe(mockStore.get("auth_state_cache"));
   });
 
   it("does not rewrite an unchanged entry within the refresh interval", async () => {

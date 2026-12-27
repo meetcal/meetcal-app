@@ -549,6 +549,16 @@ describe("onReconnect", () => {
     expect(listener).not.toHaveBeenCalled();
   });
 
+  it("waits through an uncertain interface report for the actual reconnect", () => {
+    const listener = jest.fn();
+    const stop = networkUtils.onReconnect(listener, { jitter: false });
+    report(OFFLINE, { isConnected: true, isInternetReachable: null });
+    expect(listener).not.toHaveBeenCalled();
+    report(ONLINE, ONLINE);
+    expect(listener).toHaveBeenCalledTimes(1);
+    stop();
+  });
+
   it("fires at once without the jitter", () => {
     const listener = jest.fn();
     networkUtils.onReconnect(listener, { jitter: false });
