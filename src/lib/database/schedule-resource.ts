@@ -14,12 +14,12 @@ import { getMeetWriteGeneration, inMeetTurn } from "@/lib/database/offline-store
 import { captureClearEpoch, isClearRunning, waitForClears, wasClearedSince } from "./offline-clears";
 import { isOfflineCopy } from "./meet-package-health";
 import { packageRevision } from "./meet-package-store";
-import { StorageFailed, storage, storedText } from "@/lib/device-storage";
+import { StorageFailed, logged, storage, storedText } from "@/lib/device-storage";
 import { bugsAsFailures, caught, thrownError } from "@/lib/effects";
 import { devLog } from "@/lib/logger";
 import { isSchedule, scheduleShapeProblem } from "@/lib/schedule-shape";
 import type { Schedule } from "@/types/schedule";
-import { refreshCalendarEvents } from "@/utils/calendar";
+import { meetEventsMoved } from "@/utils/calendar";
 
 export const SCHEDULE_PRIME_TTL_MS = 10_000;
 
@@ -86,11 +86,12 @@ function storedSchedule(raw: string | null): Schedule | null {
   }
 }
 
-export function moveCalendarEvents(meet: string, previous: Schedule, next: Schedule): void {
-  refreshCalendarEvents(meet, previous, next).catch((error: unknown) => {
-    console.warn("Calendar: could not move events to the new schedule", error);
-  });
-}
+export const calendarEventsFollow = (meet: string, previous: Schedule, next: Schedule) =>
+  meetEventsMoved(meet, previous, next).pipe(
+    bugsAsFailures,
+    Effect.catch(logged("Calendar: could not move events to the new schedule", "warn")),
+    Effect.forkDetach({ startImmediately: true }),
+  );
 
 const scheduleStored = Effect.fnUntraced(function* (meet: string, schedule: Schedule) {
   if (isClearRunning(meet) || (yield* isOfflineCopy(meet))) return;
@@ -100,7 +101,7 @@ const scheduleStored = Effect.fnUntraced(function* (meet: string, schedule: Sche
   if (previous !== next) {
     yield* storage(() => AsyncStorage.setItem(scheduleKey, next));
     const before = storedSchedule(previous);
-    if (before) moveCalendarEvents(meet, before, schedule);
+    if (before) yield* calendarEventsFollow(meet, before, schedule);
   }
   yield* meetSaveRecorded(meet, "schedule", () => ({ lastSyncTime: Date.now() }));
 });

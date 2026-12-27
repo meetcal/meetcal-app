@@ -1,9 +1,10 @@
 import { mockIsNetworkAvailable } from '@/test-support/mocked-network';
 import { mapApiMeet, validateApiMeetDetails } from '@/lib/api/api-meet-mappers';
-import { fetchMeetByName } from '@/lib/database/meets-fetch';
+import { knownMeet } from '@/lib/database/meets-fetch';
 import { MEETS_LIST_CACHE_KEY } from '@/lib/database/meets-list-cache';
 import { isolateApiTests } from '@/test-support/api-test-state';
 import { setCachedMeets } from '@/test-support/promised';
+import { promising } from '@/test-support/promising';
 import { answer, apiFailure, installTransport } from '@/test-support/recording-transport';
 import { clearStorage, storeItem } from '@/test-support/stored';
 import { meetRow } from '@/test-support/wire-rows';
@@ -12,11 +13,13 @@ jest.mock('@/lib/networkUtils', () => ({ ...jest.requireActual('@/lib/networkUti
 
 isolateApiTests();
 
+const fetchMeetByName = promising(knownMeet);
+
 const NAME = 'Meet A';
 
 const listed = () => mapApiMeet(validateApiMeetDetails(meetRow(NAME, 'Listed Hall')));
 
-describe('fetchMeetByName', () => {
+describe('knownMeet', () => {
   beforeEach(() => {
     clearStorage();
     mockIsNetworkAvailable.mockResolvedValue(true);
@@ -75,7 +78,7 @@ describe('fetchMeetByName', () => {
     });
 
     await expect(fetchMeetByName(NAME)).resolves.toMatchObject({ venue: { name: 'Listed Hall' } });
-    expect(error.mock.calls[0]?.[0]).toBe('Error in fetchMeetByName:');
+    expect(error.mock.calls[0]?.[0]).toBe('Error in knownMeet:');
     expect(error.mock.calls[0]?.[1]).toBe(failure);
     error.mockRestore();
   });

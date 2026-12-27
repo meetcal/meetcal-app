@@ -4,32 +4,19 @@ import { act, create, type ReactTestRenderer } from "react-test-renderer";
 
 import { showToast } from "@/lib/toast";
 import {
-  type CalendarSession,
-  addToDefaultIosCalendar,
-  createCalendarEventsToCalendar,
-  getWritableCalendars,
-  requestCalendarPermissions,
-  resolvePreferredAndroidCalendar,
-  setPreferredAndroidCalendarId,
-} from "@/utils/calendar";
+  mockCalendarAccess,
+  mockCalendarEventsWritten,
+  mockDefaultIosCalendarWritten,
+  mockPreferredCalendar,
+  mockPreferredCalendarSaved,
+  mockWritableCalendars,
+} from "@/test-support/mocked-calendar";
+import type { CalendarSession } from "@/utils/calendar";
 import { useCalendarSessionsExport } from "./useCalendarSessionsExport";
 import { itemAt } from "@/test-support/checked-access";
 
 jest.mock("@/lib/toast", () => ({ showToast: jest.fn() }));
-jest.mock("@/utils/calendar", () => {
-  const actual = jest.requireActual("@/utils/calendar");
-  const wroteOne = { total: 1, created: 1, updated: 0, failed: 0 };
-  return {
-    describeCalendarWrite: actual.describeCalendarWrite,
-    mapCalendarError: actual.mapCalendarError,
-    requestCalendarPermissions: jest.fn(async () => true),
-    addToDefaultIosCalendar: jest.fn(async () => wroteOne),
-    createCalendarEventsToCalendar: jest.fn(async () => wroteOne),
-    getWritableCalendars: jest.fn(async () => []),
-    resolvePreferredAndroidCalendar: jest.fn(async () => null),
-    setPreferredAndroidCalendarId: jest.fn(async () => {}),
-  };
-});
+jest.mock("@/utils/calendar", () => jest.requireActual<typeof import("@/test-support/mocked-calendar")>("@/test-support/mocked-calendar").mockedCalendar());
 
 const SESSION: CalendarSession = {
   date: "2026-06-20",
@@ -102,7 +89,7 @@ describe("useCalendarSessionsExport", () => {
     onPlatform("ios");
     await confirmExport([SESSION]);
     expect(itemAt(jest.mocked(Alert.alert).mock.calls, 0)[1]).toBe("Add 1 session to your calendar?");
-    expect(addToDefaultIosCalendar).toHaveBeenCalledWith([SESSION]);
+    expect(mockDefaultIosCalendarWritten).toHaveBeenCalledWith([SESSION]);
     expect(showToast).toHaveBeenCalledWith({
       type: "success",
       message: "Added 1 session to your calendar.",
@@ -119,9 +106,9 @@ describe("useCalendarSessionsExport", () => {
   });
 
   it("stops at a denied permission", async () => {
-    jest.mocked(requestCalendarPermissions).mockResolvedValueOnce(false);
+    mockCalendarAccess.mockResolvedValueOnce(false);
     await confirmExport([SESSION]);
-    expect(addToDefaultIosCalendar).not.toHaveBeenCalled();
+    expect(mockDefaultIosCalendarWritten).not.toHaveBeenCalled();
     expect(Alert.alert).toHaveBeenLastCalledWith(
       "Permission Required",
       expect.any(String),
@@ -130,7 +117,7 @@ describe("useCalendarSessionsExport", () => {
 
   it("shows the mapped error when nothing could be written, never the SDK's own text", async () => {
     onPlatform("ios");
-    jest.mocked(addToDefaultIosCalendar).mockRejectedValueOnce(new Error("EKErrorDomain error 1"));
+    mockDefaultIosCalendarWritten.mockRejectedValueOnce(new Error("EKErrorDomain error 1"));
     await confirmExport([SESSION]);
     expect(showToast).toHaveBeenCalledWith({
       type: "error",
@@ -140,58 +127,66 @@ describe("useCalendarSessionsExport", () => {
 
   it("on Android writes to the remembered calendar and names it", async () => {
     onPlatform("android");
-    jest
-      .mocked(resolvePreferredAndroidCalendar)
-      .mockResolvedValueOnce({ id: "cal-9", label: "Home", title: "Home" });
+    mockPreferredCalendar.mockResolvedValueOnce({ id: "cal-9", label: "Home", title: "Home" });
     await confirmExport([SESSION]);
-    expect(createCalendarEventsToCalendar).toHaveBeenCalledWith([SESSION], "cal-9");
+    expect(mockCalendarEventsWritten).toHaveBeenCalledWith([SESSION], "cal-9");
     expect(showToast).toHaveBeenCalledWith({ type: "success", message: "Added 1 session to Home." });
   });
 
   it("on Android without a remembered calendar, opens the picker and remembers the choice", async () => {
     onPlatform("android");
     const destination = { id: "cal-1", label: "Work", title: "Work" };
-    jest.mocked(resolvePreferredAndroidCalendar).mockResolvedValueOnce(null);
-    jest.mocked(getWritableCalendars).mockResolvedValueOnce([destination]);
+    mockPreferredCalendar.mockResolvedValueOnce(null);
+    mockWritableCalendars.mockResolvedValueOnce([destination]);
     await confirmExport([SESSION]);
     expect(hook.picker.visible).toBe(true);
     expect(hook.picker.destinations).toEqual([destination]);
 
-    await act(async () => {
-      await hook.picker.onSelect(destination);
-    });
-    expect(setPreferredAndroidCalendarId).toHaveBeenCalledWith("cal-1");
-    expect(createCalendarEventsToCalendar).toHaveBeenCalledWith([SESSION], "cal-1");
+    act(() => hook.picker.onSelect(destination));
+    await settle();
+    expect(mockPreferredCalendarSaved).toHaveBeenCalledWith("cal-1");
+    expect(mockCalendarEventsWritten).toHaveBeenCalledWith([SESSION], "cal-1");
     expect(hook.picker.visible).toBe(false);
+  });
+
+  it("keeps the picker open and usable when the picked calendar could not be written", async () => {
+    onPlatform("android");
+    const destination = { id: "cal-1", label: "Work", title: "Work" };
+    mockWritableCalendars.mockResolvedValueOnce([destination]);
+    await confirmExport([SESSION]);
+    mockCalendarEventsWritten.mockRejectedValueOnce(new Error("provider busy"));
+    act(() => hook.picker.onSelect(destination));
+    expect(hook.picker.isLoading).toBe(true);
+    await settle();
+    expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: "error" }));
+    expect(hook.picker).toMatchObject({ visible: true, isLoading: false });
   });
 
   describe("a single session from session details", () => {
     it("writes it to the remembered Android calendar without asking, so it keeps its reminder and link", async () => {
       onPlatform("android");
-      jest
-        .mocked(resolvePreferredAndroidCalendar)
-        .mockResolvedValueOnce({ id: "cal-9", label: "Home", title: "Home" });
+      mockPreferredCalendar.mockResolvedValueOnce({ id: "cal-9", label: "Home", title: "Home" });
       act(() => hook.exportSessions([SESSION], { confirm: false }));
       await settle();
       expect(Alert.alert).not.toHaveBeenCalled();
-      expect(createCalendarEventsToCalendar).toHaveBeenCalledWith([SESSION], "cal-9");
+      expect(mockCalendarEventsWritten).toHaveBeenCalledWith([SESSION], "cal-9");
     });
 
     it("asks which Android calendar to use the first time", async () => {
       onPlatform("android");
       const destination = { id: "cal-1", label: "Work", title: "Work" };
-      jest.mocked(getWritableCalendars).mockResolvedValueOnce([destination]);
+      mockWritableCalendars.mockResolvedValueOnce([destination]);
       act(() => hook.exportSessions([SESSION], { confirm: false }));
       await settle();
       expect(hook.picker.visible).toBe(true);
-      expect(createCalendarEventsToCalendar).not.toHaveBeenCalled();
+      expect(mockCalendarEventsWritten).not.toHaveBeenCalled();
     });
 
     it("writes (or updates) it in the default calendar on iOS", async () => {
       onPlatform("ios");
       act(() => hook.exportSessions([SESSION], { confirm: false }));
       await settle();
-      expect(addToDefaultIosCalendar).toHaveBeenCalledWith([SESSION]);
+      expect(mockDefaultIosCalendarWritten).toHaveBeenCalledWith([SESSION]);
     });
   });
 });

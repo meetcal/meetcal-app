@@ -1,12 +1,12 @@
 import { clearMeetConfigCache } from "@/data/meets/config";
-import { fetchMeetByName } from "@/lib/database/meets-fetch";
+import { mockFetchMeetByName } from "@/test-support/mocked-known-meet";
 import { resetServerClockForTests } from "@/lib/api/server-clock";
 import { setApiTransportForTests, type ApiCall } from "@/lib/api/transport";
 import { pruneStartedSessions } from "@/test-support/promised-prune";
 import type { SavedSession } from "@/lib/saved-sessions-store";
 import { fetchApiMeets } from "@/test-support/promised";
 
-jest.mock("@/lib/database/meets-fetch", () => ({ fetchMeetByName: jest.fn() }));
+jest.mock("@/lib/database/meets-fetch", () => jest.requireActual<typeof import("@/test-support/mocked-known-meet")>("@/test-support/mocked-known-meet").mockedKnownMeet);
 
 function jwtFor(sub: string): string {
   const part = (value: object) => Buffer.from(JSON.stringify(value)).toString("base64url");
@@ -32,7 +32,7 @@ describe("pruneStartedSessions with the real server clock", () => {
     resetServerClockForTests();
     calls.length = 0;
     clearMeetConfigCache();
-    jest.mocked(fetchMeetByName).mockResolvedValue({ time: { timeZoneIdentifier: "America/New_York" } } as never);
+    mockFetchMeetByName.mockResolvedValue({ time: { timeZoneIdentifier: "America/New_York" } } as never);
     setApiTransportForTests(async (call: ApiCall) => {
       calls.push(call.kind === "clock" ? "clock" : call.fn);
       if (call.kind === "clock") return Date.now();

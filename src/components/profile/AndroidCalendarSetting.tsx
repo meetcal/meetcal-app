@@ -1,16 +1,39 @@
 import { CalendarDestinationPickerModal } from "@/components/calendar/CalendarDestinationPickerModal";
-import {
-  clearPreferredAndroidCalendarId,
-  getWritableCalendars,
-  requestCalendarPermissions,
-  resolvePreferredAndroidCalendar,
-  setPreferredAndroidCalendarId,
-  type CalendarDestination,
-} from "@/utils/calendar";
 import { ListRow } from "@/components/ui/ListRow";
+import { useLatestRun } from "@/hooks/useLatestRun";
+import { alerted } from "@/lib/alerted";
+import { loggedAs } from "@/lib/device-storage";
+import { bugsAsFailures, thrownError } from "@/lib/effects";
 import { showToast } from "@/lib/toast";
+import {
+  calendarAccess,
+  type CalendarDestination,
+  preferredCalendar,
+  preferredCalendarCleared,
+  preferredCalendarSaved,
+  writableCalendars,
+} from "@/utils/calendar";
+import * as Effect from "effect/Effect";
 import React, { useCallback, useEffect, useState } from "react";
-import { Alert } from "react-native";
+
+const failureShown = (logMessage: string, message: string) => (failure: unknown) =>
+  Effect.sync(() => {
+    console.error(logMessage, thrownError(failure));
+    showToast({ type: "error", message });
+  });
+
+const calendarChoices = Effect.gen(function* () {
+  if (!(yield* calendarAccess)) {
+    yield* alerted("Permission Required", "Calendar permission is required to choose a default calendar.");
+    return null;
+  }
+  const choices = yield* writableCalendars;
+  if (choices.length === 0) {
+    yield* alerted("No Calendars Found", "Add a calendar account on this device before choosing a default calendar.");
+    return null;
+  }
+  return choices;
+});
 
 export function AndroidCalendarSetting() {
   const [isLoading, setIsLoading] = useState(true);
@@ -20,93 +43,74 @@ export function AndroidCalendarSetting() {
     useState<CalendarDestination | null>(null);
   const [destinations, setDestinations] = useState<CalendarDestination[]>([]);
 
-  const loadSelectedCalendar = useCallback(
-    async (isCancelled: () => boolean = () => false) => {
-      try {
-        const resolvedCalendar = await resolvePreferredAndroidCalendar();
-        if (!isCancelled()) setSelectedCalendar(resolvedCalendar);
-      } catch (error) {
-        console.error(
-          "Profile: failed to load preferred Android calendar",
-          error,
-        );
-        if (!isCancelled()) setSelectedCalendar(null);
-      } finally {
-        if (!isCancelled()) setIsLoading(false);
-      }
-    },
-    [],
-  );
+  const { run, stop } = useLatestRun();
 
   useEffect(() => {
-    let cancelled = false;
-    void loadSelectedCalendar(() => cancelled);
-    return () => {
-      cancelled = true;
-    };
-  }, [loadSelectedCalendar]);
+    void run(
+      preferredCalendar.pipe(
+        bugsAsFailures,
+        Effect.catch(loggedAs(null, "Profile: failed to load preferred Android calendar")),
+        Effect.map((calendar) => {
+          setSelectedCalendar(calendar);
+          setIsLoading(false);
+        }),
+      ),
+    );
+    return stop;
+  }, [run, stop]);
 
-  const loadDestinations = useCallback(async () => {
+  const loadDestinations = useCallback(() => {
     setIsPickerLoading(true);
-
-    try {
-      const hasPermission = await requestCalendarPermissions();
-      if (!hasPermission) {
-        Alert.alert(
-          "Permission Required",
-          "Calendar permission is required to choose a default calendar.",
-        );
-        return;
-      }
-
-      const nextDestinations = await getWritableCalendars();
-      if (nextDestinations.length === 0) {
-        Alert.alert(
-          "No Calendars Found",
-          "Add a calendar account on this device before choosing a default calendar.",
-        );
-        return;
-      }
-
-      setDestinations(nextDestinations);
-      setIsPickerVisible(true);
-    } catch (error) {
-      console.error("Profile: failed to load writable calendars", error);
-      showToast({
-        type: "error",
-        message: "Could not load your device calendars. Please try again.",
-      });
-    } finally {
-      setIsPickerLoading(false);
-    }
+    Effect.runFork(
+      calendarChoices.pipe(
+        Effect.map((choices) => {
+          if (!choices) return;
+          setDestinations(choices);
+          setIsPickerVisible(true);
+        }),
+        bugsAsFailures,
+        Effect.catch(
+          failureShown("Profile: failed to load writable calendars", "Could not load your device calendars. Please try again."),
+        ),
+        Effect.ensuring(Effect.sync(() => setIsPickerLoading(false))),
+      ),
+    );
   }, []);
 
-  const handleSelect = useCallback(async (destination: CalendarDestination) => {
-    try {
-      await setPreferredAndroidCalendarId(destination.id);
-      setSelectedCalendar(destination);
-      setIsPickerVisible(false);
-    } catch (error) {
-      console.error("Profile: failed to save preferred Android calendar", error);
-      showToast({
-        type: "error",
-        message: "Could not save the selected calendar. Please try again.",
-      });
-    }
+  const handleSelect = useCallback((destination: CalendarDestination) => {
+    Effect.runFork(
+      preferredCalendarSaved(destination.id).pipe(
+        Effect.map(() => {
+          setSelectedCalendar(destination);
+          setIsPickerVisible(false);
+        }),
+        bugsAsFailures,
+        Effect.catch(
+          failureShown(
+            "Profile: failed to save preferred Android calendar",
+            "Could not save the selected calendar. Please try again.",
+          ),
+        ),
+      ),
+    );
   }, []);
 
-  const handleClear = useCallback(async () => {
-    try {
-      await clearPreferredAndroidCalendarId();
-      setSelectedCalendar(null);
-      setIsPickerVisible(false);
-    } catch (error) {
-      console.error("Profile: failed to clear preferred Android calendar", error);
-      showToast({
-        type: "error",
-        message: "Could not clear the selected calendar. Please try again.",
-      });
-    }
+  const handleClear = useCallback(() => {
+    Effect.runFork(
+      preferredCalendarCleared.pipe(
+        Effect.map(() => {
+          setSelectedCalendar(null);
+          setIsPickerVisible(false);
+        }),
+        bugsAsFailures,
+        Effect.catch(
+          failureShown(
+            "Profile: failed to clear preferred Android calendar",
+            "Could not clear the selected calendar. Please try again.",
+          ),
+        ),
+      ),
+    );
   }, []);
 
   return (
@@ -115,9 +119,7 @@ export function AndroidCalendarSetting() {
         label="Default Calendar"
         isLast
         value={isLoading ? "Loading..." : selectedCalendar?.title || "Not set"}
-        onPress={() => {
-          void loadDestinations();
-        }}
+        onPress={loadDestinations}
         disabled={isLoading || isPickerLoading}
       />
 
@@ -127,10 +129,8 @@ export function AndroidCalendarSetting() {
         destinations={destinations}
         selectedId={selectedCalendar?.id}
         onClose={() => setIsPickerVisible(false)}
-        onSelect={(destination) => {
-          void handleSelect(destination);
-        }}
-        onClear={selectedCalendar ? () => void handleClear() : undefined}
+        onSelect={handleSelect}
+        onClear={selectedCalendar ? handleClear : undefined}
         isLoading={isPickerLoading}
       />
     </React.Fragment>

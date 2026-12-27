@@ -1,18 +1,21 @@
+import * as Effect from "effect/Effect";
 import { useCallback, useState } from "react";
 import { Alert, Platform } from "react-native";
 
+import { alerted } from "@/lib/alerted";
+import { bugsAsFailures, thrownError } from "@/lib/effects";
 import { showToast } from "@/lib/toast";
 import {
   type CalendarDestination,
   type CalendarSession,
-  addToDefaultIosCalendar,
-  createCalendarEventsToCalendar,
+  calendarAccess,
+  calendarEventsWritten,
+  defaultIosCalendarWritten,
   describeCalendarWrite,
-  getWritableCalendars,
-  mapCalendarError,
-  requestCalendarPermissions,
-  resolvePreferredAndroidCalendar,
-  setPreferredAndroidCalendarId,
+  preferredCalendar,
+  preferredCalendarSaved,
+  readableCalendarFailure,
+  writableCalendars,
 } from "@/utils/calendar";
 
 export interface CalendarExportOptions {
@@ -25,56 +28,54 @@ interface PendingExport {
   skipped: number;
 }
 
+const failureShown = (failure: unknown) =>
+  Effect.sync(() => {
+    showToast({ type: "error", message: readableCalendarFailure(failure).message });
+    console.error("Calendar export: failed to write calendar events", thrownError(failure));
+  });
+
+const writtenTo = (destination: CalendarDestination, { sessions, skipped }: PendingExport) =>
+  calendarEventsWritten(sessions, destination.id).pipe(
+    Effect.map((result) => showToast(describeCalendarWrite(result, { skipped, calendarTitle: destination.title }))),
+  );
+
+const exported = Effect.fnUntraced(function* (
+  wanted: PendingExport,
+  askForCalendar: (destinations: CalendarDestination[]) => void,
+) {
+  if (!(yield* calendarAccess)) {
+    return yield* alerted("Permission Required", "Calendar permission is required to add sessions.");
+  }
+
+  if (Platform.OS !== "android") {
+    const result = yield* defaultIosCalendarWritten(wanted.sessions);
+    showToast(describeCalendarWrite(result, { skipped: wanted.skipped }));
+    return;
+  }
+
+  const preferred = yield* preferredCalendar;
+  if (preferred) return yield* writtenTo(preferred, wanted);
+
+  const destinations = yield* writableCalendars;
+  if (destinations.length === 0) {
+    return yield* alerted("No Calendars Found", "Add a calendar account on this device before saving sessions.");
+  }
+  askForCalendar(destinations);
+});
+
 export function useCalendarSessionsExport() {
   const [destinations, setDestinations] = useState<CalendarDestination[]>([]);
   const [pending, setPending] = useState<PendingExport | null>(null);
   const [isLoading, setIsLoading] = useState(false);
 
-  const writeSessions = useCallback(
-    async (sessions: CalendarSession[], skipped: number) => {
-      try {
-        const hasPermission = await requestCalendarPermissions();
-        if (!hasPermission) {
-          Alert.alert(
-            "Permission Required",
-            "Calendar permission is required to add sessions.",
-          );
-          return;
-        }
-
-        if (Platform.OS !== "android") {
-          const result = await addToDefaultIosCalendar(sessions);
-          showToast(describeCalendarWrite(result, { skipped }));
-          return;
-        }
-
-        const preferredCalendar = await resolvePreferredAndroidCalendar();
-        if (preferredCalendar) {
-          const result = await createCalendarEventsToCalendar(sessions, preferredCalendar.id);
-          showToast(
-            describeCalendarWrite(result, { skipped, calendarTitle: preferredCalendar.title }),
-          );
-          return;
-        }
-
-        const writableCalendars = await getWritableCalendars();
-        if (writableCalendars.length === 0) {
-          Alert.alert(
-            "No Calendars Found",
-            "Add a calendar account on this device before saving sessions.",
-          );
-          return;
-        }
-
-        setDestinations(writableCalendars);
-        setPending({ sessions, skipped });
-      } catch (error) {
-        showToast({ type: "error", message: mapCalendarError(error).message });
-        console.error(error);
-      }
-    },
-    [],
-  );
+  const writeSessions = useCallback((sessions: CalendarSession[], skipped: number) => {
+    const wanted = { sessions, skipped };
+    const askForCalendar = (choices: CalendarDestination[]) => {
+      setDestinations(choices);
+      setPending(wanted);
+    };
+    Effect.runFork(exported(wanted, askForCalendar).pipe(bugsAsFailures, Effect.catch(failureShown)));
+  }, []);
 
   const exportSessions = useCallback(
     (sessions: CalendarSession[], options: CalendarExportOptions = {}) => {
@@ -91,7 +92,7 @@ export function useCalendarSessionsExport() {
         return;
       }
       if (!confirm) {
-        void writeSessions(sessions, skipped);
+        writeSessions(sessions, skipped);
         return;
       }
       Alert.alert(
@@ -99,7 +100,7 @@ export function useCalendarSessionsExport() {
         `Add ${sessions.length} session${sessions.length === 1 ? "" : "s"} to your calendar?`,
         [
           { text: "Cancel", style: "cancel" },
-          { text: "Add", onPress: () => void writeSessions(sessions, skipped) },
+          { text: "Add", onPress: () => writeSessions(sessions, skipped) },
         ],
       );
     },
@@ -107,29 +108,22 @@ export function useCalendarSessionsExport() {
   );
 
   const onSelect = useCallback(
-    async (destination: CalendarDestination) => {
+    (destination: CalendarDestination) => {
       if (!pending?.sessions.length) {
         setPending(null);
         return;
       }
 
       setIsLoading(true);
-      try {
-        await setPreferredAndroidCalendarId(destination.id);
-        const result = await createCalendarEventsToCalendar(pending.sessions, destination.id);
-        setPending(null);
-        showToast(
-          describeCalendarWrite(result, {
-            skipped: pending.skipped,
-            calendarTitle: destination.title,
-          }),
-        );
-      } catch (error) {
-        console.error("Calendar export: failed to write calendar events", error);
-        showToast({ type: "error", message: mapCalendarError(error).message });
-      } finally {
-        setIsLoading(false);
-      }
+      Effect.runFork(
+        preferredCalendarSaved(destination.id).pipe(
+          Effect.andThen(writtenTo(destination, pending)),
+          Effect.map(() => setPending(null)),
+          bugsAsFailures,
+          Effect.catch(failureShown),
+          Effect.ensuring(Effect.sync(() => setIsLoading(false))),
+        ),
+      );
     },
     [pending],
   );

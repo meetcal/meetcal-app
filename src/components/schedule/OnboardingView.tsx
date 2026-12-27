@@ -2,7 +2,8 @@ import { ThemedText } from "@/components/ui/ThemedText";
 import { useAppColors } from "@/hooks/useAppColors";
 import { OnboardingViewProps } from "@/types/schedule";
 import { requestReminderPermission } from "@/lib/reminder-preference";
-import * as Calendar from "expo-calendar/legacy";
+import { calendarAccess } from "@/utils/calendar";
+import { promised } from "@/lib/effects";
 import React, { useState } from "react";
 import { Pressable, StyleSheet, View } from "react-native";
 import { devLog } from "@/lib/logger";
@@ -152,12 +153,8 @@ export function OnboardingView({ visible, onComplete }: OnboardingViewProps) {
 
   const requestCalendarAccess = async () => {
     try {
-      const { status } = await Calendar.requestCalendarPermissionsAsync();
-      devLog(
-        status === "granted"
-          ? "Calendar access granted"
-          : "Calendar access denied",
-      );
+      const isGranted = await promised(calendarAccess);
+      devLog(isGranted ? "Calendar access granted" : "Calendar access denied");
     } catch (error) {
       if (__DEV__) {
         console.error("Calendar permission error:", error);

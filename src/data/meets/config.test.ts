@@ -1,11 +1,11 @@
-import { clearMeetConfigCache, getMeetConfig } from '@/data/meets/config';
-import { fetchMeetByName } from '@/lib/database/meets-fetch';
+import { clearMeetConfigCache, meetConfig } from '@/data/meets/config';
+import type { Meet } from '@/data/types/meet';
+import { mockFetchMeetByName } from '@/test-support/mocked-known-meet';
+import { promising } from '@/test-support/promising';
 
-jest.mock('@/lib/database/meets-fetch', () => ({ fetchMeetByName: jest.fn() }));
+jest.mock('@/lib/database/meets-fetch', () => jest.requireActual<typeof import('@/test-support/mocked-known-meet')>('@/test-support/mocked-known-meet').mockedKnownMeet);
 
-const mockFetchMeetByName = fetchMeetByName as jest.MockedFunction<
-  typeof fetchMeetByName
->;
+const getMeetConfig = promising(meetConfig);
 
 function meet(timeZoneIdentifier: string) {
   return {
@@ -25,10 +25,10 @@ function meet(timeZoneIdentifier: string) {
     },
     dates: { start: '2026-06-20', end: '2026-06-22' },
     status: 'upcoming',
-  } as unknown as Awaited<ReturnType<typeof fetchMeetByName>>;
+  } as unknown as Meet;
 }
 
-describe('getMeetConfig', () => {
+describe('meetConfig', () => {
   beforeEach(() => {
     clearMeetConfigCache();
     jest.clearAllMocks();
@@ -79,7 +79,7 @@ describe('getMeetConfig', () => {
       ...meet('America/New_York'),
       time: { timeZone: 'PST', timeZoneIdentifier: 'America/New_York', abbreviation: 'EDT', utcOffset: 4 },
       timeZoneUnknown: true,
-    } as unknown as Awaited<ReturnType<typeof fetchMeetByName>>);
+    } as unknown as Meet);
 
     const config = await getMeetConfig('Test Open');
 

@@ -5,6 +5,7 @@ import { Alert } from "react-native";
 
 import { useSelectedMeet } from "@/contexts/SelectedMeetContext";
 import { useLatestRun } from "@/hooks/useLatestRun";
+import { alerted } from "@/lib/alerted";
 import { liveEndDates } from "@/lib/database/meets-list-cache";
 import { type BulkClaim, getOfflineActivity, subscribeOfflineActivity, withOfflineBulk, withOfflineItem } from "@/lib/database/offline-activity";
 import { describeOfflineRefresh } from "@/lib/database/offline-refresh";
@@ -13,8 +14,6 @@ import { offlineData, offlineDataDeleted, savedDownloadsRefreshed } from "@/lib/
 import { SUBSCRIPTION_UNCHECKED_TITLE, SubscriptionUnchecked } from "@/lib/subscription-unchecked";
 import { getAnywhereOnEarthDate } from "@/utils/dateTime";
 import { describeDownloadStatus, isRowStatusKnown, selectDownloadableMeets, type DownloadStatus } from "@/utils/offline";
-
-const alert = (title: string, message: string) => Effect.sync(() => Alert.alert(title, message));
 
 const failed = (log: string, title: string, message: string) => (failure: unknown) =>
   Effect.sync(() => {
@@ -31,7 +30,7 @@ const downloadFailed = (failure: unknown) => {
 
 const busy = (reason: Exclude<BulkClaim, "claimed">) =>
   reason === "items-running"
-    ? alert("Download in Progress", "Wait for the current download or removal to finish, then try again.")
+    ? alerted("Download in Progress", "Wait for the current download or removal to finish, then try again.")
     : Effect.void;
 
 const handleDownload = (id: string, download: Effect.Effect<void, unknown>) =>
@@ -50,7 +49,7 @@ const handleDelete = (title: string, id: string, remove: Effect.Effect<unknown, 
 const deleteAll = offlineDataDeleted.pipe(
   bugsAsFailures,
   Effect.matchEffect({
-    onSuccess: () => alert("Deleted", "All offline data has been removed from your device."),
+    onSuccess: () => alerted("Deleted", "All offline data has been removed from your device."),
     onFailure: failed("Delete all failed:", "Delete Failed", "Please try again."),
   }),
 );
@@ -89,7 +88,7 @@ export const useOfflineData = () => {
       Effect.map(describeOfflineRefresh),
       bugsAsFailures,
       Effect.matchEffect({
-        onSuccess: ({ title, message }) => alert(title, message),
+        onSuccess: ({ title, message }) => alerted(title, message),
         onFailure: failed("Refresh all failed:", "Refresh Failed", "Please try again. Your downloaded data has been kept."),
       }),
     );

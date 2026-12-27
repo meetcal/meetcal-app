@@ -10,6 +10,7 @@ import { flushEffects } from "@/test-support/async";
 import { renderTree } from "@/test-support/render";
 
 jest.mock("expo-calendar/legacy", () => ({
+  getCalendarPermissionsAsync: jest.fn(async () => ({ status: "undetermined" })),
   requestCalendarPermissionsAsync: jest.fn(async () => ({ status: "granted" })),
 }));
 jest.mock("expo-notifications", () => ({

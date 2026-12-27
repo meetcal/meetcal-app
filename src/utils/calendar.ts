@@ -1,13 +1,17 @@
-import { isRecord } from "@/lib/is-record";
-import { createWriteChain } from '@/lib/data/write-chain';
 import AsyncStorage from "@react-native-async-storage/async-storage";
+import * as Data from "effect/Data";
+import * as Effect from "effect/Effect";
 import * as Calendar from "expo-calendar/legacy";
 import { Platform } from "react-native";
+import { createWriteChain, inTurn } from "@/lib/data/write-chain";
+import { decoding, logged, loggedAs, removeStored, storage, storedText, storeJson } from "@/lib/device-storage";
+import { bugsAsFailures, caught, thrownError, type Caught } from "@/lib/effects";
+import { isRecord } from "@/lib/is-record";
 import { MeetName } from "@/data/types/meet";
 import {
   formatTimeWithZone,
-  getMeetConfig,
   getMeetVenueLocation,
+  meetConfig,
 } from "@/data/meets/config";
 import { createSessionDetailsDeepLink } from "@/utils/deepLinks";
 import { convertZonedLocalToUTC, resolvedMeetTimeZone } from "@/utils/timezone";
@@ -17,15 +21,24 @@ import { buildSessionScheduleLookup } from "@/lib/saved-schedule-lookup";
 import type { SessionScheduleLookup } from "@/types/saved";
 import type { Schedule } from "@/types/schedule";
 
-export async function requestCalendarPermissions(): Promise<boolean> {
-  const currentPermissions = await Calendar.getCalendarPermissionsAsync();
-  if (currentPermissions.status === "granted") {
-    return true;
-  }
+class DeviceCalendarFailed extends Data.TaggedError("DeviceCalendarFailed")<Caught> {}
 
-  const { status } = await Calendar.requestCalendarPermissionsAsync();
+class CalendarNotWritten extends Data.TaggedError("CalendarNotWritten")<{ message: string }> {}
+
+const deviceCalendar = <A>(use: () => Promise<A>): Effect.Effect<A, DeviceCalendarFailed> =>
+  Effect.tryPromise({ try: use, catch: (cause) => new DeviceCalendarFailed(caught(cause)) });
+
+const eventCalendars = deviceCalendar(() => Calendar.getCalendarsAsync(Calendar.EntityTypes.EVENT));
+
+const calendarAccessGranted = deviceCalendar(() => Calendar.getCalendarPermissionsAsync()).pipe(
+  Effect.map(({ status }) => status === "granted"),
+);
+
+export const calendarAccess = Effect.gen(function* () {
+  if (yield* calendarAccessGranted) return true;
+  const { status } = yield* deviceCalendar(() => Calendar.requestCalendarPermissionsAsync());
   return status === "granted";
-}
+});
 
 export type CalendarSession = {
   date: string;
@@ -128,39 +141,35 @@ function toCalendarDestination(
   };
 }
 
-class CalendarError extends Error {
-  override name = "CalendarError";
-}
+const defaultIosCalendarId = Effect.gen(function* () {
+  const preferred = yield* deviceCalendar(() => Calendar.getDefaultCalendarAsync()).pipe(
+    Effect.catch(loggedAs(null, "Calendar: failed to load default iOS calendar", "warn")),
+  );
+  if (preferred?.id) return preferred.id;
 
-async function getIosDefaultCalendarId(): Promise<string> {
-  try {
-    const calendar = await Calendar.getDefaultCalendarAsync();
-    if (calendar?.id) {
-      return calendar.id;
-    }
-  } catch (error) {
-    console.warn("Calendar: failed to load default iOS calendar", error);
-  }
-
-  const calendars = await Calendar.getCalendarsAsync(Calendar.EntityTypes.EVENT);
-  const fallback = calendars.find((calendar) => calendar.allowsModifications);
+  const fallback = (yield* eventCalendars).find((calendar) => calendar.allowsModifications);
   if (!fallback) {
-    throw new CalendarError(
-      "No suitable calendar found. Please make sure you have at least one calendar set up on your device.",
-    );
+    return yield* new CalendarNotWritten({
+      message: "No suitable calendar found. Please make sure you have at least one calendar set up on your device.",
+    });
   }
-
   return fallback.id;
-}
+});
 
-async function buildCalendarEventInput(session: CalendarSession) {
-  const meetConfig = await getMeetConfig(session.meet);
-  const timeZone = resolvedMeetTimeZone(meetConfig);
+const calendarEventInput = Effect.fnUntraced(function* (session: CalendarSession) {
+  const timeZone = resolvedMeetTimeZone(yield* meetConfig(session.meet));
   if (timeZone === null) {
-    throw new CalendarError(
-      "This meet's time zone isn't known yet, so its sessions can't be added to your calendar. Try again later.",
-    );
+    return yield* new CalendarNotWritten({
+      message: "This meet's time zone isn't known yet, so its sessions can't be added to your calendar. Try again later.",
+    });
   }
+  return yield* Effect.try({
+    try: () => eventFields(session, timeZone),
+    catch: (cause) => new DeviceCalendarFailed(caught(cause)),
+  });
+});
+
+function eventFields(session: CalendarSession, timeZone: string) {
   const startDate = convertZonedLocalToUTC(session.date, session.startTime, timeZone);
   const endDate = new Date(startDate.getTime() + 2 * 60 * 60 * 1000);
   const deepLinkUrl = createSessionDetailsDeepLink({
@@ -191,91 +200,46 @@ export function calendarEventDetails(
   return { location, notes: withWeighInNote(`Weight Class: ${session.weightClass}`, weighInNote(session)) };
 }
 
-export function mapCalendarError(error: unknown): CalendarError {
-  if (error instanceof CalendarError) return error;
+export function readableCalendarFailure(failure: unknown): CalendarNotWritten {
+  if (failure instanceof CalendarNotWritten) return failure;
 
-  const errorMessage = Platform.select({
+  const message = Platform.select({
     ios: "Could not add events to calendar. Please try again.",
     android:
       "Could not add events to calendar. Please make sure you have a calendar account configured and try again.",
     default: "Could not add events to calendar. Please try again.",
   });
-
-  if (error instanceof Error) {
-    console.error("Calendar operation failed:", error);
-  }
-  return new CalendarError(errorMessage ?? "Could not add events to calendar. Please try again.");
+  if (failure) console.error("Calendar operation failed:", thrownError(failure));
+  return new CalendarNotWritten({ message: message ?? "Could not add events to calendar. Please try again." });
 }
 
-export async function getWritableCalendars(): Promise<CalendarDestination[]> {
-  const calendars = await Calendar.getCalendarsAsync(Calendar.EntityTypes.EVENT);
+export const writableCalendars = eventCalendars.pipe(
+  Effect.map((calendars): CalendarDestination[] =>
+    Platform.OS === "android"
+      ? calendars.filter(isWritableAndroidCalendar).sort(compareAndroidCalendars).map(toCalendarDestination)
+      : calendars.filter((calendar) => calendar.allowsModifications).map(toCalendarDestination),
+  ),
+);
 
-  if (Platform.OS !== "android") {
-    return calendars
-      .filter((calendar) => calendar.allowsModifications)
-      .map(toCalendarDestination);
+export const preferredCalendarSaved = (calendarId: string) =>
+  storage(() => AsyncStorage.setItem(PREFERRED_ANDROID_CALENDAR_ID_KEY, calendarId));
+
+export const preferredCalendarCleared = removeStored(PREFERRED_ANDROID_CALENDAR_ID_KEY);
+
+export const preferredCalendar = Effect.gen(function* () {
+  const [preferredCalendarId, calendars] = yield* Effect.all(
+    [storedText(PREFERRED_ANDROID_CALENDAR_ID_KEY), writableCalendars],
+    { concurrency: "unbounded" },
+  );
+  if (!preferredCalendarId) return null;
+
+  const selected = calendars.find((calendar) => calendar.id === preferredCalendarId) ?? null;
+  if (!selected) {
+    console.warn("Calendar: stored Android calendar no longer available, clearing preference", { preferredCalendarId });
+    yield* preferredCalendarCleared;
   }
-
-  return calendars
-    .filter(isWritableAndroidCalendar)
-    .sort(compareAndroidCalendars)
-    .map(toCalendarDestination);
-}
-
-export async function getPreferredAndroidCalendarId(): Promise<string | null> {
-  if (Platform.OS !== "android") {
-    return null;
-  }
-
-  const value = await AsyncStorage.getItem(PREFERRED_ANDROID_CALENDAR_ID_KEY);
-  return value || null;
-}
-
-export async function setPreferredAndroidCalendarId(
-  calendarId: string,
-): Promise<void> {
-  if (Platform.OS !== "android") {
-    return;
-  }
-
-  await AsyncStorage.setItem(PREFERRED_ANDROID_CALENDAR_ID_KEY, calendarId);
-}
-
-export async function clearPreferredAndroidCalendarId(): Promise<void> {
-  if (Platform.OS !== "android") {
-    return;
-  }
-
-  await AsyncStorage.removeItem(PREFERRED_ANDROID_CALENDAR_ID_KEY);
-}
-
-export async function resolvePreferredAndroidCalendar(): Promise<CalendarDestination | null> {
-  if (Platform.OS !== "android") {
-    return null;
-  }
-
-  const [preferredCalendarId, calendars] = await Promise.all([
-    getPreferredAndroidCalendarId(),
-    getWritableCalendars(),
-  ]);
-
-  if (!preferredCalendarId) {
-    return null;
-  }
-
-  const selectedCalendar =
-    calendars.find((calendar) => calendar.id === preferredCalendarId) ?? null;
-
-  if (!selectedCalendar) {
-    console.warn(
-      "Calendar: stored Android calendar no longer available, clearing preference",
-      { preferredCalendarId },
-    );
-    await clearPreferredAndroidCalendarId();
-  }
-
-  return selectedCalendar;
-}
+  return selected;
+});
 
 export function calendarEventKey(
   session: Pick<CalendarSession, "meet" | "sessionNumber" | "platform">,
@@ -303,96 +267,95 @@ export function clearUnpersistedCalendarEventIds(): void {
   unpersistedEventIds = {};
 }
 
-function parseCalendarEventIds(raw: string): Record<string, string> {
-  try {
-    const parsed: unknown = JSON.parse(raw);
-    if (!isRecord(parsed)) return {};
-    const ids: Record<string, string> = {};
-    for (const [key, value] of Object.entries(parsed)) {
-      if (typeof value === "string" && value) ids[key] = value;
-    }
-    return ids;
-  } catch (error) {
-    console.warn("Calendar: stored event ids are not valid JSON", error);
-    return {};
-  }
+function eventIdsFrom(raw: string): Record<string, string> {
+  const parsed: unknown = JSON.parse(raw);
+  if (!isRecord(parsed)) return {};
+  return Object.fromEntries(
+    Object.entries(parsed).filter((entry): entry is [string, string] => typeof entry[1] === "string" && entry[1] !== ""),
+  );
 }
 
-async function readCalendarEventIds(): Promise<Record<string, string>> {
-  const raw = await AsyncStorage.getItem(CALENDAR_EVENT_IDS_KEY);
-  return { ...(raw ? parseCalendarEventIds(raw) : {}), ...unpersistedEventIds };
-}
+const storedEventIds = Effect.gen(function* () {
+  const raw = yield* storedText(CALENDAR_EVENT_IDS_KEY);
+  const stored = raw
+    ? yield* decoding(() => eventIdsFrom(raw)).pipe(
+        Effect.catch(loggedAs<Record<string, string>>({}, "Calendar: stored event ids are not valid JSON", "warn")),
+      )
+    : {};
+  return { ...stored, ...unpersistedEventIds };
+});
 
-async function writeCalendarEventIds(ids: Record<string, string>): Promise<void> {
-  try {
-    await AsyncStorage.setItem(CALENDAR_EVENT_IDS_KEY, JSON.stringify(ids));
-    unpersistedEventIds = {};
-  } catch (error) {
-    unpersistedEventIds = { ...ids };
-    console.warn("Calendar: could not store event ids; keeping them for this session", error);
-  }
-}
+const eventIdsSaved = (ids: Record<string, string>) =>
+  storeJson(CALENDAR_EVENT_IDS_KEY, ids).pipe(
+    Effect.map(() => {
+      unpersistedEventIds = {};
+    }),
+    Effect.catch((failure) => {
+      unpersistedEventIds = { ...ids };
+      return logged("Calendar: could not store event ids; keeping them for this session", "warn")(failure);
+    }),
+  );
 
 const EVENT_NOT_FOUND_CODES: ReadonlySet<unknown> = new Set([
   "ERR_EVENT_NOT_FOUND",
   "E_EVENT_NOT_FOUND",
 ]);
 
-function isEventNotFound(error: unknown): boolean {
-  return isRecord(error) && EVENT_NOT_FOUND_CODES.has(error.code);
+function isEventNotFound({ cause }: DeviceCalendarFailed): boolean {
+  return isRecord(cause) && EVENT_NOT_FOUND_CODES.has(cause.code);
 }
 
-async function storedCalendarEvent(eventId: string): Promise<Calendar.Event | null> {
-  try {
-    const event = await Calendar.getEventAsync(eventId);
-    return event?.id ? event : null;
-  } catch (error) {
-    if (isEventNotFound(error)) return null;
-    throw error;
-  }
-}
+const storedCalendarEvent = (eventId: string) =>
+  deviceCalendar(() => Calendar.getEventAsync(eventId)).pipe(
+    Effect.map((event) => (event?.id ? event : null)),
+    Effect.catchIf(isEventNotFound, () => Effect.succeed(null)),
+  );
 
-async function calendarRefusesChanges(calendarId: string): Promise<boolean> {
-  const calendars = await Calendar.getCalendarsAsync(Calendar.EntityTypes.EVENT);
-  return !calendars.some((calendar) => calendar.id === calendarId && calendar.allowsModifications);
-}
+const calendarRefusesChanges = (calendarId: string) =>
+  eventCalendars.pipe(
+    Effect.map((calendars) => !calendars.some((calendar) => calendar.id === calendarId && calendar.allowsModifications)),
+  );
 
-async function updateEarlierEvent(
-  eventId: string,
-  eventInput: Awaited<ReturnType<typeof buildCalendarEventInput>>,
-): Promise<boolean> {
-  const earlier = await storedCalendarEvent(eventId);
+const earlierEventUpdated = Effect.fnUntraced(function* (eventId: string, eventInput: ReturnType<typeof eventFields>) {
+  const earlier = yield* storedCalendarEvent(eventId);
   if (earlier === null) return false;
-  try {
-    await Calendar.updateEventAsync(eventId, eventInput);
-    return true;
-  } catch (error) {
-    if (isEventNotFound(error) || (await calendarRefusesChanges(earlier.calendarId))) return false;
-    throw error;
-  }
-}
+  return yield* deviceCalendar(() => Calendar.updateEventAsync(eventId, eventInput)).pipe(
+    Effect.as(true),
+    Effect.catch((failure) =>
+      isEventNotFound(failure)
+        ? Effect.succeed(false)
+        : calendarRefusesChanges(earlier.calendarId).pipe(
+            Effect.flatMap((isRefused) => (isRefused ? Effect.succeed(false) : Effect.fail(failure))),
+          ),
+    ),
+  );
+});
 
 const calendarWritesOneAtATime = createWriteChain();
 
-export function createCalendarEventsToCalendar(
-  sessions: CalendarSession[],
+const sessionWritten = Effect.fnUntraced(function* (
+  session: CalendarSession,
   calendarId: string,
-): Promise<CalendarWriteResult> {
-  return calendarWritesOneAtATime(() => writeCalendarEvents(sessions, calendarId));
-}
+  eventIds: Record<string, string>,
+) {
+  const eventInput = yield* calendarEventInput(session);
+  const key = calendarEventKey(session, calendarId);
+  const existingId = eventIds[key] ?? defaultCalendarEventId(eventIds, session);
+  if (existingId && (yield* earlierEventUpdated(existingId, eventInput))) return "updated" as const;
+  eventIds[key] = yield* deviceCalendar(() => Calendar.createEventAsync(calendarId, eventInput));
+  yield* eventIdsSaved(eventIds);
+  return "created" as const;
+});
 
-async function writeCalendarEvents(
-  sessions: CalendarSession[],
-  calendarId: string,
-): Promise<CalendarWriteResult> {
+const sessionsWritten = Effect.fnUntraced(function* (sessions: CalendarSession[], calendarId: string) {
   const result: CalendarWriteResult = {
     total: sessions.length,
     created: 0,
     updated: 0,
     failed: 0,
   };
-  const eventIds = await readCalendarEventIds();
-  let firstError: unknown = null;
+  const eventIds = yield* storedEventIds;
+  let firstFailure: unknown = null;
 
   for (const session of sessions) {
     if (!session.meet) {
@@ -401,34 +364,28 @@ async function writeCalendarEvents(
       continue;
     }
 
-    try {
-      const eventInput = await buildCalendarEventInput(session);
-      const key = calendarEventKey(session, calendarId);
-      const existingId = eventIds[key] ?? defaultCalendarEventId(eventIds, session);
-      if (existingId && (await updateEarlierEvent(existingId, eventInput))) {
-        result.updated += 1;
-      } else {
-        eventIds[key] = await Calendar.createEventAsync(calendarId, eventInput);
-        await writeCalendarEventIds(eventIds);
-        result.created += 1;
-      }
-    } catch (error) {
-      console.error("Calendar: event write failed", {
-        calendarId,
-        sessionNumber: session.sessionNumber,
-        platform: session.platform,
-        error,
-      });
-      firstError ??= error;
-      result.failed += 1;
-    }
+    const outcome = yield* sessionWritten(session, calendarId, eventIds).pipe(
+      bugsAsFailures,
+      Effect.catch((failure) => {
+        console.error("Calendar: event write failed", {
+          calendarId,
+          sessionNumber: session.sessionNumber,
+          platform: session.platform,
+          error: thrownError(failure),
+        });
+        firstFailure ??= failure;
+        return Effect.succeed("failed" as const);
+      }),
+    );
+    result[outcome] += 1;
   }
 
-  if (result.failed === result.total && result.total > 0) {
-    throw mapCalendarError(firstError);
-  }
+  if (result.failed === result.total && result.total > 0) return yield* readableCalendarFailure(firstFailure);
   return result;
-}
+});
+
+export const calendarEventsWritten = (sessions: CalendarSession[], calendarId: string) =>
+  inTurn(calendarWritesOneAtATime, sessionsWritten(sessions, calendarId));
 
 const WEIGH_IN_PREFIX = "Weigh-in Time:";
 
@@ -485,18 +442,16 @@ function fieldsAnUpdateWouldReset(event: Calendar.Event): Partial<Calendar.Event
   return { title, location, allDay, availability, alarms };
 }
 
-async function moveEvent(
-  eventId: string,
+function movedEventFields(
+  event: Calendar.Event,
   meet: MeetName,
   timeZone: string,
   { before, after }: MovedSession,
-): Promise<boolean> {
-  const event = await Calendar.getEventAsync(eventId);
-  if (!event?.id) return false;
+): Partial<Calendar.Event> {
   const shift =
     convertZonedLocalToUTC(after.fullDate, after.startTime, timeZone).getTime() -
     convertZonedLocalToUTC(before.fullDate, before.startTime, timeZone).getTime();
-  await Calendar.updateEventAsync(eventId, {
+  return {
     ...fieldsAnUpdateWouldReset(event),
     startDate: new Date(new Date(event.startDate).getTime() + shift),
     endDate: new Date(new Date(event.endDate).getTime() + shift),
@@ -504,42 +459,49 @@ async function moveEvent(
       event.notes ?? "",
       weighInNote({ meet, date: after.fullDate, weighInTime: after.weighInTime }),
     ),
-  });
-  return true;
+  };
 }
 
-async function refreshMeetEvents(meet: MeetName, previous: Schedule, next: Schedule): Promise<number> {
+const eventMoved = Effect.fnUntraced(
+  function* (eventId: string, meet: MeetName, timeZone: string, session: MovedSession) {
+    const event = yield* deviceCalendar(() => Calendar.getEventAsync(eventId));
+    if (!event?.id) return false;
+    const fields = yield* Effect.try({
+      try: () => movedEventFields(event, meet, timeZone, session),
+      catch: (cause) => new DeviceCalendarFailed(caught(cause)),
+    });
+    yield* deviceCalendar(() => Calendar.updateEventAsync(eventId, fields));
+    return true;
+  },
+  (work) =>
+    work.pipe(
+      bugsAsFailures,
+      Effect.catch(loggedAs(false, "Calendar: could not move an event to its session's new time", "warn")),
+    ),
+);
+
+const trackedEventsMoved = Effect.fnUntraced(function* (meet: MeetName, previous: Schedule, next: Schedule) {
   const moved = movedSessions(previous, next);
   if (moved.size === 0) return 0;
-  const tracked = trackedMeetEvents(await readCalendarEventIds(), meet);
+  const tracked = trackedMeetEvents(yield* storedEventIds, meet);
   const toMove = [...tracked].filter(([lookupKey]) => moved.has(lookupKey));
   if (toMove.length === 0) return 0;
-  const permission = await Calendar.getCalendarPermissionsAsync();
-  if (permission.status !== "granted") return 0;
-  const timeZone = resolvedMeetTimeZone(await getMeetConfig(meet));
+  if (!(yield* calendarAccessGranted)) return 0;
+  const timeZone = resolvedMeetTimeZone(yield* meetConfig(meet));
   if (timeZone === null) return 0;
   let count = 0;
   for (const [lookupKey, eventIds] of toMove) {
     const session = moved.get(lookupKey);
     if (!session) continue;
     for (const eventId of eventIds) {
-      try {
-        if (await moveEvent(eventId, meet, timeZone, session)) count += 1;
-      } catch (error) {
-        console.warn("Calendar: could not move an event to its session's new time", error);
-      }
+      if (yield* eventMoved(eventId, meet, timeZone, session)) count += 1;
     }
   }
   return count;
-}
+});
 
-export function refreshCalendarEvents(
-  meet: MeetName,
-  previous: Schedule,
-  next: Schedule,
-): Promise<number> {
-  return calendarWritesOneAtATime(() => refreshMeetEvents(meet, previous, next));
-}
+export const meetEventsMoved = (meet: MeetName, previous: Schedule, next: Schedule) =>
+  inTurn(calendarWritesOneAtATime, trackedEventsMoved(meet, previous, next));
 
 export function describeCalendarWrite(
   result: CalendarWriteResult,
@@ -579,13 +541,5 @@ export function describeCalendarWrite(
   };
 }
 
-export async function addToDefaultIosCalendar(
-  sessions: CalendarSession[],
-): Promise<CalendarWriteResult> {
-  try {
-    return await createCalendarEventsToCalendar(sessions, await getIosDefaultCalendarId());
-  } catch (error) {
-    console.error("Calendar: writing to the default iOS calendar failed", error);
-    throw mapCalendarError(error);
-  }
-}
+export const defaultIosCalendarWritten = (sessions: CalendarSession[]) =>
+  defaultIosCalendarId.pipe(Effect.flatMap((calendarId) => calendarEventsWritten(sessions, calendarId)));

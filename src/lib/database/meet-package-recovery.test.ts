@@ -22,7 +22,7 @@ import { apiFailure } from '@/test-support/recording-transport';
 import { renderHook, renderTree } from '@/test-support/render';
 import { subscribeTestUser } from '@/test-support/subscriber';
 import { athleteRow, resultRow } from '@/test-support/wire-rows';
-import { refreshCalendarEvents } from '@/utils/calendar';
+import { mockMeetEventsMoved } from '@/test-support/mocked-calendar';
 import { meetAthletesSaved } from './meet-data-saves';
 import { prefetchCriticalMeetData, prefetchMeetData } from '@/test-support/promised-prefetch';
 import { downloadSyncTime } from './meet-package-health';
@@ -35,7 +35,7 @@ import { SyncManager } from './sync-manager';
 
 jest.mock('@/lib/networkUtils', () => jest.requireActual('@/test-support/mocked-network'));
 jest.mock('@/lib/api/meets-api', () => ({ __esModule: true, ...jest.requireActual('@/lib/api/meets-api') }));
-jest.mock('@/utils/calendar', () => ({ ...jest.requireActual('@/utils/calendar'), refreshCalendarEvents: jest.fn(async () => 0) }));
+jest.mock('@/utils/calendar', () => jest.requireActual<typeof import('@/test-support/mocked-calendar')>('@/test-support/mocked-calendar').mockedCalendar());
 
 const getDownloadSyncTime = promising(downloadSyncTime);
 const downloadMeetForOffline = promising(meetDownloaded);
@@ -295,7 +295,7 @@ it('saves the corrected roster with the schedule when the Schedule tab is pulled
 
 it('moves the calendar events to a corrected schedule when the Start List closes while it is being saved', async () => {
   installMeetServer({ schedule: () => publicSchedule(146), roster: () => publicRoster(146) });
-  jest.mocked(refreshCalendarEvents).mockClear();
+  mockMeetEventsMoved.mockClear();
   let refresh = async () => {};
   function StartList() {
     const list = useStartListData(meet);
@@ -325,7 +325,7 @@ it('moves the calendar events to a corrected schedule when the Start List closes
     await flushEffects();
     await flushEffects();
     expect(await snapshot()).toEqual(['11:00 AM', 146, 146]);
-    expect(refreshCalendarEvents).toHaveBeenCalledTimes(1);
+    expect(mockMeetEventsMoved).toHaveBeenCalledTimes(1);
   } finally {
     setItem.mockImplementation(write);
   }

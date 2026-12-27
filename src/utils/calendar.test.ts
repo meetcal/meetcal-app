@@ -2,19 +2,21 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import * as Calendar from "expo-calendar/legacy";
 import { Platform } from "react-native";
 import { clearMeetConfigCache } from "@/data/meets/config";
-import { fetchMeetByName } from "@/lib/database/meets-fetch";
+import { mockFetchMeetByName } from "@/test-support/mocked-known-meet";
 import { createSessionDetailsDeepLink } from "@/utils/deepLinks";
 import {
-  calendarEventKey,
-  type CalendarSession,
-  clearUnpersistedCalendarEventIds,
   addToDefaultIosCalendar,
   createCalendarEventsToCalendar,
-  describeCalendarWrite,
   getWritableCalendars,
   refreshCalendarEvents,
   resolvePreferredAndroidCalendar,
   setPreferredAndroidCalendarId,
+} from "@/test-support/promised-calendar";
+import {
+  calendarEventKey,
+  type CalendarSession,
+  clearUnpersistedCalendarEventIds,
+  describeCalendarWrite,
 } from "@/utils/calendar";
 import { itemAt } from "@/test-support/checked-access";
 import type { Schedule } from "@/types/schedule";
@@ -32,9 +34,8 @@ jest.mock("expo-calendar/legacy", () => ({
   updateEventAsync: jest.fn(async () => undefined),
 }));
 
-jest.mock("@/lib/database/meets-fetch", () => ({ fetchMeetByName: jest.fn() }));
+jest.mock("@/lib/database/meets-fetch", () => jest.requireActual<typeof import("@/test-support/mocked-known-meet")>("@/test-support/mocked-known-meet").mockedKnownMeet);
 
-const mockFetchMeetByName = fetchMeetByName as jest.MockedFunction<typeof fetchMeetByName>;
 const mockCreateEventAsync = Calendar.createEventAsync as jest.MockedFunction<
   typeof Calendar.createEventAsync
 >;
@@ -252,7 +253,7 @@ describe("calendar destinations and failures", () => {
     jest.restoreAllMocks();
   });
 
-  describe("getWritableCalendars on Android", () => {
+  describe("writableCalendars on Android", () => {
     beforeEach(() => onPlatform("android"));
 
     it("drops read-only calendars and ids past Android's INT_MAX, then orders them", async () => {
@@ -289,7 +290,7 @@ describe("calendar destinations and failures", () => {
     });
   });
 
-  it("getWritableCalendars on iOS keeps every writable calendar in SDK order", async () => {
+  it("writableCalendars on iOS keeps every writable calendar in SDK order", async () => {
     onPlatform("ios");
     mockGetCalendarsAsync.mockResolvedValue([
       sdkCalendar({ id: "B", title: "Home" }),
@@ -299,7 +300,7 @@ describe("calendar destinations and failures", () => {
     await expect(getWritableCalendars()).resolves.toMatchObject([{ id: "B" }, { id: "9999999999" }]);
   });
 
-  describe("resolvePreferredAndroidCalendar", () => {
+  describe("preferredCalendar", () => {
     beforeEach(() => onPlatform("android"));
 
     it("returns the stored calendar while it still exists", async () => {
@@ -544,7 +545,7 @@ describe("calendar destinations and failures", () => {
     });
   });
 
-  describe("refreshCalendarEvents", () => {
+  describe("meetEventsMoved", () => {
     const mockGetEventAsync = Calendar.getEventAsync as jest.MockedFunction<
       typeof Calendar.getEventAsync
     >;
@@ -729,7 +730,7 @@ describe("calendar destinations and failures", () => {
     });
   });
 
-  describe("addToDefaultIosCalendar", () => {
+  describe("defaultIosCalendarWritten", () => {
     beforeEach(() => onPlatform("ios"));
 
     it("falls back to the first writable calendar, never a read-only one", async () => {
