@@ -10,6 +10,7 @@ import {
   meetCalendarDateAnchor,
   getHistoryCutoffDate,
   getCalendarDateInTimeZone,
+  toMeetCalendarDate,
   YEAR_BESTS_YEARS,
 } from "@/utils/dateTime";
 import type { DaySchedule, Schedule } from "@/types/schedule";
@@ -90,6 +91,13 @@ describe("meetCalendarDateAnchor", () => {
     expect(meetCalendarDateAnchor("2026-06-20 anything")).toBeNull();
     expect(meetCalendarDateAnchor("TBD")).toBeNull();
     expect(meetCalendarDateAnchor(null)).toBeNull();
+  });
+});
+
+describe("toMeetCalendarDate", () => {
+  it("refuses a day padded with whitespace instead of returning it padded", () => {
+    expect(toMeetCalendarDate(" 2026-06-20")).toBe("");
+    expect(toMeetCalendarDate("2026-06-20 ")).toBe("");
   });
 });
 
