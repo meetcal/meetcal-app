@@ -1044,6 +1044,20 @@ describe("server reconcile with the pending-writes outbox", () => {
     expect(mockDeleteSavedSession).not.toHaveBeenCalled();
   });
 
+  it("keeps a session the downloaded schedule moved to a later day", async () => {
+    answerFromStoredRows();
+    await AsyncStorage.setItem(SESSION_KEY, JSON.stringify([makeSession("Test-Meet-1-Red", STARTED)]));
+    mockFetchUserPreferences.mockResolvedValue({ auto_unsave_started_sessions: true });
+    mockStoredSchedule.mockResolvedValue(SCHEDULE);
+    try {
+      const hook = await mountHook();
+      expect(hook.current.savedSessions.map((s) => s.id)).toEqual(["Test-Meet-1-Red"]);
+      expect(mockDeleteSavedSession).not.toHaveBeenCalled();
+    } finally {
+      mockStoredSchedule.mockResolvedValue([]);
+    }
+  });
+
   it("loads again after a load in flight when RevenueCat confirms mid-load", async () => {
     mockConfirmedIsSubscribed = null;
     let release!: () => void;
@@ -2510,6 +2524,16 @@ describe("saved widget sync", () => {
 
     expect(mockSyncSavedWidget.mock.calls.some(([meet]) => meet === "Meet A")).toBe(false);
     expect(mockSyncSavedWidget).toHaveBeenLastCalledWith("Meet B", expect.any(Array), "America/Denver");
+  });
+
+  it("logs a widget that cannot be written, and nothing else fails", async () => {
+    const errorSpy = jest.spyOn(console, "error").mockImplementation(() => {});
+    const failure = new Error("no widget module");
+    mockSyncSavedWidget.mockImplementationOnce(() => { throw failure; });
+    mockSelectedMeet = "Meet C";
+    await mountHook();
+    expect(errorSpy).toHaveBeenCalledWith("Error syncing the saved-sessions widget:", failure);
+    errorSpy.mockRestore();
   });
 
   it("still updates the widget with no zone when the meet config cannot be read", async () => {

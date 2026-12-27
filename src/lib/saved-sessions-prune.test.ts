@@ -109,7 +109,7 @@ describe("findExpiredSessionIds", () => {
     expect(ids).toEqual([]);
   });
 
-  it("keeps a meet's rows when its config cannot be read at all", async () => {
+  it("keeps a meet's rows when its config has no time at all", async () => {
     mockFetchMeetByName.mockResolvedValueOnce({ name: "Meet A" } as never);
     await expect(findExpiredSessionIds([session("a1", "4:00 AM")], NOW)).resolves.toEqual([]);
   });
