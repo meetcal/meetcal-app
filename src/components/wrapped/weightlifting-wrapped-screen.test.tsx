@@ -522,6 +522,13 @@ describe("WeightliftingWrappedScreen share", () => {
     expect(tree.root.findAllByProps({ testID: "wrapped-share-poster" })).toHaveLength(0);
   };
 
+  const turnToRecap = () =>
+    act(() => {
+      tree.root.findByType(FlatList).props.onMomentumScrollEnd({
+        nativeEvent: { contentOffset: { x: 6 * 466, y: 0 } },
+      } as NativeSyntheticEvent<NativeScrollEvent>);
+    });
+
   it("exports the selected page at its final value and reserves the full recap for the last page", async () => {
     wrappedAnswers(athleteAnswer("John Smith"));
     await submit("John Smith");
@@ -566,14 +573,27 @@ describe("WeightliftingWrappedScreen share", () => {
     expect(mockShareFile).not.toHaveBeenCalled();
   });
 
+  it("offers no text share when the recap's capture fails after closing Wrapped", async () => {
+    wrappedAnswers(athleteAnswer("John Smith"));
+    await submit("John Smith");
+    turnToRecap();
+    pickShown("Share your Wrapped");
+    mockCapture.mockRejectedValueOnce(new Error("capture failed"));
+    const share = jest.spyOn(Share, "share");
+    act(() => {
+      poster().props.onLayout();
+    });
+    pickShown("Close Wrapped");
+    await flushEffects();
+    expect(share).not.toHaveBeenCalled();
+    expect(showToast).not.toHaveBeenCalled();
+    share.mockRestore();
+  });
+
   it("shows a toast when both the image share and the text fallback fail", async () => {
     wrappedAnswers(athleteAnswer("John Smith"));
     await submit("John Smith");
-    act(() => {
-      tree.root.findByType(FlatList).props.onMomentumScrollEnd({
-        nativeEvent: { contentOffset: { x: 6 * 466, y: 0 } },
-      } as NativeSyntheticEvent<NativeScrollEvent>);
-    });
+    turnToRecap();
     mockCapture.mockRejectedValueOnce(new Error("capture failed"));
     const share = jest.spyOn(Share, "share").mockRejectedValueOnce(new Error("share failed"));
     const warn = jest.spyOn(console, "warn").mockImplementation(() => {});

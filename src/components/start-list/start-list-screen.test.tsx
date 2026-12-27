@@ -540,6 +540,28 @@ describe("Start List schedule sharing", () => {
     expect(error).toHaveBeenCalledWith("Error generating CSV:", refusal);
   });
 
+  it("shares straight away when every athlete is on the schedule", async () => {
+    const schedule = [
+      {
+        date: "Saturday, June 20",
+        fullDate: "2026-06-20",
+        sessions: [
+          { id: "1", number: 1, startTime: "9:00 AM", weighInTime: "7:00 AM", platforms: [{ platform: "Red" as const, weightClass: "110kg" }] },
+        ],
+      },
+    ];
+    const athletes = [lifter({ name: "John Smith", club: "Barbell Club", session: { number: 1, platform: "Red" } })];
+    jest.mocked(storedMeetData).mockImplementation(() =>
+      Effect.succeed({ athletes, schedule, hasPackage: true, athletesSyncedAt: 0, lastSyncTime: 0 }),
+    );
+    jest.mocked(Sharing.isAvailableAsync).mockResolvedValueOnce(true);
+    await mountForClub();
+    act(() => actions().onDownloadShareableSchedule());
+    await flushEffects();
+    expect(Alert.alert).not.toHaveBeenCalled();
+    expect(Sharing.shareAsync).toHaveBeenCalledTimes(1);
+  });
+
   it("captures the schedule images after the same question", async () => {
     await mountForClub();
     act(() => actions().onCreateShareableSchedule());
