@@ -30,10 +30,10 @@ afterEach(() => {
   setApiTransportForTests(null);
 });
 
-it('shows and refreshes a saved package when the list of downloads is damaged', async () => {
+it.each(['{damaged', ''])('shows and refreshes a saved package when the list of downloads contains %j', async (damaged) => {
   const meet = makeMeet('Meet A');
   await promised(meetDownloaded(meet));
-  storeItem('meetcal_explicit_meet_downloads', '{damaged');
+  storeItem('meetcal_explicit_meet_downloads', damaged);
   const registry = AtomRegistry.make();
   const { view, loaded } = offlineData();
   const close = registry.mount(view);
@@ -43,7 +43,7 @@ it('shows and refreshes a saved package when the list of downloads is damaged', 
   expect(row?.isDownloaded).toBe(true);
   expect(row?.lastSynced).toBeGreaterThan(0);
 
-  await expect(promised(savedDownloadsRefreshed([meet]))).resolves.toMatchObject({ refreshed: [meet.name], failed: [] });
+  await expect(promised(savedDownloadsRefreshed(() => [meet]))).resolves.toMatchObject({ refreshed: [meet.name], failed: [] });
   await expect(getExplicitMeetDownloadEntries()).resolves.toEqual([{ meet: meet.name, endDate: meet.dates.end }]);
 });
 
@@ -51,7 +51,7 @@ it('refreshes a saved meet missing from the list, preserving its end date and sk
   await markMeetExplicitlyDownloaded('Missing', true, { endDate: '2026-06-30' });
   await markMeetExplicitlyDownloaded('Over', true, { endDate: '2026-05-21' });
 
-  await expect(promised(savedDownloadsRefreshed([]))).resolves.toMatchObject({ refreshed: ['Missing'], failed: [] });
+  await expect(promised(savedDownloadsRefreshed(() => []))).resolves.toMatchObject({ refreshed: ['Missing'], failed: [] });
   await expect(getExplicitMeetDownloadEntries()).resolves.toContainEqual({ meet: 'Missing', endDate: '2026-06-30' });
 });
 
@@ -59,7 +59,7 @@ it('uses a changed date from the meet list to decide which downloads have ended'
   await markMeetExplicitlyDownloaded('Extended', true, { endDate: '2026-05-31' });
   await markMeetExplicitlyDownloaded('Over', true, { endDate: '2026-06-30' });
 
-  await expect(promised(savedDownloadsRefreshed([makeMeet('Extended'), makeEndedMeet('Over')]))).resolves.toMatchObject({
+  await expect(promised(savedDownloadsRefreshed(() => [makeMeet('Extended'), makeEndedMeet('Over')]))).resolves.toMatchObject({
     refreshed: ['Extended'],
     failed: [],
   });

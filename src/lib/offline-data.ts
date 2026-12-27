@@ -8,6 +8,7 @@ import { allAthleteHistoryCleared } from '@/lib/database/athlete-history-clears'
 import { downloadsToRefresh } from '@/lib/database/downloaded-meet-expiry';
 import { everyMeetCleared } from '@/lib/database/meet-data-clears';
 import { recordedDownloads } from '@/lib/database/meet-downloads-registry';
+import type { CurrentMeets } from '@/lib/database/meets-list-cache';
 import { downloadSyncTime } from '@/lib/database/meet-package-health';
 import { browseCachesCleared } from '@/lib/database/offline-cache';
 import { captureClearEpoch } from '@/lib/database/offline-clears';
@@ -49,9 +50,9 @@ export function offlineData() {
   return { view, loaded };
 }
 
-export const savedDownloadsRefreshed = Effect.fnUntraced(function* (availableMeets: readonly Meet[]) {
+export const savedDownloadsRefreshed = Effect.fnUntraced(function* (currentMeets: CurrentMeets) {
   const requestedAt = captureClearEpoch();
-  const [datasets, meets] = yield* Effect.all([offlineDatasetStatuses, downloadsToRefresh(availableMeets)], { concurrency: 'unbounded' });
+  const [datasets, meets] = yield* Effect.all([offlineDatasetStatuses, downloadsToRefresh(currentMeets)], { concurrency: 'unbounded' });
   return yield* offlineDownloadsRefreshed(
     OFFLINE_DATASETS.filter(({ id }) => datasets[id].isDownloaded || datasets[id].isUnreadable),
     meets,

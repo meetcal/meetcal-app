@@ -11,6 +11,7 @@ import { idleResourceAtoms, resourceAtoms, type ResourceView } from "@/lib/data/
 import { promised } from "@/lib/effects";
 
 export type MutableResourceState<T> = Omit<ResourceView<T>, "tag" | "isStored"> & {
+  currentNetworkData: () => T | null;
   refresh: () => Promise<boolean>;
 };
 
@@ -41,6 +42,10 @@ export function useMutableResource<T, TParams extends readonly unknown[]>(
     return () => open.interruptUnsafe();
   }, [atoms, registry]);
   const { tag: _tag, isStored: _isStored, ...view } = useAtomValue(atoms.view);
+  const currentNetworkData = useCallback(() => {
+    const current = registry.get(atoms.view);
+    return current.source === "network" ? current.data : null;
+  }, [atoms, registry]);
 
   const refreshing = useCallback(
     async (inBackground: boolean) => {
@@ -59,5 +64,5 @@ export function useMutableResource<T, TParams extends readonly unknown[]>(
   });
   useScreenTiming(screen ?? null, { source: view.source, failed: view.error !== null });
 
-  return { ...view, refresh };
+  return { ...view, currentNetworkData, refresh };
 }

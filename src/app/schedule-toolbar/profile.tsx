@@ -71,7 +71,7 @@ export default function ProfileScreen() {
   const [isSigningOut, setIsSigningOut] = useState(false);
   const signOutInFlight = useRef(false);
   const insets = useSafeAreaInsets();
-  const { forceSync, refreshAvailableMeets } = useSelectedMeet();
+  const { currentMeets, forceSync, refreshAvailableMeets } = useSelectedMeet();
 
   useEffect(() => {
     devLog("[Profile] Mounted", { pathname, userId: user?.id });
@@ -146,6 +146,7 @@ export default function ProfileScreen() {
     setIsClearingCache(true);
     try {
       const outcome = await clearCachedMeetData({
+        currentMeets,
         refreshAvailableMeets,
         refreshSelectedMeet: forceSync,
       });

@@ -12,9 +12,9 @@ import { BROWSE_CACHE_KEYS } from "@/lib/database/offline-cache";
 import { PACKAGE_ETAG_STORAGE_KEY } from "@/lib/database/package-etags";
 import * as Effect from "effect/Effect";
 import * as meetDataClears from "@/lib/database/meet-data-clears";
-import { failNextWriteOf, whileRemovalsFail } from "@/test-support/stored";
+import { failNextWriteOf, whileReadFails, whileRemovalsFail } from "@/test-support/stored";
 import { storeSchedule } from "@/test-support/stored-schedule";
-import { makeMeet } from "@/test-support/meets";
+import { makeEndedMeet, makeMeet } from "@/test-support/meets";
 import { getExplicitMeetDownloadEntries, markMeetExplicitlyDownloaded, savePackageEtag, setCachedMeets } from "@/test-support/promised";
 
 const mockPrefetchMeetData = jest.fn(async (_meet: string, _options?: unknown) => {});
@@ -188,6 +188,40 @@ describe("clearCachedMeetData", () => {
     await expect(getExplicitMeetDownloadEntries()).resolves.toEqual([{ meet: meet.name, endDate: meet.dates.end }]);
   });
 
+  it("keeps a postponement shown on screen when only the old dates made it to disk", async () => {
+    mockTrustedNow = new Date("2026-06-20T12:00:00Z");
+    const meet = makeMeet("Postponed");
+    await markMeetExplicitlyDownloaded(meet.name, true, { endDate: meet.dates.end });
+    await setCachedMeets([makeEndedMeet(meet.name)]);
+
+    await expect(clearCachedMeetData(deps({ currentMeets: () => [meet] }))).resolves.toEqual({ status: "cleared" });
+    await expect(getExplicitMeetDownloadEntries()).resolves.toEqual([{ meet: meet.name, endDate: meet.dates.end }]);
+  });
+
+  it("leaves a postponed download untouched when reading the current dates fails", async () => {
+    mockTrustedNow = new Date("2026-06-20T12:00:00Z");
+    const meet = makeMeet("Postponed");
+    await markMeetExplicitlyDownloaded(meet.name, true, { endDate: "2026-05-31" });
+    await setCachedMeets([meet]);
+    await seedDownloads();
+
+    await whileReadFails(MEETS_LIST_CACHE_KEY, async () => {
+      await expect(clearCachedMeetData(deps())).rejects.toThrow("disk");
+    });
+    await expect(AsyncStorage.getItem(HISTORY_KEY)).resolves.toBe("blob");
+    await expect(getExplicitMeetDownloadEntries()).resolves.toEqual([{ meet: meet.name, endDate: "2026-05-31" }]);
+    expect(getOfflineActivity().bulk).toBeNull();
+  });
+
+  it("rebuilds a damaged meet list without dropping a download based on obsolete dates", async () => {
+    mockTrustedNow = new Date("2026-06-20T12:00:00Z");
+    await markMeetExplicitlyDownloaded("Postponed", true, { endDate: "2026-05-31" });
+    await AsyncStorage.setItem(MEETS_LIST_CACHE_KEY, "{damaged");
+
+    await expect(clearCachedMeetData(deps())).resolves.toEqual({ status: "cleared" });
+    expect(mockPrefetchMeetData).toHaveBeenCalledWith("Postponed", { forceHistoryRefresh: true });
+  });
+
   it("downloads an ended meet again while no server clock says it is over", async () => {
     await markMeetExplicitlyDownloaded("Ended" as never, true, { endDate: "2020-01-01" });
     await clearCachedMeetData(deps());
@@ -288,9 +322,9 @@ describe("clearCachedMeetData", () => {
     });
   });
 
-  it("downloads the meets with a stored package again when the list of downloads is damaged", async () => {
+  it.each(["{damaged", ""])("restores stored packages when the download list contains %j", async (damaged) => {
     await savePackageEtag("Meet A" as never, "v1");
-    await AsyncStorage.setItem("meetcal_explicit_meet_downloads", "{damaged");
+    await AsyncStorage.setItem("meetcal_explicit_meet_downloads", damaged);
 
     await expect(clearCachedMeetData(deps())).resolves.toEqual({ status: "cleared" });
 

@@ -47,7 +47,7 @@ jest.mock("@/lib/database/meet-manager", () => ({
   prefetchCriticalMeetData: async () => {},
 }));
 jest.mock("@/lib/database/downloaded-meet-expiry", () => ({
-  expiredDownloadsCleared: jest.requireActual<typeof import("@/lib/effects")>("@/lib/effects").attempting(async () => {}),
+  expiredDownloadsCleared: () => jest.requireActual<typeof import("@/lib/effects")>("@/lib/effects").attempting(async () => {}),
 }));
 jest.mock("@/lib/database/meet-downloads-registry", () => ({
   explicitlyDownloaded: () => jest.requireActual<typeof import("@/lib/effects")>("@/lib/effects").attempting(async () => false),

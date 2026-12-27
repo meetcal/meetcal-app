@@ -36,7 +36,7 @@ jest.mock("@/lib/database/meet-manager", () => ({
 }));
 
 jest.mock("@/lib/database/downloaded-meet-expiry", () => ({
-  expiredDownloadsCleared: jest.requireActual<typeof import("@/lib/effects")>("@/lib/effects").attempting(() => mockClearExpiredDownloadedMeets()),
+  expiredDownloadsCleared: () => jest.requireActual<typeof import("@/lib/effects")>("@/lib/effects").attempting(() => mockClearExpiredDownloadedMeets()),
 }));
 jest.mock("@/lib/database/meet-downloads-registry", () => ({
   explicitlyDownloaded: (meet: string) => jest.requireActual<typeof import("@/lib/effects")>("@/lib/effects").attempting(() => mockIsMeetExplicitlyDownloaded(meet)),
@@ -203,6 +203,7 @@ describe("SelectedMeetProvider", () => {
     expect(mockSyncManagerBuilds).toEqual(["Meet A"]);
     expect(mockWarmMeetData).toHaveBeenCalledTimes(1);
 
+    const currentMeets = captured!.currentMeets;
     const moved: Meet = { ...corrected, dates: { start: "2026-06-21", end: "2026-06-23" } };
     mockFetchApiMeets.mockResolvedValue([moved]);
     await act(async () => {
@@ -211,6 +212,7 @@ describe("SelectedMeetProvider", () => {
     await flushEffects();
     await flushEffects();
     expect(captured!.meetDetails).toEqual(moved);
+    expect(currentMeets()).toEqual([moved]);
     expect(mockSyncManagerBuilds).toEqual(["Meet A"]);
     expect(mockWarmMeetData).toHaveBeenCalledTimes(1);
 

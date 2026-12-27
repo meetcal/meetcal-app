@@ -86,6 +86,17 @@ export async function whileRemovalsFail(keys: readonly string[], work: () => Pro
   }
 }
 
+export async function whileReadFails(key: string, work: () => Promise<void>): Promise<void> {
+  const getItem = jest.mocked(AsyncStorage.getItem);
+  const read = getItem.getMockImplementation()!;
+  getItem.mockImplementation((asked) => asked === key ? Promise.reject(new Error("disk")) : read(asked));
+  try {
+    await work();
+  } finally {
+    getItem.mockImplementation(read);
+  }
+}
+
 export function holdNextRead(): () => void {
   const gate = deferred<void>();
   jest.mocked(AsyncStorage.getItem).mockImplementationOnce(async (key) => {

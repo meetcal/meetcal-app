@@ -64,6 +64,7 @@ jest.mock("@/lib/toast", () => ({ showToast: (toast: unknown) => mockShowToast(t
 jest.mock("@/contexts/SelectedMeetContext", () => ({
   useSelectedMeet: () => ({
     availableMeets: mockMeets,
+    currentMeets: () => mockMeets,
     meetsState: mockMeetsState,
     refreshAvailableMeets: mockRefreshAvailableMeets,
     isLoading: false,

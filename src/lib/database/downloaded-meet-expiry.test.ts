@@ -3,7 +3,9 @@ import * as Effect from "effect/Effect";
 import { removeAllStored } from "@/lib/database/storage-batches";
 import { hasMeetEnded } from "@/lib/database/downloaded-meet-expiry";
 import { initStore } from "@/lib/database/offline-store-index";
-import { clearStorage, removeStoredItem, storeItem, storedItem } from "@/test-support/stored";
+import { clearStorage, removeStoredItem, storeItem, storedItem, whileReadFails } from "@/test-support/stored";
+import { MEETS_LIST_CACHE_KEY } from "@/lib/database/meets-list-cache";
+import { makeMeet } from "@/test-support/meets";
 import { getExplicitlyDownloadedMeetIds, clearExpiredDownloadedMeets, getMeetData, markMeetExplicitlyDownloaded, saveMeetAthletes } from "@/test-support/promised";
 
 let mockTrustedNow: () => Date | null = () => new Date();
@@ -185,6 +187,38 @@ describe("downloaded meet expiry on the server's clock", () => {
     await clearExpiredDownloadedMeets();
     await expect(isMeetExplicitlyDownloadedFor("Postponed")).resolves.toBe(true);
   });
+
+  it("does not expire a meet using stale dates when a postponement was published but not persisted", async () => {
+    mockTrustedNow = () => new Date("2026-06-20T12:00:00Z");
+    const live = makeMeet("Postponed");
+    await markMeetExplicitlyDownloaded(live.name, true, { endDate: live.dates.end });
+    listMeets([{ name: live.name, end: "2026-05-31" }]);
+
+    await clearExpiredDownloadedMeets(() => [live]);
+    await expect(isMeetExplicitlyDownloadedFor(live.name)).resolves.toBe(true);
+  });
+
+  it("defers expiry when the cached dates cannot be read", async () => {
+    const logged = jest.spyOn(console, "error").mockImplementation(() => {});
+    await markMeetExplicitlyDownloaded("Postponed", true, { endDate: "2020-01-01" });
+    listMeets([{ name: "Postponed", end: "2099-06-20" }]);
+
+    await whileReadFails(MEETS_LIST_CACHE_KEY, clearExpiredDownloadedMeets);
+    logged.mockRestore();
+    await expect(isMeetExplicitlyDownloadedFor("Postponed")).resolves.toBe(true);
+  });
+
+  it.each(["{damaged", "{}", JSON.stringify([makeMeet("Other"), { name: "Postponed" }])])(
+    "defers destructive expiry when the cached meet list is damaged (%j)",
+    async (damaged) => {
+      const logged = jest.spyOn(console, "error").mockImplementation(() => {});
+      await markMeetExplicitlyDownloaded("Postponed", true, { endDate: "2020-01-01" });
+      storeItem(MEETS_LIST_CACHE_KEY, damaged);
+      await clearExpiredDownloadedMeets();
+      logged.mockRestore();
+      await expect(isMeetExplicitlyDownloadedFor("Postponed")).resolves.toBe(true);
+    },
+  );
 
   it("expires a meet the list says has ended even though the stored date is later", async () => {
     await saveMeetAthletes("Moved Up", [athlete("Moved Up")] as never);

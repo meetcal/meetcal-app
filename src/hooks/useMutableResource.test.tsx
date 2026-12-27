@@ -184,9 +184,11 @@ describe("useMutableResource", () => {
     await flushEffects();
     expect(persist).not.toHaveBeenCalled();
 
+    const current = captured!.currentNetworkData;
     await act(async () => {
       await promised(resource.revalidate("a"));
     });
+    expect(current()).toEqual([{ id: "new" }]);
     expect(captured!.data).toEqual([{ id: "new" }]);
     expect(persist).toHaveBeenCalledTimes(1);
 
@@ -219,6 +221,7 @@ describe("useMutableResource", () => {
     await flushEffects();
 
     expect(captured!.data).toEqual([{ id: "cached" }]);
+    expect(captured!.currentNetworkData()).toBeNull();
     expect(captured!.error).toBeNull();
     expect(captured!.refreshError).toBe("Offline");
     expect(captured!.isInitialLoading).toBe(false);

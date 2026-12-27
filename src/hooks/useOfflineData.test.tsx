@@ -29,7 +29,7 @@ const MEETS = [
   { name: "Meet B", dates: { start: "2099-07-01", end: "2099-07-02" } },
 ];
 jest.mock("@/contexts/SelectedMeetContext", () => ({
-  useSelectedMeet: () => ({ availableMeets: MEETS, isLoading: false }),
+  useSelectedMeet: () => ({ availableMeets: MEETS, currentMeets: () => MEETS, isLoading: false }),
 }));
 
 const mockFetchStandards = jest.fn(async () => {});

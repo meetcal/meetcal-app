@@ -22,20 +22,35 @@ function isCachedMeet(value: unknown): value is Meet {
   );
 }
 
-function parseCachedMeets(cached: string): Meet[] {
-  const parsed: unknown = JSON.parse(cached);
-  return Array.isArray(parsed) ? parsed.filter(isCachedMeet) : [];
+function parseCachedMeets(cached: string | null) {
+  const parsed: unknown = cached === null ? [] : JSON.parse(cached);
+  if (!Array.isArray(parsed)) return null;
+  const meets = parsed.filter(isCachedMeet);
+  return { meets, complete: meets.length === parsed.length };
 }
 
-export const cachedMeets = storedText(MEETS_LIST_CACHE_KEY).pipe(
-  Effect.flatMap((cached) => decoding(() => (cached ? parseCachedMeets(cached) : []))),
-  Effect.catch((failure) => loggedAs<Meet[]>([], 'Error reading cached meets list:')(failure)),
+const readList = storedText(MEETS_LIST_CACHE_KEY).pipe(
+  Effect.flatMap((cached) => decoding(() => parseCachedMeets(cached))),
+  Effect.catchTag('StoredUnreadable', loggedAs(null, 'Error parsing cached meets list:')),
 );
 
-export const endDatesOf = (meets: readonly Meet[]) =>
+export const cachedMeets = readList.pipe(
+  Effect.map((list) => list?.meets ?? []),
+  Effect.catch(loggedAs<Meet[]>([], 'Error reading cached meets list:')),
+);
+
+const endDatesOf = (meets: readonly Meet[]) =>
   new Map(meets.flatMap(({ name, dates }): [string, string][] => (dates?.end ? [[name, dates.end]] : [])));
 
-export const listedEndDates = cachedMeets.pipe(Effect.map(endDatesOf));
+export type CurrentMeets = () => readonly Meet[] | null;
+
+export const listedEndDates = Effect.fnUntraced(function* (currentMeets?: CurrentMeets) {
+  const live = currentMeets?.();
+  if (live) return endDatesOf(live);
+  const list = yield* readList;
+  const updated = currentMeets?.();
+  return updated ? endDatesOf(updated) : list?.complete ? endDatesOf(list.meets) : null;
+});
 
 export const meetsListSaved = (meets: Meet[]) => storeJson(MEETS_LIST_CACHE_KEY, meets);
 

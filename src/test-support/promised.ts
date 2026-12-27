@@ -96,7 +96,7 @@ export const clearCachedMeetsList = promising(() => cachedMeetsListCleared);
 export const markMeetExplicitlyDownloaded = (meet: string, downloaded: boolean, options?: { endDate?: string }) =>
   promised(downloaded ? downloadRecorded(meet, options?.endDate) : downloadForgotten(meet));
 export const isMeetExplicitlyDownloaded = promising(explicitlyDownloaded);
-export const clearExpiredDownloadedMeets = promising(() => expiredDownloadsCleared);
+export const clearExpiredDownloadedMeets = promising(expiredDownloadsCleared);
 export const getExplicitMeetDownloadEntries = promising(() => recordedDownloads);
 export const cleanupOldMeetData = promising(() => oldMeetDataCleanedUp);
 export const updateMeetEntry = promising(meetEntryUpdated);

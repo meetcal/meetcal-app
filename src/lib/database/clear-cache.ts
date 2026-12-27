@@ -2,6 +2,7 @@ import * as Effect from 'effect/Effect';
 import * as Result from 'effect/Result';
 
 import { cachedMeetsListCleared } from '@/lib/database/meet-cache-eviction';
+import type { CurrentMeets } from '@/lib/database/meets-list-cache';
 import { withOfflineBulk } from '@/lib/database/offline-activity';
 import { browseCachesCleared } from '@/lib/database/offline-cache';
 import type { RefreshableMeet } from '@/lib/database/offline-datasets';
@@ -23,6 +24,7 @@ export type ClearCacheOutcome =
   | { status: 'clear-incomplete'; failed: number };
 
 export interface ClearCacheDeps {
+  currentMeets?: CurrentMeets;
   refreshAvailableMeets: () => Promise<void>;
   refreshSelectedMeet: () => Promise<void>;
 }
@@ -36,7 +38,7 @@ const downloadedAgain = Effect.fnUntraced(function* (downloads: readonly Refresh
 const screenRefreshed = (refresh: () => Promise<void>) => Effect.result(attempting(refresh));
 
 const cacheClearedAndRefilled = Effect.fnUntraced(function* (deps: ClearCacheDeps) {
-  const downloads = yield* downloadsToRefresh();
+  const downloads = yield* downloadsToRefresh(deps.currentMeets);
   const { failed: notCleared } = totalTally(
     yield* Effect.all([everyMeetCleared, allAthleteHistoryCleared, cachedMeetsListCleared, browseCachesCleared]),
   );

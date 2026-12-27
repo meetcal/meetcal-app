@@ -40,7 +40,7 @@ function parseExplicitMeetDownloads(raw: string): ExplicitMeetDownloads {
 }
 
 const readableDownloads = storedText(EXPLICIT_MEET_DOWNLOADS_KEY).pipe(
-  Effect.flatMap((raw) => decoding(() => (raw ? parseExplicitMeetDownloads(raw) : {}))),
+  Effect.flatMap((raw) => decoding(() => (raw === null ? {} : parseExplicitMeetDownloads(raw)))),
 );
 
 export const storedDownloads = readableDownloads.pipe(
@@ -60,9 +60,9 @@ const lastScheduledDay = (meetId: string) =>
 const meetsWithStoredPackages = Effect.gen(function* () {
   const resultsKeys = (yield* allStorageKeys).filter((key) => key.startsWith(LIFTING_RESULTS_KEY_PREFIX) || key.startsWith(PACKAGE_KEY_PREFIX));
   const meetIds = new Set([...Object.keys(yield* storedPackageEtags), ...(yield* meetsWithYearBests), ...resultsKeys.flatMap((key) => meetIdOfStorageKey(key) ?? [])]);
-  const listed = yield* listedEndDates;
+  const listed = yield* listedEndDates();
   const downloads: ExplicitMeetDownloads = {};
-  for (const meetId of meetIds) downloads[meetId] = downloadedUntil(listed.get(meetId) ?? (yield* lastScheduledDay(meetId)));
+  for (const meetId of meetIds) downloads[meetId] = downloadedUntil(listed?.get(meetId) ?? (yield* lastScheduledDay(meetId)));
   return downloads;
 });
 
