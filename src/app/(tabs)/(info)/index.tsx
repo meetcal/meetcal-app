@@ -229,7 +229,7 @@ export default function InfoScreen() {
             visible={showOnboarding}
             onComplete={() => setShowOnboarding(false)}
           />
-          <VersionAnnouncement key={versionAnnouncementKey} />
+          {versionAnnouncementKey > 0 && <VersionAnnouncement key={versionAnnouncementKey} />}
         </>
       )}
     </ThemedView>
