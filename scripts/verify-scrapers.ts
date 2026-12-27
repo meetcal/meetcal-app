@@ -10,12 +10,12 @@ import { attempt, ScriptError, UsageError } from './effects/script-error';
 import { acceptLatest, baselineOf, saveLatest } from './verify-scrapers/baselines';
 import { unavailableChecks } from './verify-scrapers/checks';
 import { deploymentOf, readTables } from './verify-scrapers/convex-state';
-import { FEDERATIONS, selectedJobs, VERIFIED_JOBS, type Federation, type Row } from './verify-scrapers/jobs';
-import type { TableRows } from './verify-scrapers/memory-convex';
+import { FEDERATIONS, selectedJobs, VERIFIED_JOBS, type Federation } from './verify-scrapers/jobs';
+import { withoutSystemFields, type TableRows } from './verify-scrapers/memory-convex';
 import { liveTransport } from './verify-scrapers/network';
 import { recordGolden } from './verify-scrapers/record';
 import { passes, REPORT_VERSION, reportText, type JobReport, type Report } from './verify-scrapers/report';
-import { jobNotVerified, runJob, tablesFor, verifyJob } from './verify-scrapers/run';
+import { reportedWhenBroken, runJob, tablesFor, verifyJob } from './verify-scrapers/run';
 import { reportHtml } from './verify-scrapers/viewer';
 
 const OUTPUT_ROOT = join(import.meta.dirname, '../.verify-scrapers');
@@ -86,8 +86,6 @@ const everyMeetListed = everyListedMeet.pipe(
   Effect.mapError((cause) => new ScriptError({ message: cause.message, cause })),
 );
 
-const withoutSystemFields = ({ _id, _creationTime, ...row }: Row) => row;
-
 const startListSeed = Effect.fnUntraced(function* ({ meets = [] }: TableRows, url: string | undefined) {
   const event = /^https:\/\/\S+\/public\/events\/(\d+)\/entries\/\d+/.exec(url ?? '')?.[1];
   const meet = meets.find((row) => event !== undefined && row.sourceId === event);
@@ -99,11 +97,11 @@ const record = Effect.fnUntraced(function* (job: string, only: readonly string[]
   const recordedAt = new Date().toISOString();
   const seed = job === 'entries' ? yield* startListSeed(stored, only?.[0]) : job === 'meet-sync' ? yield* everyMeetListed : {};
   const sources = job === 'entries' ? null : only;
-  const run = yield* Effect.tryPromise({ try: () => runJob(job, { seed, transport: liveTransport, only: sources }), catch: (cause) => new ScriptError({ message: errorMessage(cause), cause }) });
+  const run = yield* runJob(job, { seed, transport: liveTransport, only: sources });
   if (run.failure) return yield* new ScriptError({ message: `${job} did not finish, so nothing was recorded: ${errorMessage(run.failure.error)}` });
   const [unavailable] = unavailableChecks(run.exchanges);
   if (unavailable) return yield* new ScriptError({ message: `nothing was recorded: ${unavailable.message}` });
-  yield* Effect.tryPromise({ try: () => recordGolden(job, sources, recordedAt, seed, run.exchanges), catch: (cause) => new ScriptError({ message: errorMessage(cause), cause }) });
+  yield* recordGolden(job, sources, recordedAt, seed, run.exchanges);
   console.log(`Recorded ${run.exchanges.length} answers for ${job}. Write its expected rows with: MEETCAL_UPDATE_FIXTURES=1 bun run test:scrapers`);
   return 0;
 });
@@ -112,13 +110,11 @@ const verifyAll = Effect.fnUntraced(function* (jobs: readonly string[], federati
   const reports: JobReport[] = [];
   for (const job of jobs) {
     console.error(`Checking ${VERIFIED_JOBS[job]?.label ?? job}…`);
-    const verified = yield* Effect.tryPromise({
-      try: async () => await verifyJob(job, { seed, transport: liveTransport, federations, only, baseline: await baselineOf(root, job) }),
-      catch: (cause) => cause,
-    }).pipe(Effect.catch((cause) => Effect.succeed({ report: jobNotVerified(job, cause), documents: null })));
-    const { documents } = verified;
+    const { report, documents } = yield* reportedWhenBroken(job, baselineOf(root, job).pipe(
+      Effect.flatMap((baseline) => verifyJob(job, { seed, transport: liveTransport, federations, only, baseline })),
+    ));
     if (documents !== null) yield* attempt(() => saveLatest(root, startedAt, job, { documents }));
-    reports.push(verified.report);
+    reports.push(report);
   }
   return reports;
 });

@@ -3,9 +3,10 @@ import { join } from 'node:path';
 import { gunzipSync, gzipSync } from 'node:zlib';
 import * as Schema from 'effect/Schema';
 
+import { fileFormat } from '../../convex/scrapers/lib/fileFormat';
 import type { Row } from './jobs';
 import type { TableRows } from './memory-convex';
-import type { Exchange } from './network';
+import { requestKey, type Exchange } from './network';
 
 const GOLDEN_ROOT = join(import.meta.dirname, '../../convex-tests/golden/fixtures');
 
@@ -23,7 +24,7 @@ const decodeManifest = Schema.decodeUnknownSync(Schema.fromJsonString(Manifest))
 export type Golden = { job: string; recordedAt: string; only: readonly string[] | null; seed: TableRows; exchanges: Exchange[] };
 
 const extensionOf = (body: Uint8Array, contentType: string) => {
-  if (Buffer.from(body.subarray(0, 4)).toString('latin1') === '%PDF') return 'pdf';
+  if (fileFormat(body) === 'pdf') return 'pdf';
   if (contentType.includes('json')) return 'json';
   if (contentType.includes('html')) return 'html';
   return contentType.includes('csv') ? 'csv' : 'bin';
@@ -50,7 +51,7 @@ export function saveGolden(name: string, { exchanges, ...golden }: Golden): void
   const folder = join(GOLDEN_ROOT, name);
   rmSync(folder, { recursive: true, force: true });
   mkdirSync(folder, { recursive: true });
-  const answered = new Map(exchanges.flatMap((exchange) => (exchange.response?.status === 200 ? [[JSON.stringify([exchange.method, exchange.url, exchange.body]), { ...exchange, response: exchange.response }]] : [])));
+  const answered = new Map(exchanges.flatMap((exchange) => (exchange.response?.status === 200 ? [[requestKey(exchange), { ...exchange, response: exchange.response }]] : [])));
   const saved = [...answered.values()].map(({ method, url, body, response }, index) => {
     const file = `${String(index + 1).padStart(2, '0')}.${extensionOf(response.body, response.contentType)}.gz`;
     writeFileSync(join(folder, file), gzipSync(response.body, { level: 9 }));

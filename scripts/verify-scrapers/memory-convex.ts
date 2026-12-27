@@ -2,9 +2,11 @@ import { readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import type { FunctionReference } from 'convex/server';
 import { convexTest } from 'convex-test';
+import * as Effect from 'effect/Effect';
 
 import type { TableNames } from '../../convex/_generated/dataModel';
 import schema from '../../convex/schema';
+import { attempt, attemptAsync, type ScriptError } from '../effects/script-error';
 import type { ActionRunner, Row } from './jobs';
 
 const CONVEX_ROOT = join(import.meta.dirname, '../../convex');
@@ -24,23 +26,24 @@ export type TableRows = Partial<Record<TableNames, Row[]>>;
 
 export type MemoryConvex = {
   runAction: ActionRunner;
-  rows: (table: TableNames) => Promise<StoredRow[]>;
+  rows: (table: TableNames) => Effect.Effect<StoredRow[], ScriptError>;
 };
 
-const withoutSystemFields = ({ _id, _creationTime, ...row }: Row) => row;
+export const withoutSystemFields = ({ _id, _creationTime, ...row }: Row) => row;
 
-export async function memoryConvex(seed: TableRows, extraArgs: Row = {}): Promise<MemoryConvex> {
-  const backend = convexTest(schema, convexModules());
-  await backend.run((ctx) => ctx.db.insert('view_state', REFRESH_ALREADY_SCHEDULED));
+export const memoryConvex = Effect.fnUntraced(function* (seed: TableRows, extraArgs: Row = {}) {
+  const backend = yield* attempt(() => convexTest(schema, convexModules()));
+  yield* attemptAsync(() => backend.run((ctx) => ctx.db.insert('view_state', REFRESH_ALREADY_SCHEDULED)));
   for (const [table, rows] of Object.entries(seed) as [TableNames, Row[]][]) {
     for (let start = 0; start < rows.length; start += SEED_BATCH_ROWS) {
-      await backend.run(async (ctx) => {
-        for (const row of rows.slice(start, start + SEED_BATCH_ROWS)) await ctx.db.insert(table, withoutSystemFields(row) as never);
-      });
+      const batch = rows.slice(start, start + SEED_BATCH_ROWS);
+      yield* attemptAsync(() => backend.run(async (ctx) => {
+        for (const row of batch) await ctx.db.insert(table, withoutSystemFields(row) as never);
+      }));
     }
   }
   return {
     runAction: (action, args) => backend.action(action as FunctionReference<'action', 'internal'>, { ...args, ...extraArgs }),
-    rows: (table) => backend.run(async (ctx) => (await ctx.db.query(table).collect()) as StoredRow[]),
-  };
-}
+    rows: (table) => attemptAsync(() => backend.run((ctx) => ctx.db.query(table).collect() as Promise<StoredRow[]>)),
+  } satisfies MemoryConvex;
+});

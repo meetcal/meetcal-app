@@ -1,9 +1,12 @@
-import * as mupdf from 'mupdf';
+import * as Effect from 'effect/Effect';
+import type * as mupdf from 'mupdf';
 import { CFB } from 'xlsx';
 
 import { isRecord } from '../../convex/lib/json';
 import { fileFormat } from '../../convex/scrapers/lib/fileFormat';
 import { NEW_ENGLAND_ACCESS_TOKENS_URL } from '../../convex/scrapers/parse/wso/newEngland';
+import { pdfDocument, pdfResource } from '../effects/pdf';
+import { attempt, ScriptError } from '../effects/script-error';
 import { documentsOf, withoutContacts } from './documents';
 import { saveGolden } from './golden';
 import type { TableRows } from './memory-convex';
@@ -13,9 +16,7 @@ const GOOGLE_API_KEY = /AIza[\w-]{35}/g;
 const CLUBS = 40;
 const ONE_PIXEL = new Uint8Array([255]);
 
-function withoutPictures(pdf: Uint8Array): Uint8Array {
-  const document = mupdf.Document.openDocument(pdf, 'application/pdf').asPDF();
-  if (!document) return pdf;
+function replacePictures(document: mupdf.PDFDocument) {
   for (let number = 1; number < document.countObjects(); number++) {
     const object = document.newIndirect(number);
     if (!object.isStream() || object.get('Subtype').toString() !== '/Image') continue;
@@ -26,12 +27,19 @@ function withoutPictures(pdf: Uint8Array): Uint8Array {
     object.put('ColorSpace', document.newName('DeviceGray'));
     object.writeRawStream(ONE_PIXEL);
   }
-  const saved = document.saveToBuffer('garbage=compact,compress').asUint8Array();
-  return saved.length < pdf.length ? Uint8Array.from(saved) : pdf;
 }
 
-const isText = (body: Uint8Array) => fileFormat(body) === null;
-const isPdf = (body: Uint8Array) => Buffer.from(body.subarray(0, 4)).toString('latin1') === '%PDF';
+const withoutPictures = Effect.fnUntraced(function* (pdf: Uint8Array) {
+  const opened = yield* pdfDocument(pdf);
+  const document = opened.asPDF();
+  if (!document) return pdf;
+  yield* attempt(() => replacePictures(document));
+  const buffer = yield* pdfResource(() => document.saveToBuffer('garbage=compact,compress'));
+  return yield* attempt(() => {
+    const saved = buffer.asUint8Array();
+    return saved.length < pdf.length ? Uint8Array.from(saved) : pdf;
+  });
+}, Effect.scoped);
 
 const withPlaceholderContacts = (text: string) => withoutContacts(text, 'someone@example.com', '555-555-5555');
 
@@ -46,19 +54,22 @@ function workbookWithoutContacts(body: Uint8Array): Uint8Array {
   return Uint8Array.from(Buffer.from(CFB.write(archive, { type: 'buffer', fileType: 'zip', compression: true })));
 }
 
-async function slimmed(exchange: Exchange): Promise<Exchange> {
+const slimmed = Effect.fnUntraced(function* (exchange: Exchange) {
   const { response } = exchange;
   if (!response) return exchange;
-  if (fileFormat(response.body) === 'xlsx') return { ...exchange, response: { ...response, body: workbookWithoutContacts(response.body) } };
-  if (!isPdf(response.body)) {
+  const format = fileFormat(response.body);
+  if (format === 'xlsx') return yield* attempt(() => ({ ...exchange, response: { ...response, body: workbookWithoutContacts(response.body) } }));
+  if (format !== 'pdf') {
     const text = Buffer.from(response.body).toString('latin1');
-    const slim = isText(response.body) ? withPlaceholderContacts(text.replace(GOOGLE_API_KEY, 'redacted')) : text;
+    const slim = format === null ? withPlaceholderContacts(text.replace(GOOGLE_API_KEY, 'redacted')) : text;
     return { ...exchange, response: { ...response, body: new Uint8Array(Buffer.from(slim, 'latin1')) } };
   }
-  const slim = { ...exchange, response: { ...response, body: withoutPictures(Uint8Array.from(response.body)) } };
-  const [was, is] = [await documentsOf([exchange]), await documentsOf([slim])];
+  const body = yield* withoutPictures(Uint8Array.from(response.body));
+  const slim = { ...exchange, response: { ...response, body } };
+  const was = yield* documentsOf([exchange]);
+  const is = yield* documentsOf([slim]);
   return JSON.stringify(was) === JSON.stringify(is) ? slim : exchange;
-}
+});
 
 function anonymousStartList(exchange: Exchange): Exchange {
   if (!exchange.response) return exchange;
@@ -84,11 +95,14 @@ function listingWithoutContacts(exchange: Exchange): Exchange {
 
 const WITHOUT_PERSONAL_DATA: Readonly<Record<string, (exchange: Exchange) => Exchange>> = { entries: anonymousStartList, 'meet-sync': listingWithoutContacts };
 
-export async function recordGolden(job: string, only: readonly string[] | null, recordedAt: string, seed: TableRows, exchanges: readonly Exchange[]): Promise<void> {
-  if (exchanges.some(({ url }) => url === NEW_ENGLAND_ACCESS_TOKENS_URL)) throw new Error('New England answers with a site token, which a snapshot may not hold: name the other sources with --only');
+export const recordGolden = Effect.fnUntraced(function* (job: string, only: readonly string[] | null, recordedAt: string, seed: TableRows, exchanges: readonly Exchange[]) {
+  if (exchanges.some(({ url }) => url === NEW_ENGLAND_ACCESS_TOKENS_URL)) return yield* new ScriptError({ message: 'New England answers with a site token, which a snapshot may not hold: name the other sources with --only' });
   const publicOf = WITHOUT_PERSONAL_DATA[job] ?? ((exchange: Exchange) => exchange);
   const kept: Exchange[] = [];
-  for (const exchange of exchanges) kept.push(await slimmed(publicOf(exchange)));
-  saveGolden(job, { job, only, recordedAt, seed, exchanges: kept });
-}
+  for (const exchange of exchanges) {
+    const redacted = yield* attempt(() => publicOf(exchange));
+    kept.push(yield* slimmed(redacted));
+  }
+  yield* attempt(() => saveGolden(job, { job, only, recordedAt, seed, exchanges: kept }));
+});
 
