@@ -10,6 +10,7 @@ import {
   ACCESS_PASS_TIMEOUT_MS,
   accessPass,
   PREMIUM_QUERY_FUNCTIONS,
+  resetAccessPassSourceForTests,
   isPremiumCall,
 } from './premium-queries';
 import { SubscriptionUnchecked } from '@/lib/subscription-unchecked';
@@ -224,6 +225,17 @@ describe('a stored pass', () => {
     await expect(passForRead()).resolves.toBe('fresh');
     await Promise.resolve();
     expect(store.current()).toEqual(pass('fresh', NOW + 10 * 60_000));
+  });
+
+  it('answers a read that was already waiting for the subscription, without waiting for Clerk', async () => {
+    resetAccessPassSourceForTests();
+    const source = jest.fn(async () => pass('fresh'));
+    const read = passForRead();
+    await flushPromises();
+    setAccessPassSource(source, new Promise<void>(() => {}), memoryStore(pass('kept', NOW + 60_000)));
+    await flushPromises();
+    await expect(read).resolves.toBe('kept');
+    expect(source).not.toHaveBeenCalled();
   });
 
   it('is forgotten when the server refuses it', async () => {

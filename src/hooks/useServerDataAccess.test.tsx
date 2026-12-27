@@ -1,7 +1,8 @@
+import * as Effect from "effect/Effect";
 import React from "react";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
 
-import { ACCESS_PASS_READY_TIMEOUT_MS, awaitsAccessPassSource, resetAccessPassSourceForTests } from "@/lib/api/premium-queries";
+import { accessPass, ACCESS_PASS_READY_TIMEOUT_MS, awaitsAccessPassSource, resetAccessPassSourceForTests } from "@/lib/api/premium-queries";
 import { passForRead } from "@/test-support/subscriber";
 import { useServerDataAccess } from "./useServerDataAccess";
 
@@ -200,6 +201,24 @@ describe("useServerDataAccess", () => {
     await expect(stale).resolves.toBeUndefined();
     await expect(passForRead()).resolves.toBe("p1");
     expect(mockFetchPass).toHaveBeenCalledTimes(1);
+  });
+
+  it("tells a read waiting for Clerk that nobody answered, not that it was refused, when Clerk loads another user", async () => {
+    jest.useFakeTimers();
+    try {
+      coldStart("user_a");
+      render();
+      await act(async () => {});
+      const problem = Effect.runPromise(Effect.flip(accessPass({ retry: true })).pipe(Effect.map((missing) => missing.problem)));
+      mockAuth.isLoaded = true;
+      mockAuth.isSignedIn = true;
+      mockAuth.userId = "user_b";
+      render();
+      await act(async () => {});
+      await expect(problem).resolves.toBe("unreachable");
+    } finally {
+      jest.useRealTimers();
+    }
   });
 
   it("forgets the pass when the user changes", async () => {

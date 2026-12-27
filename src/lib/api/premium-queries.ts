@@ -118,8 +118,8 @@ export function setAccessPassSource(next: PassSource | null, ready: Effect.Effec
   fetches.clear();
   skipUntil = 0;
   passProblem = 'unreachable';
-  sourceDecided.openUnsafe();
   restored = store ? Fiber.await(Effect.runFork(heldPassRestored(next, store))) : Effect.void;
+  sourceDecided.openUnsafe();
 }
 
 const heldPassRestored = (from: PassSource | null, target: HeldPassStore) =>

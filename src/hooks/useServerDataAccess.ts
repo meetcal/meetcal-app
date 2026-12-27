@@ -18,10 +18,6 @@ export function useServerDataAccess(): void {
   const [clerkLoaded] = useState(() => Latch.makeUnsafe());
   const { hint: authHint, signedOut: revoked } = useCachedSignIn(!isLoaded);
 
-  useEffect(() => {
-    if (isLoaded) clerkLoaded.openUnsafe();
-  }, [clerkLoaded, isLoaded]);
-
   const passUserId = isLoaded ? (isSignedIn === true ? userId ?? null : null) : signedInHintId(authHint);
   const holdsPass = isSubscribed === true && passUserId !== null;
   const signedOut = isLoaded ? isSignedIn !== true : revoked;
@@ -48,4 +44,8 @@ export function useServerDataAccess(): void {
     prefetchAccessPass();
     return () => setAccessPassSource(null);
   }, [clerkLoaded, holdsPass, passUserId, sourceMayYetArrive]);
+
+  useEffect(() => {
+    if (isLoaded) clerkLoaded.openUnsafe();
+  }, [clerkLoaded, isLoaded]);
 }
