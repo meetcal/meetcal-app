@@ -8,7 +8,7 @@ import { failureToasted } from "@/lib/failure-toast";
 
 export type CaptureTarget = Parameters<typeof ViewShot.captureRef>[0];
 
-export class SharingUnavailable extends Data.TaggedError("SharingUnavailable")<{ message: string }> {}
+class SharingUnavailable extends Data.TaggedError("SharingUnavailable")<{ message: string }> {}
 
 export const sharingRequired = attempting(() => Sharing.isAvailableAsync()).pipe(
   Effect.flatMap((isAvailable) =>
