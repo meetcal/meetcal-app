@@ -120,12 +120,14 @@ describe("networkAvailable", () => {
     await expect(readNetwork()).resolves.toBe(true);
   });
 
-  it("does not wait for an older check when a newer event expires", async () => {
+  it("releases everyone waiting on a stalled read when an event arrives and checks again after expiry", async () => {
     const now = jest.spyOn(Date, "now").mockReturnValue(0);
     const stale = deferred<State>();
     NetInfo.fetch.mockReturnValueOnce(stale.promise).mockResolvedValueOnce(ONLINE);
-    const original = readNetwork();
+    const original = Promise.all([readNetwork(), readNetwork()]);
     report(OFFLINE);
+    await expect(original).resolves.toEqual([false, false]);
+    expect(console.error).not.toHaveBeenCalled();
     now.mockReturnValue(3000);
     const fresh = readNetwork();
     try {
@@ -134,8 +136,31 @@ describe("networkAvailable", () => {
     } finally {
       stale.resolve(OFFLINE);
     }
-    await expect(original).resolves.toBe(true);
     await expect(readNetwork()).resolves.toBe(true);
+  });
+
+  it.each([true, false])("bounds a stalled read and shares the %s fallback without caching it", async (fallback) => {
+    jest.useFakeTimers();
+    const stale = deferred<State>();
+    try {
+      if (!fallback) report(OFFLINE);
+      await jest.advanceTimersByTimeAsync(3000);
+      NetInfo.fetch.mockReturnValueOnce(stale.promise).mockResolvedValueOnce(fallback ? OFFLINE : ONLINE);
+      const checking = Promise.all([readNetwork(), readNetwork()]);
+      await jest.advanceTimersByTimeAsync(2999);
+      expect(console.error).not.toHaveBeenCalled();
+      await jest.advanceTimersByTimeAsync(1);
+      await expect(checking).resolves.toEqual([fallback, fallback]);
+      expect(console.error).toHaveBeenCalledTimes(1);
+      expect(console.error).toHaveBeenCalledWith("Error checking network availability:", expect.objectContaining({ _tag: "TimeoutError" }));
+      await expect(readNetwork()).resolves.toBe(!fallback);
+      stale.resolve(fallback ? ONLINE : OFFLINE);
+      await jest.advanceTimersByTimeAsync(1);
+      await expect(readNetwork()).resolves.toBe(!fallback);
+      expect(NetInfo.fetch).toHaveBeenCalledTimes(2);
+    } finally {
+      jest.useRealTimers();
+    }
   });
 
   it("caches the result within the cache window", async () => {

@@ -1,4 +1,5 @@
 import { addEventListener, configure, fetch as fetchNetInfo, type NetInfoState } from '@react-native-community/netinfo';
+import * as Deferred from 'effect/Deferred';
 import * as Effect from 'effect/Effect';
 import type * as Fiber from 'effect/Fiber';
 
@@ -19,6 +20,7 @@ function isReachable(state: NetInfoState): boolean {
 type Observation = { online: boolean; checkedAt: number };
 
 let latest: Observation | null = null;
+let nextStatus = Deferred.makeUnsafe<boolean>();
 const checks: Flights<boolean, never> = new Map();
 
 function remember(online: boolean): boolean {
@@ -34,13 +36,19 @@ configure({
 });
 
 addEventListener((state) => {
-  remember(isReachable(state));
+  const online = remember(isReachable(state));
+  const pending = nextStatus;
+  nextStatus = Deferred.makeUnsafe<boolean>();
   checks.clear();
+  Deferred.doneUnsafe(pending, Effect.succeed(online));
 });
 
 const checked = (previous: Observation | null) =>
   attempting(() => fetchNetInfo()).pipe(
-    Effect.map((state) => (latest && latest !== previous ? latest.online : remember(isReachable(state)))),
+    Effect.map(isReachable),
+    Effect.raceFirst(Deferred.await(nextStatus)),
+    Effect.timeout(REACHABILITY_TIMEOUT_MS),
+    Effect.map((online) => (latest && latest !== previous ? latest.online : remember(online))),
     bugsAsFailures,
     Effect.catch((failure) => loggedAs(latest?.online ?? true, 'Error checking network availability:')(failure)),
   );
