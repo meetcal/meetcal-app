@@ -17,7 +17,7 @@ const storedSchedule = (meet: MeetName) =>
     Effect.map((cached): LatestSchedule => ({ schedule: cached?.data ?? [], isCurrent: false })),
   );
 
-const latestSchedule = (meet: MeetName) =>
+export const latestSchedule = (meet: MeetName) =>
   scheduleResource.revalidate(meet).pipe(
     Effect.map(({ data }): LatestSchedule => ({ schedule: data, isCurrent: true })),
     Effect.catch((failure) =>

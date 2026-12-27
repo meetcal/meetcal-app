@@ -1,16 +1,11 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import type { LiftResult } from "@/data/types/athletes";
-import {
-  describeSaveSessionsFailure,
-  removeSession,
-  resetAllSessions,
-  saveAllFromAthletes,
-  saveSession,
-  type SavedSessionsActionDeps,
-} from "@/lib/saved-sessions-actions";
+import * as Effect from "effect/Effect";
+import { describeSaveSessionsFailure, type SavedSessionsActionDeps } from "@/lib/saved-sessions-actions";
 import { createSerialQueue } from "@/lib/saved-sessions-queue";
 import { countPendingWrites, mergeServerSessions } from "@/lib/saved-sessions-outbox";
 import { readOutbox } from "@/test-support/promised-outbox";
+import { removeSession, resetAllSessions, saveAllFromAthletes, saveSession } from "@/test-support/promised-saved-sessions";
 import type { SavedSession } from "@/lib/saved-sessions-store";
 import { hasEditSince } from "@/lib/session-edit-times";
 import { readSessionEditTimes, recordSessionEdits } from "@/test-support/promised";
@@ -76,11 +71,9 @@ describe("when a session was last edited", () => {
     queue: createSerialQueue(),
     isActive: (id) => id === USER,
     publishPending: (next) => { stored = next; },
-    readStoredSessions: async () => stored,
-    commitSessions: async (next) => {
-      stored = next;
-    },
-    syncOutbox: async () => null,
+    readStoredSessions: () => Effect.sync(() => stored),
+    commitSessions: (next) => Effect.sync(() => { stored = next; }),
+    syncOutbox: () => Effect.succeed(null),
     unconfirmedEdits: new Map(),
     reloadWithoutPruning: () => {},
   };
@@ -95,7 +88,7 @@ describe("when a session was last edited", () => {
   it.each(["save", "remove", "reset", "reset all"])("never hides a %s after the list write fails", async (action) => {
     stored = action === "save" ? [] : [session];
     const before = stored;
-    const failed = { ...deps, commitSessions: async () => { throw new Error("disk full"); } };
+    const failed = { ...deps, commitSessions: () => Effect.fail(new Error("disk full")) };
     const accepted = action === "save" ? await saveSession(failed, session)
       : action === "remove" ? await removeSession(failed, session.id)
       : await resetAllSessions(failed, action === "reset" ? MEET : undefined);

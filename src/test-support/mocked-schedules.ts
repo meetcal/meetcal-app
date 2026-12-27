@@ -12,3 +12,7 @@ export const mockedScheduleReads = {
 export const mockedScheduleRequests = {
   meetSchedule: (meet: string) => attempting(() => mockServerSchedule(meet)),
 };
+
+export const mockLatestSchedule = jest.fn(async (): Promise<{ schedule: Schedule }> => ({ schedule: [] }));
+
+export const mockedLatestSchedule = { latestSchedule: () => attempting(mockLatestSchedule) };
