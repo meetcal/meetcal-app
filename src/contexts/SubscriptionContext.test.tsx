@@ -1,6 +1,8 @@
 import React from "react";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import AsyncStorage from "@react-native-async-storage/async-storage";
+import * as SecureStore from "expo-secure-store";
+import { OneSignal } from "react-native-onesignal";
 import Purchases from "react-native-purchases";
 import { dropAndRestoreConnection, networkListenerCount, setConnected } from "@/test-support/network";
 import {
@@ -804,6 +806,53 @@ describe("SubscriptionProvider", () => {
     expect(mockSecureStore.has(SECURE_KEY)).toBe(false);
   });
 
+  it("tags the member in OneSignal with each answer, and again when OneSignal's user changes", async () => {
+    mockGetCustomerInfo.mockResolvedValue(customerInfo("meetcal_quarterly"));
+    await mountProvider();
+    const tags = { is_paid_member: "true", membership_type: "quarterly" };
+    expect(jest.mocked(OneSignal.User.addTags).mock.calls).toEqual([[tags]]);
+
+    const onUserChange = jest.mocked(OneSignal.User.addEventListener).mock.calls[0]![1];
+    await act(async () => onUserChange({ current: {} } as never));
+    await flushEffects();
+    expect(jest.mocked(OneSignal.User.addTags).mock.calls).toEqual([[tags], [tags]]);
+  });
+
+  describe("storing answers", () => {
+    const written = () =>
+      jest.mocked(SecureStore.setItemAsync).mock.calls.map(([, stored]) => {
+        const { appUserId, subscriptionType } = JSON.parse(stored) as Record<string, unknown>;
+        return `${appUserId} ${subscriptionType}`;
+      });
+
+    it("writes one at a time, and leaves out an answer a newer one replaced while it waited", async () => {
+      const firstWrite = deferred();
+      jest.mocked(SecureStore.setItemAsync).mockReturnValueOnce(firstWrite.promise);
+      const value = await mountProvider();
+      for (const plan of ["meetcal_quarterly", "meetcal_lifetime"]) {
+        mockGetCustomerInfo.mockResolvedValue(customerInfo(plan));
+        await act(async () => value.current.recheckSubscription());
+        await flushEffects();
+      }
+      expect(value.current.subscriptionType).toBe("lifetime");
+      expect(written()).toEqual(["rc_user free"]);
+
+      await act(async () => firstWrite.resolve());
+      await flushEffects();
+      expect(written()).toEqual(["rc_user free", "rc_user lifetime"]);
+    });
+
+    it("writes the user the answer was about, though the store has moved to another", async () => {
+      jest.mocked(OneSignal.User.getExternalId).mockImplementationOnce(async () => {
+        jest.mocked(Purchases.getAppUserID).mockResolvedValue("someone_else");
+        return null;
+      });
+      await mountProvider();
+      jest.mocked(Purchases.getAppUserID).mockImplementation(async () => "rc_user");
+      expect(written()).toEqual(["rc_user free"]);
+    });
+  });
+
   describe("account changes", () => {
     const ANONYMOUS = "$RCAnonymousID:1";
     const plans = new Map([["user_a", "meetcal_quarterly"], ["user_b", "meetcal_lifetime"]]);
@@ -892,6 +941,20 @@ describe("SubscriptionProvider", () => {
       await flushEffects();
       expect(value.current).toMatchObject({ isSubscribed: true, subscriptionType: "lifetime" });
       expect(value.current.confirmedEntitlement).toEqual({ appUserId: "user_b", isSubscribed: true });
+    });
+
+    it("falls back to the signed-in account's stored plan when a restore fails while the store has no user", async () => {
+      mockSecureStore.set(
+        SECURE_KEY,
+        JSON.stringify({ appUserId: "user_a", isSubscribed: true, subscriptionType: "quarterly", timestamp: Date.now() }),
+      );
+      store = { user: ANONYMOUS, isDown: true };
+      jest.mocked(Purchases.restorePurchases).mockRejectedValue(new Error("store down"));
+      const value = await mountProvider();
+      await act(async () => {
+        expect(await value.current.restorePurchases()).toBe(false);
+      });
+      expect(value.current.isSubscribed).toBe(true);
     });
 
     it("does not sign the store back in to an account the user left during its check", async () => {
