@@ -48,7 +48,7 @@ export const MUTATION_TARGETS: Readonly<Record<MutationArea, Readonly<Record<str
       'convex-tests/normalize.test.ts',
       'convex-tests/normalize.property.test.ts',
       'convex-tests/scrapers/bwlQualifyingTotals.test.ts',
-      'convex-tests/scrapers/wchRecords.test.ts',
+      'convex-tests/scrapers/meets.test.ts',
     ],
     'convex/lib/names.ts': ['convex-tests/names.property.test.ts', 'convex-tests/normalize.test.ts', 'convex-tests/search.test.ts'],
   },

@@ -6,7 +6,6 @@ export const foldedText = (text: string): string => squash(text).toLowerCase();
 
 export function titleCase(value: string): string {
   const stripped = value.trim();
-  if (!stripped) return stripped;
   return stripped
     .split(/\s+/)
     .map((part) => part.slice(0, 1).toUpperCase() + part.slice(1).toLowerCase())
