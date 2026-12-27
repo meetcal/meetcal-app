@@ -2,8 +2,8 @@ import { isRecord } from '@/lib/is-record';
 import { hintRemainingMs } from '@/lib/auth-hint';
 import { createWriteChain, inTurn } from '@/lib/data/write-chain';
 import { joined, type Flights } from '@/lib/data/flights';
-import { decoding, logged, loggedAs, storage, type StorageFailed } from '@/lib/device-storage';
-import { bugsReported, promised } from '@/lib/effects';
+import { decoding, logged, loggedAs, storage } from '@/lib/device-storage';
+import { bugsAsFailures, promised } from '@/lib/effects';
 import * as Effect from 'effect/Effect';
 import * as AtomRef from 'effect/reactivity/AtomRef';
 import * as SecureStore from 'expo-secure-store';
@@ -12,7 +12,8 @@ import { devLog } from './logger';
 const AUTH_CACHE_KEY = 'auth_state_cache';
 const CACHE_REFRESH_INTERVAL_MS = 24 * 60 * 60 * 1000;
 
-const reads: Flights<AuthCacheData | null, StorageFailed> = new Map();
+type HintReading = AuthCacheData | null | 'unavailable';
+const reads: Flights<HintReading, never> = new Map();
 let readableRevision = -1;
 let lastPersistedSignature: string | null = null;
 let lastPersistedAt = 0;
@@ -20,8 +21,8 @@ let mutationRevision = 0;
 let pendingVerification: { userId: string | null } | undefined;
 const writesAndClearsInOrder = createWriteChain();
 let ignoreStoredHint = false;
-const observedHint = AtomRef.make<AuthCacheData | null | undefined>(undefined);
-export const latestAuthHint: AtomRef.ReadonlyRef<AuthCacheData | null | undefined> = observedHint;
+const observedHint = AtomRef.make<HintReading | undefined>(undefined);
+export const latestAuthHint: AtomRef.ReadonlyRef<HintReading | undefined> = observedHint;
 const signedOut = AtomRef.make(false);
 export const authSignedOut: AtomRef.ReadonlyRef<boolean> = signedOut;
 let latestDecision = 0;
@@ -130,6 +131,7 @@ const hintRemoved = (expectedRevision?: number, signOutDecision?: number) => inT
   if (removal._tag === 'Failure') {
     ignoreStoredHint = true;
     yield* logged('Error clearing auth cache:')(removal.failure);
+    if (signOutDecision === undefined) return;
     yield* saveHint({ isSignedIn: false, timestamp: Date.now() }, signOutDecision).pipe(
       Effect.catch(logged('Error overwriting auth cache after a failed clear:')),
     );
@@ -173,15 +175,14 @@ const readHint = Effect.fnUntraced(function* (readRevision: number) {
 const storedAuthHint = Effect.gen(function* () {
   yield* inTurn(writesAndClearsInOrder, Effect.void);
   const revision = mutationRevision;
-  const result = yield* Effect.result(readHint(revision).pipe(Effect.tapError(logged('Error getting cached auth state:'))));
+  const result = yield* readHint(revision).pipe(
+    bugsAsFailures,
+    Effect.catch(loggedAs('unavailable' as const, 'Error getting cached auth state:')),
+  );
   if (revision !== mutationRevision) return null;
-  if (result._tag === 'Failure') {
-    observedHint.set(undefined);
-    return yield* Effect.fail(result.failure);
-  }
-  readableRevision = result.success ? revision : -1;
-  observedHint.set(result.success);
-  return result.success;
+  if (result !== 'unavailable') readableRevision = result ? revision : -1;
+  observedHint.set(result);
+  return result;
 });
 
 function previousHint(previous: AuthCacheData | null) {
@@ -191,9 +192,9 @@ function previousHint(previous: AuthCacheData | null) {
     : null;
 }
 
+export function displayedAuthHint(read: HintReading, previous: AuthCacheData | null) {
+  return read === 'unavailable' ? { hint: previousHint(previous), readOnly: true } : { hint: read, readOnly: false };
+}
+
 export const authHintForDisplay = (previous: AuthCacheData | null) =>
-  joined(reads, AUTH_CACHE_KEY, storedAuthHint).pipe(
-    Effect.map((hint) => ({ hint, readOnly: false })),
-    bugsReported('Error getting cached auth state:'),
-    Effect.catch(() => Effect.succeed({ hint: previousHint(previous), readOnly: true })),
-  );
+  joined(reads, AUTH_CACHE_KEY, storedAuthHint).pipe(Effect.map((read) => displayedAuthHint(read, previous)));

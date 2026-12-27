@@ -50,6 +50,7 @@ import {
   sessionsReset,
 } from '@/lib/saved-sessions-actions';
 import { useStorageUser } from '@/hooks/saved-sessions/useStorageUser';
+import { useOwnerReset } from '@/hooks/saved-sessions/useOwnerReset';
 import { useReconnectReplay } from '@/hooks/saved-sessions/useReconnectReplay';
 import { useForegroundRefresh } from '@/hooks/saved-sessions/useForegroundRefresh';
 import { useReminderSync } from '@/hooks/saved-sessions/useReminderSync';
@@ -91,8 +92,8 @@ export function useSavedSessions() {
   const activeUserIdRef = useRef(activeUserId);
   const [published, setPublished] = useState<{ owner: string | null; sessions: SavedSession[] } | null>(null);
   const storedSessions = published?.owner === activeUserId ? published.sessions : null;
-  const previousOwner = published?.owner ?? activeUserIdRef.current;
-  const changedOwner = Boolean(clerkUserId && previousOwner && previousOwner !== clerkUserId);
+  const resetOwner = useOwnerReset(activeUserId, isSignedOut);
+  const changedOwner = resetOwner && activeUserId !== null;
   const savedSessions = useScheduleTimedSessions(storedSessions ?? NO_SESSIONS, selectedMeet);
   const isMeetSettled = selectedMeet !== null || !(isLoadingMeets || isResolvingStoredMeet);
   const canSyncWidget = storedSessions !== null && isMeetSettled;

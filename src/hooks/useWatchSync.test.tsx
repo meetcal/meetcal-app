@@ -186,8 +186,14 @@ describe("useWatchSync", () => {
     expect(mockSend.mock.lastCall?.[0]).toMatchObject({ user_id: null, selected_meet: null, saved_sessions: [] });
   });
 
-  it("clears the previous owner's snapshot even when the next account cannot load", async () => {
+  it.each([false, true])("clears the previous owner's snapshot when the next account cannot load (intervening unknown %s)", async (unknown) => {
     await render();
+    if (unknown) {
+      mockSaved = { ...saved, userId: null, isUserConfirmed: false, savedSessions: [] };
+      mockSend.mockClear();
+      await render();
+      expect(mockSend).not.toHaveBeenCalled();
+    }
     mockSaved = { ...saved, userId: "user_2", isUserConfirmed: false, savedSessions: [] };
     await render();
     expect(mockSend.mock.lastCall?.[0]).toMatchObject({ user_id: "user_2", saved_sessions: [], handled_changes: [] });

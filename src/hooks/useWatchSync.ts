@@ -3,6 +3,7 @@ import { AppState } from 'react-native';
 
 import { useSavedSessions } from '@/contexts/SavedSessionsContext';
 import { useSelectedMeet } from '@/contexts/SelectedMeetContext';
+import { useOwnerReset } from '@/hooks/saved-sessions/useOwnerReset';
 import { createWriteChain } from '@/lib/data/write-chain';
 import { readLatestSchedule } from '@/lib/database/latest-schedule';
 import { promised } from '@/lib/effects';
@@ -25,18 +26,15 @@ export function useWatchSync(): void {
   const isMeetLoading = isMeetListLoading || isResolvingStoredMeet;
   const [handledChangeIds, setHandledChangeIds] = useState<readonly string[]>([]);
   const lastSentRef = useRef<string | null>(null);
-  const lastOwner = useRef<string | null | undefined>(userId ?? undefined);
+  const resetOwner = useOwnerReset(userId, userId === null && isUserConfirmed);
   const [runInOrder] = useState(createWriteChain);
   const isReady = hasWatchBridge() && isUserConfirmed && !isLoading;
 
   useEffect(() => {
-    if (!hasWatchBridge() || (!userId && !isUserConfirmed) || lastOwner.current === userId) return;
-    if (lastOwner.current || userId === null) {
-      lastSentRef.current = null;
-      sendWatchSnapshot({ sent_at_ms: Date.now(), user_id: userId, selected_meet: null, time_zone: null, saved_sessions: [], handled_changes: [] });
-    }
-    lastOwner.current = userId;
-  }, [userId, isUserConfirmed]);
+    if (!hasWatchBridge() || !resetOwner) return;
+    lastSentRef.current = null;
+    sendWatchSnapshot({ sent_at_ms: Date.now(), user_id: userId, selected_meet: null, time_zone: null, saved_sessions: [], handled_changes: [] });
+  }, [userId, resetOwner]);
 
   const applyReceivedChanges = useEffectEvent(async () => {
     const changes = parseWatchChanges(await readReceivedWatchChanges());

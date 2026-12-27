@@ -3,7 +3,7 @@ import * as Effect from 'effect/Effect';
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 
 import { useNetworkConfirmationEpoch } from '@/hooks/useRetryOnReconnect';
-import { authHintForDisplay, authSignedOut, latestAuthHint, signOutRetried, verifiedAuthCached, type AuthCacheData } from '@/lib/authCache';
+import { authHintForDisplay, authSignedOut, displayedAuthHint, latestAuthHint, signOutRetried, verifiedAuthCached, type AuthCacheData } from '@/lib/authCache';
 import { hintRemainingMs, signedInHintId } from '@/lib/auth-hint';
 import { viewAtom } from '@/lib/data/view-atom';
 import { bugsReported } from '@/lib/effects';
@@ -55,11 +55,12 @@ export function useAccountObservation(userId: string | null, loaded: boolean, pu
   const watchingHint = needsAccount && !userId && current !== null && !(loaded && observed);
   useEffect(() => {
     if (!watchingHint) return;
-    const accept = (hint: AuthCacheData | null | undefined) => {
-      if (hint === undefined) return;
-      prior.current = hint;
+    const accept = (read: typeof latestAuthHint.value) => {
+      if (read === undefined) return;
+      const view = displayedAuthHint(read, prior.current);
+      prior.current = view.hint;
       setAnswer((previous) => previous.userId === null && !(previous.loaded && previous.online)
-        ? { ...previous, hint, readOnly: false }
+        ? { ...previous, ...view }
         : previous);
     };
     const stop = latestAuthHint.subscribe(accept);
@@ -87,8 +88,9 @@ export function useAccountObservation(userId: string | null, loaded: boolean, pu
       const [cache, online] = yield* Effect.all([read, connection], { concurrency: 2 });
       if (!active) return;
       const latest = latestAuthHint.value;
-      prior.current = !userId && !(loaded && online) ? (latest === undefined ? cache.hint : latest) : null;
-      setAnswer({ userId, loaded, hint: prior.current, readOnly: cache.readOnly && latest === undefined, online, epoch });
+      const view = userId || latest === undefined ? cache : displayedAuthHint(latest, cache.hint);
+      prior.current = !userId && !(loaded && online) ? view.hint : null;
+      setAnswer({ userId, loaded, hint: prior.current, readOnly: view.readOnly, online, epoch });
     });
     const fiber = Effect.runFork(check.pipe(bugsReported('Error checking the cached sign-in:')));
     return () => {
@@ -105,8 +107,12 @@ export function useAccountObservation(userId: string | null, loaded: boolean, pu
     hasNetwork: online === true,
     cachedUserId: signedInHintId(hint),
   });
-  const stillValid = useCallback(() => Boolean(userId) ||
-    Boolean(hint?.isSignedIn && !hasSignedOut() && hintRemainingMs(hint.timestamp)), [userId, hint]);
+  const stillValid = useCallback(() => {
+    if (userId) return true;
+    const latest = latestAuthHint.value;
+    return Boolean(hint?.isSignedIn && !hasSignedOut() && hintRemainingMs(hint.timestamp) &&
+      (latest === undefined || (latest !== 'unavailable' && latest?.isSignedIn && latest.userId === hint.userId)));
+  }, [userId, hint]);
   return {
     resolved: !needsAccount || current !== null,
     hint,

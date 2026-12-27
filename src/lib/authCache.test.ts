@@ -129,6 +129,17 @@ describe("auth cache", () => {
     expect(mockStore.has("auth_state_cache")).toBe(false);
   });
 
+  it.each(["invalid", "expired"])("does not manufacture a sign-out when removing an %s entry fails", async (kind) => {
+    const entry = JSON.stringify(kind === "invalid" ? {} : { isSignedIn: true, timestamp: Date.now() - 8 * 86_400_000 });
+    mockStore.set("auth_state_cache", entry);
+    const secure = jest.requireMock("expo-secure-store");
+    secure.deleteItemAsync.mockRejectedValueOnce(new Error("locked"));
+    secure.setItemAsync.mockClear();
+    await expect(getCachedAuthState()).resolves.toBeNull();
+    expect(secure.setItemAsync).not.toHaveBeenCalled();
+    expect(mockStore.get("auth_state_cache")).toBe(entry);
+  });
+
   it("can be cleared after a successful write", async () => {
     await cacheAuthState(true, "user-1");
     await clearAuthCache();

@@ -2077,7 +2077,8 @@ describe("destructive writes: resets, removals and batch saves", () => {
     expect(hook.current.savedSessions).toHaveLength(2);
   });
 
-  it.each([true, false])("clears external state when new reads fail after a switch (first published: %s)", async (published) => {
+  it.each(["published", "unavailable", "unknown between accounts"])("clears external state when new reads fail after a switch (%s)", async (initial) => {
+    const published = initial !== "unavailable";
     const read = jest.mocked(AsyncStorage.getItem);
     const original = read.getMockImplementation()!;
     if (!published) read.mockImplementation(async (key) => {
@@ -2087,6 +2088,14 @@ describe("destructive writes: resets, removals and batch saves", () => {
     const hook = published ? await mountWithTwoMeets() : await mountHook();
     const stale = hook.current.resetAllSessions;
     mockListScheduled.mockResolvedValue([{ identifier: "Test-Meet-1-Red", data: { kind: "session-reminder" } }]);
+    if (initial === "unknown between accounts") {
+      mockClerkUser = null;
+      jest.requireMock("@/lib/authCache").getCachedAuthState.mockResolvedValueOnce(null);
+      await hook.rerender();
+      expect(hook.current).toMatchObject({ userId: null, isUserConfirmed: false });
+      expect(cancelNotification).not.toHaveBeenCalled();
+      jest.mocked(clearSavedWidget).mockClear();
+    }
     mockClerkUser = { id: "user_2" };
     mockGetToken.mockResolvedValue(jwtFor("user_2"));
     read.mockImplementation(async (key) => {
@@ -2261,6 +2270,18 @@ describe("signed-out Clerk and the cached user", () => {
 
     expect(hook.current.savedSessions).toEqual([]);
     expect(clearSavedWidget).toHaveBeenCalled();
+  });
+
+  it("clears reminders after restarting offline with a stored sign-out before Clerk answers", async () => {
+    jest.requireMock("@/lib/authCache").getCachedAuthState.mockResolvedValueOnce({ isSignedIn: false, timestamp: Date.now() });
+    mockIsNetworkAvailable.mockResolvedValue(false);
+    mockListScheduled.mockResolvedValue([
+      { identifier: "Test-Meet-1-Red", data: { kind: "session-reminder", triggerAtMs: 1 } },
+    ]);
+    const hook = await mountHook();
+    expect(hook.current).toMatchObject({ userId: null, isUserConfirmed: true, savedSessions: [] });
+    expect(clearSavedWidget).toHaveBeenCalled();
+    expect(cancelNotification).toHaveBeenCalledWith("Test-Meet-1-Red");
   });
 
   it("cancels reminders and refuses an old save callback after an explicit offline sign-out", async () => {

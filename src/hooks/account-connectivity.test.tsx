@@ -102,12 +102,37 @@ it("revokes a mounted owner's rights when a replacement cannot be written", asyn
   expect(guard.authState).toBe(false);
 });
 
-it("recognizes a stored sign-out on an offline restart", async () => {
+it("makes existing offline screens read-only when another screen encounters a locked keychain", async () => {
+  function OtherGuard() {
+    useAuthGuard();
+    return null;
+  }
+  function Screens({ open }: { open: boolean }) {
+    return <><Account />{open && <OtherGuard />}</>;
+  }
+  setConnected(false);
+  await act(async () => { tree = create(<Screens open={false} />); });
+  const oldAction = guard.requireAuth;
+  expect(owner.canEdit).toBe(true);
+  jest.mocked(getItemAsync).mockRejectedValue(new Error("locked"));
+  await act(async () => tree.update(<Screens open />));
+  expectReadOnly();
+  expect(oldAction({ feature: "saved" })).toBe(false);
+  jest.mocked(getItemAsync).mockResolvedValue(storedAccount());
+  await act(async () => guard.notifyAuthPending());
+  await flushEffects();
+  expect(owner.canEdit).toBe(true);
+  expect(guard.authState).toBe(true);
+});
+
+it.each([true, false])("recognizes a stored sign-out on an offline restart with Clerk loaded %s", async (loaded) => {
+  mockLoaded = loaded;
   setConnected(false);
   jest.mocked(getItemAsync).mockResolvedValue(JSON.stringify({ isSignedIn: false, timestamp: Date.now() }));
   await act(async () => { tree = create(<Account />); });
   expect(owner).toMatchObject({ storageUserId: null, canEdit: false, isSignedOut: true });
-  expect(guard.authState).toBe(false);
+  expect(guard.isAuthenticated).toBe(false);
+  if (loaded) expect(guard.authState).toBe(false);
 });
 
 it("retries a locked keychain while Clerk is still starting offline", async () => {

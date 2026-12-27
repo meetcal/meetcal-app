@@ -15,7 +15,7 @@ export function useStorageUser(
   return {
     storageUserId: ownerId,
     hasResolvedUser: resolved,
-    isSignedOut: signedOut || (!clerkUserId && isClerkLoaded && (online === true || hint?.isSignedIn === false)),
+    isSignedOut: signedOut || (!clerkUserId && (hint?.isSignedIn === false || (isClerkLoaded && online === true))),
     canEdit: Boolean(clerkUserId) || (!!ownerId && !readOnly && canUseCachedSignIn(isClerkLoaded, online)),
     stillValid,
   };
