@@ -8,7 +8,7 @@ import { resetServerClockForTests } from '@/lib/api/server-clock';
 import type { TransportFault } from './chaos-transport';
 import { isClockCall, jsonTransportStub } from '@/test-support/json-transport-stub';
 import { CONVEX_TRANSIENT_MESSAGE, type ApiCall } from './transport';
-import { setApiTransportForTests, type Transport } from '@/test-support/promised-transport';
+import { setApiTransportForTests, type PromisedTransport } from '@/test-support/promised-transport';
 import { REQUEST_INACTIVITY_TIMEOUT_MS } from './network-policy';
 import { hostileStringArb } from '@/test-support/arbitraries';
 import {
@@ -54,7 +54,7 @@ const ATHLETE_ROW = {
 
 const PACKAGE = { meet: MEET_ROW, schedule: [], athletes: [ATHLETE_ROW], meet_results: [] };
 
-const healthy: Transport = jsonTransportStub((path) => {
+const healthy: PromisedTransport = jsonTransportStub((path) => {
   switch (path) {
     case '/meets':
       return [MEET_ROW];
@@ -198,7 +198,7 @@ function expectClassified(fetcher: Fetcher, fault: TransportFault, outcome: Outc
 
 let chaos: ChaosTransport | null = null;
 
-function install(inner: Transport, plan: readonly TransportFault[]): ChaosTransport {
+function install(inner: PromisedTransport, plan: readonly TransportFault[]): ChaosTransport {
   chaos?.restore();
   chaos = installChaosTransport(inner, plan);
   return chaos;
@@ -336,7 +336,7 @@ function createServer() {
     if (call.args.ifNoneMatch === etag) return { etag };
     return { etag, json: JSON.stringify(rowsFor(id, version(id))) };
   };
-  const transport: Transport = async (call) => answer(call);
+  const transport: PromisedTransport = async (call) => answer(call);
   return { version, bump: (id: string) => versions.set(id, version(id) + 1), answer, transport };
 }
 

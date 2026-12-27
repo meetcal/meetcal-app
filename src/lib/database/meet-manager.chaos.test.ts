@@ -5,7 +5,7 @@ import type { AthleteMeetResult } from '@/data/types/athletes';
 import { jsonTransportStub } from '@/test-support/json-transport-stub';
 import { readApiAthletes, readApiLiftingResult } from '@/lib/api/api-athlete-mappers';
 import { NAMES_QUERY_CHUNK_SIZE } from '@/lib/api/results-api';
-import type { SentCall, Transport } from '@/test-support/promised-transport';
+import type { SentCall, PromisedTransport } from '@/test-support/promised-transport';
 import { prefetchMeetData, warmMeetData } from '@/test-support/promised-prefetch';
 import { HISTORY_DEFERRED_RETRY_DELAY_MS } from '@/lib/database/athlete-history-download';
 import { corruptedArb, hostileStringArb } from '@/test-support/arbitraries';
@@ -137,7 +137,7 @@ type ServerState = {
   overlapped: boolean;
 };
 
-function backend(names: readonly string[], state: ServerState): Transport {
+function backend(names: readonly string[], state: ServerState): PromisedTransport {
   const rows = jsonTransportStub((path, query) => {
     if (path !== '/lifting-results/by-names') throw new Error(`unrouted ${path}`);
     return valueAt(query, 'names').split(',').flatMap(serverRows);

@@ -6,7 +6,7 @@ import * as fc from 'fast-check';
 import { withTransportFaults, type TransportFault } from '@/lib/api/chaos-transport';
 import { isClockCall } from '@/test-support/json-transport-stub';
 import { setApiTransportForTests, type ApiCall } from '@/lib/api/transport';
-import { answering, type Transport } from '@/test-support/promised-transport';
+import { answering, type PromisedTransport } from '@/test-support/promised-transport';
 import { hostileStringArb } from '@/test-support/arbitraries';
 
 export type { TransportFault } from '@/lib/api/chaos-transport';
@@ -59,7 +59,7 @@ export type ChaosTransport = {
 };
 
 export function installChaosTransport(
-  inner: Transport,
+  inner: PromisedTransport,
   plan: readonly TransportFault[],
   { faultClockCalls = false }: { faultClockCalls?: boolean } = {},
 ): ChaosTransport {

@@ -4,14 +4,14 @@ import * as Fiber from 'effect/Fiber';
 
 import { withTransportFaults, type TransportFault } from '@/lib/api/chaos-transport';
 import type { ApiCall } from '@/lib/api/transport';
-import { answering, type Transport } from '@/test-support/promised-transport';
+import { answering, type PromisedTransport } from '@/test-support/promised-transport';
 import { flushPromises } from '@/test-support/async';
 import { promising } from '@/test-support/promising';
 
 const call: ApiCall = { path: '/meets', fn: 'meets:list', kind: 'query', args: {} };
-const inner: Transport = async () => ({ json: '{"meets":[1,2,3]}' });
+const inner: PromisedTransport = async () => ({ json: '{"meets":[1,2,3]}' });
 
-function faulty(fault: TransportFault, answer: Transport = inner) {
+function faulty(fault: TransportFault, answer: PromisedTransport = inner) {
   return promising(withTransportFaults(answering(answer), () => fault));
 }
 
