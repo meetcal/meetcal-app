@@ -4,10 +4,8 @@ import { NAMES_QUERY_CHUNK_SIZE, SMALL_ROWS_NAMES_CHUNK_SIZE } from '@/lib/api/r
 import { savedSessionRows, savedSessionsDeleted } from '@/lib/api/saved-sessions-api';
 import { isolateApiTests } from '@/test-support/api-test-state';
 import { apiRequestsStarted, MeetCalApiError, MeetCalApiTimeoutError, request } from '@/lib/api/meetcal-api';
-import { refreshServerEntitlement, fetchAccessPass } from '@/lib/api/entitlement-api';
 import { loadAccessPass } from '@/lib/access-pass';
 import { SubscriptionUnchecked } from '@/lib/subscription-unchecked';
-import { issueSiriToken, revokeApiToken } from '@/lib/api/siri-tokens-api';
 import { callQuery, taggedAnswer } from '@/test-support/json-transport-stub';
 import { answer, apiFailure, installTransport, queueTransport } from '@/test-support/recording-transport';
 import { ACCESS_PASS_LAST_WAIT_MS, ACCESS_PASS_READY_TIMEOUT_MS, ACCESS_PASS_TIMEOUT_MS, isPremiumCall, resetAccessPassSourceForTests, setAccessPassSource } from './premium-queries';
@@ -20,7 +18,7 @@ import { freshAnswer } from '@/test-support/fresh-answer';
 import { athleteRow, meetRow, resultRow } from '@/test-support/wire-rows';
 import { deferred } from '@/test-support/async';
 import { setConnected } from '@/test-support/network';
-import { deleteSavedSession, deleteSavedSessions, fetchApiAdaptiveRecords, fetchApiAthletes, fetchApiAthletesWithSession, fetchApiClubMeets, fetchApiClubMeetStats, fetchApiClubNamesTagged, fetchApiIntlRankingsTagged, fetchApiMeetByName, fetchApiMeetPackageConditional, fetchApiMeets, fetchApiNationalRankingsTagged, fetchApiQualifyingTotalsTagged, fetchApiRecentResultsByNames, fetchApiRecords, fetchApiResultsByNames, fetchApiSchedule, fetchApiStandardsTagged, fetchApiWsoAgeGroups, fetchApiWsoListTagged, fetchApiWsoRecordsTagged, fetchApiYearBestsByNames, fetchSavedSessions, fetchUserPreferences, patchAutoUnsavePreference, putSavedSession, searchApi } from '@/test-support/promised';
+import { fetchAccessPass, refreshServerEntitlement, issueSiriToken, revokeApiToken, deleteSavedSession, deleteSavedSessions, fetchApiAdaptiveRecords, fetchApiAthletes, fetchApiAthletesWithSession, fetchApiClubMeets, fetchApiClubMeetStats, fetchApiClubNamesTagged, fetchApiIntlRankingsTagged, fetchApiMeetByName, fetchApiMeetPackageConditional, fetchApiMeets, fetchApiNationalRankingsTagged, fetchApiQualifyingTotalsTagged, fetchApiRecentResultsByNames, fetchApiRecords, fetchApiResultsByNames, fetchApiSchedule, fetchApiStandardsTagged, fetchApiWsoAgeGroups, fetchApiWsoListTagged, fetchApiWsoRecordsTagged, fetchApiYearBestsByNames, fetchSavedSessions, fetchUserPreferences, patchAutoUnsavePreference, putSavedSession, searchApi } from '@/test-support/promised';
 
 beforeEach(subscribeTestUser);
 isolateApiTests();

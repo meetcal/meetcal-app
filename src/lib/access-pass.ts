@@ -1,36 +1,39 @@
+import * as Effect from 'effect/Effect';
+import * as Result from 'effect/Result';
 import * as SecureStore from 'expo-secure-store';
 
-import { isRecord } from '@/lib/is-record';
-import { fetchAccessPass, refreshServerEntitlement } from '@/lib/api/entitlement-api';
-import { MeetCalApiError, MeetCalApiTimeoutError } from '@/lib/api/meetcal-api';
+import { serverEntitlementRefreshed, subscriberPass } from '@/lib/api/entitlement-api';
+import { isPassRefusal, MeetCalApiError, MeetCalApiTimeoutError } from '@/lib/api/meetcal-api';
 import { accessPassGeneration, type AccessPass, type HeldPassStore } from '@/lib/api/premium-queries';
+import { storage } from '@/lib/device-storage';
+import { attempting, promised } from '@/lib/effects';
+import { isRecord } from '@/lib/is-record';
 import { SubscriptionUnchecked } from '@/lib/subscription-unchecked';
 
-export async function loadAccessPass(getToken: () => Promise<string | null>): Promise<AccessPass | null> {
+const passForSubscriber = Effect.fnUntraced(function* (token: string, isSameAccount: () => boolean) {
+  const first = yield* Effect.result(subscriberPass(token));
+  if (Result.isSuccess(first)) return first.success;
+  if (!(first.failure instanceof MeetCalApiError) || first.failure.status !== 403) return yield* Effect.fail(first.failure);
+  if (!isSameAccount()) return null;
+
+  const { active } = yield* serverEntitlementRefreshed(token).pipe(
+    Effect.mapError((error) => error instanceof MeetCalApiTimeoutError ? new SubscriptionUnchecked() : error),
+  );
+  return active && isSameAccount() ? yield* subscriberPass(token) : null;
+});
+
+const passLoaded = Effect.fnUntraced(function* (getToken: () => Promise<string | null>) {
   const generation = accessPassGeneration();
   const isSameAccount = () => generation === accessPassGeneration();
-  const token = await getToken();
+  const token = yield* attempting(getToken);
   if (!token || !isSameAccount()) return null;
-  try {
-    return await passForSubscriber(token, isSameAccount);
-  } catch (error) {
-    if (!(error instanceof MeetCalApiError)) throw error;
-    if (error.status === 401 || error.status === 403) return null;
-    throw new SubscriptionUnchecked();
-  }
-}
+  return yield* passForSubscriber(token, isSameAccount).pipe(
+    Effect.catchIf(isPassRefusal, () => Effect.succeed(null)),
+    Effect.mapError((error) => error instanceof MeetCalApiError ? new SubscriptionUnchecked() : error),
+  );
+});
 
-async function passForSubscriber(token: string, isSameAccount: () => boolean): Promise<AccessPass | null> {
-  try {
-    return await fetchAccessPass(token);
-  } catch (error) {
-    if (!(error instanceof MeetCalApiError) || error.status !== 403) throw error;
-  }
-  const { active } = await refreshServerEntitlement(token).catch((error: unknown) => {
-    throw error instanceof MeetCalApiTimeoutError ? new SubscriptionUnchecked() : error;
-  });
-  return active && isSameAccount() ? await fetchAccessPass(token) : null;
-}
+export const loadAccessPass = (getToken: () => Promise<string | null>) => promised(passLoaded(getToken));
 
 export const ACCESS_PASS_STORAGE_KEY = 'meetcal_access_pass_v1';
 
@@ -52,16 +55,12 @@ export function parseStoredAccessPass(raw: string | null, owner: string): Access
 
 export function storedAccessPassFor(owner: string): HeldPassStore {
   return {
-    read: async () => parseStoredAccessPass(await SecureStore.getItemAsync(ACCESS_PASS_STORAGE_KEY), owner),
-    write: (pass) =>
-      SecureStore.setItemAsync(
-        ACCESS_PASS_STORAGE_KEY,
-        JSON.stringify({ owner, pass: pass.pass, rotatesAt: pass.rotatesAt }),
-      ),
+    read: () =>
+      promised(storage(() => SecureStore.getItemAsync(ACCESS_PASS_STORAGE_KEY)).pipe(Effect.map((raw) => parseStoredAccessPass(raw, owner)))),
+    write: ({ pass, rotatesAt }) =>
+      promised(storage(() => SecureStore.setItemAsync(ACCESS_PASS_STORAGE_KEY, JSON.stringify({ owner, pass, rotatesAt })))),
     forget: forgetStoredAccessPass,
   };
 }
 
-export function forgetStoredAccessPass(): Promise<void> {
-  return SecureStore.deleteItemAsync(ACCESS_PASS_STORAGE_KEY);
-}
+export const forgetStoredAccessPass = () => promised(storage(() => SecureStore.deleteItemAsync(ACCESS_PASS_STORAGE_KEY)));
