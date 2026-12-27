@@ -1,7 +1,7 @@
 import { promised } from "@/lib/effects";
 import { deferred, flushPromises, until } from "@/test-support/async";
 
-jest.spyOn(globalThis, "fetch").mockReturnValue(new Promise(() => {}));
+const reachabilityRequest = jest.spyOn(globalThis, "fetch").mockReturnValue(new Promise(() => {}));
 
 const signal = (connected: boolean) => ({
   type: connected ? "wifi" : "none",
@@ -107,14 +107,33 @@ describe("while iOS has not finished its first reachability request", () => {
     stop();
   });
 
+  const connectedStartup = () => Array.from({ length: 2 }, () => Promise.resolve(unprobedSignal(true)));
+
   it("does not ask again when the first request only confirms the connection", async () => {
-    const { changed, native, network } = loadUnprobedRadio(true);
+    const { changed, native, network } = loadUnprobedRadio(true, connectedStartup());
     await flushPromises();
     const startupReads = native.mock.calls.length;
     changed(signal(true));
     await flushPromises();
     await expect(promised(network.networkAvailable)).resolves.toBe(true);
     expect(native).toHaveBeenCalledTimes(startupReads);
+  });
+
+  it("stays offline when the first request fails on a connected interface", async () => {
+    const failed = deferred<Response>();
+    reachabilityRequest.mockReturnValue(failed.promise);
+    const { native, network } = loadUnprobedRadio(true, connectedStartup());
+    const shown = jest.fn();
+    const stop = network.watchNetworkStatus(shown);
+    await flushPromises();
+    const startupReads = native.mock.calls.length;
+    reachabilityRequest.mockReturnValue(new Promise(() => {}));
+    failed.reject(new TypeError("Network request failed"));
+    await flushPromises();
+    expect(shown.mock.calls).toEqual([[true], [false]]);
+    await expect(promised(network.networkAvailable)).resolves.toBe(false);
+    expect(native).toHaveBeenCalledTimes(startupReads);
+    stop();
   });
 });
 

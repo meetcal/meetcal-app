@@ -87,6 +87,7 @@ let lastPending: Deferred.Deferred<boolean> | null = null;
 let receiving: { state: NetInfoState; decision: Deferred.Deferred<boolean> } | null = null;
 const startedAt = Date.now();
 const endOfNativeReport = Effect.promise(() => Promise.resolve());
+let interfaceConnected: boolean | null = null;
 let startup: 'listening' | 'checking' | 'finished' = 'listening';
 
 function supersedePendingReports() {
@@ -95,12 +96,17 @@ function supersedePendingReports() {
   receiving = null;
 }
 
+const disagree = (previous: boolean | null, next: boolean | null) =>
+  previous !== null && next !== null && previous !== next;
+
 function acceptStatus(state: NetInfoState) {
   staleReports.delete(state);
   const status = reachability(state);
-  const conflict = latest && (latest.status === 'offline') !== (status === 'offline');
+  const contradicted =
+    disagree(interfaceConnected, state.isConnected) || disagree(observed(latest?.status ?? null), observed(status));
+  interfaceConnected = state.isConnected;
   releaseChecks(remember(status));
-  if (conflict && startup === 'listening' && recent(startedAt) && !isOfflineModeSimulated()) {
+  if (contradicted && startup === 'listening' && recent(startedAt) && !isOfflineModeSimulated()) {
     startup = 'checking';
     const pending = nativeReads.get('refresh');
     Effect.runFork(Effect.gen(function* () {
