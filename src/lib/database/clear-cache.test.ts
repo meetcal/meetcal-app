@@ -1,3 +1,4 @@
+import { mockPrefetchMeetData } from "@/test-support/mocked-downloads";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { isNetworkAvailable } from "@/lib/networkUtils";
 import {
@@ -20,7 +21,6 @@ import { storeSchedule } from "@/test-support/stored-schedule";
 import { makeEndedMeet, makeMeet } from "@/test-support/meets";
 import { clearExpiredDownloadedMeets, getExplicitMeetDownloadEntries, markMeetExplicitlyDownloaded, savePackageEtag, setCachedMeets } from "@/test-support/promised";
 
-const mockPrefetchMeetData = jest.fn(async (_meet: string, _options?: unknown) => {});
 let mockTrustedNow: Date | null = null;
 const mockAwaitServerClock = jest.fn(async (): Promise<unknown> => null);
 jest.mock("@/lib/api/server-clock", () => ({
@@ -29,7 +29,7 @@ jest.mock("@/lib/api/server-clock", () => ({
 }));
 jest.mock("@/lib/database/meet-manager", () => ({
   ...jest.requireActual("@/lib/database/meet-manager"),
-  prefetchMeetData: (meet: string, options?: unknown) => mockPrefetchMeetData(meet, options),
+  ...jest.requireActual<typeof import("@/test-support/mocked-downloads")>("@/test-support/mocked-downloads").mockedMeetManager,
 }));
 
 jest.mock("@/lib/networkUtils", () => ({

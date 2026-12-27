@@ -1,15 +1,25 @@
+import type * as Context from 'effect/Context';
+import * as Deferred from 'effect/Deferred';
 import * as Effect from 'effect/Effect';
-import type * as Result from 'effect/Result';
 
-export type Flights<A, E> = Map<string, Promise<Result.Result<A, E>>>;
+export type Flights<A, E, Details = undefined> = Map<string, { result: Effect.Effect<A, E>; details: Details }>;
+
+export const startFlight = <A, E, Details, B extends A>(
+  context: Context.Context<never>,
+  flights: Flights<A, E, Details>,
+  key: string,
+  read: Effect.Effect<B, E>,
+  details: Details,
+): Effect.Effect<B, E> => {
+  const settled = Deferred.makeUnsafe<B, E>();
+  const flight = { result: Deferred.await(settled), details };
+  flights.set(key, flight);
+  Effect.runForkWith(context)(read).addObserver((exit) => {
+    if (flights.get(key) === flight) flights.delete(key);
+    Deferred.doneUnsafe(settled, exit);
+  });
+  return flight.result;
+};
 
 export const joined = <A, E>(flights: Flights<A, E>, key: string, read: Effect.Effect<A, E>): Effect.Effect<A, E> =>
-  Effect.suspend(() => {
-    const flight =
-      flights.get(key) ??
-      Effect.runPromise(Effect.result(read)).finally(() => {
-        flights.delete(key);
-      });
-    flights.set(key, flight);
-    return Effect.promise(() => flight).pipe(Effect.flatMap(Effect.fromResult));
-  });
+  Effect.withFiber(({ context }) => flights.get(key)?.result ?? startFlight(context, flights, key, read, undefined));

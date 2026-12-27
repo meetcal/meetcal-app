@@ -25,7 +25,7 @@ export const REFRESH_FAILURES_LISTED = 5;
 const isOnline = Effect.promise(() => isNetworkAvailable());
 
 const removalConfirmed = (meet: string) =>
-  Effect.promise(() => waitForClears(meet)).pipe(
+  waitForClears(meet).pipe(
     Effect.andThen(readableDownloadedMeetIds),
     Effect.map((ids) => !ids.has(meet)),
     bugsAsFailures,

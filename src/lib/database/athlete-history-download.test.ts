@@ -7,7 +7,7 @@ import { setApiTransportForTests } from "@/lib/api/transport";
 import { orphanedHistoryPruned } from "@/lib/database/athlete-history-clears";
 import { HISTORY_DEFERRED_RETRY_DELAY_MS } from "@/lib/database/athlete-history-download";
 import { implicitMeetDataCleared } from "@/lib/database/meet-data-clears";
-import { prefetchMeetData } from "@/lib/database/meet-manager";
+import { prefetchMeetData } from "@/test-support/promised-prefetch";
 import { ATHLETE_HISTORY_KEY_PREFIX, packageStorageKey } from "@/lib/database/offline-storage-keys";
 import { initStore } from "@/lib/database/offline-store-index";
 import { PACKAGE_ETAG_STORAGE_KEY } from "@/lib/database/package-etags";

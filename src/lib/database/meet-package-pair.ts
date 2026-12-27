@@ -4,7 +4,6 @@ import * as Result from 'effect/Result';
 import type { MeetName } from '@/data/types/meet';
 import { normalizePlatformKey } from '@/lib/athletes';
 import { loggedAs } from '@/lib/device-storage';
-import { promised } from '@/lib/effects';
 import { storedMeetData, storedMeetResults, type MeetData } from './meet-data-reads';
 import { isOfflineCopy } from './meet-package-health';
 import { isNotOutrun, losesRows, OUTRUN_RETRIES, PackageOutrun, packagePairReplaced, usablePackage, type MeetPair, type PackageSnapshot } from './meet-package-store';
@@ -87,7 +86,3 @@ export const packagePairRefreshed = (meet: MeetName, startedAt: ClearEpoch, rost
     Effect.retry({ times: OUTRUN_RETRIES, while: (failure) => failure instanceof PackageOutrun }),
     Effect.catchTag('PackageOutrun', loggedAs(null, 'Other copies kept replacing the refreshed schedule and roster:', 'warn')),
   );
-
-export function refreshPackagePair(meet: MeetName, startedAt: ClearEpoch): Promise<MeetPair | null> {
-  return promised(packagePairRefreshed(meet, startedAt));
-}

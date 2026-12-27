@@ -1,3 +1,6 @@
+import { itemAt } from "@/test-support/checked-access";
+import { mockPrefetchCriticalMeetData, mockPrefetchMeetData, mockWarmMeetData } from "@/test-support/mocked-downloads";
+import { promised } from "@/lib/effects";
 import React from "react";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import * as Effect from "effect/Effect";
@@ -8,7 +11,7 @@ import {
   SelectedMeetProvider,
   useSelectedMeet,
 } from "@/contexts/SelectedMeetContext";
-import { runMeetClear } from "@/lib/database/offline-clears";
+import { withMeetClear } from "@/lib/database/offline-clears";
 import { RECONNECT_REFETCH_JITTER_MAX_MS } from "@/lib/networkUtils";
 import { makeEndedMeet, makeMeet } from "@/test-support/meets";
 import { dropAndRestoreConnection } from "@/test-support/network";
@@ -16,9 +19,6 @@ import { deferred, flushEffects, flushPromises } from "@/test-support/async";
 
 const mockGetCachedMeets = jest.fn<Promise<Meet[]>, []>();
 const mockFetchApiMeets = jest.fn<Promise<Meet[]>, []>();
-const mockWarmMeetData = jest.fn<Promise<void>, [string]>(async () => {});
-const mockPrefetchMeetData = jest.fn<Promise<void>, [string]>(async () => {});
-const mockPrefetchCriticalMeetData = jest.fn<Promise<void>, [string]>(async () => {});
 const mockIsMeetExplicitlyDownloaded = jest.fn<Promise<boolean>, [string]>(async () => true);
 const mockFetchApiMeetByName = jest.fn<Promise<Meet | null>, [string]>();
 const mockClearExpiredDownloadedMeets = jest.fn(async () => {});
@@ -29,11 +29,7 @@ const mockSyncManagerStarts: MeetName[] = [];
 const mockSyncManagerStops: MeetName[] = [];
 
 jest.mock("@/lib/database/meets-list-cache", () => jest.requireActual<typeof import("@/test-support/mocked-meets")>("@/test-support/mocked-meets").mockedMeetsStorage(() => mockGetCachedMeets()));
-jest.mock("@/lib/database/meet-manager", () => ({
-  warmMeetData: (...args: [string]) => mockWarmMeetData(...args),
-  prefetchMeetData: (...args: [string]) => mockPrefetchMeetData(...args),
-  prefetchCriticalMeetData: (...args: [string]) => mockPrefetchCriticalMeetData(...args),
-}));
+jest.mock("@/lib/database/meet-manager", () => jest.requireActual<typeof import("@/test-support/mocked-downloads")>("@/test-support/mocked-downloads").mockedMeetManager);
 
 jest.mock("@/lib/database/downloaded-meet-expiry", () => ({
   expiredDownloadsCleared: () => jest.requireActual<typeof import("@/lib/effects")>("@/lib/effects").attempting(() => mockClearExpiredDownloadedMeets()),
@@ -1068,20 +1064,14 @@ describe("SelectedMeetProvider persisted selection", () => {
     const tree = await mount();
 
     expect(mockWarmMeetData).toHaveBeenCalledTimes(1);
-    const [launchMeet, launchOptions] = mockWarmMeetData.mock.calls[0] as unknown as [
-      string,
-      { rosterAfter?: Promise<unknown> } | undefined,
-    ];
+    const [launchMeet, launchOptions] = itemAt(mockWarmMeetData.mock.calls, 0);
     expect(launchMeet).toBe("Window Meet");
     expect(launchOptions?.rosterAfter).toBeInstanceOf(Promise);
 
     await act(async () => {
       await captured!.setSelectedMeet("Later Meet" as MeetName);
     });
-    const [pickedMeet, pickedOptions] = mockWarmMeetData.mock.calls.at(-1) as unknown as [
-      string,
-      unknown,
-    ];
+    const [pickedMeet, pickedOptions] = itemAt(mockWarmMeetData.mock.calls, mockWarmMeetData.mock.calls.length - 1);
     expect(pickedMeet).toBe("Later Meet");
     expect(pickedOptions).toBeUndefined();
     act(() => tree.unmount());
@@ -1133,11 +1123,11 @@ describe("SelectedMeetProvider persisted selection", () => {
     };
 
     it("does not download it when it was removed while the list of downloads was read", () =>
-      forceSyncWhile(() => runMeetClear("Window Meet", async () => {})));
+      forceSyncWhile(() => promised(withMeetClear("Window Meet", Effect.void))));
 
     it("does not download it while the removal is still running", async () => {
       const removed = deferred<void>();
-      const removing = runMeetClear("Window Meet", () => removed.promise);
+      const removing = promised(withMeetClear("Window Meet", Effect.promise(() => removed.promise)));
       await forceSyncWhile(async () => {});
       removed.resolve();
       await removing;

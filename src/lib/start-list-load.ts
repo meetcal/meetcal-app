@@ -112,7 +112,7 @@ export function startListOf(meet: MeetName): StartList {
     });
 
   const shownWithoutStoring = Effect.fnUntraced(function* (kept: Rows, onFailure: Effect.Effect<void>) {
-    yield* Effect.promise(() => waitForClears(meet));
+    yield* waitForClears(meet);
     const askedAt = captureClearEpoch();
     const answers = yield* Effect.result(
       Effect.all([rosterAsked(meet, null), latestSchedule(meet).pipe(bugsAsFailures)], { concurrency: "unbounded" }),
