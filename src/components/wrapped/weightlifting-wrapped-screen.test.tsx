@@ -519,6 +519,7 @@ describe("WeightliftingWrappedScreen share", () => {
       poster().props.onLayout();
     });
     await flushEffects();
+    expect(tree.root.findAllByProps({ testID: "wrapped-share-poster" })).toHaveLength(0);
   };
 
   it("exports the selected page at its final value and reserves the full recap for the last page", async () => {

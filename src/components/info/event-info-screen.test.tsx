@@ -82,6 +82,7 @@ describe("EventInfoScreen links", () => {
     await press("info-venue-address");
     expect(openURL).toHaveBeenLastCalledWith(expect.stringMatching(/^https:\/\/www\.google\.com\/maps/));
 
+    openURL.mockClear();
     canOpenURL.mockRejectedValueOnce(new Error("no answer"));
     await press("info-venue-address");
     expect(openURL).toHaveBeenLastCalledWith(expect.stringMatching(/^https:\/\/www\.google\.com\/maps/));
