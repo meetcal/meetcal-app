@@ -1,4 +1,5 @@
 import { useUser } from '@clerk/expo';
+import * as Effect from 'effect/Effect';
 import { useRouter } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
 import { Alert } from 'react-native';
@@ -60,8 +61,9 @@ export function useAuthGuard() {
   });
 
   const notifyAuthPending = useCallback(() => {
+    if (isLoaded && hasNetwork === null) Effect.runFork(networkObserved);
     showToast(authPendingToast(authPendingReason(hasNetwork)));
-  }, [hasNetwork]);
+  }, [hasNetwork, isLoaded]);
 
   const requireAuth = useCallback((options: AuthGuardOptions): boolean => {
     if (isMaestroE2E()) {

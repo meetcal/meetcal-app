@@ -22,6 +22,13 @@ function reachability(state: NetInfoState): Reachability {
 }
 
 type Observation = { status: Reachability; checkedAt: number };
+type ResolutionListener = (online: boolean | null) => void;
+const resolutionListeners = new Set<ResolutionListener>();
+const observed = (status: Reachability | null) => (status === null || status === 'unknown' ? null : status === 'online');
+
+function publishResolution(online: boolean | null) {
+  for (const listener of resolutionListeners) listener(online);
+}
 
 let latest: Observation | null = null;
 let nextStatus = Deferred.makeUnsafe<Reachability>();
@@ -41,6 +48,7 @@ function forgetConfirmation(status: Reachability) {
 function remember(status: Reachability): Reachability {
   latest = { status, checkedAt: Date.now() };
   if (status !== 'online') forgetConfirmation(status);
+  publishResolution(observed(status));
   return status;
 }
 
@@ -86,7 +94,7 @@ const networkStatus = Effect.suspend(() => {
 });
 
 const available = (status: Reachability | null) => (status ?? latest?.status) !== 'offline';
-const observed = (status: Reachability | null) => (status === null || status === 'unknown' ? null : status === 'online');
+const confirmed = () => confirmedAt !== null && recent(confirmedAt);
 
 export const networkAvailable = networkStatus.pipe(Effect.map(available));
 
@@ -97,7 +105,10 @@ const serverReached = (lost: Deferred.Deferred<boolean | null>) =>
     Effect.raceFirst(Deferred.await(lost)),
     Effect.map((online) => {
       if (lost !== confirmationLost) return latest?.status === 'offline' ? false : null;
-      if (online) confirmedAt = Date.now();
+      if (online) {
+        confirmedAt = Date.now();
+        publishResolution(true);
+      }
       return online;
     }),
     bugsAsFailures,
@@ -107,7 +118,7 @@ const serverReached = (lost: Deferred.Deferred<boolean | null>) =>
 export const networkObserved = networkStatus.pipe(
   Effect.flatMap((status) => {
     if (status !== 'online') return Effect.succeed(observed(status));
-    if (confirmedAt !== null && recent(confirmedAt)) return Effect.succeed(true);
+    if (confirmed()) return Effect.succeed(true);
     return joined(confirmations, 'ping', serverReached(confirmationLost));
   }),
 );
@@ -118,6 +129,7 @@ AppState.addEventListener('change', (state) => {
   latest = null;
   forgetConfirmation('unknown');
   releaseChecks('unknown');
+  publishResolution(null);
   Effect.runFork(networkStatus);
 });
 
@@ -162,10 +174,15 @@ export function watchNetworkStatus(listener: NetworkListener): () => void {
 }
 
 export function onNetworkResolved(listener: () => void, previous?: boolean | null): () => void {
-  return listen((status) => {
-    const online = observed(status);
+  if (isOfflineModeSimulated()) return () => {};
+  const notify: ResolutionListener = (online) => {
     if (previous === undefined ? online === true : online !== previous) listener();
-  });
+  };
+  resolutionListeners.add(notify);
+  if (confirmed()) notify(true);
+  else if (latest?.status === 'offline' && recent(latest.checkedAt)) notify(false);
+  else if (previous === false && latest?.status !== 'offline') notify(null);
+  return () => { resolutionListeners.delete(notify); };
 }
 
 export const RECONNECT_REFETCH_JITTER_MAX_MS = 1500;
