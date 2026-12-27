@@ -12,5 +12,17 @@ export const mockedDownloads = (mocks: () => DownloadsMock) => ({
   downloadRecorded: (meet: string, endDate?: string) => attempting(() => mocks().record(meet, true, { endDate })),
 });
 
-export const mockedPrefetch = (prefetch: (meet: string, options?: unknown) => Promise<void>) =>
-  (meet: string, options?: unknown) => attempting(() => prefetch(meet, options));
+type MeetManager = typeof import('@/lib/database/meet-manager');
+type FullRequest = Parameters<MeetManager['fullMeetPrefetched']>;
+type QuickRequest = Parameters<MeetManager['quickMeetPrefetched']>;
+type WarmRequest = Parameters<MeetManager['meetWarmed']>;
+
+export const mockPrefetchMeetData = jest.fn<Promise<void>, FullRequest>(async () => {});
+export const mockPrefetchCriticalMeetData = jest.fn<Promise<boolean>, QuickRequest>(async () => true);
+export const mockWarmMeetData = jest.fn<Promise<void>, WarmRequest>(async () => {});
+
+export const mockedMeetManager = {
+  fullMeetPrefetched: (...args: FullRequest) => attempting(() => mockPrefetchMeetData(...args)),
+  quickMeetPrefetched: (...args: QuickRequest) => attempting(() => mockPrefetchCriticalMeetData(...args)),
+  meetWarmed: (...args: WarmRequest) => attempting(() => mockWarmMeetData(...args)),
+};

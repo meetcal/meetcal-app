@@ -41,11 +41,7 @@ const mockFetchApiMeetByName = jest.fn<Promise<Meet | null>, [string]>();
 jest.mock("@/lib/database/meets-list-cache", () => jest.requireActual<typeof import("@/test-support/mocked-meets")>("@/test-support/mocked-meets").mockedMeetsStorage(() => mockGetCachedMeets()));
 jest.mock("@/lib/api/meets-api", () => jest.requireActual<typeof import("@/test-support/mocked-meets")>("@/test-support/mocked-meets").mockedMeetsRequests(() => mockFetchApiMeets(), (name) => mockFetchApiMeetByName(name)));
 jest.mock("@/lib/api/server-clock", () => jest.requireActual<typeof import("@/test-support/mocked-clock")>("@/test-support/mocked-clock").mockedServerClock(() => null));
-jest.mock("@/lib/database/meet-manager", () => ({
-  meetWarmed: () => jest.requireActual<typeof import("effect/Effect")>("effect/Effect").void,
-  fullMeetPrefetched: () => jest.requireActual<typeof import("effect/Effect")>("effect/Effect").void,
-  quickMeetPrefetched: () => jest.requireActual<typeof import("effect/Effect")>("effect/Effect").void,
-}));
+jest.mock("@/lib/database/meet-manager", () => jest.requireActual<typeof import("@/test-support/mocked-downloads")>("@/test-support/mocked-downloads").mockedMeetManager);
 jest.mock("@/lib/database/downloaded-meet-expiry", () => ({
   expiredDownloadsCleared: () => jest.requireActual<typeof import("@/lib/effects")>("@/lib/effects").attempting(async () => {}),
 }));

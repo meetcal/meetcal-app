@@ -1,3 +1,4 @@
+import { mockPrefetchMeetData } from "@/test-support/mocked-downloads";
 import * as Effect from "effect/Effect";
 import { attempting, promised } from "@/lib/effects";
 import { promising } from "@/test-support/promising";
@@ -15,10 +16,7 @@ jest.mock("@/lib/networkUtils", () => ({
   isNetworkAvailable: () => mockIsNetworkAvailable(),
 }));
 
-const mockPrefetchMeetData = jest.fn(async (_meet: string, _options?: unknown) => {});
-jest.mock("@/lib/database/meet-manager", () => ({
-  fullMeetPrefetched: jest.requireActual<typeof import("@/test-support/mocked-downloads")>("@/test-support/mocked-downloads").mockedPrefetch((meet, options) => mockPrefetchMeetData(meet, options)),
-}));
+jest.mock("@/lib/database/meet-manager", () => jest.requireActual<typeof import("@/test-support/mocked-downloads")>("@/test-support/mocked-downloads").mockedMeetManager);
 
 let mockRecordingBug: Error | null = null;
 const mockMark = jest.fn(async (..._args: unknown[]) => {});

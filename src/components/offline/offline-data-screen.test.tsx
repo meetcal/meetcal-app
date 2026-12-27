@@ -1,3 +1,4 @@
+import { mockPrefetchMeetData } from "@/test-support/mocked-downloads";
 import React from "react";
 import { Alert, Platform, StyleSheet, Text } from "react-native";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
@@ -79,10 +80,7 @@ jest.mock("@/lib/database/fetch-standards", () => ({
   standardsDownloaded: jest.requireActual<typeof import("@/lib/effects")>("@/lib/effects").attempting(() => mockDownloadStandards()),
 }));
 
-const mockPrefetchMeetData = jest.fn(async (_meet: string, _options?: unknown) => {});
-jest.mock("@/lib/database/meet-manager", () => ({
-  fullMeetPrefetched: jest.requireActual<typeof import("@/test-support/mocked-downloads")>("@/test-support/mocked-downloads").mockedPrefetch((meet, options) => mockPrefetchMeetData(meet, options)),
-}));
+jest.mock("@/lib/database/meet-manager", () => jest.requireActual<typeof import("@/test-support/mocked-downloads")>("@/test-support/mocked-downloads").mockedMeetManager);
 
 let mockDownloadedMeets = new Set<string>();
 const mockGetExplicitlyDownloadedMeetIds = jest.fn(async () => new Set(mockDownloadedMeets));
