@@ -6,7 +6,7 @@ import { serverEntitlementRefreshed, subscriberPass } from '@/lib/api/entitlemen
 import { isPassRefusal, MeetCalApiError, MeetCalApiTimeoutError } from '@/lib/api/meetcal-api';
 import { accessPassGeneration, type AccessPass, type HeldPassStore } from '@/lib/api/premium-queries';
 import { storage } from '@/lib/device-storage';
-import { attempting, promised } from '@/lib/effects';
+import { attempting } from '@/lib/effects';
 import { isRecord } from '@/lib/is-record';
 import { SubscriptionUnchecked } from '@/lib/subscription-unchecked';
 
@@ -22,7 +22,7 @@ const passForSubscriber = Effect.fnUntraced(function* (token: string, isSameAcco
   return active && isSameAccount() ? yield* subscriberPass(token) : null;
 });
 
-const passLoaded = Effect.fnUntraced(function* (getToken: () => Promise<string | null>) {
+export const accessPassLoaded = Effect.fnUntraced(function* (getToken: () => Promise<string | null>) {
   const generation = accessPassGeneration();
   const isSameAccount = () => generation === accessPassGeneration();
   const token = yield* attempting(getToken);
@@ -32,8 +32,6 @@ const passLoaded = Effect.fnUntraced(function* (getToken: () => Promise<string |
     Effect.mapError((error) => error instanceof MeetCalApiError ? new SubscriptionUnchecked() : error),
   );
 });
-
-export const loadAccessPass = (getToken: () => Promise<string | null>) => promised(passLoaded(getToken));
 
 export const ACCESS_PASS_STORAGE_KEY = 'meetcal_access_pass_v1';
 
@@ -53,14 +51,11 @@ export function parseStoredAccessPass(raw: string | null, owner: string): Access
   return { pass: record.pass, rotatesAt: record.rotatesAt };
 }
 
-export function storedAccessPassFor(owner: string): HeldPassStore {
-  return {
-    read: () =>
-      promised(storage(() => SecureStore.getItemAsync(ACCESS_PASS_STORAGE_KEY)).pipe(Effect.map((raw) => parseStoredAccessPass(raw, owner)))),
-    write: ({ pass, rotatesAt }) =>
-      promised(storage(() => SecureStore.setItemAsync(ACCESS_PASS_STORAGE_KEY, JSON.stringify({ owner, pass, rotatesAt })))),
-    forget: forgetStoredAccessPass,
-  };
-}
+export const storedAccessPassForgotten = storage(() => SecureStore.deleteItemAsync(ACCESS_PASS_STORAGE_KEY));
 
-export const forgetStoredAccessPass = () => promised(storage(() => SecureStore.deleteItemAsync(ACCESS_PASS_STORAGE_KEY)));
+export const storedAccessPassFor = (owner: string): HeldPassStore => ({
+  read: storage(() => SecureStore.getItemAsync(ACCESS_PASS_STORAGE_KEY)).pipe(Effect.map((raw) => parseStoredAccessPass(raw, owner))),
+  write: ({ pass, rotatesAt }) =>
+    storage(() => SecureStore.setItemAsync(ACCESS_PASS_STORAGE_KEY, JSON.stringify({ owner, pass, rotatesAt }))),
+  forget: storedAccessPassForgotten,
+});

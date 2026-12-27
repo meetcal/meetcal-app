@@ -1,7 +1,7 @@
 import { fetchWrapped } from '@/test-support/promised';
-import { setAccessPassSource } from './premium-queries';
 import { isolateApiTests } from '@/test-support/api-test-state';
 import { installTransport } from '@/test-support/recording-transport';
+import { setAccessPassSource } from '@/test-support/promised-pass';
 
 isolateApiTests();
 

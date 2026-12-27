@@ -8,8 +8,7 @@ import { useSessionAthletes } from '@/hooks/useMeetAthletes';
 import { useScheduleData } from '@/hooks/useScheduleData';
 import { useStartListData } from '@/hooks/useStartListData';
 import * as meetsApi from '@/lib/api/meets-api';
-import { setAccessPassSource } from '@/lib/api/premium-queries';
-import { setApiTransportForTests } from '@/lib/api/transport';
+import { setApiTransportForTests } from '@/test-support/promised-transport';
 import { promising } from '@/test-support/promising';
 import { promised } from '@/lib/effects';
 import { onReconnect } from '@/lib/networkUtils';
@@ -32,6 +31,7 @@ import { athletesStorageKey, getAthleteHistoryKey, getSessionAthletesKey, liftin
 import { latestRoster } from './queries';
 import { scheduleResource } from './schedule-resource';
 import { SyncManager } from './sync-manager';
+import { setAccessPassSource } from '@/test-support/promised-pass';
 
 jest.mock('@/lib/networkUtils', () => jest.requireActual('@/test-support/mocked-network'));
 jest.mock('@/lib/api/meets-api', () => ({ __esModule: true, ...jest.requireActual('@/lib/api/meets-api') }));

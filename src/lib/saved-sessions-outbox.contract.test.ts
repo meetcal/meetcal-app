@@ -1,7 +1,8 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { resetServerClockForTests } from "@/lib/api/server-clock";
 import { isClockCall } from "@/test-support/json-transport-stub";
-import { setApiTransportForTests, TransportRequestError, type ApiCall } from "@/lib/api/transport";
+import { TransportRequestError, type ApiCall } from "@/lib/api/transport";
+import { setApiTransportForTests } from "@/test-support/promised-transport";
 import type { SavedSession } from "@/lib/saved-sessions-store";
 import { countPendingWrites } from "@/lib/saved-sessions-outbox";
 import { flushOutbox, markResetPending, markSessionDelete, markSessionPut, readOutbox } from "@/test-support/promised-outbox";

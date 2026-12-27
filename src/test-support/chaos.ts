@@ -1,10 +1,12 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import type { NetInfoState } from '@react-native-community/netinfo';
+import * as Effect from 'effect/Effect';
 import * as fc from 'fast-check';
 
 import { withTransportFaults, type TransportFault } from '@/lib/api/chaos-transport';
 import { isClockCall } from '@/test-support/json-transport-stub';
-import { setApiTransportForTests, type ApiCall, type Transport } from '@/lib/api/transport';
+import { setApiTransportForTests, type ApiCall } from '@/lib/api/transport';
+import { answering, type Transport } from '@/test-support/promised-transport';
 import { hostileStringArb } from '@/test-support/arbitraries';
 
 export type { TransportFault } from '@/lib/api/chaos-transport';
@@ -52,7 +54,7 @@ function planCursor<T>(plan: readonly T[], healthy: T): () => T {
 }
 
 export type ChaosTransport = {
-  calls: { call: ApiCall; fault: TransportFault }[];
+  calls: { call: ApiCall; fault: TransportFault; stopped: boolean }[];
   restore: () => void;
 };
 
@@ -63,13 +65,20 @@ export function installChaosTransport(
 ): ChaosTransport {
   const nextFault = planCursor<TransportFault>(plan, { kind: 'pass' });
   const calls: ChaosTransport['calls'] = [];
-  setApiTransportForTests(
-    withTransportFaults(inner, (call) => {
-      const fault: TransportFault =
-        !faultClockCalls && isClockCall(call) ? { kind: 'pass' } : nextFault();
-      calls.push({ call, fault });
-      return fault;
-    }),
+  const faulty = withTransportFaults(answering(inner), (call) => {
+    const fault: TransportFault =
+      !faultClockCalls && isClockCall(call) ? { kind: 'pass' } : nextFault();
+    calls.push({ call, fault, stopped: false });
+    return fault;
+  });
+  setApiTransportForTests((call) =>
+    faulty(call).pipe(
+      Effect.onInterrupt(() =>
+        Effect.sync(() => {
+          for (const sent of calls) if (sent.call === call) sent.stopped = true;
+        }),
+      ),
+    ),
   );
   return { calls, restore: () => setApiTransportForTests(null) };
 }

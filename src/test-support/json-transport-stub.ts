@@ -1,5 +1,6 @@
 import type { Revalidated } from '../../convex/lib/etag';
-import type { ApiCall, Transport } from '@/lib/api/transport';
+import type { ApiCall } from '@/lib/api/transport';
+import type { Transport } from '@/test-support/promised-transport';
 
 export type JsonResponder = (
   path: string,

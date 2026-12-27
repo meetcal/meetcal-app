@@ -9,12 +9,13 @@ import NewStandardsScreen from "@/app/comp-data/new-standards";
 import IntlRankingsScreen from "@/app/comp-data/rankings";
 import RecordsScreen from "@/app/comp-data/records";
 import WSORecordsScreen from "@/app/comp-data/wso-records";
-import { setAccessPassSource } from "@/lib/api/premium-queries";
 import { clearHttpValidatorCache } from "@/lib/api/revalidated-reads";
-import { setApiTransportForTests, type ApiCall } from "@/lib/api/transport";
+import type { ApiCall } from "@/lib/api/transport";
+import { setApiTransportForTests } from "@/test-support/promised-transport";
 import { isMaestroE2E } from "@/lib/e2e";
 import { flushEffects } from "@/test-support/async";
 import { fetchApiStandardsTagged } from "@/test-support/promised";
+import { setAccessPassSource } from "@/test-support/promised-pass";
 
 jest.mock("@/lib/e2e", () => ({ isMaestroE2E: jest.fn(() => true) }));
 jest.mock("@/contexts/ThemeContext", () => ({ useTheme: () => ({ currentTheme: "light" }) }));

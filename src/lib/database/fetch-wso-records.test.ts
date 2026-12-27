@@ -1,7 +1,7 @@
 import { readRecordsDataByKey, readUnknown } from "@/lib/database/cached-shapes";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { jsonTransportStub } from "@/test-support/json-transport-stub";
-import { setApiTransportForTests } from "@/lib/api/transport";
+import { setApiTransportForTests } from "@/test-support/promised-transport";
 import {
   wsoRecordsDownloaded,
   fetchWSOAgeGroups,

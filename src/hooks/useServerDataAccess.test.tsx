@@ -3,7 +3,6 @@ import { act, create, type ReactTestRenderer } from "react-test-renderer";
 
 import { ACCESS_PASS_READY_TIMEOUT_MS, awaitsAccessPassSource, resetAccessPassSourceForTests } from "@/lib/api/premium-queries";
 import { passForRead } from "@/test-support/subscriber";
-import { loadAccessPass } from "@/lib/access-pass";
 import { useServerDataAccess } from "./useServerDataAccess";
 
 const mockAuth = { isLoaded: true as boolean, isSignedIn: true as boolean, userId: "user_a" as string | null, getToken: jest.fn(async () => "clerk-token") };
@@ -18,22 +17,25 @@ jest.mock("@/lib/authCache", () => {
   return cache;
 });
 const mockStored: { value: { owner: string; pass: string; rotatesAt: number } | null } = { value: null };
-jest.mock("@/lib/access-pass", () => ({
-  loadAccessPass: jest.fn(async () => ({ pass: "p1", rotatesAt: Date.now() + 60_000 })),
-  storedAccessPassFor: (owner: string) => ({
-    read: async () =>
-      mockStored.value?.owner === owner ? { pass: mockStored.value.pass, rotatesAt: mockStored.value.rotatesAt } : null,
-    write: async (pass: { pass: string; rotatesAt: number }) => {
-      mockStored.value = { owner, ...pass };
-    },
-    forget: async () => {
-      mockStored.value = null;
-    },
-  }),
-  forgetStoredAccessPass: jest.fn(async () => {
+const mockFetchPass = jest.fn(async () => ({ pass: "p1", rotatesAt: Date.now() + 60_000 }));
+jest.mock("@/lib/access-pass", () => {
+  const { storage } = jest.requireActual<typeof import("@/lib/device-storage")>("@/lib/device-storage");
+  const forget = storage(async () => {
     mockStored.value = null;
-  }),
-}));
+  });
+  return {
+    accessPassLoaded: () => jest.requireActual<typeof import("@/lib/effects")>("@/lib/effects").attempting(mockFetchPass),
+    storedAccessPassFor: (owner: string) => ({
+      read: storage(async () =>
+        mockStored.value?.owner === owner ? { pass: mockStored.value.pass, rotatesAt: mockStored.value.rotatesAt } : null),
+      write: (pass: { pass: string; rotatesAt: number }) => storage(async () => {
+        mockStored.value = { owner, ...pass };
+      }),
+      forget,
+    }),
+    storedAccessPassForgotten: forget,
+  };
+});
 
 function Harness() {
   useServerDataAccess();
@@ -55,7 +57,7 @@ beforeEach(() => {
   mockSubscription.isSubscribed = true;
   mockSubscription.isLoading = false;
   mockStored.value = null;
-  jest.mocked(loadAccessPass).mockClear();
+  mockFetchPass.mockClear();
 });
 
 afterEach(() => {
@@ -68,9 +70,9 @@ describe("useServerDataAccess", () => {
   it("fetches a subscriber's pass at once, so the first premium read does not wait", async () => {
     render();
     await act(async () => {});
-    expect(loadAccessPass).toHaveBeenCalledTimes(1);
+    expect(mockFetchPass).toHaveBeenCalledTimes(1);
     await expect(passForRead()).resolves.toBe("p1");
-    expect(loadAccessPass).toHaveBeenCalledTimes(1);
+    expect(mockFetchPass).toHaveBeenCalledTimes(1);
   });
 
   it("gives free and signed-out users no pass", async () => {
@@ -82,7 +84,7 @@ describe("useServerDataAccess", () => {
     mockAuth.userId = null;
     render();
     await expect(passForRead()).resolves.toBeUndefined();
-    expect(loadAccessPass).not.toHaveBeenCalled();
+    expect(mockFetchPass).not.toHaveBeenCalled();
   });
 
   it("on a cold start, waits for Clerk while the auth hint says someone is signed in, then fetches once", async () => {
@@ -93,13 +95,13 @@ describe("useServerDataAccess", () => {
     render();
     await act(async () => {});
     const pending = passForRead();
-    expect(loadAccessPass).not.toHaveBeenCalled();
+    expect(mockFetchPass).not.toHaveBeenCalled();
     mockAuth.isLoaded = true;
     mockAuth.isSignedIn = true;
     mockAuth.userId = "user_a";
     render();
     await expect(pending).resolves.toBe("p1");
-    expect(loadAccessPass).toHaveBeenCalledTimes(1);
+    expect(mockFetchPass).toHaveBeenCalledTimes(1);
   });
 
   it("does not wait for Clerk when the hint says nobody is signed in", async () => {
@@ -168,7 +170,7 @@ describe("useServerDataAccess", () => {
         jest.advanceTimersByTime(ACCESS_PASS_READY_TIMEOUT_MS);
       });
       await expect(read).resolves.toBeUndefined();
-      expect(loadAccessPass).not.toHaveBeenCalled();
+      expect(mockFetchPass).not.toHaveBeenCalled();
     } finally {
       jest.useRealTimers();
     }
@@ -182,7 +184,7 @@ describe("useServerDataAccess", () => {
     mockAuth.isLoaded = true;
     render();
     await expect(read).resolves.toBeUndefined();
-    expect(loadAccessPass).not.toHaveBeenCalled();
+    expect(mockFetchPass).not.toHaveBeenCalled();
   });
 
   it("fetches for the user Clerk loads, not the one the hint named", async () => {
@@ -196,7 +198,7 @@ describe("useServerDataAccess", () => {
     render();
     await expect(stale).resolves.toBeUndefined();
     await expect(passForRead()).resolves.toBe("p1");
-    expect(loadAccessPass).toHaveBeenCalledTimes(1);
+    expect(mockFetchPass).toHaveBeenCalledTimes(1);
   });
 
   it("forgets the pass when the user changes", async () => {
@@ -205,7 +207,7 @@ describe("useServerDataAccess", () => {
     mockAuth.userId = "user_b";
     render();
     await act(async () => {});
-    expect(loadAccessPass).toHaveBeenCalledTimes(2);
+    expect(mockFetchPass).toHaveBeenCalledTimes(2);
   });
 });
 
@@ -226,7 +228,7 @@ describe("the pass kept across restarts", () => {
       });
       await expect(passForRead()).resolves.toBeUndefined();
       if (event === "sign-out") expect(mockStored.value).toBeNull();
-      expect(loadAccessPass).not.toHaveBeenCalled();
+      expect(mockFetchPass).not.toHaveBeenCalled();
     } finally {
       await act(async () => { authSignedOut.set(false); });
       jest.useRealTimers();
@@ -240,7 +242,7 @@ describe("the pass kept across restarts", () => {
     render();
     await act(async () => {});
     await expect(passForRead()).resolves.toBe("kept");
-    expect(loadAccessPass).not.toHaveBeenCalled();
+    expect(mockFetchPass).not.toHaveBeenCalled();
   });
 
   it("does not use another user's stored pass, and stores the one it fetches", async () => {

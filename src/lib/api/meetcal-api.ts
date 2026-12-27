@@ -2,18 +2,18 @@ import * as Data from 'effect/Data';
 import * as Effect from 'effect/Effect';
 import * as Result from 'effect/Result';
 
-import { caught, type Caught } from '@/lib/effects';
+import { bugsAsFailures, caught, type Caught } from '@/lib/effects';
 import { isRecord } from '@/lib/is-record';
 import { accessPass, accessPassGeneration, awaitsAccessPassSource, isPremiumCall, passCheckAnswered, type PassProblem } from '@/lib/api/premium-queries';
 import { SubscriptionUnchecked } from '@/lib/subscription-unchecked';
 import {
+  beforeSilence,
   REQUEST_INACTIVITY_TIMEOUT_MS,
-  startInactivityTimer,
   withReadRetries,
   type ReadFailureFacts,
 } from '@/lib/api/network-policy';
 import { e2eAnswer } from '@/lib/api/e2e-rows';
-import { callApi, retriesReads, TransportRequestError, type ApiCall } from '@/lib/api/transport';
+import { callApi, retriesReads, TransportRequestError, type ApiCall, type TransportFailure } from '@/lib/api/transport';
 import { networkAvailable } from '@/lib/networkUtils';
 import { sampleServerClockWhenStale } from '@/lib/api/server-clock';
 
@@ -69,9 +69,9 @@ const requestDropped = (cause: unknown) => new RequestDropped(caught(cause));
 
 const connectionFailure = () => requestDropped(new TypeError('Network request failed'));
 
-function apiFailure(error: unknown): ApiFailure {
-  if (error instanceof TransportRequestError) return new MeetCalApiError(error.message, error.status, error.body);
-  return requestDropped(error);
+function apiFailure(failure: TransportFailure): ApiFailure {
+  if (failure instanceof TransportRequestError) return new MeetCalApiError(failure.message, failure.status, failure.body);
+  return requestDropped(failure.cause);
 }
 
 function accessPassRequired(call: ApiCall): MeetCalApiError {
@@ -147,26 +147,13 @@ export function apiRequestsStarted(): number {
   return requestsSent;
 }
 
-const answerBeforeSilence = (call: ApiCall, timeoutMs: number) =>
-  Effect.callback<unknown, ApiFailure>((resume) => {
-    const abort = typeof AbortController !== 'undefined' ? new AbortController() : null;
-    const watchdog = startInactivityTimer(timeoutMs, () => {
-      abort?.abort();
-      resume(Effect.fail(new MeetCalApiTimeoutError(methodLabel(call), call.path, timeoutMs)));
-    });
+const answerBeforeSilence = (call: ApiCall, timeoutMs: number): Effect.Effect<unknown, ApiFailure> => {
+  const silent = Effect.suspend(() => Effect.fail(new MeetCalApiTimeoutError(methodLabel(call), call.path, timeoutMs)));
+  return beforeSilence(timeoutMs, silent, (touch) => {
     sampleServerClockWhenStale();
-    const answer = async () => callApi({ ...call, onProgress: watchdog.touch, ...(abort ? { signal: abort.signal } : {}) });
-    answer()
-      .finally(watchdog.stop)
-      .then(
-        (value) => resume(Effect.succeed(value)),
-        (error: unknown) => resume(Effect.fail(apiFailure(error))),
-      );
-    return Effect.sync(() => {
-      watchdog.stop();
-      abort?.abort();
-    });
+    return callApi({ ...call, onProgress: touch }).pipe(bugsAsFailures, Effect.mapError(apiFailure));
   });
+};
 
 function logWhenSlow(call: ApiCall, startedAt: number): void {
   if (typeof __DEV__ === 'undefined' || !__DEV__) return;

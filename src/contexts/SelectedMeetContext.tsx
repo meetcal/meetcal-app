@@ -80,7 +80,7 @@ export function SelectedMeetProvider({ children }: { children: React.ReactNode }
 
   const openLaunchMeet = useCallback((meet: Meet) => {
     activateMeet(meet);
-    warmMeet(meet.name, { rosterAfter: startupTiming.whenFirstScreen() });
+    warmMeet(meet.name, { rosterAfter: startupTiming.firstScreenShown });
   }, [activateMeet]);
 
   const { isLoading, isResolvingStoredMeet } = useLaunchMeet({

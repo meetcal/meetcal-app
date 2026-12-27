@@ -1,9 +1,10 @@
 import type { Revalidated } from '../../convex/lib/etag';
-import { setApiTransportForTests, TransportRequestError, type ApiCall, type TestTransportOptions } from '@/lib/api/transport';
+import { TransportRequestError, type ApiCall, type TestTransportOptions } from '@/lib/api/transport';
+import { setApiTransportForTests, type SentCall } from '@/test-support/promised-transport';
 import { itemAt } from '@/test-support/checked-access';
 import { encodeAnswer, isClockCall } from '@/test-support/json-transport-stub';
 
-type Responder = (call: ApiCall) => unknown;
+type Responder = (call: SentCall) => unknown;
 
 export function installTransport(
   respond: Responder,
@@ -11,7 +12,7 @@ export function installTransport(
   options?: TestTransportOptions,
 ) {
   const transport = jest.fn(
-    async (call: ApiCall): Promise<unknown> => (isClockCall(call) ? clock(call) : respond(call)),
+    async (call: SentCall): Promise<unknown> => (isClockCall(call) ? clock(call) : respond(call)),
   );
   setApiTransportForTests(transport, options);
   const allCalls = (): ApiCall[] =>

@@ -4,11 +4,10 @@ import { NAMES_QUERY_CHUNK_SIZE, SMALL_ROWS_NAMES_CHUNK_SIZE } from '@/lib/api/r
 import { savedSessionRows, savedSessionsDeleted } from '@/lib/api/saved-sessions-api';
 import { isolateApiTests } from '@/test-support/api-test-state';
 import { apiRequestsStarted, MeetCalApiError, MeetCalApiTimeoutError, requested } from '@/lib/api/meetcal-api';
-import { loadAccessPass } from '@/lib/access-pass';
 import { SubscriptionUnchecked } from '@/lib/subscription-unchecked';
 import { callQuery, taggedAnswer } from '@/test-support/json-transport-stub';
 import { answer, apiFailure, installTransport, queueTransport } from '@/test-support/recording-transport';
-import { ACCESS_PASS_LAST_WAIT_MS, ACCESS_PASS_READY_TIMEOUT_MS, ACCESS_PASS_TIMEOUT_MS, isPremiumCall, resetAccessPassSourceForTests, setAccessPassSource } from './premium-queries';
+import { ACCESS_PASS_LAST_WAIT_MS, ACCESS_PASS_READY_TIMEOUT_MS, ACCESS_PASS_TIMEOUT_MS, isPremiumCall, resetAccessPassSourceForTests } from './premium-queries';
 import { TransportRequestError, type ApiCall } from './transport';
 import { ATTEMPT_HISTORY_YEARS, getHistoryCutoffDate, YEAR_BESTS_YEARS } from '@/utils/dateTime';
 import { itemAt } from '@/test-support/checked-access';
@@ -20,6 +19,7 @@ import { deferred } from '@/test-support/async';
 import { setConnected } from '@/test-support/network';
 import { promised } from '@/lib/effects';
 import { fetchAccessPass, refreshServerEntitlement, issueSiriToken, revokeApiToken, deleteSavedSession, deleteSavedSessions, fetchApiAdaptiveRecords, fetchApiAthletes, fetchApiAthletesWithSession, fetchApiClubMeets, fetchApiClubMeetStats, fetchApiClubNamesTagged, fetchApiIntlRankingsTagged, fetchApiMeetByName, fetchApiMeetPackageConditional, fetchApiMeets, fetchApiNationalRankingsTagged, fetchApiQualifyingTotalsTagged, fetchApiRecentResultsByNames, fetchApiRecords, fetchApiResultsByNames, fetchApiSchedule, fetchApiStandardsTagged, fetchApiWsoAgeGroups, fetchApiWsoListTagged, fetchApiWsoRecordsTagged, fetchApiYearBestsByNames, fetchSavedSessions, fetchUserPreferences, patchAutoUnsavePreference, putSavedSession, searchApi } from '@/test-support/promised';
+import { loadAccessPass, setAccessPassSource } from '@/test-support/promised-pass';
 
 beforeEach(subscribeTestUser);
 isolateApiTests();

@@ -213,7 +213,7 @@ export function stillOffline() {
 }
 
 const serverReached = (lost: Deferred.Deferred<boolean | null>) =>
-  Effect.tryPromise((signal) => callApi({ ...SERVER_PING, signal })).pipe(
+  callApi(SERVER_PING).pipe(
     Effect.flatMap((answer) => answer === 1 ? Effect.as(reportsSettled, true) : Effect.succeed(null)),
     Effect.timeout(REACHABILITY_TIMEOUT_MS),
     Effect.raceFirst(Deferred.await(lost)),

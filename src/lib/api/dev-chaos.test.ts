@@ -1,8 +1,13 @@
+import * as Effect from 'effect/Effect';
+
 import { DEV_CONFIG, getChaosConfig } from '@/config/development';
 import { CHAOS_GARBAGE, validateChaosConfig, withDevChaos, type ChaosConfig } from '@/lib/api/dev-chaos';
 import { SERVER_CLOCK_CALL } from '@/lib/api/server-clock';
-import { callApi, setApiTransportForTests, type ApiCall } from '@/lib/api/transport';
+import type { ApiCall } from '@/lib/api/transport';
+import { callApi, setApiTransportForTests } from '@/test-support/promised-transport';
+import { promised } from '@/lib/effects';
 import { isMaestroE2E } from '@/lib/e2e';
+import { promising } from '@/test-support/promising';
 
 jest.mock('@/lib/e2e', () => ({ isMaestroE2E: jest.fn(() => false) }));
 
@@ -37,10 +42,12 @@ describe('validateChaosConfig', () => {
 });
 
 describe('withDevChaos', () => {
+  const ok = () => Effect.succeed('ok');
+
   it('logs each injected fault with the call it hit', async () => {
     const log = jest.spyOn(console, 'log').mockImplementation(() => {});
     try {
-      const transport = withDevChaos(async () => 'ok', { ...valid, rate: 1, kinds: ['status'] }, () => 0);
+      const transport = promising(withDevChaos(ok, { ...valid, rate: 1, kinds: ['status'] }, () => 0));
       await expect(transport(listMeets)).rejects.toMatchObject({ status: 503 });
       expect(log).toHaveBeenCalledWith('[chaos] query /meets (meets:list): status 503');
     } finally {
@@ -51,10 +58,10 @@ describe('withDevChaos', () => {
   it('answers garbage as a captive portal page, and passes calls quietly', async () => {
     const log = jest.spyOn(console, 'log').mockImplementation(() => {});
     try {
-      await expect(withDevChaos(async () => 'ok', { ...valid, rate: 1, kinds: ['garbage'] }, () => 0)(listMeets)).resolves.toBe(
+      await expect(promised(withDevChaos(ok, { ...valid, rate: 1, kinds: ['garbage'] }, () => 0)(listMeets))).resolves.toBe(
         CHAOS_GARBAGE,
       );
-      await expect(withDevChaos(async () => 'ok', { ...valid, rate: 0 }, () => 0)(listMeets)).resolves.toBe('ok');
+      await expect(promised(withDevChaos(ok, { ...valid, rate: 0 }, () => 0)(listMeets))).resolves.toBe('ok');
       expect(log).toHaveBeenCalledTimes(1);
     } finally {
       log.mockRestore();
@@ -62,7 +69,7 @@ describe('withDevChaos', () => {
   });
 
   it('refuses an invalid config', () => {
-    expect(() => withDevChaos(async () => 'ok', { ...valid, rate: 2 })).toThrow(/rate/);
+    expect(() => withDevChaos(ok, { ...valid, rate: 2 })).toThrow(/rate/);
   });
 });
 

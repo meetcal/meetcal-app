@@ -1,6 +1,6 @@
 import { clearHttpValidatorCache } from '@/lib/api/revalidated-reads';
 import { resetServerClockForTests } from '@/lib/api/server-clock';
-import { setApiTransportForTests } from '@/lib/api/transport';
+import { setApiTransportForTests } from '@/test-support/promised-transport';
 
 function resetReads() {
   resetServerClockForTests();

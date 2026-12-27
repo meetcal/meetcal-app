@@ -1,3 +1,4 @@
+import * as Effect from "effect/Effect";
 import { promised } from "@/lib/effects";
 import { deferred, flushPromises, until } from "@/test-support/async";
 
@@ -37,7 +38,10 @@ function loadRadio(connected: boolean, pending: Promise<Signal>[] = []) {
       },
     })),
   }));
-  jest.doMock("@/lib/api/transport", () => ({ ...jest.requireActual("@/lib/api/transport"), callApi: ping }));
+  jest.doMock("@/lib/api/transport", () => ({
+    ...jest.requireActual("@/lib/api/transport"),
+    callApi: (call: object) => Effect.tryPromise((signal) => ping({ ...call, signal })),
+  }));
   const network: typeof import("@/lib/networkUtils") = require("@/lib/networkUtils");
   const observe = () => promised(network.networkObserved);
   return { network, native, observe, changed, active: () => resume("active"), ping };

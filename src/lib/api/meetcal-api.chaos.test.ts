@@ -7,7 +7,8 @@ import { MeetCalApiError, MeetCalApiTimeoutError } from '@/lib/api/meetcal-api';
 import { resetServerClockForTests } from '@/lib/api/server-clock';
 import type { TransportFault } from './chaos-transport';
 import { isClockCall, jsonTransportStub } from '@/test-support/json-transport-stub';
-import { CONVEX_TRANSIENT_MESSAGE, setApiTransportForTests, type ApiCall, type Transport } from './transport';
+import { CONVEX_TRANSIENT_MESSAGE, type ApiCall } from './transport';
+import { setApiTransportForTests, type Transport } from '@/test-support/promised-transport';
 import { REQUEST_INACTIVITY_TIMEOUT_MS } from './network-policy';
 import { hostileStringArb } from '@/test-support/arbitraries';
 import {
@@ -264,13 +265,13 @@ describe('request() timeouts under hanging and slow transports (chaos)', () => {
         await jest.advanceTimersByTimeAsync(fetcher.timeoutMs - 1);
         expect(settled).toBe(false);
         const hung = itemAt(dataCalls(run), 0);
-        expect(hung.call.signal?.aborted).toBe(false);
+        expect(hung.stopped).toBe(false);
 
         await jest.advanceTimersByTimeAsync(1);
         const outcome = await pending;
         expect(outcome.ok ? null : outcome.error).toBeInstanceOf(MeetCalApiTimeoutError);
         expect((outcome as { error: MeetCalApiTimeoutError }).error.timeoutMs).toBe(fetcher.timeoutMs);
-        expect(hung.call.signal?.aborted).toBe(true);
+        expect(hung.stopped).toBe(true);
         expect(jest.getTimerCount()).toBe(0);
         jest.useRealTimers();
       }),
@@ -292,7 +293,7 @@ describe('request() timeouts under hanging and slow transports (chaos)', () => {
           const outcome = await pending;
           if (ms >= fetcher.timeoutMs) {
             expect(outcome.ok ? null : outcome.error).toBeInstanceOf(MeetCalApiTimeoutError);
-            expect(itemAt(dataCalls(run), 0).call.signal?.aborted).toBe(true);
+            expect(itemAt(dataCalls(run), 0).stopped).toBe(true);
           } else {
             expect(outcome.ok && fetcher.valid(outcome.value)).toBe(true);
           }

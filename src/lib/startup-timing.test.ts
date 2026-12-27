@@ -1,3 +1,5 @@
+import * as Effect from "effect/Effect";
+
 import {
   createStartupTiming,
   scheduleScreenOutcome,
@@ -162,7 +164,7 @@ describe("startup timing", () => {
   it("wakes whoever waits for the first screen, and anyone asking later at once", async () => {
     const { timing } = setup();
     let woke = false;
-    const waiting = timing.whenFirstScreen().then(() => {
+    const waiting = Effect.runPromise(timing.firstScreenShown).then(() => {
       woke = true;
     });
     await Promise.resolve();
@@ -171,7 +173,7 @@ describe("startup timing", () => {
     timing.firstScreen("empty-schedule");
     await waiting;
     expect(woke).toBe(true);
-    await expect(timing.whenFirstScreen()).resolves.toBeUndefined();
+    await expect(Effect.runPromise(timing.firstScreenShown)).resolves.toBeUndefined();
   });
 
   it("tells subscribers about the first screen and the splash, and survives a bad one", () => {

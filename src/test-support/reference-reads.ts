@@ -1,4 +1,4 @@
-import { setApiTransportForTests } from '@/lib/api/transport';
+import { setApiTransportForTests } from '@/test-support/promised-transport';
 import { jsonTransportStub } from '@/test-support/json-transport-stub';
 import { readCopy, saveCopy } from '@/test-support/offline-cache';
 import { subscribeTestUser } from '@/test-support/subscriber';

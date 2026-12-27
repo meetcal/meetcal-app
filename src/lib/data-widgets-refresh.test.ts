@@ -660,7 +660,7 @@ describe("launchSettledAfter", () => {
   it(`resolves ${DATA_WIDGET_REFRESH_AFTER_FIRST_SCREEN_MS} ms after the first screen, once per process`, async () => {
     let firstScreen: () => void = () => undefined;
     const settled = jest.fn();
-    const launchSettled = launchSettledAfter(() => new Promise<void>((resolve) => (firstScreen = resolve)));
+    const launchSettled = launchSettledAfter(Effect.promise(() => new Promise<void>((resolve) => (firstScreen = resolve))));
     void promised(launchSettled).then(settled);
     await jest.advanceTimersByTimeAsync(5000);
     expect(settled).not.toHaveBeenCalled();
@@ -675,7 +675,7 @@ describe("launchSettledAfter", () => {
 
   it(`gives up waiting after ${DATA_WIDGET_REFRESH_MAX_LAUNCH_DEFER_MS} ms when no screen settles`, async () => {
     const settled = jest.fn();
-    void promised(launchSettledAfter(() => new Promise<void>(() => {}))).then(settled);
+    void promised(launchSettledAfter(Effect.never)).then(settled);
     await jest.advanceTimersByTimeAsync(DATA_WIDGET_REFRESH_MAX_LAUNCH_DEFER_MS);
     expect(settled).toHaveBeenCalled();
   });

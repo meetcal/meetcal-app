@@ -1,7 +1,8 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 
 import { clearHttpValidatorCache } from "@/lib/api/revalidated-reads";
-import { setApiTransportForTests, type ApiCall } from "@/lib/api/transport";
+import type { ApiCall } from "@/lib/api/transport";
+import { setApiTransportForTests } from "@/test-support/promised-transport";
 import { standardsResource } from "@/lib/database/fetch-standards";
 import { nationalRankingsResource } from "@/lib/database/fetch-national-rankings";
 import { OFFLINE_CACHE_KEYS } from "@/lib/database/offline-cache";

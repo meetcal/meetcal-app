@@ -2,6 +2,8 @@ import * as Effect from 'effect/Effect';
 
 import { settledWithin } from '@/lib/api/network-policy';
 import { callApi, SERVER_PING, type ApiCall } from '@/lib/api/transport';
+import { joined, type Flights } from '@/lib/data/flights';
+import { bugsAsFailures } from '@/lib/effects';
 
 export type ServerClockSample = {
   skewMs: number;
@@ -17,37 +19,32 @@ const MAX_CLOCK_SAMPLE_ROUND_TRIP_MS = 5000;
 export const SERVER_CLOCK_CALL: ApiCall = { ...SERVER_PING, path: '/clock', kind: 'clock' };
 
 let serverClockSample: ServerClockSample | null = null;
-let serverClockInFlight: Promise<void> | null = null;
+const samplings: Flights<void, never> = new Map();
 
 const sampled = Effect.gen(function* () {
   const sentAt = Date.now();
-  const serverNow = yield* Effect.tryPromise(() => callApi(SERVER_CLOCK_CALL));
+  const serverNow = yield* callApi(SERVER_CLOCK_CALL);
   if (typeof serverNow !== 'number' || !Number.isFinite(serverNow)) return;
   const receivedAt = Date.now();
   if (receivedAt - sentAt > MAX_CLOCK_SAMPLE_ROUND_TRIP_MS) return;
   const roundTripMidpoint = (sentAt + receivedAt) / 2;
   serverClockSample = { skewMs: serverNow - roundTripMidpoint, sampledAt: receivedAt };
-}).pipe(Effect.timeoutOption(SERVER_CLOCK_SAMPLE_TIMEOUT_MS), Effect.ignore);
+}).pipe(Effect.timeoutOption(SERVER_CLOCK_SAMPLE_TIMEOUT_MS), bugsAsFailures, Effect.ignore);
 
-function sampleServerClock(): Promise<void> {
-  serverClockInFlight ??= Effect.runPromise(sampled).finally(() => {
-    serverClockInFlight = null;
-  });
-  return serverClockInFlight;
-}
+const serverClockSampled = joined(samplings, 'clock', sampled);
 
 export function sampleServerClockWhenStale(): void {
   const isStale =
     serverClockSample === null || Date.now() - serverClockSample.sampledAt > SERVER_CLOCK_RESAMPLE_MS;
-  if (isStale) void sampleServerClock();
+  if (isStale) Effect.runFork(serverClockSampled);
 }
 
-export const serverClockRefreshed: Effect.Effect<ServerClockSample | null> = Effect.promise(sampleServerClock).pipe(
+export const serverClockRefreshed: Effect.Effect<ServerClockSample | null> = serverClockSampled.pipe(
   Effect.map(() => serverClockSample),
 );
 
 export const awaitServerClock = (maxWaitMs: number = SERVER_CLOCK_DECISION_GRACE_MS): Effect.Effect<ServerClockSample | null> =>
-  Effect.suspend(() => (serverClockSample ? Effect.void : settledWithin(sampleServerClock, maxWaitMs))).pipe(
+  Effect.suspend(() => (serverClockSample ? Effect.void : settledWithin(serverClockSampled, maxWaitMs))).pipe(
     Effect.map(() => serverClockSample),
   );
 
@@ -62,5 +59,5 @@ export function getTrustedNow(): Date | null {
 
 export function resetServerClockForTests(): void {
   serverClockSample = null;
-  serverClockInFlight = null;
+  samplings.clear();
 }

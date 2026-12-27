@@ -1,7 +1,7 @@
 import { mockIsNetworkAvailable } from '@/test-support/mocked-network';
 import { clearHttpValidatorCache } from '@/lib/api/revalidated-reads';
 import { resetServerClockForTests } from '@/lib/api/server-clock';
-import { setApiTransportForTests } from '@/lib/api/transport';
+import { setApiTransportForTests } from '@/test-support/promised-transport';
 import { flushPromises } from '@/test-support/async';
 import { itemAt } from '@/test-support/checked-access';
 import { taggedAnswer } from '@/test-support/json-transport-stub';

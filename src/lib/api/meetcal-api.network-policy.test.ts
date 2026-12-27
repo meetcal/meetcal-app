@@ -3,20 +3,22 @@ import { MeetCalApiError, MeetCalApiTimeoutError } from './meetcal-api';
 import { clearHttpValidatorCache } from './revalidated-reads';
 import { READ_MAX_ATTEMPTS, REQUEST_INACTIVITY_TIMEOUT_MS } from './network-policy';
 import { resetServerClockForTests } from './server-clock';
-import { setApiTransportForTests, TransportRequestError, type ApiCall } from './transport';
-import { resetAccessPassSourceForTests, setAccessPassSource } from './premium-queries';
+import { TransportRequestError, type ApiCall } from './transport';
+import { setApiTransportForTests, type SentCall } from '@/test-support/promised-transport';
+import { resetAccessPassSourceForTests } from './premium-queries';
 import { subscribeTestUser } from '@/test-support/subscriber';
 import { fetchApiClubMeets, patchAutoUnsavePreference } from '@/test-support/promised';
+import { setAccessPassSource } from '@/test-support/promised-pass';
 
 beforeEach(subscribeTestUser);
 
 jest.mock('@/lib/networkUtils', () => jest.requireActual('@/test-support/mocked-network'));
 
-type Step = (call: ApiCall) => Promise<unknown>;
+type Step = (call: SentCall) => Promise<unknown>;
 
 function scriptedTransport(steps: Step[]) {
   const dataCalls: ApiCall[] = [];
-  const transport = jest.fn(async (call: ApiCall) => {
+  const transport = jest.fn(async (call: SentCall) => {
     if (call.kind === 'clock') return Date.now();
     dataCalls.push(call);
     const step = steps.shift();

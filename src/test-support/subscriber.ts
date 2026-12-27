@@ -1,6 +1,7 @@
 import * as Effect from 'effect/Effect';
 
-import { accessPass, setAccessPassSource } from '@/lib/api/premium-queries';
+import { accessPass } from '@/lib/api/premium-queries';
+import { setAccessPassSource } from '@/test-support/promised-pass';
 
 export const SUBSCRIBER_PASS = 'subscriber-pass';
 

@@ -2,7 +2,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Effect from 'effect/Effect';
 
 import { putSavedSession } from '../../convex/users';
-import { setApiTransportForTests } from '@/lib/api/transport';
+import { setApiTransportForTests } from '@/test-support/promised-transport';
 import { promised } from '@/lib/effects';
 import { posthog } from '@/lib/posthog';
 import { getOutboxSeededKey, sessionPutQueued } from '@/lib/saved-sessions-outbox';

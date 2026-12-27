@@ -1,7 +1,8 @@
 import { clearMeetConfigCache } from "@/data/meets/config";
 import { mockFetchMeetByName } from "@/test-support/mocked-known-meet";
 import { resetServerClockForTests } from "@/lib/api/server-clock";
-import { setApiTransportForTests, type ApiCall } from "@/lib/api/transport";
+import type { ApiCall } from "@/lib/api/transport";
+import { setApiTransportForTests } from "@/test-support/promised-transport";
 import { pruneStartedSessions } from "@/test-support/promised-prune";
 import type { SavedSession } from "@/lib/saved-sessions-store";
 import { fetchApiMeets } from "@/test-support/promised";

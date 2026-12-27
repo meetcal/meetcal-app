@@ -10,38 +10,35 @@ export const WAITING_FOR_CONNECTION_AFTER_MS = 3_000;
 
 const RETRYABLE_HTTP_STATUSES: ReadonlySet<number> = new Set([408, 429, 502, 503, 504]);
 
-export type InactivityTimer = {
-  touch: () => void;
-  stop: () => void;
-};
+export const beforeSilence = <A, E, Silent>(
+  limitMs: number,
+  silent: Effect.Effect<never, Silent>,
+  work: (touch: () => void) => Effect.Effect<A, E>,
+): Effect.Effect<A, E | Silent> =>
+  Effect.suspend(() => {
+    let touched = () => {};
+    const silence = Effect.callback<never, Silent>((resume) => {
+      let timer: ReturnType<typeof setTimeout>;
+      const stop = () => {
+        clearTimeout(timer);
+        touched = () => {};
+      };
+      const arm = () => {
+        clearTimeout(timer);
+        timer = setTimeout(() => {
+          stop();
+          resume(silent);
+        }, limitMs);
+      };
+      arm();
+      touched = arm;
+      return Effect.sync(stop);
+    });
+    return Effect.raceFirst(silence, work(() => touched()));
+  });
 
-export function startInactivityTimer(limitMs: number, onSilence: () => void): InactivityTimer {
-  let timer: ReturnType<typeof setTimeout> | null = null;
-  let stopped = false;
-  const arm = () => {
-    if (timer !== null) clearTimeout(timer);
-    timer = setTimeout(() => {
-      timer = null;
-      if (stopped) return;
-      stopped = true;
-      onSilence();
-    }, limitMs);
-  };
-  arm();
-  return {
-    touch: () => {
-      if (!stopped) arm();
-    },
-    stop: () => {
-      stopped = true;
-      if (timer !== null) clearTimeout(timer);
-      timer = null;
-    },
-  };
-}
-
-export const settledWithin = <A>(settling: () => Promise<A>, ms: number): Effect.Effect<A | null> =>
-  ms <= 0 ? Effect.succeed(null) : Effect.promise(settling).pipe(Effect.timeoutOption(ms), Effect.map(Option.getOrNull));
+export const settledWithin = <A>(settling: Effect.Effect<A>, ms: number): Effect.Effect<A | null> =>
+  ms <= 0 ? Effect.succeed(null) : settling.pipe(Effect.timeoutOption(ms), Effect.map(Option.getOrNull));
 
 export function readRetryDelayMs(failedAttempt: number, random: () => number = Math.random): number {
   const exponential = READ_RETRY_BASE_DELAY_MS * 2 ** Math.max(0, failedAttempt - 1);

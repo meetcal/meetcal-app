@@ -7,7 +7,7 @@ import type { Schedule } from "@/types/schedule";
 import { useSavedScheduleLookup } from "@/hooks/saved-sessions/useSavedScheduleLookup";
 import { clearHttpValidatorCache } from "@/lib/api/revalidated-reads";
 import { jsonTransportStub } from "@/test-support/json-transport-stub";
-import { setApiTransportForTests } from "@/lib/api/transport";
+import { setApiTransportForTests } from "@/test-support/promised-transport";
 import { MEETS_LIST_CACHE_KEY } from "@/lib/database/meets-list-cache";
 import { flushEffects } from "@/test-support/async";
 import { mockStoredSchedule } from "@/test-support/mocked-schedules";
