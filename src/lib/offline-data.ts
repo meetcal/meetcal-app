@@ -5,7 +5,7 @@ import * as Atom from 'effect/reactivity/Atom';
 import type { Meet } from '@/data/types/meet';
 import { viewAtom } from '@/lib/data/view-atom';
 import { allAthleteHistoryCleared } from '@/lib/database/athlete-history-clears';
-import { downloadsToRefresh } from '@/lib/database/downloaded-meet-expiry';
+import { downloadsToRefresh, savedMeetDownloads } from '@/lib/database/downloaded-meet-expiry';
 import { everyMeetCleared } from '@/lib/database/meet-data-clears';
 import { recordedDownloads } from '@/lib/database/meet-downloads-registry';
 import type { CurrentMeets } from '@/lib/database/meets-list-cache';
@@ -52,10 +52,10 @@ export function offlineData() {
 
 export const savedDownloadsRefreshed = Effect.fnUntraced(function* (currentMeets: CurrentMeets) {
   const requestedAt = captureClearEpoch();
-  const [datasets, meets] = yield* Effect.all([offlineDatasetStatuses, downloadsToRefresh(currentMeets)], { concurrency: 'unbounded' });
+  const [datasets, meets] = yield* Effect.all([offlineDatasetStatuses, savedMeetDownloads(currentMeets)], { concurrency: 'unbounded' });
   return yield* offlineDownloadsRefreshed(
     OFFLINE_DATASETS.filter(({ id }) => datasets[id].isDownloaded || datasets[id].isUnreadable),
-    meets,
+    downloadsToRefresh(meets),
     requestedAt,
   );
 });

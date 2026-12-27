@@ -24,6 +24,7 @@ import { removeAllStored } from './storage-batches';
 import { historyExclusiveToRosterPruned } from './athlete-history-clears';
 
 type MeetClearOptions = {
+  stillExpired?: () => boolean;
   storageKeys?: readonly string[];
   pruneHistory?: boolean;
   downloadsForgotten?: boolean;
@@ -42,6 +43,7 @@ const rosterNamesToPrune = (meet: MeetName) =>
   );
 
 const meetDataRemoved = Effect.fnUntraced(function* (meet: MeetName, options: MeetClearOptions) {
+  if (options.stillExpired && !options.stillExpired()) return;
   yield* packageEtagCleared(meet);
   yield* meetYearBestsForgotten(meet);
   const rosterNames = options.pruneHistory === false ? [] : yield* rosterNamesToPrune(meet);

@@ -9,7 +9,7 @@ import type { RefreshableMeet } from '@/lib/database/offline-datasets';
 import { offlineDownloadsRefreshed } from '@/lib/database/offline-refresh';
 import { allAthleteHistoryCleared } from '@/lib/database/athlete-history-clears';
 import { everyMeetCleared } from '@/lib/database/meet-data-clears';
-import { downloadsToRefresh } from '@/lib/database/downloaded-meet-expiry';
+import { downloadsToRefresh, savedMeetDownloads } from '@/lib/database/downloaded-meet-expiry';
 import { captureClearEpoch } from '@/lib/database/offline-clears';
 import { attempting, promised, thrownError } from '@/lib/effects';
 import { totalTally } from '@/lib/device-storage';
@@ -38,13 +38,13 @@ const downloadedAgain = Effect.fnUntraced(function* (downloads: readonly Refresh
 const screenRefreshed = (refresh: () => Promise<void>) => Effect.result(attempting(refresh));
 
 const cacheClearedAndRefilled = Effect.fnUntraced(function* (deps: ClearCacheDeps) {
-  const downloads = yield* downloadsToRefresh(deps.currentMeets);
+  const downloads = yield* savedMeetDownloads(deps.currentMeets);
   const { failed: notCleared } = totalTally(
     yield* Effect.all([everyMeetCleared, allAthleteHistoryCleared, cachedMeetsListCleared, browseCachesCleared]),
   );
 
   const availableMeets = yield* screenRefreshed(deps.refreshAvailableMeets);
-  const failedDownloads = yield* downloadedAgain(downloads);
+  const failedDownloads = yield* downloadedAgain(downloadsToRefresh(downloads));
   const selectedMeet = yield* screenRefreshed(deps.refreshSelectedMeet);
 
   if (failedDownloads.length > 0) return { status: 'downloads-failed', failed: failedDownloads, notCleared } satisfies ClearCacheOutcome;

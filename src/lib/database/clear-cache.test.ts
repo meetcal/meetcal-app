@@ -222,6 +222,43 @@ describe("clearCachedMeetData", () => {
     expect(mockPrefetchMeetData).toHaveBeenCalledWith("Postponed", { forceHistoryRefresh: true });
   });
 
+  it("restores a download with a now unknown end date instead of using its old date", async () => {
+    mockTrustedNow = new Date("2026-06-20T12:00:00Z");
+    const meet = makeMeet("Unscheduled");
+    meet.dates.end = "";
+    await markMeetExplicitlyDownloaded(meet.name, true, { endDate: "2026-05-31" });
+
+    await expect(clearCachedMeetData(deps({ currentMeets: () => [meet] }))).resolves.toEqual({ status: "cleared" });
+    await expect(getExplicitMeetDownloadEntries()).resolves.toEqual([{ meet: meet.name }]);
+  });
+
+  it("uses date changes published by the list refresh before restoring saved downloads", async () => {
+    mockTrustedNow = new Date("2026-06-20T12:00:00Z");
+    let visible = [makeEndedMeet("Postponed"), makeMeet("Moved Up")];
+    for (const meet of visible) await markMeetExplicitlyDownloaded(meet.name, true, { endDate: meet.dates.end });
+    const d = deps({
+      currentMeets: () => visible,
+      refreshAvailableMeets: async () => {
+        visible = [makeMeet("Postponed"), makeEndedMeet("Moved Up")];
+      },
+    });
+
+    await expect(clearCachedMeetData(d)).resolves.toEqual({ status: "cleared" });
+    await expect(getExplicitMeetDownloadEntries()).resolves.toEqual([{ meet: "Postponed", endDate: "2026-06-22" }]);
+  });
+
+  it("records a postponement published while the download is in progress", async () => {
+    mockTrustedNow = new Date("2026-06-20T12:00:00Z");
+    let visible = [makeMeet("Postponed")];
+    await markMeetExplicitlyDownloaded("Postponed", true, { endDate: "2026-06-22" });
+    mockPrefetchMeetData.mockImplementation(async () => {
+      visible = [{ ...makeMeet("Postponed"), dates: { start: "2026-08-20", end: "2026-08-22" } }];
+    });
+
+    await expect(clearCachedMeetData(deps({ currentMeets: () => visible }))).resolves.toEqual({ status: "cleared" });
+    await expect(getExplicitMeetDownloadEntries()).resolves.toEqual([{ meet: "Postponed", endDate: "2026-08-22" }]);
+  });
+
   it("downloads an ended meet again while no server clock says it is over", async () => {
     await markMeetExplicitlyDownloaded("Ended" as never, true, { endDate: "2020-01-01" });
     await clearCachedMeetData(deps());

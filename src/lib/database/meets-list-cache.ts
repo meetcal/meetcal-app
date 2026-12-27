@@ -39,17 +39,32 @@ export const cachedMeets = readList.pipe(
   Effect.catch(loggedAs<Meet[]>([], 'Error reading cached meets list:')),
 );
 
-const endDatesOf = (meets: readonly Meet[]) =>
-  new Map(meets.flatMap(({ name, dates }): [string, string][] => (dates?.end ? [[name, dates.end]] : [])));
+const endDatesOf = (meets: readonly Meet[]) => new Map(meets.map(({ name, dates }) => [name, dates.end]));
 
 export type CurrentMeets = () => readonly Meet[] | null;
+export type CurrentEndDates = () => ReadonlyMap<string, string> | null;
 
-export const listedEndDates = Effect.fnUntraced(function* (currentMeets?: CurrentMeets) {
-  const live = currentMeets?.();
-  if (live) return endDatesOf(live);
-  const list = yield* readList;
-  const updated = currentMeets?.();
-  return updated ? endDatesOf(updated) : list?.complete ? endDatesOf(list.meets) : null;
+export function liveEndDates(currentMeets?: CurrentMeets): CurrentEndDates {
+  let previous: readonly Meet[] | undefined;
+  let dates: ReadonlyMap<string, string> | null = null;
+  return () => {
+    const meets = currentMeets?.();
+    if (meets?.length && meets !== previous) {
+      previous = meets;
+      dates = endDatesOf(meets);
+    }
+    return dates;
+  };
+}
+
+export const listedEndDates = readList.pipe(Effect.map((list) => list?.complete ? endDatesOf(list.meets) : null));
+
+export const downloadDates = Effect.fnUntraced(function* (currentMeets?: CurrentMeets) {
+  const live = liveEndDates(currentMeets);
+  const initial = live() ?? (yield* listedEndDates);
+  const current = () => live() ?? initial;
+  const endOf = (meet: string, saved?: string) => current()?.get(meet) ?? initial?.get(meet) ?? saved;
+  return { current, endOf };
 });
 
 export const meetsListSaved = (meets: Meet[]) => storeJson(MEETS_LIST_CACHE_KEY, meets);

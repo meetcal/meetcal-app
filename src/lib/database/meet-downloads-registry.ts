@@ -6,7 +6,7 @@ import { createWriteChain, inTurn } from '@/lib/data/write-chain';
 import { allStorageKeys, decoding, logged, loggedAs, removeStored, storedText, storeJson } from '@/lib/device-storage';
 import { toMeetCalendarDate } from '@/utils/dateTime';
 import { storedSchedule } from './meet-data-reads';
-import { listedEndDates } from './meets-list-cache';
+import { type CurrentEndDates, listedEndDates } from './meets-list-cache';
 import { LIFTING_RESULTS_KEY_PREFIX, PACKAGE_KEY_PREFIX, meetIdOfStorageKey } from './offline-storage-keys';
 import { meetsWithYearBests } from './package-bests-snapshot';
 import { storedPackageEtags } from './package-etags';
@@ -60,7 +60,7 @@ const lastScheduledDay = (meetId: string) =>
 const meetsWithStoredPackages = Effect.gen(function* () {
   const resultsKeys = (yield* allStorageKeys).filter((key) => key.startsWith(LIFTING_RESULTS_KEY_PREFIX) || key.startsWith(PACKAGE_KEY_PREFIX));
   const meetIds = new Set([...Object.keys(yield* storedPackageEtags), ...(yield* meetsWithYearBests), ...resultsKeys.flatMap((key) => meetIdOfStorageKey(key) ?? [])]);
-  const listed = yield* listedEndDates();
+  const listed = yield* listedEndDates;
   const downloads: ExplicitMeetDownloads = {};
   for (const meetId of meetIds) downloads[meetId] = downloadedUntil(listed?.get(meetId) ?? (yield* lastScheduledDay(meetId)));
   return downloads;
@@ -72,9 +72,9 @@ const downloadsRebuiltIfDamaged = readableDownloads.pipe(
   ),
 );
 
-const downloadAdded = Effect.fnUntraced(function* (meetId: MeetName, endDate: string | undefined) {
+const downloadAdded = Effect.fnUntraced(function* (meetId: MeetName, endDate: string | undefined, current?: CurrentEndDates) {
   const downloads = yield* downloadsRebuiltIfDamaged;
-  downloads[meetId] = downloadedUntil(endDate);
+  downloads[meetId] = downloadedUntil(current?.()?.get(meetId) ?? endDate);
   yield* storeJson(EXPLICIT_MEET_DOWNLOADS_KEY, downloads);
 });
 
@@ -89,13 +89,15 @@ export const downloadForgotten = (meetId: MeetName) =>
     Effect.catchTag('StoredUnreadable', logged('Left the damaged list of downloads as it is:')),
   );
 
-export const downloadRecorded = (meetId: MeetName, endDate?: string) =>
-  inTurn(explicitDownloadsWrites, downloadAdded(meetId, endDate));
+export const downloadRecorded = (meetId: MeetName, endDate?: string, current?: CurrentEndDates) =>
+  inTurn(explicitDownloadsWrites, downloadAdded(meetId, endDate, current));
 
 export const allDownloadsForgotten = inTurn(explicitDownloadsWrites, removeStored(EXPLICIT_MEET_DOWNLOADS_KEY));
 
-const endDatesUpdated = Effect.fnUntraced(function* (endDates: ReadonlyMap<string, string>) {
+const endDatesUpdated = Effect.fnUntraced(function* (current: CurrentEndDates) {
   const downloads = yield* storedDownloads;
+  const endDates = current();
+  if (!endDates) return;
   let changed = false;
   for (const [meetId, endDate] of endDates) {
     const entry = downloads[meetId];
@@ -106,8 +108,8 @@ const endDatesUpdated = Effect.fnUntraced(function* (endDates: ReadonlyMap<strin
   if (changed) yield* storeJson(EXPLICIT_MEET_DOWNLOADS_KEY, downloads);
 });
 
-export const downloadEndDatesUpdated = (endDates: ReadonlyMap<string, string>) =>
-  inTurn(explicitDownloadsWrites, endDatesUpdated(endDates));
+export const downloadEndDatesUpdated = (current: CurrentEndDates) =>
+  inTurn(explicitDownloadsWrites, endDatesUpdated(current));
 
 export const explicitlyDownloaded = (meetId: MeetName) =>
   downloadsRebuiltIfDamaged.pipe(

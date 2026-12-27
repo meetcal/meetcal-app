@@ -5,6 +5,7 @@ import { Alert } from "react-native";
 
 import { useSelectedMeet } from "@/contexts/SelectedMeetContext";
 import { useLatestRun } from "@/hooks/useLatestRun";
+import { liveEndDates } from "@/lib/database/meets-list-cache";
 import { type BulkClaim, getOfflineActivity, subscribeOfflineActivity, withOfflineBulk, withOfflineItem } from "@/lib/database/offline-activity";
 import { describeOfflineRefresh } from "@/lib/database/offline-refresh";
 import { bugsAsFailures, thrownError } from "@/lib/effects";
@@ -57,6 +58,7 @@ const deleteAll = offlineDataDeleted.pipe(
 export const useOfflineData = () => {
   const { availableMeets, currentMeets, meetsState, isLoading: isMeetLoading } = useSelectedMeet();
   const [data] = useState(offlineData);
+  const currentDates = useMemo(() => liveEndDates(currentMeets), [currentMeets]);
   const { downloadStatuses, statusesLoad } = useAtomValue(data.view);
   const { run, stop } = useLatestRun();
   const activity = useSyncExternalStore(subscribeOfflineActivity, getOfflineActivity);
@@ -109,6 +111,7 @@ export const useOfflineData = () => {
     isMeetLoading,
     meetsState,
     filteredMeets,
+    currentDates,
     downloadingItems: activity.items,
     downloadStatuses,
     statusesLoad,

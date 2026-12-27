@@ -54,16 +54,19 @@ const showingCached = <T>(view: ResourceView<T>, cached: ResourceCacheEntry<T>):
   source: "cache",
 });
 
-const showingAnswer = <T>(view: ResourceView<T>, answer: ResourceRevalidation<T>): ResourceView<T> => ({
-  ...view,
-  data: answer.data,
-  tag: answer.tag,
-  isStored: answer.stored !== false,
-  error: null,
-  refreshError: null,
-  lastUpdatedAt: answer.lastUpdatedAt,
-  source: answer.source,
-});
+const showingAnswer = <T>(view: ResourceView<T>, answer: ResourceRevalidation<T>): ResourceView<T> => {
+  if (answer.refusedFresh && view.source) return { ...view, error: null, refreshError: null };
+  return {
+    ...view,
+    data: answer.data,
+    tag: answer.tag,
+    isStored: answer.stored !== false,
+    error: null,
+    refreshError: null,
+    lastUpdatedAt: answer.lastUpdatedAt,
+    source: answer.refusedFresh ? "cache" : answer.source,
+  };
+};
 
 const settled = <T>(view: ResourceView<T>): ResourceView<T> => ({ ...view, isInitialLoading: false, isRefreshing: false });
 

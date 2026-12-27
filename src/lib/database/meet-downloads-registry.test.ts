@@ -47,7 +47,7 @@ describe("explicit meet downloads", () => {
   it("keeps a download marked while end dates are updated", async () => {
     await markMeetExplicitlyDownloaded("Meet A" as MeetName, true);
     await whileFirstReads(
-      () => promised(downloadEndDatesUpdated(new Map([["Meet A", "2026-06-21"]]))),
+      () => promised(downloadEndDatesUpdated(() => new Map([["Meet A", "2026-06-21"]]))),
       () => markMeetExplicitlyDownloaded("Meet B" as MeetName, true),
     );
     await expect(getExplicitMeetDownloadEntries()).resolves.toEqual([{ meet: "Meet A", endDate: "2026-06-21" }, { meet: "Meet B" }]);

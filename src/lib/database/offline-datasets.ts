@@ -9,6 +9,7 @@ import { standardsDownloaded } from '@/lib/database/fetch-standards';
 import { wsoRecordsDownloaded } from '@/lib/database/fetch-wso-records';
 import { intlRankingsDownloaded } from '@/lib/database/fetchIntlRankings';
 import { downloadRecorded } from '@/lib/database/meet-downloads-registry';
+import type { CurrentEndDates } from '@/lib/database/meets-list-cache';
 import { prefetchMeetData } from '@/lib/database/meet-manager';
 import { captureClearEpoch, type ClearEpoch } from './offline-clears';
 import { unlessClearedSince } from './prefetch-requests';
@@ -69,7 +70,7 @@ export const offlineDatasetStatuses = Effect.gen(function* () {
 
 export const offlineDatasetsCleared = Effect.forEach(OFFLINE_DATASETS, ({ cacheKey }) => cacheCleared(cacheKey)).pipe(Effect.map(totalTally));
 
-export type RefreshableMeet = { name: MeetName; endDate?: string | null };
+export type RefreshableMeet = { name: MeetName; endDate?: string | null; currentDates?: CurrentEndDates };
 
 export const meetDownloaded = Effect.fnUntraced(function* (
   meet: RefreshableMeet,
@@ -80,6 +81,6 @@ export const meetDownloaded = Effect.fnUntraced(function* (
   yield* wanted;
   yield* attempting(() => prefetchMeetData(meet.name, options));
   yield* wanted;
-  yield* downloadRecorded(meet.name, meet.endDate ?? undefined);
+  yield* downloadRecorded(meet.name, meet.endDate ?? undefined, meet.currentDates);
   yield* wanted;
 });

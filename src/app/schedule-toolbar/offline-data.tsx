@@ -43,6 +43,7 @@ function OfflineDataContent() {
     isMeetLoading,
     meetsState,
     filteredMeets,
+    currentDates,
     downloadingItems,
     downloadStatuses,
     statusesLoad,
@@ -195,7 +196,7 @@ function OfflineDataContent() {
               const status = downloadStatuses[id];
               const isDownloading = downloadingItems.has(id);
               const download = () =>
-                handleDownload(id, meetDownloaded({ name: meet.name, endDate: meet.dates?.end }));
+                handleDownload(id, meetDownloaded({ name: meet.name, endDate: meet.dates?.end, currentDates }));
               return (
                 <DownloadRow
                   key={id}

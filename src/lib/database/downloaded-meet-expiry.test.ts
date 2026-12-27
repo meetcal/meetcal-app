@@ -2,10 +2,12 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import * as Effect from "effect/Effect";
 import { removeAllStored } from "@/lib/database/storage-batches";
 import { hasMeetEnded } from "@/lib/database/downloaded-meet-expiry";
-import { initStore } from "@/lib/database/offline-store-index";
+import { inMeetTurn, initStore } from "@/lib/database/offline-store-index";
+import { isClearRunning } from "@/lib/database/offline-clears";
+import { deferred, until } from "@/test-support/async";
 import { clearStorage, removeStoredItem, storeItem, storedItem, whileReadFails } from "@/test-support/stored";
 import { MEETS_LIST_CACHE_KEY } from "@/lib/database/meets-list-cache";
-import { makeMeet } from "@/test-support/meets";
+import { makeEndedMeet, makeMeet } from "@/test-support/meets";
 import { getExplicitlyDownloadedMeetIds, clearExpiredDownloadedMeets, getMeetData, markMeetExplicitlyDownloaded, saveMeetAthletes } from "@/test-support/promised";
 
 let mockTrustedNow: () => Date | null = () => new Date();
@@ -219,6 +221,46 @@ describe("downloaded meet expiry on the server's clock", () => {
       await expect(isMeetExplicitlyDownloadedFor("Postponed")).resolves.toBe(true);
     },
   );
+
+  it.each(["disk", "network"])("keeps a download when the %s list has a blank end date for it", async (source) => {
+    const meet = makeMeet("Unscheduled");
+    meet.dates.end = "";
+    await markMeetExplicitlyDownloaded(meet.name, true, { endDate: "2020-01-01" });
+    if (source === "disk") listMeets([{ name: meet.name, end: "" }]);
+    await clearExpiredDownloadedMeets(() => source === "network" ? [meet] : null);
+    await expect(isMeetExplicitlyDownloadedFor(meet.name)).resolves.toBe(true);
+  });
+
+  it("stops expiry if a postponement arrives while reading the keys to remove", async () => {
+    mockTrustedNow = () => new Date("2026-06-20T12:00:00Z");
+    let current = [makeEndedMeet("Postponed")];
+    await markMeetExplicitlyDownloaded("Postponed", true, { endDate: "2026-05-31" });
+    jest.mocked(AsyncStorage.getAllKeys).mockImplementationOnce(async () => {
+      current = [makeMeet("Postponed")];
+      return [];
+    });
+
+    await clearExpiredDownloadedMeets(() => current);
+    await expect(isMeetExplicitlyDownloadedFor("Postponed")).resolves.toBe(true);
+  });
+
+  it("checks again once a queued removal has its turn to write", async () => {
+    mockTrustedNow = () => new Date("2026-06-20T12:00:00Z");
+    let current = [makeEndedMeet("Postponed")];
+    await markMeetExplicitlyDownloaded("Postponed", true, { endDate: "2026-05-31" });
+    const release = deferred();
+    const writing = Effect.runPromise(inMeetTurn("Postponed", Effect.promise(() => release.promise)));
+    const sweep = clearExpiredDownloadedMeets(() => current);
+    try {
+      await until(() => isClearRunning("Postponed"));
+      current = [makeMeet("Postponed")];
+    } finally {
+      release.resolve();
+      await writing;
+      await sweep;
+    }
+    await expect(isMeetExplicitlyDownloadedFor("Postponed")).resolves.toBe(true);
+  });
 
   it("expires a meet the list says has ended even though the stored date is later", async () => {
     await saveMeetAthletes("Moved Up", [athlete("Moved Up")] as never);
