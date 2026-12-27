@@ -4,9 +4,9 @@ import { removeAllStored } from "@/lib/database/storage-batches";
 import { hasMeetEnded } from "@/lib/database/downloaded-meet-expiry";
 import { inMeetTurn, initStore } from "@/lib/database/offline-store-index";
 import { isClearRunning } from "@/lib/database/offline-clears";
-import { storedDownloads } from "@/lib/database/meet-downloads-registry";
+import { storedDownloads, withDownloadDates } from "@/lib/database/meet-downloads-registry";
 import { deferred, until } from "@/test-support/async";
-import { clearStorage, removeStoredItem, storeItem, storedItem, whileReadFails } from "@/test-support/stored";
+import { clearStorage, failNextWriteOf, removeStoredItem, storeItem, storedItem, whileReadFails } from "@/test-support/stored";
 import { MEETS_LIST_CACHE_KEY } from "@/lib/database/meets-list-cache";
 import { makeEndedMeet, makeMeet } from "@/test-support/meets";
 import { getExplicitlyDownloadedMeetIds, clearExpiredDownloadedMeets, getMeetData, getStoredPackageEtag, markMeetExplicitlyDownloaded, saveMeetAthletes, savePackageEtag } from "@/test-support/promised";
@@ -291,6 +291,33 @@ describe("downloaded meet expiry on the server's clock", () => {
     await clearExpiredDownloadedMeets(() => current);
     await clearExpiredDownloadedMeets();
     await expect(isMeetExplicitlyDownloadedFor("Postponed")).resolves.toBe(true);
+  });
+
+  it.each(["postponed", "unscheduled"])("keeps a meet %s during expiry even if both registry writes fail", async (change) => {
+    mockTrustedNow = () => new Date("2026-06-20T12:00:00Z");
+    const meet = "Delayed";
+    let current = [makeEndedMeet(meet)];
+    const latest = makeMeet(meet);
+    if (change === "unscheduled") latest.dates.end = "";
+    await saveMeetAthletes(meet, [athlete(meet)] as never);
+    await markMeetExplicitlyDownloaded(meet, true, { endDate: "2026-05-31" });
+    const failed: boolean[] = [];
+    jest.mocked(AsyncStorage.getAllKeys).mockImplementationOnce(async () => {
+      for (const next of [[latest], [makeMeet("Other")]]) {
+        failNextWriteOf("meetcal_explicit_meet_downloads");
+        failed.push(await Effect.runPromise(Effect.isFailure(withDownloadDates(next, Effect.void))));
+        current = next;
+      }
+      return [];
+    });
+    try {
+      await clearExpiredDownloadedMeets(() => current);
+      expect(failed).toEqual([true, true]);
+      expect((await Effect.runPromise(storedDownloads))[meet]?.endDate).toBe(latest.dates.end);
+      await expect(getMeetData(meet)).resolves.toMatchObject({ athletes: [expect.objectContaining({ name: "Athlete Delayed" })] });
+    } finally {
+      await Effect.runPromise(withDownloadDates(current, Effect.void));
+    }
   });
 
   it("checks again once a queued removal has its turn to write", async () => {

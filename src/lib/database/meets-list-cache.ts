@@ -99,16 +99,23 @@ export const downloadDates = Effect.fnUntraced(function* (
     }
   }
   let previous = initial;
-  const current: CurrentEndDates = () => {
+  const current = (requested?: string) => {
     const latest = live();
-    if (!latest) return cached;
-    if (latest !== previous) {
+    const dates = latest ? known : cached;
+    if (!dates) return null;
+    if (latest && latest !== previous) {
       for (const [meet, end] of latest) known.set(meet, end);
       previous = latest;
     }
-    return known;
+    const update = (meet: string) => {
+      const end = latestListedEnd(meet, latest);
+      if (end !== undefined) dates.set(meet, end);
+    };
+    if (requested !== undefined) update(requested);
+    else for (const { meet } of downloads) update(meet);
+    return dates;
   };
-  const endOf = (meet: string, saved?: string) => current()?.get(meet) ?? (cached ? saved : undefined);
+  const endOf = (meet: string, saved?: string) => current(meet)?.get(meet) ?? (cached ? saved : undefined);
   return { current, endOf, live };
 });
 

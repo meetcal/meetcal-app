@@ -44,7 +44,7 @@ export function downloadsToRefresh(saved: Effect.Success<ReturnType<typeof saved
     const listed = latestListedEnd(meet, dates.live());
     const endDate = listed ?? dates.endOf(meet, original);
     if (now !== undefined && endDate && hasMeetEnded(endDate, now)) return [];
-    const savedEndDate = fromSchedule ? listed ?? dates.current()?.get(meet) : endDate ?? original;
+    const savedEndDate = fromSchedule ? listed ?? dates.current(meet)?.get(meet) : endDate ?? original;
     const uncertain = !fromSchedule && !previous.endDateReconciled && endDate === undefined && original !== undefined;
     return [{ name: meet, endDate: savedEndDate, currentDates: dates.live, previous, uncertain }];
   });
