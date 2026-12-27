@@ -9,14 +9,13 @@ import {
   Text,
   TextInput,
 } from "react-native";
-import { captureViewAsPng, shareImageFile } from "@/lib/share-image";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import WeightliftingWrappedScreen from "@/app/comp-data/weightlifting-wrapped";
 import type { ApiWrappedAnswer, ApiWrappedStats } from "@/lib/api/wrapped-api";
 import { NAME_SEARCH_DEBOUNCE_MS } from "@/lib/athlete-name-search";
 import { showToast } from "@/lib/toast";
 import { itemAt } from "@/test-support/checked-access";
-import { deferred } from "@/test-support/async";
+import { deferred, flushEffects } from "@/test-support/async";
 
 jest.mock("react-native/Libraries/Utilities/useWindowDimensions", () => ({
   __esModule: true,
@@ -34,9 +33,11 @@ jest.mock("expo-router", () => ({
   useRouter: () => ({ back: jest.fn(), push: jest.fn() }),
 }));
 jest.mock("@/lib/toast", () => ({ showToast: jest.fn() }));
+const mockCapture = jest.fn<Promise<string>, []>();
+const mockShareFile = jest.fn(async (_uri: string, _title: string) => {});
 jest.mock("@/lib/share-image", () => ({
-  captureViewAsPng: jest.fn(),
-  shareImageFile: jest.fn(),
+  viewCaptured: () => mockAttempted(() => mockCapture()),
+  imageFileShared: (uri: string, title: string) => mockAttempted(() => mockShareFile(uri, title)),
 }));
 jest.mock("@/hooks/useIsOffline", () => ({ useIsOffline: () => ({ isOffline: false, hasChecked: true }) }));
 const mockAttempted = <A,>(work: () => Promise<A>) => jest.requireActual<typeof import("@/lib/effects")>("@/lib/effects").attempting(work);
@@ -98,7 +99,7 @@ beforeEach(() => {
   );
   mockWrapped.mockReset();
   mockWrapped.mockResolvedValue({ kind: "none", suggestions: [] });
-  jest.mocked(shareImageFile).mockClear();
+  mockShareFile.mockClear();
   act(() => {
     tree = create(<WeightliftingWrappedScreen />, { createNodeMock: () => ({}) });
   });
@@ -513,6 +514,20 @@ describe("WeightliftingWrappedScreen search submit", () => {
 
 describe("WeightliftingWrappedScreen share", () => {
   const poster = () => tree.root.findByProps({ testID: "wrapped-share-poster" });
+  const posterReady = async () => {
+    act(() => {
+      poster().props.onLayout();
+    });
+    await flushEffects();
+    expect(tree.root.findAllByProps({ testID: "wrapped-share-poster" })).toHaveLength(0);
+  };
+
+  const turnToRecap = () =>
+    act(() => {
+      tree.root.findByType(FlatList).props.onMomentumScrollEnd({
+        nativeEvent: { contentOffset: { x: 6 * 466, y: 0 } },
+      } as NativeSyntheticEvent<NativeScrollEvent>);
+    });
 
   it("exports the selected page at its final value and reserves the full recap for the last page", async () => {
     wrappedAnswers(athleteAnswer("John Smith"));
@@ -522,56 +537,69 @@ describe("WeightliftingWrappedScreen share", () => {
     pickShown("Share this page");
     expect(texts(poster())).toEqual(expect.arrayContaining(["John Smith", "Weight Lifted", "1,185kg"]));
     expect(texts(poster())).not.toContain("Snatch");
-    jest.mocked(captureViewAsPng).mockRejectedValueOnce(new Error("capture failed"));
+    mockCapture.mockRejectedValueOnce(new Error("capture failed"));
     const share = jest.spyOn(Share, "share");
-    await act(async () => { await poster().props.onLayout(); });
+    await posterReady();
     expect(share).not.toHaveBeenCalled();
     expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: "error" }));
     share.mockRestore();
 
     pickShown("Share this page");
-    jest.mocked(captureViewAsPng).mockResolvedValueOnce("file:///weight.png");
-    await act(async () => { await poster().props.onLayout(); });
-    expect(shareImageFile).toHaveBeenCalledWith("file:///weight.png", expect.any(String));
+    mockCapture.mockResolvedValueOnce("file:///weight.png");
+    await posterReady();
+    expect(mockShareFile).toHaveBeenCalledWith("file:///weight.png", expect.any(String));
 
     pickShown("Slide 7 of 7");
     pickShown("Share your Wrapped");
     expect(texts(poster())).toEqual(expect.arrayContaining([
       "John Smith", "95kg", "205kg", "300kg", "66.7%", "1,185kg", "2", "1st", "1 meet",
     ]));
-    jest.mocked(captureViewAsPng).mockResolvedValueOnce("file:///recap.png");
-    await act(async () => { await poster().props.onLayout(); });
-    expect(shareImageFile).toHaveBeenLastCalledWith("file:///recap.png", expect.any(String));
-    expect(shareImageFile).toHaveBeenCalledTimes(2);
+    mockCapture.mockResolvedValueOnce("file:///recap.png");
+    await posterReady();
+    expect(mockShareFile).toHaveBeenLastCalledWith("file:///recap.png", expect.any(String));
+    expect(mockShareFile).toHaveBeenCalledTimes(2);
   });
 
   it("does not open the previous athlete's share sheet after closing Wrapped", async () => {
     wrappedAnswers(athleteAnswer("John Smith"));
     await submit("John Smith");
     pickShown("Share this page");
-    jest.mocked(captureViewAsPng).mockResolvedValueOnce("file:///previous.png");
-    const capture = poster().props.onLayout();
+    mockCapture.mockResolvedValueOnce("file:///previous.png");
+    act(() => {
+      poster().props.onLayout();
+    });
     pickShown("Close Wrapped");
-    await capture;
-    expect(shareImageFile).not.toHaveBeenCalled();
+    await flushEffects();
+    expect(mockShareFile).not.toHaveBeenCalled();
+  });
+
+  it("offers no text share when the recap's capture fails after closing Wrapped", async () => {
+    wrappedAnswers(athleteAnswer("John Smith"));
+    await submit("John Smith");
+    turnToRecap();
+    pickShown("Share your Wrapped");
+    mockCapture.mockRejectedValueOnce(new Error("capture failed"));
+    const share = jest.spyOn(Share, "share");
+    act(() => {
+      poster().props.onLayout();
+    });
+    pickShown("Close Wrapped");
+    await flushEffects();
+    expect(share).not.toHaveBeenCalled();
+    expect(showToast).not.toHaveBeenCalled();
+    share.mockRestore();
   });
 
   it("shows a toast when both the image share and the text fallback fail", async () => {
     wrappedAnswers(athleteAnswer("John Smith"));
     await submit("John Smith");
-    act(() => {
-      tree.root.findByType(FlatList).props.onMomentumScrollEnd({
-        nativeEvent: { contentOffset: { x: 6 * 466, y: 0 } },
-      } as NativeSyntheticEvent<NativeScrollEvent>);
-    });
-    jest.mocked(captureViewAsPng).mockRejectedValueOnce(new Error("capture failed"));
+    turnToRecap();
+    mockCapture.mockRejectedValueOnce(new Error("capture failed"));
     const share = jest.spyOn(Share, "share").mockRejectedValueOnce(new Error("share failed"));
     const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
 
     pickShown("Share your Wrapped");
-    await act(async () => {
-      await poster().props.onLayout();
-    });
+    await posterReady();
 
     expect(share).toHaveBeenCalledTimes(1);
     expect(jest.mocked(showToast)).toHaveBeenCalledWith(

@@ -1,6 +1,7 @@
 import { Linking } from "react-native";
 
 import { showToast } from "@/lib/toast";
+import { flushPromises } from "@/test-support/async";
 import { openWebLink, WEB_LINK_FAILED_MESSAGE } from "./openWebLink";
 
 jest.mock("@/lib/toast", () => ({ showToast: jest.fn() }));
@@ -23,17 +24,21 @@ describe("openWebLink", () => {
   it("opens the link and says nothing when it opens", async () => {
     openURL.mockResolvedValue(true);
 
-    await openWebLink("https://meetcal.app/privacy");
+    openWebLink("https://meetcal.app/privacy");
+    await flushPromises();
 
     expect(openURL).toHaveBeenCalledWith("https://meetcal.app/privacy");
     expect(showToast).not.toHaveBeenCalled();
   });
 
-  it("tells the user when the link cannot be opened, without rejecting", async () => {
-    openURL.mockRejectedValue(new Error("no app can open this URL"));
+  it("tells the user when the link cannot be opened", async () => {
+    const refusal = new Error("no app can open this URL");
+    openURL.mockRejectedValue(refusal);
 
-    await expect(openWebLink("https://meetcal.app/terms")).resolves.toBeUndefined();
+    openWebLink("https://meetcal.app/terms");
+    await flushPromises();
 
+    expect(warn).toHaveBeenCalledWith("Could not open the link https://meetcal.app/terms", refusal);
     expect(showToast).toHaveBeenCalledWith({ type: "error", message: WEB_LINK_FAILED_MESSAGE });
   });
 });

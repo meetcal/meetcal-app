@@ -1,6 +1,9 @@
-import { showToast } from "@/lib/toast";
+import { bugsAsFailures } from "@/lib/effects";
+import { failureToasted } from "@/lib/failure-toast";
 import { lightImpact } from "@/lib/haptics";
-import { captureViewAsPng } from "@/lib/share-image";
+import { viewCaptured } from "@/lib/share-image";
+import { showToast } from "@/lib/toast";
+import * as Effect from "effect/Effect";
 import type React from "react";
 import { useRef, useState } from "react";
 import type { View } from "react-native";
@@ -8,6 +11,10 @@ import type { View } from "react-native";
 const SHARE_IMAGE_WIDTH = 850;
 const CAPTURE_SETTLE_MS = 100;
 const IMAGE_FAILED_MESSAGE = "Failed to generate schedule image. Please try again.";
+
+const nextFrame = Effect.callback<void>((resume) => {
+  requestAnimationFrame(() => resume(Effect.void));
+});
 
 type CaptureViewRef = React.RefObject<React.ComponentRef<typeof View> | null>;
 
@@ -24,7 +31,7 @@ export type ScheduleShareImages = {
   captureViewsMounted: boolean;
   whiteViewRef: CaptureViewRef;
   transparentViewRef: CaptureViewRef;
-  captureImages: () => Promise<void>;
+  imagesCaptured: Effect.Effect<void>;
   preview: ScheduleShareImagePreview;
 };
 
@@ -37,34 +44,38 @@ export function useScheduleShareImages(): ScheduleShareImages {
   const whiteViewRef = useRef<React.ComponentRef<typeof View>>(null);
   const transparentViewRef = useRef<React.ComponentRef<typeof View>>(null);
 
-  const captureImages = async () => {
-    try {
-      setCaptureViewsMounted(true);
-      await new Promise((resolve) => requestAnimationFrame(() => resolve(null)));
+  const imagesCaptured = Effect.gen(function* () {
+    setCaptureViewsMounted(true);
+    yield* nextFrame;
 
-      if (!whiteViewRef.current || !transparentViewRef.current) {
-        setCaptureViewsMounted(false);
-        showToast({ type: "error", message: IMAGE_FAILED_MESSAGE });
-        return;
-      }
-
-      await new Promise((resolve) => setTimeout(resolve, CAPTURE_SETTLE_MS));
-
-      const [whiteUri, transparentUri] = await Promise.all([
-        captureViewAsPng(whiteViewRef.current, { width: SHARE_IMAGE_WIDTH }),
-        captureViewAsPng(transparentViewRef.current, { width: SHARE_IMAGE_WIDTH }),
-      ]);
-      setWhiteImageUri(whiteUri);
-      setTransparentImageUri(transparentUri);
-      setSelectedIndex(0);
-      lightImpact();
-      setPreviewVisible(true);
-    } catch (error) {
+    if (!whiteViewRef.current || !transparentViewRef.current) {
       setCaptureViewsMounted(false);
-      console.error("Error capturing image:", error);
       showToast({ type: "error", message: IMAGE_FAILED_MESSAGE });
+      return;
     }
-  };
+
+    yield* Effect.sleep(CAPTURE_SETTLE_MS);
+
+    const [whiteUri, transparentUri] = yield* Effect.all(
+      [
+        viewCaptured(whiteViewRef.current, { width: SHARE_IMAGE_WIDTH }),
+        viewCaptured(transparentViewRef.current, { width: SHARE_IMAGE_WIDTH }),
+      ],
+      { concurrency: "unbounded" },
+    );
+    setWhiteImageUri(whiteUri);
+    setTransparentImageUri(transparentUri);
+    setSelectedIndex(0);
+    lightImpact();
+    setPreviewVisible(true);
+  }).pipe(
+    bugsAsFailures,
+    Effect.catch((failure) =>
+      Effect.sync(() => setCaptureViewsMounted(false)).pipe(
+        Effect.andThen(failureToasted("Error capturing image:", IMAGE_FAILED_MESSAGE)(failure)),
+      ),
+    ),
+  );
 
   const closePreview = () => {
     setPreviewVisible(false);
@@ -77,7 +88,7 @@ export function useScheduleShareImages(): ScheduleShareImages {
     captureViewsMounted,
     whiteViewRef,
     transparentViewRef,
-    captureImages,
+    imagesCaptured,
     preview: {
       visible: previewVisible,
       whiteImageUri,

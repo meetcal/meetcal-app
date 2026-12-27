@@ -1,10 +1,13 @@
-import { openWebLink } from "@/utils/openWebLink";
+import { openWebLink, webLinkOpened } from "@/utils/openWebLink";
 import { IconSymbol } from "@/components/ui/IconSymbol";
 import { ThemedText } from "@/components/ui/ThemedText";
 import { ThemedView } from "@/components/ui/ThemedView";
 import { useSelectedMeet } from "@/contexts/SelectedMeetContext";
 import { useAppColors } from "@/hooks/useAppColors";
+import { logged } from "@/lib/device-storage";
+import { attempting } from "@/lib/effects";
 import { formatVenueLocation, venueAddressLines } from "@/lib/venue-address";
+import * as Effect from "effect/Effect";
 import * as WebBrowser from "expo-web-browser";
 import React, { useState } from "react";
 import {
@@ -26,27 +29,26 @@ export default function EventInfoScreen() {
   const venueMapAppleUrl = meetDetails?.venueMapAppleUrl ?? null;
   const hasVenueMap = Boolean(venueMapPdfUrl || venueMapAppleUrl);
 
-  const openVenueMapPdf = async () => {
+  const openVenueMapPdf = () => {
     if (!venueMapPdfUrl) return;
-    try {
-      await WebBrowser.openBrowserAsync(venueMapPdfUrl);
-    } catch (error) {
-      console.error("Failed to open venue map PDF:", error);
-    }
+    Effect.runFork(
+      attempting(() => WebBrowser.openBrowserAsync(venueMapPdfUrl)).pipe(
+        Effect.catch(logged("Failed to open venue map PDF:")),
+      ),
+    );
   };
 
-  const openVenueMapApple = async () => {
-    if (!venueMapAppleUrl) return;
-    await openWebLink(venueMapAppleUrl);
+  const openVenueMapApple = () => {
+    if (venueMapAppleUrl) openWebLink(venueMapAppleUrl);
   };
 
   const handleVenueMapPress = () => {
     if (venueMapPdfUrl && venueMapAppleUrl) {
       setShowVenueMapModal(true);
     } else if (venueMapPdfUrl) {
-      void openVenueMapPdf();
+      openVenueMapPdf();
     } else if (venueMapAppleUrl) {
-      void openVenueMapApple();
+      openVenueMapApple();
     }
   };
 
@@ -61,7 +63,7 @@ export default function EventInfoScreen() {
     ? []
     : addressLines.filter((line) => line !== meetDetails?.name?.trim());
 
-  const handleAddressPress = async () => {
+  const handleAddressPress = () => {
     if (!venueLocation) return;
 
     const encodedAddress = encodeURIComponent(venueLocation);
@@ -73,8 +75,12 @@ export default function EventInfoScreen() {
       default: googleMapsUrl,
     });
 
-    const opensInTheDeviceMapsApp = await Linking.canOpenURL(mapsUrl).catch(() => false);
-    await openWebLink(opensInTheDeviceMapsApp ? mapsUrl : googleMapsUrl);
+    Effect.runFork(
+      attempting(() => Linking.canOpenURL(mapsUrl)).pipe(
+        Effect.catch(() => Effect.succeed(false)),
+        Effect.flatMap((opensInTheDeviceMapsApp) => webLinkOpened(opensInTheDeviceMapsApp ? mapsUrl : googleMapsUrl)),
+      ),
+    );
   };
 
   if (isLoading || !meetDetails) {
@@ -209,7 +215,7 @@ export default function EventInfoScreen() {
           ]}
           onPress={() => {
             setShowVenueMapModal(false);
-            void openVenueMapPdf();
+            openVenueMapPdf();
           }}
         >
           <ThemedText style={[styles.modalOptionText, { color: colors.link }]}>
@@ -228,7 +234,7 @@ export default function EventInfoScreen() {
           ]}
           onPress={() => {
             setShowVenueMapModal(false);
-            void openVenueMapApple();
+            openVenueMapApple();
           }}
         >
           <ThemedText style={[styles.modalOptionText, { color: colors.link }]}>

@@ -1,48 +1,44 @@
-import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Effect from 'effect/Effect';
 
 import type { LiftResult, Platform } from '@/data/types/athletes';
 import { MeetName } from '@/data/types/meet';
+import { joined, type Flights } from '@/lib/data/flights';
+import { removeStored, storedText, storeText } from '@/lib/device-storage';
 import type { Schedule } from '@/types/schedule';
 import { meetCalendarDateAnchor } from '@/utils/dateTime';
 
 const DEV_MOCK_MEET_KEY = '@dev_mock_meet';
 
-let mockedMeet: string | null = null;
-let hydrated = false;
-let hydratePromise: Promise<void> | null = null;
+type MockedMeet = { meet: string | null };
 
-async function hydrate(): Promise<void> {
-  if (hydrated) return;
-  if (!hydratePromise) {
-    hydratePromise = (async () => {
-      try {
-        mockedMeet = await AsyncStorage.getItem(DEV_MOCK_MEET_KEY);
-      } catch {
-        mockedMeet = null;
-      }
-      hydrated = true;
-    })();
-  }
-  await hydratePromise;
-}
+let known: MockedMeet | null = null;
+const reads: Flights<string | null, never> = new Map();
+
+const mockedMeet = Effect.suspend(() =>
+  known
+    ? Effect.succeed(known.meet)
+    : joined(reads, DEV_MOCK_MEET_KEY, storedText(DEV_MOCK_MEET_KEY).pipe(Effect.catch(() => Effect.succeed(null)))).pipe(
+        Effect.map((stored) => {
+          known ??= { meet: stored };
+          return known.meet;
+        }),
+      ),
+);
+
+const remembering = (meet: string | null) =>
+  Effect.sync(() => {
+    known = { meet };
+  });
 
 export const isMockedMeet = (meet: MeetName): Effect.Effect<boolean> =>
-  __DEV__ ? Effect.promise(hydrate).pipe(Effect.map(() => mockedMeet === meet)) : Effect.succeed(false);
+  __DEV__ ? mockedMeet.pipe(Effect.map((mocked) => mocked === meet)) : Effect.succeed(false);
 
-export async function enableMockMeetData(meet: MeetName): Promise<void> {
-  if (!__DEV__) return;
-  hydrated = true;
-  mockedMeet = meet;
-  await AsyncStorage.setItem(DEV_MOCK_MEET_KEY, meet);
-}
+export const mockMeetEnabled = (meet: MeetName) =>
+  __DEV__ ? remembering(meet).pipe(Effect.andThen(storeText(DEV_MOCK_MEET_KEY, meet))) : Effect.void;
 
-export async function disableMockMeetData(): Promise<void> {
-  if (!__DEV__) return;
-  hydrated = true;
-  mockedMeet = null;
-  await AsyncStorage.removeItem(DEV_MOCK_MEET_KEY);
-}
+export const mockMeetDisabled = __DEV__
+  ? remembering(null).pipe(Effect.andThen(removeStored(DEV_MOCK_MEET_KEY)))
+  : Effect.void;
 
 const SESSION_TIMES: { start: string; weighIn: string }[] = [
   { start: '9:00 AM', weighIn: '7:00 AM' },

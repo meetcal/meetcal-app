@@ -1,8 +1,8 @@
 import {
-  disableMockMeetData,
-  enableMockMeetData,
   getMockAthletesWithSession,
   getMockSchedule,
+  mockMeetDisabled,
+  mockMeetEnabled,
 } from '@/config/dev-mock-meet';
 import type { MeetName } from '@/data/types/meet';
 import { scheduleResource } from '@/lib/database/schedule-resource';
@@ -20,10 +20,10 @@ const OTHER = 'Other Meet' as MeetName;
 describe('a meet mocked in development', () => {
   beforeEach(async () => {
     clearStorage();
-    await enableMockMeetData(MOCKED);
+    await promised(mockMeetEnabled(MOCKED));
   });
 
-  afterEach(disableMockMeetData);
+  afterEach(() => promised(mockMeetDisabled));
 
   it('shows its mock schedule, session athletes and start list without asking the server', async () => {
     const { transport } = installTransport(answer([]));

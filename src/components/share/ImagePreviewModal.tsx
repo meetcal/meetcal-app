@@ -1,10 +1,10 @@
 import { PreviewModalShell } from "@/components/share/PreviewModalShell";
 import { IconSymbol } from "@/components/ui/IconSymbol";
 import { ThemedText } from "@/components/ui/ThemedText";
-import { showToast } from "@/lib/toast";
-import { shareImageFile } from "@/lib/share-image";
+import { imageFileShared, imageShareFailureToasted } from "@/lib/share-image";
 import { useAppColors } from "@/hooks/useAppColors";
 import { ImagePreviewModalProps } from "@/types/start-list";
+import * as Effect from "effect/Effect";
 import React from "react";
 import { Image, Pressable, StyleSheet, View } from "react-native";
 import { Palette, SharePreviewPalette } from "@/constants/Palette";
@@ -65,15 +65,11 @@ export default function ImagePreviewModal({
     };
   }, [selectedOption?.uri]);
 
-  const handleShare = async () => {
+  const handleShare = () => {
     if (!selectedOption?.uri) return;
-
-    try {
-      await shareImageFile(selectedOption.uri, "Share Schedule");
-    } catch (error) {
-      console.error("Error sharing image:", error);
-      showToast({ type: "error", message: "Failed to share image" });
-    }
+    Effect.runFork(
+      imageFileShared(selectedOption.uri, "Share Schedule").pipe(Effect.catch(imageShareFailureToasted)),
+    );
   };
 
   return (

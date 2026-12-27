@@ -38,7 +38,7 @@ jest.mock("@/components/club-results/ClubRecapTopBar", () => ({ ClubRecapTopBar:
 jest.mock("@/components/club-results/RecapPreviewModal", () => ({ RecapPreviewModal: () => null }));
 jest.mock("@/components/club-results/ShareableRecapView", () => ({ ShareableRecapView: () => null }));
 jest.mock("@/hooks/useRecapEntryAnimation", () => ({ useRecapEntryAnimation: () => ({}) }));
-jest.mock("@/lib/share-image", () => ({ captureViewAsPng: jest.fn(), shareImageFile: jest.fn() }));
+jest.mock("@/lib/share-image", () => ({ viewCaptured: jest.fn(), imageFileShared: jest.fn() }));
 jest.mock("@/lib/posthog", () => ({ posthog: { capture: jest.fn() } }));
 jest.mock("@/contexts/ThemeContext", () => ({ useTheme: () => ({ currentTheme: "light" }) }));
 jest.mock("@/hooks/useScreenInsets", () => ({ useScreenHorizontalInsets: () => ({}) }));

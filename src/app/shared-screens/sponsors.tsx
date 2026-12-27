@@ -57,7 +57,7 @@ export default function SponsorsScreen() {
       sponsor_url: url,
     });
 
-    void openWebLink(url);
+    openWebLink(url);
   };
 
   return (
