@@ -1,6 +1,8 @@
 import { promised } from "@/lib/effects";
 import { deferred, flushPromises, until } from "@/test-support/async";
 
+jest.spyOn(globalThis, "fetch").mockReturnValue(new Promise(() => {}));
+
 const signal = (connected: boolean) => ({
   type: connected ? "wifi" : "none",
   details: null,
@@ -8,7 +10,13 @@ const signal = (connected: boolean) => ({
   isInternetReachable: connected,
 });
 
-type Signal = ReturnType<typeof signal>;
+type Signal = Omit<ReturnType<typeof signal>, "isInternetReachable"> & { isInternetReachable?: boolean };
+
+const unprobedSignal = (connected: boolean): Signal => ({
+  type: connected ? "wifi" : "none",
+  details: null,
+  isConnected: connected,
+});
 
 function loadRadio(connected: boolean, pending: Promise<Signal>[] = []) {
   jest.resetModules();
@@ -68,6 +76,46 @@ it("refreshes once when the implicit startup reads arrive after the first native
   await flushPromises();
   await expect(observe()).resolves.toBe(true);
   expect(native).toHaveBeenCalledTimes(3);
+});
+
+describe("while iOS has not finished its first reachability request", () => {
+  let cancelReachabilityTimers: () => Promise<void>;
+
+  function loadUnprobedRadio(connected: boolean, pending: Promise<Signal>[] = []) {
+    const radio = loadRadio(connected, pending);
+    radio.native.mockResolvedValue(unprobedSignal(connected));
+    cancelReachabilityTimers = () => {
+      radio.native.mockResolvedValue(unprobedSignal(false));
+      radio.changed(unprobedSignal(false));
+      return flushPromises();
+    };
+    return radio;
+  }
+
+  afterEach(() => cancelReachabilityTimers());
+
+  it.each([true, false])("rechecks a stale startup read that contradicts a %s event", async (connected) => {
+    const launch = deferred<Signal>();
+    const { changed, network } = loadUnprobedRadio(connected, [launch.promise, launch.promise]);
+    const shown = jest.fn();
+    const stop = network.watchNetworkStatus(shown);
+    changed(unprobedSignal(connected));
+    launch.resolve(unprobedSignal(!connected));
+    await flushPromises();
+    expect(shown).toHaveBeenLastCalledWith(connected);
+    await expect(promised(network.networkAvailable)).resolves.toBe(connected);
+    stop();
+  });
+
+  it("does not ask again when the first request only confirms the connection", async () => {
+    const { changed, native, network } = loadUnprobedRadio(true);
+    await flushPromises();
+    const startupReads = native.mock.calls.length;
+    changed(signal(true));
+    await flushPromises();
+    await expect(promised(network.networkAvailable)).resolves.toBe(true);
+    expect(native).toHaveBeenCalledTimes(startupReads);
+  });
 });
 
 it("takes the final native interface after NetInfo first updates reachability on the old interface", async () => {

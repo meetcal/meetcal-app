@@ -98,7 +98,7 @@ function supersedePendingReports() {
 function acceptStatus(state: NetInfoState) {
   staleReports.delete(state);
   const status = reachability(state);
-  const conflict = latest && latest.status !== status && latest.status !== 'unknown' && status !== 'unknown';
+  const conflict = latest && (latest.status === 'offline') !== (status === 'offline');
   releaseChecks(remember(status));
   if (conflict && startup === 'listening' && recent(startedAt) && !isOfflineModeSimulated()) {
     startup = 'checking';
