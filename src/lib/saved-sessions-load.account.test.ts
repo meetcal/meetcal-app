@@ -39,12 +39,13 @@ const settleOlderSessions = (phone: Phone) => {
   };
   return promised(storedSessionsSettled({ ...phone, getToken }, userId));
 };
+const editedLaterOnTheWatch = () => ({ editedAtMs: Date.now() + 60_000 });
 const writes: Record<string, (phone: Phone) => Promise<unknown>> = {
   save: (phone) => saveSession(phone, sessionNumbered(3)),
-  'save from the watch': (phone) => saveSession(phone, sessionNumbered(3), { editedAtMs: Date.now() }),
+  'save from the watch': (phone) => saveSession(phone, sessionNumbered(3), editedLaterOnTheWatch()),
   'save of athletes': (phone) => phone.bulk(2, 3),
   removal: (phone) => removeSession(phone, sessionNumbered(1).id),
-  'removal from the watch': (phone) => removeSession(phone, sessionNumbered(1).id, { editedAtMs: Date.now() }),
+  'removal from the watch': (phone) => removeSession(phone, sessionNumbered(1).id, editedLaterOnTheWatch()),
   reset: (phone) => resetAllSessions(phone, meet),
 };
 const scenarios: [string, Scenario][] = [
