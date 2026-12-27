@@ -1,4 +1,4 @@
-import { mockIsNetworkAvailable, onNetworkConfirmed } from "@/test-support/mocked-network";
+import { mockIsNetworkAvailable, onNetworkResolved } from "@/test-support/mocked-network";
 import React from "react";
 import { setItemAsync } from "expo-secure-store";
 import { Alert, AppState } from "react-native";
@@ -192,7 +192,7 @@ describe("useAuthGuard offline behavior", () => {
     });
     await flushEffects();
 
-    expect(captured?.requireAuth({ feature: "saved-sessions" })).toBe(true);
+    expect(captured?.requireAuth({ feature: "saved-sessions" })).toBe(status === false);
     expect(mockWrite).not.toHaveBeenCalled();
     expect(alertSpy).not.toHaveBeenCalled();
   });
@@ -215,12 +215,12 @@ describe("useAuthGuard offline behavior", () => {
     mockGetCachedAuthState.mockResolvedValue({ isSignedIn: true, timestamp: Date.now(), userId: "old" });
     mockIsNetworkAvailable.mockResolvedValueOnce(null).mockResolvedValue(true);
     const stop = jest.fn();
-    onNetworkConfirmed.mockReturnValueOnce(stop);
+    onNetworkResolved.mockReturnValueOnce(stop);
     let tree!: ReturnType<typeof create>;
     await act(async () => { tree = create(<Harness />); });
-    expect(captured?.authState).toBe(true);
+    expect(captured?.authState).toBeNull();
     expect(mockWrite).not.toHaveBeenCalled();
-    const confirm = onNetworkConfirmed.mock.calls[0]?.[0];
+    const confirm = onNetworkResolved.mock.calls[0]?.[0];
     if (!confirm) throw new Error("Missing connection listener");
     await act(async () => confirm());
     expect(captured?.authState).toBe(false);
@@ -369,7 +369,7 @@ describe("verified offline sign-in at app startup", () => {
     await act(async () => { tree = create(<Startup />); });
     expect(mockIsNetworkAvailable).toHaveBeenCalledTimes(1);
     expect(mockWrite).not.toHaveBeenCalled();
-    const confirm = onNetworkConfirmed.mock.calls[0]?.[0];
+    const confirm = onNetworkResolved.mock.calls[0]?.[0];
     if (!confirm) throw new Error("Missing connection listener");
     await act(async () => confirm());
     expect(writtenAuthState()).toMatchObject({ isSignedIn: true, userId: "current" });

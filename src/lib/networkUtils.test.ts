@@ -8,12 +8,14 @@ type NetInfoMock = {
   configure: jest.Mock;
   addEventListener: jest.Mock;
   fetch: jest.Mock;
+  refresh: jest.Mock;
   __listeners: Set<(state: State) => void>;
 };
 
 let NetInfo: NetInfoMock;
 let isOfflineModeSimulated: jest.Mock;
 let networkUtils: typeof import("@/lib/networkUtils");
+let appChanged: (state: string) => void;
 
 function loadModule() {
   jest.resetModules();
@@ -21,6 +23,9 @@ function loadModule() {
   jest.doMock("@/config/development", () => ({
     __esModule: true,
     isOfflineModeSimulated,
+  }));
+  jest.doMock("react-native", () => ({
+    AppState: { addEventListener: (_event: string, listener: typeof appChanged) => { appChanged = listener; } },
   }));
   NetInfo = require("@react-native-community/netinfo");
   networkUtils = require("@/lib/networkUtils");
@@ -37,6 +42,39 @@ afterEach(() => {
 });
 
 describe("the network subscription", () => {
+  it("refreshes a stale online sample natively even when NetInfo still has it cached", async () => {
+    const now = jest.spyOn(Date, "now").mockReturnValue(0);
+    report(ONLINE);
+    NetInfo.fetch.mockResolvedValue(ONLINE);
+    NetInfo.refresh.mockResolvedValue(OFFLINE);
+    now.mockReturnValue(3000);
+    await expect(confirmNetwork()).resolves.toBe(false);
+    expect(NetInfo.refresh).toHaveBeenCalledTimes(1);
+    expect(NetInfo.fetch).not.toHaveBeenCalled();
+  });
+
+  it("invalidates even a recent confirmation on return from the background", async () => {
+    report(ONLINE);
+    await expect(confirmNetwork()).resolves.toBe(true);
+    NetInfo.refresh.mockResolvedValue(OFFLINE);
+    appChanged("background");
+    expect(NetInfo.refresh).not.toHaveBeenCalled();
+    appChanged("active");
+    await expect(confirmNetwork()).resolves.toBe(false);
+    expect(NetInfo.refresh).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not restore a pre-background confirmation when a fresh check fails", async () => {
+    const old = deferred<State>();
+    NetInfo.refresh.mockReturnValueOnce(old.promise).mockRejectedValueOnce(new Error("no radio"));
+    const previous = confirmNetwork();
+    appChanged("active");
+    const current = confirmNetwork();
+    old.resolve(ONLINE);
+    await expect(Promise.all([previous, current])).resolves.toEqual([false, false]);
+    expect(NetInfo.refresh).toHaveBeenCalledTimes(2);
+  });
+
   it("starts after NetInfo is configured, which drops every earlier subscription", () => {
     expect(NetInfo.configure).toHaveBeenCalledTimes(1);
     expect(itemAt(NetInfo.configure.mock.invocationCallOrder, 0)).toBeLessThan(
@@ -45,7 +83,7 @@ describe("the network subscription", () => {
   });
 
   it("replaces a remembered offline answer the moment the connection returns", async () => {
-    NetInfo.fetch.mockResolvedValue({ isConnected: false, isInternetReachable: false });
+    NetInfo.refresh.mockResolvedValue({ isConnected: false, isInternetReachable: false });
     await expect(readNetwork()).resolves.toBe(false);
     for (const listener of NetInfo.__listeners) listener({ isConnected: true, isInternetReachable: true });
     await expect(readNetwork()).resolves.toBe(true);
@@ -53,13 +91,13 @@ describe("the network subscription", () => {
 
   it.each([true, false])("keeps a newer %s event for the current and next check when a pending read disagrees", async (connected) => {
     const answer = deferred<State>();
-    NetInfo.fetch.mockReturnValueOnce(answer.promise);
+    NetInfo.refresh.mockReturnValueOnce(answer.promise);
     const checking = readNetwork();
     report(connected ? ONLINE : OFFLINE);
     answer.resolve(connected ? OFFLINE : ONLINE);
     await expect(checking).resolves.toBe(connected);
     await expect(readNetwork()).resolves.toBe(connected);
-    expect(NetInfo.fetch).toHaveBeenCalledTimes(1);
+    expect(NetInfo.refresh).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -71,21 +109,21 @@ describe("networkAvailable", () => {
     isOfflineModeSimulated.mockReturnValue(true);
     await expect(readNetwork()).resolves.toBe(false);
     await expect(confirmNetwork()).resolves.toBe(false);
-    expect(NetInfo.fetch).not.toHaveBeenCalled();
+    expect(NetInfo.refresh).not.toHaveBeenCalled();
   });
 
   it("returns true when the network is reachable", async () => {
-    NetInfo.fetch.mockResolvedValue({ isInternetReachable: true });
+    NetInfo.refresh.mockResolvedValue({ isInternetReachable: true });
     await expect(readNetwork()).resolves.toBe(true);
   });
 
   it("returns false only when reachability is explicitly false", async () => {
-    NetInfo.fetch.mockResolvedValue({ isInternetReachable: false });
+    NetInfo.refresh.mockResolvedValue({ isInternetReachable: false });
     await expect(readNetwork()).resolves.toBe(false);
   });
 
   it("treats unknown (null) reachability as available", async () => {
-    NetInfo.fetch.mockResolvedValue({
+    NetInfo.refresh.mockResolvedValue({
       isConnected: true,
       isInternetReachable: null,
     });
@@ -95,23 +133,23 @@ describe("networkAvailable", () => {
     await expect(confirmNetwork()).resolves.toBe(true);
     report({ isConnected: false, isInternetReachable: true });
     await expect(confirmNetwork()).resolves.toBe(false);
-    expect(NetInfo.fetch).toHaveBeenCalledTimes(1);
+    expect(NetInfo.refresh).toHaveBeenCalledTimes(1);
   });
 
   it("does not treat a previously reachable network as confirmed after a failed read", async () => {
     const now = jest.spyOn(Date, "now").mockReturnValue(0);
     report(ONLINE);
     now.mockReturnValue(3000);
-    NetInfo.fetch.mockRejectedValueOnce(new Error("radio")).mockResolvedValueOnce(ONLINE);
+    NetInfo.refresh.mockRejectedValueOnce(new Error("radio")).mockResolvedValueOnce(ONLINE);
     await expect(Promise.all([readNetwork(), confirmNetwork()])).resolves.toEqual([true, false]);
-    expect(NetInfo.fetch).toHaveBeenCalledTimes(1);
+    expect(NetInfo.refresh).toHaveBeenCalledTimes(1);
     expect(console.error).toHaveBeenCalledTimes(1);
     await expect(confirmNetwork()).resolves.toBe(true);
-    expect(NetInfo.fetch).toHaveBeenCalledTimes(2);
+    expect(NetInfo.refresh).toHaveBeenCalledTimes(2);
   });
 
   it("returns false when the interface is down even if reachability is unknown", async () => {
-    NetInfo.fetch.mockResolvedValue({
+    NetInfo.refresh.mockResolvedValue({
       isConnected: false,
       isInternetReachable: null,
     });
@@ -120,21 +158,21 @@ describe("networkAvailable", () => {
 
   it("leaves a shared check running after a caller stops waiting", async () => {
     const answer = deferred<State>();
-    NetInfo.fetch.mockReturnValueOnce(answer.promise);
+    NetInfo.refresh.mockReturnValueOnce(answer.promise);
     const check = networkUtils.networkAvailable;
-    expect(NetInfo.fetch).not.toHaveBeenCalled();
+    expect(NetInfo.refresh).not.toHaveBeenCalled();
     const first = Effect.runFork(check);
     const other = readNetwork();
     await promised(Fiber.interrupt(first));
     answer.resolve(OFFLINE);
     await expect(other).resolves.toBe(false);
     await expect(readNetwork()).resolves.toBe(false);
-    expect(NetInfo.fetch).toHaveBeenCalledTimes(1);
+    expect(NetInfo.refresh).toHaveBeenCalledTimes(1);
   });
 
   it("checks again after the clock moves backwards", async () => {
     const now = jest.spyOn(Date, "now").mockReturnValue(5000);
-    NetInfo.fetch.mockResolvedValueOnce(OFFLINE).mockResolvedValueOnce(ONLINE);
+    NetInfo.refresh.mockResolvedValueOnce(OFFLINE).mockResolvedValueOnce(ONLINE);
     await expect(readNetwork()).resolves.toBe(false);
     now.mockReturnValue(1000);
     await expect(readNetwork()).resolves.toBe(true);
@@ -143,7 +181,7 @@ describe("networkAvailable", () => {
   it("releases everyone waiting on a stalled read when an event arrives and checks again after expiry", async () => {
     const now = jest.spyOn(Date, "now").mockReturnValue(0);
     const stale = deferred<State>();
-    NetInfo.fetch.mockReturnValueOnce(stale.promise).mockResolvedValueOnce(ONLINE);
+    NetInfo.refresh.mockReturnValueOnce(stale.promise).mockResolvedValueOnce(ONLINE);
     const original = Promise.all([readNetwork(), readNetwork()]);
     report(OFFLINE);
     await expect(original).resolves.toEqual([false, false]);
@@ -151,7 +189,7 @@ describe("networkAvailable", () => {
     now.mockReturnValue(3000);
     const fresh = readNetwork();
     try {
-      expect(NetInfo.fetch).toHaveBeenCalledTimes(2);
+      expect(NetInfo.refresh).toHaveBeenCalledTimes(2);
       await expect(fresh).resolves.toBe(true);
     } finally {
       stale.resolve(OFFLINE);
@@ -165,7 +203,7 @@ describe("networkAvailable", () => {
     try {
       if (!fallback) report(OFFLINE);
       await jest.advanceTimersByTimeAsync(3000);
-      NetInfo.fetch.mockReturnValueOnce(stale.promise).mockResolvedValueOnce(fallback ? OFFLINE : ONLINE);
+      NetInfo.refresh.mockReturnValueOnce(stale.promise).mockResolvedValueOnce(fallback ? OFFLINE : ONLINE);
       const checking = Promise.all([readNetwork(), readNetwork(), confirmNetwork()]);
       await jest.advanceTimersByTimeAsync(2999);
       expect(console.error).not.toHaveBeenCalled();
@@ -177,32 +215,32 @@ describe("networkAvailable", () => {
       stale.resolve(fallback ? ONLINE : OFFLINE);
       await jest.advanceTimersByTimeAsync(1);
       await expect(readNetwork()).resolves.toBe(!fallback);
-      expect(NetInfo.fetch).toHaveBeenCalledTimes(2);
+      expect(NetInfo.refresh).toHaveBeenCalledTimes(2);
     } finally {
       jest.useRealTimers();
     }
   });
 
   it("caches the result within the cache window", async () => {
-    NetInfo.fetch.mockResolvedValue({ isInternetReachable: true });
+    NetInfo.refresh.mockResolvedValue({ isInternetReachable: true });
     await readNetwork();
     await readNetwork();
-    expect(NetInfo.fetch).toHaveBeenCalledTimes(1);
+    expect(NetInfo.refresh).toHaveBeenCalledTimes(1);
   });
 
   it("re-fetches once the cache window has elapsed", async () => {
-    NetInfo.fetch.mockResolvedValue({ isInternetReachable: true });
+    NetInfo.refresh.mockResolvedValue({ isInternetReachable: true });
     const nowSpy = jest.spyOn(Date, "now");
     nowSpy.mockReturnValue(0);
     await readNetwork();
     nowSpy.mockReturnValue(5000);
     await readNetwork();
-    expect(NetInfo.fetch).toHaveBeenCalledTimes(2);
+    expect(NetInfo.refresh).toHaveBeenCalledTimes(2);
   });
 
   it("de-dupes concurrent checks into a single fetch", async () => {
     let resolveFetch: (state: { isInternetReachable: boolean }) => void;
-    NetInfo.fetch.mockReturnValue(
+    NetInfo.refresh.mockReturnValue(
       new Promise((resolve) => {
         resolveFetch = resolve;
       }),
@@ -213,32 +251,32 @@ describe("networkAvailable", () => {
     resolveFetch!({ isInternetReachable: true });
 
     await expect(Promise.all([first, second])).resolves.toEqual([true, true]);
-    expect(NetInfo.fetch).toHaveBeenCalledTimes(1);
+    expect(NetInfo.refresh).toHaveBeenCalledTimes(1);
   });
 
   it("assumes available when the check throws and there is no prior state", async () => {
-    NetInfo.fetch.mockRejectedValue(new Error("boom"));
+    NetInfo.refresh.mockRejectedValue(new Error("boom"));
     await expect(readNetwork()).resolves.toBe(true);
   });
 
   it("shares one failed read, reports it once and tries again on the next check", async () => {
     const failure = new Error("radio");
-    NetInfo.fetch.mockRejectedValueOnce(failure).mockResolvedValueOnce(OFFLINE);
+    NetInfo.refresh.mockRejectedValueOnce(failure).mockResolvedValueOnce(OFFLINE);
     await expect(Promise.all([readNetwork(), readNetwork()])).resolves.toEqual([true, true]);
     expect(console.error).toHaveBeenCalledTimes(1);
     expect(console.error).toHaveBeenCalledWith("Error checking network availability:", failure);
     await expect(readNetwork()).resolves.toBe(false);
-    expect(NetInfo.fetch).toHaveBeenCalledTimes(2);
+    expect(NetInfo.refresh).toHaveBeenCalledTimes(2);
   });
 
   it("falls back to the last known state when a later check throws", async () => {
     const nowSpy = jest.spyOn(Date, "now");
     nowSpy.mockReturnValue(0);
-    NetInfo.fetch.mockResolvedValue({ isInternetReachable: false });
+    NetInfo.refresh.mockResolvedValue({ isInternetReachable: false });
     await expect(readNetwork()).resolves.toBe(false);
 
     nowSpy.mockReturnValue(5000);
-    NetInfo.fetch.mockRejectedValue(new Error("boom"));
+    NetInfo.refresh.mockRejectedValue(new Error("boom"));
     await expect(readNetwork()).resolves.toBe(false);
   });
 });
@@ -256,7 +294,7 @@ const settleFirstCheck = () => readNetwork();
 
 describe("watchNetworkStatus", () => {
   it("reports the first check, then each change once", async () => {
-    NetInfo.fetch.mockResolvedValue(ONLINE);
+    NetInfo.refresh.mockResolvedValue(ONLINE);
     const listener = jest.fn();
     networkUtils.watchNetworkStatus(listener);
     expect(listener).not.toHaveBeenCalled();
@@ -269,7 +307,7 @@ describe("watchNetworkStatus", () => {
 
   it.each([true, false])("drops a first check of %s that arrives after an event", async (firstCheck) => {
     let finishCheck!: (state: State) => void;
-    NetInfo.fetch.mockReturnValue(new Promise((resolve) => { finishCheck = resolve; }));
+    NetInfo.refresh.mockReturnValue(new Promise((resolve) => { finishCheck = resolve; }));
     const listener = jest.fn();
     networkUtils.watchNetworkStatus(listener);
     report(firstCheck ? OFFLINE : ONLINE);
@@ -279,7 +317,7 @@ describe("watchNetworkStatus", () => {
   });
 
   it("reports nothing once stopped, the first check included", async () => {
-    NetInfo.fetch.mockResolvedValue(ONLINE);
+    NetInfo.refresh.mockResolvedValue(ONLINE);
     const listener = jest.fn();
     const listenersBefore = NetInfo.__listeners.size;
     const stop = networkUtils.watchNetworkStatus(listener);
@@ -305,7 +343,7 @@ describe("watchNetworkStatus", () => {
 
 it("reports the first confirmed connection without requiring an earlier disconnect", () => {
   const listener = jest.fn();
-  const stop = networkUtils.onNetworkConfirmed(listener);
+  const stop = networkUtils.onNetworkResolved(listener);
   report({ isConnected: true, isInternetReachable: null });
   expect(listener).not.toHaveBeenCalled();
   report(ONLINE);
@@ -313,6 +351,14 @@ it("reports the first confirmed connection without requiring an earlier disconne
   stop();
   report(ONLINE);
   expect(listener).toHaveBeenCalledTimes(1);
+});
+
+it("notifies an undecided account when the device reports offline", () => {
+  const listener = jest.fn();
+  const stop = networkUtils.onNetworkResolved(listener, null);
+  report({ isConnected: true, isInternetReachable: null }, OFFLINE);
+  expect(listener).toHaveBeenCalledTimes(1);
+  stop();
 });
 
 describe("onReconnect", () => {

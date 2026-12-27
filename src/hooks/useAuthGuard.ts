@@ -6,7 +6,7 @@ import { useNetworkConfirmationEpoch } from '@/hooks/useRetryOnReconnect';
 import { getCachedAuthState, refreshAuthCacheForVerifiedUser } from '@/lib/authCache';
 import { isMaestroE2E } from '@/lib/e2e';
 import { promised } from '@/lib/effects';
-import { networkConfirmed } from '@/lib/networkUtils';
+import { networkObserved } from '@/lib/networkUtils';
 import { showToast } from '@/lib/toast';
 import {
   authPendingReason,
@@ -22,12 +22,12 @@ export function useAuthGuard() {
   const [cachedIsSignedIn, setCachedIsSignedIn] = useState<boolean | null>(null);
   const [hasNetwork, setHasNetwork] = useState<boolean | null>(null);
   const [isCacheResolved, setIsCacheResolved] = useState(false);
-  const onlineEpoch = useNetworkConfirmationEpoch(isLoaded && hasNetwork === false);
+  const onlineEpoch = useNetworkConfirmationEpoch(isCacheResolved && isLoaded && hasNetwork !== true, hasNetwork);
 
   useEffect(() => {
     let cancelled = false;
 
-    const network = promised(networkConfirmed).catch(() => false);
+    const network = promised(networkObserved).catch(() => null);
     if (isLoaded) {
       void refreshAuthCacheForVerifiedUser(userId, () => network, () => !cancelled);
     }

@@ -1,7 +1,8 @@
-import { addEventListener, configure, fetch as fetchNetInfo, type NetInfoState } from '@react-native-community/netinfo';
+import { addEventListener, configure, refresh, type NetInfoState } from '@react-native-community/netinfo';
 import * as Deferred from 'effect/Deferred';
 import * as Effect from 'effect/Effect';
 import type * as Fiber from 'effect/Fiber';
+import { AppState } from 'react-native';
 
 import { isOfflineModeSimulated } from '@/config/development';
 import { joined, type Flights } from '@/lib/data/flights';
@@ -37,20 +38,21 @@ configure({
   useNativeReachability: true,
 });
 
-addEventListener((state) => {
-  const status = remember(reachability(state));
+function releaseChecks(status: Reachability) {
   const pending = nextStatus;
   nextStatus = Deferred.makeUnsafe<Reachability>();
   checks.clear();
   Deferred.doneUnsafe(pending, Effect.succeed(status));
-});
+}
 
-const checked = (previous: Observation | null) =>
-  attempting(() => fetchNetInfo()).pipe(
+addEventListener((state) => releaseChecks(remember(reachability(state))));
+
+const checked = (event: Deferred.Deferred<Reachability>) =>
+  attempting(refresh).pipe(
     Effect.map(reachability),
-    Effect.raceFirst(Deferred.await(nextStatus)),
+    Effect.raceFirst(Deferred.await(event)),
     Effect.timeout(REACHABILITY_TIMEOUT_MS),
-    Effect.map((status) => (latest && latest !== previous ? latest.status : remember(status))),
+    Effect.map((status) => (event === nextStatus ? remember(status) : latest?.status ?? 'unknown')),
     bugsAsFailures,
     Effect.catch(loggedAs(null, 'Error checking network availability:')),
   );
@@ -65,14 +67,22 @@ const networkStatus = Effect.suspend(() => {
     const age = Date.now() - latest.checkedAt;
     if (age >= 0 && age < NETWORK_CACHE_MS) return Effect.succeed(latest.status);
   }
-  return joined(checks, 'reachability', checked(latest));
+  return joined(checks, 'reachability', checked(nextStatus));
 });
 
 const available = (status: Reachability | null) => (status ?? latest?.status) !== 'offline';
-const confirmed = (status: Reachability | null) => status === 'online';
+const observed = (status: Reachability | null) => (status === null || status === 'unknown' ? null : status === 'online');
 
 export const networkAvailable = networkStatus.pipe(Effect.map(available));
-export const networkConfirmed = networkStatus.pipe(Effect.map(confirmed));
+export const networkObserved = networkStatus.pipe(Effect.map(observed));
+export const networkConfirmed = networkObserved.pipe(Effect.map((online) => online === true));
+
+AppState.addEventListener('change', (state) => {
+  if (state !== 'active') return;
+  latest = null;
+  releaseChecks('unknown');
+  Effect.runFork(networkStatus);
+});
 
 type NetworkListener = (online: boolean) => void;
 
@@ -114,9 +124,10 @@ export function watchNetworkStatus(listener: NetworkListener): () => void {
   return listen((status) => report(available(status)), initial);
 }
 
-export function onNetworkConfirmed(listener: () => void): () => void {
+export function onNetworkResolved(listener: () => void, previous: boolean | null = false): () => void {
   return listen((status) => {
-    if (confirmed(status)) listener();
+    const online = observed(status);
+    if (online !== null && online !== previous) listener();
   });
 }
 

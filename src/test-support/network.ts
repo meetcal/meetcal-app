@@ -1,7 +1,7 @@
 import * as NetInfo from '@react-native-community/netinfo';
 import type { NetInfoState } from '@react-native-community/netinfo';
 
-type NetInfoMock = { fetch: jest.Mock; __listeners: Set<(state: NetInfoState) => void> };
+type NetInfoMock = { fetch: jest.Mock; refresh: jest.Mock; __listeners: Set<(state: NetInfoState) => void> };
 
 const netInfo = NetInfo as unknown as NetInfoMock;
 
@@ -10,6 +10,7 @@ const DISCONNECTED = { isConnected: false, isInternetReachable: false, type: 'no
 
 export function setNetInfoState(state: NetInfoState): void {
   netInfo.fetch.mockResolvedValue(state);
+  netInfo.refresh.mockResolvedValue(state);
   for (const listener of [...netInfo.__listeners]) listener(state);
 }
 

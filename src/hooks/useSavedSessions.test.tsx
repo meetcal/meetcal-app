@@ -51,10 +51,10 @@ jest.mock("@clerk/expo", () => ({
 }));
 
 jest.mock("@/lib/networkUtils", () => {
-  const { onNetworkConfirmed, onReconnect } = jest.requireActual<typeof import("@/lib/networkUtils")>("@/lib/networkUtils");
+  const { onNetworkResolved, onReconnect } = jest.requireActual<typeof import("@/lib/networkUtils")>("@/lib/networkUtils");
   return {
     ...jest.requireActual("@/test-support/mocked-network"),
-    onNetworkConfirmed,
+    onNetworkResolved,
     onReconnect: (listener: () => void) => onReconnect(listener, { jitter: false }),
   };
 });
@@ -2278,6 +2278,31 @@ describe("signed-out Clerk and the cached user", () => {
     expect(hook.current.savedSessions).toEqual([]);
   });
 
+  it("keeps an unverified owner's sessions read-only until an explicit offline report", async () => {
+    mockClerkLoaded = true;
+    mockIsNetworkAvailable.mockResolvedValue(null);
+    const hook = await mountHook();
+    expect(hook.current.isUserConfirmed).toBe(false);
+    expect(hook.current.savedSessions).toHaveLength(1);
+    const stored = await AsyncStorage.getItem(SESSION_KEY);
+    const pending = await AsyncStorage.getItem(getSavedSessionsOutboxKey("user_1"));
+    await act(async () => {
+      expect(await hook.current.saveSession(makeSession("new"))).toBe(false);
+      expect(await hook.current.removeSession("Test-Meet-1-Red")).toBe(false);
+      expect(await hook.current.resetAllSessions()).toBe(false);
+    });
+    expect(await AsyncStorage.getItem(SESSION_KEY)).toBe(stored);
+    expect(await AsyncStorage.getItem(getSavedSessionsOutboxKey("user_1"))).toBe(pending);
+    expect(mockPutSavedSession).not.toHaveBeenCalled();
+    expect(mockDeleteSavedSession).not.toHaveBeenCalled();
+    mockIsNetworkAvailable.mockResolvedValue(false);
+    await act(async () => setConnected(false));
+    await flushEffects();
+    expect(hook.current.isUserConfirmed).toBe(true);
+    await act(async () => { expect(await hook.current.saveSession(makeSession("new"))).toBe(true); });
+    expect(await AsyncStorage.getItem(getSavedSessionsOutboxKey("user_1"))).not.toBe(pending);
+  });
+
   it("blanks a deleted account's sessions and widget at once, even offline with the cached user active (#250)", async () => {
     mockIsNetworkAvailable.mockResolvedValue(false);
     mockClerkLoaded = true;
@@ -2386,8 +2411,15 @@ describe("session reminders follow the saved list", () => {
       expect(cancelNotification).not.toHaveBeenCalled();
       expect(hook.current).toMatchObject({ userId: null, isLoading: false, isUserConfirmed: false });
 
+      mockIsNetworkAvailable.mockResolvedValue(null);
       mockClerkLoaded = true;
       await hook.rerender();
+      expect(hook.current.isUserConfirmed).toBe(false);
+      expect(cancelNotification).not.toHaveBeenCalled();
+
+      mockIsNetworkAvailable.mockResolvedValue(true);
+      await act(async () => setConnected(true));
+      await flushEffects();
       expect(hook.current.isUserConfirmed).toBe(true);
       expect(cancelNotification).toHaveBeenCalledWith("Test-Meet-1-Red");
     } finally {

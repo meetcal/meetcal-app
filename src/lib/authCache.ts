@@ -79,7 +79,7 @@ export async function cacheAuthState(
 
 export async function refreshAuthCacheForVerifiedUser(
   userId: string | null,
-  isOnline: () => Promise<boolean>,
+  isOnline: () => Promise<boolean | null>,
   isCurrent: () => boolean = () => true,
 ): Promise<void> {
   if (userId === '') return;
