@@ -17,10 +17,11 @@ export function useStorageUser(
 } {
   const [storageUserId, setStorageUserId] = useState<string | null>(null);
   const [hasResolvedUser, setHasResolvedUser] = useState(false);
-  const [connection, setConnection] = useState<boolean | null>(null);
-  const isSignedOut = !clerkUserId && isClerkLoaded && connection === true;
+  const [observed, setObserved] = useState<{ online: boolean | null; epoch: number }>({ online: null, epoch: 0 });
+  const isSignedOut = !clerkUserId && isClerkLoaded && observed.online === true;
+  const onlineEpoch = useNetworkConfirmationEpoch(!clerkUserId && isClerkLoaded && hasResolvedUser && !isSignedOut, observed.online);
+  const connection = observed.epoch === onlineEpoch ? observed.online : null;
   const canEdit = Boolean(clerkUserId) || canUseCachedSignIn(isClerkLoaded, connection);
-  const onlineEpoch = useNetworkConfirmationEpoch(!clerkUserId && isClerkLoaded && hasResolvedUser && !isSignedOut, connection);
 
   useEffect(() => {
     let cancelled = false;
@@ -29,7 +30,7 @@ export function useStorageUser(
       if (clerkUserId) {
         if (!cancelled) {
           setStorageUserId(clerkUserId);
-          setConnection(null);
+          setObserved({ online: null, epoch: onlineEpoch });
           setHasResolvedUser(true);
         }
         return;
@@ -52,7 +53,7 @@ export function useStorageUser(
               : null,
         }),
       );
-      setConnection(hasNetwork);
+      setObserved({ online: hasNetwork, epoch: onlineEpoch });
       setHasResolvedUser(true);
     };
 

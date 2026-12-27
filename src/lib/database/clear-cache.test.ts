@@ -65,8 +65,17 @@ describe("clearCachedMeetData", () => {
     jest.restoreAllMocks();
   });
 
-  it.each([false, null])("refuses to delete any download without confirmed connectivity (%s)", async (status) => {
-    mockIsNetworkAvailable.mockResolvedValue(status);
+  it("reports an inconclusive check as a failure without claiming the device is offline", async () => {
+    mockIsNetworkAvailable.mockResolvedValue(null);
+    await seedDownloads();
+    const d = deps();
+    await expect(clearCachedMeetData(d)).rejects.toMatchObject({ _tag: "ConnectionUnconfirmed" });
+    await expect(AsyncStorage.getItem(HISTORY_KEY)).resolves.toBe("blob");
+    expect(d.refreshAvailableMeets).not.toHaveBeenCalled();
+  });
+
+  it("refuses offline without deleting any download", async () => {
+    mockIsNetworkAvailable.mockResolvedValue(false);
     await seedDownloads();
     const d = deps();
 

@@ -1,3 +1,4 @@
+import * as Data from 'effect/Data';
 import * as Effect from 'effect/Effect';
 import * as Result from 'effect/Result';
 
@@ -13,7 +14,9 @@ import { downloadsToRefresh, savedMeetDownloads } from '@/lib/database/downloade
 import { captureClearEpoch } from '@/lib/database/offline-clears';
 import { attempting, promised, thrownError } from '@/lib/effects';
 import { totalTally } from '@/lib/device-storage';
-import { networkConfirmed } from '@/lib/networkUtils';
+import { networkObserved } from '@/lib/networkUtils';
+
+class ConnectionUnconfirmed extends Data.TaggedError('ConnectionUnconfirmed')<{ message: string }> {}
 
 export type ClearCacheOutcome =
   | { status: 'cleared' }
@@ -55,7 +58,9 @@ const cacheClearedAndRefilled = Effect.fnUntraced(function* (deps: ClearCacheDep
 });
 
 const cacheCleared = Effect.fnUntraced(function* (deps: ClearCacheDeps) {
-  if (!(yield* networkConfirmed)) return { status: 'offline' } satisfies ClearCacheOutcome;
+  const online = yield* networkObserved;
+  if (online === null) return yield* Effect.fail(new ConnectionUnconfirmed({ message: 'Could not confirm connectivity before clearing cached meet data' }));
+  if (!online) return { status: 'offline' } satisfies ClearCacheOutcome;
   return yield* withOfflineBulk('delete', Effect.scoped(cacheClearedAndRefilled(deps)), () => Effect.succeed({ status: 'busy' } satisfies ClearCacheOutcome));
 });
 

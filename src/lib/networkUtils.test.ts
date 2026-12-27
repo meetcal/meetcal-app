@@ -16,10 +16,13 @@ let NetInfo: NetInfoMock;
 let isOfflineModeSimulated: jest.Mock;
 let networkUtils: typeof import("@/lib/networkUtils");
 let appChanged: (state: string) => void;
+let ping: jest.Mock;
 
 function loadModule() {
   jest.resetModules();
   isOfflineModeSimulated = jest.fn(() => false);
+  ping = jest.fn().mockResolvedValue(1);
+  jest.doMock("@/lib/api/transport", () => ({ ...jest.requireActual("@/lib/api/transport"), callApi: ping }));
   jest.doMock("@/config/development", () => ({
     __esModule: true,
     isOfflineModeSimulated,
@@ -103,6 +106,83 @@ describe("the network subscription", () => {
 
 const readNetwork = () => promised(networkUtils.networkAvailable);
 const confirmNetwork = () => promised(networkUtils.networkConfirmed);
+const observeNetwork = () => promised(networkUtils.networkObserved);
+
+describe("confirmation before account changes and cache clears", () => {
+  it("keeps ordinary requests independent and shares a short-lived unauthenticated ping for decisions", async () => {
+    const now = jest.spyOn(Date, "now").mockReturnValue(0);
+    report(ONLINE);
+    await expect(readNetwork()).resolves.toBe(true);
+    expect(ping).not.toHaveBeenCalled();
+    await expect(Promise.all([observeNetwork(), confirmNetwork()])).resolves.toEqual([true, true]);
+    now.mockReturnValue(2999);
+    await expect(confirmNetwork()).resolves.toBe(true);
+    expect(ping).toHaveBeenCalledTimes(1);
+    expect(ping).toHaveBeenCalledWith({ kind: "query", path: "/ping", fn: "system:ping", args: {}, signal: expect.anything() });
+    now.mockReturnValue(3000);
+    NetInfo.refresh.mockResolvedValue(ONLINE);
+    ping.mockResolvedValueOnce(0);
+    await expect(observeNetwork()).resolves.toBeNull();
+    expect(ping).toHaveBeenCalledTimes(2);
+    await expect(confirmNetwork()).resolves.toBe(true);
+    expect(ping).toHaveBeenCalledTimes(3);
+  });
+
+  it("does not trust a pre-background answer re-emitted by a queued native refresh", async () => {
+    const old = deferred<State>();
+    NetInfo.refresh.mockReturnValue(old.promise.then((state) => {
+      report(state);
+      return state;
+    }));
+    const previous = confirmNetwork();
+    report(OFFLINE);
+    await expect(previous).resolves.toBe(false);
+    appChanged("active");
+    ping.mockRejectedValueOnce(new Error("server unavailable"));
+    const current = observeNetwork();
+    old.resolve(ONLINE);
+    await expect(current).resolves.toBeNull();
+    expect(ping).toHaveBeenCalledTimes(1);
+  });
+
+  it("requires the server to answer again when a foreground refresh carries an old positive", async () => {
+    report(ONLINE);
+    await expect(confirmNetwork()).resolves.toBe(true);
+    NetInfo.refresh.mockResolvedValue(ONLINE);
+    ping.mockRejectedValueOnce(new Error("no internet"));
+    appChanged("active");
+    await expect(confirmNetwork()).resolves.toBe(false);
+    expect(ping).toHaveBeenCalledTimes(2);
+  });
+
+  it("aborts a pending ping on disconnect and discards a late success", async () => {
+    const stale = deferred<number>();
+    ping.mockReturnValueOnce(stale.promise);
+    report(ONLINE);
+    const checking = observeNetwork();
+    report(OFFLINE);
+    await expect(checking).resolves.toBe(false);
+    expect(ping).toHaveBeenCalledWith(expect.objectContaining({ signal: expect.objectContaining({ aborted: true }) }));
+    stale.resolve(1);
+    report(ONLINE);
+    await expect(confirmNetwork()).resolves.toBe(true);
+    expect(ping).toHaveBeenCalledTimes(2);
+  });
+
+  it("leaves a silent server unconfirmed and aborts the probe after three seconds", async () => {
+    jest.useFakeTimers();
+    try {
+      report(ONLINE);
+      ping.mockReturnValueOnce(deferred<number>().promise);
+      const pending = observeNetwork();
+      await jest.advanceTimersByTimeAsync(3000);
+      await expect(pending).resolves.toBeNull();
+      expect(ping).toHaveBeenCalledWith(expect.objectContaining({ signal: expect.objectContaining({ aborted: true }) }));
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+});
 
 describe("networkAvailable", () => {
   it("short-circuits to false when offline mode is simulated", async () => {

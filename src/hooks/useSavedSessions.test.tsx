@@ -2301,6 +2301,19 @@ describe("signed-out Clerk and the cached user", () => {
     expect(hook.current.isUserConfirmed).toBe(true);
     await act(async () => { expect(await hook.current.saveSession(makeSession("new"))).toBe(true); });
     expect(await AsyncStorage.getItem(getSavedSessionsOutboxKey("user_1"))).not.toBe(pending);
+    const offlineEdits = await AsyncStorage.getItem(getSavedSessionsOutboxKey("user_1"));
+    const checking = deferred<null>();
+    mockIsNetworkAvailable.mockReturnValue(checking.promise);
+    await act(async () => setConnected(null));
+    expect(hook.current.isUserConfirmed).toBe(false);
+    await act(async () => { expect(await hook.current.removeSession("new")).toBe(false); });
+    await act(async () => checking.resolve(null));
+    expect(hook.current.isUserConfirmed).toBe(false);
+    expect(await AsyncStorage.getItem(getSavedSessionsOutboxKey("user_1"))).toBe(offlineEdits);
+    mockIsNetworkAvailable.mockResolvedValue(false);
+    await act(async () => setConnected(false));
+    await flushEffects();
+    expect(hook.current.isUserConfirmed).toBe(true);
   });
 
   it("blanks a deleted account's sessions and widget at once, even offline with the cached user active (#250)", async () => {

@@ -20,9 +20,10 @@ export function useAuthGuard() {
   const userId = user?.id ?? null;
   const router = useRouter();
   const [cachedIsSignedIn, setCachedIsSignedIn] = useState<boolean | null>(null);
-  const [hasNetwork, setHasNetwork] = useState<boolean | null>(null);
-  const [isCacheResolved, setIsCacheResolved] = useState(false);
-  const onlineEpoch = useNetworkConfirmationEpoch(isCacheResolved && isLoaded && hasNetwork !== true, hasNetwork);
+  const [observed, setObserved] = useState<boolean | null>(null);
+  const [resolvedEpoch, setResolvedEpoch] = useState<number | null>(null);
+  const onlineEpoch = useNetworkConfirmationEpoch(resolvedEpoch !== null && isLoaded && observed !== true, observed);
+  const hasNetwork = resolvedEpoch === onlineEpoch ? observed : null;
 
   useEffect(() => {
     let cancelled = false;
@@ -39,8 +40,8 @@ export function useAuthGuard() {
       ]);
       if (cancelled) return;
       setCachedIsSignedIn(cachedState?.isSignedIn ?? null);
-      setHasNetwork(online);
-      setIsCacheResolved(true);
+      setObserved(online);
+      setResolvedEpoch(onlineEpoch);
     }
 
     void loadCachedAuthAndNetwork();
@@ -55,7 +56,7 @@ export function useAuthGuard() {
     isLoaded,
     cachedIsSignedIn,
     hasNetwork,
-    isCacheResolved,
+    isCacheResolved: resolvedEpoch !== null,
   });
 
   const notifyAuthPending = useCallback(() => {

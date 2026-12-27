@@ -5,6 +5,7 @@ import type * as Fiber from 'effect/Fiber';
 import { AppState } from 'react-native';
 
 import { isOfflineModeSimulated } from '@/config/development';
+import { callApi, SERVER_PING } from '@/lib/api/transport';
 import { joined, type Flights } from '@/lib/data/flights';
 import { loggedAs } from '@/lib/device-storage';
 import { attempting, bugsAsFailures, bugsReported } from '@/lib/effects';
@@ -25,10 +26,27 @@ type Observation = { status: Reachability; checkedAt: number };
 let latest: Observation | null = null;
 let nextStatus = Deferred.makeUnsafe<Reachability>();
 const checks: Flights<Reachability | null, never> = new Map();
+const confirmations: Flights<boolean | null, never> = new Map();
+let confirmedAt: number | null = null;
+let confirmationLost = Deferred.makeUnsafe<boolean | null>();
+
+function forgetConfirmation(status: Reachability) {
+  confirmedAt = null;
+  const pending = confirmationLost;
+  confirmationLost = Deferred.makeUnsafe<boolean | null>();
+  confirmations.clear();
+  Deferred.doneUnsafe(pending, Effect.succeed(status === 'offline' ? false : null));
+}
 
 function remember(status: Reachability): Reachability {
   latest = { status, checkedAt: Date.now() };
+  if (status !== 'online') forgetConfirmation(status);
   return status;
+}
+
+function recent(checkedAt: number): boolean {
+  const age = Date.now() - checkedAt;
+  return age >= 0 && age < NETWORK_CACHE_MS;
 }
 
 configure({
@@ -63,10 +81,7 @@ const networkStatus = Effect.suspend(() => {
     return Effect.succeed('offline' as const);
   }
 
-  if (latest) {
-    const age = Date.now() - latest.checkedAt;
-    if (age >= 0 && age < NETWORK_CACHE_MS) return Effect.succeed(latest.status);
-  }
+  if (latest && recent(latest.checkedAt)) return Effect.succeed(latest.status);
   return joined(checks, 'reachability', checked(nextStatus));
 });
 
@@ -74,12 +89,34 @@ const available = (status: Reachability | null) => (status ?? latest?.status) !=
 const observed = (status: Reachability | null) => (status === null || status === 'unknown' ? null : status === 'online');
 
 export const networkAvailable = networkStatus.pipe(Effect.map(available));
-export const networkObserved = networkStatus.pipe(Effect.map(observed));
+
+const serverReached = (lost: Deferred.Deferred<boolean | null>) =>
+  Effect.tryPromise((signal) => callApi({ ...SERVER_PING, signal })).pipe(
+    Effect.timeout(REACHABILITY_TIMEOUT_MS),
+    Effect.map((answer) => (answer === 1 ? true : null)),
+    Effect.raceFirst(Deferred.await(lost)),
+    Effect.map((online) => {
+      if (lost !== confirmationLost) return latest?.status === 'offline' ? false : null;
+      if (online) confirmedAt = Date.now();
+      return online;
+    }),
+    bugsAsFailures,
+    Effect.catch(loggedAs(null, 'Could not confirm connectivity to MeetCal:')),
+  );
+
+export const networkObserved = networkStatus.pipe(
+  Effect.flatMap((status) => {
+    if (status !== 'online') return Effect.succeed(observed(status));
+    if (confirmedAt !== null && recent(confirmedAt)) return Effect.succeed(true);
+    return joined(confirmations, 'ping', serverReached(confirmationLost));
+  }),
+);
 export const networkConfirmed = networkObserved.pipe(Effect.map((online) => online === true));
 
 AppState.addEventListener('change', (state) => {
   if (state !== 'active') return;
   latest = null;
+  forgetConfirmation('unknown');
   releaseChecks('unknown');
   Effect.runFork(networkStatus);
 });
@@ -124,10 +161,10 @@ export function watchNetworkStatus(listener: NetworkListener): () => void {
   return listen((status) => report(available(status)), initial);
 }
 
-export function onNetworkResolved(listener: () => void, previous: boolean | null = false): () => void {
+export function onNetworkResolved(listener: () => void, previous?: boolean | null): () => void {
   return listen((status) => {
     const online = observed(status);
-    if (online !== null && online !== previous) listener();
+    if (previous === undefined ? online === true : online !== previous) listener();
   });
 }
 

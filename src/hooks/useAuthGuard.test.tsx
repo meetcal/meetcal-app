@@ -229,6 +229,24 @@ describe("useAuthGuard offline behavior", () => {
     await act(async () => tree.unmount());
   });
 
+  it("stops using offline permission while a new connection is being checked", async () => {
+    mockUseUser.mockReturnValue({ user: null, isLoaded: true } as ReturnType<typeof useUser>);
+    mockGetCachedAuthState.mockResolvedValue({ isSignedIn: true, timestamp: Date.now(), userId: "cached" });
+    const checking = deferred<null>();
+    mockIsNetworkAvailable.mockResolvedValueOnce(false).mockReturnValueOnce(checking.promise);
+    let tree!: ReturnType<typeof create>;
+    await act(async () => { tree = create(<Harness />); });
+    expect(captured?.authState).toBe(true);
+    const retry = onNetworkResolved.mock.calls[0]?.[0];
+    if (!retry) throw new Error("Missing connection listener");
+    await act(async () => retry());
+    expect(captured?.authState).toBeNull();
+    await act(async () => checking.resolve(null));
+    expect(captured?.authState).toBeNull();
+    expect(mockWrite).not.toHaveBeenCalled();
+    await act(async () => tree.unmount());
+  });
+
   it("sends the Sign In button to the typed sign-in route with the return path", async () => {
     mockUseUser.mockReturnValue({ user: null, isLoaded: true } as any);
     mockGetCachedAuthState.mockResolvedValue(null);
