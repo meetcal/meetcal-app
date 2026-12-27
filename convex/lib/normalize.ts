@@ -25,18 +25,7 @@ export function athleteGenderLabel(stored: string): string {
   return gender;
 }
 
-const AGE_CODES = new Map([
-  ['u13', 'U13'],
-  ['u15', 'U15'],
-  ['u17', 'U17'],
-  ['u20', 'U20'],
-  ['u25', 'U25'],
-]);
-
-export function normalizeAgeCategory(value: string): string {
-  const normalized = titleCase(value);
-  return AGE_CODES.get(normalized.toLowerCase()) ?? normalized;
-}
+export const normalizeAgeCategory = (value: string): string => titleCase(value);
 
 export function normalizeFederation(value: string): string {
   const normalized = value.trim();

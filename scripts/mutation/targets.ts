@@ -44,7 +44,12 @@ export const MUTATION_TARGETS: Readonly<Record<MutationArea, Readonly<Record<str
   backend: {
     'convex/lib/plausible.ts': ['convex-tests/plausible.test.ts', 'convex-tests/sharedReaders.test.ts'],
     'convex/lib/etag.ts': ['convex-tests/etag.property.test.ts', 'convex-tests/conditionalMeetReads.test.ts'],
-    'convex/lib/normalize.ts': ['convex-tests/normalize.test.ts', 'convex-tests/normalize.property.test.ts'],
+    'convex/lib/normalize.ts': [
+      'convex-tests/normalize.test.ts',
+      'convex-tests/normalize.property.test.ts',
+      'convex-tests/scrapers/bwlQualifyingTotals.test.ts',
+      'convex-tests/scrapers/wchRecords.test.ts',
+    ],
     'convex/lib/names.ts': ['convex-tests/names.property.test.ts', 'convex-tests/normalize.test.ts', 'convex-tests/search.test.ts'],
   },
 };
