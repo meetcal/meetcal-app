@@ -5,6 +5,7 @@ import { ThemedText } from "@/components/ui/ThemedText";
 import { ThemedView } from "@/components/ui/ThemedView";
 import { useAppColors } from "@/hooks/useAppColors";
 import { SUBMIT_MEET_ROUTE } from "@/lib/meet-submission";
+import { tokenBelongsTo } from "@/lib/token-claims";
 import { useScreenHorizontalInsets } from "@/hooks/useScreenInsets";
 import { useAuthGuard } from "@/hooks/useAuthGuard";
 import { returnToOrigin } from "@/utils/returnToOrigin";
@@ -49,7 +50,10 @@ export default function SubmitMeetScreen() {
       ) : (
         <SubmitMeetForm
           key={ownerId}
-          canSend={() => requireAuth({ feature: submissionSignIn.feature, returnPath: submissionSignIn.from })}
+          canSend={(token) =>
+            requireAuth({ feature: submissionSignIn.feature, returnPath: submissionSignIn.from }) &&
+            (token === undefined || (ownerId !== null && tokenBelongsTo(token, ownerId)))
+          }
           onDone={() => returnToOrigin(router, undefined)}
           bottomInset={Math.max(40, insets.bottom + 24)}
         />

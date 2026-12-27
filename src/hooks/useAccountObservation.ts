@@ -3,7 +3,7 @@ import * as Effect from 'effect/Effect';
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 
 import { useNetworkConfirmationEpoch } from '@/hooks/useRetryOnReconnect';
-import { authHintForDisplay, authSignedOut, verifiedAuthCached, type AuthCacheData } from '@/lib/authCache';
+import { authHintForDisplay, authSignedOut, signOutRetried, verifiedAuthCached, type AuthCacheData } from '@/lib/authCache';
 import { hintRemainingMs, signedInHintId } from '@/lib/auth-hint';
 import { viewAtom } from '@/lib/data/view-atom';
 import { bugsReported } from '@/lib/effects';
@@ -12,13 +12,14 @@ import { resolveStorageUserId } from '@/lib/saved-sessions-user';
 
 type Observation = {
   userId: string | null | undefined;
+  loaded: boolean;
   hint: AuthCacheData | null;
   readOnly: boolean;
   online: boolean | null;
   epoch: number;
 };
 
-const UNCHECKED: Observation = { userId: undefined, hint: null, readOnly: false, online: null, epoch: -1 };
+const UNCHECKED: Observation = { userId: undefined, loaded: false, hint: null, readOnly: false, online: null, epoch: -1 };
 const subscribe = (changed: () => void) => authSignedOut.subscribe(changed);
 const hasSignedOut = () => authSignedOut.value;
 
@@ -47,13 +48,15 @@ export function useAccountObservation(userId: string | null, loaded: boolean, pu
   const prior = useRef<AuthCacheData | null>(null);
   const current = !signedOut && answer.userId === userId ? answer : null;
   const needsAccount = !signedOut && (purpose === 'guard' || !userId);
-  const observed = current?.online ?? null;
-  const epoch = useNetworkConfirmationEpoch(needsAccount && loaded && observed !== true, observed);
+  const observed = current?.loaded === loaded ? current.online : null;
+  const waiting = loaded ? observed !== true : current?.readOnly === true;
+  const epoch = useNetworkConfirmationEpoch(needsAccount && waiting, observed);
 
   useEffect(() => {
     if (userId || signedOut) prior.current = null;
     if (!needsAccount) {
       setAnswer(UNCHECKED);
+      if (signedOut && purpose === 'guard') Effect.runFork(signOutRetried);
       return;
     }
     let active = true;
@@ -69,7 +72,7 @@ export function useAccountObservation(userId: string | null, loaded: boolean, pu
       const [cache, online] = yield* Effect.all([read, connection], { concurrency: 2 });
       if (!active) return;
       prior.current = !userId && !(loaded && online) ? cache.hint : null;
-      setAnswer({ userId, hint: prior.current, readOnly: cache.readOnly, online, epoch });
+      setAnswer({ userId, loaded, hint: prior.current, readOnly: cache.readOnly, online, epoch });
     });
     const fiber = Effect.runFork(check.pipe(bugsReported('Error checking the cached sign-in:')));
     return () => {

@@ -11,13 +11,15 @@ import {
   MAX_MEET_SUBMISSION_FILES,
   MEET_SUBMISSION_PICKER_TYPES,
   meetSubmissionErrorMessage,
+  meetSubmissionRequests,
+  MEET_SUBMISSION_SIGN_IN_REQUIRED,
   noMeetSubmissionTries,
   sendMeetSubmission,
   type PickedFile,
 } from "@/lib/meet-submission";
 import { useAuth, useUser } from "@clerk/expo";
 import * as DocumentPicker from "expo-document-picker";
-import React, { useRef, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { Pressable, ScrollView, StyleSheet, TextInput, View } from "react-native";
 
 type Status =
@@ -32,7 +34,7 @@ function formatSize(bytes: number | null): string {
 }
 
 type SubmitMeetFormProps = {
-  canSend: () => boolean;
+  canSend: (token?: string) => boolean;
   onDone: () => void;
   bottomInset: number;
 };
@@ -49,6 +51,8 @@ export function SubmitMeetForm({ canSend, onDone, bottomInset }: SubmitMeetFormP
   const [status, setStatus] = useState<Status>({ kind: "editing" });
   const sendingRef = useRef(false);
   const triesRef = useRef(noMeetSubmissionTries());
+
+  useEffect(() => () => { sendingRef.current = false; }, []);
 
   const isSending = status.kind === "sending";
 
@@ -93,8 +97,9 @@ export function SubmitMeetForm({ canSend, onDone, bottomInset }: SubmitMeetFormP
     setStatus({ kind: "sending", file: 0, total: checked.value.files.length });
     try {
       const token = await getToken();
-      if (!token) {
-        setError("Sign in again to send this meet.");
+      if (!sendingRef.current) return;
+      if (!token || !canSend(token)) {
+        setError(MEET_SUBMISSION_SIGN_IN_REQUIRED);
         setStatus({ kind: "editing" });
         return;
       }
@@ -104,6 +109,7 @@ export function SubmitMeetForm({ canSend, onDone, bottomInset }: SubmitMeetFormP
         user?.primaryEmailAddress?.emailAddress ?? null,
         triesRef.current,
         (file, total) => setStatus({ kind: "sending", file, total }),
+        meetSubmissionRequests(() => sendingRef.current && canSend(token)),
       );
       setStatus({ kind: "sent" });
     } catch (sendError) {

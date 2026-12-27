@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { AppState } from "react-native";
 
 import { useNetworkConfirmationEpoch } from "@/hooks/useRetryOnReconnect";
-import { verifiedAuthCached } from "@/lib/authCache";
+import { signOutRetried, verifiedAuthCached } from "@/lib/authCache";
 import { bugsReported } from "@/lib/effects";
 import { networkConfirmed } from "@/lib/networkUtils";
 
@@ -15,14 +15,13 @@ export function useVerifiedAuthCache(): void {
   const onlineEpoch = useNetworkConfirmationEpoch(Boolean(userId) && waiting);
 
   useEffect(() => {
-    if (!userId) return;
     let cancelled = false;
     const connection = networkConfirmed.pipe(
       Effect.tap((online) => Effect.sync(() => {
         if (!cancelled) setWaiting(!online);
       })),
     );
-    const refresh = verifiedAuthCached(userId, connection, () => !cancelled).pipe(
+    const refresh = (userId ? verifiedAuthCached(userId, connection, () => !cancelled) : signOutRetried).pipe(
       bugsReported("Error refreshing the cached sign-in:"),
     );
     let running = Effect.runFork(refresh);

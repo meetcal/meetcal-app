@@ -23,6 +23,7 @@ let clearFailed = false;
 const signedOut = AtomRef.make(false);
 export const authSignedOut: AtomRef.ReadonlyRef<boolean> = signedOut;
 let latestDecision = 0;
+let pendingSignOut = false;
 
 export interface AuthCacheData {
   isSignedIn: boolean;
@@ -61,12 +62,18 @@ function beginMutation() {
 
 function recordDecision(isSignedIn: boolean) {
   pendingVerification = undefined;
+  pendingSignOut = false;
   latestDecision += 1;
   if (!isSignedIn) signedOut.set(true);
   return latestDecision;
 }
 
-const saveHint = (data: AuthCacheData) => storage(() => SecureStore.setItemAsync(AUTH_CACHE_KEY, JSON.stringify(data)));
+const saveHint = (data: AuthCacheData, decision?: number) =>
+  storage(() => SecureStore.setItemAsync(AUTH_CACHE_KEY, JSON.stringify(data))).pipe(
+    Effect.tapError(() => Effect.sync(() => {
+      if (!data.isSignedIn && decision === latestDecision) pendingSignOut = true;
+    })),
+  );
 
 const authStateCached = Effect.fnUntraced(function* (isSignedIn: boolean, userId?: string) {
   const decision = recordDecision(isSignedIn);
@@ -76,7 +83,7 @@ const authStateCached = Effect.fnUntraced(function* (isSignedIn: boolean, userId
     if (signature !== lastPersistedSignature || age < 0 || age >= CACHE_REFRESH_INTERVAL_MS) {
       beginMutation();
       const data: AuthCacheData = { isSignedIn, timestamp: Date.now(), userId };
-      yield* saveHint(data);
+      yield* saveHint(data, decision);
       lastPersistedSignature = signature;
       lastPersistedAt = data.timestamp;
       clearFailed = false;
@@ -89,6 +96,8 @@ const authStateCached = Effect.fnUntraced(function* (isSignedIn: boolean, userId
 export function cacheAuthState(isSignedIn: boolean, userId?: string) {
   return promised(authStateCached(isSignedIn, userId));
 }
+
+export const signOutRetried = Effect.suspend(() => pendingSignOut ? authStateCached(false) : Effect.void);
 
 export const verifiedAuthCached = Effect.fnUntraced(function* <E>(
   userId: string | null,
@@ -103,7 +112,7 @@ export const verifiedAuthCached = Effect.fnUntraced(function* <E>(
   yield* authStateCached(userId !== null, userId ?? undefined);
 });
 
-const hintRemoved = (expectedRevision?: number) => inTurn(writesAndClearsInOrder, Effect.gen(function* () {
+const hintRemoved = (expectedRevision?: number, signOutDecision?: number) => inTurn(writesAndClearsInOrder, Effect.gen(function* () {
   if (expectedRevision !== undefined && mutationRevision !== expectedRevision) return;
   beginMutation();
   lastPersistedSignature = null;
@@ -112,7 +121,7 @@ const hintRemoved = (expectedRevision?: number) => inTurn(writesAndClearsInOrder
   if (removal._tag === 'Failure') {
     clearFailed = true;
     yield* logged('Error clearing auth cache:')(removal.failure);
-    yield* saveHint({ isSignedIn: false, timestamp: Date.now() }).pipe(
+    yield* saveHint({ isSignedIn: false, timestamp: Date.now() }, signOutDecision).pipe(
       Effect.catch(logged('Error overwriting auth cache after a failed clear:')),
     );
     return;
@@ -122,8 +131,7 @@ const hintRemoved = (expectedRevision?: number) => inTurn(writesAndClearsInOrder
 }));
 
 export function clearAuthCache() {
-  recordDecision(false);
-  return promised(hintRemoved());
+  return promised(hintRemoved(undefined, recordDecision(false)));
 }
 
 const storedAuthHint = Effect.gen(function* () {

@@ -5,18 +5,20 @@ import { act, create } from "react-test-renderer";
 
 import { useStorageUser } from "@/hooks/saved-sessions/useStorageUser";
 import { useAuthGuard } from "@/hooks/useAuthGuard";
+import { useVerifiedAuthCache } from "@/hooks/useVerifiedAuthCache";
 import { setApiTransportForTests } from "@/lib/api/transport";
-import { cacheAuthState, clearAuthCache } from "@/lib/authCache";
+import { cacheAuthState, clearAuthCache, getCachedAuthState } from "@/lib/authCache";
 import { signOutThenForgetHint } from "@/lib/profile-actions";
-import { deleteItemAsync, getItemAsync } from "expo-secure-store";
+import { deleteItemAsync, getItemAsync, setItemAsync } from "expo-secure-store";
 import { promised } from "@/lib/effects";
 import { networkAvailable, networkObserved } from "@/lib/networkUtils";
 import { deferred, flushEffects } from "@/test-support/async";
 import { setConnected } from "@/test-support/network";
 
-jest.mock("react-native", () => ({ AppState: { addEventListener: jest.fn() } }));
+jest.mock("react-native", () => ({ AppState: { addEventListener: jest.fn(() => ({ remove: jest.fn() })) } }));
 let mockAccount: string | null = null;
-jest.mock("@clerk/expo", () => ({ useUser: () => ({ isLoaded: true, user: mockAccount ? { id: mockAccount } : null }) }));
+let mockLoaded = true;
+jest.mock("@clerk/expo", () => ({ useUser: () => ({ isLoaded: mockLoaded, user: mockAccount ? { id: mockAccount } : null }) }));
 jest.mock("expo-router", () => ({ useRouter: () => ({}) }));
 jest.mock("@/lib/toast", () => ({ showToast: jest.fn() }));
 jest.mock("expo-secure-store", () => ({
@@ -33,12 +35,14 @@ let tree: ReturnType<typeof create>;
 
 function Account() {
   guard = useAuthGuard();
-  owner = useStorageUser(mockAccount ?? undefined, true);
+  owner = useStorageUser(mockAccount ?? undefined, mockLoaded);
   return null;
 }
 
 beforeEach(async () => {
   mockAccount = null;
+  mockLoaded = true;
+  jest.mocked(setItemAsync).mockResolvedValue(undefined);
   jest.spyOn(console, "error").mockImplementation(() => {});
   await cacheAuthState(true, "cached");
   jest.mocked(getItemAsync).mockImplementation(async () => storedAccount());
@@ -62,6 +66,44 @@ function expectReadOnly() {
   expect(guard.readAuthState).toBe(true);
   expect(owner).toMatchObject({ canEdit: false, storageUserId: "cached", isSignedOut: false });
 }
+
+it("retries a locked keychain while Clerk is still starting offline", async () => {
+  mockLoaded = false;
+  setConnected(false);
+  jest.mocked(getItemAsync).mockRejectedValue(new Error("locked"));
+  await act(async () => { tree = create(<Account />); });
+  expect(guard.authState).toBeNull();
+  expect(owner.storageUserId).toBeNull();
+  jest.mocked(getItemAsync).mockResolvedValue(storedAccount());
+  await act(async () => { expect(guard.requireAuth({ feature: "saved" })).toBe(false); });
+  await flushEffects();
+  expect(guard.authState).toBe(true);
+  expect(owner.storageUserId).toBe("cached");
+});
+
+it.each(["another guard", "foreground"])("persists a confirmed sign-out after the keychain unlocks on %s", async (retry) => {
+  const write = jest.mocked(setItemAsync);
+  write.mockClear().mockRejectedValue(new Error("locked"));
+  setConnected(true);
+  setApiTransportForTests(async () => 1);
+  function App() {
+    useVerifiedAuthCache();
+    return <Account />;
+  }
+  await act(async () => { tree = create(<App />); });
+  await flushEffects();
+  expect(guard.authState).toBe(false);
+  expect(owner.isSignedOut).toBe(true);
+  expect(write).toHaveBeenCalled();
+  write.mockClear().mockImplementation(async (_key, value) => { jest.mocked(getItemAsync).mockResolvedValue(value); });
+  await act(async () => {
+    if (retry === "another guard") tree.update(<Account />);
+    else jest.mocked(AppState.addEventListener).mock.lastCall?.[1]("active");
+  });
+  await flushEffects();
+  expect(write).toHaveBeenCalledTimes(1);
+  expect(await getCachedAuthState()).toMatchObject({ isSignedIn: false });
+});
 
 it("revokes the offline hint even if Clerk drops the live account before sign-out finishes", async () => {
   mockAccount = "cached";

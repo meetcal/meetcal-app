@@ -28,11 +28,12 @@ export function useAuthGuard() {
   });
   const current = useRef({ ownerId, authState, stillValid });
   current.current = { ownerId, authState, stillValid };
+  const canReadDraft = hint?.isSignedIn ? true : isLoaded && resolved ? false : null;
 
   const notifyAuthPending = useCallback(() => {
-    if (isLoaded && hasNetwork === null) retryPendingAccountChecks();
+    if (readOnly || (isLoaded && hasNetwork === null)) retryPendingAccountChecks();
     showToast(authPendingToast(authPendingReason(hasNetwork)));
-  }, [hasNetwork, isLoaded]);
+  }, [hasNetwork, isLoaded, readOnly]);
 
   const requireAuth = useCallback((options: AuthGuardOptions): boolean => {
     if (isMaestroE2E()) {
@@ -81,7 +82,7 @@ export function useAuthGuard() {
     isAuthenticated: authState === true,
     authState,
     ownerId,
-    readAuthState: authState ?? (isLoaded && resolved ? hint?.isSignedIn === true : null),
+    readAuthState: authState ?? canReadDraft,
     notifyAuthPending,
     isLoaded,
   };

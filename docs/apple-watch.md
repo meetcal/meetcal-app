@@ -21,6 +21,8 @@ That plugin also creates the complication's target itself. A complication has to
 
 Both devices use `updateApplicationContext`. The latest message replaces any earlier one that is still waiting for delivery.
 
+When the user signs out or switches accounts, the phone sends a snapshot with no saved sessions immediately, even while meet details are loading. A pending sign-in check alone leaves the previous snapshot in place.
+
 - **iPhone to watch:** the signed-in user, the selected meet and its time zone, every saved session for that meet, using the same timing fields as the widget and independent of its 100-row display limit, and the ids of the watch's changes that have been handled. A snapshot older than the one the watch holds is ignored, unless the one it holds is dated in the future (the iPhone's clock was set ahead and then corrected). The same message also goes as a complication update, so the watch face can change without opening the watch app; `isComplicationEnabled` is not consulted, because it can be false for a WidgetKit complication that is on the face (it always is in the simulator). The watch also asks for a background refresh every 30 minutes, which collects whatever is still waiting.
 - **Watch to iPhone.** The Watch keeps every pending save and removal. It sends up to 100 at a time, putting a new toggle first. After a successful send it moves the transmitted batch to the back and saves that order across restarts. A session waiting for a schedule cannot block the next batch. A second edit replaces the pending change for that session. The Watch removes a change when the iPhone acknowledges its exact ID or the signed-in account changes.
 

@@ -25,18 +25,18 @@ export function useWatchSync(): void {
   const isMeetLoading = isMeetListLoading || isResolvingStoredMeet;
   const [handledChangeIds, setHandledChangeIds] = useState<readonly string[]>([]);
   const lastSentRef = useRef<string | null>(null);
-  const lastOwner = useRef(userId);
+  const lastOwner = useRef<string | null | undefined>(userId ?? undefined);
   const [runInOrder] = useState(createWriteChain);
   const isReady = hasWatchBridge() && isUserConfirmed && !isLoading;
 
   useEffect(() => {
-    if (!hasWatchBridge() || !userId || lastOwner.current === userId) return;
-    if (lastOwner.current) {
+    if (!hasWatchBridge() || (!userId && !isUserConfirmed) || lastOwner.current === userId) return;
+    if (lastOwner.current || userId === null) {
       lastSentRef.current = null;
       sendWatchSnapshot({ sent_at_ms: Date.now(), user_id: userId, selected_meet: null, time_zone: null, saved_sessions: [], handled_changes: [] });
     }
     lastOwner.current = userId;
-  }, [userId]);
+  }, [userId, isUserConfirmed]);
 
   const applyReceivedChanges = useEffectEvent(async () => {
     const changes = parseWatchChanges(await readReceivedWatchChanges());
