@@ -10,7 +10,7 @@ import { type CurrentEndDates, type SavedEndDate, downloadDates, listedEndDates 
 import { LIFTING_RESULTS_KEY_PREFIX, PACKAGE_KEY_PREFIX, meetIdOfStorageKey } from './offline-storage-keys';
 import { meetsWithYearBests } from './package-bests-snapshot';
 import { storedPackageEtags } from './package-etags';
-import { latestListedEnd, observeDownloadDates } from './pending-download-dates';
+import { datesSettled, datesStillToSave, latestListedEnd, observeDownloadDates } from './pending-download-dates';
 
 const EXPLICIT_MEET_DOWNLOADS_KEY = 'meetcal_explicit_meet_downloads';
 
@@ -99,14 +99,17 @@ const downloadAdded = Effect.fnUntraced(function* (meetId: MeetName, endDate: st
   const reconciled = listed !== undefined || Boolean(live || confirmed || source.previous?.endDateReconciled);
   downloads[meetId] = downloadedUntil(listed ?? updated ?? endDate, reconciled);
   yield* storeJson(EXPLICIT_MEET_DOWNLOADS_KEY, downloads);
+  yield* datesSettled(meetId);
 });
 
 const downloadRemoved = Effect.fnUntraced(function* (meetId: MeetName, canRemove?: CanRemoveDownload) {
   const downloads = yield* (canRemove ? readableDownloads : writableDownloads);
   if (canRemove && !canRemove(downloads[meetId])) return false;
-  if (!downloads[meetId]) return true;
-  delete downloads[meetId];
-  yield* storeJson(EXPLICIT_MEET_DOWNLOADS_KEY, downloads);
+  if (downloads[meetId]) {
+    delete downloads[meetId];
+    yield* storeJson(EXPLICIT_MEET_DOWNLOADS_KEY, downloads);
+  }
+  yield* datesSettled(meetId);
   return true;
 });
 
@@ -118,7 +121,7 @@ export const downloadForgotten = (meetId: MeetName, canRemove?: CanRemoveDownloa
 export const downloadRecorded = (meetId: MeetName, endDate?: string, source: DownloadDateSource = {}) =>
   inTurn(explicitDownloadsWrites, downloadAdded(meetId, endDate, source));
 
-export const allDownloadsForgotten = inTurn(explicitDownloadsWrites, removeStored(EXPLICIT_MEET_DOWNLOADS_KEY));
+export const allDownloadsForgotten = inTurn(explicitDownloadsWrites, removeStored(EXPLICIT_MEET_DOWNLOADS_KEY).pipe(Effect.andThen(datesSettled())));
 
 const endDatesUpdated = Effect.fnUntraced(function* (
   downloads: ExplicitMeetDownloads,
@@ -180,4 +183,8 @@ const datesRemembered = Effect.fnUntraced(function* (meets: Meet[]) {
 });
 
 export const withDownloadDates = <E>(meets: Meet[], save: Effect.Effect<void, E>) =>
-  inTurn(explicitDownloadsWrites, datesRemembered(meets).pipe(Effect.andThen(save)));
+  inTurn(explicitDownloadsWrites, datesRemembered(meets).pipe(
+    Effect.tapError(() => datesStillToSave(meets)),
+    Effect.andThen(datesSettled()),
+    Effect.andThen(save),
+  ));

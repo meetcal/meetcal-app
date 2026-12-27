@@ -1,11 +1,13 @@
 import * as Effect from 'effect/Effect';
 import * as Result from 'effect/Result';
 
+import { loggedAs } from '@/lib/device-storage';
 import { bugsAsFailures, thrownError } from '@/lib/effects';
 import { isNetworkAvailable } from '@/lib/networkUtils';
 import { meetDownloaded, type RefreshableDownload, type RefreshableMeet } from '@/lib/database/offline-datasets';
 import { SUBSCRIPTION_UNCHECKED_MESSAGE, SubscriptionUnchecked } from '@/lib/subscription-unchecked';
-import type { ClearEpoch } from './offline-clears';
+import { readableDownloadedMeetIds } from './meet-downloads-registry';
+import { type ClearEpoch, waitForClears } from './offline-clears';
 import { PrefetchCancelledError } from './prefetch-requests';
 
 export type OfflineRefreshResult =
@@ -22,14 +24,22 @@ export const REFRESH_FAILURES_LISTED = 5;
 
 const isOnline = Effect.promise(() => isNetworkAvailable());
 
+const removalConfirmed = (meet: string) =>
+  Effect.promise(() => waitForClears(meet)).pipe(
+    Effect.andThen(readableDownloadedMeetIds),
+    Effect.map((ids) => !ids.has(meet)),
+    bugsAsFailures,
+    Effect.catch(loggedAs(false, 'Could not confirm a cancelled download was removed:')),
+  );
+
 export const offlineDownloadsRefreshed = Effect.fnUntraced(function* (
   items: readonly RefreshableDownload[],
   meets: readonly RefreshableMeet[],
   requestedAt: ClearEpoch,
 ) {
   const steps = [
-    ...items.map(({ title, download }) => ({ title, refreshed: download })),
-    ...meets.map((meet) => ({ title: meet.name, refreshed: meetDownloaded(meet, requestedAt, { forceHistoryRefresh: true }) })),
+    ...items.map(({ title, download }) => ({ title, meet: null, refreshed: download })),
+    ...meets.map((meet) => ({ title: meet.name, meet: meet.name, refreshed: meetDownloaded(meet, requestedAt, { forceHistoryRefresh: true }) })),
   ];
 
   if (!(yield* isOnline)) return { status: 'offline' } satisfies OfflineRefreshResult;
@@ -44,7 +54,7 @@ export const offlineDownloadsRefreshed = Effect.fnUntraced(function* (
       continue;
     }
     const error = thrownError(outcome.failure);
-    if (error instanceof PrefetchCancelledError) continue;
+    if (error instanceof PrefetchCancelledError && step.meet !== null && (yield* removalConfirmed(step.meet))) continue;
     console.error('Offline refresh item failed:', { item: step.title, error });
     subscriptionUnchecked ||= error instanceof SubscriptionUnchecked;
     failed.push(step.title);

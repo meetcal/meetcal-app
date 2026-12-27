@@ -15,6 +15,7 @@ import { promised } from "@/lib/effects";
 
 const mockFetchApiMeets = jest.fn<Promise<Meet[]>, []>();
 const mockBuildRequest = jest.fn();
+let mockNow: Date | null;
 
 jest.mock("@/lib/api/meets-api", () => ({
   ...jest.requireActual("@/lib/api/meets-api"),
@@ -24,7 +25,7 @@ jest.mock("@/lib/api/meets-api", () => ({
   }),
 }));
 jest.mock("@/lib/networkUtils", () => ({ isNetworkAvailable: jest.fn() }));
-jest.mock("@/lib/api/server-clock", () => jest.requireActual<typeof import("@/test-support/mocked-clock")>("@/test-support/mocked-clock").mockedServerClock(() => new Date("2026-06-20T12:00:00Z")));
+jest.mock("@/lib/api/server-clock", () => jest.requireActual<typeof import("@/test-support/mocked-clock")>("@/test-support/mocked-clock").mockedServerClock(() => mockNow));
 
 const meet = (name: string) =>
   ({
@@ -38,6 +39,7 @@ const storedList = () => AsyncStorage.getItem(MEETS_LIST_CACHE_KEY);
 describe("meetsListResource", () => {
   beforeEach(async () => {
     await AsyncStorage.clear();
+    mockNow = new Date("2026-06-20T12:00:00Z");
     jest.mocked(isNetworkAvailable).mockResolvedValue(true);
     mockFetchApiMeets.mockReset();
   });
@@ -104,6 +106,57 @@ describe("meetsListResource", () => {
       await expect(getCachedMeets()).resolves.toEqual([postponed]);
       await clearExpiredDownloadedMeets(() => answer.data);
       await expect(getExplicitMeetDownloadEntries()).resolves.toEqual([{ meet: postponed.name, endDate: postponed.dates.end }]);
+    } finally {
+      warned.mockRestore();
+    }
+  });
+
+  it.each(["2099-06-22", ""])("remembers a failed date write of %j through an omission without an active download or trusted clock", async (end) => {
+    const warned = jest.spyOn(console, "warn").mockImplementation(() => {});
+    const live = meet("Delayed");
+    live.dates.end = end;
+    const stale = { ...live, dates: { start: "2026-05-29", end: "2026-05-31" } };
+    await markMeetExplicitlyDownloaded(live.name, true, { endDate: stale.dates.end });
+    await setCachedMeets([stale]);
+    mockFetchApiMeets.mockResolvedValueOnce([live]).mockResolvedValueOnce([meet("Other")]);
+    failNextWriteOf("meetcal_explicit_meet_downloads");
+    mockNow = null;
+    try {
+      const first = await promised(meetsListResource.revalidate());
+      expect(first.stored).toBe(false);
+      await clearExpiredDownloadedMeets(() => first.data);
+      const second = await promised(meetsListResource.revalidate());
+      expect(second.stored).toBe(true);
+      mockNow = new Date("2026-06-20T12:00:00Z");
+      await clearExpiredDownloadedMeets(() => second.data);
+      await expect(getExplicitMeetDownloadEntries()).resolves.toEqual([{ meet: live.name, endDate: end }]);
+    } finally {
+      warned.mockRestore();
+    }
+  });
+
+  it.each(["corrected", "removed"])("forgets an unsaved postponement once the meet is %s", async (change) => {
+    const warned = jest.spyOn(console, "warn").mockImplementation(() => {});
+    const live = meet("Corrected");
+    const earlier = { ...live, dates: { start: "2026-05-29", end: "2026-05-31" } };
+    const mark = () => markMeetExplicitlyDownloaded(live.name, true, { endDate: earlier.dates.end });
+    await mark();
+    await setCachedMeets([earlier]);
+    mockFetchApiMeets.mockResolvedValueOnce([live]);
+    failNextWriteOf("meetcal_explicit_meet_downloads");
+    try {
+      await expect(promised(meetsListResource.revalidate())).resolves.toMatchObject({ stored: false });
+      if (change === "corrected") {
+        mockFetchApiMeets.mockResolvedValueOnce([earlier]);
+        await expect(promised(meetsListResource.revalidate())).resolves.toMatchObject({ changed: false });
+      } else {
+        await clearMeetData(live.name);
+        await mark();
+      }
+      mockFetchApiMeets.mockResolvedValueOnce([meet("Other")]);
+      const current = await promised(meetsListResource.revalidate());
+      await clearExpiredDownloadedMeets(() => current.data);
+      await expect(getExplicitMeetDownloadEntries()).resolves.toEqual([]);
     } finally {
       warned.mockRestore();
     }

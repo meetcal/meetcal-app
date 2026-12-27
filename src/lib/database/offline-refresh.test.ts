@@ -23,6 +23,7 @@ jest.mock("@/lib/database/meet-manager", () => ({
 let mockRecordingBug: Error | null = null;
 const mockMark = jest.fn(async (..._args: unknown[]) => {});
 jest.mock("@/lib/database/meet-downloads-registry", () => ({
+  readableDownloadedMeetIds: jest.requireActual<typeof import("@/lib/database/meet-downloads-registry")>("@/lib/database/meet-downloads-registry").readableDownloadedMeetIds,
   downloadRecorded: (...args: unknown[]) => {
     if (mockRecordingBug) return jest.requireActual<typeof import("effect/Effect")>("effect/Effect").die(mockRecordingBug);
     return jest.requireActual<typeof import("@/lib/effects")>("@/lib/effects").attempting(() => mockMark(...args));

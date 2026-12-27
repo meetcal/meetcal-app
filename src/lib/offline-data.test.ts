@@ -3,6 +3,9 @@ import * as AtomRegistry from 'effect/reactivity/AtomRegistry';
 
 import { setApiTransportForTests } from '@/lib/api/transport';
 import { meetDownloaded } from '@/lib/database/offline-datasets';
+import { captureClearEpoch } from '@/lib/database/offline-clears';
+import { describeOfflineRefresh, offlineDownloadsRefreshed } from '@/lib/database/offline-refresh';
+import { meetDataCleared } from '@/lib/database/meet-data-clears';
 import { withDownloadDates } from '@/lib/database/meet-downloads-registry';
 import { liveEndDates, meetsListSaved } from '@/lib/database/meets-list-cache';
 import { promised } from '@/lib/effects';
@@ -63,6 +66,18 @@ it('refreshes a saved meet missing from the list, preserving its end date and sk
 
   await expect(promised(savedDownloadsRefreshed(() => []))).resolves.toMatchObject({ refreshed: ['Missing'], failed: [] });
   await expect(getExplicitMeetDownloadEntries()).resolves.toContainEqual({ meet: 'Missing', endDate: '2026-06-30' });
+});
+
+it('reports an incomplete refresh when expiry cancels a queued download but the meet is kept', async () => {
+  const meet = makeMeet('Delayed');
+  await markMeetExplicitlyDownloaded(meet.name, true, { endDate: meet.dates.end });
+  const download = meetDataCleared(meet.name, { canRemove: () => false }).pipe(Effect.asVoid);
+  const refreshed = await promised(offlineDownloadsRefreshed(
+    [{ id: 'standards', title: 'Standards', download }], [{ name: meet.name }], captureClearEpoch(),
+  ));
+  await expect(getExplicitMeetDownloadEntries()).resolves.toEqual([{ meet: meet.name, endDate: meet.dates.end }]);
+  expect(refreshed).toMatchObject({ refreshed: ['Standards'], failed: [meet.name] });
+  expect(describeOfflineRefresh(refreshed).title).toBe('Refresh Incomplete');
 });
 
 it('never saves an incomplete recovered schedule as an expiry date while the clock is unavailable', async () => {
