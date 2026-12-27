@@ -60,38 +60,41 @@ export function liveEndDates(currentMeets?: CurrentMeets): CurrentEndDates {
 
 export const listedEndDates = readList.pipe(Effect.map((list) => list?.complete ? endDatesOf(list.meets) : null));
 
-function lastKnownEnd(listed: string, saved?: string) {
-  if (saved === undefined) return listed;
-  const previous = toMeetCalendarDate(listed);
-  const recorded = toMeetCalendarDate(saved);
-  if (!previous || !recorded) return '';
-  return previous < recorded ? saved : listed;
-}
-
 export const downloadDates = Effect.fnUntraced(function* (
   downloads: readonly { meet: string; endDate?: string }[],
   currentMeets?: CurrentMeets,
 ) {
   const live = liveEndDates(currentMeets);
-  const coversDownloads = (dates: ReadonlyMap<string, string> | null) => downloads.every(({ meet }) => dates?.has(meet));
   const initial = live();
-  const cached = coversDownloads(initial) ? initial : yield* listedEndDates;
+  const covered = downloads.every(({ meet }) => initial?.has(meet));
+  const cached = covered ? new Map<string, string>() : yield* listedEndDates;
   const known = new Map(initial);
-  if (cached) {
+  if (cached?.size) {
     for (const { meet, endDate } of downloads) {
       const listed = cached.get(meet);
-      if (listed !== undefined && !known.has(meet)) known.set(meet, initial ? lastKnownEnd(listed, endDate) : listed);
+      if (listed === undefined || known.has(meet)) continue;
+      const savedDay = toMeetCalendarDate(endDate);
+      const listedDay = toMeetCalendarDate(listed);
+      if (!endDate || !savedDay || !listedDay) {
+        cached.set(meet, '');
+        known.set(meet, '');
+      } else {
+        known.set(meet, listedDay < savedDay ? endDate : listed);
+      }
     }
   }
   let previous = initial;
-  return (): ReadonlyMap<string, string> | null => {
+  const current: CurrentEndDates = () => {
     const latest = live();
-    if (latest && latest !== previous) {
+    if (!latest) return cached;
+    if (latest !== previous) {
       for (const [meet, end] of latest) known.set(meet, end);
       previous = latest;
     }
-    return cached || coversDownloads(known) ? known : null;
+    return known;
   };
+  const endOf = (meet: string, saved?: string) => current()?.get(meet) ?? (cached ? saved : undefined);
+  return { current, endOf };
 });
 
 export const meetsListSaved = (meets: Meet[]) => storeJson(MEETS_LIST_CACHE_KEY, meets);

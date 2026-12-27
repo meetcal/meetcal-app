@@ -223,6 +223,35 @@ describe("clearCachedMeetData", () => {
     await expect(getExplicitMeetDownloadEntries()).resolves.toEqual([{ meet: meet.name, endDate: meet.dates.end }]);
   });
 
+  it("keeps the saved postponement when the first live answer arrives during clearing and omits the meet", async () => {
+    mockTrustedNow = new Date("2026-06-20T12:00:00Z");
+    await markMeetExplicitlyDownloaded("Postponed", true, { endDate: "2026-07-03" });
+    await setCachedMeets([makeEndedMeet("Postponed")]);
+    let refreshed = false;
+    const d = deps({
+      currentMeets: () => refreshed ? [makeMeet("Other")] : null,
+      refreshAvailableMeets: async () => { refreshed = true; },
+    });
+    await expect(clearCachedMeetData(d)).resolves.toEqual({ status: "cleared" });
+    await expect(getExplicitMeetDownloadEntries()).resolves.toEqual([{ meet: "Postponed", endDate: "2026-07-03" }]);
+  });
+
+  it("uses each known network date even when the unreadable disk list leaves another meet uncertain", async () => {
+    mockTrustedNow = new Date("2026-06-20T12:00:00Z");
+    const live = makeMeet("Postponed");
+    await markMeetExplicitlyDownloaded(live.name, true, { endDate: "2026-05-31" });
+    await markMeetExplicitlyDownloaded("Missing", true, { endDate: "2026-05-31" });
+    await markMeetExplicitlyDownloaded("Ended", true, { endDate: "2026-07-03" });
+    await AsyncStorage.setItem(MEETS_LIST_CACHE_KEY, "{damaged");
+    const d = deps({ currentMeets: () => [live, makeEndedMeet("Ended")] });
+
+    await expect(clearCachedMeetData(d)).resolves.toEqual({ status: "cleared" });
+    await expect(getExplicitMeetDownloadEntries()).resolves.toEqual([
+      { meet: live.name, endDate: live.dates.end },
+      { meet: "Missing", endDate: "2026-05-31" },
+    ]);
+  });
+
   it("rebuilds a damaged meet list without dropping a download based on obsolete dates", async () => {
     mockTrustedNow = new Date("2026-06-20T12:00:00Z");
     await markMeetExplicitlyDownloaded("Postponed", true, { endDate: "2026-05-31" });

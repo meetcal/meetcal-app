@@ -4,6 +4,7 @@ import { removeAllStored } from "@/lib/database/storage-batches";
 import { hasMeetEnded } from "@/lib/database/downloaded-meet-expiry";
 import { inMeetTurn, initStore } from "@/lib/database/offline-store-index";
 import { isClearRunning } from "@/lib/database/offline-clears";
+import { storedDownloads } from "@/lib/database/meet-downloads-registry";
 import { deferred, until } from "@/test-support/async";
 import { clearStorage, removeStoredItem, storeItem, storedItem, whileReadFails } from "@/test-support/stored";
 import { MEETS_LIST_CACHE_KEY } from "@/lib/database/meets-list-cache";
@@ -223,6 +224,16 @@ describe("downloaded meet expiry on the server's clock", () => {
     await expect(isMeetExplicitlyDownloadedFor("Ended")).resolves.toBe(false);
   });
 
+  it("removes only the confirmed ended meet when the previous list is unreadable", async () => {
+    mockTrustedNow = () => new Date("2026-06-20T12:00:00Z");
+    await markMeetExplicitlyDownloaded("Ended", true, { endDate: "2026-07-03" });
+    await markMeetExplicitlyDownloaded("Missing", true, { endDate: "2026-05-31" });
+    storeItem(MEETS_LIST_CACHE_KEY, "{}");
+
+    await clearExpiredDownloadedMeets(() => [makeEndedMeet("Ended")]);
+    await expect(getExplicitlyDownloadedMeetIds()).resolves.toEqual(new Set(["Missing"]));
+  });
+
   it("defers expiry when the cached dates cannot be read", async () => {
     const logged = jest.spyOn(console, "error").mockImplementation(() => {});
     await markMeetExplicitlyDownloaded("Postponed", true, { endDate: "2020-01-01" });
@@ -286,13 +297,14 @@ describe("downloaded meet expiry on the server's clock", () => {
     await expect(isMeetExplicitlyDownloadedFor("Postponed")).resolves.toBe(true);
   });
 
-  it.each(["postponed", "replaced", "damaged"])("keeps the whole package if the download is %s at the last registry read", async (change) => {
+  it.each(["postponed", "replaced", "corrected", "damaged"])("keeps the whole package if the download is %s at the last registry read", async (change) => {
     mockTrustedNow = () => new Date("2026-06-20T12:00:00Z");
     const meet = "Postponed";
     let current = [makeEndedMeet(meet)];
     await saveMeetAthletes(meet, [athlete(meet)] as never);
     await savePackageEtag(meet, '"original"');
     await markMeetExplicitlyDownloaded(meet, true, { endDate: "2026-05-31" });
+    const original = await Effect.runPromise(storedDownloads);
     const key = "meetcal_explicit_meet_downloads";
     const get = jest.mocked(AsyncStorage.getItem);
     const read = get.getMockImplementation()!;
@@ -301,6 +313,7 @@ describe("downloaded meet expiry on the server's clock", () => {
       if (asked === key && isClearRunning(meet)) {
         if (change === "postponed") current = [makeMeet(meet)];
         if (change === "replaced") storeItem(key, JSON.stringify({ [meet]: { markedAt: 1, endDate: "2026-08-01" } }));
+        if (change === "corrected") storeItem(key, JSON.stringify({ [meet]: { ...original[meet], endDate: "2026-08-01" } }));
         if (change === "damaged") storeItem(key, "{damaged");
       }
       return read(asked);

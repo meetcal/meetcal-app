@@ -22,6 +22,9 @@ type ExplicitMeetDownloads = Record<string, ExplicitMeetDownloadEntry>;
 
 export type CanRemoveDownload = (entry: ExplicitMeetDownloadEntry | undefined) => boolean;
 
+export const sameDownload = (entry: ExplicitMeetDownloadEntry, expected: ExplicitMeetDownloadEntry | undefined) =>
+  expected !== undefined && entry.markedAt === expected.markedAt && entry.endDate === expected.endDate;
+
 const downloadedUntil = (endDate: string | undefined): ExplicitMeetDownloadEntry => ({
   markedAt: Date.now(),
   ...(endDate ? { endDate } : {}),
@@ -102,15 +105,18 @@ export const allDownloadsForgotten = inTurn(explicitDownloadsWrites, removeStore
 const endDatesUpdated = Effect.fnUntraced(function* (current: CurrentEndDates, snapshot: ExplicitMeetDownloads) {
   const downloads = yield* storedDownloads;
   const endDates = current();
-  if (!endDates) return;
+  if (!endDates) return snapshot;
+  const expected = { ...snapshot };
   let changed = false;
   for (const [meetId, endDate] of endDates) {
     const entry = downloads[meetId];
-    if (!entry || entry.markedAt !== snapshot[meetId]?.markedAt || entry.endDate === endDate) continue;
+    if (!entry || !sameDownload(entry, snapshot[meetId]) || entry.endDate === endDate) continue;
     downloads[meetId] = { ...entry, endDate };
+    expected[meetId] = downloads[meetId];
     changed = true;
   }
   if (changed) yield* storeJson(EXPLICIT_MEET_DOWNLOADS_KEY, downloads);
+  return expected;
 });
 
 export const downloadEndDatesUpdated = (current: CurrentEndDates, snapshot: ExplicitMeetDownloads) =>

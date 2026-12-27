@@ -3,10 +3,10 @@ import * as Effect from 'effect/Effect';
 import { meetCalendarDateAnchor, toMeetCalendarDate } from '@/utils/dateTime';
 import { awaitServerClock, getTrustedNow } from '@/lib/api/server-clock';
 import { devLog } from '@/lib/logger';
-import { allStorageKeys, logged } from '@/lib/device-storage';
+import { allStorageKeys, logged, loggedAs } from '@/lib/device-storage';
 import { bugsAsFailures } from '@/lib/effects';
 import { type CurrentMeets, downloadDates } from './meets-list-cache';
-import { downloadEndDatesUpdated, downloadEntries, recordedDownloads, storedDownloads } from './meet-downloads-registry';
+import { downloadEndDatesUpdated, downloadEntries, recordedDownloads, sameDownload, storedDownloads } from './meet-downloads-registry';
 import { meetDataCleared } from './meet-data-clears';
 
 const WESTERNMOST_MEET_OFFSET_MS = 12 * 60 * 60 * 1000;
@@ -24,18 +24,17 @@ export function hasMeetEnded(endDate: string, now: number): boolean {
 export const savedMeetDownloads = Effect.fnUntraced(function* (currentMeets?: CurrentMeets) {
   const [downloads] = yield* Effect.all([recordedDownloads, awaitServerClock()], { concurrency: 'unbounded' });
   if (downloads.length === 0) return null;
-  return { downloads, currentDates: yield* downloadDates(downloads, currentMeets) };
+  return { downloads, dates: yield* downloadDates(downloads, currentMeets) };
 });
 
 export function downloadsToRefresh(saved: Effect.Success<ReturnType<typeof savedMeetDownloads>>) {
   if (!saved) return [];
-  const { downloads, currentDates } = saved;
-  const listed = currentDates();
+  const { downloads, dates } = saved;
   const now = getTrustedNow()?.getTime();
   return downloads.flatMap(({ meet, endDate: original }) => {
-    const endDate = listed?.get(meet) ?? original;
-    if (listed && now !== undefined && endDate && hasMeetEnded(endDate, now)) return [];
-    return [{ name: meet, endDate, currentDates }];
+    const endDate = dates.endOf(meet, original);
+    if (now !== undefined && endDate && hasMeetEnded(endDate, now)) return [];
+    return [{ name: meet, endDate: endDate ?? original, currentDates: dates.current }];
   });
 }
 
@@ -50,24 +49,24 @@ const clearExpired = Effect.fnUntraced(function* (currentMeets?: CurrentMeets) {
   const downloads = yield* storedDownloads;
   const entries = downloadEntries(downloads);
   if (entries.length === 0) return;
-  const currentDates = yield* downloadDates(entries, currentMeets);
-  if (!currentDates()) return;
-  yield* downloadEndDatesUpdated(currentDates, downloads).pipe(
-    Effect.catch(logged("Could not save downloaded meets' current end dates:", 'warn')),
+  const dates = yield* downloadDates(entries, currentMeets);
+  if (!dates.current()) return;
+  const expected = yield* downloadEndDatesUpdated(dates.current, downloads).pipe(
+    Effect.catch(loggedAs(downloads, "Could not save downloaded meets' current end dates:", 'warn')),
   );
   const expired = (meetId: string, saved?: string) => {
-    const endDate = currentDates()?.get(meetId) ?? saved;
+    const endDate = dates.endOf(meetId, saved);
     return endDate ? hasMeetEnded(endDate, now) : false;
   };
   const ended = entries.filter(({ meet, endDate }) => expired(meet, endDate));
   if (ended.length === 0) return;
   const storageKeys = yield* allStorageKeys;
   for (const { meet: meetId } of ended) {
-    const snapshot = downloads[meetId];
+    const snapshot = expected[meetId];
     if (!snapshot || !expired(meetId, snapshot.endDate)) continue;
     yield* meetDataCleared(meetId, {
       storageKeys,
-      canRemove: (entry) => entry?.markedAt === snapshot.markedAt && expired(meetId, entry.endDate),
+      canRemove: (entry) => entry !== undefined && sameDownload(entry, snapshot) && expired(meetId, entry.endDate),
     }).pipe(
       bugsAsFailures,
       Effect.catch(logged('Error clearing expired downloaded meet:')),

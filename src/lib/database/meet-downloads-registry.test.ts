@@ -66,6 +66,14 @@ describe("explicit meet downloads", () => {
     await expect(getExplicitMeetDownloadEntries()).resolves.toEqual([{ meet: "New", endDate: "2026-07-03" }]);
   });
 
+  it("does not undo a correction made by another sweep", async () => {
+    await markMeetExplicitlyDownloaded("Moved", true, { endDate: "2026-06-20" });
+    const snapshot = await promised(storedDownloads);
+    await promised(downloadEndDatesUpdated(() => new Map([["Moved", "2026-07-03"]]), snapshot));
+    await promised(downloadEndDatesUpdated(() => new Map([["Moved", "2026-05-20"]]), snapshot));
+    await expect(getExplicitMeetDownloadEntries()).resolves.toEqual([{ meet: "Moved", endDate: "2026-07-03" }]);
+  });
+
   it("counts a meet as not downloaded while the list cannot be read, and logs why", async () => {
     const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
     await markMeetExplicitlyDownloaded("Meet A" as MeetName, true);

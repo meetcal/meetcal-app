@@ -7,7 +7,7 @@ import { promised } from '@/lib/effects';
 import { offlineData, savedDownloadsRefreshed } from '@/lib/offline-data';
 import { installMeetServer } from '@/test-support/meet-server';
 import { makeEndedMeet, makeMeet } from '@/test-support/meets';
-import { getExplicitMeetDownloadEntries, markMeetExplicitlyDownloaded } from '@/test-support/promised';
+import { clearExpiredDownloadedMeets, getExplicitMeetDownloadEntries, markMeetExplicitlyDownloaded, setCachedMeets } from '@/test-support/promised';
 import { clearStorage, storeItem } from '@/test-support/stored';
 import { subscribeTestUser } from '@/test-support/subscriber';
 import { getMeetDownloadId } from '@/utils/offline';
@@ -53,6 +53,17 @@ it('refreshes a saved meet missing from the list, preserving its end date and sk
 
   await expect(promised(savedDownloadsRefreshed(() => []))).resolves.toMatchObject({ refreshed: ['Missing'], failed: [] });
   await expect(getExplicitMeetDownloadEntries()).resolves.toContainEqual({ meet: 'Missing', endDate: '2026-06-30' });
+});
+
+it.each(['offline', 'omitted'])('keeps an unknown end date through a refresh when the next list is %s', async (source) => {
+  const live = makeMeet('Postponed');
+  live.dates.end = '';
+  await markMeetExplicitlyDownloaded(live.name, true, { endDate: '2026-05-31' });
+  await setCachedMeets([makeEndedMeet(live.name)]);
+  await clearExpiredDownloadedMeets(() => [live]);
+  await expect(promised(savedDownloadsRefreshed(() => [live]))).resolves.toMatchObject({ refreshed: [live.name], failed: [] });
+  await clearExpiredDownloadedMeets(() => source === 'omitted' ? [makeMeet('Other')] : null);
+  await expect(getExplicitMeetDownloadEntries()).resolves.toContainEqual(expect.objectContaining({ meet: live.name }));
 });
 
 it('uses a changed date from the meet list to decide which downloads have ended', async () => {
