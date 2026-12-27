@@ -11,7 +11,7 @@
   "src/lib/api/api-meet-mappers.ts": 79.6,
   "src/lib/api/transport.ts": 76.3,
   "src/lib/next-session.ts": 78.3,
-  "src/utils/dateTime.ts": 88.6,
+  "src/utils/dateTime.ts": 89.1,
   "src/utils/time.ts": 85.7,
   "src/utils/timezone.ts": 81.6
 }
