@@ -1,3 +1,4 @@
+import { getCachedAuthState } from "@/test-support/promised-auth";
 import { refresh, type NetInfoState } from "@react-native-community/netinfo";
 import React from "react";
 import { AppState } from "react-native";
@@ -7,7 +8,7 @@ import { useStorageUser } from "@/hooks/saved-sessions/useStorageUser";
 import { useAuthGuard } from "@/hooks/useAuthGuard";
 import { useVerifiedAuthCache } from "@/hooks/useVerifiedAuthCache";
 import { setApiTransportForTests } from "@/lib/api/transport";
-import { cacheAuthState, clearAuthCache, getCachedAuthState } from "@/lib/authCache";
+import { cacheAuthState, clearAuthCache } from "@/lib/authCache";
 import { signOutThenForgetHint } from "@/lib/profile-actions";
 import { deleteItemAsync, getItemAsync, setItemAsync } from "expo-secure-store";
 import { promised } from "@/lib/effects";
@@ -66,6 +67,48 @@ function expectReadOnly() {
   expect(guard.readAuthState).toBe(true);
   expect(owner).toMatchObject({ canEdit: false, storageUserId: "cached", isSignedOut: false });
 }
+
+it("shares the recovered account when a new screen reads the unlocked keychain offline", async () => {
+  function Saved() {
+    owner = useStorageUser(undefined, true);
+    return null;
+  }
+  function Guard() {
+    guard = useAuthGuard();
+    return null;
+  }
+  function Screens({ open }: { open: boolean }) {
+    return <><Saved />{open && <Guard />}</>;
+  }
+  setConnected(false);
+  jest.mocked(getItemAsync).mockRejectedValue(new Error("locked"));
+  await act(async () => { tree = create(<Screens open={false} />); });
+  expect(owner).toMatchObject({ storageUserId: null, canEdit: false });
+  jest.mocked(getItemAsync).mockResolvedValue(storedAccount());
+  await act(async () => tree.update(<Screens open />));
+  expect(guard.authState).toBe(true);
+  expect(owner).toMatchObject({ storageUserId: "cached", canEdit: true });
+});
+
+it("revokes a mounted owner's rights when a replacement cannot be written", async () => {
+  await startOffline();
+  const beforeSwitch = guard.requireAuth;
+  jest.mocked(setItemAsync).mockRejectedValueOnce(new Error("locked"));
+  await act(async () => cacheAuthState(true, "replacement"));
+  expect(owner).toMatchObject({ storageUserId: null, canEdit: false });
+  expect(beforeSwitch({ feature: "saved" })).toBe(false);
+  await act(async () => { tree.update(<Account key="remount" />); });
+  expect(owner).toMatchObject({ storageUserId: null, canEdit: false });
+  expect(guard.authState).toBe(false);
+});
+
+it("recognizes a stored sign-out on an offline restart", async () => {
+  setConnected(false);
+  jest.mocked(getItemAsync).mockResolvedValue(JSON.stringify({ isSignedIn: false, timestamp: Date.now() }));
+  await act(async () => { tree = create(<Account />); });
+  expect(owner).toMatchObject({ storageUserId: null, canEdit: false, isSignedOut: true });
+  expect(guard.authState).toBe(false);
+});
 
 it("retries a locked keychain while Clerk is still starting offline", async () => {
   mockLoaded = false;

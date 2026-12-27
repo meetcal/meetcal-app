@@ -1,3 +1,4 @@
+import { getCachedAuthState } from "@/test-support/promised-auth";
 import { mockIsNetworkAvailable } from "@/test-support/mocked-network";
 import { deferred } from "@/test-support/async";
 import { attempting, promised } from "@/lib/effects";
@@ -5,7 +6,6 @@ import {
   authHintForDisplay,
   cacheAuthState,
   clearAuthCache,
-  getCachedAuthState,
   verifiedAuthCached,
 } from "@/lib/authCache";
 
@@ -72,6 +72,15 @@ describe("auth cache", () => {
       await expect(promised(authHintForDisplay(initial))).resolves.toEqual({ hint: null, readOnly: true });
     },
   );
+
+  it("ignores the previous account after a replacement fails until a new decision is stored", async () => {
+    await cacheAuthState(true, "original");
+    jest.requireMock("expo-secure-store").setItemAsync.mockRejectedValueOnce(new Error("locked"));
+    await cacheAuthState(true, "replacement");
+    await expect(getCachedAuthState()).resolves.toBeNull();
+    await cacheAuthState(true, "replacement");
+    await expect(getCachedAuthState()).resolves.toMatchObject({ userId: "replacement" });
+  });
 
   it("shares one keychain read between concurrent callers", async () => {
     await cacheAuthState(true, "user-1");

@@ -1,52 +1,23 @@
 import { Stack } from 'expo-router'
 import { useAuth } from '@clerk/expo'
-import { useEffect, useState } from 'react'
-import { getCachedAuthState } from '@/lib/authCache'
+import { useState } from 'react'
+import { useCachedSignIn } from '@/hooks/useAccountObservation'
 import { useIsOffline } from '@/hooks/useIsOffline'
 import { resolveAuthRouteTarget } from '@/utils/authGuard'
 import { DismissToRedirect } from '@/components/navigation/DismissToRedirect'
 
 export default function AuthRoutesLayout() {
   const { isSignedIn, isLoaded: isClerkLoaded } = useAuth()
-  const [isCacheLoading, setIsCacheLoading] = useState(true)
-  const [cachedIsSignedIn, setCachedIsSignedIn] = useState<boolean | null>(null)
+  const { resolved, hint, signedOut, readOnly } = useCachedSignIn()
   const { isOffline } = useIsOffline()
-  const [error, setError] = useState<Error | null>(null)
-
-  useEffect(() => {
-    let cancelled = false
-
-    const checkAuthState = async () => {
-      setIsCacheLoading(true)
-      try {
-        const cachedState = await getCachedAuthState()
-        if (cancelled) return
-        setCachedIsSignedIn(cachedState?.isSignedIn ?? null)
-        setError(null)
-      } catch (e) {
-        console.error('Error checking cached auth state:', e)
-        if (cancelled) return
-        setError(e instanceof Error ? e : new Error(String(e)))
-        setCachedIsSignedIn(false)
-      } finally {
-        if (!cancelled) setIsCacheLoading(false)
-      }
-    }
-
-    void checkAuthState()
-
-    return () => {
-      cancelled = true
-    }
-  }, [])
 
   const target = resolveAuthRouteTarget({
     isOffline,
-    isCacheLoading,
-    hasError: error !== null,
+    isCacheLoading: !resolved,
+    hasError: readOnly && !isSignedIn,
     isClerkLoaded,
     isSignedIn,
-    cachedIsSignedIn,
+    cachedIsSignedIn: signedOut ? false : hint?.isSignedIn ?? null,
   })
 
   const [hasShownAuthStack, setHasShownAuthStack] = useState(false)

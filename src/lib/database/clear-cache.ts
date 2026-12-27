@@ -42,6 +42,9 @@ const screenRefreshed = (refresh: () => Promise<void>) => Effect.result(attempti
 
 const cacheClearedAndRefilled = Effect.fnUntraced(function* (deps: ClearCacheDeps) {
   const downloads = yield* savedMeetDownloads(deps.currentMeets);
+  const online = yield* networkObserved;
+  if (online === null) return yield* Effect.fail(new ConnectionUnconfirmed({ message: 'Could not confirm connectivity before clearing cached meet data' }));
+  if (!online) return { status: 'offline' } satisfies ClearCacheOutcome;
   const { failed: notCleared } = totalTally(
     yield* Effect.all([everyMeetCleared, allAthleteHistoryCleared, cachedMeetsListCleared, browseCachesCleared]),
   );
@@ -57,15 +60,8 @@ const cacheClearedAndRefilled = Effect.fnUntraced(function* (deps: ClearCacheDep
   return { status: 'cleared' } satisfies ClearCacheOutcome;
 });
 
-const cacheCleared = Effect.fnUntraced(function* (deps: ClearCacheDeps) {
-  const online = yield* networkObserved;
-  if (online === null) return yield* Effect.fail(new ConnectionUnconfirmed({ message: 'Could not confirm connectivity before clearing cached meet data' }));
-  if (!online) return { status: 'offline' } satisfies ClearCacheOutcome;
-  return yield* withOfflineBulk('delete', Effect.scoped(cacheClearedAndRefilled(deps)), () => Effect.succeed({ status: 'busy' } satisfies ClearCacheOutcome));
-});
-
 export function clearCachedMeetData(deps: ClearCacheDeps): Promise<ClearCacheOutcome> {
-  return promised(cacheCleared(deps));
+  return promised(withOfflineBulk('delete', Effect.scoped(cacheClearedAndRefilled(deps)), () => Effect.succeed({ status: 'busy' } satisfies ClearCacheOutcome)));
 }
 
 export function clearCacheToast(outcome: ClearCacheOutcome): {

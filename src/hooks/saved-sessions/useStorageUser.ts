@@ -11,11 +11,11 @@ export function useStorageUser(
   canEdit: boolean;
   stillValid: () => boolean;
 } {
-  const { ownerId, signedOut, online, resolved, readOnly, stillValid } = useAccountObservation(clerkUserId ?? null, isClerkLoaded, 'storage');
+  const { hint, ownerId, signedOut, online, resolved, readOnly, stillValid } = useAccountObservation(clerkUserId ?? null, isClerkLoaded, 'storage');
   return {
     storageUserId: ownerId,
     hasResolvedUser: resolved,
-    isSignedOut: signedOut || (!clerkUserId && isClerkLoaded && online === true),
+    isSignedOut: signedOut || (!clerkUserId && isClerkLoaded && (online === true || hint?.isSignedIn === false)),
     canEdit: Boolean(clerkUserId) || (!!ownerId && !readOnly && canUseCachedSignIn(isClerkLoaded, online)),
     stillValid,
   };

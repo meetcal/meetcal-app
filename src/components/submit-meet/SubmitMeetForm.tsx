@@ -34,12 +34,13 @@ function formatSize(bytes: number | null): string {
 }
 
 type SubmitMeetFormProps = {
+  hidden?: boolean;
   canSend: (token?: string) => boolean;
   onDone: () => void;
   bottomInset: number;
 };
 
-export function SubmitMeetForm({ canSend, onDone, bottomInset }: SubmitMeetFormProps) {
+export function SubmitMeetForm({ canSend, onDone, bottomInset, hidden }: SubmitMeetFormProps) {
   const colors = useAppColors();
   const { getToken } = useAuth();
   const { user } = useUser();
@@ -129,6 +130,8 @@ export function SubmitMeetForm({ canSend, onDone, bottomInset }: SubmitMeetFormP
     setError(null);
     setStatus({ kind: "editing" });
   };
+
+  if (hidden) return null;
 
   if (status.kind === "sent") {
     return (

@@ -3,7 +3,7 @@ import { hintRemainingMs } from '@/lib/auth-hint';
 import { createWriteChain, inTurn } from '@/lib/data/write-chain';
 import { joined, type Flights } from '@/lib/data/flights';
 import { decoding, logged, loggedAs, storage, type StorageFailed } from '@/lib/device-storage';
-import { bugsAsFailures, promised } from '@/lib/effects';
+import { bugsReported, promised } from '@/lib/effects';
 import * as Effect from 'effect/Effect';
 import * as AtomRef from 'effect/reactivity/AtomRef';
 import * as SecureStore from 'expo-secure-store';
@@ -19,7 +19,9 @@ let lastPersistedAt = 0;
 let mutationRevision = 0;
 let pendingVerification: { userId: string | null } | undefined;
 const writesAndClearsInOrder = createWriteChain();
-let clearFailed = false;
+let ignoreStoredHint = false;
+const observedHint = AtomRef.make<AuthCacheData | null | undefined>(undefined);
+export const latestAuthHint: AtomRef.ReadonlyRef<AuthCacheData | null | undefined> = observedHint;
 const signedOut = AtomRef.make(false);
 export const authSignedOut: AtomRef.ReadonlyRef<boolean> = signedOut;
 let latestDecision = 0;
@@ -58,6 +60,7 @@ function getAuthSignature(
 function beginMutation() {
   mutationRevision += 1;
   reads.clear();
+  observedHint.set(undefined);
 }
 
 function recordDecision(isSignedIn: boolean) {
@@ -80,13 +83,18 @@ const authStateCached = Effect.fnUntraced(function* (isSignedIn: boolean, userId
   const signature = getAuthSignature(isSignedIn, userId);
   yield* inTurn(writesAndClearsInOrder, Effect.gen(function* () {
     const age = Date.now() - lastPersistedAt;
-    if (signature !== lastPersistedSignature || age < 0 || age >= CACHE_REFRESH_INTERVAL_MS) {
+    if (ignoreStoredHint || signature !== lastPersistedSignature || age < 0 || age >= CACHE_REFRESH_INTERVAL_MS) {
       beginMutation();
       const data: AuthCacheData = { isSignedIn, timestamp: Date.now(), userId };
+      if (isSignedIn && signature !== lastPersistedSignature) {
+        ignoreStoredHint = true;
+        observedHint.set(null);
+      }
       yield* saveHint(data, decision);
       lastPersistedSignature = signature;
       lastPersistedAt = data.timestamp;
-      clearFailed = false;
+      ignoreStoredHint = false;
+      if (decision === latestDecision) observedHint.set(data);
       devLog('Auth state cached successfully');
     }
     if (decision === latestDecision) signedOut.set(!isSignedIn);
@@ -117,16 +125,17 @@ const hintRemoved = (expectedRevision?: number, signOutDecision?: number) => inT
   beginMutation();
   lastPersistedSignature = null;
   lastPersistedAt = 0;
+  observedHint.set(null);
   const removal = yield* Effect.result(storage(() => SecureStore.deleteItemAsync(AUTH_CACHE_KEY)));
   if (removal._tag === 'Failure') {
-    clearFailed = true;
+    ignoreStoredHint = true;
     yield* logged('Error clearing auth cache:')(removal.failure);
     yield* saveHint({ isSignedIn: false, timestamp: Date.now() }, signOutDecision).pipe(
       Effect.catch(logged('Error overwriting auth cache after a failed clear:')),
     );
     return;
   }
-  clearFailed = false;
+  ignoreStoredHint = false;
   devLog('Auth cache cleared');
 }));
 
@@ -134,12 +143,9 @@ export function clearAuthCache() {
   return promised(hintRemoved(undefined, recordDecision(false)));
 }
 
-const storedAuthHint = Effect.gen(function* () {
-  yield* inTurn(writesAndClearsInOrder, Effect.void);
-  if (clearFailed) return null;
-  const readRevision = mutationRevision;
+const readHint = Effect.fnUntraced(function* (readRevision: number) {
   const cachedData = yield* storage(() => SecureStore.getItemAsync(AUTH_CACHE_KEY));
-  if (readRevision !== mutationRevision || !cachedData) return null;
+  if (ignoreStoredHint || readRevision !== mutationRevision || !cachedData) return null;
   const parsed = yield* decoding((): unknown => JSON.parse(cachedData)).pipe(
     Effect.catch(loggedAs(undefined, 'Error getting cached auth state:')),
   );
@@ -162,10 +168,21 @@ const storedAuthHint = Effect.gen(function* () {
   lastPersistedSignature = getAuthSignature(parsed.isSignedIn, parsed.userId);
   lastPersistedAt = parsed.timestamp;
   return parsed;
-}).pipe(
-  Effect.tap((hint) => Effect.sync(() => { readableRevision = hint ? mutationRevision : -1; })),
-  Effect.tapError(logged('Error getting cached auth state:')),
-);
+});
+
+const storedAuthHint = Effect.gen(function* () {
+  yield* inTurn(writesAndClearsInOrder, Effect.void);
+  const revision = mutationRevision;
+  const result = yield* Effect.result(readHint(revision).pipe(Effect.tapError(logged('Error getting cached auth state:'))));
+  if (revision !== mutationRevision) return null;
+  if (result._tag === 'Failure') {
+    observedHint.set(undefined);
+    return yield* Effect.fail(result.failure);
+  }
+  readableRevision = result.success ? revision : -1;
+  observedHint.set(result.success);
+  return result.success;
+});
 
 function previousHint(previous: AuthCacheData | null) {
   if (!previous?.isSignedIn || readableRevision !== mutationRevision || !hintRemainingMs(previous.timestamp)) return null;
@@ -177,13 +194,6 @@ function previousHint(previous: AuthCacheData | null) {
 export const authHintForDisplay = (previous: AuthCacheData | null) =>
   joined(reads, AUTH_CACHE_KEY, storedAuthHint).pipe(
     Effect.map((hint) => ({ hint, readOnly: false })),
+    bugsReported('Error getting cached auth state:'),
     Effect.catch(() => Effect.succeed({ hint: previousHint(previous), readOnly: true })),
   );
-
-export function getCachedAuthState(): Promise<AuthCacheData | null> {
-  return promised(authHintForDisplay(null).pipe(
-    Effect.map(({ hint }) => hint),
-    bugsAsFailures,
-    Effect.catch(loggedAs(null, 'Error getting cached auth state:')),
-  ));
-}

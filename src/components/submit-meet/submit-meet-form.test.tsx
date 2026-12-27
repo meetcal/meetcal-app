@@ -1,6 +1,7 @@
 import React from "react";
 import { act, type ReactTestInstance, type ReactTestRenderer } from "react-test-renderer";
 import * as DocumentPicker from "expo-document-picker";
+import { getItemAsync } from "expo-secure-store";
 import SubmitMeetScreen from "@/app/schedule-toolbar/submit-meet";
 import { SubmitMeetForm } from "@/components/submit-meet/SubmitMeetForm";
 import { MeetCalApiError } from "@/lib/api/meetcal-api";
@@ -18,7 +19,7 @@ let mockLoaded = true;
 jest.mock("expo-router", () => ({ Stack: { Screen: () => null }, useRouter: () => ({}) }));
 jest.mock("@/lib/networkUtils", () => jest.requireActual("@/test-support/mocked-network"));
 jest.mock("expo-secure-store", () => ({
-  getItemAsync: async () => JSON.stringify({ userId: "lifter", isSignedIn: true, timestamp: Date.now() }),
+  getItemAsync: jest.fn(async () => JSON.stringify({ userId: "lifter", isSignedIn: true, timestamp: Date.now() })),
 }));
 jest.mock("@clerk/expo", () => ({
   useAuth: () => ({ getToken: mockGetToken }),
@@ -87,6 +88,24 @@ async function press(tree: ReactTestRenderer, testID: string) {
 }
 
 describe("SubmitMeetForm", () => {
+  it.each(["lifter", "coach"])("hides a live draft until the keychain resolves to %s", async (owner) => {
+    const tree = renderTree(<SubmitMeetScreen />);
+    await flushEffects();
+    await fill(tree, { name: "Winter Classic" });
+    await addFile(tree);
+    const hint = deferred<string>();
+    jest.mocked(getItemAsync).mockReturnValueOnce(hint.promise);
+    mockAccount = null;
+    mockLoaded = false;
+    await act(async () => tree.update(<SubmitMeetScreen />));
+    expect(tree.root.findAllByProps({ testID: "submit-meet-form" })).toHaveLength(0);
+    expect(text(tree)).not.toContain("schedule.pdf");
+    await act(async () => hint.resolve(JSON.stringify({ userId: owner, isSignedIn: true, timestamp: Date.now() })));
+    const same = owner === "lifter";
+    expect(input(tree, "submit-meet-name").props.value).toBe(same ? "Winter Classic" : "");
+    expect(text(tree).includes("schedule.pdf")).toBe(same);
+  });
+
   it("keeps a cached draft when connectivity is lost while Clerk finishes loading", async () => {
     mockLoaded = false;
     mockAccount = null;

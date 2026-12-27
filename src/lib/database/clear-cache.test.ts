@@ -87,6 +87,27 @@ describe("clearCachedMeetData", () => {
     expect(clearCacheToast(outcome).type).toBe("error");
   });
 
+  it.each([null, false])("preserves data if connectivity changes to %s while waiting for the download snapshot", async (online) => {
+    await seedDownloads();
+    await markMeetExplicitlyDownloaded("Meet A" as never, true);
+    const clock = deferred();
+    mockAwaitServerClock.mockImplementationOnce(() => clock.promise);
+    const actions = deps();
+    const clearing = clearCachedMeetData(actions);
+    try {
+      await until(() => mockAwaitServerClock.mock.calls.length > 0);
+      mockIsNetworkAvailable.mockResolvedValue(online);
+    } finally {
+      clock.resolve();
+    }
+    if (online === null) await expect(clearing).rejects.toMatchObject({ _tag: "ConnectionUnconfirmed" });
+    else await expect(clearing).resolves.toEqual({ status: "offline" });
+    expect(getOfflineActivity().bulk).toBeNull();
+    await expect(AsyncStorage.getItem(HISTORY_KEY)).resolves.toBe("blob");
+    await expect(getExplicitMeetDownloadEntries()).resolves.toEqual([expect.objectContaining({ meet: "Meet A" })]);
+    expect(actions.refreshAvailableMeets).not.toHaveBeenCalled();
+  });
+
   it.each([
     ["a Refresh All", () => claimOfflineBulk("refresh")],
     ["a single meet download", () => claimOfflineItem("meet:Nationals")],

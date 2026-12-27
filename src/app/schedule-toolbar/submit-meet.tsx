@@ -10,7 +10,7 @@ import { useScreenHorizontalInsets } from "@/hooks/useScreenInsets";
 import { useAuthGuard } from "@/hooks/useAuthGuard";
 import { returnToOrigin } from "@/utils/returnToOrigin";
 import { Stack, useRouter } from "expo-router";
-import React from "react";
+import React, { useState } from "react";
 import { ActivityIndicator, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
@@ -22,6 +22,9 @@ export default function SubmitMeetScreen() {
   const insets = useSafeAreaInsets();
   const screenInsets = useScreenHorizontalInsets();
   const { readAuthState, ownerId, requireAuth } = useAuthGuard();
+  const [draftOwner, setDraftOwner] = useState(ownerId);
+  const retainedOwner = readAuthState === null ? draftOwner : ownerId;
+  if (retainedOwner !== draftOwner) setDraftOwner(retainedOwner);
 
   return (
     <ThemedView style={[styles.container, { backgroundColor: colors.background }, screenInsets]}>
@@ -47,9 +50,11 @@ export default function SubmitMeetScreen() {
             }
           />
         </View>
-      ) : (
+      ) : null}
+      {(readAuthState === true || (readAuthState === null && retainedOwner !== null)) && (
         <SubmitMeetForm
-          key={ownerId}
+          key={retainedOwner}
+          hidden={readAuthState === null}
           canSend={(token) =>
             requireAuth({ feature: submissionSignIn.feature, returnPath: submissionSignIn.from }) &&
             (token === undefined || (ownerId !== null && tokenBelongsTo(token, ownerId)))

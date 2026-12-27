@@ -7,7 +7,7 @@ import { useAuthGuard } from "@/hooks/useAuthGuard";
 import { useVerifiedAuthCache } from "@/hooks/useVerifiedAuthCache";
 import { useUser } from "@clerk/expo";
 import { useRouter } from "expo-router";
-import { clearAuthCache, getCachedAuthState } from "@/lib/authCache";
+import { clearAuthCache } from "@/lib/authCache";
 import { showToast } from "@/lib/toast";
 import { renderTree } from "@/test-support/render";
 import { deferred, flushEffects } from "@/test-support/async";
@@ -37,9 +37,9 @@ const mockShowToast = showToast as jest.MockedFunction<typeof showToast>;
 
 const mockUseUser = useUser as jest.MockedFunction<typeof useUser>;
 const mockUseRouter = useRouter as jest.MockedFunction<typeof useRouter>;
-const mockGetCachedAuthState = getCachedAuthState as jest.MockedFunction<
-  typeof getCachedAuthState
->;
+const { getCachedAuthState: mockGetCachedAuthState } = jest.requireMock<
+  ReturnType<typeof import("@/test-support/mocked-auth-hint").mockedAuthHint>
+>("@/lib/authCache");
 const mockWrite = jest.mocked(setItemAsync);
 
 function writtenAuthState(): unknown {
