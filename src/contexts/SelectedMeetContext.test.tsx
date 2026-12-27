@@ -38,9 +38,9 @@ jest.mock("@/lib/database/meet-manager", () => ({
 jest.mock("@/lib/database/downloaded-meet-expiry", () => ({
   expiredDownloadsCleared: () => jest.requireActual<typeof import("@/lib/effects")>("@/lib/effects").attempting(() => mockClearExpiredDownloadedMeets()),
 }));
-jest.mock("@/lib/database/meet-downloads-registry", () => ({
-  explicitlyDownloaded: (meet: string) => jest.requireActual<typeof import("@/lib/effects")>("@/lib/effects").attempting(() => mockIsMeetExplicitlyDownloaded(meet)),
-}));
+jest.mock("@/lib/database/meet-downloads-registry", () =>
+  jest.requireActual<typeof import("@/test-support/mocked-meets")>("@/test-support/mocked-meets").mockedMeetDownloads((meet) => mockIsMeetExplicitlyDownloaded(meet)),
+);
 
 const mockAwaitServerClock = jest.fn(async () => null);
 jest.mock("@/lib/api/meets-api", () => jest.requireActual<typeof import("@/test-support/mocked-meets")>("@/test-support/mocked-meets").mockedMeetsRequests(() => mockFetchApiMeets(), (name) => mockFetchApiMeetByName(name)));

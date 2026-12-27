@@ -108,6 +108,19 @@ describe("downloaded meet expiry on the server's clock", () => {
     await expect(getMeetData("Ended" as never)).resolves.toMatchObject({ athletes: [] });
   });
 
+  it("recognizes the same legacy entry without a download timestamp across registry reads", async () => {
+    mockTrustedNow = () => new Date("2026-06-20T12:00:00Z");
+    storeItem("meetcal_explicit_meet_downloads", JSON.stringify({ Legacy: { endDate: "2026-06-22" } }));
+    let time = Date.now();
+    const now = jest.spyOn(Date, "now").mockImplementation(() => ++time);
+    try {
+      await clearExpiredDownloadedMeets(() => [makeEndedMeet("Legacy")]);
+      await expect(isMeetExplicitlyDownloadedFor("Legacy")).resolves.toBe(false);
+    } finally {
+      now.mockRestore();
+    }
+  });
+
   it("keeps today's meet when only the device clock, a day ahead, says it ended", async () => {
     const realNow = Date.now();
     await saveMeetAthletes("Today", [athlete("Today")] as never);

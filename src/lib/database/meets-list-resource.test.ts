@@ -5,7 +5,9 @@ import { MEETS_LIST_CACHE_KEY } from "@/lib/database/meets-list-cache";
 import { meetsListResource } from "@/lib/database/meets-list-resource";
 import { isOfflineError } from "@/lib/database/tagged-read";
 import { isNetworkAvailable } from "@/lib/networkUtils";
-import { getCachedMeets } from "@/test-support/promised";
+import { clearExpiredDownloadedMeets, getCachedMeets, getExplicitMeetDownloadEntries, markMeetExplicitlyDownloaded, savePackageEtag, setCachedMeets } from "@/test-support/promised";
+import { failNextWriteOf } from "@/test-support/stored";
+import { storeSchedule } from "@/test-support/stored-schedule";
 import type { Meet } from "@/data/types/meet";
 import { promised } from "@/lib/effects";
 
@@ -20,6 +22,7 @@ jest.mock("@/lib/api/meets-api", () => ({
   }),
 }));
 jest.mock("@/lib/networkUtils", () => ({ isNetworkAvailable: jest.fn() }));
+jest.mock("@/lib/api/server-clock", () => jest.requireActual<typeof import("@/test-support/mocked-clock")>("@/test-support/mocked-clock").mockedServerClock(() => new Date("2026-06-20T12:00:00Z")));
 
 const meet = (name: string) =>
   ({
@@ -56,6 +59,57 @@ describe("meetsListResource", () => {
     await promised(meetsListResource.revalidate());
 
     expect(JSON.parse((await storedList()) ?? "[]").map((m: { name: string }) => m.name)).toEqual(["Meet C"]);
+  });
+
+  it("remembers a postponement before replacing the last list containing it", async () => {
+    const postponed = meet("Postponed");
+    await markMeetExplicitlyDownloaded(postponed.name, true, { endDate: "2026-05-31" });
+    await setCachedMeets([postponed]);
+    mockFetchApiMeets.mockResolvedValueOnce([meet("Other")]);
+
+    const answer = await promised(meetsListResource.revalidate());
+    await expect(getCachedMeets()).resolves.toEqual(answer.data);
+    await clearExpiredDownloadedMeets(() => answer.data);
+    await expect(getExplicitMeetDownloadEntries()).resolves.toEqual([{ meet: postponed.name, endDate: postponed.dates.end }]);
+  });
+
+  it("serves the fresh list without replacing prior dates when remembering a postponement fails", async () => {
+    const warned = jest.spyOn(console, "warn").mockImplementation(() => {});
+    const postponed = meet("Postponed");
+    await markMeetExplicitlyDownloaded(postponed.name, true, { endDate: "2026-05-31" });
+    await setCachedMeets([postponed]);
+    mockFetchApiMeets.mockResolvedValueOnce([meet("Other")]);
+    failNextWriteOf("meetcal_explicit_meet_downloads");
+
+    try {
+      const answer = await promised(meetsListResource.revalidate());
+      expect(answer).toMatchObject({ data: [meet("Other")], stored: false });
+      await expect(getCachedMeets()).resolves.toEqual([postponed]);
+      await clearExpiredDownloadedMeets(() => answer.data);
+      await expect(getExplicitMeetDownloadEntries()).resolves.toEqual([{ meet: postponed.name, endDate: postponed.dates.end }]);
+    } finally {
+      warned.mockRestore();
+    }
+  });
+
+  it.each(["postponed", "unknown"])("keeps a recovered package with a %s end date despite its early schedule", async (status) => {
+    const error = jest.spyOn(console, "error").mockImplementation(() => {});
+    const postponed = meet("Recovered");
+    await savePackageEtag(postponed.name, '"saved"');
+    await storeSchedule(postponed.name, [{ date: "Sunday, May 31", fullDate: "2026-05-31", sessions: [] }]);
+    if (status === "postponed") await setCachedMeets([postponed]);
+    await AsyncStorage.setItem("meetcal_explicit_meet_downloads", "{damaged");
+    mockFetchApiMeets.mockResolvedValueOnce([meet("Other")]);
+
+    try {
+      const answer = await promised(meetsListResource.revalidate());
+      await expect(getCachedMeets()).resolves.toEqual(answer.data);
+      await clearExpiredDownloadedMeets(() => answer.data);
+      const endDate = status === "postponed" ? postponed.dates.end : "";
+      await expect(getExplicitMeetDownloadEntries()).resolves.toEqual([{ meet: postponed.name, endDate }]);
+    } finally {
+      error.mockRestore();
+    }
   });
 
   it("writes an empty answer when there was no cache to lose", async () => {
