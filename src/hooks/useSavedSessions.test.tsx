@@ -17,7 +17,7 @@ import { mockDeleteSavedSession, mockDeleteSavedSessions, mockFetchSavedSessions
 import { mockFetchUserPreferences } from "@/test-support/mocked-user-preferences";
 import { MeetCalApiError } from "@/lib/api/meetcal-api";
 import { clearMeetConfigCache } from "@/data/meets/config";
-import { fetchMeetByName } from "@/lib/database/meets-fetch";
+import { mockFetchMeetByName } from "@/test-support/mocked-known-meet";
 import { clearSavedWidget, syncSavedWidget } from "@/utils/savedWidget";
 import { reindexAppEntities } from "@/utils/appIntents";
 import { countPendingWrites, getSavedSessionsOutboxKey } from "@/lib/saved-sessions-outbox";
@@ -122,9 +122,8 @@ jest.mock("@/utils/notifications", () => ({
   listScheduledNotifications: jest.fn(async () => []),
 }));
 
-jest.mock("@/lib/database/meets-fetch", () => ({
-  fetchMeetByName: jest.fn(async () => ({ time: { timeZoneIdentifier: "America/New_York" } })),
-}));
+jest.mock("@/lib/database/meets-fetch", () => jest.requireActual<typeof import("@/test-support/mocked-known-meet")>("@/test-support/mocked-known-meet").mockedKnownMeet);
+mockFetchMeetByName.mockImplementation((async () => ({ time: { timeZoneIdentifier: "America/New_York" } })) as never);
 
 jest.mock("@/lib/api/saved-sessions-api", () => jest.requireActual<typeof import("@/test-support/mocked-saved-sessions-api")>("@/test-support/mocked-saved-sessions-api").mockedSavedSessionsApi);
 jest.mock("@/lib/api/user-preferences-api", () => jest.requireActual<typeof import("@/test-support/mocked-user-preferences")>("@/test-support/mocked-user-preferences").mockedUserPreferencesApi);
@@ -2576,7 +2575,6 @@ describe("sync failures", () => {
 });
 
 describe("saved widget sync", () => {
-  const mockFetchMeetByName = jest.mocked(fetchMeetByName);
   const mockSyncSavedWidget = syncSavedWidget as jest.MockedFunction<typeof syncSavedWidget>;
 
   beforeEach(async () => {

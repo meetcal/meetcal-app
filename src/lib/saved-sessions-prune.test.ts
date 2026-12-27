@@ -2,13 +2,13 @@ import * as Effect from "effect/Effect";
 import { clearMeetConfigCache } from "@/data/meets/config";
 import { mockFetchUserPreferences } from "@/test-support/mocked-user-preferences";
 import { findExpiredSessionIds, pruneStartedSessions } from "@/test-support/promised-prune";
-import { fetchMeetByName } from "@/lib/database/meets-fetch";
+import { mockFetchMeetByName } from "@/test-support/mocked-known-meet";
 import { promised } from "@/lib/effects";
 import { expiredSessionIds } from "@/lib/saved-sessions-prune";
 import type { SavedSession } from "@/lib/saved-sessions-store";
 import { UNUSABLE_SESSION_STARTS } from "@/test-support/unusable-session-starts";
 
-jest.mock("@/lib/database/meets-fetch", () => ({ fetchMeetByName: jest.fn() }));
+jest.mock("@/lib/database/meets-fetch", () => jest.requireActual<typeof import("@/test-support/mocked-known-meet")>("@/test-support/mocked-known-meet").mockedKnownMeet);
 
 let mockServerClock: () => { skewMs: number; sampledAt: number } | null = () => ({
   skewMs: 0,
@@ -20,7 +20,6 @@ jest.mock("@/lib/api/server-clock", () => ({
   MAX_PLAUSIBLE_CLOCK_SKEW_MS: 15 * 60 * 1000,
 }));
 
-const mockFetchMeetByName = jest.mocked(fetchMeetByName);
 
 const NOW = new Date("2099-06-20T12:00:00.000Z");
 

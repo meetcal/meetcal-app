@@ -4,7 +4,7 @@ import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { LiftResult } from '@/data/types/athletes';
 import { MeetName } from '@/data/types/meet';
 import { useAuth, useUser } from '@clerk/expo';
-import { getMeetConfig } from '@/data/meets/config';
+import { meetConfig } from '@/data/meets/config';
 import { resolvedMeetTimeZone } from '@/utils/timezone';
 import { useSelectedMeet } from '@/contexts/SelectedMeetContext';
 import { useSubscription } from '@/contexts/SubscriptionContext';
@@ -21,7 +21,7 @@ import {
 } from '@/lib/saved-sessions-outbox';
 import { clearAccountDeleted, isAccountDeleted, onAccountDeleted } from '@/lib/deleted-accounts';
 import { logged } from '@/lib/device-storage';
-import { attempting, bugsAsFailures, promised } from '@/lib/effects';
+import { bugsAsFailures, promised } from '@/lib/effects';
 import { createSerialQueue } from '@/lib/saved-sessions-queue';
 import {
   clearSavedSessionsCache,
@@ -68,12 +68,13 @@ function clearWidgetAndReindex(): void {
 }
 
 const widgetTimeZone = (meet: MeetName, lastKnown: Map<MeetName, string | null>) =>
-  attempting(() => getMeetConfig(meet)).pipe(
+  meetConfig(meet).pipe(
     Effect.map((config) => {
       const timeZone = resolvedMeetTimeZone(config);
       lastKnown.set(meet, timeZone);
       return timeZone;
     }),
+    bugsAsFailures,
     Effect.catch((failure) =>
       logged('[Widget] Meet config unavailable; using the last known zone', 'warn')(failure).pipe(
         Effect.map(() => lastKnown.get(meet) ?? null),

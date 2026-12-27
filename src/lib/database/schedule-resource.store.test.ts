@@ -7,12 +7,10 @@ import { scheduleShapeProblem } from "@/lib/schedule-shape";
 import { failNextWriteOf } from "@/test-support/stored";
 import { rawStoredSchedule, storeSchedule } from "@/test-support/stored-schedule";
 import type { Schedule } from "@/types/schedule";
-import { refreshCalendarEvents } from "@/utils/calendar";
+import { mockMeetEventsMoved } from "@/test-support/mocked-calendar";
 import { promised } from "@/lib/effects";
 
-jest.mock("@/utils/calendar", () => ({
-  refreshCalendarEvents: jest.fn(async () => 0),
-}));
+jest.mock("@/utils/calendar", () => jest.requireActual<typeof import("@/test-support/mocked-calendar")>("@/test-support/mocked-calendar").mockedCalendar());
 
 const saturday = (startTime: string): Schedule => [
   {
@@ -84,20 +82,20 @@ describe("storing a schedule", () => {
 describe("a changed schedule moves calendar events", () => {
   beforeEach(async () => {
     await AsyncStorage.clear();
-    jest.mocked(refreshCalendarEvents).mockClear();
+    mockMeetEventsMoved.mockClear();
   });
 
   it("hands the stored and the new schedule over when the schedule changes", async () => {
     await storeSchedule("Test Meet", saturday("10:00 AM"));
     await storeSchedule("Test Meet", saturday("1:00 PM"));
 
-    expect(refreshCalendarEvents).toHaveBeenCalledTimes(1);
-    expect(refreshCalendarEvents).toHaveBeenCalledWith("Test Meet", saturday("10:00 AM"), saturday("1:00 PM"));
+    expect(mockMeetEventsMoved).toHaveBeenCalledTimes(1);
+    expect(mockMeetEventsMoved).toHaveBeenCalledWith("Test Meet", saturday("10:00 AM"), saturday("1:00 PM"));
   });
 
   it("neither writes nor moves anything when the stored schedule could not be read but is the same", async () => {
     await storeSchedule("Test Meet", saturday("10:00 AM"));
-    jest.mocked(refreshCalendarEvents).mockClear();
+    mockMeetEventsMoved.mockClear();
     const error = jest.spyOn(console, "error").mockImplementation(() => {});
     const setItem = jest.mocked(AsyncStorage.setItem);
     setItem.mockClear();
@@ -107,7 +105,7 @@ describe("a changed schedule moves calendar events", () => {
 
     expect(error).toHaveBeenCalledWith("Error getting meet schedule:", new Error("disk"));
     expect(setItem.mock.calls.filter(([key]) => key.startsWith("meetcal_schedule_"))).toEqual([]);
-    expect(refreshCalendarEvents).not.toHaveBeenCalled();
+    expect(mockMeetEventsMoved).not.toHaveBeenCalled();
     error.mockRestore();
   });
 
@@ -115,12 +113,12 @@ describe("a changed schedule moves calendar events", () => {
     await storeSchedule("Test Meet", saturday("10:00 AM"));
     await storeSchedule("Test Meet", saturday("10:00 AM"));
 
-    expect(refreshCalendarEvents).not.toHaveBeenCalled();
+    expect(mockMeetEventsMoved).not.toHaveBeenCalled();
   });
 
   it("still saves the schedule when moving calendar events fails", async () => {
     const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
-    jest.mocked(refreshCalendarEvents).mockRejectedValueOnce(new Error("calendar busy"));
+    mockMeetEventsMoved.mockRejectedValueOnce(new Error("calendar busy"));
     await storeSchedule("Test Meet", saturday("10:00 AM"));
     await storeSchedule("Test Meet", saturday("1:00 PM"));
     await new Promise((resolve) => setTimeout(resolve, 0));

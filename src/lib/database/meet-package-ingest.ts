@@ -19,7 +19,7 @@ import { caught, thrownError } from '@/lib/effects';
 import { packageEtagCleared, storedPackageEtag } from './package-etags';
 import { namesWithChangedPackageData, packageYearBests, storedYearBests, yearBestsSaved } from './package-bests-snapshot';
 import { pendingNamesSaved } from './history-download-state';
-import { moveCalendarEvents, scheduleResource, storeRequired } from './schedule-resource';
+import { calendarEventsFollow, scheduleResource, storeRequired } from './schedule-resource';
 
 export function validatePrefetchedLiftingResults(
   meet: MeetName,
@@ -120,7 +120,7 @@ export const meetPackageIngested = Effect.fnUntraced(function* (
   const changedNames = findChanges ? yield* changedNamesRecorded(meet, rows) : null;
 
   yield* packageSnapshotSaved(meet, { schedule, athletes, etag: fresh.etag, resultCount: keptResults || results.length, bestNames: Object.keys(yearBests).filter(normalizeAthleteName) }, revision);
-  if (previous && !scheduleResource.isEqual(previous, schedule)) moveCalendarEvents(meet, previous, schedule);
+  if (previous && !scheduleResource.isEqual(previous, schedule)) yield* calendarEventsFollow(meet, previous, schedule);
   yield* scheduleResource.publishFresh(schedule, meet).pipe(
     Effect.mapError((failure) => new StorageFailed(caught(thrownError(failure)))),
     Effect.flatMap(storeRequired),

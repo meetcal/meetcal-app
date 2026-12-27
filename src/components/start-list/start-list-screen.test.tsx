@@ -149,14 +149,7 @@ jest.mock("@/lib/haptics", () => ({
   lightImpact: jest.fn(),
   successNotification: jest.fn(),
 }));
-jest.mock("@/utils/calendar", () => ({
-  requestCalendarPermissions: jest.fn(),
-  addToDefaultIosCalendar: jest.fn(),
-  createCalendarEventsToCalendar: jest.fn(),
-  getWritableCalendars: jest.fn(),
-  resolvePreferredAndroidCalendar: jest.fn(),
-  setPreferredAndroidCalendarId: jest.fn(),
-}));
+jest.mock("@/utils/calendar", () => jest.requireActual<typeof import("@/test-support/mocked-calendar")>("@/test-support/mocked-calendar").mockedCalendar());
 jest.mock("expo-file-system", () => ({ File: jest.fn(), Paths: { cache: "cache" } }));
 jest.mock("expo-sharing", () => ({
   isAvailableAsync: jest.fn(async () => false),

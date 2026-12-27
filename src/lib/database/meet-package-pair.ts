@@ -10,7 +10,7 @@ import { isNotOutrun, losesRows, OUTRUN_RETRIES, PackageOutrun, packagePairRepla
 import { isClearRunning, wasClearedSince, type ClearEpoch } from './offline-clears';
 import { meetEntryUpdated } from './offline-store-index';
 import { latestRoster } from './queries';
-import { moveCalendarEvents, scheduleResource } from './schedule-resource';
+import { calendarEventsFollow, scheduleResource } from './schedule-resource';
 
 const slotKey = (sessionNumber: number, platform: string) => `${sessionNumber}:${normalizePlatformKey(platform)}`;
 
@@ -47,7 +47,7 @@ type StoredCopy = { before: PackageSnapshot | null; shown: MeetData };
 const pairStored = Effect.fnUntraced(function* (meet: MeetName, { before, shown }: StoredCopy, pair: MeetPair, startedAt: ClearEpoch) {
   const resultCount = before?.resultCount ?? (yield* storedMeetResults(meet)).length;
   if (!(yield* packagePairReplaced(meet, { before, pair, resultCount, startedAt }))) return;
-  if (shown.schedule && !scheduleResource.isEqual(shown.schedule, pair.schedule)) moveCalendarEvents(meet, shown.schedule, pair.schedule);
+  if (shown.schedule && !scheduleResource.isEqual(shown.schedule, pair.schedule)) yield* calendarEventsFollow(meet, shown.schedule, pair.schedule);
   yield* meetEntryUpdated(meet, (current) => (current ? { athletesSyncedAt: Date.now(), lastSyncTime: Date.now(), athletesTag: undefined } : null));
 });
 

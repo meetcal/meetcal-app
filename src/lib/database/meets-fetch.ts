@@ -1,14 +1,13 @@
 import * as Effect from 'effect/Effect';
 
-import { Meet } from '@/data/types/meet';
 import { logged } from '@/lib/device-storage';
-import { bugsAsFailures, promised } from '@/lib/effects';
+import { bugsAsFailures } from '@/lib/effects';
 import { networkAvailable } from '@/lib/networkUtils';
 import { meetByName } from '@/lib/api/meets-api';
 import { cachedMeetNamed } from './meets-list-cache';
 import { devLog } from '@/lib/logger';
 
-const knownMeet = Effect.fnUntraced(
+export const knownMeet = Effect.fnUntraced(
   function* (name: string) {
     const cached = yield* cachedMeetNamed(name);
     if (cached) return cached;
@@ -20,11 +19,7 @@ const knownMeet = Effect.fnUntraced(
   (work, name) =>
     work.pipe(
       bugsAsFailures,
-      Effect.tapError(logged('Error in fetchMeetByName:')),
+      Effect.tapError(logged('Error in knownMeet:')),
       Effect.catch(() => cachedMeetNamed(name)),
     ),
 );
-
-export function fetchMeetByName(name: string): Promise<Meet | null> {
-  return promised(knownMeet(name));
-}

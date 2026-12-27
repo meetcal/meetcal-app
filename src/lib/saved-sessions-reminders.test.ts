@@ -26,7 +26,7 @@ import {
 import { itemAt } from "@/test-support/checked-access";
 import { UNUSABLE_SESSION_STARTS } from "@/test-support/unusable-session-starts";
 import { clearMeetConfigCache } from "@/data/meets/config";
-import { fetchMeetByName } from "@/lib/database/meets-fetch";
+import { mockFetchMeetByName } from "@/test-support/mocked-known-meet";
 import { Platform } from "react-native";
 
 jest.mock("@/utils/notifications", () => ({
@@ -43,7 +43,7 @@ jest.mock("@/lib/exact-alarms", () => ({
 
 jest.mock("@/lib/database/meet-data-reads", () => ({ getMeetSchedule: jest.fn(async () => []) }));
 
-jest.mock("@/lib/database/meets-fetch", () => ({ fetchMeetByName: jest.fn() }));
+jest.mock("@/lib/database/meets-fetch", () => jest.requireActual<typeof import("@/test-support/mocked-known-meet")>("@/test-support/mocked-known-meet").mockedKnownMeet);
 
 const mockScheduleNotification = scheduleNotification as jest.MockedFunction<
   typeof scheduleNotification
@@ -531,7 +531,7 @@ describe("syncSessionReminders", () => {
   });
 
   it("schedules nothing for a meet with no known zone (the default dependency)", async () => {
-    jest.mocked(fetchMeetByName).mockResolvedValue({
+    mockFetchMeetByName.mockResolvedValue({
       time: { timeZone: "", timeZoneIdentifier: "America/New_York" },
       timeZoneUnknown: true,
     } as never);

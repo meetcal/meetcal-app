@@ -1,8 +1,9 @@
+import * as Data from 'effect/Data';
 import * as Effect from 'effect/Effect';
 
 import { MeetConfig, MeetName } from '../types/meet';
-import { attempting, bugsAsFailures } from '@/lib/effects';
-import { fetchMeetByName } from '@/lib/database/meets-fetch';
+import { bugsAsFailures } from '@/lib/effects';
+import { knownMeet } from '@/lib/database/meets-fetch';
 import { formatTo12Hour } from '@/utils/time';
 import { formatVenueLocation } from '@/lib/venue-address';
 import { knownMeetZone, meetTimeZoneLabel, resolvedMeetTimeZone } from '@/utils/timezone';
@@ -21,16 +22,18 @@ export function clearMeetConfigCache(meetName?: MeetName): void {
   meetConfigCache.delete(meetName);
 }
 
-export async function getMeetConfig(meetName: MeetName): Promise<MeetConfig> {
+class MeetNotFound extends Data.TaggedError('MeetNotFound')<{ message: string }> {}
+
+export const meetConfig = Effect.fnUntraced(function* (meetName: MeetName) {
   const cached = meetConfigCache.get(meetName);
   if (cached && Date.now() - cached.fetchedAt < MEET_CONFIG_TTL_MS) {
     return cached.config;
   }
 
-  const meet = await fetchMeetByName(meetName);
+  const meet = yield* knownMeet(meetName);
   if (!meet) {
     if (cached) return cached.config;
-    throw new Error(`Meet not found: ${meetName}`);
+    return yield* new MeetNotFound({ message: `Meet not found: ${meetName}` });
   }
 
   const config: MeetConfig = {
@@ -43,10 +46,10 @@ export async function getMeetConfig(meetName: MeetName): Promise<MeetConfig> {
 
   meetConfigCache.set(meetName, { config, fetchedAt: Date.now() });
   return config;
-}
+});
 
 export const meetTimeZoneOrNull = (meetName: MeetName): Effect.Effect<string | null> =>
-  attempting(() => getMeetConfig(meetName)).pipe(
+  meetConfig(meetName).pipe(
     Effect.map(resolvedMeetTimeZone),
     bugsAsFailures,
     Effect.catch(() => Effect.succeed(null)),
@@ -55,7 +58,7 @@ export const meetTimeZoneOrNull = (meetName: MeetName): Effect.Effect<string | n
 export function formatTimeWithZone(timeStr: string, meet: MeetName, dateYmd: string): string {
   const config = meetConfigCache.get(meet)?.config;
   if (!config) {
-    throw new Error('Meet config not found. Make sure to call getMeetConfig first.');
+    throw new Error('Meet config not found. Read it with meetConfig first.');
   }
   const label = meetTimeZoneLabel(knownMeetZone(config), dateYmd);
   return label ? `${formatTo12Hour(timeStr)} ${label}` : formatTo12Hour(timeStr);
@@ -64,7 +67,7 @@ export function formatTimeWithZone(timeStr: string, meet: MeetName, dateYmd: str
 export function getMeetVenueLocation(meet: MeetName): string {
   const config = meetConfigCache.get(meet)?.config;
   if (!config) {
-    throw new Error('Meet config not found. Make sure to call getMeetConfig first.');
+    throw new Error('Meet config not found. Read it with meetConfig first.');
   }
   return formatVenueLocation(config.venue, config.name);
 }

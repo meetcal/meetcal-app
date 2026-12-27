@@ -28,7 +28,7 @@ jest.mock("@/lib/authCache", () => jest.requireActual<typeof import("@/test-supp
 jest.mock("@/lib/posthog", () => ({ posthog: { capture: jest.fn() } }));
 jest.mock("@/utils/appIntents", () => ({ reindexAppEntities: async () => {} }));
 jest.mock("@/data/meets/config", () => ({
-  getMeetConfig: async () => ({ time: { timeZoneIdentifier: "America/Denver" } }),
+  meetConfig: () => jest.requireActual<typeof import("effect/Effect")>("effect/Effect").succeed({ time: { timeZoneIdentifier: "America/Denver" } }),
 }));
 
 const mockGetCachedMeets = jest.fn<Promise<Meet[]>, []>();
