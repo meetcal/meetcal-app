@@ -10,6 +10,7 @@ import { type CurrentEndDates, type SavedEndDate, downloadDates, listedEndDates 
 import { LIFTING_RESULTS_KEY_PREFIX, PACKAGE_KEY_PREFIX, meetIdOfStorageKey } from './offline-storage-keys';
 import { meetsWithYearBests } from './package-bests-snapshot';
 import { storedPackageEtags } from './package-etags';
+import { latestListedEnd, observeDownloadDates } from './pending-download-dates';
 
 const EXPLICIT_MEET_DOWNLOADS_KEY = 'meetcal_explicit_meet_downloads';
 
@@ -94,7 +95,8 @@ const downloadAdded = Effect.fnUntraced(function* (meetId: MeetName, endDate: st
   const live = source.currentDates?.();
   const confirmed = source.currentDates && prior?.endDateReconciled;
   const updated = confirmed && !sameDownload(prior, source.previous) ? prior.endDate ?? '' : undefined;
-  downloads[meetId] = downloadedUntil(live?.get(meetId) ?? updated ?? endDate, Boolean(live || confirmed));
+  const listed = latestListedEnd(meetId, live);
+  downloads[meetId] = downloadedUntil(listed ?? updated ?? endDate, listed !== undefined || Boolean(live || confirmed));
   yield* storeJson(EXPLICIT_MEET_DOWNLOADS_KEY, downloads);
 });
 
@@ -164,6 +166,7 @@ export const downloadEntries = (downloads: ExplicitMeetDownloads, rebuilt = fals
 export const recordedDownloads = registryRecovered('schedule').pipe(Effect.map(({ downloads, rebuilt }) => downloadEntries(downloads, rebuilt)));
 
 const datesRemembered = Effect.fnUntraced(function* (meets: Meet[]) {
+  observeDownloadDates(meets);
   const { downloads, rebuilt } = yield* registryRecovered('unknown');
   const entries = downloadEntries(downloads);
   if (entries.length > 0) {

@@ -12,6 +12,7 @@ import { type DownloadDateSource, downloadRecorded } from '@/lib/database/meet-d
 import { prefetchMeetData } from '@/lib/database/meet-manager';
 import { captureClearEpoch, type ClearEpoch } from './offline-clears';
 import { unlessClearedSince } from './prefetch-requests';
+import { trackingDownloadDates } from './pending-download-dates';
 import { cacheCleared, offlineCacheSyncedAt, OFFLINE_CACHE_KEYS } from '@/lib/database/offline-cache';
 import { loggedAs, totalTally } from '@/lib/device-storage';
 import { attempting, bugsAsFailures } from '@/lib/effects';
@@ -78,9 +79,10 @@ export const meetDownloaded = Effect.fnUntraced(function* (
 ) {
   const wanted = unlessClearedSince(meet.name, requestedAt ?? captureClearEpoch());
   yield* wanted;
+  yield* trackingDownloadDates([meet.name]);
   yield* attempting(() => prefetchMeetData(meet.name, options));
   yield* wanted;
   const { name, endDate, currentDates, previous } = meet;
   yield* downloadRecorded(name, endDate ?? undefined, currentDates && { currentDates, previous });
   yield* wanted;
-});
+}, Effect.scoped);

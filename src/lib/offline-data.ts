@@ -57,7 +57,7 @@ export const savedDownloadsRefreshed = Effect.fnUntraced(function* (currentMeets
     downloadsToRefresh(meets),
     requestedAt,
   );
-});
+}, Effect.scoped);
 
 class OfflineDeleteIncomplete extends Data.TaggedError('OfflineDeleteIncomplete')<{ message: string }> {}
 

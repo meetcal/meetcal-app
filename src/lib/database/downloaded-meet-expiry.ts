@@ -8,6 +8,7 @@ import { bugsAsFailures } from '@/lib/effects';
 import { type CurrentMeets, downloadDates } from './meets-list-cache';
 import { downloadEndDatesUpdated, downloadEntries, recordedDownloads, sameDownload, storedDownloads } from './meet-downloads-registry';
 import { meetDataCleared } from './meet-data-clears';
+import { latestListedEnd, trackingDownloadDates } from './pending-download-dates';
 
 const WESTERNMOST_MEET_OFFSET_MS = 12 * 60 * 60 * 1000;
 
@@ -21,8 +22,10 @@ export function hasMeetEnded(endDate: string, now: number): boolean {
   return endOfMeetDay < now;
 }
 
+const trackedDownloads = recordedDownloads.pipe(Effect.tap((downloads) => trackingDownloadDates(downloads.map(({ meet }) => meet))));
+
 export const savedMeetDownloads = Effect.fnUntraced(function* (currentMeets?: CurrentMeets) {
-  const [downloads] = yield* Effect.all([recordedDownloads, awaitServerClock()], { concurrency: 'unbounded' });
+  const [downloads] = yield* Effect.all([trackedDownloads, awaitServerClock()], { concurrency: 'unbounded' });
   if (downloads.length === 0) return null;
   return { downloads, dates: yield* downloadDates(downloads, currentMeets) };
 });
@@ -33,9 +36,10 @@ export function downloadsToRefresh(saved: Effect.Success<ReturnType<typeof saved
   const now = getTrustedNow()?.getTime();
   return downloads.flatMap((previous) => {
     const { meet, endDate: original, fromSchedule } = previous;
-    const endDate = dates.endOf(meet, original);
+    const listed = latestListedEnd(meet, dates.live());
+    const endDate = listed ?? dates.endOf(meet, original);
     if (now !== undefined && endDate && hasMeetEnded(endDate, now)) return [];
-    const savedEndDate = fromSchedule ? dates.current()?.get(meet) : endDate ?? original;
+    const savedEndDate = fromSchedule ? listed ?? dates.current()?.get(meet) : endDate ?? original;
     return [{ name: meet, endDate: savedEndDate, currentDates: dates.live, previous }];
   });
 }

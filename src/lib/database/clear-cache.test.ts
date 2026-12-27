@@ -7,7 +7,9 @@ import {
   resetOfflineActivityForTests,
 } from "@/lib/database/offline-activity";
 import { clearCachedMeetData, clearCacheToast } from "@/lib/database/clear-cache";
-import { MEETS_LIST_CACHE_KEY } from "@/lib/database/meets-list-cache";
+import { MEETS_LIST_CACHE_KEY, meetsListSaved } from "@/lib/database/meets-list-cache";
+import { withDownloadDates } from "@/lib/database/meet-downloads-registry";
+import { promised } from "@/lib/effects";
 import { BROWSE_CACHE_KEYS } from "@/lib/database/offline-cache";
 import { PACKAGE_ETAG_STORAGE_KEY } from "@/lib/database/package-etags";
 import * as Effect from "effect/Effect";
@@ -296,6 +298,23 @@ describe("clearCachedMeetData", () => {
 
     await expect(clearCachedMeetData(deps({ currentMeets: () => visible }))).resolves.toEqual({ status: "cleared" });
     await expect(getExplicitMeetDownloadEntries()).resolves.toEqual([{ meet: "Postponed", endDate: "2026-08-22" }]);
+  });
+
+  it("restores a postponed meet when another listing omits it while the registry is cleared", async () => {
+    mockTrustedNow = new Date("2026-06-20T12:00:00Z");
+    let visible = [makeEndedMeet("Postponed")];
+    await markMeetExplicitlyDownloaded("Postponed", true, { endDate: visible[0]!.dates.end });
+    const d = deps({
+      currentMeets: () => visible,
+      refreshAvailableMeets: async () => {
+        for (const name of ["Postponed", "Other"]) {
+          visible = [makeMeet(name)];
+          await promised(withDownloadDates(visible, meetsListSaved(visible)));
+        }
+      },
+    });
+    await expect(clearCachedMeetData(d)).resolves.toEqual({ status: "cleared" });
+    await expect(getExplicitMeetDownloadEntries()).resolves.toEqual([{ meet: "Postponed", endDate: "2026-06-22" }]);
   });
 
   it("downloads an ended meet again while no server clock says it is over", async () => {

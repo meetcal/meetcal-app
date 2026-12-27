@@ -56,7 +56,7 @@ const cacheClearedAndRefilled = Effect.fnUntraced(function* (deps: ClearCacheDep
 
 const cacheCleared = Effect.fnUntraced(function* (deps: ClearCacheDeps) {
   if (!(yield* Effect.promise(() => isNetworkAvailable()))) return { status: 'offline' } satisfies ClearCacheOutcome;
-  return yield* withOfflineBulk('delete', cacheClearedAndRefilled(deps), () => Effect.succeed({ status: 'busy' } satisfies ClearCacheOutcome));
+  return yield* withOfflineBulk('delete', Effect.scoped(cacheClearedAndRefilled(deps)), () => Effect.succeed({ status: 'busy' } satisfies ClearCacheOutcome));
 });
 
 export function clearCachedMeetData(deps: ClearCacheDeps): Promise<ClearCacheOutcome> {

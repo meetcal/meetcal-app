@@ -4,7 +4,7 @@ import * as AtomRegistry from 'effect/reactivity/AtomRegistry';
 import { setApiTransportForTests } from '@/lib/api/transport';
 import { meetDownloaded } from '@/lib/database/offline-datasets';
 import { withDownloadDates } from '@/lib/database/meet-downloads-registry';
-import { meetsListSaved } from '@/lib/database/meets-list-cache';
+import { liveEndDates, meetsListSaved } from '@/lib/database/meets-list-cache';
 import { promised } from '@/lib/effects';
 import { offlineData, savedDownloadsRefreshed } from '@/lib/offline-data';
 import { installMeetServer, taggedPackage } from '@/test-support/meet-server';
@@ -72,9 +72,13 @@ it('never saves an incomplete recovered schedule as an expiry date while the clo
   await expect(getExplicitMeetDownloadEntries()).resolves.toEqual([{ meet: 'Recovered' }]);
 });
 
-it.each(['2026-07-20', ''])('keeps the new date %j after a second list omits the meet during refresh', async (end) => {
+it.each([
+  ['refresh', '2026-07-20'],
+  ['refresh', ''],
+  ['first', '2026-07-20'],
+  ['first', ''],
+] as const)('keeps the new date during a %s download after listing %j and then omitting the meet', async (action, end) => {
   const meet = makeMeet('Moved');
-  await markMeetExplicitlyDownloaded(meet.name, true, { endDate: meet.dates.end });
   let live = [meet];
   installMeetServer({
     packageForMeet: async () => {
@@ -85,7 +89,12 @@ it.each(['2026-07-20', ''])('keeps the new date %j after a second list omits the
       return taggedPackage([]);
     },
   });
-  await expect(promised(savedDownloadsRefreshed(() => live))).resolves.toMatchObject({ refreshed: [meet.name] });
+  if (action === 'first') {
+    await promised(meetDownloaded({ name: meet.name, endDate: meet.dates.end, currentDates: liveEndDates(() => live) }));
+  } else {
+    await markMeetExplicitlyDownloaded(meet.name, true, { endDate: meet.dates.end });
+    await expect(promised(savedDownloadsRefreshed(() => live))).resolves.toMatchObject({ refreshed: [meet.name] });
+  }
   mockNow = new Date('2026-06-25T12:00:00Z');
   await clearExpiredDownloadedMeets(() => live);
   await expect(getExplicitMeetDownloadEntries()).resolves.toEqual([{ meet: meet.name, endDate: end || undefined }]);
