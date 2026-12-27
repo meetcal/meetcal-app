@@ -23,12 +23,8 @@ jest.mock("@/hooks/useScheduleData", () => {
   return { useScheduleData: () => ({ schedule, isLoading: false }) };
 });
 jest.mock("@/hooks/saved-sessions/useReminderSync", () => ({ useReminderSync: () => {} }));
-jest.mock("@/lib/networkUtils", () => ({
-  onReconnect: () => () => {},
-  watchNetworkStatus: () => () => {},
-  isNetworkAvailable: async () => true,
-}));
-jest.mock("@/lib/authCache", () => ({ getCachedAuthState: async () => null }));
+jest.mock("@/lib/networkUtils", () => jest.requireActual("@/test-support/mocked-network"));
+jest.mock("@/lib/authCache", () => jest.requireActual<typeof import("@/test-support/mocked-auth-hint")>("@/test-support/mocked-auth-hint").mockedAuthHint());
 jest.mock("@/lib/posthog", () => ({ posthog: { capture: jest.fn() } }));
 jest.mock("@/utils/appIntents", () => ({ reindexAppEntities: async () => {} }));
 jest.mock("@/data/meets/config", () => ({

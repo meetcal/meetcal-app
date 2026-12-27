@@ -15,10 +15,7 @@ import { promised } from "@/lib/effects";
 
 beforeEach(subscribeTestUser);
 
-jest.mock("@/lib/networkUtils", () => ({
-  isNetworkAvailable: jest.fn(async () => true),
-  onReconnect: () => () => {},
-}));
+jest.mock("@/lib/networkUtils", () => jest.requireActual("@/test-support/mocked-network"));
 
 const respond = jest.fn();
 beforeAll(() => setApiTransportForTests(jsonTransportStub((path, query) => respond(path, query))));

@@ -1,7 +1,9 @@
 import React from "react";
 import { act, type ReactTestRenderer } from "react-test-renderer";
 import AuthRoutesLayout from "@/app/(auth)/_layout";
-import { clearAuthCache } from "@/lib/authCache";
+import { setItemAsync } from "expo-secure-store";
+import { cacheAuthState, clearAuthCache } from "@/lib/authCache";
+import { watchNetworkStatus } from "@/lib/networkUtils";
 import {
   confirmRevenueCatIdentity,
   forgetRevenueCatIdentity,
@@ -28,11 +30,7 @@ jest.mock("@clerk/expo", () => ({
 }));
 jest.mock("@clerk/expo/native-components", () => ({ AuthView: () => null }));
 
-jest.mock("@/lib/networkUtils", () => ({
-  isNetworkAvailable: jest.fn(async () => true),
-  onReconnect: () => () => {},
-  watchNetworkStatus: () => () => {},
-}));
+jest.mock("@/lib/networkUtils", () => jest.requireActual("@/test-support/mocked-network"));
 
 const mockRouter = {
   dismissTo: jest.fn(),
@@ -201,6 +199,22 @@ describe("sign-in return path", () => {
     expect(mockRouter.back).toHaveBeenCalledTimes(1);
     expect(mockRouter.dismissTo).not.toHaveBeenCalled();
     expect(mockRouter.replace).not.toHaveBeenCalled();
+  });
+
+  it("stays on sign-in offline when the keychain could not persist sign-out", async () => {
+    jest.spyOn(console, "error").mockImplementation(() => {});
+    await cacheAuthState(true, "user_1");
+    jest.mocked(setItemAsync).mockRejectedValueOnce(new Error("locked"));
+    await cacheAuthState(false);
+    expect(JSON.parse(mockSecureStore.get(AUTH_CACHE_KEY) ?? "null")).toMatchObject({ isSignedIn: true });
+    jest.mocked(watchNetworkStatus).mockImplementationOnce((report) => {
+      report(false);
+      return () => {};
+    });
+    const layout = await mountLayout();
+    expect(mockRouter.dismissTo).not.toHaveBeenCalled();
+    expect(mockRouter.replace).not.toHaveBeenCalled();
+    act(() => layout.unmount());
   });
 
   it("still redirects a user who arrives already signed in", async () => {

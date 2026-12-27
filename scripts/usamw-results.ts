@@ -3,10 +3,11 @@ import { parseArgs } from 'node:util';
 import * as Data from 'effect/Data';
 import * as Effect from 'effect/Effect';
 import * as Schema from 'effect/Schema';
-import * as mupdf from 'mupdf';
+import type * as mupdf from 'mupdf';
 import { errorMessage } from '../convex/lib/errors';
 import { ambiguousResults, refusedResults, resultBatches } from '../convex/lib/results';
 import { checkUsamwRows, parseUsamwRows, type PdfWord, type UsamwCheck, type UsamwResult } from '../convex/scrapers/parse/usamwResults';
+import { pdfDocument, pdfResource } from './effects/pdf';
 import { runScript } from './effects/run-script';
 import { attempt, UsageError } from './effects/script-error';
 
@@ -64,51 +65,57 @@ const isRed = (color: number[] | undefined) => {
 
 type Char = { c: string; x0: number; x1: number; top: number; red: boolean };
 
-function pdfWords(bytes: Uint8Array): PdfWord[][] {
-  const doc = mupdf.Document.openDocument(bytes, 'application/pdf');
-  const pages: PdfWord[][] = [];
-  for (let n = 0; n < doc.countPages(); n++) {
-    const chars: Char[] = [];
-    doc
-      .loadPage(n)
-      .toStructuredText('preserve-whitespace')
-      .walk({
-        onChar(c: string, _origin: mupdf.Point, _font: mupdf.Font, _size: number, quad: mupdf.Quad, color: mupdf.Color) {
-          chars.push({ c, x0: Math.min(quad[0], quad[4]), x1: Math.max(quad[2], quad[6]), top: Math.min(quad[1], quad[3]), red: isRed(color as number[]) });
-        },
-      });
-    const byTop = [...chars].sort((a, b) => a.top - b.top);
-    const lines: Char[][] = [];
-    for (const char of byTop) {
-      const line = lines.at(-1);
-      const previous = line?.at(-1);
-      if (line && previous && char.top - previous.top <= 2) line.push(char);
-      else lines.push([char]);
-    }
-    const words: PdfWord[] = [];
-    for (const line of lines) {
-      let current: Char[] = [];
-      const flush = () => {
-        if (current.length) {
-          words.push({ text: current.map((c) => c.c).join(''), x: Math.min(...current.map((c) => c.x0)), y: Math.min(...current.map((c) => c.top)), isRed: current.some((c) => c.red) });
-        }
-        current = [];
-      };
-      for (const char of line.sort((a, b) => a.x0 - b.x0)) {
-        if (/^\s$/.test(char.c)) {
-          flush();
-          continue;
-        }
-        const prev = current[current.length - 1];
-        if (prev && (char.x0 > prev.x1 + 2 || char.x0 < prev.x0)) flush();
-        current.push(char);
-      }
-      flush();
-    }
-    pages.push(words.filter((word) => word.text.trim()));
+function wordsOf(chars: Char[]): PdfWord[] {
+  const byTop = [...chars].sort((a, b) => a.top - b.top);
+  const lines: Char[][] = [];
+  for (const char of byTop) {
+    const line = lines.at(-1);
+    const previous = line?.at(-1);
+    if (line && previous && char.top - previous.top <= 2) line.push(char);
+    else lines.push([char]);
   }
-  return pages;
+  const words: PdfWord[] = [];
+  for (const line of lines) {
+    let current: Char[] = [];
+    const flush = () => {
+      if (current.length) {
+        words.push({ text: current.map((c) => c.c).join(''), x: Math.min(...current.map((c) => c.x0)), y: Math.min(...current.map((c) => c.top)), isRed: current.some((c) => c.red) });
+      }
+      current = [];
+    };
+    for (const char of line.sort((a, b) => a.x0 - b.x0)) {
+      if (/^\s$/.test(char.c)) {
+        flush();
+        continue;
+      }
+      const prev = current[current.length - 1];
+      if (prev && (char.x0 > prev.x1 + 2 || char.x0 < prev.x0)) flush();
+      current.push(char);
+    }
+    flush();
+  }
+  return words.filter((word) => word.text.trim());
 }
+
+const pageWords = Effect.fnUntraced(function* (doc: mupdf.Document, index: number) {
+  const page = yield* pdfResource(() => doc.loadPage(index));
+  const text = yield* pdfResource(() => page.toStructuredText('preserve-whitespace'));
+  const chars: Char[] = [];
+  yield* attempt(() => text.walk({
+    onChar(c, _origin, _font, _size, quad, color) {
+      chars.push({ c, x0: Math.min(quad[0], quad[4]), x1: Math.max(quad[2], quad[6]), top: Math.min(quad[1], quad[3]), red: isRed(color) });
+    },
+  }));
+  return wordsOf(chars);
+}, Effect.scoped);
+
+const pdfWords = Effect.fnUntraced(function* (bytes: Uint8Array) {
+  const doc = yield* pdfDocument(bytes);
+  const count = yield* attempt(() => doc.countPages());
+  const pages: PdfWord[][] = [];
+  for (let index = 0; index < count; index++) pages.push(yield* pageWords(doc, index));
+  return pages;
+}, Effect.scoped);
 
 type ScrapeResult = Pick<UsamwCheck, 'rows' | 'rejected' | 'unread' | 'unplaced'> & { undetectedMisses: string[] };
 
@@ -119,7 +126,8 @@ const scrape = Effect.fnUntraced(function* (meet: string, date: string, urls: st
   const out: ScrapeResult = { rows: [], rejected: [], unread: [], unplaced: [], undetectedMisses: [] };
   for (const url of urls) {
     const bytes = yield* fetchPdf(url);
-    const checked = yield* attempt(() => checkUsamwRows(parseUsamwRows(pdfWords(bytes), meet, date, adaptive)));
+    const words = yield* pdfWords(bytes);
+    const checked = yield* attempt(() => checkUsamwRows(parseUsamwRows(words, meet, date, adaptive)));
     console.log(`Read ${url}: ${countsOf(checked)}`);
     if (checked.missesUndetected) out.undetectedMisses.push(url);
     out.rows.push(...checked.rows);

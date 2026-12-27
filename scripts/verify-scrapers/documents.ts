@@ -1,4 +1,5 @@
-import { errorMessage } from '../../convex/lib/errors';
+import * as Effect from 'effect/Effect';
+
 import { isRecord } from '../../convex/lib/json';
 import { hunksOf, lineDiff, type LineOp } from '../../convex/scrapers/lib/diff';
 import { unescapeHtml } from '../../convex/scrapers/lib/html';
@@ -9,6 +10,7 @@ import { pageText } from '../../convex/scrapers/parse/watchedPages';
 import { fileFormat } from '../../convex/scrapers/lib/fileFormat';
 import { UNBLOCK_URL } from '../../convex/scrapers/lib/browserless';
 import { NEW_ENGLAND_ACCESS_TOKENS_URL } from '../../convex/scrapers/parse/wso/newEngland';
+import { attempt, attemptAsync } from '../effects/script-error';
 import { requestKey, type Exchange } from './network';
 import type { DocumentLine, DocumentReport } from './report';
 
@@ -43,13 +45,18 @@ function textLines(text: string): string[] {
   }
 }
 
-async function bodyLines(body: Uint8Array): Promise<string[]> {
+const bodyLines = Effect.fnUntraced(function* (body: Uint8Array) {
   const format = fileFormat(body);
-  if (format === 'pdf') return (await pdfLines(Uint8Array.from(body), { asDisplayed: true })).flat();
-  if (format === null) return textLines(decoded(body));
-  const sheets = format === 'xlsx' ? readWorkbook(body) : readLegacyWorkbook(body);
-  return sheets.flatMap(({ name, rows }) => [`[${name}]`, ...rows.map((row) => row.join(' | '))]);
-}
+  if (format === 'pdf') {
+    const pages = yield* attemptAsync(() => pdfLines(Uint8Array.from(body), { asDisplayed: true }));
+    return pages.flat();
+  }
+  return yield* attempt(() => {
+    if (format === null) return textLines(decoded(body));
+    const sheets = format === 'xlsx' ? readWorkbook(body) : readLegacyWorkbook(body);
+    return sheets.flatMap(({ name, rows }) => [`[${name}]`, ...rows.map((row) => row.join(' | '))]);
+  });
+});
 
 const EMAIL_ADDRESS = /[\w.+-]+@[\w-]+(?:\.[\w-]+)+/g;
 const PHONE_NUMBER = /(?<=tel:|"phone":")\+?[\d ().-]{7,}|(?<![\w/.-])(?:\+?1[ .-]?)?(?:\(\d{3}\) ?\d{3}[ .-]|\d{3}([.-])\d{3}\1)\d{4}(?![\w/-])/gi;
@@ -80,18 +87,19 @@ function titleOf(url: string): string {
   return [hostname, file, tab === null ? '' : `tab ${tab}`].filter(Boolean).join(', ');
 }
 
-export async function documentsOf(exchanges: readonly Exchange[]): Promise<SourceDocument[]> {
+export const documentsOf = Effect.fnUntraced(function* (exchanges: readonly Exchange[]) {
   const documents = new Map<string, SourceDocument>();
   for (const exchange of exchanges) {
     const { response } = exchange;
     if (!response || response.status !== 200 || exchange.url === NEW_ENGLAND_ACCESS_TOKENS_URL) continue;
-    const url = pageOf(exchange);
-    const lines = await bodyLines(response.body).catch((error: unknown) => [`(unreadable: ${errorMessage(error)})`]);
+    const url = yield* attempt(() => pageOf(exchange));
+    const lines = yield* bodyLines(response.body).pipe(Effect.catch((failure) => Effect.succeed([`(unreadable: ${failure.message})`])));
     const key = requestKey(exchange);
-    documents.set(key, { key, url, title: titleOf(url), lines: lines.flatMap(wrapped) });
+    const title = yield* attempt(() => titleOf(url));
+    documents.set(key, { key, url, title, lines: lines.flatMap(wrapped) });
   }
   return [...documents.values()];
-}
+});
 
 const extensionOf = (url: string) => /\.([a-z]+)$/i.exec(new URL(url).pathname)?.[1]?.toLowerCase() ?? '';
 

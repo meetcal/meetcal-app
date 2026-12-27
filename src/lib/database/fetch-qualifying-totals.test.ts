@@ -3,9 +3,7 @@ import { readCopy, saveCopy } from "@/test-support/offline-cache";
 import { answerReferenceReads, mockGetJsonArray } from "@/test-support/reference-reads";
 import { promised } from "@/lib/effects";
 
-jest.mock("@/lib/networkUtils", () => ({
-  isNetworkAvailable: jest.fn(async () => true),
-}));
+jest.mock("@/lib/networkUtils", () => jest.requireActual("@/test-support/mocked-network"));
 jest.mock("@/lib/database/offline-cache", () => jest.requireActual("@/test-support/offline-cache"));
 
 answerReferenceReads();

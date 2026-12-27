@@ -1,3 +1,4 @@
+import { mockIsNetworkAvailable } from "@/test-support/mocked-network";
 import { mockPrefetchMeetData } from "@/test-support/mocked-downloads";
 import * as Effect from "effect/Effect";
 import { attempting } from "@/lib/effects";
@@ -15,11 +16,8 @@ import { deferred, flushEffects } from "@/test-support/async";
 import { renderTree } from "@/test-support/render";
 import { whileRemovalsFail } from "@/test-support/stored";
 
-const mockIsNetworkAvailable = jest.fn<Promise<boolean>, []>(async () => true);
 jest.mock("@/lib/api/server-clock", () => jest.requireActual<typeof import("@/test-support/mocked-clock")>("@/test-support/mocked-clock").mockedServerClock(() => null));
-jest.mock("@/lib/networkUtils", () => ({
-  isNetworkAvailable: () => mockIsNetworkAvailable(),
-}));
+jest.mock("@/lib/networkUtils", () => jest.requireActual("@/test-support/mocked-network"));
 
 jest.mock("@/contexts/SubscriptionContext", () => ({
   useSubscription: () => ({ isSubscribed: true, isLoading: false }),

@@ -1,5 +1,6 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import * as Effect from 'effect/Effect';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { canonicalJson } from '../../convex/lib/json';
@@ -32,7 +33,7 @@ describe('golden scraper snapshots', () => {
     const golden = loadGolden(name);
     const recordedAt = Date.parse(golden.recordedAt);
     vi.useFakeTimers({ toFake: ['Date'], now: recordedAt });
-    const { rows, refused, failure, exchanges } = await runJob(golden.job, { seed: golden.seed, transport: replayTransport(golden.exchanges), only: golden.only });
+    const { rows, refused, failure, exchanges } = await Effect.runPromise(runJob(golden.job, { seed: golden.seed, transport: replayTransport(golden.exchanges), only: golden.only }));
     expect(failure).toBeNull();
     expect(refused).toEqual([]);
     expect(exchanges.filter((exchange) => exchange.response === null)).toEqual([]);

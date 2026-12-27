@@ -1,3 +1,4 @@
+import { mockIsNetworkAvailable } from "@/test-support/mocked-network";
 import { mockPrefetchMeetData } from "@/test-support/mocked-downloads";
 import * as Effect from "effect/Effect";
 import { attempting, promised } from "@/lib/effects";
@@ -11,10 +12,7 @@ import { captureClearEpoch, withMeetClear } from "@/lib/database/offline-clears"
 import { SUBSCRIPTION_UNCHECKED_MESSAGE, SubscriptionUnchecked } from "@/lib/subscription-unchecked";
 
 const refreshOfflineDownloads = promising(offlineDownloadsRefreshed);
-const mockIsNetworkAvailable = jest.fn<Promise<boolean>, []>(async () => true);
-jest.mock("@/lib/networkUtils", () => ({
-  isNetworkAvailable: () => mockIsNetworkAvailable(),
-}));
+jest.mock("@/lib/networkUtils", () => jest.requireActual("@/test-support/mocked-network"));
 
 jest.mock("@/lib/database/meet-manager", () => jest.requireActual<typeof import("@/test-support/mocked-downloads")>("@/test-support/mocked-downloads").mockedMeetManager);
 

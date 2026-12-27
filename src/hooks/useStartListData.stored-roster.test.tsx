@@ -1,3 +1,4 @@
+import { mockIsNetworkAvailable } from "@/test-support/mocked-network";
 import React from "react";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import AsyncStorage from "@react-native-async-storage/async-storage";
@@ -7,16 +8,11 @@ import { useSessionAthletes } from "@/hooks/useMeetAthletes";
 import { useStartListData } from "@/hooks/useStartListData";
 import { clearHttpValidatorCache } from "@/lib/api/revalidated-reads";
 import { setApiTransportForTests } from "@/lib/api/transport";
-import { isNetworkAvailable } from "@/lib/networkUtils";
 import { sessionsFromAthletes } from "@/lib/saved-sessions-list";
 import { storeSchedule } from "@/test-support/stored-schedule";
 import { fetchApiRosterTagged, fetchApiSchedule, getSessionAthletesFromMeetCache, saveMeetAthletes } from "@/test-support/promised";
 
-jest.mock("@/lib/networkUtils", () => ({
-  isNetworkAvailable: jest.fn(async () => true),
-  onReconnect: jest.fn(() => () => {}),
-  watchNetworkStatus: jest.fn(() => () => {}),
-}));
+jest.mock("@/lib/networkUtils", () => jest.requireActual("@/test-support/mocked-network"));
 
 jest.mock("@/lib/toast", () => ({ showToast: jest.fn() }));
 
@@ -121,7 +117,7 @@ const cachedNames = async (session: number) =>
 beforeEach(async () => {
   await AsyncStorage.clear();
   clearHttpValidatorCache();
-  jest.mocked(isNetworkAvailable).mockResolvedValue(true);
+  mockIsNetworkAvailable.mockResolvedValue(true);
   served = PUBLISHED;
   wholeRostersSent = 0;
   clock = Date.UTC(2027, 1, 10);
@@ -201,12 +197,12 @@ describe("a wrong copy an earlier version stored beside the current tag", () => 
   });
 
   it("still shows offline, then is read again once and corrected", async () => {
-    jest.mocked(isNetworkAvailable).mockResolvedValue(false);
+    mockIsNetworkAvailable.mockResolvedValue(false);
     await reopenStartList();
     expect(shown()).toEqual(WITH_CLEARED_SESSIONS);
     expect(wholeRostersSent).toBe(0);
 
-    jest.mocked(isNetworkAvailable).mockResolvedValue(true);
+    mockIsNetworkAvailable.mockResolvedValue(true);
     await reopenStartList();
     expect(shown()).toEqual(WITHOUT_CLEARED_SESSIONS);
     await expect(cachedNames(1)).resolves.toEqual(["Avery Stone"]);

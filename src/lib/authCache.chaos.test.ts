@@ -1,6 +1,7 @@
+import { getCachedAuthState } from '@/test-support/promised-auth';
 import * as fc from 'fast-check';
 
-import { cacheAuthState, clearAuthCache, getCachedAuthState } from '@/lib/authCache';
+import { cacheAuthState, clearAuthCache } from '@/lib/authCache';
 import { corruptedArb, hostileStringArb } from '@/test-support/arbitraries';
 import { createChaosSecureStore, faultPlanArb, storageFaultArb, type StorageFault } from '@/test-support/chaos';
 

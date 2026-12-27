@@ -1,3 +1,4 @@
+import { mockIsNetworkAvailable, onNetworkResolved } from "@/test-support/mocked-network";
 import React from "react";
 import { setItemAsync } from "expo-secure-store";
 import { Alert, AppState } from "react-native";
@@ -6,9 +7,9 @@ import { useAuthGuard } from "@/hooks/useAuthGuard";
 import { useVerifiedAuthCache } from "@/hooks/useVerifiedAuthCache";
 import { useUser } from "@clerk/expo";
 import { useRouter } from "expo-router";
-import { clearAuthCache, getCachedAuthState } from "@/lib/authCache";
-import { isNetworkAvailable } from "@/lib/networkUtils";
+import { clearAuthCache } from "@/lib/authCache";
 import { showToast } from "@/lib/toast";
+import { renderTree } from "@/test-support/render";
 import { deferred, flushEffects } from "@/test-support/async";
 
 jest.mock("@clerk/expo", () => ({
@@ -19,28 +20,31 @@ jest.mock("expo-router", () => ({
   useRouter: jest.fn(),
 }));
 
-jest.mock("@/lib/authCache", () => ({
-  ...jest.requireActual("@/lib/authCache"),
-  getCachedAuthState: jest.fn(),
-}));
+jest.mock("@/lib/authCache", () => {
+  const actual = jest.requireActual<typeof import("@/lib/authCache")>("@/lib/authCache");
+  return {
+    ...jest.requireActual<typeof import("@/test-support/mocked-auth-hint")>("@/test-support/mocked-auth-hint").mockedAuthHint(),
+    clearAuthCache: actual.clearAuthCache,
+    verifiedAuthCached: actual.verifiedAuthCached,
+    signOutRetried: actual.signOutRetried,
+  };
+});
 
 jest.mock("expo-secure-store", () => ({
   setItemAsync: jest.fn(async () => undefined),
   deleteItemAsync: jest.fn(async () => undefined),
 }));
 
-jest.mock("@/lib/networkUtils", () => ({
-  isNetworkAvailable: jest.fn(),
-}));
+jest.mock("@/lib/networkUtils", () => jest.requireActual("@/test-support/mocked-network"));
 
 jest.mock("@/lib/toast", () => ({ showToast: jest.fn() }));
 const mockShowToast = showToast as jest.MockedFunction<typeof showToast>;
 
 const mockUseUser = useUser as jest.MockedFunction<typeof useUser>;
 const mockUseRouter = useRouter as jest.MockedFunction<typeof useRouter>;
-const mockGetCachedAuthState = getCachedAuthState as jest.MockedFunction<
-  typeof getCachedAuthState
->;
+const { getCachedAuthState: mockGetCachedAuthState } = jest.requireMock<
+  ReturnType<typeof import("@/test-support/mocked-auth-hint").mockedAuthHint>
+>("@/lib/authCache");
 const mockWrite = jest.mocked(setItemAsync);
 
 function writtenAuthState(): unknown {
@@ -50,9 +54,6 @@ function writtenAuthState(): unknown {
   expect(call[0]).toBe("auth_state_cache");
   return JSON.parse(call[1]);
 }
-const mockIsNetworkAvailable = isNetworkAvailable as jest.MockedFunction<
-  typeof isNetworkAvailable
->;
 
 describe("useAuthGuard offline behavior", () => {
   const push = jest.fn();
@@ -98,9 +99,7 @@ describe("useAuthGuard offline behavior", () => {
     });
     mockIsNetworkAvailable.mockResolvedValue(false);
 
-    await act(async () => {
-      create(<Harness />);
-    });
+    renderTree(<Harness />);
     await flushEffects();
 
     const result = captured?.requireAuth({
@@ -117,9 +116,7 @@ describe("useAuthGuard offline behavior", () => {
     mockGetCachedAuthState.mockResolvedValue(null);
     mockIsNetworkAvailable.mockResolvedValue(true);
 
-    await act(async () => {
-      create(<Harness />);
-    });
+    renderTree(<Harness />);
     await flushEffects();
 
     const result = captured?.requireAuth({
@@ -140,9 +137,7 @@ describe("useAuthGuard offline behavior", () => {
     });
     mockIsNetworkAvailable.mockResolvedValue(true);
 
-    await act(async () => {
-      create(<Harness />);
-    });
+    renderTree(<Harness />);
     await flushEffects();
 
     const result = captured?.requireAuth({ feature: "saved-sessions" });
@@ -156,9 +151,7 @@ describe("useAuthGuard offline behavior", () => {
     mockGetCachedAuthState.mockResolvedValue(null);
     mockIsNetworkAvailable.mockResolvedValue(true);
 
-    await act(async () => {
-      create(<Harness />);
-    });
+    renderTree(<Harness />);
     await flushEffects();
 
     const result = captured?.requireAuth({
@@ -174,30 +167,26 @@ describe("useAuthGuard offline behavior", () => {
     mockGetCachedAuthState.mockRejectedValue(new Error("keychain unavailable"));
     mockIsNetworkAvailable.mockResolvedValue(true);
 
-    await act(async () => {
-      create(<Harness />);
-    });
+    renderTree(<Harness />);
     await flushEffects();
 
     expect(captured?.requireAuth({ feature: "saved-sessions" })).toBe(false);
     expect(alertSpy).toHaveBeenCalledTimes(1);
   });
 
-  it("does not overwrite a cached sign-in with signed-out while Clerk answers offline", async () => {
+  it.each([false, null])("does not overwrite a cached sign-in when Clerk answers without confirmed connectivity (%s)", async (status) => {
     mockUseUser.mockReturnValue({ user: null, isLoaded: true } as any);
     mockGetCachedAuthState.mockResolvedValue({
       isSignedIn: true,
       timestamp: Date.now(),
       userId: "123",
     });
-    mockIsNetworkAvailable.mockResolvedValue(false);
+    mockIsNetworkAvailable.mockResolvedValue(status);
 
-    await act(async () => {
-      create(<Harness />);
-    });
+    renderTree(<Harness />);
     await flushEffects();
 
-    expect(captured?.requireAuth({ feature: "saved-sessions" })).toBe(true);
+    expect(captured?.requireAuth({ feature: "saved-sessions" })).toBe(status === false);
     expect(mockWrite).not.toHaveBeenCalled();
     expect(alertSpy).not.toHaveBeenCalled();
   });
@@ -207,12 +196,47 @@ describe("useAuthGuard offline behavior", () => {
     mockGetCachedAuthState.mockResolvedValue(null);
     mockIsNetworkAvailable.mockResolvedValue(true);
 
-    await act(async () => {
-      create(<Harness />);
-    });
+    renderTree(<Harness />);
     await flushEffects();
 
     expect(writtenAuthState()).toMatchObject({ isSignedIn: false });
+  });
+
+  it("rechecks a cached sign-in as soon as the first confirmed connection arrives", async () => {
+    mockUseUser.mockReturnValue({ user: null, isLoaded: true } as ReturnType<typeof useUser>);
+    mockGetCachedAuthState.mockResolvedValue({ isSignedIn: true, timestamp: Date.now(), userId: "old" });
+    mockIsNetworkAvailable.mockResolvedValueOnce(null).mockResolvedValue(true);
+    const stop = jest.fn();
+    onNetworkResolved.mockReturnValueOnce(stop);
+    let tree!: ReturnType<typeof create>;
+    await act(async () => { tree = create(<Harness />); });
+    expect(captured?.authState).toBeNull();
+    expect(mockWrite).not.toHaveBeenCalled();
+    const confirm = onNetworkResolved.mock.calls[0]?.[0];
+    if (!confirm) throw new Error("Missing connection listener");
+    await act(async () => confirm());
+    expect(captured?.authState).toBe(false);
+    expect(writtenAuthState()).toMatchObject({ isSignedIn: false });
+    expect(stop).toHaveBeenCalledTimes(1);
+    await act(async () => tree.unmount());
+  });
+
+  it("stops using offline permission while a new connection is being checked", async () => {
+    mockUseUser.mockReturnValue({ user: null, isLoaded: true } as ReturnType<typeof useUser>);
+    mockGetCachedAuthState.mockResolvedValue({ isSignedIn: true, timestamp: Date.now(), userId: "cached" });
+    const checking = deferred<null>();
+    mockIsNetworkAvailable.mockResolvedValueOnce(false).mockReturnValueOnce(checking.promise);
+    let tree!: ReturnType<typeof create>;
+    await act(async () => { tree = create(<Harness />); });
+    expect(captured?.authState).toBe(true);
+    const retry = onNetworkResolved.mock.calls[0]?.[0];
+    if (!retry) throw new Error("Missing connection listener");
+    await act(async () => retry());
+    expect(captured?.authState).toBeNull();
+    await act(async () => checking.resolve(null));
+    expect(captured?.authState).toBeNull();
+    expect(mockWrite).not.toHaveBeenCalled();
+    await act(async () => tree.unmount());
   });
 
   it("sends the Sign In button to the typed sign-in route with the return path", async () => {
@@ -220,9 +244,7 @@ describe("useAuthGuard offline behavior", () => {
     mockGetCachedAuthState.mockResolvedValue(null);
     mockIsNetworkAvailable.mockResolvedValue(true);
 
-    await act(async () => {
-      create(<Harness />);
-    });
+    renderTree(<Harness />);
     await flushEffects();
 
     captured?.requireAuth({
@@ -261,9 +283,7 @@ describe("useAuthGuard offline behavior", () => {
       mockGetCachedAuthState.mockResolvedValue(null);
       mockIsNetworkAvailable.mockResolvedValue(false);
 
-      await act(async () => {
-        create(<Harness />);
-      });
+      renderTree(<Harness />);
       await flushEffects();
 
       expect(captured?.authState).toBeNull();
@@ -281,9 +301,7 @@ describe("useAuthGuard offline behavior", () => {
       mockGetCachedAuthState.mockResolvedValue(null);
       mockIsNetworkAvailable.mockResolvedValue(true);
 
-      await act(async () => {
-        create(<Harness />);
-      });
+      renderTree(<Harness />);
       await flushEffects();
 
       expect(captured?.requireAuth({ feature: "save-session" })).toBe(false);
@@ -298,9 +316,7 @@ describe("useAuthGuard offline behavior", () => {
       mockGetCachedAuthState.mockResolvedValue(null);
       mockIsNetworkAvailable.mockResolvedValue(true);
 
-      await act(async () => {
-        create(<Harness />);
-      });
+      renderTree(<Harness />);
       await flushEffects();
 
       expect(captured?.authState).toBe(true);
@@ -345,6 +361,20 @@ describe("verified offline sign-in at app startup", () => {
     expect(remove).toHaveBeenCalledTimes(1);
     await act(async () => probe.resolve(true));
     expect(mockWrite).not.toHaveBeenCalled();
+    await act(async () => tree.unmount());
+  });
+
+  it("waits for a confirmed connection before replacing the cached account after an inconclusive check", async () => {
+    mockUseUser.mockReturnValue({ isLoaded: true, user: { id: "current" } } as ReturnType<typeof useUser>);
+    mockIsNetworkAvailable.mockResolvedValueOnce(null).mockResolvedValue(true);
+    let tree!: ReturnType<typeof create>;
+    await act(async () => { tree = create(<Startup />); });
+    expect(mockIsNetworkAvailable).toHaveBeenCalledTimes(1);
+    expect(mockWrite).not.toHaveBeenCalled();
+    const confirm = onNetworkResolved.mock.calls[0]?.[0];
+    if (!confirm) throw new Error("Missing connection listener");
+    await act(async () => confirm());
+    expect(writtenAuthState()).toMatchObject({ isSignedIn: true, userId: "current" });
     await act(async () => tree.unmount());
   });
 

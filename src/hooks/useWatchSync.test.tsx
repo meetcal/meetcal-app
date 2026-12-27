@@ -173,8 +173,27 @@ describe("useWatchSync", () => {
     expect(mockSend.mock.lastCall?.[0]).toMatchObject({ user_id: null, saved_sessions: [] });
   });
 
-  it("clears the previous owner's snapshot even when the next account cannot load", async () => {
+  it.each([true, false])("clears a confirmed sign-out while meet details are missing, with a previous owner %s", async (knownOwner) => {
+    if (knownOwner) await render();
+    mockMeet = { ...meet, meetDetails: null, isLoading: true };
+    mockSaved = { ...saved, userId: null, isUserConfirmed: false, savedSessions: [] };
+    mockSend.mockClear();
     await render();
+    expect(mockSend).not.toHaveBeenCalled();
+    mockSaved = { ...mockSaved, isUserConfirmed: true };
+    await act(async () => renderer?.update(<Harness />));
+    expect(mockSend).toHaveBeenCalledTimes(1);
+    expect(mockSend.mock.lastCall?.[0]).toMatchObject({ user_id: null, selected_meet: null, saved_sessions: [] });
+  });
+
+  it.each([false, true])("clears the previous owner's snapshot when the next account cannot load (intervening unknown %s)", async (unknown) => {
+    await render();
+    if (unknown) {
+      mockSaved = { ...saved, userId: null, isUserConfirmed: false, savedSessions: [] };
+      mockSend.mockClear();
+      await render();
+      expect(mockSend).not.toHaveBeenCalled();
+    }
     mockSaved = { ...saved, userId: "user_2", isUserConfirmed: false, savedSessions: [] };
     await render();
     expect(mockSend.mock.lastCall?.[0]).toMatchObject({ user_id: "user_2", saved_sessions: [], handled_changes: [] });

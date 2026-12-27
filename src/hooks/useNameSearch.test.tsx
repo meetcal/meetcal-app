@@ -1,9 +1,10 @@
+import { mockIsNetworkAvailable } from "@/test-support/mocked-network";
 import React from "react";
 import { act, create } from "react-test-renderer";
 
 import { useNameSearch } from "@/hooks/useNameSearch";
 import { NAME_SEARCH_DEBOUNCE_MS } from "@/lib/athlete-name-search";
-import { isNetworkAvailable, onReconnect, watchNetworkStatus } from "@/lib/networkUtils";
+import { onReconnect, watchNetworkStatus } from "@/lib/networkUtils";
 import { deferred } from "@/test-support/async";
 
 const mockAttempted = <A,>(work: () => Promise<A>) => jest.requireActual<typeof import("@/lib/effects")>("@/lib/effects").attempting(work);
@@ -11,13 +12,7 @@ const mockSearch = jest.fn<Promise<string[]>, [string]>();
 jest.mock("@/lib/api/results-api", () => ({
   athleteSearch: (query: string) => mockAttempted(async () => ({ suggestions: await mockSearch(query) })),
 }));
-jest.mock("@/lib/networkUtils", () => ({
-  isNetworkAvailable: jest.fn(),
-  onReconnect: jest.fn(),
-  watchNetworkStatus: jest.fn(),
-}));
-
-const mockIsNetworkAvailable = jest.mocked(isNetworkAvailable);
+jest.mock("@/lib/networkUtils", () => jest.requireActual("@/test-support/mocked-network"));
 
 let answers = new Map<string, ReturnType<typeof deferred<string[]>>>();
 let reconnect: (() => void) | null = null;

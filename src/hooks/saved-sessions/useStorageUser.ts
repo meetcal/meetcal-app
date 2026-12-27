@@ -1,8 +1,5 @@
-import { useEffect, useState } from 'react';
-import { getCachedAuthState } from '@/lib/authCache';
-import { useRetryOnReconnect } from '@/hooks/useRetryOnReconnect';
-import { isNetworkAvailable } from '@/lib/networkUtils';
-import { resolveStorageUserId } from '@/lib/saved-sessions-user';
+import { useAccountObservation } from '@/hooks/useAccountObservation';
+import { canUseCachedSignIn } from '@/utils/authGuard';
 
 export function useStorageUser(
   clerkUserId: string | undefined,
@@ -11,55 +8,15 @@ export function useStorageUser(
   storageUserId: string | null;
   hasResolvedUser: boolean;
   isSignedOut: boolean;
+  canEdit: boolean;
+  stillValid: () => boolean;
 } {
-  const [storageUserId, setStorageUserId] = useState<string | null>(null);
-  const [hasResolvedUser, setHasResolvedUser] = useState(false);
-  const [isSignedOut, setIsSignedOut] = useState(false);
-  const [onlineEpoch, setOnlineEpoch] = useState(0);
-
-  useRetryOnReconnect(!clerkUserId && isClerkLoaded, () => setOnlineEpoch((epoch) => epoch + 1), {
-    jitter: false,
-  });
-
-  useEffect(() => {
-    let cancelled = false;
-
-    const resolveUser = async () => {
-      if (clerkUserId) {
-        if (!cancelled) {
-          setStorageUserId(clerkUserId);
-          setIsSignedOut(false);
-          setHasResolvedUser(true);
-        }
-        return;
-      }
-
-      const [cachedAuthState, hasNetwork] = await Promise.all([
-        getCachedAuthState().catch(() => null),
-        isClerkLoaded ? isNetworkAvailable() : Promise.resolve(false),
-      ]);
-      if (cancelled) return;
-
-      setStorageUserId(
-        resolveStorageUserId({
-          clerkUserId,
-          isClerkLoaded,
-          hasNetwork,
-          cachedUserId:
-            cachedAuthState?.isSignedIn && cachedAuthState.userId
-              ? cachedAuthState.userId
-              : null,
-        }),
-      );
-      setIsSignedOut(isClerkLoaded && hasNetwork);
-      setHasResolvedUser(true);
-    };
-
-    void resolveUser();
-    return () => {
-      cancelled = true;
-    };
-  }, [clerkUserId, isClerkLoaded, onlineEpoch]);
-
-  return { storageUserId, hasResolvedUser, isSignedOut };
+  const { hint, ownerId, signedOut, online, resolved, readOnly, stillValid } = useAccountObservation(clerkUserId ?? null, isClerkLoaded, 'storage');
+  return {
+    storageUserId: ownerId,
+    hasResolvedUser: resolved,
+    isSignedOut: signedOut || (!clerkUserId && (hint?.isSignedIn === false || (isClerkLoaded && online === true))),
+    canEdit: Boolean(clerkUserId) || (!!ownerId && !readOnly && canUseCachedSignIn(isClerkLoaded, online)),
+    stillValid,
+  };
 }

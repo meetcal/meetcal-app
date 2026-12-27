@@ -27,7 +27,7 @@ const mockStep = <A>(step: keyof Steps, work: () => Promise<A>) =>
       : jest.requireActual<typeof import('@/lib/effects')>('@/lib/effects').attempting(work),
   );
 
-jest.mock('@/lib/networkUtils', () => ({ isNetworkAvailable: () => mockSteps.network() }));
+jest.mock('@/lib/networkUtils', () => ({ networkAvailable: jest.requireActual<typeof import('effect/Effect')>('effect/Effect').promise(() => mockSteps.network()) }));
 jest.mock('@/lib/api/results-api', () => ({
   recentResults: (names: string[], cutoffDate: string) => mockStep('history', () => mockSteps.history(names, cutoffDate)),
 }));

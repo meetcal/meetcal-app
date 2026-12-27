@@ -1,6 +1,6 @@
+import { mockIsNetworkAvailable } from "@/test-support/mocked-network";
 import { mockPrefetchMeetData } from "@/test-support/mocked-downloads";
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import { isNetworkAvailable } from "@/lib/networkUtils";
 import {
   claimOfflineBulk,
   claimOfflineItem,
@@ -32,14 +32,7 @@ jest.mock("@/lib/database/meet-manager", () => ({
   ...jest.requireActual<typeof import("@/test-support/mocked-downloads")>("@/test-support/mocked-downloads").mockedMeetManager,
 }));
 
-jest.mock("@/lib/networkUtils", () => ({
-  isNetworkAvailable: jest.fn(async () => true),
-  onReconnect: () => () => {},
-}));
-
-const mockIsNetworkAvailable = isNetworkAvailable as jest.MockedFunction<
-  typeof isNetworkAvailable
->;
+jest.mock("@/lib/networkUtils", () => jest.requireActual("@/test-support/mocked-network"));
 
 const HISTORY_KEY = "meetcal_athlete_history_Jane Doe";
 
@@ -72,6 +65,15 @@ describe("clearCachedMeetData", () => {
     jest.restoreAllMocks();
   });
 
+  it("reports an inconclusive check as a failure without claiming the device is offline", async () => {
+    mockIsNetworkAvailable.mockResolvedValue(null);
+    await seedDownloads();
+    const d = deps();
+    await expect(clearCachedMeetData(d)).rejects.toMatchObject({ _tag: "ConnectionUnconfirmed" });
+    await expect(AsyncStorage.getItem(HISTORY_KEY)).resolves.toBe("blob");
+    expect(d.refreshAvailableMeets).not.toHaveBeenCalled();
+  });
+
   it("refuses offline without deleting any download", async () => {
     mockIsNetworkAvailable.mockResolvedValue(false);
     await seedDownloads();
@@ -83,6 +85,27 @@ describe("clearCachedMeetData", () => {
     await expect(AsyncStorage.getItem(HISTORY_KEY)).resolves.toBe("blob");
     expect(d.refreshAvailableMeets).not.toHaveBeenCalled();
     expect(clearCacheToast(outcome).type).toBe("error");
+  });
+
+  it.each([null, false])("preserves data if connectivity changes to %s while waiting for the download snapshot", async (online) => {
+    await seedDownloads();
+    await markMeetExplicitlyDownloaded("Meet A" as never, true);
+    const clock = deferred();
+    mockAwaitServerClock.mockImplementationOnce(() => clock.promise);
+    const actions = deps();
+    const clearing = clearCachedMeetData(actions);
+    try {
+      await until(() => mockAwaitServerClock.mock.calls.length > 0);
+      mockIsNetworkAvailable.mockResolvedValue(online);
+    } finally {
+      clock.resolve();
+    }
+    if (online === null) await expect(clearing).rejects.toMatchObject({ _tag: "ConnectionUnconfirmed" });
+    else await expect(clearing).resolves.toEqual({ status: "offline" });
+    expect(getOfflineActivity().bulk).toBeNull();
+    await expect(AsyncStorage.getItem(HISTORY_KEY)).resolves.toBe("blob");
+    await expect(getExplicitMeetDownloadEntries()).resolves.toEqual([expect.objectContaining({ meet: "Meet A" })]);
+    expect(actions.refreshAvailableMeets).not.toHaveBeenCalled();
   });
 
   it.each([

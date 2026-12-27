@@ -1,3 +1,4 @@
+import { mockIsNetworkAvailable } from "@/test-support/mocked-network";
 import { promised } from "@/lib/effects";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { qualifyingTotalsDownloaded } from "@/lib/database/fetch-qualifying-totals";
@@ -16,10 +17,7 @@ import { subscribeTestUser } from "@/test-support/subscriber";
 
 beforeEach(subscribeTestUser);
 
-const mockIsNetworkAvailable = jest.fn<Promise<boolean>, []>(async () => true);
-jest.mock("@/lib/networkUtils", () => ({
-  isNetworkAvailable: () => mockIsNetworkAvailable(),
-}));
+jest.mock("@/lib/networkUtils", () => jest.requireActual("@/test-support/mocked-network"));
 
 const mockRespond = jest.fn<Promise<unknown>, [string, Record<string, string>]>();
 beforeAll(() => {

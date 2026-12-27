@@ -1,7 +1,7 @@
 import * as Effect from 'effect/Effect';
 
 import { settledWithin } from '@/lib/api/network-policy';
-import { callApi, type ApiCall } from '@/lib/api/transport';
+import { callApi, SERVER_PING, type ApiCall } from '@/lib/api/transport';
 
 export type ServerClockSample = {
   skewMs: number;
@@ -14,7 +14,7 @@ export const SERVER_CLOCK_DECISION_GRACE_MS = 2000;
 const SERVER_CLOCK_SAMPLE_TIMEOUT_MS = 10000;
 const MAX_CLOCK_SAMPLE_ROUND_TRIP_MS = 5000;
 
-export const SERVER_CLOCK_CALL: ApiCall = { path: '/clock', fn: 'system:ping', kind: 'clock', args: {} };
+export const SERVER_CLOCK_CALL: ApiCall = { ...SERVER_PING, path: '/clock', kind: 'clock' };
 
 let serverClockSample: ServerClockSample | null = null;
 let serverClockInFlight: Promise<void> | null = null;

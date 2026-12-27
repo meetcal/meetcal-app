@@ -1,3 +1,4 @@
+import { mockIsNetworkAvailable } from '@/test-support/mocked-network';
 import { clearHttpValidatorCache } from '@/lib/api/revalidated-reads';
 import { adaptiveRecordsResource, adaptiveRecordsDownloaded } from '@/lib/database/fetch-adaptive-records';
 import { clubMeetsResource, clubMeetStatsResource, clubsResource } from '@/lib/database/fetch-club-stats';
@@ -14,21 +15,20 @@ import { wsoRecordsDownloaded, fetchWSOAgeGroups, wsoListResource, wsoRecordsRes
 import { intlRankingsDownloaded, intlRankingsResource } from '@/lib/database/fetchIntlRankings';
 import { OFFLINE_CACHE_KEYS } from '@/lib/database/offline-cache';
 import { isOfflineError } from '@/lib/database/tagged-read';
-import { isNetworkAvailable } from '@/lib/networkUtils';
 import { isolateApiTests } from '@/test-support/api-test-state';
 import { answer, installTransport } from '@/test-support/recording-transport';
 import { clearStorage, storedKeys, storeItem } from '@/test-support/stored';
 import { subscribeTestUser } from '@/test-support/subscriber';
 import { promised } from '@/lib/effects';
 
-jest.mock('@/lib/networkUtils', () => ({ ...jest.requireActual('@/lib/networkUtils'), isNetworkAvailable: jest.fn() }));
+jest.mock('@/lib/networkUtils', () => ({ ...jest.requireActual('@/lib/networkUtils'), networkAvailable: jest.requireActual('@/test-support/mocked-network').networkAvailable }));
 
 isolateApiTests();
 
 beforeEach(() => {
   subscribeTestUser();
   clearStorage();
-  jest.mocked(isNetworkAvailable).mockResolvedValue(true);
+  mockIsNetworkAvailable.mockResolvedValue(true);
   jest.spyOn(console, 'error').mockImplementation(() => {});
 });
 
@@ -64,7 +64,7 @@ describe('without a connection', () => {
   it.each<[string, () => Promise<unknown>]>([...Object.entries(refreshes), ...Object.entries(downloads)])(
     '%s fails as offline and sends nothing',
     async (_name, read) => {
-      jest.mocked(isNetworkAvailable).mockResolvedValue(false);
+      mockIsNetworkAvailable.mockResolvedValue(false);
       const { transport } = installTransport(answer([]));
 
       expect(isOfflineError(await read().catch((error: unknown) => error))).toBe(true);
@@ -78,7 +78,7 @@ describe('a read that asks without checking the connection first', () => {
     ['national rankings', () => promised(nationalRankingsResource.revalidate("Open Men's 89kg")), []],
     ["a WSO's age groups", () => fetchWSOAgeGroups('Ohio'), ['Senior']],
   ])('is %s', async (_name, read, body) => {
-    jest.mocked(isNetworkAvailable).mockResolvedValue(false);
+    mockIsNetworkAvailable.mockResolvedValue(false);
     const { dataCalls } = installTransport(answer(body));
 
     await read();

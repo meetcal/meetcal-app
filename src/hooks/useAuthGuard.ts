@@ -1,10 +1,10 @@
 import { useUser } from '@clerk/expo';
 import { useRouter } from 'expo-router';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useRef } from 'react';
 import { Alert } from 'react-native';
-import { getCachedAuthState, refreshAuthCacheForVerifiedUser } from '@/lib/authCache';
+import { useAccountObservation } from '@/hooks/useAccountObservation';
 import { isMaestroE2E } from '@/lib/e2e';
-import { isNetworkAvailable } from '@/lib/networkUtils';
+import { retryPendingAccountChecks } from '@/lib/networkUtils';
 import { showToast } from '@/lib/toast';
 import {
   authPendingReason,
@@ -17,54 +17,33 @@ export function useAuthGuard() {
   const { user, isLoaded } = useUser();
   const userId = user?.id ?? null;
   const router = useRouter();
-  const [cachedIsSignedIn, setCachedIsSignedIn] = useState<boolean | null>(null);
-  const [hasNetwork, setHasNetwork] = useState<boolean | null>(null);
-  const [isCacheResolved, setIsCacheResolved] = useState(false);
-
-  useEffect(() => {
-    let cancelled = false;
-
-    const network = isNetworkAvailable().catch(() => false);
-    if (isLoaded) {
-      void refreshAuthCacheForVerifiedUser(userId, () => network, () => !cancelled);
-    }
-
-    async function loadCachedAuthAndNetwork() {
-      const [cachedState, networkAvailable] = await Promise.all([
-        getCachedAuthState().catch(() => null),
-        network,
-      ]);
-      if (cancelled) return;
-      setCachedIsSignedIn(cachedState?.isSignedIn ?? null);
-      setHasNetwork(networkAvailable);
-      setIsCacheResolved(true);
-    }
-
-    void loadCachedAuthAndNetwork();
-
-    return () => {
-      cancelled = true;
-    };
-  }, [userId, isLoaded]);
-
-  const authState = resolveAuthState({
+  const { resolved, hint, readOnly, online, ownerId, signedOut, stillValid } = useAccountObservation(userId, isLoaded, 'guard');
+  const hasNetwork = readOnly && online !== true ? null : online;
+  const authState = signedOut ? false : resolveAuthState({
     userId,
     isLoaded,
-    cachedIsSignedIn,
+    cachedIsSignedIn: readOnly ? null : hint?.isSignedIn ?? null,
     hasNetwork,
-    isCacheResolved,
+    isCacheResolved: resolved,
   });
+  const current = useRef({ ownerId, authState, stillValid });
+  current.current = { ownerId, authState, stillValid };
+  const canReadDraft = hint?.isSignedIn ? true : isLoaded && resolved ? false : null;
 
   const notifyAuthPending = useCallback(() => {
+    if (readOnly || (isLoaded && hasNetwork === null)) retryPendingAccountChecks();
     showToast(authPendingToast(authPendingReason(hasNetwork)));
-  }, [hasNetwork]);
+  }, [hasNetwork, isLoaded, readOnly]);
 
   const requireAuth = useCallback((options: AuthGuardOptions): boolean => {
     if (isMaestroE2E()) {
       return true;
     }
 
-    if (authState === true) return true;
+    if (authState === true) {
+      const now = current.current;
+      return now.ownerId === ownerId && now.authState === true && now.stillValid();
+    }
     if (authState === null) {
       notifyAuthPending();
       return false;
@@ -96,12 +75,14 @@ export function useAuthGuard() {
     );
 
     return false;
-  }, [authState, notifyAuthPending, router]);
+  }, [authState, notifyAuthPending, router, ownerId]);
 
   return {
     requireAuth,
     isAuthenticated: authState === true,
     authState,
+    ownerId,
+    readAuthState: authState ?? canReadDraft,
     notifyAuthPending,
     isLoaded,
   };

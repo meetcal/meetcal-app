@@ -28,6 +28,8 @@ describe('resolveAuthState', () => {
 
   it('lets a live Clerk session through', () => {
     expect(resolveAuthState(inputs({ userId: 'user_1' }))).toBe(true);
+    expect(resolveAuthState(inputs({ userId: 'user_1', hasNetwork: null }))).toBe(true);
+    expect(resolveAuthState(inputs({ userId: 'user_1', hasNetwork: null, isCacheResolved: false }))).toBe(true);
     expect(
       resolveAuthState(inputs({ userId: 'user_1', isLoaded: false })),
     ).toBe(true);
@@ -43,6 +45,10 @@ describe('resolveAuthState', () => {
     expect(
       resolveAuthState(inputs({ hasNetwork: false, cachedIsSignedIn: true })),
     ).toBe(true);
+  });
+
+  it('keeps a loaded signed-out session undecided while reachability is unknown', () => {
+    expect(resolveAuthState(inputs({ hasNetwork: null, cachedIsSignedIn: true }))).toBeNull();
   });
 
   it('does NOT trust the cached hint once Clerk has loaded and is online', () => {

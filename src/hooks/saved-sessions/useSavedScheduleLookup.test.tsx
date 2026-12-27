@@ -14,9 +14,7 @@ import { mockStoredSchedule } from "@/test-support/mocked-schedules";
 
 jest.mock("@/lib/database/meet-data-reads", () => jest.requireActual<typeof import("@/test-support/mocked-schedules")>("@/test-support/mocked-schedules").mockedScheduleReads);
 
-jest.mock("@/lib/networkUtils", () => ({
-  onReconnect: jest.fn(() => () => {}),
-}));
+jest.mock("@/lib/networkUtils", () => jest.requireActual("@/test-support/mocked-network"));
 
 const MEETS = ["Meet A", "Meet B", "Meet C", "Meet D", "Meet E", "Meet F"];
 const ALLOWED = new Set(MEETS);

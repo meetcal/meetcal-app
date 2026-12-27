@@ -10,7 +10,7 @@ import { explicitlyDownloaded } from '@/lib/database/meet-downloads-registry';
 import { meetAthletesSyncedAt, meetAthletesTag, meetEntryUpdated } from '@/lib/database/offline-store-index';
 import { orphanedHistoryPruned } from '@/lib/database/athlete-history-clears';
 import { meetAthletesSaved, storedRosterCurrent } from '@/lib/database/meet-data-saves';
-import { isNetworkAvailable } from '@/lib/networkUtils';
+import { networkAvailable } from '@/lib/networkUtils';
 import { freshMeetPackage } from '@/lib/api/meet-package-api';
 import { isPassRefusal } from '@/lib/api/meetcal-api';
 import { accessPassGeneration } from '@/lib/api/premium-queries';
@@ -185,7 +185,7 @@ const rosterSyncedInTurn = Effect.fnUntraced(function* (meet: MeetName, startedA
 
 const criticalMeetPrefetched = Effect.fnUntraced(function* (meet: MeetName, startedAt: ClearEpoch, rosterWait: Effect.Effect<void> | null) {
   const turn = rosterWait && (yield* Effect.forkChild(rosterWait, { startImmediately: true }));
-  if (!(yield* Effect.promise(() => isNetworkAvailable()))) return false;
+  if (!(yield* networkAvailable)) return false;
 
   if (isClearRunning(meet) || wasClearedSince(meet, startedAt)) return false;
   let isRefreshed = true;

@@ -56,6 +56,7 @@ jest.mock("@/lib/database/browsed-athlete-results", () => ({
 }));
 let mockReconnectListeners: (() => void)[] = [];
 jest.mock("@/lib/networkUtils", () => ({
+  ...jest.requireActual("@/test-support/mocked-network"),
   onReconnect: (listener: () => void) => {
     mockReconnectListeners.push(listener);
     return () => {

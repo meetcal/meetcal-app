@@ -403,7 +403,7 @@ export const time = new RegExp('^\\d{2}:\\d{2}$');`,
   {
     rule: 'meetcal-layers/layer-order',
     file: 'src/app/corpus/screenNetwork.ts',
-    violation: "export { isNetworkAvailable } from '@/lib/networkUtils';\n",
+    violation: "export { networkAvailable } from '@/lib/networkUtils';\n",
     clean: "export { useIsOffline } from '@/hooks/useIsOffline';\n",
   },
   {

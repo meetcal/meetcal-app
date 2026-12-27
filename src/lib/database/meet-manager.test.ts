@@ -1,3 +1,4 @@
+import { mockIsNetworkAvailable } from "@/test-support/mocked-network";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
@@ -23,9 +24,7 @@ let mockBugIn: { roster?: Error; historySave?: Error } = {};
 const mockUnlessBuggy = <A, E>(bug: Error | undefined, work: Effect.Effect<A, E>) =>
   bug ? jest.requireActual<typeof import("effect/Effect")>("effect/Effect").die(bug) : work;
 
-jest.mock("@/lib/networkUtils", () => ({
-  isNetworkAvailable: jest.fn(async () => true),
-}));
+jest.mock("@/lib/networkUtils", () => jest.requireActual("@/test-support/mocked-network"));
 
 const mockFetchAthletesWithSession = jest.fn();
 
@@ -444,10 +443,7 @@ describe("prefetchCriticalMeetData", () => {
     });
 
     it("clears its timers when offline, where the roster step never runs", async () => {
-      const { isNetworkAvailable } = jest.requireMock("@/lib/networkUtils") as {
-        isNetworkAvailable: jest.Mock;
-      };
-      isNetworkAvailable.mockResolvedValueOnce(false);
+      mockIsNetworkAvailable.mockResolvedValueOnce(false);
       await warmMeetData("Offline Meet" as any, { rosterAfter: new Promise<void>(() => {}) });
       expect(mockScheduleResource.revalidate).not.toHaveBeenCalled();
       expect(jest.getTimerCount()).toBe(0);

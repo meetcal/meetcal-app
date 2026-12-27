@@ -1,3 +1,4 @@
+import { mockIsNetworkAvailable } from '@/test-support/mocked-network';
 import { MeetCalApiError, MeetCalApiTimeoutError } from './meetcal-api';
 import { clearHttpValidatorCache } from './revalidated-reads';
 import { READ_MAX_ATTEMPTS, REQUEST_INACTIVITY_TIMEOUT_MS } from './network-policy';
@@ -9,11 +10,7 @@ import { fetchApiClubMeets, patchAutoUnsavePreference } from '@/test-support/pro
 
 beforeEach(subscribeTestUser);
 
-const mockIsNetworkAvailable = jest.fn(async () => true);
-jest.mock('@/lib/networkUtils', () => ({
-  isNetworkAvailable: () => mockIsNetworkAvailable(),
-  onReconnect: () => () => {},
-}));
+jest.mock('@/lib/networkUtils', () => jest.requireActual('@/test-support/mocked-network'));
 
 type Step = (call: ApiCall) => Promise<unknown>;
 

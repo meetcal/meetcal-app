@@ -10,10 +10,7 @@ import { promised } from "@/lib/effects";
 
 beforeEach(subscribeTestUser);
 
-jest.mock("@/lib/networkUtils", () => ({
-  isNetworkAvailable: jest.fn(async () => true),
-  onReconnect: () => () => {},
-}));
+jest.mock("@/lib/networkUtils", () => jest.requireActual("@/test-support/mocked-network"));
 
 let mockBundle = "update-1:42:3.0.0";
 jest.mock("@/lib/database/persisted-tag", () => {

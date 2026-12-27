@@ -6,7 +6,7 @@ import { athleteSearch } from '@/lib/api/results-api';
 import { viewAtom } from '@/lib/data/view-atom';
 import { logged } from '@/lib/device-storage';
 import { bugsReported } from '@/lib/effects';
-import { isNetworkAvailable } from '@/lib/networkUtils';
+import { networkAvailable } from '@/lib/networkUtils';
 
 export const NAME_SEARCH_MIN_LENGTH = 3;
 
@@ -33,7 +33,7 @@ export function nameSearch(): NameSearch {
   const nothingFound = (status: NameSearchStatus) => Atom.set(view, { status, names: NO_NAMES });
 
   const answered = Effect.fnUntraced(function* (query: string, { limit, onAnswer }: NameSearchOptions) {
-    if (!(yield* Effect.promise(isNetworkAvailable))) return yield* nothingFound('offline');
+    if (!(yield* networkAvailable)) return yield* nothingFound('offline');
     const { suggestions } = yield* athleteSearch(query).pipe(Effect.tapError(logged('Error searching athletes by name:')));
     const names = suggestions.slice(0, limit);
     yield* Atom.set(view, { status: 'results', names });

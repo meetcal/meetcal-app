@@ -1,3 +1,4 @@
+import { mockIsNetworkAvailable } from "@/test-support/mocked-network";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import * as Effect from "effect/Effect";
 import React from "react";
@@ -12,7 +13,7 @@ import { meetAthletesTag } from "@/lib/database/offline-store-index";
 import { StorageFailed } from "@/lib/device-storage";
 import { reading } from "@/lib/api/meetcal-api";
 import { latestRoster } from "@/lib/database/queries";
-import { isNetworkAvailable, onReconnect } from "@/lib/networkUtils";
+import { onReconnect } from "@/lib/networkUtils";
 import type { Schedule } from "@/types/schedule";
 import { FRESH_SNAPSHOT_TTL_MS, isSnapshotFresh } from "@/lib/athletes";
 import { rawStoredSchedule } from "@/test-support/stored-schedule";
@@ -37,10 +38,7 @@ jest.mock("@/lib/database/offline-store-index", () => ({
 }));
 jest.mock("@/lib/database/queries", () => ({ latestRoster: jest.fn() }));
 jest.mock("@/lib/api/meets-api", () => jest.requireActual<typeof import("@/test-support/mocked-schedules")>("@/test-support/mocked-schedules").mockedScheduleRequests);
-jest.mock("@/lib/networkUtils", () => ({
-  isNetworkAvailable: jest.fn(),
-  onReconnect: jest.fn(() => () => {}),
-}));
+jest.mock("@/lib/networkUtils", () => jest.requireActual("@/test-support/mocked-network"));
 
 const mockRoster = jest.fn<Promise<LiftResult[]>, [string]>();
 const lifter = (name: string) => ({ name }) as unknown as LiftResult;
@@ -105,7 +103,7 @@ beforeEach(async () => {
   loadingShown = [];
   await AsyncStorage.clear();
   jest.spyOn(console, "info").mockImplementation(() => {});
-  jest.mocked(isNetworkAvailable).mockResolvedValue(true);
+  mockIsNetworkAvailable.mockResolvedValue(true);
   jest.mocked(meetAthletesSaved).mockReturnValue(Effect.succeed(true));
   jest.mocked(storedRosterCurrent).mockReturnValue(Effect.void);
   jest.mocked(meetAthletesTag).mockReturnValue(Effect.succeed(null));
@@ -132,7 +130,7 @@ describe("isSnapshotFresh", () => {
 describe("useStartListData", () => {
   it("says offline, and watches for the connection, when nothing is cached and there is no network", async () => {
     store([], [], 0);
-    jest.mocked(isNetworkAvailable).mockResolvedValue(false);
+    mockIsNetworkAvailable.mockResolvedValue(false);
     await mount();
     expect(hook.athletes).toEqual([]);
     expect(hook.loadFailure).toBe("offline");
@@ -219,7 +217,7 @@ describe("useStartListData", () => {
   it("tells the user when a pull-to-refresh cannot reach the network", async () => {
     cache(Date.now());
     await mount();
-    jest.mocked(isNetworkAvailable).mockResolvedValue(false);
+    mockIsNetworkAvailable.mockResolvedValue(false);
     await act(async () => {
       await hook.refresh();
     });
@@ -316,7 +314,7 @@ describe("useStartListData", () => {
     cache(0);
     const warned = jest.spyOn(console, "warn").mockImplementation(() => {});
     mockStoredSchedule.mockRejectedValue(new Error("damaged"));
-    jest.mocked(isNetworkAvailable).mockResolvedValue(false);
+    mockIsNetworkAvailable.mockResolvedValue(false);
     await mount();
     expect(hook.loading).toBe(false);
     expect(hook.athletes).toEqual(CACHED.athletes);
@@ -365,10 +363,10 @@ describe("useStartListData", () => {
 
   it("ends a pull-to-refresh that a reconnect replaced, and shows only the newer answer", async () => {
     store([], [], 0);
-    jest.mocked(isNetworkAvailable).mockResolvedValue(false);
+    mockIsNetworkAvailable.mockResolvedValue(false);
     await mount();
     const reconnected = jest.mocked(onReconnect).mock.calls.at(-1)?.[0];
-    jest.mocked(isNetworkAvailable).mockResolvedValue(true);
+    mockIsNetworkAvailable.mockResolvedValue(true);
     const pulled = deferred<LiftResult[]>();
     mockRoster.mockReturnValueOnce(pulled.promise);
     act(() => void hook.refresh());

@@ -64,7 +64,7 @@ export function isRetryableReadFailure({ status, timedOut }: ReadFailureFacts): 
 type ReadRetryOptions<E> = {
   maxAttempts?: number;
   classify: (failure: E) => ReadFailureFacts;
-  isOnline: () => Promise<boolean>;
+  isOnline: Effect.Effect<boolean, unknown>;
   wait?: (ms: number) => Effect.Effect<void>;
   random?: () => number;
 };
@@ -73,7 +73,7 @@ export const withReadRetries = Effect.fnUntraced(function* <A, E>(
   run: Effect.Effect<A, E>,
   { maxAttempts = READ_MAX_ATTEMPTS, classify, isOnline, wait = Effect.sleep, random }: ReadRetryOptions<E>,
 ) {
-  const online = Effect.promise(() => isOnline().catch(() => true));
+  const online = isOnline.pipe(Effect.catch(() => Effect.succeed(true)));
   for (let attempt = 1; ; attempt += 1) {
     const read = yield* Effect.result(run);
     if (Result.isSuccess(read)) return read.success;

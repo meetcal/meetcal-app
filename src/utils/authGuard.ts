@@ -14,6 +14,10 @@ export interface AuthGuardInputs {
   isCacheResolved: boolean;
 }
 
+export function canUseCachedSignIn(isLoaded: boolean, hasNetwork: boolean | null): boolean {
+  return !isLoaded || hasNetwork === false;
+}
+
 export function resolveAuthState({
   userId,
   isLoaded,
@@ -21,21 +25,10 @@ export function resolveAuthState({
   hasNetwork,
   isCacheResolved,
 }: AuthGuardInputs): boolean | null {
-  if (!isCacheResolved || hasNetwork === null) {
-    return null;
-  }
-
   if (userId) return true;
-
-  const clerkCanAnswer = isLoaded && hasNetwork;
-  if (!clerkCanAnswer && cachedIsSignedIn === true) {
-    return true;
-  }
-
-  if (!isLoaded) {
-    return null;
-  }
-
+  if (!isCacheResolved) return null;
+  if (cachedIsSignedIn === true && canUseCachedSignIn(isLoaded, hasNetwork)) return true;
+  if (!isLoaded || hasNetwork === null) return null;
   return false;
 }
 

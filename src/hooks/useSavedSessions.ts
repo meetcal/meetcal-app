@@ -50,6 +50,7 @@ import {
   sessionsReset,
 } from '@/lib/saved-sessions-actions';
 import { useStorageUser } from '@/hooks/saved-sessions/useStorageUser';
+import { useOwnerReset } from '@/hooks/saved-sessions/useOwnerReset';
 import { useReconnectReplay } from '@/hooks/saved-sessions/useReconnectReplay';
 import { useForegroundRefresh } from '@/hooks/saved-sessions/useForegroundRefresh';
 import { useReminderSync } from '@/hooks/saved-sessions/useReminderSync';
@@ -86,12 +87,13 @@ export function useSavedSessions() {
   const { selectedMeet, isLoading: isLoadingMeets, isResolvingStoredMeet } = useSelectedMeet();
   const { isSubscribed, confirmedEntitlement } = useSubscription();
   const clerkUserId = user?.id;
-  const { storageUserId, hasResolvedUser, isSignedOut } = useStorageUser(clerkUserId, Boolean(isClerkLoaded));
+  const { storageUserId, hasResolvedUser, isSignedOut, canEdit, stillValid } = useStorageUser(clerkUserId, Boolean(isClerkLoaded));
   const activeUserId = clerkUserId ?? storageUserId;
+  const activeUserIdRef = useRef(activeUserId);
   const [published, setPublished] = useState<{ owner: string | null; sessions: SavedSession[] } | null>(null);
   const storedSessions = published?.owner === activeUserId ? published.sessions : null;
-  const previousOwner = published?.owner ?? storageUserId;
-  const changedOwner = Boolean(clerkUserId && previousOwner && previousOwner !== clerkUserId);
+  const resetOwner = useOwnerReset(activeUserId, isSignedOut);
+  const changedOwner = resetOwner && activeUserId !== null;
   const savedSessions = useScheduleTimedSessions(storedSessions ?? NO_SESSIONS, selectedMeet);
   const isMeetSettled = selectedMeet !== null || !(isLoadingMeets || isResolvingStoredMeet);
   const canSyncWidget = storedSessions !== null && isMeetSettled;
@@ -116,7 +118,7 @@ export function useSavedSessions() {
   confirmedIsSubscribedRef.current = confirmedIsSubscribed;
   const mutationQueue = useRef(createSerialQueue()).current;
   const unconfirmedEdits = useRef<SavedSessionsActionDeps['unconfirmedEdits']>(new Map()).current;
-  const isUserConfirmed = (activeUserId !== null && storedSessions !== null) || isSignedOut;
+  const isUserConfirmed = (canEdit && activeUserId !== null && storedSessions !== null) || isSignedOut;
   useEffect(() => {
     setLoadFailed(false);
     setAuthExpired(false);
@@ -127,7 +129,6 @@ export function useSavedSessions() {
   useEffect(() => {
     if (changedOwner) clearWidgetAndReindex();
   }, [changedOwner]);
-  const activeUserIdRef = useRef(activeUserId);
   activeUserIdRef.current = activeUserId;
   const clerkUserIdRef = useRef(clerkUserId);
   clerkUserIdRef.current = clerkUserId;
@@ -264,10 +265,13 @@ export function useSavedSessions() {
   }), [activeUserId, clerkUserId, mutationQueue, readStoredSessions, refreshPendingCount, store]);
 
   const reloadWithoutPruningRef = useRef(() => {});
+  const editableUserId = canEdit ? activeUserId : null;
+  const editor = useRef({ editableUserId, stillValid });
+  editor.current = { editableUserId, stillValid };
   const actionDeps = useMemo<SavedSessionsActionDeps>(() => ({
-    userId: activeUserId,
+    userId: editableUserId,
     queue: mutationQueue,
-    isActive: store.isActive,
+    isActive: (id) => editor.current.editableUserId === id && editor.current.stillValid() && store.isActive(id),
     publishPending: (sessions) => {
       store.publish(sessions);
       showsUnconfirmedEditRef.current = true;
@@ -278,7 +282,7 @@ export function useSavedSessions() {
     syncOutbox,
     reloadWithoutPruning: () => reloadWithoutPruningRef.current(),
     unconfirmedEdits,
-  }), [activeUserId, commitSessions, mutationQueue, readStoredSessions, store, syncOutbox, unconfirmedEdits]);
+  }), [editableUserId, commitSessions, mutationQueue, readStoredSessions, store, syncOutbox, unconfirmedEdits]);
 
   const removeSession = useCallback(
     (sessionId: string, options?: SessionEditOptions) => promised(sessionRemoved(actionDeps, sessionId, options)),
@@ -297,6 +301,8 @@ export function useSavedSessions() {
 
   const runLoad = useCallback((prunes = true) => promised(savedSessionsLoaded({
     ...actionDeps,
+    userId: activeUserId,
+    isActive: store.isActive,
     verified: Boolean(clerkUserId),
     store,
     getToken: () => getTokenRef.current(),
@@ -307,6 +313,7 @@ export function useSavedSessions() {
     setSyncFailed: setLoadFailed,
   })), [
     actionDeps,
+    activeUserId,
     clerkUserId,
     pruneStartedSessions,
     refreshPendingCount,
@@ -385,7 +392,7 @@ export function useSavedSessions() {
   useReminderSync(
     savedSessions,
     isSubscribed,
-    changedOwner || (hasResolvedUser && storedSessions !== null && !isLoading && (activeUserId !== null || Boolean(isClerkLoaded))),
+    changedOwner || (hasResolvedUser && storedSessions !== null && !isLoading && isUserConfirmed),
   );
 
   const saveSession = useCallback(

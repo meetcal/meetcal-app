@@ -1,12 +1,14 @@
+import { mockIsNetworkAvailable } from '@/test-support/mocked-network';
 import { clearHttpValidatorCache } from '@/lib/api/revalidated-reads';
 import { resetServerClockForTests } from '@/lib/api/server-clock';
 import { setApiTransportForTests } from '@/lib/api/transport';
-import * as networkUtils from '@/lib/networkUtils';
 import { flushPromises } from '@/test-support/async';
 import { itemAt } from '@/test-support/checked-access';
 import { taggedAnswer } from '@/test-support/json-transport-stub';
 import { apiFailure, installTransport } from '@/test-support/recording-transport';
 import { revalidateTagged } from '@/test-support/promised';
+
+jest.mock('@/lib/networkUtils', () => jest.requireActual('@/test-support/mocked-network'));
 
 type Reply = ReturnType<typeof taggedAnswer> | { etag: string };
 
@@ -103,7 +105,7 @@ describe('reads that share an answer', () => {
   it('leaves no unhandled rejection behind when a read breaks', async () => {
     heldTransport();
     const broken = new Error('network state broke');
-    jest.spyOn(networkUtils, 'isNetworkAvailable').mockRejectedValue(broken);
+    mockIsNetworkAvailable.mockRejectedValueOnce(broken);
 
     await expect(revalidateTagged('/results', 'results:byMeet', {}, (json) => json)).rejects.toThrow('network state broke');
     await new Promise((resolve) => setImmediate(resolve));

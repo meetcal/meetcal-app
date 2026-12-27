@@ -7,9 +7,7 @@ import { itemAt } from "@/test-support/checked-access";
 import { flushEffects } from "@/test-support/async";
 import { promised } from "@/lib/effects";
 
-jest.mock("@/lib/networkUtils", () => ({
-  onReconnect: jest.fn(() => () => {}),
-}));
+jest.mock("@/lib/networkUtils", () => jest.requireActual("@/test-support/mocked-network"));
 
 type Row = { id: string };
 

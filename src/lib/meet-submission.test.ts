@@ -207,6 +207,7 @@ describe('sendMeetSubmission', () => {
     return {
       events,
       deps: {
+        canSend: jest.fn(() => true),
         generateUploadUrl: jest.fn(async () => {
           events.push('url');
           return `https://up.example/${events.length}`;
@@ -221,6 +222,16 @@ describe('sendMeetSubmission', () => {
       },
     };
   };
+
+  it.each(['url', 'upload a.pdf'])('stops before the next request if the account changes during %s', async (step) => {
+    const { events, deps } = fakeDeps();
+    deps.canSend.mockImplementation(() => !events.includes(step));
+    const tries = noMeetSubmissionTries();
+    await expect(sendMeetSubmission('token', form([pdf('a.pdf')]), null, tries, undefined, deps)).rejects.toThrow('Sign in again');
+    expect(events).toEqual(step === 'url' ? ['url'] : ['url', 'upload a.pdf']);
+    expect(tries.lastSent).toBeNull();
+    expect(deps.submit).not.toHaveBeenCalled();
+  });
 
   it('uploads one file at a time, then submits them with the meet', async () => {
     const { events, deps } = fakeDeps();

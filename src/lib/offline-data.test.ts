@@ -21,7 +21,7 @@ import { getMeetDownloadId } from '@/utils/offline';
 let mockNow: Date | null;
 let mockOnClock: (() => Promise<void>) | null;
 
-jest.mock('@/lib/networkUtils', () => ({ isNetworkAvailable: async () => true }));
+jest.mock('@/lib/networkUtils', () => jest.requireActual('@/test-support/mocked-network'));
 jest.mock('@/lib/api/server-clock', () => ({
   ...jest.requireActual('@/lib/api/server-clock'),
   ...jest.requireActual<typeof import('@/test-support/mocked-clock')>('@/test-support/mocked-clock').mockedServerClock(
