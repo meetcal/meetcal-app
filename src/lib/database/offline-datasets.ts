@@ -79,7 +79,7 @@ export const meetDownloaded = Effect.fnUntraced(function* (
 ) {
   const wanted = unlessClearedSince(meet.name, requestedAt ?? captureClearEpoch());
   yield* wanted;
-  yield* trackingDownloadDates([meet.name]);
+  yield* trackingDownloadDates([meet.name], meet.currentDates?.());
   yield* attempting(() => prefetchMeetData(meet.name, options));
   yield* wanted;
   const { name, endDate, currentDates, previous } = meet;

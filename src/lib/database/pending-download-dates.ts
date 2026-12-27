@@ -4,13 +4,13 @@ import type { Meet } from '@/data/types/meet';
 
 const pending = new Map<string, { users: number; endDate?: string }>();
 
-export const trackingDownloadDates = (names: readonly string[]) =>
+export const trackingDownloadDates = (names: readonly string[], initial?: ReadonlyMap<string, string> | null) =>
   Effect.acquireRelease(
     Effect.sync(() => {
       for (const name of names) {
         const entry = pending.get(name);
         if (entry) entry.users += 1;
-        else pending.set(name, { users: 1 });
+        else pending.set(name, { users: 1, endDate: initial?.get(name) });
       }
     }),
     () => Effect.sync(() => {

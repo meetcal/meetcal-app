@@ -4,6 +4,7 @@ import type { Meet } from '@/data/types/meet';
 import { decoding, loggedAs, storedText, storeJson } from '@/lib/device-storage';
 import { toMeetCalendarDate } from '@/utils/dateTime';
 import { isValidTimeZone } from '@/utils/timezone';
+import { latestListedEnd } from './pending-download-dates';
 
 export const MEETS_LIST_CACHE_KEY = '@meets_list_cache_v1';
 
@@ -71,6 +72,13 @@ export const downloadDates = Effect.fnUntraced(function* (
   const covered = downloads.every(({ meet }) => initial?.has(meet));
   const cached = covered ? new Map<string, string>() : yield* listedEndDates;
   const known = new Map(initial);
+  for (const { meet } of downloads) {
+    if (known.has(meet)) continue;
+    const observed = latestListedEnd(meet, initial);
+    if (observed === undefined) continue;
+    known.set(meet, observed);
+    cached?.set(meet, observed);
+  }
   if (cached?.size) {
     for (const { meet, endDate, endDateReconciled } of downloads) {
       const listed = cached.get(meet);

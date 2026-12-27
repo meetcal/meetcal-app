@@ -5,7 +5,7 @@ import { awaitServerClock, getTrustedNow } from '@/lib/api/server-clock';
 import { devLog } from '@/lib/logger';
 import { allStorageKeys, logged, loggedAs } from '@/lib/device-storage';
 import { bugsAsFailures } from '@/lib/effects';
-import { type CurrentMeets, downloadDates } from './meets-list-cache';
+import { type CurrentMeets, downloadDates, liveEndDates } from './meets-list-cache';
 import { downloadEndDatesUpdated, downloadEntries, recordedDownloads, sameDownload, storedDownloads } from './meet-downloads-registry';
 import { meetDataCleared } from './meet-data-clears';
 import { latestListedEnd, trackingDownloadDates } from './pending-download-dates';
@@ -22,9 +22,9 @@ export function hasMeetEnded(endDate: string, now: number): boolean {
   return endOfMeetDay < now;
 }
 
-const trackedDownloads = recordedDownloads.pipe(Effect.tap((downloads) => trackingDownloadDates(downloads.map(({ meet }) => meet))));
-
 export const savedMeetDownloads = Effect.fnUntraced(function* (currentMeets?: CurrentMeets) {
+  const initial = liveEndDates(currentMeets)();
+  const trackedDownloads = recordedDownloads.pipe(Effect.tap((entries) => trackingDownloadDates(entries.map(({ meet }) => meet), initial)));
   const [downloads] = yield* Effect.all([trackedDownloads, awaitServerClock()], { concurrency: 'unbounded' });
   if (downloads.length === 0) return null;
   return { downloads, dates: yield* downloadDates(downloads, currentMeets) };
