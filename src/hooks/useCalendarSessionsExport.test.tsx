@@ -133,6 +133,16 @@ describe("useCalendarSessionsExport", () => {
     expect(showToast).toHaveBeenCalledWith({ type: "success", message: "Added 1 session to Home." });
   });
 
+  it("on Android also reports the sessions the caller skipped", async () => {
+    onPlatform("android");
+    mockPreferredCalendar.mockResolvedValueOnce({ id: "cal-9", label: "Home", title: "Home" });
+    await confirmExport([SESSION], 1);
+    expect(showToast).toHaveBeenCalledWith({
+      type: "info",
+      message: "Added 1 of 2 sessions to Home. 1 session had no schedule details.",
+    });
+  });
+
   it("on Android without a remembered calendar, opens the picker and remembers the choice", async () => {
     onPlatform("android");
     const destination = { id: "cal-1", label: "Work", title: "Work" };

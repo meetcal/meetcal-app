@@ -18,6 +18,7 @@ import {
   clearUnpersistedCalendarEventIds,
   describeCalendarWrite,
 } from "@/utils/calendar";
+import { deferred, until } from "@/test-support/async";
 import { itemAt } from "@/test-support/checked-access";
 import type { Schedule } from "@/types/schedule";
 
@@ -444,6 +445,7 @@ describe("calendar destinations and failures", () => {
     it("adds the event again when it is deleted between the lookup and the update", async () => {
       await createCalendarEventsToCalendar([SESSION], "cal-1");
       mockGetEventAsync.mockResolvedValue({ id: "event-1", calendarId: "cal-1" } as never);
+      mockGetCalendarsAsync.mockResolvedValue([sdkCalendar({ id: "cal-1" })]);
       mockUpdateEventAsync.mockRejectedValueOnce(eventNotFound());
       mockCreateEventAsync.mockResolvedValue("event-2");
 
@@ -624,6 +626,21 @@ describe("calendar destinations and failures", () => {
       expect(update.startDate.toISOString()).toBe("2026-06-20T20:00:00.000Z");
       expect(update.endDate.toISOString()).toBe("2026-06-20T22:00:00.000Z");
       expect(update.notes).toBe("Weight Class: 71kg\nWeigh-in Time: 11:00 AM PDT");
+    });
+
+    it("moves an event whose export was still being written when the new schedule arrived", async () => {
+      const created = deferred<string>();
+      mockCreateEventAsync.mockReturnValueOnce(created.promise);
+      const exporting = createCalendarEventsToCalendar([SESSION], "cal-1");
+      await until(() => mockCreateEventAsync.mock.calls.length > 0);
+      const moving = refreshCalendarEvents(MEET, BEFORE, scheduleAt("1:00 PM", "11:00 AM"));
+      const [, input] = itemAt(mockCreateEventAsync.mock.calls, 0);
+      mockGetEventAsync.mockResolvedValue({ ...input, id: "event-1" } as never);
+      created.resolve("event-1");
+
+      await exporting;
+      await expect(moving).resolves.toBe(1);
+      expect(lastUpdate().startDate.toISOString()).toBe("2026-06-20T20:00:00.000Z");
     });
 
     it("shifts an event the user moved by the same amount, keeping their notes", async () => {
