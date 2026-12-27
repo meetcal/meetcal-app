@@ -51,16 +51,17 @@ const clearExpired = Effect.fnUntraced(function* (currentMeets?: CurrentMeets) {
   if (entries.length === 0) return;
   const dates = yield* downloadDates(entries, currentMeets);
   if (!dates.current()) return;
-  const expected = yield* downloadEndDatesUpdated(dates.current, downloads).pipe(
-    Effect.catch(loggedAs(downloads, "Could not save downloaded meets' current end dates:", 'warn')),
-  );
+  const rememberDates = (snapshot: typeof downloads) =>
+    downloadEndDatesUpdated(dates.current, snapshot).pipe(
+      Effect.catch(loggedAs(snapshot, "Could not save downloaded meets' current end dates:", 'warn')),
+    );
+  const expected = yield* rememberDates(downloads);
   const expired = (meetId: string, saved?: string) => {
     const endDate = dates.endOf(meetId, saved);
     return endDate ? hasMeetEnded(endDate, now) : false;
   };
   const ended = entries.filter(({ meet, endDate }) => expired(meet, endDate));
-  if (ended.length === 0) return;
-  const storageKeys = yield* allStorageKeys;
+  const storageKeys = ended.length ? yield* allStorageKeys : [];
   for (const { meet: meetId } of ended) {
     const snapshot = expected[meetId];
     if (!snapshot || !expired(meetId, snapshot.endDate)) continue;
@@ -71,6 +72,10 @@ const clearExpired = Effect.fnUntraced(function* (currentMeets?: CurrentMeets) {
       bugsAsFailures,
       Effect.catch(logged('Error clearing expired downloaded meet:')),
     );
+  }
+  const latest = dates.current();
+  if (latest && entries.some(({ meet }) => latest.has(meet) && latest.get(meet) !== expected[meet]?.endDate)) {
+    yield* rememberDates(expected);
   }
 });
 

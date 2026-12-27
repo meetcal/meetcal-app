@@ -289,6 +289,7 @@ describe("downloaded meet expiry on the server's clock", () => {
     });
 
     await clearExpiredDownloadedMeets(() => current);
+    await clearExpiredDownloadedMeets();
     await expect(isMeetExplicitlyDownloadedFor("Postponed")).resolves.toBe(true);
   });
 
@@ -307,6 +308,7 @@ describe("downloaded meet expiry on the server's clock", () => {
       await writing;
       await sweep;
     }
+    await clearExpiredDownloadedMeets();
     await expect(isMeetExplicitlyDownloadedFor("Postponed")).resolves.toBe(true);
   });
 
@@ -337,6 +339,7 @@ describe("downloaded meet expiry on the server's clock", () => {
       get.mockImplementation(read);
       logged.mockRestore();
     }
+    if (change !== "damaged") await clearExpiredDownloadedMeets();
     await expect(getStoredPackageEtag(meet)).resolves.toBe('"original"');
     await expect(getMeetData(meet)).resolves.toMatchObject({ athletes: [expect.objectContaining({ name: "Athlete Postponed" })] });
     if (change === "damaged") expect(storedItem(key)).toBe("{damaged");
