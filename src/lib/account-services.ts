@@ -1,0 +1,62 @@
+import * as Effect from "effect/Effect";
+import { OneSignal } from "react-native-onesignal";
+import Purchases from "react-native-purchases";
+
+import { logged } from "@/lib/device-storage";
+import { attempting, bugsAsFailures } from "@/lib/effects";
+import {
+  confirmRevenueCatIdentity,
+  forgetRevenueCatIdentity,
+  hasSubscriptionEntitlement,
+  type PremiumIntent,
+} from "@/lib/premium-intent";
+import { signedInToPurchases, signedOutOfPurchases } from "@/lib/purchases-account";
+import { tagOneSignalUserAsMeetCal } from "@/utils/oneSignalAppTag";
+
+export type PushIds = { externalId?: string; onesignalId?: string };
+
+type Account = { userId: string; email: string | undefined };
+
+type AccountEvents = {
+  isCurrent: () => boolean;
+  onPaywallDue: (intent: PremiumIntent) => void;
+  onPurchasesSignedIn: () => void;
+};
+
+export const pushIdLinked = Effect.fnUntraced(function* (userId: string, isCurrent: () => boolean, seen: PushIds = {}) {
+  const externalId = seen.externalId ?? (yield* attempting(() => OneSignal.User.getExternalId()));
+  const pushId = seen.onesignalId ?? (yield* attempting(() => OneSignal.User.getOnesignalId()));
+  if (!isCurrent() || externalId !== userId || !pushId) return;
+  yield* attempting(() => Purchases.setAttributes({ $onesignalUserId: pushId }));
+});
+
+const reportedAsServiceSync = <A, E>(sync: Effect.Effect<A, E>) =>
+  sync.pipe(bugsAsFailures, Effect.asVoid, Effect.catch(logged("Error syncing authenticated user services:")));
+
+export const signedInToServices = Effect.fnUntraced(function* (
+  { userId, email }: Account,
+  { isCurrent, onPaywallDue, onPurchasesSignedIn }: AccountEvents,
+) {
+  forgetRevenueCatIdentity();
+  const customerInfo = yield* signedInToPurchases(userId, isCurrent);
+  if (customerInfo === null) return;
+  const paywall = confirmRevenueCatIdentity(userId, hasSubscriptionEntitlement(customerInfo));
+  if (paywall) onPaywallDue(paywall);
+
+  if (email) yield* attempting(() => Purchases.setEmail(email));
+
+  if (!isCurrent()) return;
+  onPurchasesSignedIn();
+  OneSignal.login(userId);
+  tagOneSignalUserAsMeetCal();
+  if (email) OneSignal.User.addEmail(email);
+
+  yield* pushIdLinked(userId, isCurrent);
+}, reportedAsServiceSync);
+
+export const signedOutOfServices = Effect.fnUntraced(function* (isCurrent: () => boolean) {
+  forgetRevenueCatIdentity();
+  OneSignal.logout();
+  tagOneSignalUserAsMeetCal();
+  yield* signedOutOfPurchases(isCurrent);
+}, reportedAsServiceSync);

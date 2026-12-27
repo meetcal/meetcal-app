@@ -1,3 +1,6 @@
+import { Linking } from "react-native";
+
+import { promised } from "@/lib/effects";
 import {
   createAppDeepLink,
   createIntlRankingsDeepLink,
@@ -5,6 +8,7 @@ import {
   createSessionDetailsDeepLink,
   createStandardsDeepLink,
   deepLinkOpensPath,
+  externalLinkOpened,
   getNotificationDeepLink,
   getOneSignalDeepLink,
   normalizeDeepLinkHref,
@@ -136,5 +140,38 @@ describe("deepLinkOpensPath", () => {
     expect(deepLinkOpensPath("meetcal:///comp-data/rankings-old", "/comp-data/rankings")).toBe(false);
     expect(deepLinkOpensPath("https://meetcal.app/comp-data/rankings", "/comp-data/rankings")).toBe(false);
     expect(deepLinkOpensPath("", "/comp-data/rankings")).toBe(false);
+  });
+});
+
+describe("externalLinkOpened", () => {
+  const url = "https://example.com/results";
+  let canOpen: jest.SpyInstance;
+  let open: jest.SpyInstance;
+  let warn: jest.SpyInstance;
+
+  beforeEach(() => {
+    canOpen = jest.spyOn(Linking, "canOpenURL").mockResolvedValue(true);
+    open = jest.spyOn(Linking, "openURL").mockResolvedValue(undefined);
+    warn = jest.spyOn(console, "warn").mockImplementation(() => {});
+  });
+
+  afterEach(() => jest.restoreAllMocks());
+
+  it("opens a link the device supports and leaves any other alone", async () => {
+    await promised(externalLinkOpened(url));
+    expect(open).toHaveBeenCalledWith(url);
+
+    open.mockClear();
+    canOpen.mockResolvedValue(false);
+    await promised(externalLinkOpened("unknown-app://x"));
+    expect(open).not.toHaveBeenCalled();
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  it("logs a link that would not open", async () => {
+    const refusal = new Error("no browser");
+    open.mockRejectedValueOnce(refusal);
+    await promised(externalLinkOpened(url));
+    expect(warn).toHaveBeenCalledWith("[DeepLinks] Failed to open external link:", refusal);
   });
 });

@@ -5,7 +5,7 @@ import PaywallScreen from "@/app/shared-screens/paywall";
 import { PaywallView } from "@/components/paywall/PaywallView";
 import { showToast } from "@/lib/toast";
 import { itemAt } from "@/test-support/checked-access";
-import { flushEffects } from "@/test-support/async";
+import { deferred, flushEffects } from "@/test-support/async";
 import { renderTree } from "@/test-support/render";
 
 jest.mock("@/hooks/useScreenInsets", () => ({
@@ -182,6 +182,21 @@ describe("PaywallScreen", () => {
     await pressTryAgain(renderer);
     expect(lastPaywall().options.offering).toBe(CURRENT);
     expect(mockScreenOptions.at(-1)).toEqual({ headerShown: false });
+  });
+
+  it("ignores plans that arrive for the account that was signed in before", async () => {
+    const earlier = deferred<{ current: null }>();
+    mockGetOfferings.mockReturnValueOnce(earlier.promise);
+    const renderer = await mount(<PaywallScreen />);
+
+    mockUser = { user: { id: "user_2" }, isLoaded: true };
+    act(() => renderer.update(<PaywallScreen />));
+    await flushEffects();
+    expect(lastPaywall().options.offering).toBe(CURRENT);
+
+    earlier.resolve({ current: null });
+    await flushEffects();
+    expect(texts(renderer)).toEqual([]);
   });
 
   it("replaces the title a premium screen set before its entitlement lapsed", async () => {

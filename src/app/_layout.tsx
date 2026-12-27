@@ -10,6 +10,7 @@ import {
   Stack,
   ThemeProvider,
 } from "expo-router";
+import * as Effect from "effect/Effect";
 import * as Notifications from "expo-notifications";
 import * as SplashScreen from "expo-splash-screen";
 import { StatusBar } from "expo-status-bar";
@@ -41,12 +42,13 @@ import {
   ThemeProvider as CustomThemeProvider,
   useTheme,
 } from "@/contexts/ThemeContext";
-import { posthog } from "@/lib/posthog";
+import { tryQuietly } from "@/lib/effects";
+import { capturedOnceReady, posthog } from "@/lib/posthog";
 import {
+  externalLinkOpened,
   getNotificationDeepLink,
   getOneSignalDeepLink,
   normalizeDeepLinkHref,
-  openExternalLink,
 } from "@/utils/deepLinks";
 import { tagOneSignalUserAsMeetCal } from "@/utils/oneSignalAppTag";
 import * as Sentry from '@sentry/react-native';
@@ -123,7 +125,7 @@ if (!REVENUECAT_IOS_KEY || !REVENUECAT_ANDROID_KEY) {
   throw new Error("RevenueCat API keys are required");
 }
 
-SplashScreen.preventAutoHideAsync().catch(() => undefined);
+tryQuietly(() => SplashScreen.preventAutoHideAsync());
 splashGate.arm(() => SplashScreen.hideAsync());
 
 startupTiming.setFlags({
@@ -133,7 +135,7 @@ startupTiming.setFlags({
   appStateAtStart: AppState.currentState ?? "unknown",
   ...deviceFacts(),
 });
-void currentNetworkType().then((networkType) => startupTiming.setFlags({ networkType }));
+Effect.runFork(currentNetworkType.pipe(Effect.map((networkType) => startupTiming.setFlags({ networkType }))));
 {
   const backgroundWatch = AppState.addEventListener("change", (state) => {
     if (startupTiming.isSent()) {
@@ -145,28 +147,26 @@ void currentNetworkType().then((networkType) => startupTiming.setFlags({ network
 }
 startupTiming.begin((event, properties) => {
   if (__DEV__) console.info("[perf] startup timing", properties);
-  posthog
-    .ready()
-    .then(() => posthog.capture(event, properties))
-    .catch(() => undefined);
+  Effect.runFork(capturedOnceReady(event, properties).pipe(Effect.ignore));
 });
 
 setScreenTimingSender((event, properties) => {
   if (__DEV__) console.info("[perf] screen timing", properties);
   const { deviceModel, deviceMemoryMb } = deviceFacts();
-  posthog
-    .ready()
-    .then(() => currentNetworkType())
-    .then((networkType) =>
-      posthog.capture(event, {
-        ...properties,
-        platform: Platform.OS,
-        device_model: deviceModel,
-        device_memory_mb: deviceMemoryMb,
-        network_type: networkType,
-      }),
-    )
-    .catch(() => undefined);
+  Effect.runFork(
+    currentNetworkType.pipe(
+      Effect.flatMap((networkType) =>
+        capturedOnceReady(event, {
+          ...properties,
+          platform: Platform.OS,
+          device_model: deviceModel,
+          device_memory_mb: deviceMemoryMb,
+          network_type: networkType,
+        }),
+      ),
+      Effect.ignore,
+    ),
+  );
 });
 
 if (isMaestroE2E()) LogBox.ignoreAllLogs();
@@ -182,7 +182,7 @@ try {
     Purchases.configure({ apiKey: REVENUECAT_ANDROID_KEY, appUserID: null });
   }
   if (__DEV__) {
-    Purchases.setLogLevel(Purchases.LOG_LEVEL.DEBUG).catch(() => undefined);
+    tryQuietly(() => Purchases.setLogLevel(Purchases.LOG_LEVEL.DEBUG));
   }
 } catch (error) {
   console.warn("RevenueCat initialization error:", error);
@@ -239,9 +239,7 @@ function RootLayoutContent() {
       return;
     }
 
-    void openExternalLink(value).catch((error) => {
-      console.warn("[DeepLinks] Failed to open external link:", error);
-    });
+    Effect.runFork(externalLinkOpened(value));
   }, []);
 
   useAccountServices();

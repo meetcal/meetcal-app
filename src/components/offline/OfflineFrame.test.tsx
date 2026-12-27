@@ -10,9 +10,10 @@ import { OfflineFrame } from "./OfflineFrame";
 jest.mock("@/contexts/SelectedMeetContext", () => ({
   useSelectedMeet: () => ({ selectedMeet: "Meet A" }),
 }));
-const mockGetLastSyncTime = jest.fn<Promise<number | null>, [string]>(async () => null);
+const mockLastSyncedAt = jest.fn<Promise<number | null>, [string]>(async () => null);
 jest.mock("@/lib/database/meet-data-reads", () => ({
-  getLastSyncTime: (meet: string) => mockGetLastSyncTime(meet),
+  lastSyncedAt: (meet: string) =>
+    jest.requireActual<typeof import("@/lib/effects")>("@/lib/effects").attempting(() => mockLastSyncedAt(meet)),
 }));
 
 const WELL_PAST_BANNER_DELAY_MS = 60 * 1000;
@@ -129,7 +130,7 @@ describe("OfflineFrame", () => {
 
   it("shows how old the selected meet's data is", async () => {
     setConnected(false);
-    mockGetLastSyncTime.mockResolvedValue(Date.now() - 3 * 60 * 60 * 1000);
+    mockLastSyncedAt.mockResolvedValue(Date.now() - 3 * 60 * 60 * 1000);
 
     let tree!: ReturnType<typeof create>;
     await act(async () => {
@@ -139,7 +140,7 @@ describe("OfflineFrame", () => {
       jest.advanceTimersByTime(WELL_PAST_BANNER_DELAY_MS);
     });
 
-    expect(mockGetLastSyncTime).toHaveBeenCalledWith("Meet A");
+    expect(mockLastSyncedAt).toHaveBeenCalledWith("Meet A");
     expect(rendered(tree)).toContain("Meet data synced 3h ago");
     act(() => {
       tree.unmount();

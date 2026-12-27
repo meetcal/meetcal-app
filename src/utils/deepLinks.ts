@@ -1,4 +1,7 @@
+import { logged } from "@/lib/device-storage";
+import { attempting } from "@/lib/effects";
 import { isRecord } from "@/lib/is-record";
+import * as Effect from "effect/Effect";
 import type { Href } from "expo-router";
 import { Linking } from "react-native";
 
@@ -154,9 +157,9 @@ export function deepLinkOpensPath(url: string, pathname: string): boolean {
   return path === (pathname.replace(/\/+$/, "") || "/");
 }
 
-export async function openExternalLink(value: string) {
-  const supported = await Linking.canOpenURL(value);
-  if (supported) {
-    await Linking.openURL(value);
-  }
-}
+export const externalLinkOpened = (value: string) =>
+  attempting(() => Linking.canOpenURL(value)).pipe(
+    Effect.flatMap((supported) => (supported ? attempting(() => Linking.openURL(value)) : Effect.void)),
+    Effect.asVoid,
+    Effect.catch(logged("[DeepLinks] Failed to open external link:", "warn")),
+  );

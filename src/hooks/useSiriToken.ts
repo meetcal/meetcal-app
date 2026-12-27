@@ -1,9 +1,9 @@
 import { useAuth } from '@clerk/expo';
+import * as Effect from 'effect/Effect';
 import { useEffect, useEffectEvent } from 'react';
 import { AppState, Platform } from 'react-native';
 
 import { useSubscription } from '@/contexts/SubscriptionContext';
-import { promised } from '@/lib/effects';
 import { siriTokenSynced } from '@/lib/siri-token';
 
 export function useSiriToken(): void {
@@ -14,7 +14,7 @@ export function useSiriToken(): void {
 
   const sync = useEffectEvent(() => {
     if (Platform.OS !== 'ios') return;
-    void promised(siriTokenSynced({ isLoaded, userId: signedInUser, subscribed, getClerkToken: () => getToken() }));
+    Effect.runFork(siriTokenSynced({ isLoaded, userId: signedInUser, subscribed, getClerkToken: () => getToken() }));
   });
 
   useEffect(() => {

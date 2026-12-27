@@ -1,3 +1,4 @@
+import { tryQuietly } from "@/lib/effects";
 import {
   startupTiming,
   type SplashHideReason,
@@ -63,10 +64,7 @@ export function createSplashGate<Handle>(deps: SplashGateDeps<Handle>) {
     unsubscribe = null;
     deps.timing.overrideFlags({ splashHideReason: reason });
     deps.timing.mark("splashHidden");
-    try {
-      void Promise.resolve(hide()).catch(() => undefined);
-    } catch {
-    }
+    tryQuietly(async () => hide());
   }
 
   function evaluate() {

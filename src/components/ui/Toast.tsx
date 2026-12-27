@@ -2,7 +2,9 @@ import { IconSymbol } from "@/components/ui/IconSymbol";
 import type { AppIconName } from "@/components/ui/ionicon-for-sf-symbol";
 import { Radius, Shadows, Spacing, Type } from "@/constants/Layout";
 import { useAppColors } from "@/hooks/useAppColors";
+import { attempting } from "@/lib/effects";
 import { errorNotification, successNotification } from "@/lib/haptics";
+import * as Effect from "effect/Effect";
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
   AccessibilityInfo,
@@ -63,15 +65,12 @@ function getToastVisual(
 function useScreenReaderEnabled(): boolean {
   const [enabled, setEnabled] = useState(false);
   useEffect(() => {
-    let cancelled = false;
-    AccessibilityInfo.isScreenReaderEnabled()
-      .then((value) => {
-        if (!cancelled) setEnabled(value);
-      })
-      .catch(() => {});
+    const reading = Effect.runFork(
+      attempting(() => AccessibilityInfo.isScreenReaderEnabled()).pipe(Effect.map(setEnabled), Effect.ignore),
+    );
     const subscription = AccessibilityInfo.addEventListener("screenReaderChanged", setEnabled);
     return () => {
-      cancelled = true;
+      reading.interruptUnsafe();
       subscription.remove();
     };
   }, []);

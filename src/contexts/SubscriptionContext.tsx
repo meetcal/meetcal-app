@@ -7,7 +7,7 @@ import { OneSignal } from 'react-native-onesignal';
 import { createRequiredContext } from '@/contexts/createRequiredContext';
 import type { ConfirmedEntitlement } from '@/lib/confirmed-entitlement';
 import { createWriteChain, inTurn } from '@/lib/data/write-chain';
-import { promised } from '@/lib/effects';
+import { bugsReported } from '@/lib/effects';
 import { devLog } from '@/lib/logger';
 import { membershipTagged } from '@/lib/membership-tags';
 import { watchNetworkStatus } from '@/lib/networkUtils';
@@ -33,6 +33,10 @@ type SubscriptionContextType = {
 };
 
 const INITIAL_REFRESH_DELAY_MS = 8000;
+
+const runCheck = (check: Effect.Effect<void>) => {
+  Effect.runFork(check.pipe(bugsReported('Error following the subscription:')));
+};
 
 const [SubscriptionContextProvider, useSubscription] = createRequiredContext<SubscriptionContextType>('Subscription');
 
@@ -61,7 +65,7 @@ export function SubscriptionProvider({ children }: { children: React.ReactNode }
   const taggedPlanRef = useRef<StorePlan | null>(null);
   useEffect(() => {
     const retryMembershipTagSync = () => {
-      if (taggedPlanRef.current) void promised(membershipTagged(taggedPlanRef.current));
+      if (taggedPlanRef.current) Effect.runFork(membershipTagged(taggedPlanRef.current));
     };
     OneSignal.User.addEventListener('change', retryMembershipTagSync);
     return () => {
@@ -71,16 +75,16 @@ export function SubscriptionProvider({ children }: { children: React.ReactNode }
 
   const [storeInTurn] = useState(createWriteChain);
   const publishEntitlement = (generation: number, { plan, confirmation }: StoreEntitlement) =>
-    Effect.suspend(() => {
-      if (!publish(generation, confirmedStatus(plan))) return Effect.void;
+    Effect.gen(function* () {
+      if (!publish(generation, confirmedStatus(plan))) return;
       devLog('Subscription answer from the store:', plan);
 
       setConfirmedEntitlement(confirmation);
 
       taggedPlanRef.current = plan;
-      void promised(membershipTagged(plan));
+      yield* Effect.forkDetach(membershipTagged(plan), { startImmediately: true });
 
-      return inTurn(
+      yield* inTurn(
         storeInTurn,
         Effect.suspend(() =>
           generation === generationRef.current ? planStored(plan, confirmation?.appUserId ?? null) : Effect.void,
@@ -88,76 +92,69 @@ export function SubscriptionProvider({ children }: { children: React.ReactNode }
       );
     });
 
-  const checkSubscriptionStatus = useEffectEvent(({ inBackground } = { inBackground: false }): Promise<void> => {
+  const checkSubscriptionStatus = useEffectEvent(({ inBackground } = { inBackground: false }): Effect.Effect<void> => {
     const generation = beginAnswer();
     if (!inBackground) setIsLoading(true);
-    return promised(
-      subscriptionChecked({
-        account: accountRef.current,
-        isCurrent: () => generation === generationRef.current,
-        confirmed: confirmedEntitlement,
-        shownMeanwhile: inBackground && !isLoading ? status : null,
-        publishEntitlement: (entitlement) => publishEntitlement(generation, entitlement),
-        publish: (next) => publish(generation, next),
-      }),
-    );
+    return subscriptionChecked({
+      account: accountRef.current,
+      isCurrent: () => generation === generationRef.current,
+      confirmed: confirmedEntitlement,
+      shownMeanwhile: inBackground && !isLoading ? status : null,
+      publishEntitlement: (entitlement) => publishEntitlement(generation, entitlement),
+      publish: (next) => publish(generation, next),
+    });
   });
 
-  const followAccount = useEffectEvent(async (previous: string | null | undefined, account: string | null) => {
-    if (previous === undefined && account !== null && (await promised(storeUserId)) === account) return;
-    publish(beginAnswer(), UNKNOWN_SUBSCRIPTION);
-    setConfirmedEntitlement(null);
-    await checkSubscriptionStatus();
-  });
+  const followAccount = useEffectEvent((previous: string | null | undefined, account: string | null) =>
+    Effect.gen(function* () {
+      if (previous === undefined && account !== null && (yield* storeUserId) === account) return;
+      publish(beginAnswer(), UNKNOWN_SUBSCRIPTION);
+      setConfirmedEntitlement(null);
+      yield* checkSubscriptionStatus();
+    }),
+  );
   useEffect(() => {
     const previous = accountRef.current;
     if (loadedAccount === undefined || loadedAccount === previous) return;
     accountRef.current = loadedAccount;
-    void followAccount(previous, loadedAccount);
+    runCheck(followAccount(previous, loadedAccount));
   }, [loadedAccount]);
 
   useEffect(() => {
-    let refreshTimeout: ReturnType<typeof setTimeout> | undefined;
-    let isCancelled = false;
-
-    const showStoredThenCheck = async () => {
-      const generation = generationRef.current;
-      const stored = await promised(storedStatus(accountRef.current));
-      if (isCancelled) return;
-      const isSuperseded = generation !== generationRef.current;
-      if (stored.kind === 'unknown' && !isSuperseded) {
-        await checkSubscriptionStatus();
-        return;
-      }
-      publish(generation, stored);
-      refreshTimeout = setTimeout(() => void checkSubscriptionStatus({ inBackground: true }), INITIAL_REFRESH_DELAY_MS);
-    };
-
-    void showStoredThenCheck();
-
-    return () => {
-      isCancelled = true;
-      clearTimeout(refreshTimeout);
-    };
+    const showingStored = Effect.runFork(
+      Effect.gen(function* () {
+        const generation = generationRef.current;
+        const stored = yield* storedStatus(accountRef.current);
+        const isSuperseded = generation !== generationRef.current;
+        if (stored.kind === 'unknown' && !isSuperseded) {
+          runCheck(checkSubscriptionStatus());
+          return;
+        }
+        publish(generation, stored);
+        yield* Effect.sleep(INITIAL_REFRESH_DELAY_MS);
+        runCheck(checkSubscriptionStatus({ inBackground: true }));
+      }).pipe(bugsReported('Error showing the stored subscription:')),
+    );
+    return () => showingStored.interruptUnsafe();
   }, [publish]);
 
   useEffect(() => {
     const listener = (info: CustomerInfo) =>
-      void checkSubscriptionStatus({ inBackground: !isSubscribedPlan(planFromCustomerInfo(info)) });
+      runCheck(checkSubscriptionStatus({ inBackground: !isSubscribedPlan(planFromCustomerInfo(info)) }));
     Purchases.addCustomerInfoUpdateListener(listener);
     return () => {
       Purchases.removeCustomerInfoUpdateListener(listener);
     };
   }, []);
 
-  const refreshUnsettledSubscription = useEffectEvent(async () => {
+  const refreshUnsettledSubscription = useEffectEvent(() => {
     const isSettled = status.kind === 'known' && !status.stale;
-    if (!isLoading && !isSettled) await checkSubscriptionStatus();
+    if (!isLoading && !isSettled) runCheck(checkSubscriptionStatus());
   });
   useEffect(
     () =>
       watchNetworkStatus((isConnected) => {
-        if (isConnected) void refreshUnsettledSubscription();
+        if (isConnected) refreshUnsettledSubscription();
       }),
     [],
   );
@@ -165,7 +162,7 @@ export function SubscriptionProvider({ children }: { children: React.ReactNode }
   const [recheckRequest, setRecheckRequest] = useState(0);
   useEffect(() => {
     if (recheckRequest === 0) return;
-    void checkSubscriptionStatus();
+    runCheck(checkSubscriptionStatus());
   }, [recheckRequest]);
   const recheckSubscription = useCallback(() => {
     setIsLoading(true);
