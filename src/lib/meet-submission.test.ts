@@ -19,11 +19,9 @@ import {
   MeetSubmissionUploadError,
   MEET_SUBMISSION_UPLOAD_SILENCE_LIMIT_MS,
   parseUsDate,
-  sendFileFromDisk,
-  sendMeetSubmission,
-  uploadMeetSubmissionFile,
   type PickedFile,
 } from '@/lib/meet-submission';
+import { sendFileFromDisk, sendMeetSubmission, uploadMeetSubmissionFile } from '@/test-support/promised-submission';
 import { readFromProject } from '@/test-support/project-files';
 
 const mockUploadAsync = jest.fn();
@@ -144,7 +142,7 @@ describe('uploadMeetSubmissionFile', () => {
     });
     await expect(uploadMeetSubmissionFile('https://up.example/1', pdf(), offline)).rejects.toThrow("Couldn't upload schedule.pdf. Check your connection");
     const tooBig = jest.fn(async () => {
-      throw new MeetSubmissionUploadError('schedule.pdf is larger than 20 MB.');
+      throw new MeetSubmissionUploadError({ message: 'schedule.pdf is larger than 20 MB.' });
     });
     await expect(uploadMeetSubmissionFile('https://up.example/1', pdf(), tooBig)).rejects.toThrow('schedule.pdf is larger than 20 MB.');
   });
@@ -173,6 +171,13 @@ describe('sendFileFromDisk', () => {
     mockFileSize = MAX_MEET_SUBMISSION_FILE_BYTES + 1;
     await expect(sendFileFromDisk(pdf('big.pdf', null), 'https://up.example/1', 'application/pdf')).rejects.toThrow('big.pdf is larger than 20 MB.');
     expect(mockCreateUploadTask).not.toHaveBeenCalled();
+  });
+
+  it('names a file the device can no longer open', async () => {
+    mockCreateUploadTask.mockImplementationOnce(() => {
+      throw new Error('missing file');
+    });
+    await expect(uploadMeetSubmissionFile('https://up.example/1', pdf())).rejects.toThrow("Couldn't upload schedule.pdf. Check your connection");
   });
 
   it('cancels an upload that sends nothing for the silence limit', async () => {
@@ -268,7 +273,7 @@ describe('sendMeetSubmission', () => {
     deps.uploadFile
       .mockImplementationOnce(async () => 'id-a.pdf')
       .mockImplementationOnce(async () => {
-        throw new MeetSubmissionUploadError("Couldn't upload b.pdf (500).");
+        throw new MeetSubmissionUploadError({ message: "Couldn't upload b.pdf (500)." });
       });
     const tries = noMeetSubmissionTries();
     await expect(sendMeetSubmission('token', form([pdf('a.pdf'), pdf('b.pdf')]), null, tries, undefined, deps)).rejects.toThrow('(500)');
@@ -340,7 +345,7 @@ describe('sendMeetSubmission', () => {
     const { stored, deps } = serverThatLosesItsFirstAnswer();
     const tries = noMeetSubmissionTries();
     await expect(sendMeetSubmission('token', twoFiles, null, tries, undefined, deps)).rejects.toThrow('Network request failed');
-    deps.uploadFile.mockRejectedValueOnce(new MeetSubmissionUploadError("Couldn't upload a.pdf (500)."));
+    deps.uploadFile.mockRejectedValueOnce(new MeetSubmissionUploadError({ message: "Couldn't upload a.pdf (500)." }));
     await expect(sendMeetSubmission('token', { ...twoFiles, startDate: '2027-04-10' }, null, tries, undefined, deps)).rejects.toThrow('(500)');
     await sendMeetSubmission('token', twoFiles, null, tries, undefined, deps);
     expect(stored).toHaveLength(1);
@@ -436,7 +441,7 @@ describe('meetSubmissionErrorMessage', () => {
     expect(meetSubmissionErrorMessage(api(400, { status: 400, error: 'end date is before the start date' }))).toBe('End date is before the start date.');
     expect(meetSubmissionErrorMessage(new MeetCalApiError('failed', 400, 'not json'))).toMatch(/couldn't take this meet/);
     expect(meetSubmissionErrorMessage(api(500, {}))).toMatch(/couldn't take this meet/);
-    expect(meetSubmissionErrorMessage(new MeetSubmissionUploadError("Couldn't read a.pdf."))).toBe("Couldn't read a.pdf.");
+    expect(meetSubmissionErrorMessage(new MeetSubmissionUploadError({ message: "Couldn't read a.pdf." }))).toBe("Couldn't read a.pdf.");
     expect(meetSubmissionErrorMessage(new MeetCalApiTimeoutError('POST', '/meet-submissions', 10000))).toMatch(/Couldn't reach MeetCal/);
     expect(meetSubmissionErrorMessage(new TypeError('Network request failed'))).toMatch(/Check your connection/);
   });

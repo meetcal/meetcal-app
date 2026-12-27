@@ -3,7 +3,7 @@ import { hintRemainingMs } from '@/lib/auth-hint';
 import { createWriteChain, inTurn } from '@/lib/data/write-chain';
 import { joined, type Flights } from '@/lib/data/flights';
 import { decoding, logged, loggedAs, storage } from '@/lib/device-storage';
-import { bugsAsFailures, promised } from '@/lib/effects';
+import { bugsAsFailures } from '@/lib/effects';
 import * as Effect from 'effect/Effect';
 import * as AtomRef from 'effect/reactivity/AtomRef';
 import * as SecureStore from 'expo-secure-store';
@@ -72,7 +72,7 @@ const saveHint = (data: AuthCacheData, decision?: number) =>
     })),
   );
 
-const authStateCached = Effect.fnUntraced(function* (isSignedIn: boolean, userId?: string) {
+export const authStateCached = Effect.fnUntraced(function* (isSignedIn: boolean, userId?: string) {
   const decision = recordDecision(isSignedIn);
   yield* inTurn(writesAndClearsInOrder, Effect.gen(function* () {
     const unchanged = sameAccount(lastPersisted, isSignedIn, userId);
@@ -95,10 +95,6 @@ const authStateCached = Effect.fnUntraced(function* (isSignedIn: boolean, userId
     }
   })).pipe(Effect.catch(logged('Error caching auth state:')));
 });
-
-export function cacheAuthState(isSignedIn: boolean, userId?: string) {
-  return promised(authStateCached(isSignedIn, userId));
-}
 
 export const signOutRetried = Effect.suspend(() => pendingSignOut ? authStateCached(false) : Effect.void);
 
@@ -134,9 +130,7 @@ const hintRemoved = (expectedRevision?: number, signOutDecision?: number) => inT
   devLog('Auth cache cleared');
 }));
 
-export function clearAuthCache() {
-  return promised(hintRemoved(undefined, recordDecision(false)));
-}
+export const authCacheCleared = Effect.suspend(() => hintRemoved(undefined, recordDecision(false)));
 
 const readHint = Effect.fnUntraced(function* (readRevision: number) {
   const cachedData = yield* storage(() => SecureStore.getItemAsync(AUTH_CACHE_KEY));

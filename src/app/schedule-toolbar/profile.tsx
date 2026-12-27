@@ -15,20 +15,25 @@ import {
   accountDeletionMessage,
   subscriptionManagementUrl,
 } from "@/lib/account-deletion";
-import { clearAuthCache } from "@/lib/authCache";
-import { clearCachedMeetData, clearCacheToast } from "@/lib/database/clear-cache";
+import { authCacheCleared } from "@/lib/authCache";
+import { cachedMeetDataCleared, clearCacheToast } from "@/lib/database/clear-cache";
+import { attempting, bugsAsFailures, bugsReported } from "@/lib/effects";
+import { failureToasted } from "@/lib/failure-toast";
+import { logged } from "@/lib/device-storage";
+import { alerted } from "@/lib/alerted";
 import { openWebLink } from "@/utils/openWebLink";
 import { SUBMIT_MEET_ROUTE } from "@/lib/meet-submission";
 import {
   feedbackMailtoUrl,
   NO_MAIL_APP_ALERT,
-  signOutThenForgetHint,
+  signedOutThenHintForgotten,
 } from "@/lib/profile-actions";
 import { useClerk, useUser } from "@clerk/expo";
+import * as Effect from "effect/Effect";
 import * as Application from "expo-application";
 import * as Updates from "expo-updates";
 import { Stack, usePathname, useRouter } from "expo-router";
-import React, { useCallback, useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
@@ -45,18 +50,12 @@ import { useScreenHorizontalInsets } from "@/hooks/useScreenInsets";
 import { devLog } from "@/lib/logger";
 import { Palette } from "@/constants/Palette";
 
-async function openCustomerCenter(): Promise<void> {
-  try {
-    const { default: RevenueCatUI } = await import("react-native-purchases-ui");
-    await RevenueCatUI.presentCustomerCenter();
-  } catch (error) {
-    console.error("Error opening Customer Center:", error);
-    showToast({
-      type: "error",
-      message: "Unable to open Customer Center. Please try again later.",
-    });
-  }
-}
+const customerCenterShown = attempting(async () => {
+  const { default: RevenueCatUI } = await import("react-native-purchases-ui");
+  await RevenueCatUI.presentCustomerCenter();
+}).pipe(
+  Effect.catch(failureToasted("Error opening Customer Center:", "Unable to open Customer Center. Please try again later.")),
+);
 
 export default function ProfileScreen() {
   const screenInsets = useScreenHorizontalInsets();
@@ -80,20 +79,23 @@ export default function ProfileScreen() {
     };
   }, [pathname, user?.id]);
 
-  const handleSignOut = async () => {
+  const screenLeft = useMemo(() => Effect.sync(() => router.dismissTo("/(tabs)/(index)")), [router]);
+
+  const handleSignOut = () => {
     if (signOutInFlight.current) return;
     signOutInFlight.current = true;
     setIsSigningOut(true);
-    try {
-      await signOutThenForgetHint(signOut, clearAuthCache);
-      router.dismissTo("/(tabs)/(index)");
-    } catch (err) {
-      console.error("Error signing out:", err);
-      showToast({ type: "error", message: "Failed to sign out. Please try again." });
-    } finally {
-      signOutInFlight.current = false;
-      setIsSigningOut(false);
-    }
+    Effect.runFork(
+      signedOutThenHintForgotten(signOut, authCacheCleared).pipe(
+        Effect.andThen(screenLeft),
+        bugsAsFailures,
+        Effect.catch(failureToasted("Error signing out:", "Failed to sign out. Please try again.")),
+        Effect.ensuring(Effect.sync(() => {
+          signOutInFlight.current = false;
+          setIsSigningOut(false);
+        })),
+      ),
+    );
   };
 
   const closeAccount = useCallback(() => setIsAccountOpen(false), []);
@@ -117,12 +119,16 @@ export default function ProfileScreen() {
       },
     ]);
   };
-  const { signedOut: clearAccountSheetUser } = accountSheet;
+  const { signedOut: accountSheetUserCleared } = accountSheet;
   const handleSignedOutInAccount = useCallback(() => {
-    void clearAccountSheetUser()
-      .then(clearAuthCache)
-      .finally(() => router.dismissTo("/(tabs)/(index)"));
-  }, [clearAccountSheetUser, router]);
+    Effect.runFork(
+      accountSheetUserCleared.pipe(
+        Effect.andThen(authCacheCleared),
+        Effect.ensuring(screenLeft),
+        bugsReported("Error leaving the account sheet:"),
+      ),
+    );
+  }, [accountSheetUserCleared, screenLeft]);
 
   const sendEmailFeedback = () => {
     const url = feedbackMailtoUrl({
@@ -134,29 +140,26 @@ export default function ProfileScreen() {
       user,
     });
 
-    Linking.openURL(url).catch((err) => {
-      console.warn("[Profile] Could not open the feedback email", err);
-      Alert.alert(NO_MAIL_APP_ALERT.title, NO_MAIL_APP_ALERT.message);
-    });
+    Effect.runFork(
+      attempting(() => Linking.openURL(url)).pipe(
+        Effect.tapError(logged("[Profile] Could not open the feedback email", "warn")),
+        Effect.catch(() => alerted(NO_MAIL_APP_ALERT.title, NO_MAIL_APP_ALERT.message)),
+      ),
+    );
   };
 
-  const handleClearCache = async () => {
+  const handleClearCache = () => {
     if (isClearingCache) return;
 
     setIsClearingCache(true);
-    try {
-      const outcome = await clearCachedMeetData({
-        currentMeets,
-        refreshAvailableMeets,
-        refreshSelectedMeet: forceSync,
-      });
-      showToast(clearCacheToast(outcome));
-    } catch (error) {
-      console.error("Error clearing cache:", error);
-      showToast({ type: "error", message: "Failed to clear cache. Please try again." });
-    } finally {
-      setIsClearingCache(false);
-    }
+    Effect.runFork(
+      cachedMeetDataCleared({ currentMeets, refreshAvailableMeets, refreshSelectedMeet: forceSync }).pipe(
+        Effect.map((outcome) => showToast(clearCacheToast(outcome))),
+        bugsAsFailures,
+        Effect.catch(failureToasted("Error clearing cache:", "Failed to clear cache. Please try again.")),
+        Effect.ensuring(Effect.sync(() => setIsClearingCache(false))),
+      ),
+    );
   };
 
   const confirmClearCache = () => {
@@ -168,9 +171,7 @@ export default function ProfileScreen() {
         {
           text: "Clear Cache",
           style: "destructive",
-          onPress: () => {
-            void handleClearCache();
-          },
+          onPress: handleClearCache,
         },
       ],
     );
@@ -230,7 +231,7 @@ export default function ProfileScreen() {
         </View>
 
         <View style={[styles.card, { backgroundColor: colors.card }]}>
-          <ListRow label="Customer Support" onPress={() => void openCustomerCenter()} />
+          <ListRow label="Customer Support" onPress={() => Effect.runFork(customerCenterShown)} />
           <ListRow
             testID="profile-submit-meet"
             label="Submit a Meet"

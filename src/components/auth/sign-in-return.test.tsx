@@ -2,7 +2,7 @@ import React from "react";
 import { act, type ReactTestRenderer } from "react-test-renderer";
 import AuthRoutesLayout from "@/app/(auth)/_layout";
 import { setItemAsync } from "expo-secure-store";
-import { cacheAuthState, clearAuthCache } from "@/lib/authCache";
+import { cacheAuthState, clearAuthCache } from "@/test-support/promised-auth";
 import { watchNetworkStatus } from "@/lib/networkUtils";
 import {
   confirmRevenueCatIdentity,

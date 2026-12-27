@@ -1,6 +1,7 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import React from "react";
 import { act, create } from "react-test-renderer";
+import { promised } from "@/lib/effects";
 import { clearAccountDeleted } from "@/lib/deleted-accounts";
 import { useAccountSheetCleanup } from "@/hooks/useAccountSheetCleanup";
 
@@ -30,16 +31,16 @@ describe("useAccountSheetCleanup (#250)", () => {
     ]));
     const sheet = await mount();
     sheet.opened("user_1");
-    await sheet.signedOut();
+    await promised(sheet.signedOut);
     expect(await AsyncStorage.getAllKeys()).toEqual(["@saved_sessions_user_2"]);
   });
 
   it("does nothing when the sheet was not opened for a user, and only once per opening", async () => {
     await AsyncStorage.setItem("@saved_sessions_user_1", "[]");
     const sheet = await mount();
-    await sheet.signedOut();
+    await promised(sheet.signedOut);
     sheet.opened(undefined);
-    await sheet.signedOut();
+    await promised(sheet.signedOut);
     expect(await AsyncStorage.getItem("@saved_sessions_user_1")).toBe("[]");
   });
 });

@@ -294,7 +294,7 @@ in the sitemap.
   uploads it kept, uploads the files again and sends once more, or shows the server's `error` when it
   had just uploaded them. A meet that was stored without the form learning it is therefore sent a
   second time when the form is left open past those 30 days. The app follows the
-  same rules (`sendMeetSubmission` in `../src/lib/meet-submission.ts`). On a first try the refusal shows the server's `error`. On any
+  same rules (`meetSubmissionSent` in `../src/lib/meet-submission.ts`). On a first try the refusal shows the server's `error`. On any
   error the form keeps what the user entered. Done, the page thanks the user and offers to send another meet.
 - Upload URLs are on the Convex deployment's own origin, which the CSP's `connect-src` already allows.
 

@@ -7,7 +7,7 @@ import { useAuthGuard } from "@/hooks/useAuthGuard";
 import { useVerifiedAuthCache } from "@/hooks/useVerifiedAuthCache";
 import { useUser } from "@clerk/expo";
 import { useRouter } from "expo-router";
-import { clearAuthCache } from "@/lib/authCache";
+import { clearAuthCache } from "@/test-support/promised-auth";
 import { showToast } from "@/lib/toast";
 import { renderTree } from "@/test-support/render";
 import { deferred, flushEffects } from "@/test-support/async";
@@ -24,7 +24,7 @@ jest.mock("@/lib/authCache", () => {
   const actual = jest.requireActual<typeof import("@/lib/authCache")>("@/lib/authCache");
   return {
     ...jest.requireActual<typeof import("@/test-support/mocked-auth-hint")>("@/test-support/mocked-auth-hint").mockedAuthHint(),
-    clearAuthCache: actual.clearAuthCache,
+    authCacheCleared: actual.authCacheCleared,
     verifiedAuthCached: actual.verifiedAuthCached,
     signOutRetried: actual.signOutRetried,
   };

@@ -4,7 +4,7 @@ import { act, create } from "react-test-renderer";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { AppState, type AppStateStatus } from "react-native";
 import { SIGN_IN_GRACE_MS, useSavedSessions } from "@/hooks/useSavedSessions";
-import { clearLocalUserData } from "@/lib/account-deletion";
+import { localUserDataCleared } from "@/lib/account-deletion";
 import { clearAccountDeleted } from "@/lib/deleted-accounts";
 import { NOTIFICATION_ENABLED_KEY } from "@/utils/notifications";
 import { remindersSet } from "@/lib/reminder-preference";
@@ -2356,7 +2356,7 @@ describe("signed-out Clerk and the cached user", () => {
     (clearSavedWidget as jest.Mock).mockClear();
 
     await act(async () => {
-      await clearLocalUserData("user_1");
+      await promised(localUserDataCleared("user_1"));
     });
     await flushEffects();
 
@@ -2808,7 +2808,7 @@ describe("saved widget at launch", () => {
     expect(mockClearSavedWidget).not.toHaveBeenCalled();
 
     await act(async () => {
-      await clearLocalUserData("user_1");
+      await promised(localUserDataCleared("user_1"));
     });
 
     clearAccountDeleted("user_1");

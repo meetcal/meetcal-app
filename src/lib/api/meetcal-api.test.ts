@@ -3,7 +3,7 @@ import { clearHttpValidatorCache } from '@/lib/api/revalidated-reads';
 import { NAMES_QUERY_CHUNK_SIZE, SMALL_ROWS_NAMES_CHUNK_SIZE } from '@/lib/api/results-api';
 import { savedSessionRows, savedSessionsDeleted } from '@/lib/api/saved-sessions-api';
 import { isolateApiTests } from '@/test-support/api-test-state';
-import { apiRequestsStarted, MeetCalApiError, MeetCalApiTimeoutError, request } from '@/lib/api/meetcal-api';
+import { apiRequestsStarted, MeetCalApiError, MeetCalApiTimeoutError, requested } from '@/lib/api/meetcal-api';
 import { loadAccessPass } from '@/lib/access-pass';
 import { SubscriptionUnchecked } from '@/lib/subscription-unchecked';
 import { callQuery, taggedAnswer } from '@/test-support/json-transport-stub';
@@ -18,6 +18,7 @@ import { freshAnswer } from '@/test-support/fresh-answer';
 import { athleteRow, meetRow, resultRow } from '@/test-support/wire-rows';
 import { deferred } from '@/test-support/async';
 import { setConnected } from '@/test-support/network';
+import { promised } from '@/lib/effects';
 import { fetchAccessPass, refreshServerEntitlement, issueSiriToken, revokeApiToken, deleteSavedSession, deleteSavedSessions, fetchApiAdaptiveRecords, fetchApiAthletes, fetchApiAthletesWithSession, fetchApiClubMeets, fetchApiClubMeetStats, fetchApiClubNamesTagged, fetchApiIntlRankingsTagged, fetchApiMeetByName, fetchApiMeetPackageConditional, fetchApiMeets, fetchApiNationalRankingsTagged, fetchApiQualifyingTotalsTagged, fetchApiRecentResultsByNames, fetchApiRecords, fetchApiResultsByNames, fetchApiSchedule, fetchApiStandardsTagged, fetchApiWsoAgeGroups, fetchApiWsoListTagged, fetchApiWsoRecordsTagged, fetchApiYearBestsByNames, fetchSavedSessions, fetchUserPreferences, patchAutoUnsavePreference, putSavedSession, searchApi } from '@/test-support/promised';
 
 beforeEach(subscribeTestUser);
@@ -1084,7 +1085,7 @@ describe('premium reads and the access pass', () => {
     const source = jest.fn(async () => ({ pass: 'p1', rotatesAt: Date.now() + 60_000 }));
     setAccessPassSource(source);
     installTransport(() => []);
-    await request({ path: '/schedule', fn: 'meets:schedule', kind: 'query', args: {} });
+    await promised(requested({ path: '/schedule', fn: 'meets:schedule', kind: 'query', args: {} }));
     expect(source).not.toHaveBeenCalled();
   });
 
@@ -1092,7 +1093,7 @@ describe('premium reads and the access pass', () => {
     const source = jest.fn(async () => ({ pass: 'p1', rotatesAt: Date.now() + 60_000 }));
     setAccessPassSource(source);
     const { dataCalls } = installTransport(() => ({ etag: '"r1"', json: '[]' }));
-    await request({ path: '/records', fn: 'reference:records', kind: 'query', args: {}, token: 'clerk-token' });
+    await promised(requested({ path: '/records', fn: 'reference:records', kind: 'query', args: {}, token: 'clerk-token' }));
     expect(source).not.toHaveBeenCalled();
     expect(dataCalls().map((call) => [call.args.pass, call.token])).toEqual([[undefined, 'clerk-token']]);
   });

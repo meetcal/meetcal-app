@@ -5,7 +5,6 @@ import { getItemAsync } from "expo-secure-store";
 import SubmitMeetScreen from "@/app/schedule-toolbar/submit-meet";
 import { SubmitMeetForm } from "@/components/submit-meet/SubmitMeetForm";
 import { MeetCalApiError } from "@/lib/api/meetcal-api";
-import { sendMeetSubmission } from "@/lib/meet-submission";
 import { deferred, flushEffects } from "@/test-support/async";
 import { mockIsNetworkAvailable } from "@/test-support/mocked-network";
 import { renderTree } from "@/test-support/render";
@@ -28,20 +27,20 @@ jest.mock("@clerk/expo", () => ({
     user: mockAccount ? { id: mockAccount, primaryEmailAddress: { emailAddress: "lifter@example.com" } } : null,
   }),
 }));
+const mockSend = jest.fn(async (..._asked: unknown[]): Promise<void> => undefined);
 jest.mock("@/lib/meet-submission", () => ({
   ...jest.requireActual("@/lib/meet-submission"),
-  sendMeetSubmission: jest.fn(),
+  meetSubmissionSent: (...asked: unknown[]) => jest.requireActual<typeof import("@/lib/effects")>("@/lib/effects").attempting(() => mockSend(...asked)),
 }));
 
 const pickMock = DocumentPicker.getDocumentAsync as jest.Mock;
-const sendMock = sendMeetSubmission as jest.Mock;
 
 beforeEach(() => {
   mockAccount = "lifter";
   mockLoaded = true;
   mockIsNetworkAvailable.mockResolvedValue(false);
   pickMock.mockReset();
-  sendMock.mockReset();
+  mockSend.mockReset().mockResolvedValue(undefined);
   mockGetToken.mockReset().mockResolvedValue("clerk-token");
   jest.spyOn(console, "warn").mockImplementation(() => {});
 });
@@ -140,12 +139,12 @@ describe("SubmitMeetForm", () => {
       token.resolve(change === "different token" ? coachToken : lifterToken);
       await sending;
     });
-    expect(sendMock).not.toHaveBeenCalled();
+    expect(mockSend).not.toHaveBeenCalled();
     if (change === "different token") {
       expect(text(tree)).toContain("Sign in again");
       mockGetToken.mockResolvedValue(lifterToken);
       await press(tree, "submit-meet-send");
-      expect(sendMock).toHaveBeenCalledTimes(1);
+      expect(mockSend).toHaveBeenCalledTimes(1);
     }
   });
 
@@ -173,11 +172,11 @@ describe("SubmitMeetForm", () => {
     await addFile(tree);
     await press(tree, "submit-meet-send");
     expect(mockGetToken).not.toHaveBeenCalled();
-    expect(sendMock).not.toHaveBeenCalled();
+    expect(mockSend).not.toHaveBeenCalled();
     expect(input(tree, "submit-meet-name").props.value).toBe("Winter Classic");
     expect(text(tree)).toContain("schedule.pdf");
     await press(tree, "submit-meet-send");
-    expect(sendMock).toHaveBeenCalledTimes(1);
+    expect(mockSend).toHaveBeenCalledTimes(1);
   });
 
   it("formats the dates as typed and says what to fix before sending anything", async () => {
@@ -186,7 +185,7 @@ describe("SubmitMeetForm", () => {
     expect(input(tree, "submit-meet-start-date").props.value).toBe("03/06/2027");
     await press(tree, "submit-meet-send");
     expect(text(tree)).toContain("Add at least one file.");
-    expect(sendMock).not.toHaveBeenCalled();
+    expect(mockSend).not.toHaveBeenCalled();
   });
 
   it("sends the checked meet with the user's email, then thanks them", async () => {
@@ -196,9 +195,9 @@ describe("SubmitMeetForm", () => {
     await addFile(tree, "schedule.pdf");
     await addFile(tree, "start-list.xlsx");
     expect(text(tree)).toContain("start-list.xlsx");
-    sendMock.mockResolvedValue(undefined);
+    mockSend.mockResolvedValue(undefined);
     await press(tree, "submit-meet-send");
-    expect(sendMock).toHaveBeenCalledWith(
+    expect(mockSend).toHaveBeenCalledWith(
       "clerk-token",
       {
         meetName: "Example Open",
@@ -229,7 +228,7 @@ describe("SubmitMeetForm", () => {
     const tree = await render();
     await fill(tree, { name: "Example Open", start: "03062027" });
     await addFile(tree);
-    sendMock.mockRejectedValue(new MeetCalApiError("failed", 429, JSON.stringify({ status: 429, error: "at most 5 meet submissions a day" })));
+    mockSend.mockRejectedValue(new MeetCalApiError("failed", 429, JSON.stringify({ status: 429, error: "at most 5 meet submissions a day" })));
     await press(tree, "submit-meet-send");
     expect(text(tree)).toContain("At most 5 meet submissions a day. Try again tomorrow.");
     expect(input(tree, "submit-meet-name").props.value).toBe("Example Open");
@@ -240,12 +239,12 @@ describe("SubmitMeetForm", () => {
     const tree = await render();
     await fill(tree, { name: "Example Open", start: "03062027" });
     await addFile(tree);
-    sendMock.mockRejectedValueOnce(new Error("the answer was lost")).mockResolvedValueOnce(undefined);
+    mockSend.mockRejectedValueOnce(new Error("the answer was lost")).mockResolvedValueOnce(undefined);
     await press(tree, "submit-meet-send");
     await fill(tree, { start: "03072027" });
     await press(tree, "submit-meet-send");
     expect(text(tree)).toContain("Thanks!");
-    const [firstTries, secondTries] = sendMock.mock.calls.map(([, , , tries]) => tries);
+    const [firstTries, secondTries] = mockSend.mock.calls.map(([, , , tries]) => tries);
     expect(firstTries).toBeDefined();
     expect(secondTries).toBe(firstTries);
   });
@@ -257,6 +256,35 @@ describe("SubmitMeetForm", () => {
     await addFile(tree);
     await press(tree, "submit-meet-send");
     expect(text(tree)).toContain("Sign in again to send this meet.");
-    expect(sendMock).not.toHaveBeenCalled();
+    expect(mockSend).not.toHaveBeenCalled();
+  });
+
+  it("says when the files cannot be opened, and keeps the ones already added", async () => {
+    const tree = await render();
+    await addFile(tree);
+    pickMock.mockRejectedValueOnce(new Error("no provider"));
+    await press(tree, "submit-meet-add-files");
+    await flushEffects();
+    expect(text(tree)).toContain("Couldn't open your files. Try again.");
+    expect(text(tree)).toContain("schedule.pdf");
+  });
+
+  it("shows a failure and can send again after a bug in the account check", async () => {
+    const bug = new Error("bug");
+    let checks = 0;
+    const tree = await render(jest.fn(), () => {
+      checks += 1;
+      if (checks === 2) throw bug;
+      return true;
+    });
+    await fill(tree, { name: "Example Open", start: "03062027" });
+    await addFile(tree);
+    await press(tree, "submit-meet-send");
+    await flushEffects();
+    expect(console.warn).toHaveBeenCalledWith("Failed to send meet submission:", bug);
+    expect(text(tree)).toContain("Couldn't send the meet. Check your connection and try again.");
+    await press(tree, "submit-meet-send");
+    await flushEffects();
+    expect(text(tree)).toContain("Thanks!");
   });
 });

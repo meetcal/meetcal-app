@@ -2,7 +2,7 @@ import * as Data from 'effect/Data';
 import * as Effect from 'effect/Effect';
 import * as Result from 'effect/Result';
 
-import { caught, promised, type Caught } from '@/lib/effects';
+import { caught, type Caught } from '@/lib/effects';
 import { isRecord } from '@/lib/is-record';
 import { accessPass, accessPassGeneration, awaitsAccessPassSource, isPremiumCall, passCheckAnswered, type PassProblem } from '@/lib/api/premium-queries';
 import { SubscriptionUnchecked } from '@/lib/subscription-unchecked';
@@ -119,10 +119,6 @@ export const requested = Effect.fnUntraced(function* (call: ApiCall, timeoutMs: 
   );
 });
 
-export function request(call: ApiCall, timeoutMs?: number): Promise<unknown> {
-  return promised(requested(call, timeoutMs));
-}
-
 function readFailureFacts(failure: ApiFailure): ReadFailureFacts {
   return { status: failure instanceof MeetCalApiError ? failure.status : null, timedOut: failure instanceof MeetCalApiTimeoutError };
 }
@@ -198,15 +194,4 @@ export function decodeJsonText(value: unknown, path: string): unknown {
   const json = isRecord(value) ? value.json : undefined;
   if (typeof json !== 'string') throw new Error(`${path} returned a non-text json field`);
   return parseJsonText(json, path);
-}
-
-export function userCall(
-  path: string,
-  fn: string,
-  kind: ApiCall['kind'],
-  token: string,
-  args: Record<string, unknown> = {},
-  timeoutMs?: number,
-): Promise<unknown> {
-  return request({ path, fn, kind, args, token }, timeoutMs);
 }
