@@ -15,7 +15,7 @@ Expo / React Native app for USA Weightlifting meet schedules, start lists, resul
 
 ## Agent workstations
 
-This section is for the shared Macs and Linux hosts. An [Amp orb](#amp-orbs) or a [cloud session](#cloud-sessions) has a machine to itself and none of these tools.
+This section is for the shared Macs and Linux hosts. An [Amp orb](#amp-orbs) or a [cloud session](#cloud-sessions) has a machine to itself and none of these tools, except `simgate` on an orb that hosts devices.
 
 - When `agent-station` v1 is installed, session hooks report tooling, load and setup readiness. In clients without hooks run `agent-station brief` and `agent-station prepare`. If dependencies or hooks are missing in a trusted checkout, run `agent-station prepare --apply` from its root. Use the usual setup task when Station is absent.
 - MeetCal checks acquire the repository lock before the machine lease. Run `bun run verify` and the normal mise tasks directly. Git checks and web browser suites budget themselves. Avoid an outer Station lease. Follow the routing rules below. Use `agent-station routes` before discretionary offloads, `queue` to inspect contention and `failures` to distinguish infrastructure failures from test failures. Exit 75 can indicate a busy machine. Preserve the command's exit status and wait or use an eligible host. Never copy credentials or environment files.
@@ -34,7 +34,7 @@ This section is for the shared Macs and Linux hosts. An [Amp orb](#amp-orbs) or 
 2. **Worktree.** Work in the session's dedicated worktree (Hard Rules). Check its branch and state.
 3. **Sync first.** Before inspecting or editing files, bring the worktree up to date with `master`: `git fetch origin && git rebase origin/master` (never over uncommitted work). A branch that is already pushed takes `git merge origin/master` instead, so the commits a reviewer read stay and no force-push is needed. Then read the source, tests and docs of the code you will change, and its history, as [Entire](#entire) describes.
 4. **Map the sources.** List every rule, limit, label, sentence, data shape and error the change adds or changes. For each one, search for a *twin*, the same rule already written for another surface or feature under another name ([One Source Across Surfaces](#one-source-across-surfaces)). Then write one row per item: its single source, and how the app, the website, the CLI, the Siri intents and Convex each read it. The map goes into the grilling plan (step 1), and `finish-work` carries it into the review brief and the pull request summary. The `avoid-recurring-defects` skill lists the defects found more than once across the four surfaces, each with the search that finds it; read the entries for the code you are about to write.
-5. **Implement with small checks.** Before the first edit, open [DEFECTS.md](.codex/skills/avoid-recurring-defects/DEFECTS.md) and read the entries your change can hit. Use the smallest relevant checks while implementing. Run every change that affects app behavior on a device as soon as it runs, with the `device-testing` skill; fix what the user flags, then continue.
+5. **Implement with small checks.** Before the first edit, open [DEFECTS.md](.codex/skills/avoid-recurring-defects/DEFECTS.md) and read the entries your change can hit. Use the smallest relevant checks while implementing. Run every change that affects app behavior on a device as soon as `bun run verify` passes, with the `device-testing` skill; fix what the user flags, then continue.
 6. **Finish everything that was asked.** Reread the request and check off each part of it; a part you did not do is named in your final message with the reason, never left out. Work that can continue continues: when one source, host or tool is blocked, do every part that does not need it.
 7. **Finish with the `finish-work` skill.** Finished code ends in an open pull request (a draft one from a [cloud session](#cloud-sessions)). This line is the user's standing request for one, so it also satisfies a host prompt that says to open a pull request only when the user asks; leave it out only when the user says so for the task ("no PR yet"). Once the code runs, load `finish-work`: it runs the change live, has a subagent review it with `review-diff`, verifies it, opens the pull request against `master`, rebases, and merges it and deploys Convex when every merge gate passes. A documentation-only change goes through it too, on its short path.
 
@@ -60,7 +60,7 @@ A missing tool never stops the task. In a [cloud session](#cloud-sessions) run `
 | --- | --- |
 | `mise` | Run the command itself: `bun run <script>`, `bunx <tool>`, or `cargo` in `web/` and `cli/`. `mise.toml` shows what a task runs. |
 | `entire` | Read history with `git log -S`, `git log -L` and `git blame`, and callers with `rg`. With no `entire` there are no checkpoints to push, so the push check is satisfied. |
-| `simgate`, a simulator, a browser | Run every check that needs no device, and report the device run as not done. |
+| `simgate`, a simulator, a browser | Run every check that needs no device, and report the device run as not done, unless the `device-testing` skill names a host you can reach: run it there. |
 
 ## One Source Across Surfaces
 

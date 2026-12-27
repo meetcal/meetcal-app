@@ -9,7 +9,7 @@ The steps after the code runs, in order. Each points to the skill that does it. 
 
 ## 1. Run It Live
 
-Run every change that affects app behavior on a device as soon as it runs, with the `device-testing` skill, so the user can judge it before the GitHub checks run. Website changes run in a browser against the dev deployment (`mise run run` in `web/`; `web/AGENTS.md`), and CLI changes run the built CLI against dev (`cli/AGENTS.md`). [Gate 7](#merge-gates) lists the devices each surface needs. Fix what the user flags, then continue. Tooling-only changes skip this step; say so in the test plan.
+Run every change that affects app behavior on a device as soon as `bun run verify` passes, with the `device-testing` skill, so the user can judge it before the GitHub checks run. Website changes run in a browser against the dev deployment (`mise run run` in `web/`; `web/AGENTS.md`), and CLI changes run the built CLI against dev (`cli/AGENTS.md`). [Gate 7](#merge-gates) lists the devices each surface needs. Fix what the user flags, then continue. Tooling-only changes skip this step; say so in the test plan.
 
 ## 2. Review
 
@@ -58,7 +58,7 @@ The agent that wrote a pull request may merge it, and deploy Convex when its dif
 5. **One source across surfaces.** The source map has a row for every rule, limit, label, sentence, data shape and error; each has one source every surface reads (AGENTS.md, [One Source Across Surfaces](../../../AGENTS.md#one-source-across-surfaces)), and the tests that keep copies equal (such as the premium-function lists) pass. A twin may stay only where the feature itself differs between surfaces, with that reason in the summary.
 6. **Current users keep working.** Nothing breaks for anyone on a shipped app (the oldest App Store and Play builds still in use, and each OTA runtime they run), the website, a released CLI version on Homebrew, or the Siri intents: no Convex function or field they call is removed, renamed or tightened, and no new data shape renders wrong or blank on an old build. Where a break is unavoidable, the change carries a fallback that keeps the current version working (a compatibility shim, a field old builds already read), notes it under `## Summary`, and links a GitHub issue (`gh issue create`) that describes the fallback, who still depends on it, how to measure adoption, and the path to the new way alone, so the shim does not stay forever. "Users must update" is not a fallback. A migration, backfill or derived-data rebuild that writes prod documents still needs the user's go-ahead.
 7. **Run live on every surface it touches.** Every changed path ran live against the dev deployment, on each surface the diff touches:
-   - **App:** Android for shared behavior. iOS as well, never instead, when the diff touches Apple code: `targets/`, `plugins/ios-*`, a `.ios.tsx` file, a `Platform.OS === 'ios'` branch, widgets or Siri intents. Add the iPhone Duo, folded and unfolded, when the diff changes layout or width. A native dependency or `app.config.js` needs both.
+   - **App:** Android for shared behavior, iOS for [Apple code](../device-testing/SKILL.md#1-pick-the-platform-and-host), both when the diff has both. An Android run never stands in for iOS. Add the iPhone Duo, folded and unfolded, when the diff changes layout or width. A native dependency or `app.config.js` needs both.
    - **Web:** the website in a browser.
    - **CLI:** the built CLI against dev.
 

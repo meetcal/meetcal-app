@@ -38,7 +38,8 @@ for the frozen Bun install and Git hooks. Amp also installs the website test pac
 `web/package-lock.json` and fetches the host dependencies from all three Cargo lockfiles. Run
 `mise exec -- bun run verify` at the root or `mise exec -- cargo test --locked` in `crates/meetcal-wire/`,
 `cli/` or `web/`. Native app builds, browser binaries, Trunk and cargo-audit are outside this setup.
-[`.agents/resume`](.agents/resume) runs during setup and each time the orb wakes, and lets Linux overcommit memory, which Oxlint's JavaScript plugins need.
+[`.agents/resume`](.agents/resume) runs during setup and each time the orb wakes, and lets Linux overcommit memory, which Oxlint's JavaScript plugins need. It leaves self-hosted orbs alone,
+because they can share the host's kernel.
 
 ## CI and releases
 

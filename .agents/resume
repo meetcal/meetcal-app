@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-sudo sysctl -q -w vm.overcommit_memory=1
+if [[ ${AMP_ORB_PROVIDER:-} == e2b ]]; then
+  sudo sysctl -q -w vm.overcommit_memory=1 || echo 'Could not let Linux overcommit memory: Oxlint may abort' >&2
+fi
