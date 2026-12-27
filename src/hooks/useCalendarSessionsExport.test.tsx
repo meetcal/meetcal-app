@@ -159,6 +159,19 @@ describe("useCalendarSessionsExport", () => {
     expect(hook.picker.visible).toBe(false);
   });
 
+  it("reports the skipped sessions after the Android calendar is picked", async () => {
+    onPlatform("android");
+    const destination = { id: "cal-1", label: "Work", title: "Work" };
+    mockWritableCalendars.mockResolvedValueOnce([destination]);
+    await confirmExport([SESSION], 1);
+    act(() => hook.picker.onSelect(destination));
+    await settle();
+    expect(showToast).toHaveBeenCalledWith({
+      type: "info",
+      message: "Added 1 of 2 sessions to Work. 1 session had no schedule details.",
+    });
+  });
+
   it("keeps the picker open and usable when the picked calendar could not be written", async () => {
     onPlatform("android");
     const destination = { id: "cal-1", label: "Work", title: "Work" };
