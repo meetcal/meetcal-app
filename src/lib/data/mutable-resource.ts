@@ -46,7 +46,7 @@ export type MutableResourceConfig<T, TParams extends readonly unknown[]> = {
   isEqual?: (left: T, right: T) => boolean;
   isPublishable?: (data: T) => boolean;
   keepCached?: (cached: T, fresh: T) => boolean;
-  markVerified?: (...params: TParams) => Loading<unknown>;
+  markVerified?: (data: T, ...params: TParams) => Loading<unknown>;
 };
 
 export type ResourceRevalidation<T> = {
@@ -163,8 +163,8 @@ export function createMutableResource<T, TParams extends readonly unknown[]>(
     }
   };
 
-  const markedVerified = (key: string, params: TParams) =>
-    asked(() => config.markVerified?.(...params) ?? Effect.void).pipe(
+  const markedVerified = (key: string, data: T, params: TParams) =>
+    asked(() => config.markVerified?.(data, ...params) ?? Effect.void).pipe(
       Effect.catch((failure) =>
         Effect.sync(() => {
           console.warn("Failed to record that the stored resource is current", { key, error: thrownError(failure) });
@@ -229,7 +229,7 @@ export function createMutableResource<T, TParams extends readonly unknown[]>(
     } else if (origin === "screen") {
       outcome = yield* storedAgainIfMissing({ data: fresh, tag, lastUpdatedAt: null }, params, owner);
     }
-    if (!changed) yield* markedVerified(key, params);
+    if (!changed) yield* markedVerified(key, cacheEntry.data, params);
     yield* stillCurrent(owner);
 
     const result: ResourceRevalidation<T> = {
@@ -267,7 +267,7 @@ export function createMutableResource<T, TParams extends readonly unknown[]>(
       ...outcome,
       tag: knownTag,
     };
-    yield* markedVerified(key, params);
+    yield* markedVerified(key, cacheEntry.data, params);
     yield* stillCurrent(owner);
     publish(key, result);
     return result;

@@ -6,7 +6,6 @@ import { meetsList } from '@/lib/api/meets-api';
 import { createMutableResource } from '@/lib/data/mutable-resource';
 import { cachedMeets, meetsListSaved } from '@/lib/database/meets-list-cache';
 import { withDownloadDates } from '@/lib/database/meet-downloads-registry';
-import { observeDownloadDates } from '@/lib/database/pending-download-dates';
 import { isOfflineError, networkRequired } from '@/lib/database/tagged-read';
 import { bugsAsFailures, thrownError } from '@/lib/effects';
 import { devLog } from '@/lib/logger';
@@ -40,12 +39,12 @@ export const meetsListResource = createMutableResource<Meet[], []>({
     fetch: () =>
       networkRequired.pipe(
         Effect.andThen(meetsList),
-        Effect.tap((meets) => Effect.sync(() => observeDownloadDates(meets))),
         bugsAsFailures,
         Effect.tapError((failure) => Effect.sync(() => logFailedRead(thrownError(failure)))),
       ),
     persist: (meets) => withDownloadDates(meets, meetsListSaved(meets)),
   },
+  markVerified: (meets) => withDownloadDates(meets, Effect.void),
   isPublishable: (meets) => meets.length > 0,
   keepCached: (_cached, fresh) => fresh.length === 0,
 });

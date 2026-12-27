@@ -181,6 +181,30 @@ describe("meetsListResource", () => {
     }
   });
 
+  it("reconciles a correction matching the disk list without a clock, before the next listing omits it", async () => {
+    const warned = jest.spyOn(console, "warn").mockImplementation(() => {});
+    const listed = meet("Restored");
+    const earlier = { ...listed, dates: { start: "2026-05-29", end: "2026-05-31" } };
+    await markMeetExplicitlyDownloaded(listed.name, true, { endDate: listed.dates.end });
+    await setCachedMeets([listed]);
+    mockNow = null;
+    mockFetchApiMeets.mockResolvedValueOnce([earlier]).mockResolvedValueOnce([listed]).mockResolvedValueOnce([meet("Other")]);
+    failNextWriteOf(MEETS_LIST_CACHE_KEY);
+    try {
+      await expect(promised(meetsListResource.revalidate())).resolves.toMatchObject({ stored: false });
+      await expect(getExplicitMeetDownloadEntries()).resolves.toEqual([{ meet: listed.name, endDate: earlier.dates.end }]);
+      const verified = await promised(meetsListResource.revalidate());
+      expect(verified.changed).toBe(false);
+      await clearExpiredDownloadedMeets(() => verified.data);
+      const next = await promised(meetsListResource.revalidate());
+      mockNow = new Date("2026-06-20T12:00:00Z");
+      await clearExpiredDownloadedMeets(() => next.data);
+      await expect(getExplicitMeetDownloadEntries()).resolves.toEqual([{ meet: listed.name, endDate: listed.dates.end }]);
+    } finally {
+      warned.mockRestore();
+    }
+  });
+
   it("does not turn an incomplete schedule into an expiry date when saving another download", async () => {
     const error = jest.spyOn(console, "error").mockImplementation(() => {});
     const live = meet("Other");

@@ -37,7 +37,7 @@ export function createPromisedResource<T, TParams extends readonly unknown[]>({
   return createMutableResource<T, TParams>({
     ...config,
     loadCached: (...params) => attempting(() => loadCached(...params)),
-    ...(markVerified ? { markVerified: (...params: TParams) => attempting(() => markVerified(...params)) } : {}),
+    ...(markVerified ? { markVerified: (_data: T, ...params: TParams) => attempting(() => markVerified(...params)) } : {}),
     source:
       source.kind === 'plain'
         ? {
