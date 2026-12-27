@@ -1,8 +1,9 @@
+import * as Effect from 'effect/Effect';
 import { useEffect, useEffectEvent } from 'react';
 import { AppState } from 'react-native';
 
 import { useSubscription } from '@/contexts/SubscriptionContext';
-import { refreshDataWidgets } from '@/lib/data-widgets-refresh';
+import { dataWidgetsRefreshed } from '@/lib/data-widgets-refresh';
 import { syncPremiumEntitlementHint } from '@/utils/dataWidgets';
 
 export function useDataWidgetRefresh(): void {
@@ -11,11 +12,11 @@ export function useDataWidgetRefresh(): void {
 
   useEffect(() => {
     syncPremiumEntitlementHint(isSubscribed);
-    void refreshDataWidgets(isSubscribed);
+    Effect.runFork(dataWidgetsRefreshed(isSubscribed));
   }, [isSubscribed]);
 
   const onForeground = useEffectEvent(() => {
-    void refreshDataWidgets(isSubscribed);
+    Effect.runFork(dataWidgetsRefreshed(isSubscribed));
   });
 
   useEffect(() => {

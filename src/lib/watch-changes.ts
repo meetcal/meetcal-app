@@ -1,6 +1,10 @@
+import * as Effect from 'effect/Effect';
+
 import type { MeetName } from '@/data/types/meet';
 import { isSamePlatform } from '@/lib/athletes';
 import type { LatestSchedule } from '@/lib/database/latest-schedule';
+import { loggedAs } from '@/lib/device-storage';
+import { bugsAsFailures } from '@/lib/effects';
 import { isRecord } from '@/lib/is-record';
 import { sessionFromSchedule } from '@/lib/saved-sessions-list';
 import type { SavedSession } from '@/lib/saved-sessions-store';
@@ -47,18 +51,18 @@ export function parseWatchChanges(received: unknown): WatchChange[] {
 export interface WatchChangeDeps {
   userId: string | null;
   savedSessions: readonly SavedSession[];
-  readEditTimes: (userId: string) => Promise<SessionEditTimes>;
-  readSchedule: (meet: MeetName) => Promise<LatestSchedule>;
-  saveSession: (session: SavedSession, options: { editedAtMs: number }) => Promise<boolean>;
-  removeSession: (sessionId: string, options: { editedAtMs: number }) => Promise<boolean>;
+  readEditTimes: (userId: string) => Effect.Effect<SessionEditTimes, Error>;
+  readSchedule: (meet: MeetName) => Effect.Effect<LatestSchedule, Error>;
+  saveSession: (session: SavedSession, options: { editedAtMs: number }) => Effect.Effect<boolean, Error>;
+  removeSession: (sessionId: string, options: { editedAtMs: number }) => Effect.Effect<boolean, Error>;
 }
 
 export type WatchChangeOutcome = 'handled' | 'waiting';
 
-export async function applyWatchChange(
+export const watchChangeApplied = Effect.fnUntraced(function* (
   change: WatchChange,
   deps: WatchChangeDeps,
-): Promise<WatchChangeOutcome> {
+): Effect.fn.Return<WatchChangeOutcome, Error> {
   const { userId } = deps;
   if (userId === null || change.user_id !== userId) return 'handled';
 
@@ -71,35 +75,33 @@ export async function applyWatchChange(
         isSamePlatform(session.platform, platform),
     )?.id ?? generateSessionId(meet, sessionNumber, platform);
 
-  const isDecided = async () =>
-    hasEditSince(await deps.readEditTimes(userId), sessionId, meet, change.changed_at_ms);
-  if (await isDecided()) return 'handled';
+  const isDecided = Effect.suspend(() => deps.readEditTimes(userId)).pipe(
+    Effect.map((times) => hasEditSince(times, sessionId, meet, change.changed_at_ms)),
+  );
+  if (yield* isDecided) return 'handled';
 
   const options = { editedAtMs: change.changed_at_ms };
   if (change.op === 'remove') {
-    const removed = await deps.removeSession(sessionId, options);
-    return removed || (await isDecided()) ? 'handled' : 'waiting';
+    const removed = yield* deps.removeSession(sessionId, options);
+    return removed || (yield* isDecided) ? 'handled' : 'waiting';
   }
 
-  const { schedule, isCurrent } = await deps.readSchedule(meet);
+  const { schedule, isCurrent } = yield* deps.readSchedule(meet);
   if (schedule.length === 0) return 'waiting';
   const session = sessionFromSchedule(schedule, meet, sessionNumber, platform);
   if (!session) return isCurrent ? 'handled' : 'waiting';
-  const saved = await deps.saveSession({ ...session, id: sessionId }, options);
-  return saved || (await isDecided()) ? 'handled' : 'waiting';
-}
+  const saved = yield* deps.saveSession({ ...session, id: sessionId }, options);
+  return saved || (yield* isDecided) ? 'handled' : 'waiting';
+});
 
-export async function applyWatchChanges(
-  changes: readonly WatchChange[],
-  deps: WatchChangeDeps,
-): Promise<string[]> {
+export const watchChangesApplied = Effect.fnUntraced(function* (changes: readonly WatchChange[], deps: WatchChangeDeps) {
   const handled: string[] = [];
   for (const change of changes) {
-    try {
-      if ((await applyWatchChange(change, deps)) === 'handled') handled.push(change.id);
-    } catch (error) {
-      console.warn('[Watch] A change is still waiting', error);
-    }
+    const outcome = yield* watchChangeApplied(change, deps).pipe(
+      bugsAsFailures,
+      Effect.catch(loggedAs('waiting' as const, '[Watch] A change is still waiting', 'warn')),
+    );
+    if (outcome === 'handled') handled.push(change.id);
   }
   return handled;
-}
+});

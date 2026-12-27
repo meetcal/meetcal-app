@@ -1,3 +1,4 @@
+import * as Effect from "effect/Effect";
 import { SLIDE_IN_FROM_RIGHT, stackHeaderOptions } from "@/lib/stack-header-options";
 import { IconSymbol } from "@/components/ui/IconSymbol";
 import { ListRow } from "@/components/ui/ListRow";
@@ -23,6 +24,10 @@ import {
   IntlRanking,
   intlRankingsResource,
 } from "@/lib/database/fetchIntlRankings";
+import { createWriteChain, inTurn } from "@/lib/data/write-chain";
+import { logged } from "@/lib/device-storage";
+import { bugsAsFailures } from "@/lib/effects";
+import { failureToasted } from "@/lib/failure-toast";
 import { EMPTY_STANDARDS } from "@/types/standards";
 import {
   applyWidgetFilters,
@@ -33,14 +38,14 @@ import {
   DataWidgetPayloads,
   defaultWidgetSettings,
   canSyncDataWidgets,
-  loadWidgetSettings,
   markDataWidgetCommitStarted,
   normalizeWidgetSettings,
   readWidgetFilters,
-  saveWidgetSettings,
+  storedWidgetSettings,
   syncDataWidgets,
   WidgetKind,
   WidgetSettings,
+  widgetSettingsSaved,
 } from "@/utils/dataWidgets";
 import { Stack } from "expo-router";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -87,7 +92,7 @@ function WidgetSettingsContent() {
   const [activeModal, setActiveModal] = useState<ActiveModal>(null);
   const [isSaving, setIsSaving] = useState(false);
   const lastCommittedSignature = useRef<string | null>(null);
-  const commitQueue = useRef<Promise<void>>(Promise.resolve());
+  const [commitInOrder] = useState(createWriteChain);
   const pendingInteractiveCommits = useRef(0);
 
   const {
@@ -123,20 +128,23 @@ function WidgetSettingsContent() {
 
   useEffect(() => {
     if (settingsLoad !== "loading") return;
-    let isCancelled = false;
-    loadWidgetSettings()
-      .then((stored) => {
-        if (isCancelled) return;
-        setSettings(stored);
-        setSettingsLoad("loaded");
-      })
-      .catch((loadError) => {
-        console.error("Failed to load widget settings", loadError);
-        if (!isCancelled) setSettingsLoad("failed");
-      });
-    return () => {
-      isCancelled = true;
-    };
+    const load = Effect.runFork(
+      storedWidgetSettings.pipe(
+        Effect.andThen((stored) =>
+          Effect.sync(() => {
+            setSettings(stored);
+            setSettingsLoad("loaded");
+          }),
+        ),
+        bugsAsFailures,
+        Effect.catch((failure) =>
+          logged("Failed to load widget settings")(failure).pipe(
+            Effect.andThen(Effect.sync(() => setSettingsLoad("failed"))),
+          ),
+        ),
+      ),
+    );
+    return () => load.interruptUnsafe();
   }, [settingsLoad]);
 
   useEffect(() => {
@@ -166,7 +174,7 @@ function WidgetSettingsContent() {
   };
 
   const commitWidgets = useCallback(
-    async (next: WidgetSettings, options: CommitOptions = {}) => {
+    (next: WidgetSettings, options: CommitOptions = {}) => {
       const payloads = buildPayloads(next);
       const signature = JSON.stringify({ settings: next, payloads });
       const syncable = canSyncDataWidgets({
@@ -182,54 +190,55 @@ function WidgetSettingsContent() {
         setIsSaving(true);
       }
 
-      const commit = commitQueue.current.then(async () => {
+      const reportFailure = options.interactive
+        ? failureToasted("Failed to save widget settings", "Failed to save widget settings. Please try again.")
+        : logged("Failed to save widget settings");
+      const committed = Effect.gen(function* () {
         if (options.dedupe && lastCommittedSignature.current === signature) return;
         markDataWidgetCommitStarted();
-        try {
-          await saveWidgetSettings(next);
-          if (!syncable) {
-            if (options.interactive) {
-              showToast({ type: "info", message: UNSYNCED_WIDGETS_MESSAGE });
-            }
-            return;
-          }
-          syncDataWidgets(payloads);
-          lastCommittedSignature.current = signature;
-          if (options.announceSuccess) {
-            showToast({
-              type: "success",
-              message: "Widget settings saved. Your widgets will update shortly.",
-            });
-          }
-        } catch (commitError) {
-          console.error("Failed to save widget settings", commitError);
-          lastCommittedSignature.current = null;
+        yield* widgetSettingsSaved(next);
+        if (!syncable) {
           if (options.interactive) {
-            showToast({
-              type: "error",
-              message: "Failed to save widget settings. Please try again.",
-            });
+            showToast({ type: "info", message: UNSYNCED_WIDGETS_MESSAGE });
           }
+          return;
         }
-      });
-      commitQueue.current = commit;
-      try {
-        await commit;
-      } finally {
-        if (options.interactive) {
-          pendingInteractiveCommits.current -= 1;
-          setIsSaving(pendingInteractiveCommits.current > 0);
+        syncDataWidgets(payloads);
+        lastCommittedSignature.current = signature;
+        if (options.announceSuccess) {
+          showToast({
+            type: "success",
+            message: "Widget settings saved. Your widgets will update shortly.",
+          });
         }
-      }
+      }).pipe(
+        bugsAsFailures,
+        Effect.catch((failure) =>
+          Effect.sync(() => {
+            lastCommittedSignature.current = null;
+          }).pipe(Effect.andThen(reportFailure(failure))),
+        ),
+      );
+      Effect.runFork(
+        inTurn(commitInOrder, committed).pipe(
+          Effect.ensuring(
+            Effect.sync(() => {
+              if (!options.interactive) return;
+              pendingInteractiveCommits.current -= 1;
+              setIsSaving(pendingInteractiveCommits.current > 0);
+            }),
+          ),
+        ),
+      );
     },
-    [buildPayloads, error, intlRankings, loading, standardsData, totalsData],
+    [buildPayloads, commitInOrder, error, intlRankings, loading, standardsData, totalsData],
   );
 
   const handleApply = (kind: WidgetKind, filters: Record<string, string>) => {
     const nextSettings = applyWidgetFilters(settings, kind, filters);
     setSettings(nextSettings);
     setActiveModal(null);
-    void commitWidgets(nextSettings, { interactive: true });
+    commitWidgets(nextSettings, { interactive: true });
   };
 
   const {
@@ -252,7 +261,7 @@ function WidgetSettingsContent() {
     ) {
       return;
     }
-    void commitWidgets(settings, { dedupe: true });
+    commitWidgets(settings, { dedupe: true });
   }, [
     commitWidgets,
     error,
@@ -334,7 +343,7 @@ function WidgetSettingsContent() {
                 pressed && !updateDisabled && { opacity: 0.85 },
               ]}
               onPress={() =>
-                void commitWidgets(settings, {
+                commitWidgets(settings, {
                   interactive: true,
                   announceSuccess: true,
                 })

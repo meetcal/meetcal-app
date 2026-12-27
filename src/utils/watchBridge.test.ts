@@ -1,6 +1,7 @@
 import { NativeModules, Platform } from 'react-native';
 
-import { hasWatchBridge, readReceivedWatchChanges, sendWatchSnapshot, subscribeToWatchChanges } from '@/utils/watchBridge';
+import { promised } from '@/lib/effects';
+import { hasWatchBridge, receivedWatchChanges, sendWatchSnapshot, subscribeToWatchChanges } from '@/utils/watchBridge';
 import { WATCH_CHANGES_EVENT, type WatchSnapshot } from '@/utils/watchContract';
 
 const snapshot: WatchSnapshot = {
@@ -51,8 +52,8 @@ describe('the watch bridge', () => {
   it('keeps a failed read apart from an empty one', async () => {
     native.receivedChanges.mockResolvedValueOnce([]).mockRejectedValueOnce(new Error('unreadable'));
 
-    await expect(readReceivedWatchChanges()).resolves.toEqual([]);
-    await expect(readReceivedWatchChanges()).rejects.toThrow('unreadable');
+    await expect(promised(receivedWatchChanges)).resolves.toEqual([]);
+    await expect(promised(receivedWatchChanges)).rejects.toThrow('unreadable');
   });
 
   it('listens for watch changes until it is told to stop', () => {
@@ -73,7 +74,7 @@ describe('the watch bridge', () => {
     expect(hasWatchBridge()).toBe(false);
     sendWatchSnapshot(snapshot);
     subscribeToWatchChanges(jest.fn())();
-    await expect(readReceivedWatchChanges()).resolves.toBeNull();
+    await expect(promised(receivedWatchChanges)).resolves.toBeNull();
     expect(native.updateSnapshot).not.toHaveBeenCalled();
     expect(native.addListener).not.toHaveBeenCalled();
   });

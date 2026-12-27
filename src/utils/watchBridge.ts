@@ -1,5 +1,7 @@
+import * as Effect from "effect/Effect";
 import { NativeEventEmitter, NativeModules, Platform } from "react-native";
 
+import { attempting } from "@/lib/effects";
 import { WATCH_CHANGES_EVENT, type WatchSnapshot } from "@/utils/watchContract";
 
 function watchModule() {
@@ -19,11 +21,9 @@ export function sendWatchSnapshot(snapshot: WatchSnapshot): void {
   }
 }
 
-export async function readReceivedWatchChanges(): Promise<unknown> {
-  if (!hasWatchBridge()) return null;
-  const received: unknown = await watchModule().receivedChanges();
-  return received;
-}
+export const receivedWatchChanges = Effect.suspend(() =>
+  hasWatchBridge() ? attempting<unknown>(() => watchModule().receivedChanges()) : Effect.succeed(null),
+);
 
 export function subscribeToWatchChanges(listener: () => void): () => void {
   if (!hasWatchBridge()) return () => {};

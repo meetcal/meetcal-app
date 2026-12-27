@@ -1,5 +1,6 @@
 import { NativeModules, Platform } from "react-native";
 
+import { promised } from "@/lib/effects";
 import { installedDataWidgets } from "./installedDataWidgets";
 
 describe("installedDataWidgets", () => {
@@ -23,15 +24,15 @@ describe("installedDataWidgets", () => {
     [[7], "none"],
   ])("reads %j as %s", async (kinds, expected) => {
     NativeModules.SavedWidget = { installedWidgetKinds: jest.fn(async () => kinds) };
-    await expect(installedDataWidgets()).resolves.toBe(expected);
+    await expect(promised(installedDataWidgets)).resolves.toBe(expected);
   });
 
   it("is unknown when the binary has no method, the method fails, or the platform has no widgets", async () => {
     NativeModules.SavedWidget = {};
-    await expect(installedDataWidgets()).resolves.toBe("unknown");
+    await expect(promised(installedDataWidgets)).resolves.toBe("unknown");
     NativeModules.SavedWidget = { installedWidgetKinds: jest.fn(async () => Promise.reject(new Error("WidgetCenter"))) };
-    await expect(installedDataWidgets()).resolves.toBe("unknown");
+    await expect(promised(installedDataWidgets)).resolves.toBe("unknown");
     Object.defineProperty(Platform, "OS", { configurable: true, get: () => "web" });
-    await expect(installedDataWidgets()).resolves.toBe("unknown");
+    await expect(promised(installedDataWidgets)).resolves.toBe("unknown");
   });
 });

@@ -1,19 +1,21 @@
+import * as Effect from 'effect/Effect';
 import { useEffect, useEffectEvent, useRef, useState } from 'react';
 import { AppState } from 'react-native';
 
 import { useSavedSessions } from '@/contexts/SavedSessionsContext';
 import { useSelectedMeet } from '@/contexts/SelectedMeetContext';
 import { useOwnerReset } from '@/hooks/saved-sessions/useOwnerReset';
-import { createWriteChain } from '@/lib/data/write-chain';
-import { readLatestSchedule } from '@/lib/database/latest-schedule';
-import { promised } from '@/lib/effects';
+import { createWriteChain, inTurn } from '@/lib/data/write-chain';
+import { latestSchedule } from '@/lib/database/latest-schedule';
+import { logged } from '@/lib/device-storage';
+import { attempting, bugsAsFailures } from '@/lib/effects';
 import { sessionEditTimes } from '@/lib/session-edit-times';
-import { applyWatchChanges, parseWatchChanges } from '@/lib/watch-changes';
+import { parseWatchChanges, watchChangesApplied } from '@/lib/watch-changes';
 import { buildWatchSnapshotContent } from '@/lib/watch-snapshot';
 import { resolvedMeetTimeZone } from '@/utils/timezone';
 import {
   hasWatchBridge,
-  readReceivedWatchChanges,
+  receivedWatchChanges,
   sendWatchSnapshot,
   subscribeToWatchChanges,
 } from '@/utils/watchBridge';
@@ -36,25 +38,30 @@ export function useWatchSync(): void {
     sendWatchSnapshot({ sent_at_ms: Date.now(), user_id: userId, selected_meet: null, time_zone: null, saved_sessions: [], handled_changes: [] });
   }, [userId, resetOwner]);
 
-  const applyReceivedChanges = useEffectEvent(async () => {
-    const changes = parseWatchChanges(await readReceivedWatchChanges());
-    const handled = await applyWatchChanges(changes, {
-      userId,
-      savedSessions,
-      readEditTimes: (owner) => promised(sessionEditTimes(owner)),
-      readSchedule: readLatestSchedule,
-      saveSession,
-      removeSession,
-    });
-    setHandledChangeIds((shown) =>
-      shown.length === handled.length && shown.every((id, index) => id === handled[index]) ? shown : handled,
-    );
-  });
+  const receivedChangesApplied = useEffectEvent(() =>
+    Effect.gen(function* () {
+      const changes = parseWatchChanges(yield* receivedWatchChanges);
+      const handled = yield* watchChangesApplied(changes, {
+        userId,
+        savedSessions,
+        readEditTimes: sessionEditTimes,
+        readSchedule: latestSchedule,
+        saveSession: (session, options) => attempting(() => saveSession(session, options)),
+        removeSession: (sessionId, options) => attempting(() => removeSession(sessionId, options)),
+      });
+      setHandledChangeIds((shown) =>
+        shown.length === handled.length && shown.every((id, index) => id === handled[index]) ? shown : handled,
+      );
+    }),
+  );
 
   const syncChanges = useEffectEvent(() => {
-    runInOrder(() => applyReceivedChanges()).catch((error: unknown) => {
-      console.warn('[Watch] Could not read changes from the watch', error);
-    });
+    Effect.runFork(
+      inTurn(runInOrder, Effect.suspend(() => receivedChangesApplied())).pipe(
+        bugsAsFailures,
+        Effect.catch(logged('[Watch] Could not read changes from the watch', 'warn')),
+      ),
+    );
   });
 
   useEffect(() => {

@@ -4,8 +4,10 @@ import * as Result from 'effect/Result';
 import { qualifyingTotalsResource } from '@/lib/database/fetch-qualifying-totals';
 import { standardsResource } from '@/lib/database/fetch-standards';
 import { intlRankingsResource } from '@/lib/database/fetchIntlRankings';
+import { startFlight, type Flights } from '@/lib/data/flights';
 import type { MutableResource } from '@/lib/data/mutable-resource';
-import { promised } from '@/lib/effects';
+import { loggedAs } from '@/lib/device-storage';
+import { bugsAsFailures } from '@/lib/effects';
 import { devLog } from '@/lib/logger';
 import { startupTiming } from '@/lib/startup-timing';
 import {
@@ -15,10 +17,10 @@ import {
   getDataWidgetWriteCount,
   hasResolvedWidgetFilters,
   isDataWidgetModuleAvailable,
-  loadWidgetSettings,
   normalizeWidgetSettings,
-  saveWidgetSettings,
+  storedWidgetSettings,
   syncDataWidgets,
+  widgetSettingsSaved,
   type ClearedDataWidgetPayloads,
   type DataWidgetPayloads,
   type DataWidgetSourceData,
@@ -48,11 +50,11 @@ export type DataWidgetRefreshOutcome =
 export interface DataWidgetRefreshDeps {
   now: () => number;
   isAvailable: () => boolean;
-  installedWidgets: () => Promise<InstalledDataWidgets>;
-  launchSettled: () => Promise<void>;
-  loadSource: (now: number) => Promise<DataWidgetSourceData | null>;
-  loadSettings: () => Promise<WidgetSettings>;
-  saveSettings: (settings: WidgetSettings) => Promise<void>;
+  installedWidgets: Effect.Effect<InstalledDataWidgets, Error>;
+  launchSettled: Effect.Effect<void, Error>;
+  loadSource: (now: number) => Effect.Effect<DataWidgetSourceData | null, Error>;
+  loadSettings: Effect.Effect<WidgetSettings, Error>;
+  saveSettings: (settings: WidgetSettings) => Effect.Effect<void, Error>;
   sync: (payloads: DataWidgetPayloads | ClearedDataWidgetPayloads) => void;
   getWriteCount: () => number;
 }
@@ -85,30 +87,21 @@ export const dataWidgetSource = Effect.fnUntraced(function* (now: number) {
   return { totalsData, standardsData, intlRankings } satisfies DataWidgetSourceData;
 });
 
-let launchWait: Promise<void> | null = null;
+export const launchSettledAfter = (whenFirstScreen: () => Promise<void>): Effect.Effect<void> =>
+  Effect.runSync(
+    Effect.cached(
+      Effect.promise(whenFirstScreen).pipe(
+        Effect.andThen(Effect.sleep(DATA_WIDGET_REFRESH_AFTER_FIRST_SCREEN_MS)),
+        Effect.timeoutOption(DATA_WIDGET_REFRESH_MAX_LAUNCH_DEFER_MS),
+        Effect.asVoid,
+      ),
+    ),
+  );
 
-export function afterLaunchSettles(
-  whenFirstScreen: () => Promise<void> = () => startupTiming.whenFirstScreen(),
-): Promise<void> {
-  launchWait ??= new Promise<void>((resolve) => {
-    const cap = setTimeout(resolve, DATA_WIDGET_REFRESH_MAX_LAUNCH_DEFER_MS);
-    void whenFirstScreen().then(() => {
-      setTimeout(() => {
-        clearTimeout(cap);
-        resolve();
-      }, DATA_WIDGET_REFRESH_AFTER_FIRST_SCREEN_MS);
-    });
-  });
-  return launchWait;
-}
-
-export function resetLaunchWaitForTests(): void {
-  launchWait = null;
-}
+const REFRESH = 'refresh';
 
 export function createDataWidgetRefresher(deps: DataWidgetRefreshDeps) {
-  let inFlight: Promise<DataWidgetRefreshOutcome> | null = null;
-  let inFlightEntitlement: boolean | null = null;
+  const flights: Flights<DataWidgetRefreshOutcome, never, { isSubscribed: boolean }> = new Map();
   let lastStartedAt: number | null = null;
   let lastEntitlement: boolean | null = null;
   let latestEntitlement: boolean | null = null;
@@ -124,7 +117,7 @@ export function createDataWidgetRefresher(deps: DataWidgetRefreshDeps) {
     lastWrite = { signature, writeCount: deps.getWriteCount() };
   };
 
-  const runLocked = async (): Promise<DataWidgetRefreshOutcome> => {
+  const lock = (): DataWidgetRefreshOutcome => {
     const payloads = buildLockedDataWidgetPayloads();
     const signature = JSON.stringify(payloads);
     if (isLastWrite(signature)) return 'unchanged';
@@ -140,14 +133,14 @@ export function createDataWidgetRefresher(deps: DataWidgetRefreshDeps) {
     return 'no-widgets';
   };
 
-  const run = async (): Promise<DataWidgetRefreshOutcome> => {
+  const run = Effect.gen(function* (): Effect.fn.Return<DataWidgetRefreshOutcome, Error> {
     const writeCountAtStart = deps.getWriteCount();
-    await deps.launchSettled();
-    if ((await deps.installedWidgets()) === 'none') return clearWithoutWidgets(writeCountAtStart);
-    const source = await deps.loadSource(deps.now());
+    yield* deps.launchSettled;
+    if ((yield* deps.installedWidgets) === 'none') return clearWithoutWidgets(writeCountAtStart);
+    const source = yield* deps.loadSource(deps.now());
     if (!source) return 'no-data';
 
-    const stored = await deps.loadSettings();
+    const stored = yield* deps.loadSettings;
     const settings = normalizeWidgetSettings(
       stored,
       source.totalsData,
@@ -170,67 +163,61 @@ export function createDataWidgetRefresher(deps: DataWidgetRefreshDeps) {
     const signature = JSON.stringify(payloads);
     if (isLastWrite(signature)) return 'unchanged';
 
-    if (settings !== stored) await deps.saveSettings(settings);
+    if (settings !== stored) yield* deps.saveSettings(settings);
     if (deps.getWriteCount() !== writeCountAtStart) return 'superseded';
 
     write(payloads, signature);
     return 'synced';
-  };
+  });
 
-  const refresh = (isSubscribed: boolean | null): Promise<DataWidgetRefreshOutcome> => {
-    if (!deps.isAvailable()) return Promise.resolve('unavailable');
-    if (isSubscribed === null) return Promise.resolve('entitlement-unknown');
-    latestEntitlement = isSubscribed;
-    if (inFlight) {
-      if (inFlightEntitlement === isSubscribed) return inFlight;
-      return inFlight.then(() =>
-        latestEntitlement === isSubscribed ? refresh(isSubscribed) : ('superseded' as const),
-      );
-    }
-    const now = deps.now();
-    if (
-      lastEntitlement === isSubscribed &&
-      lastStartedAt !== null &&
-      now - lastStartedAt < DATA_WIDGET_REFRESH_MIN_INTERVAL_MS
-    ) {
-      return Promise.resolve('throttled');
-    }
-    lastStartedAt = now;
-    lastEntitlement = isSubscribed;
-    inFlightEntitlement = isSubscribed;
-    inFlight = (isSubscribed ? run() : runLocked())
-      .catch((error: unknown) => {
-        console.warn('[Widget] Data widget refresh failed', error);
-        return 'no-data' as const;
-      })
-      .then((outcome) => {
-        if (outcome === 'no-data' || outcome === 'superseded' || outcome === 'no-widgets') lastStartedAt = null;
-        devLog(`[Widget] Data widget refresh: ${outcome}`);
-        return outcome;
-      })
-      .finally(() => {
-        inFlight = null;
-      });
-    return inFlight;
-  };
+  const refreshed = (work: Effect.Effect<DataWidgetRefreshOutcome, Error>): Effect.Effect<DataWidgetRefreshOutcome> =>
+    work.pipe(
+      bugsAsFailures,
+      Effect.catch(loggedAs('no-data' as const, '[Widget] Data widget refresh failed', 'warn')),
+      Effect.tap((outcome) =>
+        Effect.sync(() => {
+          if (outcome === 'no-data' || outcome === 'superseded' || outcome === 'no-widgets') lastStartedAt = null;
+          devLog(`[Widget] Data widget refresh: ${outcome}`);
+        }),
+      ),
+    );
+
+  const refresh = (isSubscribed: boolean | null): Effect.Effect<DataWidgetRefreshOutcome> =>
+    Effect.withFiber(({ context }): Effect.Effect<DataWidgetRefreshOutcome> => {
+      if (!deps.isAvailable()) return Effect.succeed('unavailable');
+      if (isSubscribed === null) return Effect.succeed('entitlement-unknown');
+      latestEntitlement = isSubscribed;
+      const flight = flights.get(REFRESH);
+      if (flight) {
+        if (flight.details.isSubscribed === isSubscribed) return flight.result;
+        return flight.result.pipe(
+          Effect.flatMap(() => (latestEntitlement === isSubscribed ? refresh(isSubscribed) : Effect.succeed('superseded'))),
+        );
+      }
+      const now = deps.now();
+      if (
+        lastEntitlement === isSubscribed &&
+        lastStartedAt !== null &&
+        now - lastStartedAt < DATA_WIDGET_REFRESH_MIN_INTERVAL_MS
+      ) {
+        return Effect.succeed('throttled');
+      }
+      lastStartedAt = now;
+      lastEntitlement = isSubscribed;
+      return startFlight(context, flights, REFRESH, refreshed(isSubscribed ? run : Effect.sync(lock)), { isSubscribed });
+    });
 
   return { refresh };
 }
 
-const defaultRefresher = createDataWidgetRefresher({
+export const { refresh: dataWidgetsRefreshed } = createDataWidgetRefresher({
   now: () => Date.now(),
   isAvailable: isDataWidgetModuleAvailable,
   installedWidgets: installedDataWidgets,
-  launchSettled: () => afterLaunchSettles(),
-  loadSource: (now) => promised(dataWidgetSource(now)),
-  loadSettings: loadWidgetSettings,
-  saveSettings: saveWidgetSettings,
+  launchSettled: launchSettledAfter(() => startupTiming.whenFirstScreen()),
+  loadSource: dataWidgetSource,
+  loadSettings: storedWidgetSettings,
+  saveSettings: widgetSettingsSaved,
   sync: syncDataWidgets,
   getWriteCount: getDataWidgetWriteCount,
 });
-
-export function refreshDataWidgets(
-  isSubscribed: boolean | null,
-): Promise<DataWidgetRefreshOutcome> {
-  return defaultRefresher.refresh(isSubscribed);
-}
