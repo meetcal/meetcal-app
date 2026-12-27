@@ -1,6 +1,6 @@
 ---
 name: merge-and-deploy
-description: Merge MeetCal pull requests and deploy Convex to production safely: one integration tree, a prod function-spec diff, one deploy, then merges in order. Use when your pull request passes every merge gate in the finish-work skill, or when the user asks in the current task to merge and deploy.
+description: "Merge MeetCal pull requests and deploy Convex to production safely: one integration tree, a prod function-spec diff, one deploy, then merges in order. Use when your pull request passes every merge gate in the finish-work skill, or when the user asks in the current task to merge and deploy."
 ---
 
 # Merge And Deploy

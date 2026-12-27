@@ -1,6 +1,6 @@
 ---
 name: finish-work
-description: Finish a MeetCal change once its code runs: run it live, review it, verify it, open the pull request, rebase, and merge it and deploy Convex when every merge gate passes. Use when a task's code works, before opening or updating its pull request, and whenever deciding whether a pull request may merge.
+description: "Finish a MeetCal change once its code runs: run it live, review it, verify it, open the pull request, rebase, and merge it and deploy Convex when every merge gate passes. Use when a task's code works, before opening or updating its pull request, and whenever deciding whether a pull request may merge."
 ---
 
 # Finish Work
