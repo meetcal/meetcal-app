@@ -6,28 +6,27 @@ import { createWriteChain, inTurn } from '@/lib/data/write-chain';
 import { allStorageKeys, decoding, logged, loggedAs, removeStored, storedText, storeJson } from '@/lib/device-storage';
 import { toMeetCalendarDate } from '@/utils/dateTime';
 import { storedSchedule } from './meet-data-reads';
-import { type CurrentEndDates, downloadDates, listedEndDates } from './meets-list-cache';
+import { type CurrentEndDates, type SavedEndDate, downloadDates, listedEndDates } from './meets-list-cache';
 import { LIFTING_RESULTS_KEY_PREFIX, PACKAGE_KEY_PREFIX, meetIdOfStorageKey } from './offline-storage-keys';
 import { meetsWithYearBests } from './package-bests-snapshot';
 import { storedPackageEtags } from './package-etags';
 
 const EXPLICIT_MEET_DOWNLOADS_KEY = 'meetcal_explicit_meet_downloads';
 
-type ExplicitMeetDownloadEntry = {
-  markedAt: number;
-  endDate?: string;
-};
+type ExplicitMeetDownloadEntry = SavedEndDate & { markedAt: number };
 
 type ExplicitMeetDownloads = Record<string, ExplicitMeetDownloadEntry>;
 
 export type CanRemoveDownload = (entry: ExplicitMeetDownloadEntry | undefined) => boolean;
 
 export const sameDownload = (entry: ExplicitMeetDownloadEntry, expected: ExplicitMeetDownloadEntry | undefined) =>
-  expected !== undefined && entry.markedAt === expected.markedAt && entry.endDate === expected.endDate;
+  expected !== undefined && entry.markedAt === expected.markedAt &&
+  entry.endDate === expected.endDate && entry.endDateReconciled === expected.endDateReconciled;
 
-const downloadedUntil = (endDate: string | undefined): ExplicitMeetDownloadEntry => ({
+const downloadedUntil = (endDate: string | undefined, endDateReconciled = false): ExplicitMeetDownloadEntry => ({
   markedAt: Date.now(),
   ...(endDate ? { endDate } : {}),
+  ...(endDateReconciled ? { endDateReconciled: true } : {}),
 });
 
 function parseExplicitMeetDownloads(raw: string): ExplicitMeetDownloads {
@@ -35,10 +34,11 @@ function parseExplicitMeetDownloads(raw: string): ExplicitMeetDownloads {
   if (!isRecord(parsed)) throw new Error('The stored downloads are not a list of meets');
   const downloads: ExplicitMeetDownloads = {};
   for (const [meetId, entry] of Object.entries(parsed)) {
-    const { markedAt, endDate } = isRecord(entry) ? entry : {};
+    const { markedAt, endDate, endDateReconciled } = isRecord(entry) ? entry : {};
     downloads[meetId] = {
       markedAt: typeof markedAt === 'number' ? markedAt : 0,
       ...(typeof endDate === 'string' ? { endDate } : {}),
+      ...(endDateReconciled === true ? { endDateReconciled: true } : {}),
     };
   }
   return downloads;
@@ -71,7 +71,7 @@ const meetsWithStoredPackages = Effect.fnUntraced(function* (fallback: DateFallb
   const downloads: ExplicitMeetDownloads = {};
   for (const meetId of meetIds) {
     const endDate = listed?.get(meetId) ?? (fallback === 'schedule' ? yield* lastScheduledDay(meetId) : undefined);
-    downloads[meetId] = downloadedUntil(endDate);
+    downloads[meetId] = downloadedUntil(endDate, listed?.has(meetId));
   }
   return { downloads, rebuilt: true };
 });
@@ -84,15 +84,17 @@ const registryRecovered = (fallback: DateFallback) => readableDownloads.pipe(
 );
 
 const downloadsRebuiltIfDamaged = registryRecovered('schedule').pipe(Effect.map(({ downloads }) => downloads));
+const writableDownloads = registryRecovered('unknown').pipe(Effect.map(({ downloads }) => downloads));
 
 const downloadAdded = Effect.fnUntraced(function* (meetId: MeetName, endDate: string | undefined, current?: CurrentEndDates) {
-  const downloads = yield* downloadsRebuiltIfDamaged;
-  downloads[meetId] = downloadedUntil(current?.()?.get(meetId) ?? endDate);
+  const downloads = yield* writableDownloads;
+  const listed = current?.()?.get(meetId);
+  downloads[meetId] = downloadedUntil(listed ?? endDate, listed !== undefined);
   yield* storeJson(EXPLICIT_MEET_DOWNLOADS_KEY, downloads);
 });
 
 const downloadRemoved = Effect.fnUntraced(function* (meetId: MeetName, canRemove?: CanRemoveDownload) {
-  const downloads = yield* readableDownloads;
+  const downloads = yield* (canRemove ? readableDownloads : writableDownloads);
   if (canRemove && !canRemove(downloads[meetId])) return false;
   if (!downloads[meetId]) return true;
   delete downloads[meetId];
@@ -121,8 +123,8 @@ const endDatesUpdated = Effect.fnUntraced(function* (
   let changed = rebuilt;
   for (const [meetId, endDate] of endDates) {
     const entry = downloads[meetId];
-    if (!entry || !sameDownload(entry, snapshot[meetId]) || entry.endDate === endDate) continue;
-    downloads[meetId] = { ...entry, endDate };
+    if (!entry || !sameDownload(entry, snapshot[meetId]) || (entry.endDate === endDate && entry.endDateReconciled)) continue;
+    downloads[meetId] = { ...entry, endDate, endDateReconciled: true };
     expected[meetId] = downloads[meetId];
     changed = true;
   }
@@ -148,7 +150,7 @@ export const recoveredMeetIds = downloadsRebuiltIfDamaged.pipe(Effect.map(meetId
 export const readableDownloadedMeetIds = readableDownloads.pipe(Effect.map(meetIdsOf));
 
 export const downloadEntries = (downloads: ExplicitMeetDownloads) =>
-  Object.entries(downloads).map(([meet, { endDate }]) => ({ meet: meet as MeetName, endDate }));
+  Object.entries(downloads).map(([meet, { endDate, endDateReconciled }]) => ({ meet: meet as MeetName, endDate, endDateReconciled }));
 
 export const recordedDownloads = downloadsRebuiltIfDamaged.pipe(Effect.map(downloadEntries));
 

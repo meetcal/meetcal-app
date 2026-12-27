@@ -97,7 +97,9 @@ export const markMeetExplicitlyDownloaded = (meet: string, downloaded: boolean, 
   promised(downloaded ? downloadRecorded(meet, options?.endDate) : downloadForgotten(meet).pipe(Effect.asVoid));
 export const isMeetExplicitlyDownloaded = promising(explicitlyDownloaded);
 export const clearExpiredDownloadedMeets = promising(expiredDownloadsCleared);
-export const getExplicitMeetDownloadEntries = promising(() => recordedDownloads);
+export const getExplicitMeetDownloadEntries = promising(() => recordedDownloads.pipe(
+  Effect.map((downloads) => downloads.map(({ meet, endDate }) => ({ meet, endDate }))),
+));
 export const cleanupOldMeetData = promising(() => oldMeetDataCleanedUp);
 export const updateMeetEntry = promising(meetEntryUpdated);
 export const getMeetAthletesSyncedAt = promising(meetAthletesSyncedAt);

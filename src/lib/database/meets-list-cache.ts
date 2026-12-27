@@ -60,8 +60,10 @@ export function liveEndDates(currentMeets?: CurrentMeets): CurrentEndDates {
 
 export const listedEndDates = readList.pipe(Effect.map((list) => list?.complete ? endDatesOf(list.meets) : null));
 
+export type SavedEndDate = { endDate?: string; endDateReconciled?: boolean };
+
 export const downloadDates = Effect.fnUntraced(function* (
-  downloads: readonly { meet: string; endDate?: string }[],
+  downloads: readonly (SavedEndDate & { meet: string })[],
   currentMeets?: CurrentMeets,
 ) {
   const live = liveEndDates(currentMeets);
@@ -70,9 +72,14 @@ export const downloadDates = Effect.fnUntraced(function* (
   const cached = covered ? new Map<string, string>() : yield* listedEndDates;
   const known = new Map(initial);
   if (cached?.size) {
-    for (const { meet, endDate } of downloads) {
+    for (const { meet, endDate, endDateReconciled } of downloads) {
       const listed = cached.get(meet);
       if (listed === undefined || known.has(meet)) continue;
+      if (endDateReconciled) {
+        cached.set(meet, endDate ?? '');
+        known.set(meet, endDate ?? '');
+        continue;
+      }
       const savedDay = toMeetCalendarDate(endDate);
       const listedDay = toMeetCalendarDate(listed);
       if (!endDate || !savedDay || !listedDay) {
