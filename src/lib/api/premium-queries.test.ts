@@ -266,6 +266,7 @@ describe('a stored pass', () => {
     const store = memoryStore(pass('kept', NOW + 60_000));
     setAccessPassSource(async () => pass('fresh'), undefined, store);
     setAccessPassSource(async () => pass('other'));
+    await flushPromises();
     await expect(passForRead()).resolves.toBe('other');
   });
 });

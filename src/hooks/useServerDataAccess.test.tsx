@@ -17,12 +17,13 @@ jest.mock("@/lib/authCache", () => {
   return cache;
 });
 const mockStored: { value: { owner: string; pass: string; rotatesAt: number } | null } = { value: null };
+const mockForget = jest.fn(async () => {
+  mockStored.value = null;
+});
 const mockFetchPass = jest.fn(async () => ({ pass: "p1", rotatesAt: Date.now() + 60_000 }));
 jest.mock("@/lib/access-pass", () => {
   const { storage } = jest.requireActual<typeof import("@/lib/device-storage")>("@/lib/device-storage");
-  const forget = storage(async () => {
-    mockStored.value = null;
-  });
+  const forget = storage(() => mockForget());
   return {
     accessPassLoaded: () => jest.requireActual<typeof import("@/lib/effects")>("@/lib/effects").attempting(mockFetchPass),
     storedAccessPassFor: (owner: string) => ({
@@ -275,5 +276,16 @@ describe("the pass kept across restarts", () => {
     render();
     await act(async () => {});
     expect(mockStored.value).toBeNull();
+  });
+
+  it("logs a stored pass it could not forget", async () => {
+    const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
+    const locked = new Error("keychain locked");
+    mockForget.mockRejectedValueOnce(locked);
+    mockSubscription.isSubscribed = false;
+    render();
+    await act(async () => {});
+    expect(warn.mock.calls).toEqual([["[access-pass] Could not forget the stored pass", locked]]);
+    warn.mockRestore();
   });
 });

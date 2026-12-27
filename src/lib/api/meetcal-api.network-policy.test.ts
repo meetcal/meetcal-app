@@ -1,9 +1,11 @@
+import * as Effect from 'effect/Effect';
+
 import { mockIsNetworkAvailable } from '@/test-support/mocked-network';
 import { MeetCalApiError, MeetCalApiTimeoutError } from './meetcal-api';
 import { clearHttpValidatorCache } from './revalidated-reads';
 import { READ_MAX_ATTEMPTS, REQUEST_INACTIVITY_TIMEOUT_MS } from './network-policy';
 import { resetServerClockForTests } from './server-clock';
-import { TransportRequestError, type ApiCall } from './transport';
+import { setApiTransportForTests as setTransport, TransportRequestError, type ApiCall } from './transport';
 import { setApiTransportForTests, type SentCall } from '@/test-support/promised-transport';
 import { resetAccessPassSourceForTests } from './premium-queries';
 import { subscribeTestUser } from '@/test-support/subscriber';
@@ -105,6 +107,20 @@ describe('read retries', () => {
     await jest.advanceTimersByTimeAsync(READ_MAX_ATTEMPTS * REQUEST_INACTIVITY_TIMEOUT_MS + 10_000);
     expect(await pending).toBeInstanceOf(MeetCalApiTimeoutError);
     expect(calls).toHaveLength(READ_MAX_ATTEMPTS);
+  });
+
+  it('retries a read whose transport hit a bug, and reports the bug', async () => {
+    jest.useFakeTimers();
+    const bug = new TypeError('Do not know how to serialize a BigInt');
+    const asked = jest.fn();
+    setTransport((call) => Effect.sync(() => {
+      if (call.kind !== 'clock') asked();
+      throw bug;
+    }), { retryReads: true });
+    const pending = fetchApiClubMeets('Club').catch((error: unknown) => error);
+    await jest.advanceTimersByTimeAsync(10_000);
+    expect(await pending).toBe(bug);
+    expect(asked).toHaveBeenCalledTimes(READ_MAX_ATTEMPTS);
   });
 
   it('does not retry an answer a retry cannot change', async () => {
