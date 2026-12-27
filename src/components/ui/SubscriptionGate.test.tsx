@@ -34,7 +34,6 @@ jest.mock("react-native-purchases", () => ({
     addCustomerInfoUpdateListener: jest.fn(),
     removeCustomerInfoUpdateListener: jest.fn(),
     getAppUserID: jest.fn(async () => "rc_user"),
-    restorePurchases: jest.fn(),
   },
 }));
 

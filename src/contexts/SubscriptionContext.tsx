@@ -13,7 +13,7 @@ import { membershipTagged } from '@/lib/membership-tags';
 import { watchNetworkStatus } from '@/lib/networkUtils';
 import { storeUserId, type StoreEntitlement } from '@/lib/store-entitlement';
 import { planStored, storedStatus } from '@/lib/subscription-cache';
-import { purchasesRestored, subscriptionChecked } from '@/lib/subscription-check';
+import { subscriptionChecked } from '@/lib/subscription-check';
 import {
   confirmedStatus,
   isSubscribedPlan,
@@ -28,7 +28,6 @@ type SubscriptionContextType = {
   isSubscribed: boolean | null;
   subscriptionType: Plan;
   isLoading: boolean;
-  restorePurchases: () => Promise<boolean>;
   recheckSubscription: () => void;
   confirmedEntitlement: ConfirmedEntitlement | null;
 };
@@ -176,18 +175,6 @@ export function SubscriptionProvider({ children }: { children: React.ReactNode }
     setRecheckRequest((count) => count + 1);
   }, []);
 
-  const restorePurchases = useCallback((): Promise<boolean> => {
-    const generation = beginAnswer();
-    setIsLoading(true);
-    return promised(
-      purchasesRestored({
-        currentAccount: () => accountRef.current,
-        publishEntitlement: (entitlement) => publishEntitlement(generation, entitlement),
-        publish: (next) => publish(generation, next),
-      }),
-    );
-  }, [beginAnswer, publish, publishEntitlement]);
-
   const known = status.kind === 'known' && (status.isSubscribed || !isLoading);
   const isSubscribed = known ? status.isSubscribed : null;
   const subscriptionType = known ? status.plan : 'unknown';
@@ -196,11 +183,10 @@ export function SubscriptionProvider({ children }: { children: React.ReactNode }
       isSubscribed,
       subscriptionType,
       isLoading,
-      restorePurchases,
       recheckSubscription,
       confirmedEntitlement,
     }),
-    [isSubscribed, subscriptionType, isLoading, restorePurchases, recheckSubscription, confirmedEntitlement],
+    [isSubscribed, subscriptionType, isLoading, recheckSubscription, confirmedEntitlement],
   );
 
   return (

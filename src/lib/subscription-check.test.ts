@@ -2,7 +2,7 @@ import * as Effect from 'effect/Effect';
 import Purchases from 'react-native-purchases';
 
 import type { StoreEntitlement } from '@/lib/store-entitlement';
-import { purchasesRestored, subscriptionChecked } from '@/lib/subscription-check';
+import { subscriptionChecked } from '@/lib/subscription-check';
 import { UNKNOWN_SUBSCRIPTION, type SubscriptionStatus } from '@/lib/subscription-status';
 import { setConnected } from '@/test-support/network';
 import { promising } from '@/test-support/promising';
@@ -13,7 +13,6 @@ jest.mock('react-native-purchases', () => ({
   default: {
     getAppUserID: jest.fn(),
     getCustomerInfo: jest.fn(),
-    restorePurchases: jest.fn(),
     isAnonymous: jest.fn(),
     logIn: jest.fn(),
     logOut: jest.fn(),
@@ -36,7 +35,6 @@ const answers = {
 };
 const firstCheck = { ...answers, account: 'user_a', isCurrent: () => true, confirmed: null, shownMeanwhile: null };
 const check = promising(subscriptionChecked);
-const restore = () => promising(purchasesRestored)({ ...answers, currentAccount: () => 'user_a' });
 
 const quarterly = { plan: 'quarterly', confirmation: { appUserId: 'user_a', isSubscribed: true } };
 const free = { plan: 'free', confirmation: { appUserId: 'user_a', isSubscribed: false } };
@@ -124,31 +122,5 @@ describe('a check', () => {
     expect(published).toEqual([
       { plan: 'quarterly', confirmation: { appUserId: null, isSubscribed: true, simulated: true } },
     ]);
-  });
-});
-
-describe('a restore', () => {
-  it.each([
-    ['a subscription', 'meetcal_quarterly', quarterly, true],
-    ['nothing', null, free, false],
-  ])('that finds %s says so', async (_case, product, entitlement, isSubscribed) => {
-    store.restorePurchases.mockResolvedValue(infoFor(product));
-    await expect(restore()).resolves.toBe(isSubscribed);
-    expect(published).toEqual([entitlement]);
-  });
-
-  it('belongs to nobody while the store cannot name its user', async () => {
-    store.getAppUserID.mockRejectedValue(down);
-    store.restorePurchases.mockResolvedValue(infoFor('meetcal_quarterly'));
-    await expect(restore()).resolves.toBe(false);
-    expect(published).toEqual([UNKNOWN_SUBSCRIPTION]);
-    expect(console.error).not.toHaveBeenCalled();
-  });
-
-  it('reports a store that refuses, and falls back to the stored plan', async () => {
-    store.restorePurchases.mockRejectedValue(down);
-    await expect(restore()).resolves.toBe(false);
-    expect(published).toEqual([UNKNOWN_SUBSCRIPTION]);
-    expect(console.error).toHaveBeenCalledWith('Failed to restore purchases:', down);
   });
 });
