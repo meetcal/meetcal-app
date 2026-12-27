@@ -86,10 +86,11 @@ describe('a check', () => {
   });
 
   it.each([
-    ['stays on another user', 'user_b'],
-    ['cannot name its user', ''],
-  ])('publishes no plan while the store %s', async (_case, storeUser) => {
-    store.getAppUserID.mockResolvedValue(storeUser);
+    ['stays on another user', () => store.getAppUserID.mockResolvedValue('user_b')],
+    ['names no user', () => store.getAppUserID.mockResolvedValue('')],
+    ['fails to say who its user is', () => store.getAppUserID.mockRejectedValue(down)],
+  ])('publishes no plan while the store %s', async (_case, breakIt) => {
+    breakIt();
     store.logIn.mockResolvedValue({ customerInfo: infoFor(null), created: false });
     await check(firstCheck);
     expect(published).toEqual([UNKNOWN_SUBSCRIPTION]);
