@@ -191,7 +191,7 @@ In a Claude cloud session (`CLAUDE_CODE_REMOTE=true`), these rules replace the m
 
 ## Device testing
 
-A change that affects app behavior is done when it has run on a device and, for a UI change, its screenshots are in your chat reply. The `device-testing` skill is the procedure: which platforms the change needs (Android for shared behavior, iOS as well for Apple code), which host runs each, getting the code there, showing the screens, and stopping your Metro the moment you are done.
+A change that affects app behavior is done when it has run on a device and, for a UI change, its screenshots are in your chat reply. The `device-testing` skill is the procedure: which platforms the change needs (Android for shared behavior, iOS for Apple code), which host runs each, getting the code there, showing the screens, and stopping your Metro the moment you are done.
 
 ### Simulator lock
 
