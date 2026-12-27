@@ -31,6 +31,7 @@ function publishResolution(online: boolean | null) {
 }
 
 let latest: Observation | null = null;
+let requestFallback: Reachability | null = null;
 let nextStatus = Deferred.makeUnsafe<Reachability>();
 const checks: Flights<Reachability | null, never> = new Map();
 const confirmations: Flights<boolean | null, never> = new Map();
@@ -47,6 +48,7 @@ function forgetConfirmation(status: Reachability) {
 
 function remember(status: Reachability): Reachability {
   latest = { status, checkedAt: Date.now() };
+  requestFallback = status;
   if (status !== 'online') forgetConfirmation(status);
   publishResolution(observed(status));
   return status;
@@ -78,10 +80,12 @@ const pendingReports = new WeakMap<NetInfoState, Deferred.Deferred<boolean>>();
 const staleReports = new WeakSet<NetInfoState>();
 let reportGeneration = 0;
 let lastPending: Deferred.Deferred<boolean> | null = null;
+let receiving: { state: NetInfoState; decision: Deferred.Deferred<boolean> } | null = null;
 
 function supersedePendingReports() {
   reportGeneration += 1;
   lastPending = null;
+  receiving = null;
 }
 
 function acceptStatus(state: NetInfoState) {
@@ -90,23 +94,35 @@ function acceptStatus(state: NetInfoState) {
 }
 
 addEventListener((state) => {
-  const superseded = [...nativeReads.values()].map(({ details }) => details).filter((read) => read.event !== nextStatus);
-  if (!superseded.length) {
+  if (receiving) {
+    pendingReports.delete(receiving.state);
+    staleReports.add(receiving.state);
+    receiving.state = state;
+    pendingReports.set(state, receiving.decision);
+    return;
+  }
+  if (!nativeReads.size) {
     supersedePendingReports();
     return acceptStatus(state);
   }
+  const superseded = [...nativeReads.values()].map(({ details }) => details).filter((read) => read.event !== nextStatus);
   const current = reportGeneration;
   const decision = Deferred.makeUnsafe<boolean>();
+  const batch = { state, decision };
+  receiving = batch;
   lastPending = decision;
   pendingReports.set(state, decision);
-  Effect.runFork(Effect.sleep(0).pipe(Effect.map(() => {
-    const fresh = reportGeneration === current && !superseded.some((read) => read.answer === state);
+  Effect.runFork(Effect.gen(function* () {
+    yield* Effect.promise(() => Promise.resolve());
+    if (receiving === batch) receiving = null;
+    if (superseded.length) yield* Effect.sleep(0);
+    const fresh = reportGeneration === current && !superseded.some((read) => read.answer === batch.state);
     if (lastPending === decision) lastPending = null;
-    pendingReports.delete(state);
-    if (fresh) acceptStatus(state);
-    else staleReports.add(state);
+    pendingReports.delete(batch.state);
+    if (fresh) acceptStatus(batch.state);
+    else staleReports.add(batch.state);
     Deferred.doneUnsafe(decision, Effect.succeed(fresh));
-  })));
+  }));
 });
 
 const refreshSample = (event: typeof nextStatus) => Effect.withFiber(({ context }) => {
@@ -131,6 +147,12 @@ const checked = (event: Deferred.Deferred<Reachability>) =>
     Effect.raceFirst(Deferred.await(event)),
     Effect.timeout(REACHABILITY_TIMEOUT_MS),
     Effect.map((status) => (event === nextStatus ? remember(status ?? 'unknown') : latest?.status ?? 'unknown')),
+    Effect.tapCause(() => Effect.sync(() => {
+      if (event !== nextStatus || !latest) return;
+      latest = null;
+      forgetConfirmation('unknown');
+      publishResolution(null);
+    })),
     Effect.ensuring(Effect.sync(() => {
       if (event === nextStatus) nextStatus = Deferred.makeUnsafe<Reachability>();
     })),
@@ -152,7 +174,7 @@ const networkStatus = Effect.suspend(() =>
   lastPending ? Effect.andThen(Deferred.await(lastPending), sampledStatus) : sampledStatus,
 );
 
-const available = (status: Reachability | null) => (status ?? latest?.status) !== 'offline';
+const available = (status: Reachability | null) => (status ?? requestFallback) !== 'offline';
 const confirmed = () => confirmedAt !== null && recent(confirmedAt);
 
 export const networkAvailable = networkStatus.pipe(Effect.map(available));
@@ -187,6 +209,7 @@ AppState.addEventListener('change', (state) => {
   if (state !== 'active') return;
   supersedePendingReports();
   latest = null;
+  requestFallback = null;
   forgetConfirmation('unknown');
   releaseChecks('unknown');
   publishResolution(null);
@@ -202,7 +225,7 @@ function listen(report: (status: Reachability) => void, initial: Effect.Effect<v
     const pending = pendingReports.get(state);
     if (!pending) return report(reachability(state));
     Effect.runFork(Deferred.await(pending).pipe(Effect.map((fresh) => {
-      if (listening && fresh) report(reachability(state));
+      if (listening && fresh && !staleReports.has(state)) report(reachability(state));
     })));
   };
   const subscribed = Effect.acquireRelease(
@@ -260,7 +283,7 @@ export function reconnectRefetchDelayMs(random: () => number = Math.random): num
 export type ReconnectOptions = { jitter?: boolean };
 
 export function onReconnect(listener: () => void, { jitter = true }: ReconnectOptions = {}): () => void {
-  let wasConnected: boolean | null = null;
+  let wasConnected: boolean | null = requestFallback === null ? null : available(requestFallback);
   let waiting: Fiber.Fiber<void, unknown> | null = null;
   const retry = Effect.sync(() => {
     waiting = null;

@@ -8,7 +8,7 @@ import { useAuthGuard } from "@/hooks/useAuthGuard";
 import { setApiTransportForTests } from "@/lib/api/transport";
 import { getCachedAuthState } from "@/lib/authCache";
 import { promised } from "@/lib/effects";
-import { networkObserved } from "@/lib/networkUtils";
+import { networkAvailable, networkObserved } from "@/lib/networkUtils";
 import { deferred, flushEffects } from "@/test-support/async";
 import { setConnected } from "@/test-support/network";
 
@@ -85,6 +85,21 @@ it("withdraws offline permissions throughout a stalled and then rejected foregro
   await act(async () => setConnected(false));
   expect(owner.canEdit).toBe(true);
   expect(guard.authState).toBe(true);
+});
+
+it("withdraws expired offline permission on a failed refresh without losing the ordinary request fallback", async () => {
+  const now = jest.spyOn(Date, "now").mockReturnValue(0);
+  await startOffline();
+  now.mockReturnValue(5000);
+  const check = jest.mocked(refresh).mockClear().mockRejectedValue(new Error("no signal"));
+  await act(async () => {
+    await expect(Promise.all([promised(networkAvailable), promised(networkObserved)])).resolves.toEqual([false, null]);
+  });
+  await flushEffects();
+  expectReadOnly();
+  expect(check.mock.calls.length).toBeLessThanOrEqual(2);
+  await act(async () => setConnected(false));
+  expect(owner.canEdit).toBe(true);
 });
 
 it.each(["another screen", "a guarded action"])("shares recovery on the same connection after a retry from %s", async (trigger) => {
