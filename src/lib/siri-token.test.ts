@@ -156,6 +156,11 @@ describe("syncSiriToken", () => {
     expect(revoked).toHaveBeenCalledWith("jwt-old");
     expect(console.warn).toHaveBeenCalledWith("[siri-token] could not update the Siri token", locked);
     expect(siriTokenIssued).not.toHaveBeenCalled();
+    expect(stored()?.tokenId).toBe("old");
+
+    await syncSiriToken(state(), clock);
+    expect(stored()?.tokenId).toBe("t1");
+    expect(revoked).toHaveBeenCalledTimes(1);
   });
 
   it("does not replace a token when the keychain cannot be read", async () => {
