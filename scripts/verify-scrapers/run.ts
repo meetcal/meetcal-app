@@ -1,19 +1,22 @@
+import * as Effect from 'effect/Effect';
+
 import type { TableNames } from '../../convex/_generated/dataModel';
 import { DAY_MS, isoDateOf } from '../../convex/lib/dates';
 import { errorMessage } from '../../convex/lib/errors';
 import { WATCHED_PAGES } from '../../convex/scrapers/parse/watchedPages';
+import { attempt, attemptAsync, ScriptError } from '../effects/script-error';
 import { brokenLinkCheck, brokenPdfChecks, emptiedStartListChecks, failureChecks, fallbackChecks, missingFileChecks, refusedRequestChecks, rowChecks, unavailableChecks, unreadChecks, type VerifiedRows } from './checks';
 import { documentReport, documentsOf, noLongerRead, pairedWithOld, type SourceDocument } from './documents';
 import { cronRunOf, VERIFIED_JOBS, type Federation, type VerifiedTable } from './jobs';
 import { memoryConvex, type StoredRow, type TableRows } from './memory-convex';
-import { installSourceNetwork, replayTransport, type Exchange, type Transport } from './network';
+import { replayTransport, sourceRequests, withSourceNetwork, type Exchange, type Transport } from './network';
 import { recordChanges } from './record-diff';
 import { verdictOf, type Check, type DocumentReport, type JobReport, type RecordChange } from './report';
 
 const RECENT_CHANGE_DAYS = 7;
 const LINK_CHECKS_AT_ONCE = 6;
 const LINK_TIMEOUT_MS = 30_000;
-const SETTINGS_THAT_SEND_EMAIL = ['URLWATCH_EMAIL', 'ALERT_EMAIL'];
+const SETTINGS_THAT_SEND_EMAIL: ReadonlySet<string> = new Set(['URLWATCH_EMAIL', 'ALERT_EMAIL']);
 const DATED_TABLES: ReadonlySet<TableNames> = new Set(['meets']);
 
 const verifiedJob = (job: string) => {
@@ -33,33 +36,48 @@ export type JobRun = { rows: VerifiedRows; exchanges: Exchange[]; refused: strin
 
 type RunOptions = { seed: TableRows; transport: Transport; only?: readonly string[] | null; allowShrink?: boolean };
 
-export async function runJob(job: string, { seed, transport, only = null, allowShrink = false }: RunOptions): Promise<JobRun> {
-  const run = cronRunOf(job, only);
-  const needed = Object.fromEntries(tablesFor([job]).map((table) => [table, seed[table] ?? []]));
-  for (const setting of SETTINGS_THAT_SEND_EMAIL) delete process.env[setting];
-  const convex = await memoryConvex(needed, allowShrink ? { allowShrink } : {});
+const withoutEmails = <A, E>(work: Effect.Effect<A, E>) =>
+  Effect.acquireUseRelease(
+    Effect.sync(() => {
+      const saved = Object.fromEntries(Object.entries(process.env).filter(([key]) => SETTINGS_THAT_SEND_EMAIL.has(key)));
+      for (const key of SETTINGS_THAT_SEND_EMAIL) delete process.env[key];
+      return saved;
+    }),
+    () => work,
+    (saved) => Effect.sync(() => {
+      for (const key of SETTINGS_THAT_SEND_EMAIL) delete process.env[key];
+      Object.assign(process.env, saved);
+    }),
+  );
+
+export const runJob = Effect.fnUntraced(function* (job: string, { seed, transport, only = null, allowShrink = false }: RunOptions) {
+  const run = yield* attempt(() => cronRunOf(job, only));
+  const tables = yield* attempt(() => tablesFor([job]));
+  const needed = Object.fromEntries(tables.map((table) => [table, seed[table] ?? []]));
+  const convex = yield* memoryConvex(needed, allowShrink ? { allowShrink } : {});
   const { writes } = verifiedJob(job);
-  const scopedRows = async () => {
+  const scopedRows = Effect.gen(function* () {
     const scoped = new Map<VerifiedTable, StoredRow[]>();
-    for (const [table, isOurs] of Object.entries(writes) as [VerifiedTable, (row: StoredRow) => boolean][]) scoped.set(table, (await convex.rows(table)).filter(isOurs));
+    for (const [table, isOurs] of Object.entries(writes) as [VerifiedTable, (row: StoredRow) => boolean][]) {
+      const rows = yield* convex.rows(table);
+      scoped.set(table, rows.filter(isOurs));
+    }
     return scoped;
-  };
-  const before = await scopedRows();
-  const network = installSourceNetwork(transport);
-  let result: unknown;
-  let failure: JobRun['failure'] = null;
-  try {
-    result = await run(convex.runAction);
-  } catch (error) {
-    failure = { error };
-  } finally {
-    network.restore();
-  }
-  const after = await scopedRows();
+  });
+  const before = yield* scopedRows;
+  const { exchanges, refused, outcome } = yield* withSourceNetwork(transport, ({ exchanges, refused }) =>
+    withoutEmails(attemptAsync(() => run(convex.runAction))).pipe(
+      Effect.result,
+      Effect.map((outcome) => ({ exchanges, refused, outcome })),
+    ),
+  );
+  const after = yield* scopedRows;
   const rows: VerifiedRows = {};
   for (const table of writtenTables(job)) rows[table] = { before: before.get(table) ?? [], after: after.get(table) ?? [] };
-  return { rows, exchanges: network.exchanges, refused: network.refused, result, failure };
-}
+  const result = outcome._tag === 'Success' ? outcome.success : undefined;
+  const failure = outcome._tag === 'Failure' ? { error: outcome.failure.cause } : null;
+  return { rows, exchanges, refused, result, failure } satisfies JobRun;
+});
 
 const textOf = (row: StoredRow | undefined, field: string) => (typeof row?.[field] === 'string' ? row[field] : '');
 
@@ -96,31 +114,26 @@ function watchedPdfLinks(pages: readonly StoredRow[], federations: readonly Fede
   return { links: [...new Set(links)], checks: found.filter(({ address }) => address === null).map(({ href, page }) => brokenLinkCheck(href, page)) };
 }
 
-async function linkExchanges(urls: readonly string[], transport: Transport): Promise<Exchange[]> {
-  const waiting = [...urls];
-  const exchanges: Exchange[] = [];
-  const network = installSourceNetwork(transport);
-  const worker = async () => {
-    for (let url = waiting.shift(); url !== undefined; url = waiting.shift()) {
-      await fetch(url, { signal: AbortSignal.timeout(LINK_TIMEOUT_MS) }).then((response) => response.arrayBuffer()).catch(() => null);
-    }
-  };
-  try {
-    await Promise.all(Array.from({ length: LINK_CHECKS_AT_ONCE }, worker));
-    exchanges.push(...network.exchanges);
-  } finally {
-    network.restore();
-  }
-  return exchanges;
-}
+const linkChecks = Effect.fnUntraced(function* (urls: readonly string[], transport: Transport) {
+  const { exchanges, refused, send } = sourceRequests((request) => transport(request).pipe(
+    Effect.timeout(LINK_TIMEOUT_MS),
+    Effect.catchTag('TimeoutError', (cause) => Effect.fail(new ScriptError({ message: cause.message, cause }))),
+  ));
+  yield* Effect.forEach(
+    urls,
+    (url) => Effect.result(send({ method: 'GET', url, body: null, headers: {} })),
+    { concurrency: LINK_CHECKS_AT_ONCE, discard: true },
+  );
+  return [...refusedRequestChecks(refused), ...brokenPdfChecks(exchanges)];
+});
 
 const wasRefused = (checks: readonly Check[]) => checks.some((check) => check.kind === 'write-refused');
 
-async function rowsWithoutRefusal(job: string, first: JobRun, options: RunOptions): Promise<VerifiedRows | null> {
-  const again = await runJob(job, { ...options, transport: replayTransport(first.exchanges), allowShrink: true });
+const rowsWithoutRefusal = Effect.fnUntraced(function* (job: string, first: JobRun, options: RunOptions) {
+  const again = yield* runJob(job, { ...options, transport: replayTransport(first.exchanges), allowShrink: true });
   const stillFails = again.failure !== null && /ArgumentValidationError|Validator error/.test(errorMessage(again.failure.error));
   return stillFails ? null : again.rows;
-}
+});
 
 export type Baseline = { label: string; documents: readonly SourceDocument[] };
 
@@ -141,14 +154,14 @@ export function jobNotVerified(job: string, error: unknown): JobReport {
   return { job, label, federations: [...federations], verdict: 'problems', durationMs: 0, checks, tables: [], showsRefusedChanges: false, changes: [], documents: [] };
 }
 
-export async function verifyJob(job: string, { seed, transport, federations, only = null, baseline, now = Date.now() }: VerifyOptions): Promise<VerifiedJobRun> {
+export const verifyJob = Effect.fnUntraced(function* (job: string, { seed, transport, federations, only = null, baseline, now = Date.now() }: VerifyOptions) {
   const started = performance.now();
-  const { label, federations: jobFederations } = verifiedJob(job);
-  const run = await runJob(job, { seed, transport, only });
+  const { label, federations: jobFederations } = yield* attempt(() => verifiedJob(job));
+  const run = yield* runJob(job, { seed, transport, only });
   const { rows, exchanges, refused, result, failure } = run;
   const readChecks = failure ? failureChecks(failure.error) : [...(rows.watched_pages ? [] : unavailableChecks(exchanges)), ...unreadChecks(result, exchanges, only)];
   const checks = [...readChecks, ...emptiedStartListChecks(result, rows.athletes?.before ?? []), ...missingFileChecks(job, result, rows.qualifying_totals?.before ?? []), ...refusedRequestChecks(refused), ...fallbackChecks(job, exchanges)];
-  const allowedRows = wasRefused(checks) ? await rowsWithoutRefusal(job, run, { seed, transport, only }) : null;
+  const allowedRows = wasRefused(checks) ? yield* rowsWithoutRefusal(job, run, { seed, transport, only }) : null;
   const comparedRows = allowedRows ?? rows;
   const changes: RecordChange[] = [];
   const documents: SourceDocument[] = [];
@@ -156,12 +169,12 @@ export async function verifyJob(job: string, { seed, transport, federations, onl
   if (rows.watched_pages) {
     const pages = watchedPageReports(rows.watched_pages, federations, now);
     const pdfs = watchedPdfLinks(rows.watched_pages.after, federations);
-    checks.push(...pages.checks, ...pdfs.checks, ...brokenPdfChecks(await linkExchanges(pdfs.links, transport)));
+    checks.push(...pages.checks, ...pdfs.checks, ...(yield* linkChecks(pdfs.links, transport)));
     documentReports.push(...pages.documents);
   } else {
     checks.push(...rowChecks(rows, now), ...brokenPdfChecks(exchanges));
     for (const table of writtenTables(job)) changes.push(...recordChanges(table, comparedRows[table]?.before ?? [], comparedRows[table]?.after ?? []));
-    documents.push(...(await documentsOf(exchanges)));
+    documents.push(...(yield* documentsOf(exchanges)));
     documentReports.push(...pairedWithOld(documents, baseline?.documents ?? []).map((pair) => documentReport(pair.now, pair.before, baseline?.label ?? null)));
     if (only === null && readChecks.length === 0) {
       documentReports.push(...noLongerRead(documents, baseline?.documents ?? []).map((gone) => documentReport({ ...gone, title: `${gone.title} (no longer read)`, lines: [] }, gone, baseline?.label ?? null)));
@@ -192,5 +205,5 @@ export async function verifyJob(job: string, { seed, transport, federations, onl
       changes,
       documents: documentReports,
     },
-  };
-}
+  } satisfies VerifiedJobRun;
+});

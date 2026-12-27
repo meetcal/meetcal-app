@@ -1,3 +1,5 @@
+import * as Effect from 'effect/Effect';
+
 import { UNBLOCK_URL } from '../../convex/scrapers/lib/browserless';
 import { NEW_ENGLAND_ACCESS_TOKENS_URL } from '../../convex/scrapers/parse/wso/newEngland';
 import { documentReport, documentsOf, noLongerRead, pairedWithOld, type SourceDocument } from './documents';
@@ -8,12 +10,12 @@ const read = (url: string, body: string): Exchange => ({ method: 'GET', url, bod
 const document = (url: string, ...lines: string[]): SourceDocument => ({ key: url, url, title: url, lines });
 
 it('reads HTML, JSON and CSV answers as lines of text', async () => {
-  const documents = await documentsOf([
+  const documents = await Effect.runPromise(documentsOf([
     read('https://a.test/page', '<html><body><h1>Events</h1><p>May 1 &amp; 2</p><script>x()</script></body></html>'),
     read('https://a.test/data', '{"rows":[{"name":"Open","html":"<p>Soon</p>"}]}'),
     read('https://a.test/sheet?gid=7', 'Class,Total\r\n55,200'),
     { method: 'GET', url: 'https://a.test/none', body: null, response: null },
-  ]);
+  ]));
   expect(documents.map(({ title, lines }) => ({ title, lines }))).toEqual([
     { title: 'a.test, page', lines: ['Events', 'May 1 & 2'] },
     { title: 'a.test, data', lines: ['rows[0].html:', 'Soon', 'rows[0].name: Open'] },
@@ -60,7 +62,7 @@ it('names the rows a sync adds, updates and removes, field by field', () => {
 
 it('sees a change at the end of a very long line', async () => {
   const paragraph = (total: number) => read('https://a.test/page', `<p>${'word '.repeat(150)}Total ${total}</p>`);
-  const [[before], [now]] = [await documentsOf([paragraph(200)]), await documentsOf([paragraph(205)])];
+  const [[before], [now]] = [await Effect.runPromise(documentsOf([paragraph(200)])), await Effect.runPromise(documentsOf([paragraph(205)]))];
   expect(documentReport(now!, before!, 'Earlier')).toMatchObject({ added: 1, removed: 1 });
 });
 
@@ -71,18 +73,18 @@ it('names the documents a run no longer reads', () => {
 });
 
 it('reads an address with a stray percent sign, hides email addresses and phone numbers but not lifts, and leaves out a site token', async () => {
-  const documents = await documentsOf([read('https://a.test/Totals%202027%.csv', 'Ask jo@club.org or (514) 555-0100, tel:+15145550100\nSmith 100 120 2025'), read(NEW_ENGLAND_ACCESS_TOKENS_URL, '{"token":"secret"}')]);
+  const documents = await Effect.runPromise(documentsOf([read('https://a.test/Totals%202027%.csv', 'Ask jo@club.org or (514) 555-0100, tel:+15145550100\nSmith 100 120 2025'), read(NEW_ENGLAND_ACCESS_TOKENS_URL, '{"token":"secret"}')]));
   expect(documents.map(({ title, lines }) => [title, lines])).toEqual([['a.test, Totals%202027%.csv', ['Ask (email address) or (phone number), tel:(phone number)', 'Smith 100 120 2025']]]);
 });
 
 it('keeps every page read through the one Browserless address', async () => {
   const unblocked = (url: string): Exchange => ({ ...read(UNBLOCK_URL, `{"content":"<p>${url}</p>"}`), method: 'POST', body: JSON.stringify({ url }) });
-  const documents = await documentsOf([unblocked('https://iwf.sport/men'), unblocked('https://iwf.sport/women')]);
+  const documents = await Effect.runPromise(documentsOf([unblocked('https://iwf.sport/men'), unblocked('https://iwf.sport/women')]));
   expect(documents.map(({ url }) => url)).toEqual(['https://iwf.sport/men', 'https://iwf.sport/women']);
 });
 
 it('compares each page of a POST that names its page in the body with the same page', async () => {
   const page = (offset: number): Exchange => ({ ...read('https://a.test/query', `record ${offset}`), method: 'POST', body: JSON.stringify({ offset }) });
-  const documents = await documentsOf([page(0), page(100)]);
+  const documents = await Effect.runPromise(documentsOf([page(0), page(100)]));
   expect(pairedWithOld(documents, documents).map(({ now, before }) => now === before)).toEqual([true, true]);
 });
