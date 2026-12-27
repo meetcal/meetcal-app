@@ -4,10 +4,12 @@ import { act, type ReactTestRenderer } from "react-test-renderer";
 import { AutoUnsaveSetting } from "@/components/profile/AutoUnsaveSetting";
 import { mockFetchUserPreferences, mockPatchAutoUnsave } from "@/test-support/mocked-user-preferences";
 import { type SubscriptionAnswer, subscriptionAnswer } from "@/test-support/subscription-answer";
+import { showToast } from "@/lib/toast";
 import { itemAt } from "@/test-support/checked-access";
 import { flushEffects } from "@/test-support/async";
 import { renderTree } from "@/test-support/render";
 
+const mockGetToken = jest.fn(async (): Promise<string | null> => "token");
 jest.mock("@/lib/toast", () => ({ showToast: jest.fn() }));
 const mockRequireAuth = jest.fn(() => true);
 jest.mock("@/hooks/useAuthGuard", () => ({ useAuthGuard: () => ({ requireAuth: mockRequireAuth }) }));
@@ -17,7 +19,7 @@ let mockSubscription: SubscriptionAnswer;
 jest.mock("@/contexts/SubscriptionContext", () => ({ useSubscription: () => mockSubscription }));
 jest.mock("@clerk/expo", () => {
   const user = { id: "user_1" };
-  const getToken = async () => "token";
+  const getToken = () => mockGetToken();
   return {
     useUser: () => ({ user }),
     useAuth: () => ({ getToken }),
@@ -115,5 +117,65 @@ describe("AutoUnsaveSetting", () => {
 
     expect(theSwitch(renderer).props.value).toBe(true);
     expect(theSwitch(renderer).props.disabled).toBe(false);
+  });
+
+  it.each(["the read fails", "Clerk has no token", "the answer hits a bug"])("shows that the setting could not be loaded when %s", async (why) => {
+    const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
+    if (why === "the read fails") mockFetchUserPreferences.mockRejectedValueOnce(new Error("offline"));
+    else if (why === "Clerk has no token") mockGetToken.mockResolvedValueOnce(null);
+    else mockFetchUserPreferences.mockResolvedValueOnce(null as never);
+    mockSubscription = subscriptionAnswer("granted");
+    const renderer = renderTree(<AutoUnsaveSetting />);
+    await flushEffects();
+    expect(JSON.stringify(renderer.toJSON())).toContain("Couldn't load this setting");
+    expect(theSwitch(renderer).props.disabled).toBe(true);
+    expect(warn).toHaveBeenCalledWith("Failed to load auto-unsave preference:", expect.any(Error));
+  });
+
+  it("shows what the server stored, not what was asked", async () => {
+    mockPatchAutoUnsave.mockResolvedValueOnce({ auto_unsave_started_sessions: false });
+    const renderer = await mount("granted", false);
+    await act(async () => theSwitch(renderer).props.onValueChange(true));
+    await flushEffects();
+    expect(theSwitch(renderer).props.value).toBe(false);
+  });
+
+  it("puts the switch back after a bug in reading the answer", async () => {
+    jest.spyOn(console, "error").mockImplementation(() => {});
+    mockPatchAutoUnsave.mockResolvedValueOnce(null as never);
+    const renderer = await mount("granted", false);
+    await act(async () => theSwitch(renderer).props.onValueChange(true));
+    await flushEffects();
+    expect(theSwitch(renderer).props).toMatchObject({ value: false, disabled: false });
+    expect(showToast).toHaveBeenCalledTimes(1);
+  });
+
+  it("puts the switch back and says so when the change is not saved, then takes another tap", async () => {
+    const error = jest.spyOn(console, "error").mockImplementation(() => {});
+    const failure = new Error("offline");
+    mockPatchAutoUnsave.mockRejectedValueOnce(failure);
+    const renderer = await mount("granted", false);
+    await act(async () => theSwitch(renderer).props.onValueChange(true));
+    await flushEffects();
+    expect(theSwitch(renderer).props.value).toBe(false);
+    expect(error).toHaveBeenCalledWith("Error updating auto-unsave setting:", failure);
+    expect(showToast).toHaveBeenCalledWith({ type: "error", message: "Failed to update auto-remove setting. Please try again." });
+    await act(async () => theSwitch(renderer).props.onValueChange(true));
+    await flushEffects();
+    expect(theSwitch(renderer).props.value).toBe(true);
+  });
+
+  it("leaves the screen alone when the read fails after it closed", async () => {
+    const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
+    warn.mockClear();
+    let fail!: (reason: Error) => void;
+    mockFetchUserPreferences.mockReturnValueOnce(new Promise((_, reject) => { fail = reject; }));
+    mockSubscription = subscriptionAnswer("granted");
+    const renderer = renderTree(<AutoUnsaveSetting />);
+    await flushEffects();
+    await act(async () => renderer.unmount());
+    fail(new Error("offline"));
+    await flushEffects();
+    expect(warn).not.toHaveBeenCalled();
   });
 });

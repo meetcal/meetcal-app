@@ -3,6 +3,8 @@ import { IconSymbol } from "@/components/ui/IconSymbol";
 import { ThemedText } from "@/components/ui/ThemedText";
 import { Radius, Spacing } from "@/constants/Layout";
 import { useAppColors } from "@/hooks/useAppColors";
+import { attempting, bugsAsFailures, thrownError } from "@/lib/effects";
+import { logged } from "@/lib/device-storage";
 import {
   checkMeetSubmissionForm,
   formatDateEntry,
@@ -12,12 +14,14 @@ import {
   MEET_SUBMISSION_PICKER_TYPES,
   meetSubmissionErrorMessage,
   meetSubmissionRequests,
+  meetSubmissionSent,
   MEET_SUBMISSION_SIGN_IN_REQUIRED,
   noMeetSubmissionTries,
-  sendMeetSubmission,
+  type CheckedMeetSubmissionForm,
   type PickedFile,
 } from "@/lib/meet-submission";
 import { useAuth, useUser } from "@clerk/expo";
+import * as Effect from "effect/Effect";
 import * as DocumentPicker from "expo-document-picker";
 import React, { useEffect, useRef, useState } from "react";
 import { Pressable, ScrollView, StyleSheet, TextInput, View } from "react-native";
@@ -32,6 +36,13 @@ function formatSize(bytes: number | null): string {
   if (bytes < 1024 * 1024) return `${Math.max(1, Math.round(bytes / 1024))} KB`;
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
+
+const filesPicked = attempting(() =>
+  DocumentPicker.getDocumentAsync({
+    type: MEET_SUBMISSION_PICKER_TYPES,
+    multiple: true,
+    copyToCacheDirectory: true,
+  }));
 
 type SubmitMeetFormProps = {
   hidden?: boolean;
@@ -57,36 +68,57 @@ export function SubmitMeetForm({ canSend, onDone, bottomInset, hidden }: SubmitM
 
   const isSending = status.kind === "sending";
 
-  const addFiles = async () => {
+  const filesAdded = (result: DocumentPicker.DocumentPickerResult) => {
+    if (result.canceled) return;
+    const picked = result.assets.map((asset) => ({
+      uri: asset.uri,
+      name: asset.name,
+      mimeType: asset.mimeType ?? null,
+      size: typeof asset.size === "number" ? asset.size : null,
+    }));
+    const known = new Set(files.map((file) => file.uri));
+    const next = [...files, ...picked.filter((file) => !known.has(file.uri))];
+    if (next.length > MAX_MEET_SUBMISSION_FILES) setError(`Add at most ${MAX_MEET_SUBMISSION_FILES} files.`);
+    setFiles(next.slice(0, MAX_MEET_SUBMISSION_FILES));
+  };
+
+  const addFiles = () => {
     setError(null);
-    try {
-      const result = await DocumentPicker.getDocumentAsync({
-        type: MEET_SUBMISSION_PICKER_TYPES,
-        multiple: true,
-        copyToCacheDirectory: true,
-      });
-      if (result.canceled) return;
-      const picked = result.assets.map((asset) => ({
-        uri: asset.uri,
-        name: asset.name,
-        mimeType: asset.mimeType ?? null,
-        size: typeof asset.size === "number" ? asset.size : null,
-      }));
-      const known = new Set(files.map((file) => file.uri));
-      const next = [...files, ...picked.filter((file) => !known.has(file.uri))];
-      if (next.length > MAX_MEET_SUBMISSION_FILES) setError(`Add at most ${MAX_MEET_SUBMISSION_FILES} files.`);
-      setFiles(next.slice(0, MAX_MEET_SUBMISSION_FILES));
-    } catch (pickError) {
-      console.warn("Failed to pick meet files:", pickError);
-      setError("Couldn't open your files. Try again.");
-    }
+    Effect.runFork(
+      filesPicked.pipe(
+        Effect.map(filesAdded),
+        bugsAsFailures,
+        Effect.tapError(logged("Failed to pick meet files:", "warn")),
+        Effect.catch(() => Effect.sync(() => setError("Couldn't open your files. Try again."))),
+      ),
+    );
   };
 
   const removeFile = (uri: string) => {
     setFiles((current) => current.filter((file) => file.uri !== uri));
   };
 
-  const send = async () => {
+  const backToEditing = (message: string) => {
+    setError(message);
+    setStatus({ kind: "editing" });
+  };
+
+  const sent = Effect.fnUntraced(function* (form: CheckedMeetSubmissionForm) {
+    const token = yield* attempting(() => getToken());
+    if (!sendingRef.current) return;
+    if (!token || !canSend(token)) return backToEditing(MEET_SUBMISSION_SIGN_IN_REQUIRED);
+    yield* meetSubmissionSent(
+      token,
+      form,
+      user?.primaryEmailAddress?.emailAddress ?? null,
+      triesRef.current,
+      (file, total) => setStatus({ kind: "sending", file, total }),
+      meetSubmissionRequests(() => sendingRef.current && canSend(token)),
+    );
+    setStatus({ kind: "sent" });
+  });
+
+  const send = () => {
     if (sendingRef.current || !canSend()) return;
     const checked = checkMeetSubmissionForm({ meetName, startDate, endDate, files });
     if (!checked.ok) {
@@ -96,30 +128,14 @@ export function SubmitMeetForm({ canSend, onDone, bottomInset, hidden }: SubmitM
     sendingRef.current = true;
     setError(null);
     setStatus({ kind: "sending", file: 0, total: checked.value.files.length });
-    try {
-      const token = await getToken();
-      if (!sendingRef.current) return;
-      if (!token || !canSend(token)) {
-        setError(MEET_SUBMISSION_SIGN_IN_REQUIRED);
-        setStatus({ kind: "editing" });
-        return;
-      }
-      await sendMeetSubmission(
-        token,
-        checked.value,
-        user?.primaryEmailAddress?.emailAddress ?? null,
-        triesRef.current,
-        (file, total) => setStatus({ kind: "sending", file, total }),
-        meetSubmissionRequests(() => sendingRef.current && canSend(token)),
-      );
-      setStatus({ kind: "sent" });
-    } catch (sendError) {
-      console.warn("Failed to send meet submission:", sendError);
-      setError(meetSubmissionErrorMessage(sendError));
-      setStatus({ kind: "editing" });
-    } finally {
-      sendingRef.current = false;
-    }
+    Effect.runFork(
+      sent(checked.value).pipe(
+        bugsAsFailures,
+        Effect.tapError(logged("Failed to send meet submission:", "warn")),
+        Effect.catch((failure) => Effect.sync(() => backToEditing(meetSubmissionErrorMessage(thrownError(failure))))),
+        Effect.ensuring(Effect.sync(() => { sendingRef.current = false; })),
+      ),
+    );
   };
 
   const startOver = () => {

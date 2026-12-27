@@ -1,9 +1,11 @@
 import { useAuth } from "@clerk/expo";
 import { AuthView } from "@clerk/expo/native-components";
 import { router, useLocalSearchParams } from "expo-router";
+import * as Effect from "effect/Effect";
 import { useEffect, useRef } from "react";
 
-import { cacheAuthState } from "@/lib/authCache";
+import { authStateCached } from "@/lib/authCache";
+import { bugsReported } from "@/lib/effects";
 import { paywallRouteFor, recordPremiumIntent } from "@/lib/premium-intent";
 import { returnToOrigin } from "@/utils/returnToOrigin";
 
@@ -21,12 +23,15 @@ export default function SignInScreen() {
     if (!isLoaded || !isSignedIn || hasHandledAuth.current) return;
     hasHandledAuth.current = true;
 
-    void cacheAuthState(true, userId ?? undefined).finally(() => {
+    const screenLeft = Effect.sync(() => {
       returnToOrigin(router, from);
 
       const paywall = recordPremiumIntent({ userId, feature, from });
       if (paywall) router.push(paywallRouteFor(paywall));
     });
+    Effect.runFork(
+      authStateCached(true, userId ?? undefined).pipe(Effect.ensuring(screenLeft), bugsReported("Error finishing the sign-in:")),
+    );
   }, [feature, from, isLoaded, isSignedIn, userId]);
 
   return <AuthView mode="signInOrUp" isDismissible={false} />;

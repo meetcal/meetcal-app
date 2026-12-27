@@ -1,12 +1,16 @@
 import {
   FEEDBACK_EMAIL,
   feedbackMailtoUrl,
-  signOutThenForgetHint,
+  signedOutThenHintForgotten,
   type FeedbackContext,
 } from "@/lib/profile-actions";
+import { attempting, promised } from '@/lib/effects';
 import { itemAt } from '@/test-support/checked-access';
 
-describe("signOutThenForgetHint", () => {
+const signOutThenForgetHint = (signOut: () => Promise<void>, forgetHint: () => Promise<void>) =>
+  promised(signedOutThenHintForgotten(signOut, attempting(forgetHint)));
+
+describe("signedOutThenHintForgotten", () => {
   it("forgets the offline hint only after Clerk's sign-out succeeds", async () => {
     const calls: string[] = [];
     await signOutThenForgetHint(

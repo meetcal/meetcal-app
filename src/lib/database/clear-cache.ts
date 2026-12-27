@@ -12,7 +12,7 @@ import { allAthleteHistoryCleared } from '@/lib/database/athlete-history-clears'
 import { everyMeetCleared } from '@/lib/database/meet-data-clears';
 import { downloadsToRefresh, savedMeetDownloads } from '@/lib/database/downloaded-meet-expiry';
 import { captureClearEpoch } from '@/lib/database/offline-clears';
-import { attempting, promised, thrownError } from '@/lib/effects';
+import { attempting, thrownError } from '@/lib/effects';
 import { totalTally } from '@/lib/device-storage';
 import { networkObserved } from '@/lib/networkUtils';
 
@@ -60,9 +60,8 @@ const cacheClearedAndRefilled = Effect.fnUntraced(function* (deps: ClearCacheDep
   return { status: 'cleared' } satisfies ClearCacheOutcome;
 });
 
-export function clearCachedMeetData(deps: ClearCacheDeps): Promise<ClearCacheOutcome> {
-  return promised(withOfflineBulk('delete', Effect.scoped(cacheClearedAndRefilled(deps)), () => Effect.succeed({ status: 'busy' } satisfies ClearCacheOutcome)));
-}
+export const cachedMeetDataCleared = (deps: ClearCacheDeps) =>
+  withOfflineBulk('delete', Effect.scoped(cacheClearedAndRefilled(deps)), () => Effect.succeed({ status: 'busy' } satisfies ClearCacheOutcome));
 
 export function clearCacheToast(outcome: ClearCacheOutcome): {
   type: 'success' | 'error';

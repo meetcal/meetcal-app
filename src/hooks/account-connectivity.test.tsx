@@ -1,4 +1,4 @@
-import { getCachedAuthState } from "@/test-support/promised-auth";
+import { cacheAuthState, clearAuthCache, getCachedAuthState } from "@/test-support/promised-auth";
 import { fetch as getNetworkState, refresh, type NetInfoState } from "@react-native-community/netinfo";
 import React from "react";
 import { AppState } from "react-native";
@@ -8,8 +8,8 @@ import { useStorageUser } from "@/hooks/saved-sessions/useStorageUser";
 import { useAuthGuard } from "@/hooks/useAuthGuard";
 import { useVerifiedAuthCache } from "@/hooks/useVerifiedAuthCache";
 import { setApiTransportForTests } from "@/lib/api/transport";
-import { cacheAuthState, clearAuthCache } from "@/lib/authCache";
-import { signOutThenForgetHint } from "@/lib/profile-actions";
+import { authCacheCleared } from "@/lib/authCache";
+import { signedOutThenHintForgotten } from "@/lib/profile-actions";
 import { deleteItemAsync, getItemAsync, setItemAsync } from "expo-secure-store";
 import { promised } from "@/lib/effects";
 import { networkAvailable, networkObserved } from "@/lib/networkUtils";
@@ -219,7 +219,7 @@ it("revokes the offline hint even if Clerk drops the live account before sign-ou
   mockAccount = "cached";
   await startOffline();
   const signedOut = deferred<void>();
-  const pending = signOutThenForgetHint(() => signedOut.promise, clearAuthCache);
+  const pending = promised(signedOutThenHintForgotten(() => signedOut.promise, authCacheCleared));
   mockAccount = null;
   await act(async () => tree.update(<Account />));
   await flushEffects();

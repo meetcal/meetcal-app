@@ -1,16 +1,23 @@
-import { useCallback, useRef } from "react";
-import { clearLocalUserData } from "@/lib/account-deletion";
+import * as Effect from "effect/Effect";
+import { useCallback, useMemo, useRef } from "react";
+
+import { localUserDataCleared } from "@/lib/account-deletion";
+import { logged } from "@/lib/device-storage";
+import { bugsAsFailures } from "@/lib/effects";
 
 export function useAccountSheetCleanup() {
   const accountUserId = useRef<string | null>(null);
   const opened = useCallback((userId: string | null | undefined) => {
     accountUserId.current = userId ?? null;
   }, []);
-  const signedOut = useCallback(async () => {
+  const signedOut = useMemo(() => Effect.suspend(() => {
     const userId = accountUserId.current;
     accountUserId.current = null;
-    if (!userId) return;
-    await clearLocalUserData(userId).catch((error) => console.error("Error clearing the deleted account's data:", error));
-  }, []);
+    if (!userId) return Effect.void;
+    return localUserDataCleared(userId).pipe(
+      bugsAsFailures,
+      Effect.catch(logged("Error clearing the deleted account's data:")),
+    );
+  }), []);
   return { opened, signedOut };
 }

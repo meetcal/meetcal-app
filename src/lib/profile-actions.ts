@@ -1,14 +1,17 @@
-export async function signOutThenForgetHint(
-  signOut: () => Promise<unknown>,
-  forgetHint: () => Promise<void>,
-): Promise<void> {
-  await signOut();
-  try {
-    await forgetHint();
-  } catch (error) {
-    console.warn("[Profile] Signed out, but the offline sign-in hint was not cleared", error);
-  }
-}
+import * as Effect from "effect/Effect";
+
+import { logged } from "@/lib/device-storage";
+import { attempting, bugsAsFailures } from "@/lib/effects";
+
+export const signedOutThenHintForgotten = <E>(signOut: () => Promise<unknown>, hintForgotten: Effect.Effect<void, E>) =>
+  attempting(signOut).pipe(
+    Effect.andThen(
+      hintForgotten.pipe(
+        bugsAsFailures,
+        Effect.catch(logged("[Profile] Signed out, but the offline sign-in hint was not cleared", "warn")),
+      ),
+    ),
+  );
 
 export const FEEDBACK_EMAIL = "maddisen@meetcal.app";
 const FEEDBACK_SUBJECT = "MeetCal App Feedback";

@@ -1,4 +1,4 @@
-import { generateMeetSubmissionUploadUrl, submitMeet } from '@/lib/api/meet-submissions-api';
+import { generateMeetSubmissionUploadUrl, submitMeet } from '@/test-support/promised-submission';
 import { isolateApiTests } from '@/test-support/api-test-state';
 import { installTransport } from '@/test-support/recording-transport';
 

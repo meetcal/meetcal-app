@@ -7,7 +7,8 @@ import {
   getOfflineActivity,
   resetOfflineActivityForTests,
 } from "@/lib/database/offline-activity";
-import { clearCachedMeetData, clearCacheToast } from "@/lib/database/clear-cache";
+import { cachedMeetDataCleared, clearCacheToast } from "@/lib/database/clear-cache";
+import { promising } from "@/test-support/promising";
 import { MEETS_LIST_CACHE_KEY, meetsListSaved } from "@/lib/database/meets-list-cache";
 import { withDownloadDates } from "@/lib/database/meet-downloads-registry";
 import { promised } from "@/lib/effects";
@@ -39,6 +40,8 @@ const HISTORY_KEY = "meetcal_athlete_history_Jane Doe";
 async function seedDownloads(): Promise<void> {
   await AsyncStorage.setItem(HISTORY_KEY, "blob");
 }
+
+const clearCachedMeetData = promising(cachedMeetDataCleared);
 
 function deps(overrides: Partial<Parameters<typeof clearCachedMeetData>[0]> = {}) {
   return {

@@ -3,7 +3,7 @@ import * as Effect from 'effect/Effect';
 import { bestsKey } from '@/lib/athletes';
 import { readWireFixture, wireAnswer, type WireAnswer } from '../../../convex-tests/wireFixture';
 import { clubMeetStatsFromApi } from '@/lib/database/fetch-club-stats';
-import { generateMeetSubmissionUploadUrl, submitMeet } from './meet-submissions-api';
+import { generateMeetSubmissionUploadUrl, submitMeet } from '@/test-support/promised-submission';
 import { yearBestsOf } from './results-api';
 import { clearHttpValidatorCache } from './revalidated-reads';
 import type { SavedSessionWriteRevision } from './saved-sessions-api';

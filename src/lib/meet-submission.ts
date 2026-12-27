@@ -1,7 +1,13 @@
+import * as Data from 'effect/Data';
+import * as Effect from 'effect/Effect';
+import * as Result from 'effect/Result';
 import { File } from 'expo-file-system';
-import { generateMeetSubmissionUploadUrl, submitMeet, type MeetSubmissionBody } from '@/lib/api/meet-submissions-api';
-import { MeetCalApiError, MeetCalApiTimeoutError } from '@/lib/api/meetcal-api';
+
+import { meetSubmissionUploadUrl, meetSubmitted, type MeetSubmissionBody } from '@/lib/api/meet-submissions-api';
+import { MeetCalApiError, MeetCalApiTimeoutError, type ReadFailure } from '@/lib/api/meetcal-api';
 import { startInactivityTimer, type InactivityTimer } from '@/lib/api/network-policy';
+import { decoding } from '@/lib/device-storage';
+import { attempting, bugsAsFailures, type AttemptFailed } from '@/lib/effects';
 import { isRecord } from '@/lib/is-record';
 import { isRealCalendarDay } from '@/utils/timezone';
 
@@ -136,24 +142,25 @@ export function checkMeetSubmissionForm(
   return { ok: true, value: { meetName, startDate, endDate, files: form.files.map((file) => ({ ...file, name: file.name.trim() })) } };
 }
 
-export class MeetSubmissionUploadError extends Error {
-  constructor(message: string) {
-    super(message);
-    this.name = 'MeetSubmissionUploadError';
-  }
-}
+export class MeetSubmissionUploadError extends Data.TaggedError('MeetSubmissionUploadError')<{ message: string }> {}
+
+const uploadRefused = (message: string) => Effect.fail(new MeetSubmissionUploadError({ message }));
 
 export interface UploadAnswer {
   status: number;
   body: string;
 }
 
-export type FileSender = (file: PickedFile, uploadUrl: string, contentType: string) => Promise<UploadAnswer>;
+export type FileSender = (
+  file: PickedFile,
+  uploadUrl: string,
+  contentType: string,
+) => Effect.Effect<UploadAnswer, MeetSubmissionUploadError | AttemptFailed>;
 
-export const sendFileFromDisk: FileSender = async (file, uploadUrl, contentType) => {
+export const fileSentFromDisk: FileSender = Effect.fnUntraced(function* (file, uploadUrl, contentType) {
   const local = new File(file.uri);
   if (typeof local.size === 'number' && local.size > MAX_MEET_SUBMISSION_FILE_BYTES) {
-    throw new MeetSubmissionUploadError(`${file.name} is larger than ${formatMegabytes(MAX_MEET_SUBMISSION_FILE_BYTES)}.`);
+    return yield* uploadRefused(`${file.name} is larger than ${formatMegabytes(MAX_MEET_SUBMISSION_FILE_BYTES)}.`);
   }
   let watchdog: InactivityTimer | null = null;
   const task = local.createUploadTask(uploadUrl, {
@@ -161,67 +168,53 @@ export const sendFileFromDisk: FileSender = async (file, uploadUrl, contentType)
     headers: { 'Content-Type': contentType },
     onProgress: () => watchdog?.touch(),
   });
-  let rejectStalled: (error: Error) => void = () => undefined;
-  const stalled = new Promise<never>((_, reject) => {
-    rejectStalled = reject;
+  const stalled = Effect.callback<never, MeetSubmissionUploadError>((resume) => {
+    const timer = startInactivityTimer(MEET_SUBMISSION_UPLOAD_SILENCE_LIMIT_MS, () =>
+      resume(uploadRefused(`Uploading ${file.name} stopped making progress. Check your connection and try again.`)));
+    watchdog = timer;
+    return Effect.sync(timer.stop);
   });
-  watchdog = startInactivityTimer(MEET_SUBMISSION_UPLOAD_SILENCE_LIMIT_MS, () => {
-    task.cancel();
-    rejectStalled(new MeetSubmissionUploadError(`Uploading ${file.name} stopped making progress. Check your connection and try again.`));
-  });
-  try {
-    const result = await Promise.race([task.uploadAsync(), stalled]);
-    return { status: result.status, body: result.body };
-  } finally {
-    watchdog.stop();
-  }
-};
+  const uploaded = attempting(() => task.uploadAsync()).pipe(Effect.onInterrupt(() => Effect.sync(() => task.cancel())));
+  const { status, body } = yield* Effect.raceFirst(stalled, uploaded);
+  return { status, body };
+});
 
-export async function uploadMeetSubmissionFile(
+export const meetSubmissionFileUploaded = Effect.fnUntraced(function* (
   uploadUrl: string,
   file: PickedFile,
-  send: FileSender = sendFileFromDisk,
-): Promise<string> {
-  let answer: UploadAnswer;
-  try {
-    answer = await send(file, uploadUrl, contentTypeFor(file));
-  } catch (error) {
-    if (error instanceof MeetSubmissionUploadError) throw error;
-    throw new MeetSubmissionUploadError(`Couldn't upload ${file.name}. Check your connection and try again.`);
-  }
-  if (answer.status < 200 || answer.status >= 300) {
-    throw new MeetSubmissionUploadError(`Couldn't upload ${file.name} (${answer.status}).`);
-  }
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(answer.body);
-  } catch {
-    throw new MeetSubmissionUploadError(`Couldn't upload ${file.name}: the answer was not JSON.`);
-  }
-  const storageId = typeof parsed === 'object' && parsed !== null ? (parsed as { storageId?: unknown }).storageId : undefined;
-  if (typeof storageId !== 'string' || storageId === '') {
-    throw new MeetSubmissionUploadError(`Couldn't upload ${file.name}: no storage id in the answer.`);
-  }
+  send: FileSender = fileSentFromDisk,
+) {
+  const answer = yield* send(file, uploadUrl, contentTypeFor(file)).pipe(
+    bugsAsFailures,
+    Effect.catch((failure) => failure instanceof MeetSubmissionUploadError
+      ? Effect.fail(failure)
+      : uploadRefused(`Couldn't upload ${file.name}. Check your connection and try again.`)),
+  );
+  if (answer.status < 200 || answer.status >= 300) return yield* uploadRefused(`Couldn't upload ${file.name} (${answer.status}).`);
+  const parsed = yield* decoding((): unknown => JSON.parse(answer.body)).pipe(
+    Effect.catch(() => uploadRefused(`Couldn't upload ${file.name}: the answer was not JSON.`)),
+  );
+  const storageId = isRecord(parsed) ? parsed.storageId : undefined;
+  if (typeof storageId !== 'string' || storageId === '') return yield* uploadRefused(`Couldn't upload ${file.name}: no storage id in the answer.`);
   return storageId;
-}
+});
 
 export interface MeetSubmissionDeps {
   canSend: () => boolean;
-  generateUploadUrl: (token: string) => Promise<string>;
-  uploadFile: (uploadUrl: string, file: PickedFile) => Promise<string>;
-  submit: (token: string, body: MeetSubmissionBody) => Promise<void>;
+  uploadUrl: (token: string) => Effect.Effect<string, ReadFailure>;
+  fileUploaded: (uploadUrl: string, file: PickedFile) => Effect.Effect<string, MeetSubmissionUploadError>;
+  submitted: (token: string, body: MeetSubmissionBody) => Effect.Effect<void, ReadFailure>;
 }
 
 export const meetSubmissionRequests = (canSend: () => boolean): MeetSubmissionDeps => ({
   canSend,
-  generateUploadUrl: generateMeetSubmissionUploadUrl,
-  uploadFile: (uploadUrl, file) => uploadMeetSubmissionFile(uploadUrl, file),
-  submit: submitMeet,
+  uploadUrl: meetSubmissionUploadUrl,
+  fileUploaded: (uploadUrl, file) => meetSubmissionFileUploaded(uploadUrl, file),
+  submitted: meetSubmitted,
 });
 
-function checkSubmissionOwner(deps: MeetSubmissionDeps) {
-  if (!deps.canSend()) throw new MeetSubmissionUploadError(MEET_SUBMISSION_SIGN_IN_REQUIRED);
-}
+const submissionOwnerChecked = (deps: MeetSubmissionDeps) =>
+  Effect.suspend(() => (deps.canSend() ? Effect.void : uploadRefused(MEET_SUBMISSION_SIGN_IN_REQUIRED)));
 
 const REFUSAL_STATUSES = [400, 413, 429];
 
@@ -245,67 +238,70 @@ function isSameMeetSubmission(a: CheckedMeetSubmissionForm, b: CheckedMeetSubmis
   );
 }
 
-async function uploadMeetSubmissionFiles(
+const meetSubmissionFilesUploaded = Effect.fnUntraced(function* (
   token: string,
   picked: PickedFile[],
   unsentUploads: Map<string, string>,
   onProgress: (file: number, total: number) => void,
   deps: MeetSubmissionDeps,
-): Promise<MeetSubmissionBody['files']> {
+) {
   const files: MeetSubmissionBody['files'] = [];
   for (const [index, file] of picked.entries()) {
     onProgress(index + 1, picked.length);
     let storageId = unsentUploads.get(file.uri);
     if (storageId === undefined) {
-      checkSubmissionOwner(deps);
-      const url = await deps.generateUploadUrl(token);
-      checkSubmissionOwner(deps);
-      storageId = await deps.uploadFile(url, file);
+      yield* submissionOwnerChecked(deps);
+      const url = yield* deps.uploadUrl(token);
+      yield* submissionOwnerChecked(deps);
+      storageId = yield* deps.fileUploaded(url, file);
       unsentUploads.set(file.uri, storageId);
     }
     files.push({ storageId, name: file.name });
   }
   return files;
-}
+});
 
-export async function sendMeetSubmission(
+type SubmissionFailure = ReadFailure | MeetSubmissionUploadError | AttemptFailed;
+
+export const meetSubmissionSent = Effect.fnUntraced(function* (
   token: string,
   form: CheckedMeetSubmissionForm,
   contactEmail: string | null,
   tries: MeetSubmissionTries,
   onProgress: (file: number, total: number) => void = () => {},
   deps: MeetSubmissionDeps,
-): Promise<void> {
+): Effect.fn.Return<void, SubmissionFailure> {
   const unchangedSince = tries.lastSent !== null && isSameMeetSubmission(tries.lastSent.form, form) ? tries.lastSent : null;
   const reusesUploads = unchangedSince !== null || form.files.some((file) => tries.unsentUploads.has(file.uri));
-  const files = unchangedSince?.files ?? (await uploadMeetSubmissionFiles(token, form.files, tries.unsentUploads, onProgress, deps));
-  checkSubmissionOwner(deps);
-  try {
-    await deps.submit(token, {
-      meetName: form.meetName,
-      startDate: form.startDate,
-      endDate: form.endDate,
-      contactEmail: contactEmail?.trim() || null,
-      files,
-    });
-  } catch (error) {
-    const refused = error instanceof MeetCalApiError && REFUSAL_STATUSES.includes(error.status);
-    if (refused && serverErrorData(error.body)?.code === FILE_NOT_UPLOADED_CODE) {
+  const files = unchangedSince?.files ?? (yield* meetSubmissionFilesUploaded(token, form.files, tries.unsentUploads, onProgress, deps));
+  yield* submissionOwnerChecked(deps);
+  const body = {
+    meetName: form.meetName,
+    startDate: form.startDate,
+    endDate: form.endDate,
+    contactEmail: contactEmail?.trim() || null,
+    files,
+  };
+  const sent = yield* Effect.result(deps.submitted(token, body).pipe(bugsAsFailures));
+  if (Result.isFailure(sent)) {
+    const { failure } = sent;
+    const refused = failure instanceof MeetCalApiError && REFUSAL_STATUSES.includes(failure.status);
+    if (refused && serverErrorData(failure.body)?.code === FILE_NOT_UPLOADED_CODE) {
       tries.unsentUploads.clear();
       if (unchangedSince !== null) tries.lastSent = null;
-      if (!reusesUploads) throw error;
-      return sendMeetSubmission(token, form, contactEmail, tries, onProgress, deps);
+      if (!reusesUploads) return yield* Effect.fail(failure);
+      return yield* meetSubmissionSent(token, form, contactEmail, tries, onProgress, deps);
     }
-    const filesAlreadySubmitted = refused && isAlreadySubmittedRefusal(error.body);
+    const filesAlreadySubmitted = refused && isAlreadySubmittedRefusal(failure.body);
     if (!refused || filesAlreadySubmitted) {
       tries.lastSent = { form, files };
       tries.unsentUploads.clear();
     }
-    if (!filesAlreadySubmitted || unchangedSince === null) throw error;
+    if (!filesAlreadySubmitted || unchangedSince === null) return yield* Effect.fail(failure);
   }
   tries.lastSent = null;
   tries.unsentUploads.clear();
-}
+});
 
 export function meetSubmissionErrorMessage(error: unknown): string {
   if (error instanceof MeetSubmissionUploadError) return error.message;
