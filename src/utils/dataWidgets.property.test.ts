@@ -1,12 +1,13 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as fc from 'fast-check';
 
+import { promised } from '@/lib/effects';
 import { corruptedArb, hostileStringArb, hostileValueArb } from '@/test-support/arbitraries';
 import { faultPlanArb, installStorageChaos, storageFaultArb } from '@/test-support/chaos';
 import {
   defaultWidgetSettings,
-  loadWidgetSettings,
   mergeWidgetSettings,
+  storedWidgetSettings,
   WIDGET_SETTINGS_STORAGE_KEY,
   type WidgetSettings,
 } from '@/utils/dataWidgets';
@@ -107,7 +108,7 @@ describe('mergeWidgetSettings', () => {
   });
 });
 
-describe('loadWidgetSettings', () => {
+describe('storedWidgetSettings', () => {
   beforeEach(() => AsyncStorage.clear());
 
   it('reads any stored bytes as well-formed settings; only a storage rejection reaches the caller', async () => {
@@ -122,7 +123,7 @@ describe('loadWidgetSettings', () => {
         const chaos = installStorageChaos(plan);
         let settings: WidgetSettings | 'rejected';
         try {
-          settings = await loadWidgetSettings().catch(() => 'rejected' as const);
+          settings = await promised(storedWidgetSettings).catch(() => 'rejected' as const);
         } finally {
           chaos.restore();
         }

@@ -1,6 +1,7 @@
 import { isRecord } from "@/lib/is-record";
 import { filterSummary } from "@/lib/filter-summary";
-import AsyncStorage from "@react-native-async-storage/async-storage";
+import { decoding, storedText, storeJson } from "@/lib/device-storage";
+import * as Effect from "effect/Effect";
 import { NativeModules, Platform } from "react-native";
 
 import {
@@ -89,24 +90,14 @@ export const defaultWidgetSettings: WidgetSettings = {
   },
 };
 
-export async function loadWidgetSettings(): Promise<WidgetSettings> {
-  const stored = await AsyncStorage.getItem(WIDGET_SETTINGS_STORAGE_KEY);
-  if (!stored) return defaultWidgetSettings;
+export const storedWidgetSettings = storedText(WIDGET_SETTINGS_STORAGE_KEY).pipe(
+  Effect.flatMap((stored) =>
+    stored ? decoding(() => mergeWidgetSettings(JSON.parse(stored))) : Effect.succeed(defaultWidgetSettings),
+  ),
+  Effect.catchTag("StoredUnreadable", () => Effect.succeed(defaultWidgetSettings)),
+);
 
-  try {
-    const parsed: unknown = JSON.parse(stored);
-    return mergeWidgetSettings(parsed);
-  } catch {
-    return defaultWidgetSettings;
-  }
-}
-
-export async function saveWidgetSettings(settings: WidgetSettings) {
-  await AsyncStorage.setItem(
-    WIDGET_SETTINGS_STORAGE_KEY,
-    JSON.stringify(settings),
-  );
-}
+export const widgetSettingsSaved = (settings: WidgetSettings) => storeJson(WIDGET_SETTINGS_STORAGE_KEY, settings);
 
 function readSection(value: unknown, key: string): Record<string, unknown> {
   if (!isRecord(value)) return {};

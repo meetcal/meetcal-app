@@ -3,15 +3,15 @@ import { act, type ReactTestRenderer } from "react-test-renderer";
 
 import WidgetSettingsScreen from "@/app/schedule-toolbar/widget-settings";
 import { EmptyState } from "@/components/ui/EmptyState";
+import type * as Effects from "@/lib/effects";
 import { showToast } from "@/lib/toast";
 import {
   defaultWidgetSettings,
-  saveWidgetSettings,
   syncDataWidgets,
   type WidgetSettings,
 } from "@/utils/dataWidgets";
 import { itemAt } from "@/test-support/checked-access";
-import { flushEffects } from "@/test-support/async";
+import { deferred, flushEffects, flushPromises } from "@/test-support/async";
 import { renderTree } from "@/test-support/render";
 
 type ResourceState = {
@@ -64,6 +64,9 @@ const storedSettings: WidgetSettings = {
   intlRankings: { meet: "Worlds", ageCategory: "Senior", gender: "Men" },
 };
 
+const mockLoad = jest.fn<Promise<WidgetSettings>, []>();
+const mockSave = jest.fn(async (_settings: WidgetSettings) => {});
+
 jest.mock("@/components/ui/Button", () => ({ Button: () => null }));
 jest.mock("@/components/ui/SubscriptionGate", () => ({
   SubscriptionGate: ({
@@ -97,8 +100,9 @@ jest.mock("@/lib/database/fetchIntlRankings", () => ({
 }));
 jest.mock("@/utils/dataWidgets", () => ({
   ...jest.requireActual("@/utils/dataWidgets"),
-  loadWidgetSettings: jest.fn(),
-  saveWidgetSettings: jest.fn(async () => {}),
+  storedWidgetSettings: jest.requireActual<typeof Effects>("@/lib/effects").attempting(() => mockLoad()),
+  widgetSettingsSaved: (settings: WidgetSettings) =>
+    jest.requireActual<typeof Effects>("@/lib/effects").attempting(() => mockSave(settings)),
   syncDataWidgets: jest.fn(),
 }));
 jest.mock("@/lib/toast", () => ({ showToast: jest.fn() }));
@@ -149,8 +153,7 @@ beforeEach(async () => {
   mockResources = mockLoaded;
   mockGateProps = null;
   mockModals = [];
-  const { loadWidgetSettings } = jest.requireMock("@/utils/dataWidgets");
-  loadWidgetSettings.mockResolvedValue(storedSettings);
+  mockLoad.mockResolvedValue(storedSettings);
 });
 
 it("is behind the subscription gate, returning here after the paywall", async () => {
@@ -210,7 +213,7 @@ describe("when the widget data failed to load", () => {
     const tree = await render();
     await applyQualifyingTotals({ event: "Nationals", gender: "Women", ageGroup: "Junior" });
 
-    expect(saveWidgetSettings).toHaveBeenCalledWith(
+    expect(mockSave).toHaveBeenCalledWith(
       expect.objectContaining({
         qualifyingTotals: { event: "Nationals", gender: "Women", ageGroup: "Junior" },
       }),
@@ -226,10 +229,9 @@ describe("when the widget data failed to load", () => {
 
 it("never writes over the stored choices while they cannot be read, and loads them on Retry", async () => {
   const error = jest.spyOn(console, "error").mockImplementation(() => {});
-  const { loadWidgetSettings } = jest.requireMock("@/utils/dataWidgets");
-  loadWidgetSettings.mockRejectedValueOnce(new Error("disk"));
+  mockLoad.mockRejectedValueOnce(new Error("disk"));
   const tree = await render();
-  expect(saveWidgetSettings).not.toHaveBeenCalled();
+  expect(mockSave).not.toHaveBeenCalled();
   expect(syncDataWidgets).not.toHaveBeenCalled();
   const text = JSON.stringify(tree.toJSON());
   expect(text).toContain("Widget Settings");
@@ -237,9 +239,39 @@ it("never writes over the stored choices while they cannot be read, and loads th
 
   await pressRetry(tree);
   expect(tree.root.findAllByType(EmptyState)).toHaveLength(0);
-  expect(saveWidgetSettings).toHaveBeenCalledWith(storedSettings);
+  expect(mockSave).toHaveBeenCalledWith(storedSettings);
   act(() => tree.unmount());
   error.mockRestore();
+});
+
+it("says a failed save failed only when the person asked for it", async () => {
+  const error = jest.spyOn(console, "error").mockImplementation(() => {});
+  const refusal = new Error("disk full");
+  mockSave.mockRejectedValueOnce(refusal).mockRejectedValueOnce(refusal);
+  const tree = await render();
+  expect(error).toHaveBeenCalledWith("Failed to save widget settings", refusal);
+  expect(showToast).not.toHaveBeenCalled();
+
+  await act(async () => updateButton(tree).props.onPress());
+  expect(showToast).toHaveBeenCalledWith({ type: "error", message: "Failed to save widget settings. Please try again." });
+  expect(updateButton(tree).props.disabled).toBe(false);
+
+  await act(async () => updateButton(tree).props.onPress());
+  expect(showToast).toHaveBeenLastCalledWith(expect.objectContaining({ type: "success" }));
+  act(() => tree.unmount());
+  error.mockRestore();
+});
+
+it("finishes a save after the screen closes", async () => {
+  const tree = await render();
+  jest.mocked(syncDataWidgets).mockClear();
+  const save = deferred();
+  mockSave.mockReturnValueOnce(save.promise);
+  await applyQualifyingTotals({ event: "Nationals", gender: "Men", ageGroup: "Senior" });
+  act(() => tree.unmount());
+  save.resolve();
+  await flushPromises();
+  expect(syncDataWidgets).toHaveBeenCalledTimes(1);
 });
 
 it("does not write widgets from data that is still loading", async () => {
@@ -250,7 +282,7 @@ it("does not write widgets from data that is still loading", async () => {
   const tree = await render();
   await applyQualifyingTotals({ event: "Nationals", gender: "Women", ageGroup: "Senior" });
 
-  expect(saveWidgetSettings).toHaveBeenCalled();
+  expect(mockSave).toHaveBeenCalled();
   expect(syncDataWidgets).not.toHaveBeenCalled();
   expect(updateButton(tree).props.disabled).toBe(true);
   act(() => tree.unmount());

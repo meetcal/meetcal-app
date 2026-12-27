@@ -1,6 +1,7 @@
+import { attempting, promised } from "@/lib/effects";
 import type { SavedSession } from "@/lib/saved-sessions-store";
 import type { SessionEditTimes } from "@/lib/session-edit-times";
-import { applyWatchChange, applyWatchChanges, parseWatchChanges, type WatchChangeDeps } from "@/lib/watch-changes";
+import { parseWatchChanges, watchChangeApplied, watchChangesApplied, type WatchChangeDeps } from "@/lib/watch-changes";
 import type { LatestSchedule } from "@/lib/database/latest-schedule";
 import type { Schedule } from "@/types/schedule";
 import type { WatchChange } from "@/utils/watchContract";
@@ -49,7 +50,27 @@ const saved: SavedSession = {
 const CURRENT: LatestSchedule = { schedule: SCHEDULE, isCurrent: true };
 const NO_EDITS: SessionEditTimes = { sessions: {}, resets: {} };
 
-function deps(overrides: Partial<WatchChangeDeps> = {}) {
+type PromisedActions = {
+  readEditTimes: (userId: string) => Promise<SessionEditTimes>;
+  readSchedule: (meet: string) => Promise<LatestSchedule>;
+  saveSession: (session: SavedSession, options: { editedAtMs: number }) => Promise<boolean>;
+  removeSession: (sessionId: string, options: { editedAtMs: number }) => Promise<boolean>;
+};
+type PromisedDeps = Omit<WatchChangeDeps, keyof PromisedActions> & PromisedActions;
+
+const effectful = (deps: PromisedDeps): WatchChangeDeps => ({
+  ...deps,
+  readEditTimes: (userId) => attempting(() => deps.readEditTimes(userId)),
+  readSchedule: (meet) => attempting(() => deps.readSchedule(meet)),
+  saveSession: (session, options) => attempting(() => deps.saveSession(session, options)),
+  removeSession: (sessionId, options) => attempting(() => deps.removeSession(sessionId, options)),
+});
+
+const applyWatchChange = (change: WatchChange, deps: PromisedDeps) => promised(watchChangeApplied(change, effectful(deps)));
+const applyWatchChanges = (changes: readonly WatchChange[], deps: PromisedDeps) =>
+  promised(watchChangesApplied(changes, effectful(deps)));
+
+function deps(overrides: Partial<PromisedDeps> = {}) {
   return {
     userId: "user_1",
     savedSessions: [],
@@ -86,7 +107,7 @@ describe("parseWatchChanges", () => {
   });
 });
 
-describe("applyWatchChange", () => {
+describe("watchChangeApplied", () => {
   it("saves the session with the times in the schedule, at the time it was changed", async () => {
     const d = deps();
     await expect(applyWatchChange(change, d)).resolves.toBe("handled");
@@ -156,7 +177,7 @@ describe("applyWatchChange", () => {
   });
 });
 
-describe("applyWatchChanges", () => {
+describe("watchChangesApplied", () => {
   it("answers the changes it handled and goes on past one that failed", async () => {
     const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
     const readSchedule = jest.fn<Promise<LatestSchedule>, [string]>().mockRejectedValueOnce(new Error("offline")).mockResolvedValue(CURRENT);

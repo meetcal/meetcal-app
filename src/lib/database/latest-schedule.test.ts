@@ -1,17 +1,20 @@
 import * as Effect from "effect/Effect";
 
-import { readLatestSchedule } from "@/lib/database/latest-schedule";
+import { latestSchedule } from "@/lib/database/latest-schedule";
 import { scheduleResource } from "@/lib/database/schedule-resource";
 import type { Schedule } from "@/types/schedule";
+import { promising } from "@/test-support/promising";
 
 jest.mock("@/lib/database/schedule-resource", () => ({
   scheduleResource: { revalidate: jest.fn(), loadCached: jest.fn() },
 }));
 
+const readLatestSchedule = promising(latestSchedule);
+
 const MEET = "2026 Test Open";
 const SCHEDULE: Schedule = [{ date: "June 20, 2026", fullDate: "2026-06-20", sessions: [] }];
 
-describe("readLatestSchedule", () => {
+describe("latestSchedule", () => {
   let warn: jest.SpyInstance;
   beforeEach(() => {
     warn = jest.spyOn(console, "warn").mockImplementation(() => {});

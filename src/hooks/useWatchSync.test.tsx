@@ -1,10 +1,12 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
+import type * as Effect from "effect/Effect";
 import React from "react";
 import { AppState, type AppStateStatus } from "react-native";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
 
 import { useWatchSync, WATCH_SNAPSHOT_DEBOUNCE_MS } from "@/hooks/useWatchSync";
 import type { SavedSession } from "@/lib/saved-sessions-store";
+import { deferred } from "@/test-support/async";
 import { recordSessionEdits } from "@/test-support/promised";
 import type { WatchChange, WatchSnapshot } from "@/utils/watchContract";
 
@@ -52,16 +54,19 @@ let mockMeet = meet;
 jest.mock("@/contexts/SavedSessionsContext", () => ({ useSavedSessions: () => mockSaved }));
 jest.mock("@/contexts/SelectedMeetContext", () => ({ useSelectedMeet: () => mockMeet }));
 jest.mock("@/lib/database/latest-schedule", () => ({
-  readLatestSchedule: jest.fn(async () => ({ schedule: [], isCurrent: true })),
+  latestSchedule: () => jest.requireActual<typeof Effect>("effect/Effect").succeed({ schedule: [], isCurrent: true }),
 }));
 
 let mockHasBridge = true;
 let mockReceived: WatchChange[] = [];
+const mockRead = jest.fn(async () => JSON.stringify(mockReceived));
 let mockAnnounce: () => void = () => {};
 const mockSend = jest.fn<void, [WatchSnapshot]>();
 jest.mock("@/utils/watchBridge", () => ({
   hasWatchBridge: () => mockHasBridge,
-  readReceivedWatchChanges: async () => JSON.stringify(mockReceived),
+  receivedWatchChanges: jest
+    .requireActual<typeof Effect>("effect/Effect")
+    .promise(() => mockRead()),
   sendWatchSnapshot: (snapshot: WatchSnapshot) => mockSend(snapshot),
   subscribeToWatchChanges: (listener: () => void) => {
     mockAnnounce = listener;
@@ -220,6 +225,40 @@ describe("useWatchSync", () => {
     await settle();
     expect(mockRemoveSession).toHaveBeenCalledTimes(2);
     expect(mockSend.mock.lastCall?.[0].handled_changes).toEqual(["c2"]);
+  });
+
+  it("reports changes it could not read and reads them again on returning to the app", async () => {
+    const warned = jest.spyOn(console, "warn").mockImplementation(() => {});
+    const refusal = new Error("unreadable");
+    mockRead.mockRejectedValueOnce(refusal);
+    mockReceived = [removal];
+    await render();
+    expect(warned).toHaveBeenCalledWith("[Watch] Could not read changes from the watch", refusal);
+    expect(mockRemoveSession).not.toHaveBeenCalled();
+    await act(async () => changeAppState("active"));
+    await settle();
+    expect(mockRemoveSession).toHaveBeenCalledTimes(1);
+  });
+
+  it("applies one batch of changes before it reads the next, with the sessions saved by then", async () => {
+    await render();
+    mockReceived = [removal];
+    const removing = deferred<boolean>();
+    mockRemoveSession.mockReturnValueOnce(removing.promise);
+    await act(async () => mockAnnounce());
+    await settle();
+    mockRead.mockClear();
+    mockReceived = [{ ...removal, id: "c2", changed_at_ms: 2_000 }];
+    await act(async () => mockAnnounce());
+    await settle();
+    expect(mockRead).not.toHaveBeenCalled();
+
+    mockSaved = { ...saved, savedSessions: [{ ...session, id: "stored-later" }] };
+    await render();
+    await act(async () => removing.resolve(true));
+    await settle();
+    expect(mockRead).toHaveBeenCalledTimes(1);
+    expect(mockRemoveSession).toHaveBeenLastCalledWith("stored-later", { editedAtMs: 2_000 });
   });
 
   it("does nothing without a watch bridge", async () => {

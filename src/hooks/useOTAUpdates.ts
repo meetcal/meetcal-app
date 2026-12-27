@@ -1,7 +1,10 @@
-import { useEffect, useState, useCallback, useRef } from 'react';
+import * as Effect from 'effect/Effect';
+import { useEffect, useMemo, useState, useCallback, useRef } from 'react';
 import * as Updates from 'expo-updates';
 import { Alert, AppState, Platform } from 'react-native';
-import { promised } from '@/lib/effects';
+import { useLatestRun } from '@/hooks/useLatestRun';
+import { logged } from '@/lib/device-storage';
+import { attempting, bugsAsFailures } from '@/lib/effects';
 import { networkAvailable } from '@/lib/networkUtils';
 import { devLog } from '@/lib/logger';
 
@@ -12,7 +15,7 @@ export interface OTAUpdateState {
 }
 
 export interface OTAUpdateActions {
-  downloadAndRestart: () => Promise<void>;
+  downloadAndRestart: () => void;
   dismissUpdate: () => void;
 }
 
@@ -70,16 +73,9 @@ export function useOTAUpdates(): OTAUpdateState & OTAUpdateActions {
   }, [isUpdatePending, downloadedUpdateId]);
   const promptedUpdateIdRef = useRef<string | null>(null);
 
-  const isMountedRef = useRef(true);
-  useEffect(() => {
-    isMountedRef.current = true;
-    return () => {
-      isMountedRef.current = false;
-    };
-  }, []);
+  const { run, stop } = useLatestRun();
 
   const withdrawPrompt = useCallback(() => {
-    if (!isMountedRef.current) return;
     setState(prev =>
       prev.isUpdateAvailable && !prev.isDownloading
         ? { ...prev, isUpdateAvailable: false }
@@ -88,7 +84,6 @@ export function useOTAUpdates(): OTAUpdateState & OTAUpdateActions {
   }, []);
 
   const resetState = useCallback(() => {
-    if (!isMountedRef.current) return;
     setState(prev => ({
       ...prev,
       isDownloading: false,
@@ -96,52 +91,53 @@ export function useOTAUpdates(): OTAUpdateState & OTAUpdateActions {
     }));
   }, []);
 
-  const checkForUpdate = useCallback(async () => {
-    if (__DEV__) {
-      devLog('[OTA] Skipping update check in development mode');
-      return;
-    }
+  const updateChecked = useMemo(
+    () =>
+      Effect.gen(function* () {
+        if (__DEV__) {
+          devLog('[OTA] Skipping update check in development mode');
+          return;
+        }
 
-    if (!Updates.isEnabled) {
-      devLog('[OTA] Updates are not enabled');
-      return;
-    }
+        if (!Updates.isEnabled) {
+          devLog('[OTA] Updates are not enabled');
+          return;
+        }
 
-    const hasNetwork = await promised(networkAvailable);
-    if (!hasNetwork) {
-      devLog('[OTA] Skipping update check - no network available');
-      return;
-    }
+        if (!(yield* networkAvailable)) {
+          devLog('[OTA] Skipping update check - no network available');
+          return;
+        }
 
-    try {
-      const update = await Updates.checkForUpdateAsync();
-      if (!isMountedRef.current) return;
-
-      const updateId = update.isAvailable ? update.manifest.id ?? null : null;
-      if (
-        shouldPromptForUpdate({
-          isAvailable: update.isAvailable,
-          updateId,
-          isUpdatePending: pendingRef.current.isUpdatePending,
-          downloadedUpdateId: pendingRef.current.downloadedUpdateId,
-          dismissed: dismissedUpdate,
-        })
-      ) {
-        devLog('[OTA] Update available');
-        promptedUpdateIdRef.current = updateId;
-        setState(prev => ({ ...prev, isUpdateAvailable: true }));
-      } else if (update.isAvailable) {
-        devLog('[OTA] Update available but already downloaded or put off');
-        withdrawPrompt();
-      } else {
-        devLog('[OTA] No update available');
-        resetState();
-      }
-    } catch (error) {
-      console.error('[OTA] Error checking for updates:', error);
-      resetState();
-    }
-  }, [resetState, withdrawPrompt]);
+        const update = yield* attempting(() => Updates.checkForUpdateAsync());
+        const updateId = update.isAvailable ? update.manifest.id ?? null : null;
+        if (
+          shouldPromptForUpdate({
+            isAvailable: update.isAvailable,
+            updateId,
+            isUpdatePending: pendingRef.current.isUpdatePending,
+            downloadedUpdateId: pendingRef.current.downloadedUpdateId,
+            dismissed: dismissedUpdate,
+          })
+        ) {
+          devLog('[OTA] Update available');
+          promptedUpdateIdRef.current = updateId;
+          setState(prev => ({ ...prev, isUpdateAvailable: true }));
+        } else if (update.isAvailable) {
+          devLog('[OTA] Update available but already downloaded or put off');
+          withdrawPrompt();
+        } else {
+          devLog('[OTA] No update available');
+          resetState();
+        }
+      }).pipe(
+        bugsAsFailures,
+        Effect.catch((failure) =>
+          logged('[OTA] Error checking for updates:')(failure).pipe(Effect.andThen(Effect.sync(resetState))),
+        ),
+      ),
+    [resetState, withdrawPrompt],
+  );
 
   useEffect(() => {
     if (
@@ -157,80 +153,72 @@ export function useOTAUpdates(): OTAUpdateState & OTAUpdateActions {
 
   const dismissUpdate = useCallback(() => {
     dismissedUpdate = { id: promptedUpdateIdRef.current };
-    if (!isMountedRef.current) return;
-    setState(prev => ({
-      ...prev,
-      isUpdateAvailable: false,
-      isDownloading: false,
-      error: null,
-    }));
+    setState({ isUpdateAvailable: false, isDownloading: false, error: null });
   }, []);
 
-  const downloadAndRestart = useCallback(async () => {
+  const failedWith = useCallback(
+    (logMessage: string, error: string) => (failure: unknown) =>
+      logged(logMessage)(failure).pipe(
+        Effect.andThen(Effect.sync(() => setState(prev => ({ ...prev, isDownloading: false, error })))),
+      ),
+    [],
+  );
+
+  const restart = useCallback(() => {
+    Effect.runFork(
+      attempting(() => Updates.reloadAsync()).pipe(
+        Effect.catch(failedWith('[OTA] Error restarting app:', 'Failed to restart app')),
+      ),
+    );
+  }, [failedWith]);
+
+  const askToRestart = useCallback(() => {
+    Alert.alert(
+      'Update Downloaded',
+      'The app needs to restart to apply the update. Continue?',
+      [
+        { text: 'Later', style: 'cancel', onPress: dismissUpdate },
+        { text: 'Restart Now', onPress: restart },
+      ]
+    );
+  }, [dismissUpdate, restart]);
+
+  const downloadAndRestart = useCallback(() => {
     if (!state.isUpdateAvailable) return;
-
-    try {
-      setState(prev => ({ ...prev, isDownloading: true, error: null }));
-
-      await Updates.fetchUpdateAsync();
-
-      Alert.alert(
-        'Update Downloaded',
-        'The app needs to restart to apply the update. Continue?',
-        [
-          {
-            text: 'Later',
-            style: 'cancel',
-            onPress: () => dismissUpdate(),
-          },
-          {
-            text: 'Restart Now',
-            onPress: async () => {
-              try {
-                await Updates.reloadAsync();
-              } catch (error) {
-                console.error('[OTA] Error restarting app:', error);
-                setState(prev => ({ 
-                  ...prev, 
-                  isDownloading: false,
-                  error: 'Failed to restart app'
-                }));
-              }
-            },
-          },
-        ]
-      );
-    } catch (error) {
-      console.error('[OTA] Error downloading update:', error);
-      setState(prev => ({ 
-        ...prev, 
-        isDownloading: false,
-        error: "Couldn't download the update. Check your connection and try again."
-      }));
-    }
-  }, [state.isUpdateAvailable, dismissUpdate]);
-
-  useEffect(() => {
-    if (Platform.OS !== 'web') {
-      void checkForUpdate();
-    }
-  }, [checkForUpdate]);
+    setState(prev => ({ ...prev, isDownloading: true, error: null }));
+    Effect.runFork(
+      attempting(() => Updates.fetchUpdateAsync()).pipe(
+        Effect.andThen(Effect.sync(askToRestart)),
+        bugsAsFailures,
+        Effect.catch(
+          failedWith(
+            '[OTA] Error downloading update:',
+            "Couldn't download the update. Check your connection and try again.",
+          ),
+        ),
+      ),
+    );
+  }, [askToRestart, failedWith, state.isUpdateAvailable]);
 
   const lastForegroundCheckRef = useRef<number>(Date.now());
 
   useEffect(() => {
     if (Platform.OS === 'web') return;
 
+    void run(updateChecked);
     const subscription = AppState.addEventListener('change', (nextAppState) => {
       if (nextAppState !== 'active') return;
       const now = Date.now();
       if (now - lastForegroundCheckRef.current < FOREGROUND_CHECK_THROTTLE_MS) return;
       lastForegroundCheckRef.current = now;
-      void checkForUpdate();
+      void run(updateChecked);
     });
 
-    return () => subscription.remove();
-  }, [checkForUpdate]);
+    return () => {
+      subscription.remove();
+      stop();
+    };
+  }, [run, stop, updateChecked]);
 
   return {
     ...state,

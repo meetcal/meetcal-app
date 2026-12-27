@@ -1,14 +1,13 @@
 import * as Effect from "effect/Effect";
 
 import {
-  afterLaunchSettles,
   createDataWidgetRefresher,
   DATA_WIDGET_REFRESH_AFTER_FIRST_SCREEN_MS,
   DATA_WIDGET_REFRESH_MAX_LAUNCH_DEFER_MS,
-  resetLaunchWaitForTests,
   DATA_WIDGET_REFRESH_MIN_INTERVAL_MS,
   DATA_WIDGET_SOURCE_MAX_AGE_MS,
   dataWidgetSource,
+  launchSettledAfter,
   widgetSource,
   type DataWidgetRefreshDeps,
 } from "@/lib/data-widgets-refresh";
@@ -21,7 +20,9 @@ import {
   type DataWidgetSourceData,
   type WidgetSettings,
 } from "@/utils/dataWidgets";
+import type { InstalledDataWidgets } from "@/utils/installedDataWidgets";
 import { flushPromises } from "@/test-support/async";
+import { promising } from "@/test-support/promising";
 import { itemAt } from "@/test-support/checked-access";
 import { qualifyingTotalsResource } from "@/lib/database/fetch-qualifying-totals";
 import { standardsResource } from "@/lib/database/fetch-standards";
@@ -68,10 +69,19 @@ async function untilSourceRequested() {
   for (let turn = 0; turn < 10; turn += 1) await Promise.resolve();
 }
 
-function setup(overrides: Partial<DataWidgetRefreshDeps> = {}) {
+type PromisedReads = {
+  installedWidgets: () => Promise<InstalledDataWidgets>;
+  launchSettled: () => Promise<void>;
+  loadSource: (now: number) => Promise<DataWidgetSourceData | null>;
+  loadSettings: () => Promise<WidgetSettings>;
+  saveSettings: (settings: WidgetSettings) => Promise<void>;
+};
+type PromisedDeps = Omit<DataWidgetRefreshDeps, keyof PromisedReads> & PromisedReads;
+
+function setup(overrides: Partial<PromisedDeps> = {}) {
   let now = 1_000_000;
   let writeCount = 0;
-  const deps: DataWidgetRefreshDeps = {
+  const deps: PromisedDeps = {
     now: () => now,
     isAvailable: () => true,
     installedWidgets: jest.fn(async () => "some" as const),
@@ -85,10 +95,17 @@ function setup(overrides: Partial<DataWidgetRefreshDeps> = {}) {
     getWriteCount: () => writeCount,
     ...overrides,
   };
-  const refresher = createDataWidgetRefresher(deps);
+  const { refresh } = createDataWidgetRefresher({
+    ...deps,
+    installedWidgets: attempting(() => deps.installedWidgets()),
+    launchSettled: attempting(() => deps.launchSettled()),
+    loadSource: (at) => attempting(() => deps.loadSource(at)),
+    loadSettings: attempting(() => deps.loadSettings()),
+    saveSettings: (settings) => attempting(() => deps.saveSettings(settings)),
+  });
   return {
     deps,
-    refresher,
+    refresher: { refresh: promising(refresh) },
     advance: (ms: number) => {
       now += ms;
     },
@@ -307,6 +324,18 @@ describe("createDataWidgetRefresher", () => {
     await expect(refresher.refresh(true)).resolves.toBe("no-data");
     await expect(refresher.refresh(true)).resolves.toBe("synced");
     expect(deps.sync).toHaveBeenCalledTimes(1);
+  });
+
+  it("answers a write that throws like any other failure, and writes on the next refresh", async () => {
+    const { deps, refresher } = setup();
+    const refusal = new Error("no app group");
+    jest.mocked(deps.sync).mockImplementationOnce(() => {
+      throw refusal;
+    });
+
+    await expect(refresher.refresh(true)).resolves.toBe("no-data");
+    expect(console.warn).toHaveBeenCalledWith(expect.any(String), refusal);
+    await expect(refresher.refresh(true)).resolves.toBe("synced");
   });
 
   it("retries at the next foreground after an offline launch with no cache", async () => {
@@ -620,35 +649,33 @@ describe("data widget refresh at launch", () => {
   });
 });
 
-describe("afterLaunchSettles", () => {
+describe("launchSettledAfter", () => {
   beforeEach(() => {
     jest.useFakeTimers();
-    resetLaunchWaitForTests();
   });
   afterEach(() => {
     jest.useRealTimers();
-    resetLaunchWaitForTests();
   });
 
   it(`resolves ${DATA_WIDGET_REFRESH_AFTER_FIRST_SCREEN_MS} ms after the first screen, once per process`, async () => {
     let firstScreen: () => void = () => undefined;
     const settled = jest.fn();
-    void afterLaunchSettles(() => new Promise<void>((resolve) => (firstScreen = resolve))).then(settled);
+    const launchSettled = launchSettledAfter(() => new Promise<void>((resolve) => (firstScreen = resolve)));
+    void promised(launchSettled).then(settled);
     await jest.advanceTimersByTimeAsync(5000);
     expect(settled).not.toHaveBeenCalled();
     firstScreen();
     await jest.advanceTimersByTimeAsync(DATA_WIDGET_REFRESH_AFTER_FIRST_SCREEN_MS);
     expect(settled).toHaveBeenCalled();
     const again = jest.fn();
-    void afterLaunchSettles(() => new Promise<void>(() => {})).then(again);
-    await Promise.resolve();
-    await Promise.resolve();
+    void promised(launchSettled).then(again);
+    await jest.advanceTimersByTimeAsync(0);
     expect(again).toHaveBeenCalled();
   });
 
   it(`gives up waiting after ${DATA_WIDGET_REFRESH_MAX_LAUNCH_DEFER_MS} ms when no screen settles`, async () => {
     const settled = jest.fn();
-    void afterLaunchSettles(() => new Promise<void>(() => {})).then(settled);
+    void promised(launchSettledAfter(() => new Promise<void>(() => {}))).then(settled);
     await jest.advanceTimersByTimeAsync(DATA_WIDGET_REFRESH_MAX_LAUNCH_DEFER_MS);
     expect(settled).toHaveBeenCalled();
   });

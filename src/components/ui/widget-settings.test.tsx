@@ -2,10 +2,13 @@ import React from "react";
 import { act, create } from "react-test-renderer";
 import WidgetSettingsScreen from "@/app/schedule-toolbar/widget-settings";
 import { GenericFilterModal } from "@/components/ui/filters";
-import { defaultWidgetSettings, saveWidgetSettings, syncDataWidgets } from "@/utils/dataWidgets";
+import { defaultWidgetSettings, syncDataWidgets, type WidgetSettings } from "@/utils/dataWidgets";
+import type * as Effects from "@/lib/effects";
+import type * as DataWidgets from "@/utils/dataWidgets";
 import { itemAt } from "@/test-support/checked-access";
 
 let mockSyncable = false;
+const mockSave = jest.fn(async (_settings: WidgetSettings) => {});
 
 jest.mock("@/components/ui/Button", () => ({ Button: () => null }));
 jest.mock("@/components/ui/SubscriptionGate", () => jest.requireActual("@/test-support/open-subscription-gate"));
@@ -18,11 +21,12 @@ jest.mock("@/hooks/useMutableResource", () => ({
   }),
 }));
 jest.mock("@/utils/dataWidgets", () => {
-  const actual = jest.requireActual("@/utils/dataWidgets");
+  const actual = jest.requireActual<typeof DataWidgets>("@/utils/dataWidgets");
+  const { attempting } = jest.requireActual<typeof Effects>("@/lib/effects");
   return {
     ...actual,
-    loadWidgetSettings: jest.fn(async () => actual.defaultWidgetSettings),
-    saveWidgetSettings: jest.fn(async () => {}),
+    storedWidgetSettings: attempting(async () => actual.defaultWidgetSettings),
+    widgetSettingsSaved: (settings: WidgetSettings) => attempting(() => mockSave(settings)),
     syncDataWidgets: jest.fn(),
     canSyncDataWidgets: () => mockSyncable,
   };
@@ -36,17 +40,17 @@ describe("widget settings commits", () => {
 
   it("continues saving after an earlier storage write rejects", async () => {
     const errorLog = jest.spyOn(console, "error").mockImplementation(() => {});
-    jest.mocked(saveWidgetSettings).mockRejectedValueOnce(new Error("Storage failed"));
+    mockSave.mockRejectedValueOnce(new Error("Storage failed"));
     let tree!: ReturnType<typeof create>;
     await act(async () => { tree = create(<WidgetSettingsScreen />); });
     mockSyncable = true;
     const apply = () => itemAt(tree.root.findAllByType(GenericFilterModal), 1).props.onApplyFilters;
     await act(async () => { apply()({ gender: "women", ageGroup: "senior" }); });
-    expect(saveWidgetSettings).toHaveBeenCalledTimes(2);
+    expect(mockSave).toHaveBeenCalledTimes(2);
     expect(syncDataWidgets).toHaveBeenCalledTimes(1);
     await act(async () => { apply()({ gender: "men", ageGroup: "junior" }); });
-    expect(saveWidgetSettings).toHaveBeenCalledTimes(3);
-    expect(saveWidgetSettings).toHaveBeenLastCalledWith({
+    expect(mockSave).toHaveBeenCalledTimes(3);
+    expect(mockSave).toHaveBeenLastCalledWith({
       ...defaultWidgetSettings,
       standards: { gender: "men", ageGroup: "junior" },
     });
@@ -56,7 +60,7 @@ describe("widget settings commits", () => {
   });
   it("serializes overlapping filter changes before updating the native widgets", async () => {
     let releaseFirst!: () => void;
-    jest.mocked(saveWidgetSettings).mockImplementationOnce(
+    mockSave.mockImplementationOnce(
       () => new Promise<void>((resolve) => { releaseFirst = resolve; }),
     );
     let tree!: ReturnType<typeof create>;
@@ -69,11 +73,11 @@ describe("widget settings commits", () => {
     await act(async () => {
       standardsModal().props.onApplyFilters({ gender: "men", ageGroup: "junior" });
     });
-    expect(saveWidgetSettings).toHaveBeenCalledTimes(1);
+    expect(mockSave).toHaveBeenCalledTimes(1);
     expect(syncDataWidgets).not.toHaveBeenCalled();
     await act(async () => { releaseFirst(); });
-    expect(saveWidgetSettings).toHaveBeenCalledTimes(2);
-    expect(saveWidgetSettings).toHaveBeenLastCalledWith({
+    expect(mockSave).toHaveBeenCalledTimes(2);
+    expect(mockSave).toHaveBeenLastCalledWith({
       ...defaultWidgetSettings,
       standards: { gender: "men", ageGroup: "junior" },
     });

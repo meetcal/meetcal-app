@@ -7,9 +7,11 @@ import {
   useOTAUpdates,
 } from "@/hooks/useOTAUpdates";
 import { itemAt } from "@/test-support/checked-access";
-import { flushEffects } from "@/test-support/async";
+import { deferred, flushEffects } from "@/test-support/async";
+import { mockIsNetworkAvailable } from "@/test-support/mocked-network";
 
 const mockCheckForUpdate = jest.fn();
+const mockReload = jest.fn(async () => {});
 const mockFetchUpdate = jest.fn(async () => ({ isNew: true }));
 let mockIsUpdatePending = false;
 let mockDownloadedUpdateId: string | null = null;
@@ -17,7 +19,7 @@ jest.mock("expo-updates", () => ({
   isEnabled: true,
   checkForUpdateAsync: () => mockCheckForUpdate(),
   fetchUpdateAsync: () => mockFetchUpdate(),
-  reloadAsync: jest.fn(async () => {}),
+  reloadAsync: () => mockReload(),
   useUpdates: () => ({
     isUpdatePending: mockIsUpdatePending,
     downloadedUpdate: mockDownloadedUpdateId ? { updateId: mockDownloadedUpdateId } : undefined,
@@ -34,6 +36,7 @@ function available(id: string) {
 }
 
 let rerender: () => Promise<void> = async () => {};
+let unmount: () => void = () => {};
 
 async function mount() {
   const ref = { current: null as unknown as ReturnType<typeof useOTAUpdates> };
@@ -47,6 +50,9 @@ async function mount() {
     renderer = create(<Harness tick={0} />);
   });
   await flushEffects();
+  unmount = () => {
+    act(() => renderer.unmount());
+  };
   let tick = 0;
   rerender = async () => {
     tick += 1;
@@ -68,6 +74,19 @@ async function foreground(): Promise<void> {
   await act(async () => {
     appStateListener?.("active");
   });
+  await flushEffects();
+}
+
+type Ota = Awaited<ReturnType<typeof mount>>;
+
+async function downloadUpdate(ota: Ota): Promise<void> {
+  act(() => ota.current.downloadAndRestart());
+  await flushEffects();
+}
+
+async function pressInAlert(alertSpy: jest.SpyInstance, label: string): Promise<void> {
+  const buttons = itemAt(alertSpy.mock.calls, 0)[2] as { text: string; onPress: () => void }[];
+  act(() => buttons.find((button) => button.text === label)!.onPress());
   await flushEffects();
 }
 
@@ -123,11 +142,8 @@ describe("useOTAUpdates", () => {
     const alertSpy = jest.spyOn(Alert, "alert").mockImplementation(() => {});
     const ota = await mount();
 
-    await act(async () => {
-      await ota.current.downloadAndRestart();
-    });
-    const buttons = itemAt(alertSpy.mock.calls, 0)[2] as { text: string; onPress: () => void }[];
-    act(() => buttons.find((button) => button.text === "Later")!.onPress());
+    await downloadUpdate(ota);
+    await pressInAlert(alertSpy, "Later");
 
     expect(ota.current.isUpdateAvailable).toBe(false);
     expect(ota.current.isDownloading).toBe(false);
@@ -142,11 +158,52 @@ describe("useOTAUpdates", () => {
     jest.spyOn(console, "error").mockImplementation(() => {});
     const ota = await mount();
 
-    await act(async () => {
-      await ota.current.downloadAndRestart();
-    });
+    await downloadUpdate(ota);
 
     expect(ota.current.error).toBe("Couldn't download the update. Check your connection and try again.");
+  });
+
+  it("restarts on Restart Now, and says so when the restart fails", async () => {
+    mockCheckForUpdate.mockResolvedValue(available("update-1"));
+    const alertSpy = jest.spyOn(Alert, "alert").mockImplementation(() => {});
+    const errorLog = jest.spyOn(console, "error").mockImplementation(() => {});
+    const refusal = new Error("ERR_UPDATES_RELOAD");
+    mockReload.mockRejectedValueOnce(refusal);
+    const ota = await mount();
+
+    await downloadUpdate(ota);
+    await pressInAlert(alertSpy, "Restart Now");
+    expect(mockReload).toHaveBeenCalledTimes(1);
+    expect(ota.current).toMatchObject({ isDownloading: false, error: "Failed to restart app" });
+    expect(errorLog).toHaveBeenCalledWith("[OTA] Error restarting app:", refusal);
+  });
+
+  it("asks again on the next return to the app after a check that failed", async () => {
+    const errorLog = jest.spyOn(console, "error").mockImplementation(() => {});
+    const refusal = new Error("ERR_UPDATES_CHECK");
+    mockCheckForUpdate.mockRejectedValueOnce(refusal).mockResolvedValue(available("update-1"));
+    const ota = await mount();
+    expect(ota.current).toMatchObject({ isUpdateAvailable: false, error: null });
+    expect(errorLog).toHaveBeenCalledWith("[OTA] Error checking for updates:", refusal);
+
+    await foreground();
+    expect(ota.current.isUpdateAvailable).toBe(true);
+  });
+
+  it("does not ask for an update while offline", async () => {
+    mockIsNetworkAvailable.mockResolvedValueOnce(false);
+    await mount();
+    expect(mockCheckForUpdate).not.toHaveBeenCalled();
+  });
+
+  it("stops a check that was still waiting when it unmounts", async () => {
+    const network = deferred<boolean>();
+    mockIsNetworkAvailable.mockReturnValueOnce(network.promise);
+    await mount();
+    unmount();
+    network.resolve(true);
+    await flushEffects();
+    expect(mockCheckForUpdate).not.toHaveBeenCalled();
   });
 
   it("does not prompt for an update already downloaded in the background", async () => {
@@ -184,15 +241,12 @@ describe("useOTAUpdates", () => {
     const alertSpy = jest.spyOn(Alert, "alert").mockImplementation(() => {});
     const ota = await mount();
 
-    await act(async () => {
-      await ota.current.downloadAndRestart();
-    });
+    await downloadUpdate(ota);
     await finishBackgroundDownload("update-1");
     expect(ota.current.isDownloading).toBe(true);
     expect(ota.current.isUpdateAvailable).toBe(true);
 
-    const buttons = itemAt(alertSpy.mock.calls, 0)[2] as { text: string; onPress: () => void }[];
-    act(() => buttons.find((button) => button.text === "Later")!.onPress());
+    await pressInAlert(alertSpy, "Later");
     expect(ota.current.isUpdateAvailable).toBe(false);
   });
 });
