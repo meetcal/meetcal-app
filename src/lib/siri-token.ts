@@ -1,9 +1,10 @@
 import * as Effect from 'effect/Effect';
+import * as Result from 'effect/Result';
 import * as SecureStore from 'expo-secure-store';
 
 import { apiTokenRevoked, siriTokenIssued, type IssuedApiToken } from '@/lib/api/siri-tokens-api';
 import { createWriteChain, inTurn } from '@/lib/data/write-chain';
-import { decoding, logged, storage } from '@/lib/device-storage';
+import { decoding, logged, loggedAs, storage } from '@/lib/device-storage';
 import { attempting, bugsAsFailures } from '@/lib/effects';
 import { isRecord } from '@/lib/is-record';
 
@@ -27,7 +28,7 @@ export type SiriTokenState = {
 };
 
 let siriTokenSyncs = createWriteChain();
-let pendingRemovalId: string | null = null;
+let pendingRemoval: { tokenId: string; revoked: boolean } | null = null;
 let retryAfter: { userId: string; at: number } | null = null;
 
 function isStoredSiriToken(value: unknown): value is StoredSiriToken {
@@ -62,21 +63,24 @@ export const storedSiriToken = Effect.gen(function* () {
 
 const revokeQuietly = (stored: IssuedApiToken, now: number) =>
   stored.expiresAt <= now
-    ? Effect.void
+    ? Effect.succeed(true)
     : apiTokenRevoked(stored.token).pipe(
         bugsAsFailures,
-        Effect.catch(logged('[siri-token] could not revoke the previous Siri token', 'warn')),
+        Effect.as(true),
+        Effect.catch(loggedAs(false, '[siri-token] could not revoke the previous Siri token', 'warn')),
       );
 
 const tokenCleared = tokenDeleted.pipe(Effect.catch(() => tokenStored(null)));
 
-const endStoredToken = (stored: StoredSiriToken, now: number) =>
-  tokenCleared.pipe(
-    Effect.tapError(() => Effect.sync(() => {
-      pendingRemovalId = stored.tokenId;
-    })),
-    Effect.ensuring(Effect.suspend(() => revokeQuietly(stored, now))),
-  );
+const endStoredToken = Effect.fnUntraced(function* (stored: StoredSiriToken, now: number) {
+  const cleared = yield* Effect.result(tokenCleared);
+  const alreadyRevoked = pendingRemoval?.tokenId === stored.tokenId && pendingRemoval.revoked;
+  const revoked = alreadyRevoked || (yield* revokeQuietly(stored, now));
+  if (Result.isFailure(cleared)) {
+    pendingRemoval = { tokenId: stored.tokenId, revoked };
+    return yield* Effect.fail(cleared.failure);
+  }
+});
 
 const replaceToken = Effect.fnUntraced(function* (userId: string, clerkToken: string, now: number) {
   const issued = yield* siriTokenIssued(clerkToken);
@@ -88,15 +92,11 @@ const sync = Effect.fnUntraced(function* (state: SiriTokenState, clock: () => nu
   if (!state.isLoaded) return;
   const { userId } = state;
   let stored = yield* storedSiriToken;
-  if (stored?.tokenId === pendingRemovalId) {
-    yield* tokenCleared;
-    stored = null;
-  }
-  pendingRemovalId = null;
-  if (stored && stored.userId !== userId) {
+  if (stored && (stored.userId !== userId || stored.tokenId === pendingRemoval?.tokenId)) {
     yield* endStoredToken(stored, now);
     stored = null;
   }
+  pendingRemoval = null;
   if (userId === null || !state.subscribed) return;
   if (stored && stored.expiresAt - now > SIRI_TOKEN_RENEW_BEFORE_MS) return;
   if (retryAfter && retryAfter.userId === userId && now < retryAfter.at) return;
@@ -119,6 +119,6 @@ export const siriTokenSynced = (state: SiriTokenState, now: () => number = Date.
 
 export function resetSiriTokenForTests(): void {
   siriTokenSyncs = createWriteChain();
-  pendingRemovalId = null;
+  pendingRemoval = null;
   retryAfter = null;
 }

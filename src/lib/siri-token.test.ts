@@ -163,6 +163,23 @@ describe("syncSiriToken", () => {
     expect(revoked).toHaveBeenCalledTimes(1);
   });
 
+  it("retries an unconfirmed revocation even while the keychain still refuses cleanup", async () => {
+    store({ ...issued("old"), userId: "user_a" });
+    const locked = new Error("keychain locked");
+    jest.mocked(SecureStore.deleteItemAsync).mockRejectedValueOnce(locked).mockRejectedValueOnce(locked);
+    jest.mocked(SecureStore.setItemAsync).mockRejectedValueOnce(locked).mockRejectedValueOnce(locked);
+    jest.mocked(apiTokenRevoked).mockReturnValueOnce(Effect.fail(new MeetCalApiError("offline", 503, "")));
+    const signedOut = state({ userId: null });
+    await syncSiriToken(signedOut, clock);
+    expect(revoked).not.toHaveBeenCalled();
+    await syncSiriToken(signedOut, clock);
+    expect(revoked).toHaveBeenCalledWith("jwt-old");
+    expect(stored()?.tokenId).toBe("old");
+    await syncSiriToken(signedOut, clock);
+    expect(stored()).toBeNull();
+    expect(revoked).toHaveBeenCalledTimes(1);
+  });
+
   it("does not replace a token when the keychain cannot be read", async () => {
     store({ ...issued("old"), userId: "user_a" });
     const locked = new Error("keychain locked");
