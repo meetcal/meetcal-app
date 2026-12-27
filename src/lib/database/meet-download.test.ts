@@ -1,9 +1,8 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import * as Effect from "effect/Effect";
 
-import { setAccessPassSource } from "@/lib/api/premium-queries";
 import { NAMES_QUERY_CHUNK_SIZE } from "@/lib/api/results-api";
-import { setApiTransportForTests } from "@/lib/api/transport";
+import { setApiTransportForTests } from "@/test-support/promised-transport";
 import { athleteHistoryDownloaded, HISTORY_DEFERRED_RETRY_DELAY_MS, type HistoryPass } from "@/lib/database/athlete-history-download";
 import { HISTORY_REFRESH_TTL_MS, pendingNamesSaved } from "@/lib/database/history-download-state";
 import { prefetchMeetData } from "@/test-support/promised-prefetch";
@@ -18,6 +17,7 @@ import { clearStorage, failNextWriteOf, isStored, seedStorage, storedJson, store
 import { subscribeTestUser } from "@/test-support/subscriber";
 import { resultRow } from "@/test-support/wire-rows";
 import { clearMeetData, saveMeetAthletes } from "@/test-support/promised";
+import { setAccessPassSource } from "@/test-support/promised-pass";
 
 const MEET = "Download Meet";
 const PENDING_KEY = "@meet_history_pending_v1";

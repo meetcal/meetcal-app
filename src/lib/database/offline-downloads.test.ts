@@ -4,7 +4,7 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import { qualifyingTotalsDownloaded } from "@/lib/database/fetch-qualifying-totals";
 import { adaptiveRecordsDownloaded } from "@/lib/database/fetch-adaptive-records";
 import { jsonTransportStub } from "@/test-support/json-transport-stub";
-import { setApiTransportForTests } from "@/lib/api/transport";
+import { setApiTransportForTests } from "@/test-support/promised-transport";
 import { OFFLINE_CACHE_KEYS } from "@/lib/database/offline-cache";
 import { standardsDownloaded } from "@/lib/database/fetch-standards";
 import { recordsDownloaded } from "@/lib/database/fetch-records";

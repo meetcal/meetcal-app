@@ -2,7 +2,9 @@ import type * as Context from 'effect/Context';
 import * as Deferred from 'effect/Deferred';
 import * as Effect from 'effect/Effect';
 
-export type Flights<A, E, Details = undefined> = Map<string, { result: Effect.Effect<A, E>; details: Details }>;
+export type Flight<A, E, Details> = { result: Effect.Effect<A, E>; details: Details };
+
+export type Flights<A, E, Details = undefined> = Map<string, Flight<A, E, Details>>;
 
 export const startFlight = <A, E, Details, B extends A>(
   context: Context.Context<never>,

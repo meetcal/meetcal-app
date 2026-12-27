@@ -1,7 +1,7 @@
 import * as Effect from 'effect/Effect';
 import * as AtomRegistry from 'effect/reactivity/AtomRegistry';
 
-import { setApiTransportForTests } from '@/lib/api/transport';
+import { setApiTransportForTests } from '@/test-support/promised-transport';
 import { meetDownloaded } from '@/lib/database/offline-datasets';
 import { captureClearEpoch } from '@/lib/database/offline-clears';
 import { describeOfflineRefresh, offlineDownloadsRefreshed } from '@/lib/database/offline-refresh';

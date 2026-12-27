@@ -1,8 +1,12 @@
 import * as Data from 'effect/Data';
 import * as Effect from 'effect/Effect';
+import * as Fiber from 'effect/Fiber';
+import * as Latch from 'effect/Latch';
 
 import { settledWithin } from '@/lib/api/network-policy';
-import { attempting } from '@/lib/effects';
+import { startFlight, type Flight, type Flights } from '@/lib/data/flights';
+import { logged, type StorageFailed } from '@/lib/device-storage';
+import { bugsAsFailures, thrownError } from '@/lib/effects';
 import { SubscriptionUnchecked } from '@/lib/subscription-unchecked';
 
 export const PREMIUM_QUERY_FUNCTIONS: ReadonlySet<string> = new Set([
@@ -48,43 +52,32 @@ export const ACCESS_PASS_READY_TIMEOUT_MS = 5000;
 
 export type PassProblem = 'refused' | 'unchecked' | 'unreachable';
 
-type PassSource = () => Promise<AccessPass | null>;
+export type PassSource = Effect.Effect<AccessPass | null, unknown>;
 
 export type HeldPassStore = {
-  read: () => Promise<AccessPass | null>;
-  write: (pass: AccessPass) => Promise<void>;
-  forget: () => Promise<void>;
+  read: Effect.Effect<AccessPass | null, StorageFailed>;
+  write: (pass: AccessPass) => Effect.Effect<void, StorageFailed>;
+  forget: Effect.Effect<void, StorageFailed>;
 };
 
 export const ACCESS_PASS_RESTORE_TIMEOUT_MS = 1000;
 
+const FETCH = 'fetch';
+
 let source: PassSource | null = null;
 let generation = 0;
-let sourceDecision = openDecision();
-let readyTime: number | null = 0;
-let readyAt: Promise<number> = Promise.resolve(0);
+let sourceDecided = Latch.makeUnsafe();
+let sourceReady: Effect.Effect<void> = Effect.void;
 let held: { pass: string; until: number } | null = null;
-let fetching: { from: PassSource; startedAt: number; done: Promise<AccessPass | null> } | null = null;
+const fetches: Flights<AccessPass | null, never, { startedAt: number }> = new Map();
 let skipUntil = 0;
 let passProblem: PassProblem = 'unreachable';
 let store: HeldPassStore | null = null;
-let restoring: Promise<void> | null = null;
-
-function openDecision() {
-  let settle!: () => void;
-  const settled = new Promise<void>((resolve) => {
-    settle = resolve;
-  });
-  const decision = { made: false, settled, make: () => {
-    decision.made = true;
-    settle();
-  } };
-  return decision;
-}
+let restored: Effect.Effect<unknown> = Effect.void;
 
 export function resetAccessPassSourceForTests(): void {
   setAccessPassSource(null);
-  sourceDecision = openDecision();
+  sourceDecided = Latch.makeUnsafe();
 }
 
 class PassMissing extends Data.TaggedError('PassMissing')<{ message: string; problem: PassProblem }> {}
@@ -101,7 +94,7 @@ const passMissing = Effect.suspend(() => {
 });
 
 export function awaitsAccessPassSource(): boolean {
-  return !sourceDecision.made;
+  return !Latch.isOpen(sourceDecided);
 }
 
 export function accessPassGeneration(): number {
@@ -112,50 +105,32 @@ export function passCheckAnswered(askedIn: number): void {
   if (askedIn === generation) passProblem = 'unchecked';
 }
 
-function keepStored(write: (target: HeldPassStore) => Promise<void>): void {
-  const target = store;
-  if (!target) return;
-  write(target).catch((error: unknown) => {
-    console.warn('[access-pass] Could not update the stored pass', error);
-  });
+function keepStored(change: (target: HeldPassStore) => Effect.Effect<void, StorageFailed>): void {
+  if (store) Effect.runFork(change(store).pipe(bugsAsFailures, Effect.catch(logged('[access-pass] Could not update the stored pass', 'warn'))));
 }
 
-export function setAccessPassSource(next: PassSource | null, ready?: Promise<void>, heldStore?: HeldPassStore): void {
+export function setAccessPassSource(next: PassSource | null, ready: Effect.Effect<void> = Effect.void, heldStore?: HeldPassStore): void {
   if (source !== null) generation += 1;
   source = next;
   store = next ? (heldStore ?? null) : null;
-  if (ready === undefined) {
-    readyTime = Date.now();
-    readyAt = Promise.resolve(readyTime);
-  } else {
-    readyTime = null;
-    readyAt = ready.then(() => {
-      const at = Date.now();
-      if (source === next) readyTime = at;
-      return at;
-    });
-  }
+  sourceReady = ready;
   held = null;
-  fetching = null;
+  fetches.clear();
   skipUntil = 0;
   passProblem = 'unreachable';
-  sourceDecision.make();
-  if (store) {
-    const restore = restoreHeldPass(next, store).finally(() => {
-      if (restoring === restore) restoring = null;
-    });
-    restoring = restore;
-  } else {
-    restoring = null;
-  }
+  restored = store ? Fiber.await(Effect.runFork(heldPassRestored(next, store))) : Effect.void;
+  sourceDecided.openUnsafe();
 }
 
-async function restoreHeldPass(from: PassSource | null, target: HeldPassStore): Promise<void> {
-  const stored = await target.read().catch(() => null);
-  if (source !== from || held !== null || !stored) return;
-  if (stored.rotatesAt <= Date.now()) return;
-  held = { pass: stored.pass, until: stored.rotatesAt };
-}
+const heldPassRestored = (from: PassSource | null, target: HeldPassStore) =>
+  target.read.pipe(
+    bugsAsFailures,
+    Effect.map((stored) => {
+      if (source !== from || held !== null || !stored || stored.rotatesAt <= Date.now()) return;
+      held = { pass: stored.pass, until: stored.rotatesAt };
+    }),
+    Effect.ignore,
+  );
 
 export function isPremiumCall(fn: string, args: Record<string, unknown> = {}): boolean {
   if (!PREMIUM_QUERY_FUNCTIONS.has(fn)) return false;
@@ -172,9 +147,10 @@ function keepPass(pass: AccessPass | null): void {
 }
 
 const fetchedFrom = (from: PassSource): Effect.Effect<AccessPass | null> =>
-  attempting(from).pipe(
+  from.pipe(
+    bugsAsFailures,
     Effect.map((pass): { pass: AccessPass | null; problem: PassProblem } => ({ pass, problem: pass === null ? 'refused' : 'unreachable' })),
-    Effect.catch(({ cause }) => Effect.succeed({ pass: null, problem: cause instanceof SubscriptionUnchecked ? ('unchecked' as const) : ('unreachable' as const) })),
+    Effect.catch((failure) => Effect.succeed({ pass: null, problem: thrownError(failure) instanceof SubscriptionUnchecked ? ('unchecked' as const) : ('unreachable' as const) })),
     Effect.map(({ pass, problem }) => {
       if (source === from) {
         passProblem = problem;
@@ -184,52 +160,39 @@ const fetchedFrom = (from: PassSource): Effect.Effect<AccessPass | null> =>
     }),
   );
 
-function fetchPass(from: PassSource): { startedAt: number; done: Promise<AccessPass | null> } {
-  if (fetching?.from === from) return fetching;
-  const startedAt = Date.now();
-  passProblem = 'unreachable';
-  const done = Effect.runPromise(
-    fetchedFrom(from).pipe(
-      Effect.tap(() =>
-        Effect.sync(() => {
-          if (fetching?.done === done) fetching = null;
-        }),
-      ),
-    ),
-  );
-  fetching = { from, startedAt, done };
-  return fetching;
-}
+const passFetch = (from: PassSource) =>
+  Effect.withFiber<Flight<AccessPass | null, never, { startedAt: number }>>(({ context }) => {
+    const running = fetches.get(FETCH);
+    if (running) return Effect.succeed(running);
+    passProblem = 'unreachable';
+    const details = { startedAt: Date.now() };
+    return Effect.succeed({ result: startFlight(context, fetches, FETCH, fetchedFrom(from), details), details });
+  });
 
 type PassRequest = { refused?: string; retry?: boolean };
 
 export const accessPass = Effect.fnUntraced(function* ({ refused, retry = false }: PassRequest = {}) {
-  if (!sourceDecision.made && !retry) yield* settledWithin(() => sourceDecision.settled, ACCESS_PASS_READY_TIMEOUT_MS);
+  if (awaitsAccessPassSource() && !retry) yield* settledWithin(sourceDecided.await, ACCESS_PASS_READY_TIMEOUT_MS);
   const from = source;
   if (!from) return yield* passMissing;
-  const restore = restoring;
-  if (restore) {
-    yield* settledWithin(() => restore, ACCESS_PASS_RESTORE_TIMEOUT_MS);
-    if (source !== from) return yield* passMissing;
-  }
+  yield* settledWithin(restored, ACCESS_PASS_RESTORE_TIMEOUT_MS);
+  if (source !== from) return yield* passMissing;
   if (retry && refused !== undefined && held?.pass === refused) {
     held = null;
-    keepStored((target) => target.forget());
+    keepStored((target) => target.forget);
   }
   if (held && (Date.now() < held.until || (retry && held.pass !== refused))) return held.pass;
   if (!retry && Date.now() < skipUntil) return held?.pass ?? (yield* passMissing);
-  if (readyTime === null) {
-    const ready = yield* settledWithin(() => readyAt, ACCESS_PASS_READY_TIMEOUT_MS);
-    if (source !== from) return yield* passMissing;
-    if (ready === null) return held?.pass ?? (yield* passMissing);
-  }
-  const { startedAt, done } = fetchPass(from);
+  const isReady = yield* settledWithin(sourceReady.pipe(Effect.as(true)), ACCESS_PASS_READY_TIMEOUT_MS);
+  if (source !== from) return yield* passMissing;
+  if (!isReady) return held?.pass ?? (yield* passMissing);
+  const { result, details: { startedAt } } = yield* passFetch(from);
   const deadline = retry ? Date.now() + ACCESS_PASS_LAST_WAIT_MS : startedAt + ACCESS_PASS_TIMEOUT_MS;
-  const pass = yield* settledWithin(() => done, deadline - Date.now());
+  const pass = yield* settledWithin(result, deadline - Date.now());
   if (source !== from) return yield* passMissing;
   return pass?.pass ?? held?.pass ?? (yield* passMissing);
 });
 
 export function prefetchAccessPass(): void {
-  void Effect.runPromise(Effect.ignore(accessPass()));
+  Effect.runFork(Effect.ignore(accessPass()));
 }

@@ -368,15 +368,6 @@ describe("prefetchCriticalMeetData", () => {
       expect(jest.getTimerCount()).toBe(0);
     });
 
-    it("fetches the roster after the settle delay when the first screen fails", async () => {
-      const warming = warmMeetData("Broken Screen Meet" as any, { rosterAfter: Promise.reject(new Error("render failed")) });
-      await jest.advanceTimersByTimeAsync(ROSTER_PREFETCH_AFTER_FIRST_SCREEN_MS - 1);
-      expect(mockFetchAthletesWithSession).not.toHaveBeenCalled();
-      await jest.advanceTimersByTimeAsync(1);
-      await warming;
-      expect(mockFetchAthletesWithSession).toHaveBeenCalledWith("Broken Screen Meet");
-    });
-
     it("waits only the settle delay once the first screen is already up (a later automatic switch)", async () => {
       const warming = warmMeetData("Later Meet" as any, { rosterAfter: Promise.resolve() });
       await jest.advanceTimersByTimeAsync(ROSTER_PREFETCH_AFTER_FIRST_SCREEN_MS);

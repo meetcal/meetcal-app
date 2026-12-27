@@ -1,10 +1,10 @@
 import { standardsResource } from "@/lib/database/fetch-standards";
-import { setAccessPassSource } from "@/lib/api/premium-queries";
 import { deferred } from "@/test-support/async";
 import { readCopy, saveCopy } from "@/test-support/offline-cache";
 import { subscribeTestUser } from "@/test-support/subscriber";
 import { answerReferenceReads, mockGetJsonArray } from "@/test-support/reference-reads";
 import { promised } from "@/lib/effects";
+import { setAccessPassSource } from "@/test-support/promised-pass";
 
 jest.mock("@/lib/networkUtils", () => jest.requireActual("@/test-support/mocked-network"));
 jest.mock("@/lib/database/offline-cache", () => jest.requireActual("@/test-support/offline-cache"));

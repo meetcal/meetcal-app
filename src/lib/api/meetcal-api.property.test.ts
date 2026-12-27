@@ -11,7 +11,7 @@ import { readApiAthlete, readApiAthletes, readApiLiftingResult, mapApiYearBests,
 import { MeetCalApiTimeoutError } from '@/lib/api/meetcal-api';
 import { resetServerClockForTests } from '@/lib/api/server-clock';
 import { jsonTransportStub, type JsonResponder } from '@/test-support/json-transport-stub';
-import { setApiTransportForTests } from './transport';
+import { setApiTransportForTests } from '@/test-support/promised-transport';
 import { isLiftResult } from '@/lib/athletes';
 import {
   clockTimeArb,

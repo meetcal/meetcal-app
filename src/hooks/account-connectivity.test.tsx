@@ -7,7 +7,7 @@ import { act, create } from "react-test-renderer";
 import { useStorageUser } from "@/hooks/saved-sessions/useStorageUser";
 import { useAuthGuard } from "@/hooks/useAuthGuard";
 import { useVerifiedAuthCache } from "@/hooks/useVerifiedAuthCache";
-import { setApiTransportForTests } from "@/lib/api/transport";
+import { setApiTransportForTests } from "@/test-support/promised-transport";
 import { authCacheCleared } from "@/lib/authCache";
 import { signedOutThenHintForgotten } from "@/lib/profile-actions";
 import { deleteItemAsync, getItemAsync, setItemAsync } from "expo-secure-store";

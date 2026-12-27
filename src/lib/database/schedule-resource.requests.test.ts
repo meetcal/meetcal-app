@@ -2,7 +2,7 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 
 import { clearHttpValidatorCache } from "@/lib/api/revalidated-reads";
 import { jsonTransportStub } from "@/test-support/json-transport-stub";
-import { setApiTransportForTests } from "@/lib/api/transport";
+import { setApiTransportForTests } from "@/test-support/promised-transport";
 import { scheduleResource } from "@/lib/database/schedule-resource";
 import { itemAt } from "@/test-support/checked-access";
 import { subscribeTestUser } from "@/test-support/subscriber";

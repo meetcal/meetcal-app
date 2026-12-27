@@ -1,6 +1,7 @@
 import { itemAt } from '@/test-support/checked-access';
 import { clearHttpValidatorCache } from './revalidated-reads';
-import { setApiTransportForTests, type ApiCall } from './transport';
+import type { ApiCall } from './transport';
+import { setApiTransportForTests } from '@/test-support/promised-transport';
 import type { MeetName } from '@/data/types/meet';
 import { subscribeTestUser } from '@/test-support/subscriber';
 import { fetchApiAthletesWithSession, fetchApiRosterTagged, fetchApiYearBestsByNames } from '@/test-support/promised';

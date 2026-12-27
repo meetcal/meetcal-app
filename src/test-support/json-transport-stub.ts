@@ -1,5 +1,6 @@
 import type { Revalidated } from '../../convex/lib/etag';
-import type { ApiCall, Transport } from '@/lib/api/transport';
+import type { ApiCall } from '@/lib/api/transport';
+import type { PromisedTransport } from '@/test-support/promised-transport';
 
 export type JsonResponder = (
   path: string,
@@ -40,7 +41,7 @@ export function encodeAnswer(call: ApiCall, body: unknown, etag?: string): unkno
   return TEXT_ANSWERS.has(call.fn) ? { json: JSON.stringify(body) } : body;
 }
 
-export function jsonTransportStub(respond: JsonResponder): Transport {
+export function jsonTransportStub(respond: JsonResponder): PromisedTransport {
   return async (call) => {
     if (isClockCall(call)) return Date.now();
     return encodeAnswer(call, await respond(call.path, callQuery(call)));

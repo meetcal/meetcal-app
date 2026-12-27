@@ -1,12 +1,12 @@
 import * as Effect from 'effect/Effect';
-import { setAccessPassSource } from '@/lib/api/premium-queries';
 import { deferred } from '@/test-support/async';
 import { subscriberPass, serverEntitlementRefreshed } from '@/lib/api/entitlement-api';
 import { MeetCalApiError, MeetCalApiTimeoutError, reading } from '@/lib/api/meetcal-api';
 import { SubscriptionUnchecked } from '@/lib/subscription-unchecked';
 import * as SecureStore from 'expo-secure-store';
 
-import { ACCESS_PASS_STORAGE_KEY, loadAccessPass, parseStoredAccessPass, storedAccessPassFor } from './access-pass';
+import { ACCESS_PASS_STORAGE_KEY, parseStoredAccessPass } from './access-pass';
+import { setAccessPassSource, loadAccessPass, storedAccessPassFor } from '@/test-support/promised-pass';
 
 jest.mock('@/lib/api/entitlement-api', () => ({
   subscriberPass: jest.fn(),

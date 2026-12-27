@@ -16,6 +16,7 @@ import { RECONNECT_REFETCH_JITTER_MAX_MS } from "@/lib/networkUtils";
 import { makeEndedMeet, makeMeet } from "@/test-support/meets";
 import { dropAndRestoreConnection } from "@/test-support/network";
 import { deferred, flushEffects, flushPromises } from "@/test-support/async";
+import { startupTiming } from "@/lib/startup-timing";
 
 const mockGetCachedMeets = jest.fn<Promise<Meet[]>, []>();
 const mockFetchApiMeets = jest.fn<Promise<Meet[]>, []>();
@@ -1066,7 +1067,7 @@ describe("SelectedMeetProvider persisted selection", () => {
     expect(mockWarmMeetData).toHaveBeenCalledTimes(1);
     const [launchMeet, launchOptions] = itemAt(mockWarmMeetData.mock.calls, 0);
     expect(launchMeet).toBe("Window Meet");
-    expect(launchOptions?.rosterAfter).toBeInstanceOf(Promise);
+    expect(launchOptions?.rosterAfter).toBe(startupTiming.firstScreenShown);
 
     await act(async () => {
       await captured!.setSelectedMeet("Later Meet" as MeetName);

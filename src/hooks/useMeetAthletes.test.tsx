@@ -8,8 +8,8 @@ import { withMeetClear } from '@/lib/database/offline-clears';
 import { deferred } from '@/test-support/async';
 import { renderHook } from '@/test-support/render';
 import type { LiftResult } from '@/data/types/athletes';
-import { setAccessPassSource } from '@/lib/api/premium-queries';
 import { subscribeTestUser } from '@/test-support/subscriber';
+import { setAccessPassSource } from '@/test-support/promised-pass';
 
 jest.mock('@/lib/networkUtils', () => jest.requireActual('@/test-support/mocked-network'));
 jest.mock('@/lib/database/meet-data-reads', () => ({ storedMeetData: jest.fn() }));

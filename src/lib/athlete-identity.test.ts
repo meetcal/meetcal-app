@@ -8,7 +8,7 @@ import { wrappedStats } from '../../convex/lib/wrapped';
 import { calculateAthleteMakeRates } from '@/lib/athlete-make-rates';
 import { athlete, bests, byNames, recent } from '../../convex/results';
 import { resultsByNames, yearBestsOf } from '@/lib/api/results-api';
-import { setApiTransportForTests } from '@/lib/api/transport';
+import { setApiTransportForTests } from '@/test-support/promised-transport';
 import { countedRowsOfMember, rowsForRequest } from '@/lib/athlete-results-route';
 import { bestsLoaded } from '@/lib/athlete-bests';
 import { bestsKey } from '@/lib/athletes';

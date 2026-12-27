@@ -1,4 +1,8 @@
-import { convexTransport, serverClockMs, TransportRequestError, type ApiCall } from './transport';
+import * as Effect from 'effect/Effect';
+
+import { convexTransport as convexAnswered, serverClockMs, TransportRequestError, type ApiCall } from './transport';
+import { flushPromises } from '@/test-support/async';
+import { convexTransport } from '@/test-support/promised-transport';
 
 type StubResponse = { ok: boolean; status: number; text: () => Promise<string>; json: () => Promise<unknown> };
 
@@ -93,12 +97,14 @@ describe('convexTransport (signed-in calls over HTTP)', () => {
     expect(await failure({ ...signedIn, kind: 'mutation' })).not.toBeInstanceOf(TransportRequestError);
   });
 
-  it('hands the caller\'s abort signal to fetch, so a timed-out request is cancelled', async () => {
-    const controller = new AbortController();
-    responses.push(respond(200, { status: 'success', value: null }));
-    await convexTransport({ ...signedIn, signal: controller.signal });
+  it('cancels the request of a caller that stops waiting', async () => {
+    (global.fetch as jest.Mock).mockImplementationOnce(() => new Promise(() => {}));
+    const waiting = Effect.runFork(convexAnswered(signedIn));
+    await flushPromises();
     const init = (global.fetch as jest.Mock).mock.calls[0][1] as RequestInit;
-    expect(init.signal).toBe(controller.signal);
+    expect(init.signal?.aborted).toBe(false);
+    waiting.interruptUnsafe();
+    expect(init.signal?.aborted).toBe(true);
   });
 
   it('rejects a malformed function name before calling anything', async () => {

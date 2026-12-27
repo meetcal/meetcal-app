@@ -5,7 +5,7 @@ import {
   nationalRankingsResource,
 } from "@/lib/database/fetch-national-rankings";
 import { jsonTransportStub } from "@/test-support/json-transport-stub";
-import { setApiTransportForTests } from "@/lib/api/transport";
+import { setApiTransportForTests } from "@/test-support/promised-transport";
 import { subscribeTestUser } from "@/test-support/subscriber";
 import { writeBoundedCacheEntry } from "@/test-support/promised";
 import { promised } from "@/lib/effects";

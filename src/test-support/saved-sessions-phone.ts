@@ -4,7 +4,7 @@ import * as Effect from 'effect/Effect';
 import { fakeServer } from '../../convex-tests/support/server';
 import { deleteSavedSession, deleteSavedSessions, putSavedSession, savedSessions } from '../../convex/users';
 import type { LiftResult } from '@/data/types/athletes';
-import { setApiTransportForTests } from '@/lib/api/transport';
+import { setApiTransportForTests } from '@/test-support/promised-transport';
 import { attempting } from '@/lib/effects';
 import { getSavedSessionsOutboxKey, outboxFlushed, storedOutbox } from '@/lib/saved-sessions-outbox';
 import type { LoadSavedSessionsDeps } from '@/lib/saved-sessions-load';

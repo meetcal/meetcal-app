@@ -5,7 +5,7 @@ import type { AthleteMeetResult } from '@/data/types/athletes';
 import { jsonTransportStub } from '@/test-support/json-transport-stub';
 import { readApiAthletes, readApiLiftingResult } from '@/lib/api/api-athlete-mappers';
 import { NAMES_QUERY_CHUNK_SIZE } from '@/lib/api/results-api';
-import type { ApiCall, Transport } from '@/lib/api/transport';
+import type { SentCall, PromisedTransport } from '@/test-support/promised-transport';
 import { prefetchMeetData, warmMeetData } from '@/test-support/promised-prefetch';
 import { HISTORY_DEFERRED_RETRY_DELAY_MS } from '@/lib/database/athlete-history-download';
 import { corruptedArb, hostileStringArb } from '@/test-support/arbitraries';
@@ -20,10 +20,11 @@ import {
   type TransportFault,
 } from '@/test-support/chaos';
 import { itemAt, valueAt } from '@/test-support/checked-access';
-import { isPremiumCall, setAccessPassSource } from '@/lib/api/premium-queries';
+import { isPremiumCall } from '@/lib/api/premium-queries';
 import { storedItem } from '@/test-support/stored';
 import { subscribeTestUser } from '@/test-support/subscriber';
 import { findAthleteNamesWithoutHistory, getAllCachedLiftingResultsForAthlete, markMeetExplicitlyDownloaded, planAthleteHistory, runAthleteHistory } from '@/test-support/promised';
+import { setAccessPassSource } from '@/test-support/promised-pass';
 
 beforeEach(subscribeTestUser);
 
@@ -136,7 +137,7 @@ type ServerState = {
   overlapped: boolean;
 };
 
-function backend(names: readonly string[], state: ServerState): Transport {
+function backend(names: readonly string[], state: ServerState): PromisedTransport {
   const rows = jsonTransportStub((path, query) => {
     if (path !== '/lifting-results/by-names') throw new Error(`unrouted ${path}`);
     return valueAt(query, 'names').split(',').flatMap(serverRows);
@@ -144,7 +145,7 @@ function backend(names: readonly string[], state: ServerState): Transport {
   const pkg = JSON.stringify(packageFor(names));
   const byNamesStarted = () => state.chaos?.calls.filter(({ call }) => call.fn === BY_NAMES).length ?? 0;
 
-  return async (call: ApiCall) => {
+  return async (call: SentCall) => {
     if (call.fn === 'meets:packageForMeet') {
       return call.args.ifNoneMatch === ETAG ? { etag: ETAG } : { etag: ETAG, json: pkg };
     }

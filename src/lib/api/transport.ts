@@ -1,3 +1,5 @@
+import * as Effect from 'effect/Effect';
+
 import { isRecord } from '@/lib/is-record';
 import { ConvexHttpClient } from 'convex/browser';
 import { makeFunctionReference } from 'convex/server';
@@ -7,6 +9,7 @@ import { getChaosConfig } from '@/config/development';
 import { withDevChaos } from '@/lib/api/dev-chaos';
 import { createProgressFetch } from '@/lib/api/progress-fetch';
 import { TransportRequestError } from '@/lib/api/transport-error';
+import { AttemptFailed, caught } from '@/lib/effects';
 
 export type ApiCall = {
   path: string;
@@ -15,11 +18,12 @@ export type ApiCall = {
   args: Record<string, unknown>;
   conditional?: boolean;
   token?: string;
-  signal?: AbortSignal;
   onProgress?: () => void;
 };
 
-export type Transport = (call: ApiCall) => Promise<unknown>;
+export type TransportFailure = TransportRequestError | AttemptFailed;
+
+export type Transport = (call: ApiCall) => Effect.Effect<unknown, TransportFailure>;
 
 export const SERVER_PING: ApiCall = { path: '/ping', fn: 'system:ping', kind: 'query', args: {} };
 
@@ -36,18 +40,19 @@ function baseFetch(onProgress: (() => void) | undefined): typeof fetch {
   return createProgressFetch({ onProgress });
 }
 
-function httpClient(facts: ResponseFacts, call: ApiCall): ConvexHttpClient {
+function httpClient(facts: ResponseFacts, call: ApiCall, signal: AbortSignal): ConvexHttpClient {
   const send = baseFetch(call.onProgress);
-  const { signal } = call;
-  return new ConvexHttpClient(CONVEX_URL, {
+  const client = new ConvexHttpClient(CONVEX_URL, {
     logger: false,
     fetch: async (input, init) => {
-      const response = await send(input, signal ? { ...init, signal } : init);
+      const response = await send(input, { ...init, signal });
       facts.status = response.status;
       facts.date = response.headers?.get?.('date') ?? null;
       return response;
     },
   });
+  if (call.token) client.setAuth(call.token);
+  return client;
 }
 
 const SERVER_TIME_MUTATION = 'system:serverTime';
@@ -72,7 +77,7 @@ function checkedFunctionName(fn: string): string {
   return fn;
 }
 
-function toTransportError(call: ApiCall, error: unknown, httpStatus: number | null): unknown {
+function transportFailure(call: ApiCall, error: unknown, httpStatus: number | null): TransportFailure {
   if (error instanceof ConvexError) {
     const data: unknown = error.data;
     const status = isRecord(data) && typeof data.status === 'number' ? data.status : 400;
@@ -94,7 +99,7 @@ function toTransportError(call: ApiCall, error: unknown, httpStatus: number | nu
   if (functionRan && !CONVEX_TRANSIENT_MESSAGE.test(message)) {
     return new TransportRequestError(`${call.kind} ${call.path} failed with 500`, 500, message);
   }
-  return error;
+  return new AttemptFailed(caught(error));
 }
 
 function isConvexRefusal(status: number, responseText: string): boolean {
@@ -116,41 +121,46 @@ function definedArgs(args: Record<string, unknown>): Record<string, unknown> {
   return out;
 }
 
-export const convexTransport: Transport = async (call) => {
-  const name = checkedFunctionName(call.fn);
-  const args = definedArgs(call.args);
+const answered = (call: ApiCall, facts: ResponseFacts, ask: (client: ConvexHttpClient) => Promise<unknown>) =>
+  Effect.tryPromise({
+    try: (signal) => ask(httpClient(facts, call, signal)),
+    catch: (error) => transportFailure(call, error, facts.status),
+  });
+
+export const convexTransport: Transport = Effect.fnUntraced(function* (call) {
   const facts: ResponseFacts = { status: null, date: null };
-  const client = httpClient(facts, call);
-  if (call.token) client.setAuth(call.token);
-  try {
-    if (call.kind === 'clock') {
-      await client.query(makeFunctionReference<'query'>(name), args);
-      return (
-        serverClockMs(facts.date) ??
-        (await client.mutation(makeFunctionReference<'mutation'>(SERVER_TIME_MUTATION), {}))
-      );
-    }
-    if (call.kind === 'query') return await client.query(makeFunctionReference<'query'>(name), args);
-    if (call.kind === 'action') return await client.action(makeFunctionReference<'action'>(name), args);
-    return await client.mutation(makeFunctionReference<'mutation'>(name), args);
-  } catch (error) {
-    throw toTransportError(call, error, facts.status);
+  const args = definedArgs(call.args);
+  if (call.kind === 'action') {
+    return yield* answered(call, facts, (client) => client.action(makeFunctionReference<'action'>(checkedFunctionName(call.fn)), args));
   }
-};
+  if (call.kind === 'mutation') {
+    return yield* answered(call, facts, (client) => client.mutation(makeFunctionReference<'mutation'>(checkedFunctionName(call.fn)), args));
+  }
+  const answer = yield* answered(call, facts, (client) => client.query(makeFunctionReference<'query'>(checkedFunctionName(call.fn)), args));
+  if (call.kind === 'query') return answer;
+  return (
+    serverClockMs(facts.date) ??
+    (yield* answered(call, facts, (client) => client.mutation(makeFunctionReference<'mutation'>(SERVER_TIME_MUTATION), {})))
+  );
+});
 
 let testTransport: Transport | null = null;
 let testTransportRetriesReads = false;
 
-async function devTransport(call: ApiCall): Promise<unknown> {
-  const chaos = getChaosConfig();
-  return chaos ? withDevChaos(convexTransport, chaos)(call) : convexTransport(call);
-}
+const devTransport: Transport = (call) =>
+  Effect.try({
+    try: () => {
+      const chaos = getChaosConfig();
+      return chaos ? withDevChaos(convexTransport, chaos) : convexTransport;
+    },
+    catch: (cause) => new AttemptFailed(caught(cause)),
+  }).pipe(Effect.flatMap((transport) => transport(call)));
 
-export function callApi(call: ApiCall): Promise<unknown> {
-  if (testTransport) return testTransport(call);
-  if (__DEV__) return devTransport(call);
-  return convexTransport(call);
-}
+export const callApi: Transport = (call) =>
+  Effect.suspend(() => {
+    if (testTransport) return testTransport(call);
+    return __DEV__ ? devTransport(call) : convexTransport(call);
+  });
 
 export type TestTransportOptions = { retryReads?: boolean };
 

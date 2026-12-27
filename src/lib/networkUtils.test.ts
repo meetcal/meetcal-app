@@ -22,7 +22,10 @@ function loadModule() {
   jest.resetModules();
   isOfflineModeSimulated = jest.fn(() => false);
   ping = jest.fn().mockResolvedValue(1);
-  jest.doMock("@/lib/api/transport", () => ({ ...jest.requireActual("@/lib/api/transport"), callApi: ping }));
+  jest.doMock("@/lib/api/transport", () => ({
+    ...jest.requireActual("@/lib/api/transport"),
+    callApi: (call: object) => Effect.tryPromise((signal) => ping({ ...call, signal })),
+  }));
   jest.doMock("@/config/development", () => ({
     __esModule: true,
     isOfflineModeSimulated,

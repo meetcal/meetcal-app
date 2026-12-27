@@ -3,7 +3,7 @@ import * as Effect from "effect/Effect";
 
 import { readApiLiftingResult } from "@/lib/api/api-athlete-mappers";
 import { READ_MAX_ATTEMPTS, READ_RETRY_MAX_DELAY_MS } from "@/lib/api/network-policy";
-import { setApiTransportForTests } from "@/lib/api/transport";
+import { setApiTransportForTests } from "@/test-support/promised-transport";
 import { orphanedHistoryPruned } from "@/lib/database/athlete-history-clears";
 import { HISTORY_DEFERRED_RETRY_DELAY_MS } from "@/lib/database/athlete-history-download";
 import { implicitMeetDataCleared } from "@/lib/database/meet-data-clears";

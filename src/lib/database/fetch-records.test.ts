@@ -1,6 +1,6 @@
 import { readUnknown } from "@/lib/database/cached-shapes";
 import { jsonTransportStub } from "@/test-support/json-transport-stub";
-import { setApiTransportForTests } from "@/lib/api/transport";
+import { setApiTransportForTests } from "@/test-support/promised-transport";
 import {
   recordsDownloaded,
   federationRecordsResource,

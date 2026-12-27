@@ -106,6 +106,21 @@ describe('server clock', () => {
     expect(getServerClockSample()?.skewMs).toBe(30_000);
   });
 
+  it('gives up on a clock call that never answers, cancels it, and samples again next time', async () => {
+    jest.useFakeTimers({ now: T0 });
+    const { transport, clockCalls } = installTransport(answer([]), never);
+    await readPublicNames();
+    await jest.advanceTimersByTimeAsync(9_999);
+    const sampling = transport.mock.calls.map(([call]) => call).find((call) => call.kind === 'clock');
+    expect(sampling?.signal?.aborted).toBe(false);
+    await readPublicNames();
+    expect(clockCalls()).toHaveLength(1);
+    await jest.advanceTimersByTimeAsync(1);
+    expect(sampling?.signal?.aborted).toBe(true);
+    await readPublicNames();
+    expect(clockCalls()).toHaveLength(2);
+  });
+
   it('samples the clock even when the request it rides alongside fails', async () => {
     jest.useFakeTimers({ now: T0 });
     installTransport(

@@ -6,7 +6,8 @@ import { isClockCall } from '@/test-support/json-transport-stub';
 import * as api from '@/lib/api/meetcal-api';
 import * as savedSessionsApi from '@/lib/api/saved-sessions-api';
 import { resetServerClockForTests } from '@/lib/api/server-clock';
-import { TransportRequestError, type ApiCall, type Transport } from '@/lib/api/transport';
+import { TransportRequestError, type ApiCall } from '@/lib/api/transport';
+import type { PromisedTransport } from '@/test-support/promised-transport';
 import { MAX_RECONCILE_FETCHES } from '@/lib/saved-sessions-load';
 import * as store from '@/lib/saved-sessions-store';
 import type { SavedSession } from '@/lib/saved-sessions-store';
@@ -268,7 +269,7 @@ export function serverTransport(
   gate?: (call: ApiCall) => Promise<unknown>,
   answered: AnswerFault[] = [],
   defer?: (landing: () => void) => void,
-): Transport {
+): PromisedTransport {
   let next = 0;
   return async (call) => {
     if (!h.online) throw new TypeError('Network request failed');

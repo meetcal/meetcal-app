@@ -10,12 +10,13 @@ import {
   ACCESS_PASS_TIMEOUT_MS,
   accessPass,
   PREMIUM_QUERY_FUNCTIONS,
-  setAccessPassSource,
+  resetAccessPassSourceForTests,
   isPremiumCall,
 } from './premium-queries';
 import { SubscriptionUnchecked } from '@/lib/subscription-unchecked';
 import { passForRead } from '@/test-support/subscriber';
 import { flushPromises } from '@/test-support/async';
+import { setAccessPassSource } from '@/test-support/promised-pass';
 
 const NOW = Date.UTC(2026, 9, 13, 12);
 const pass = (value: string, rotatesAt = NOW + 60_000) => ({ pass: value, rotatesAt });
@@ -226,12 +227,39 @@ describe('a stored pass', () => {
     expect(store.current()).toEqual(pass('fresh', NOW + 10 * 60_000));
   });
 
+  it('answers a read that was already waiting for the subscription, without waiting for Clerk', async () => {
+    resetAccessPassSourceForTests();
+    const source = jest.fn(async () => pass('fresh'));
+    const read = passForRead();
+    await flushPromises();
+    setAccessPassSource(source, new Promise<void>(() => {}), memoryStore(pass('kept', NOW + 60_000)));
+    await flushPromises();
+    await expect(read).resolves.toBe('kept');
+    expect(source).not.toHaveBeenCalled();
+  });
+
   it('is forgotten when the server refuses it', async () => {
     const store = memoryStore(pass('kept', NOW + 60_000));
     setAccessPassSource(async () => pass('fresh'), undefined, store);
     await expect(passForRead()).resolves.toBe('kept');
     await expect(passForRead({ refused: 'kept', retry: true })).resolves.toBe('fresh');
     expect(store.forget).toHaveBeenCalled();
+  });
+
+  it('that cannot be read, stored or forgotten is only logged, and reads go on', async () => {
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
+    const locked = new Error('keychain locked');
+    const fail = jest.fn(async () => {
+      throw locked;
+    });
+    const source = jest.fn().mockResolvedValueOnce(pass('first')).mockResolvedValueOnce(pass('second'));
+    setAccessPassSource(source, undefined, { read: fail, write: fail, forget: fail });
+    await expect(passForRead()).resolves.toBe('first');
+    await expect(passForRead({ refused: 'first', retry: true })).resolves.toBe('second');
+    await flushPromises();
+    expect(fail).toHaveBeenCalledTimes(4);
+    expect(warn.mock.calls).toEqual(Array.from({ length: 3 }, () => ['[access-pass] Could not update the stored pass', locked]));
+    warn.mockRestore();
   });
 
   it('is not waited on longer than the restore timeout', async () => {
@@ -250,6 +278,7 @@ describe('a stored pass', () => {
     const store = memoryStore(pass('kept', NOW + 60_000));
     setAccessPassSource(async () => pass('fresh'), undefined, store);
     setAccessPassSource(async () => pass('other'));
+    await flushPromises();
     await expect(passForRead()).resolves.toBe('other');
   });
 });

@@ -1,6 +1,6 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import * as Effect from "effect/Effect";
-import { setApiTransportForTests } from "@/lib/api/transport";
+import { setApiTransportForTests } from "@/test-support/promised-transport";
 import { meetDataCleared } from "@/lib/database/meet-data-clears";
 import { prefetchCriticalMeetData, prefetchMeetData } from "@/test-support/promised-prefetch";
 import { inMeetTurn, initStore } from "@/lib/database/offline-store-index";

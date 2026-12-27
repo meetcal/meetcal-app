@@ -3,7 +3,7 @@ import { addEventListener, fetch as fetchNetInfo, type NetInfoState } from '@rea
 import * as fc from 'fast-check';
 
 import { SERVER_CLOCK_CALL } from '@/lib/api/server-clock';
-import { callApi } from '@/lib/api/transport';
+import { callApi } from '@/test-support/promised-transport';
 import {
   chaosGetToken,
   createChaosSecureStore,

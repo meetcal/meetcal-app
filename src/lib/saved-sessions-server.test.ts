@@ -2,7 +2,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Effect from 'effect/Effect';
 import { MAX_SAVED_SESSIONS_PER_USER } from '../../convex/lib/requestLimits';
 import { putSavedSession } from '../../convex/users';
-import { setApiTransportForTests } from '@/lib/api/transport';
+import { setApiTransportForTests } from '@/test-support/promised-transport';
 import { deferred } from '@/test-support/async';
 import { itemAt } from '@/test-support/checked-access';
 import { fetchSavedSessions, readStoredSessions } from '@/test-support/promised';

@@ -5,7 +5,7 @@ import { File } from 'expo-file-system';
 
 import { meetSubmissionUploadUrl, meetSubmitted, type MeetSubmissionBody } from '@/lib/api/meet-submissions-api';
 import { MeetCalApiError, MeetCalApiTimeoutError, type ReadFailure } from '@/lib/api/meetcal-api';
-import { startInactivityTimer, type InactivityTimer } from '@/lib/api/network-policy';
+import { beforeSilence } from '@/lib/api/network-policy';
 import { decoding } from '@/lib/device-storage';
 import { attempting, bugsAsFailures, type AttemptFailed } from '@/lib/effects';
 import { isRecord } from '@/lib/is-record';
@@ -162,20 +162,15 @@ export const fileSentFromDisk: FileSender = Effect.fnUntraced(function* (file, u
   if (typeof local.size === 'number' && local.size > MAX_MEET_SUBMISSION_FILE_BYTES) {
     return yield* uploadRefused(`${file.name} is larger than ${formatMegabytes(MAX_MEET_SUBMISSION_FILE_BYTES)}.`);
   }
-  let watchdog: InactivityTimer | null = null;
-  const task = local.createUploadTask(uploadUrl, {
-    httpMethod: 'POST',
-    headers: { 'Content-Type': contentType },
-    onProgress: () => watchdog?.touch(),
+  const stalled = uploadRefused(`Uploading ${file.name} stopped making progress. Check your connection and try again.`);
+  const { status, body } = yield* beforeSilence(MEET_SUBMISSION_UPLOAD_SILENCE_LIMIT_MS, stalled, (touch) => {
+    const task = local.createUploadTask(uploadUrl, {
+      httpMethod: 'POST',
+      headers: { 'Content-Type': contentType },
+      onProgress: touch,
+    });
+    return attempting(() => task.uploadAsync()).pipe(Effect.onInterrupt(() => Effect.sync(() => task.cancel())));
   });
-  const stalled = Effect.callback<never, MeetSubmissionUploadError>((resume) => {
-    const timer = startInactivityTimer(MEET_SUBMISSION_UPLOAD_SILENCE_LIMIT_MS, () =>
-      resume(uploadRefused(`Uploading ${file.name} stopped making progress. Check your connection and try again.`)));
-    watchdog = timer;
-    return Effect.sync(timer.stop);
-  });
-  const uploaded = attempting(() => task.uploadAsync()).pipe(Effect.onInterrupt(() => Effect.sync(() => task.cancel())));
-  const { status, body } = yield* Effect.raceFirst(stalled, uploaded);
   return { status, body };
 });
 

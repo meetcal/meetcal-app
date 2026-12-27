@@ -15,7 +15,7 @@ import { freshMeetPackage } from '@/lib/api/meet-package-api';
 import { isPassRefusal } from '@/lib/api/meetcal-api';
 import { accessPassGeneration } from '@/lib/api/premium-queries';
 import { startFlight } from '@/lib/data/flights';
-import { attempting, bugsAsFailures, bugsReported, thrownError } from '@/lib/effects';
+import { bugsAsFailures, bugsReported, thrownError } from '@/lib/effects';
 import { SubscriptionUnchecked } from '@/lib/subscription-unchecked';
 import { latestRoster } from './queries';
 import { scheduleResource, storeRequired } from './schedule-resource';
@@ -37,15 +37,15 @@ export const ROSTER_PREFETCH_AFTER_FIRST_SCREEN_MS = 300;
 
 export const ROSTER_PREFETCH_MAX_DEFER_MS = 3000;
 
-const rosterTurn = (firstScreen: Promise<unknown>, expedited: Latch.Latch) =>
+const rosterTurn = (firstScreen: Effect.Effect<void>, expedited: Latch.Latch) =>
   Effect.raceAllFirst([
-    attempting(() => firstScreen).pipe(Effect.ignore, Effect.andThen(Effect.sleep(ROSTER_PREFETCH_AFTER_FIRST_SCREEN_MS))),
+    firstScreen.pipe(Effect.andThen(Effect.sleep(ROSTER_PREFETCH_AFTER_FIRST_SCREEN_MS))),
     Effect.sleep(ROSTER_PREFETCH_MAX_DEFER_MS),
     expedited.await,
   ]);
 
 export type WarmMeetOptions = {
-  rosterAfter?: Promise<unknown>;
+  rosterAfter?: Effect.Effect<void>;
 };
 
 type PrefetchMeetOptions = {

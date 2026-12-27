@@ -1,6 +1,7 @@
 import * as fc from 'fast-check';
 
-import { CONVEX_TRANSIENT_MESSAGE, convexTransport, TransportRequestError, type ApiCall } from './transport';
+import { CONVEX_TRANSIENT_MESSAGE, TransportRequestError, type ApiCall } from './transport';
+import { convexTransport } from '@/test-support/promised-transport';
 
 type StubResponse = { ok: boolean; status: number; text: () => Promise<string>; json: () => Promise<unknown> };
 

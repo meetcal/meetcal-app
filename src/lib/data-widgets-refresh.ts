@@ -87,10 +87,10 @@ export const dataWidgetSource = Effect.fnUntraced(function* (now: number) {
   return { totalsData, standardsData, intlRankings } satisfies DataWidgetSourceData;
 });
 
-export const launchSettledAfter = (whenFirstScreen: () => Promise<void>): Effect.Effect<void> =>
+export const launchSettledAfter = (firstScreen: Effect.Effect<void>): Effect.Effect<void> =>
   Effect.runSync(
     Effect.cached(
-      Effect.promise(whenFirstScreen).pipe(
+      firstScreen.pipe(
         Effect.andThen(Effect.sleep(DATA_WIDGET_REFRESH_AFTER_FIRST_SCREEN_MS)),
         Effect.timeoutOption(DATA_WIDGET_REFRESH_MAX_LAUNCH_DEFER_MS),
         Effect.asVoid,
@@ -214,7 +214,7 @@ export const { refresh: dataWidgetsRefreshed } = createDataWidgetRefresher({
   now: () => Date.now(),
   isAvailable: isDataWidgetModuleAvailable,
   installedWidgets: installedDataWidgets,
-  launchSettled: launchSettledAfter(() => startupTiming.whenFirstScreen()),
+  launchSettled: launchSettledAfter(startupTiming.firstScreenShown),
   loadSource: dataWidgetSource,
   loadSettings: storedWidgetSettings,
   saveSettings: widgetSettingsSaved,

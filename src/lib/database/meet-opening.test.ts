@@ -2,7 +2,7 @@ import { mockIsNetworkAvailable } from "@/test-support/mocked-network";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 
 import type { MeetName } from "@/data/types/meet";
-import { setApiTransportForTests } from "@/lib/api/transport";
+import { setApiTransportForTests } from "@/test-support/promised-transport";
 import { ROSTER_PREFETCH_AFTER_FIRST_SCREEN_MS, ROSTER_PREFETCH_MAX_DEFER_MS } from "@/lib/database/meet-manager";
 import { prefetchCriticalMeetData, warmMeetData } from "@/test-support/promised-prefetch";
 import { athletesStorageKey } from "@/lib/database/offline-storage-keys";

@@ -1,3 +1,5 @@
+import * as Latch from "effect/Latch";
+
 export const STARTUP_TIMING_EVENT = "startup_timing";
 export const STARTUP_TIMING_MAX_WAIT_MS = 30_000;
 
@@ -90,7 +92,7 @@ export function createStartupTiming<Handle>(deps: StartupTimingDeps<Handle>) {
   let sent = false;
   let capTimer: Handle | null = null;
   const listeners = new Set<() => void>();
-  const screenWaiters: (() => void)[] = [];
+  const screenShown = Latch.makeUnsafe();
 
   const elapsed = () => Math.max(0, Math.round(deps.now() - origin));
 
@@ -176,17 +178,12 @@ export function createStartupTiming<Handle>(deps: StartupTimingDeps<Handle>) {
       if (outcome !== null) return;
       outcome = result;
       if (!sent) marks.firstScreen = elapsed();
-      for (const resolve of screenWaiters.splice(0)) resolve();
+      screenShown.openUnsafe();
       notify();
       maybeFlush();
     },
     outcome: () => outcome,
-    whenFirstScreen(): Promise<void> {
-      if (outcome !== null) return Promise.resolve();
-      return new Promise<void>((resolve) => {
-        screenWaiters.push(resolve);
-      });
-    },
+    firstScreenShown: screenShown.await,
     subscribe(listener: () => void): () => void {
       listeners.add(listener);
       return () => {
