@@ -18,7 +18,7 @@ export function AtlasHook({ surface, meetName, style }: AtlasHookProps) {
   const link = atlasHookLink(surface, meetName);
   const openAtlas = () => {
     posthog.capture("atlas_link_clicked", link.analytics);
-    void openWebLink(link.url);
+    openWebLink(link.url);
   };
 
   return (

@@ -1,8 +1,12 @@
 import * as Sharing from "expo-sharing";
 import { captureRef } from "react-native-view-shot";
 
-import { captureViewAsPng, shareImageFile } from "@/lib/share-image";
+import { imageFileShared, viewCaptured } from "@/lib/share-image";
 import { itemAt } from "@/test-support/checked-access";
+import { promising } from "@/test-support/promising";
+
+const captureViewAsPng = promising(viewCaptured);
+const shareImageFile = promising(imageFileShared);
 
 jest.mock("expo-sharing", () => ({
   isAvailableAsync: jest.fn(),
@@ -23,9 +27,10 @@ const mockShareAsync = Sharing.shareAsync as jest.MockedFunction<
 
 beforeEach(() => {
   jest.clearAllMocks();
+  mockShareAsync.mockResolvedValue();
 });
 
-describe("captureViewAsPng", () => {
+describe("viewCaptured", () => {
   it("captures a full-quality png to a temp file", async () => {
     mockCaptureRef.mockResolvedValue("file:///tmp/a.png");
 
@@ -55,7 +60,7 @@ describe("captureViewAsPng", () => {
   });
 });
 
-describe("shareImageFile", () => {
+describe("imageFileShared", () => {
   it("hands the png to the platform share sheet", async () => {
     mockIsAvailableAsync.mockResolvedValue(true);
 
@@ -67,7 +72,7 @@ describe("shareImageFile", () => {
     });
   });
 
-  it("throws instead of silently succeeding when there is no share sheet", async () => {
+  it("fails instead of silently succeeding when there is no share sheet", async () => {
     mockIsAvailableAsync.mockResolvedValue(false);
 
     await expect(shareImageFile("file:///tmp/a.png", "Share Recap")).rejects.toThrow(

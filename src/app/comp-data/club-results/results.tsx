@@ -14,12 +14,14 @@ import { useAppColors } from "@/hooks/useAppColors";
 import { useMutableResource } from "@/hooks/useMutableResource";
 import { useRecapEntryAnimation } from "@/hooks/useRecapEntryAnimation";
 import { clubMeetStatsResource } from "@/lib/database/fetch-club-stats";
+import { bugsAsFailures } from "@/lib/effects";
+import { failureToasted } from "@/lib/failure-toast";
 import { posthog } from "@/lib/posthog";
-import { captureViewAsPng, shareImageFile } from "@/lib/share-image";
-import { showToast } from "@/lib/toast";
+import { imageFileShared, imageShareFailureToasted, viewCaptured } from "@/lib/share-image";
 import type { ClubMeetStats } from "@/types/club";
+import * as Effect from "effect/Effect";
 import { Stack, useLocalSearchParams } from "expo-router";
-import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Animated,
@@ -77,47 +79,37 @@ function MeetResultsByClubScreenContent() {
     });
   }, [club, meet]);
 
-  const loadStats = useCallback(async () => {
-    await refresh();
-  }, [refresh]);
-
-  const generateImage = async () => {
+  const generateImage = () => {
     if (!shareableViewRef.current || !clubStats || clubStats.totalAthletes === 0) return;
 
     setIsGeneratingImage(true);
-
-    try {
-      const uri = await captureViewAsPng(shareableViewRef.current);
-
-      setGeneratedImageUri(uri);
-      setShowPreview(true);
-
-      posthog.capture("club_meet_recap_generated", {
-        club_name: club,
-        meet_name: meet,
-      });
-    } catch (err) {
-      console.error("Error generating image:", err);
-      showToast({ type: "error", message: "Failed to generate image" });
-    } finally {
-      setIsGeneratingImage(false);
-    }
+    Effect.runFork(
+      viewCaptured(shareableViewRef.current).pipe(
+        Effect.andThen((uri) =>
+          Effect.sync(() => {
+            setGeneratedImageUri(uri);
+            setShowPreview(true);
+            posthog.capture("club_meet_recap_generated", { club_name: club, meet_name: meet });
+          }),
+        ),
+        bugsAsFailures,
+        Effect.catch(failureToasted("Error generating image:", "Failed to generate image")),
+        Effect.ensuring(Effect.sync(() => setIsGeneratingImage(false))),
+      ),
+    );
   };
 
-  const handleShare = async () => {
+  const handleShare = () => {
     if (!generatedImageUri) return;
-
-    try {
-      await shareImageFile(generatedImageUri, "Share Meet Recap");
-
-      posthog.capture("club_meet_recap_shared", {
-        club_name: club,
-        meet_name: meet,
-      });
-    } catch (err) {
-      console.error("Error sharing image:", err);
-      showToast({ type: "error", message: "Failed to share image" });
-    }
+    Effect.runFork(
+      imageFileShared(generatedImageUri, "Share Meet Recap").pipe(
+        Effect.andThen(
+          Effect.sync(() => posthog.capture("club_meet_recap_shared", { club_name: club, meet_name: meet })),
+        ),
+        bugsAsFailures,
+        Effect.catch(imageShareFailureToasted),
+      ),
+    );
   };
 
   if (!clubStats) {
@@ -132,7 +124,7 @@ function MeetResultsByClubScreenContent() {
             subject="Meet Recap"
             isOffline={isOffline}
             error={error}
-            onRetry={loadStats}
+            onRetry={() => void refresh()}
           />
         )}
       </ThemedView>

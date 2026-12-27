@@ -3,6 +3,7 @@
  */
 import * as FileSystem from "expo-file-system";
 import * as Sharing from "expo-sharing";
+import { promised } from "@/lib/effects";
 
 import type { LiftResult } from "@/data/types/athletes";
 import { groupCalendarSessions } from "@/lib/calendar-export";
@@ -12,7 +13,7 @@ import {
   csvEscape,
   describeIncompleteShare,
   scheduleCsvFileName,
-  shareScheduleCsv,
+  scheduleCsvShared,
 } from "@/lib/start-list-export";
 import { buildSessionDetailsLookup } from "@/lib/start-list-utils";
 import type { Schedule } from "@/types/schedule";
@@ -223,11 +224,11 @@ describe("scheduleCsvFileName", () => {
   });
 });
 
-describe("shareScheduleCsv", () => {
+describe("scheduleCsvShared", () => {
   beforeEach(() => jest.clearAllMocks());
 
   it("writes the file before opening the share sheet", async () => {
-    await expect(shareScheduleCsv("a,b", "x.csv")).resolves.toBe(true);
+    await promised(scheduleCsvShared("a,b", "x.csv"));
     expect(FileSystem.File).toHaveBeenCalledWith("cache-dir", "x.csv");
     expect(mockWrite).toHaveBeenCalledWith("a,b", { encoding: "utf8" });
     expect(Sharing.shareAsync).toHaveBeenCalledWith(
@@ -241,7 +242,7 @@ describe("shareScheduleCsv", () => {
 
   it("writes nothing when the device cannot share", async () => {
     jest.mocked(Sharing.isAvailableAsync).mockResolvedValueOnce(false);
-    await expect(shareScheduleCsv("a,b", "x.csv")).resolves.toBe(false);
+    await expect(promised(scheduleCsvShared("a,b", "x.csv"))).rejects.toMatchObject({ _tag: "SharingUnavailable" });
     expect(mockWrite).not.toHaveBeenCalled();
     expect(Sharing.shareAsync).not.toHaveBeenCalled();
   });

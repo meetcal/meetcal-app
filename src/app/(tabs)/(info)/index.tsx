@@ -9,13 +9,12 @@ import {
 } from "@/components/schedule/VersionAnnouncement";
 import { ThemedView } from "@/components/ui/ThemedView";
 import { showToast } from "@/lib/toast";
-import {
-  disableMockMeetData,
-  enableMockMeetData,
-} from "@/config/dev-mock-meet";
+import { mockMeetDisabled, mockMeetEnabled } from "@/config/dev-mock-meet";
 import { useSelectedMeet } from "@/contexts/SelectedMeetContext";
 import { useAppColors } from "@/hooks/useAppColors";
 import { useAuthGuard } from "@/hooks/useAuthGuard";
+import { attempting } from "@/lib/effects";
+import { failureToasted } from "@/lib/failure-toast";
 import { onboardingReset } from "@/lib/onboarding";
 import { PREMIUM_SIGN_IN_MESSAGE } from "@/lib/premium-access";
 import * as Sentry from '@sentry/react-native';
@@ -25,6 +24,15 @@ import { useCallback, useState } from "react";
 import { ScrollView, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useScreenHorizontalInsets } from "@/hooks/useScreenInsets";
+
+const runDevTool = (tool: Effect.Effect<unknown, Error>, done: string) => {
+  Effect.runFork(
+    tool.pipe(
+      Effect.andThen(Effect.sync(() => showToast({ type: "success", message: done }))),
+      Effect.catch(failureToasted("Development tool failed", "That development tool failed")),
+    ),
+  );
+};
 
 export default function InfoScreen() {
   const screenInsets = useScreenHorizontalInsets();
@@ -176,46 +184,33 @@ export default function InfoScreen() {
               />
               <ListButton
                 title="Select 2026 Nationals"
-                onPress={async () => {
-                  try {
-                    await setSelectedMeet(
-                      "2026 USA Weightlifting National Championships, Powered by Rogue Fitness",
-                    );
-                    showToast({
-                      type: "success",
-                      message: "Selected meet set to 2026 Nationals",
-                    });
-                  } catch {
-                    showToast({
-                      type: "error",
-                      message: "Failed to set selected meet",
-                    });
-                  }
-                }}
+                onPress={() =>
+                  runDevTool(
+                    attempting(() =>
+                      setSelectedMeet("2026 USA Weightlifting National Championships, Powered by Rogue Fitness"),
+                    ),
+                    "Selected meet set to 2026 Nationals",
+                  )
+                }
               />
               <ListButton
                 title="Fill Selected Meet with Test Data"
-                onPress={async () => {
+                onPress={() => {
                   if (!selectedMeet) {
                     showToast({ type: "error", message: "No meet selected" });
                     return;
                   }
-                  await enableMockMeetData(selectedMeet);
-                  showToast({
-                    type: "success",
-                    message: "Test sessions and athletes enabled — reopen the schedule tab",
-                  });
+                  runDevTool(
+                    mockMeetEnabled(selectedMeet),
+                    "Test sessions and athletes enabled — reopen the schedule tab",
+                  );
                 }}
               />
               <ListButton
                 title="Clear Test Data"
-                onPress={async () => {
-                  await disableMockMeetData();
-                  showToast({
-                    type: "success",
-                    message: "Test data disabled — real data loads on next refresh",
-                  });
-                }}
+                onPress={() =>
+                  runDevTool(mockMeetDisabled, "Test data disabled — real data loads on next refresh")
+                }
               />
               <ListButton title='Sentry Test' lastSection={true} onPress={ () => { Sentry.captureException(new Error('First error')) }}/>
             </View>

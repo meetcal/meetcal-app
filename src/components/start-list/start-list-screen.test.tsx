@@ -1,8 +1,10 @@
 import { mockIsNetworkAvailable } from "@/test-support/mocked-network";
 import * as Effect from "effect/Effect";
+import * as Sharing from "expo-sharing";
 import React from "react";
 import { Alert, Animated, Pressable, ScrollView, TextInput } from "react-native";
-import { act, create, type ReactTestRenderer } from "react-test-renderer";
+import { captureRef } from "react-native-view-shot";
+import { act, create, type ReactTestRenderer, type TestRendererOptions } from "react-test-renderer";
 
 import StartListScreen from "@/components/start-list/StartListScreen";
 import type { PillFilterConfig } from "@/components/ui/filters";
@@ -13,7 +15,7 @@ import { startListAthleteKey } from "@/lib/start-list-utils";
 import { showToast } from "@/lib/toast";
 import { loadBests } from "@/test-support/athlete-bests";
 import { itemAt } from "@/test-support/checked-access";
-import { flushEffects } from "@/test-support/async";
+import { flushEffects, until } from "@/test-support/async";
 
 void [Animated, Pressable, ScrollView, TextInput];
 
@@ -144,16 +146,16 @@ jest.mock("@/lib/database/schedule-resource", () => ({
 }));
 jest.mock("@/lib/networkUtils", () => jest.requireActual("@/test-support/mocked-network"));
 jest.mock("@/lib/athlete-bests", () => jest.requireActual("@/test-support/athlete-bests"));
-jest.mock("@/lib/share-image", () => ({ captureViewAsPng: jest.fn() }));
 jest.mock("@/lib/haptics", () => ({
   lightImpact: jest.fn(),
   successNotification: jest.fn(),
 }));
 jest.mock("@/utils/calendar", () => jest.requireActual<typeof import("@/test-support/mocked-calendar")>("@/test-support/mocked-calendar").mockedCalendar());
-jest.mock("expo-file-system", () => ({ File: jest.fn(), Paths: { cache: "cache" } }));
+jest.mock("react-native-view-shot", () => ({ captureRef: jest.fn(async () => "file:///shot.png") }));
+jest.mock("expo-file-system", () => ({ File: jest.fn(() => ({ uri: "file:///x.csv", write: jest.fn() })), Paths: { cache: "cache" } }));
 jest.mock("expo-sharing", () => ({
   isAvailableAsync: jest.fn(async () => false),
-  shareAsync: jest.fn(),
+  shareAsync: jest.fn(async () => {}),
 }));
 jest.mock("expo-store-review", () => ({
   isAvailableAsync: jest.fn(async () => false),
@@ -192,6 +194,8 @@ const lastCall = <T,>(mock: jest.Mock<null, [T]>): T => {
   return itemAt(calls, -1)[0];
 };
 const pillBar = () => lastCall(mockPillBar);
+const actions = () => lastCall(mockActionModal);
+const clubModal = () => lastCall(mockClubModal);
 const pill = (id: string) => {
   const config = pillBar().configs.find((c) => c.id === id);
   if (!config) throw new Error(`no ${id} pill`);
@@ -207,9 +211,9 @@ function search(text: string) {
   });
 }
 
-async function mount() {
+async function mount(options?: TestRendererOptions) {
   act(() => {
-    tree = create(<StartListScreen />);
+    tree = create(<StartListScreen />, options);
   });
   await flushEffects();
 }
@@ -446,7 +450,6 @@ describe("Start List Add to Saved", () => {
 });
 
 describe("Start List premium actions", () => {
-  const actions = () => lastCall(mockActionModal);
 
   it("sends a free user to the paywall from Add to Calendar", async () => {
     mockSubscription.isSubscribed = false;
@@ -464,8 +467,8 @@ describe("Start List premium actions", () => {
     await mount();
     await act(async () => {
       actions().onSaveToCalendar();
-      await actions().onCreateShareableSchedule();
-      await actions().onDownloadShareableSchedule();
+      actions().onCreateShareableSchedule();
+      actions().onDownloadShareableSchedule();
     });
     expect(mockPush).not.toHaveBeenCalled();
     expect(Alert.alert).not.toHaveBeenCalled();
@@ -478,7 +481,7 @@ describe("Start List premium actions", () => {
   it("asks a subscriber for a club or WSO before building a shareable schedule", async () => {
     await mount();
     await act(async () => {
-      await actions().onDownloadShareableSchedule();
+      actions().onDownloadShareableSchedule();
     });
     expect(jest.mocked(showToast)).toHaveBeenCalledWith(
       expect.objectContaining({ message: expect.stringContaining("Select a specific club") }),
@@ -492,6 +495,73 @@ describe("Start List premium actions", () => {
       type: "info",
       message: "There are no sessions to add to calendar.",
     });
+  });
+});
+
+describe("Start List schedule sharing", () => {
+  async function mountForClub() {
+    await mount({ createNodeMock: () => ({}) });
+    act(() => clubModal().onSelectClub("Barbell Club"));
+  }
+
+  async function pressInAlert(label: string) {
+    const buttons = itemAt(jest.mocked(Alert.alert).mock.calls, -1)[2] ?? [];
+    act(() => {
+      buttons.find(({ text }) => text === label)?.onPress?.();
+    });
+    await flushEffects();
+  }
+
+  it("shares the CSV only after the person accepts the athletes that are missing", async () => {
+    jest.mocked(Sharing.isAvailableAsync).mockResolvedValueOnce(true);
+    await mountForClub();
+    act(() => actions().onDownloadShareableSchedule());
+    await flushEffects();
+    expect(Alert.alert).toHaveBeenCalledWith("Some Athletes Are Missing", expect.any(String), expect.any(Array), expect.any(Object));
+    await pressInAlert("Cancel");
+    expect(Sharing.shareAsync).not.toHaveBeenCalled();
+    await pressInAlert("Share Anyway");
+    expect(Sharing.shareAsync).toHaveBeenCalledWith("file:///x.csv", expect.objectContaining({ mimeType: "text/csv" }));
+    expect(showToast).not.toHaveBeenCalled();
+  });
+
+  it("says why the CSV could not be shared", async () => {
+    const error = jest.spyOn(console, "error").mockImplementation(() => {});
+    await mountForClub();
+    act(() => actions().onDownloadShareableSchedule());
+    await pressInAlert("Share Anyway");
+    expect(showToast).toHaveBeenLastCalledWith({ type: "info", message: "Sharing is not available on this device." });
+
+    const refusal = new Error("share sheet");
+    jest.mocked(Sharing.isAvailableAsync).mockResolvedValueOnce(true);
+    jest.mocked(Sharing.shareAsync).mockRejectedValueOnce(refusal);
+    await pressInAlert("Share Anyway");
+    expect(showToast).toHaveBeenLastCalledWith({ type: "error", message: "Failed to generate CSV. Please try again." });
+    expect(error).toHaveBeenCalledWith("Error generating CSV:", refusal);
+  });
+
+  it("captures the schedule images after the same question", async () => {
+    await mountForClub();
+    act(() => actions().onCreateShareableSchedule());
+    expect(captureRef).not.toHaveBeenCalled();
+    await pressInAlert("Share Anyway");
+    await until(() => jest.mocked(captureRef).mock.calls.length === 2);
+  });
+
+  it("answers a save with its result", async () => {
+    const error = jest.spyOn(console, "error").mockImplementation(() => {});
+    await mountForClub();
+    act(() => actions().onSaveAll());
+    await pressInAlert("Save");
+    expect(mockSaveSessions).toHaveBeenCalledTimes(1);
+    expect(Alert.alert).toHaveBeenLastCalledWith("Success", expect.any(String), expect.any(Array));
+
+    const refusal = new Error("disk");
+    mockSaveSessions.mockRejectedValueOnce(refusal);
+    act(() => actions().onSaveAll());
+    await pressInAlert("Save");
+    expect(showToast).toHaveBeenLastCalledWith({ type: "error", message: "Failed to save sessions." });
+    expect(error).toHaveBeenCalledWith("Error saving sessions:", refusal);
   });
 });
 
@@ -697,7 +767,6 @@ describe("Start List beside an athlete pane", () => {
 describe("Start List favorite clubs", () => {
   it("drops the Favorites filter when its last club is unstarred", async () => {
     await mount();
-    const clubModal = () => lastCall(mockClubModal);
     act(() => clubModal().onToggleStarredClub("Lift House"));
     act(() => clubModal().onSelectClub("Favorites"));
     expect(shownNames()).toEqual(["Jane Doe"]);

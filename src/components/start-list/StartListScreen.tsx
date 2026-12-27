@@ -37,6 +37,8 @@ import { useStartListData } from "@/hooks/useStartListData";
 import { usePreloadYearBests, useYearBestsForSort } from "@/hooks/useStartListBests";
 import { useStartListFilters } from "@/hooks/useStartListFilters";
 import { groupCalendarSessions } from "@/lib/calendar-export";
+import { attempting, bugsAsFailures, bugsReported } from "@/lib/effects";
+import { failureToasted } from "@/lib/failure-toast";
 import { successNotification } from "@/lib/haptics";
 import { PREMIUM_SIGN_IN_MESSAGE } from "@/lib/premium-access";
 import { describeSaveSessionsFailure } from "@/lib/saved-sessions-actions";
@@ -45,7 +47,7 @@ import {
   buildSessionExportRows,
   describeIncompleteShare,
   scheduleCsvFileName,
-  shareScheduleCsv,
+  scheduleCsvShared,
 } from "@/lib/start-list-export";
 import {
   buildAgeGroupOptions,
@@ -64,6 +66,7 @@ import {
   startListAthleteKey,
 } from "@/lib/start-list-utils";
 import { FlashList, type FlashListRef } from "@shopify/flash-list";
+import * as Effect from "effect/Effect";
 import { useRouter } from "expo-router";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Alert, RefreshControl, StyleSheet, View } from "react-native";
@@ -307,25 +310,28 @@ export default function StartListScreen() {
         { text: "Cancel", style: "cancel" },
         {
           text: "Save",
-          onPress: async () => {
-            try {
-              showToast({ type: "info", message: "Saving sessions..." });
-              const failure = describeSaveSessionsFailure(
-                await saveAllFromAthletes(filteredAthletes, validMeet, schedule),
-              );
-              if (failure) {
-                showToast({ type: "error", message: failure });
-                return;
-              }
-              successNotification();
-              Alert.alert("Success", "Sessions have been saved to your list.", [
-                { text: "View Saved", onPress: () => router.push("/(tabs)/(saved)") },
-                { text: "OK" },
-              ]);
-            } catch (error) {
-              showToast({ type: "error", message: "Failed to save sessions." });
-              console.error(error);
-            }
+          onPress: () => {
+            showToast({ type: "info", message: "Saving sessions..." });
+            Effect.runFork(
+              attempting(() => saveAllFromAthletes(filteredAthletes, validMeet, schedule)).pipe(
+                Effect.andThen((result) =>
+                  Effect.sync(() => {
+                    const failure = describeSaveSessionsFailure(result);
+                    if (failure) {
+                      showToast({ type: "error", message: failure });
+                      return;
+                    }
+                    successNotification();
+                    Alert.alert("Success", "Sessions have been saved to your list.", [
+                      { text: "View Saved", onPress: () => router.push("/(tabs)/(saved)") },
+                      { text: "OK" },
+                    ]);
+                  }),
+                ),
+                bugsAsFailures,
+                Effect.catch(failureToasted("Error saving sessions:", "Failed to save sessions.")),
+              ),
+            );
           },
         },
       ],
@@ -346,20 +352,24 @@ export default function StartListScreen() {
     calendarExport.exportSessions(sessions, { skipped });
   };
 
-  const confirmIncompleteShare = (included: number): Promise<boolean> => {
+  const shareOnceConfirmed = (included: number, share: () => Effect.Effect<void>) => {
+    const startSharing = () => {
+      Effect.runFork(Effect.suspend(share).pipe(bugsReported("Error sharing the schedule:")));
+    };
     const warning = describeIncompleteShare(filteredAthletes.length, included);
-    if (!warning) return Promise.resolve(true);
-    return new Promise((resolve) => {
-      Alert.alert(
-        "Some Athletes Are Missing",
-        warning,
-        [
-          { text: "Cancel", style: "cancel", onPress: () => resolve(false) },
-          { text: "Share Anyway", onPress: () => resolve(true) },
-        ],
-        { cancelable: true, onDismiss: () => resolve(false) },
-      );
-    });
+    if (!warning) {
+      startSharing();
+      return;
+    }
+    Alert.alert(
+      "Some Athletes Are Missing",
+      warning,
+      [
+        { text: "Cancel", style: "cancel" },
+        { text: "Share Anyway", onPress: startSharing },
+      ],
+      { cancelable: true },
+    );
   };
 
   const canShareSchedule = (): boolean => {
@@ -374,31 +384,29 @@ export default function StartListScreen() {
     return true;
   };
 
-  const handleCreateShareableSchedule = async () => {
+  const handleCreateShareableSchedule = () => {
     if (!requirePremium("share-schedule-image", "Sign in to share schedule images.")) return;
     if (!canShareSchedule()) return;
     const { rows } = buildSessionExportRows(filteredAthletes, getSessionDetails);
-    if (!(await confirmIncompleteShare(rows.length))) return;
-
-    await shareImages.captureImages();
+    shareOnceConfirmed(rows.length, () => shareImages.imagesCaptured);
   };
 
-  const handleDownloadShareableSchedule = async () => {
+  const handleDownloadShareableSchedule = () => {
     if (!requirePremium("export-csv", "Sign in to export schedules.")) return;
     if (!canShareSchedule()) return;
 
     const { rows } = buildSessionExportRows(filteredAthletes, getSessionDetails);
-    if (!(await confirmIncompleteShare(rows.length))) return;
-    const csv = buildScheduleCsv(rows, { group: shareGroup, meet: selectedMeet || "" });
-    try {
-      const shared = await shareScheduleCsv(csv, scheduleCsvFileName(shareGroup, Date.now()));
-      if (!shared) {
-        showToast({ type: "info", message: "Sharing is not available on this device." });
-      }
-    } catch (error) {
-      console.error("Error generating CSV:", error);
-      showToast({ type: "error", message: "Failed to generate CSV. Please try again." });
-    }
+    shareOnceConfirmed(rows.length, () =>
+      scheduleCsvShared(
+        buildScheduleCsv(rows, { group: shareGroup, meet: selectedMeet || "" }),
+        scheduleCsvFileName(shareGroup, Date.now()),
+      ).pipe(
+        Effect.catchTag("SharingUnavailable", () =>
+          Effect.sync(() => showToast({ type: "info", message: "Sharing is not available on this device." })),
+        ),
+        Effect.catch(failureToasted("Error generating CSV:", "Failed to generate CSV. Please try again.")),
+      ),
+    );
   };
 
   if (loading) {

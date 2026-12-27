@@ -1,3 +1,4 @@
+import * as Effect from "effect/Effect";
 import { Stack } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -14,13 +15,15 @@ import {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useStoryReducedMotion } from "@/components/wrapped/useReveal";
 import { IconSymbol } from "@/components/ui/IconSymbol";
+import { attempting, bugsAsFailures } from "@/lib/effects";
+import { failureToasted } from "@/lib/failure-toast";
 import { showToast } from "@/lib/toast";
 import { postersFor, WrappedSharePoster, WrappedSlide } from "@/components/wrapped/WrappedSlide";
 import { SlideText } from "@/components/wrapped/SlideText";
 import { wrappedStyles } from "@/components/wrapped/wrapped-styles";
 import { BlackAlpha, Palette, WrappedPalette } from "@/constants/Palette";
 import type { WrappedYear } from "@/lib/wrapped-search";
-import { captureViewAsPng, shareImageFile } from "@/lib/share-image";
+import { imageFileShared, viewCaptured } from "@/lib/share-image";
 import { buildWrappedShareText } from "@/lib/wrapped-stats";
 import { wrappedTapDirection } from "@/lib/wrapped-tap-zones";
 
@@ -37,15 +40,12 @@ function useKeepSlideAnchoredOnResize(
   }, [pagerRef, slideWidth, currentSlide]);
 }
 
-async function shareWrappedAsTextOrWarn(wrapped: WrappedYear) {
-  const shareText = buildWrappedShareText(wrapped.stats, wrapped.yearSearched);
-  try {
-    await Share.share({ message: shareText });
-  } catch (error) {
-    console.warn("Wrapped: text share failed", error);
-    showToast({ type: "error", message: "Couldn't share your Wrapped. Please try again." });
-  }
-}
+const sharedAsText = (wrapped: WrappedYear) =>
+  attempting(() => Share.share({ message: buildWrappedShareText(wrapped.stats, wrapped.yearSearched) })).pipe(
+    Effect.catch(
+      failureToasted("Wrapped: text share failed", "Couldn't share your Wrapped. Please try again.", "warn"),
+    ),
+  );
 
 export function WrappedStory({ wrapped, onClose }: { wrapped: WrappedYear; onClose: () => void }) {
   const insets = useSafeAreaInsets();
@@ -84,18 +84,24 @@ export function WrappedStory({ wrapped, onClose }: { wrapped: WrappedYear; onClo
     [currentSlide, screenWidth, insets.left, insets.right, goToSlide],
   );
 
-  const shareWrapped = async () => {
-    try {
-      const uri = await captureViewAsPng(viewShotRef);
-      if (!viewShotRef.current) return;
-      await shareImageFile(uri, `My ${wrapped.yearSearched} Weightlifting Wrapped!`);
-    } catch {
-      if (!viewShotRef.current) return;
-      if (sharing === posters.at(-1)) await shareWrappedAsTextOrWarn(wrapped);
-      else showToast({ type: "error", message: "Couldn't share this page. Please try again." });
-    } finally {
-      setSharing(undefined);
-    }
+  const unlessClosed = (share: Effect.Effect<unknown, Error>) =>
+    Effect.suspend(() => (viewShotRef.current ? share : Effect.void));
+
+  const shareWrapped = () => {
+    Effect.runFork(
+      viewCaptured(viewShotRef).pipe(
+        Effect.flatMap((uri) => unlessClosed(imageFileShared(uri, `My ${wrapped.yearSearched} Weightlifting Wrapped!`))),
+        bugsAsFailures,
+        Effect.catch(() =>
+          unlessClosed(
+            sharing === posters.at(-1)
+              ? sharedAsText(wrapped)
+              : Effect.sync(() => showToast({ type: "error", message: "Couldn't share this page. Please try again." })),
+          ),
+        ),
+        Effect.ensuring(Effect.sync(() => setSharing(undefined))),
+      ),
+    );
   };
 
   const onMomentumScrollEnd = useCallback(

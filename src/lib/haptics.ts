@@ -1,29 +1,21 @@
+import * as Effect from 'effect/Effect';
 import * as Haptics from 'expo-haptics';
 
-function hapticsEnabled(): boolean {
-  return process.env.EXPO_OS === 'ios';
-}
+import { attempting } from '@/lib/effects';
 
-function ignoreHapticFailure(): void {
+function play(haptic: () => Promise<void>): void {
+  if (process.env.EXPO_OS !== 'ios') return;
+  Effect.runFork(attempting(haptic).pipe(Effect.ignore));
 }
 
 export function lightImpact(): void {
-  if (!hapticsEnabled()) return;
-  Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(
-    ignoreHapticFailure,
-  );
+  play(() => Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light));
 }
 
 export function successNotification(): void {
-  if (!hapticsEnabled()) return;
-  Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(
-    ignoreHapticFailure,
-  );
+  play(() => Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success));
 }
 
 export function errorNotification(): void {
-  if (!hapticsEnabled()) return;
-  Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error).catch(
-    ignoreHapticFailure,
-  );
+  play(() => Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error));
 }

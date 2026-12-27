@@ -1,9 +1,12 @@
+import * as Effect from "effect/Effect";
 import * as FileSystem from "expo-file-system";
 import * as Sharing from "expo-sharing";
 
 import type { LiftResult } from "@/data/types/athletes";
 import { isSamePlatform } from "@/lib/athletes";
+import { attempting } from "@/lib/effects";
 import { platformSessionTimes } from "@/lib/schedule-lookup";
+import { sharingRequired } from "@/lib/share-image";
 import {
   compareCalendarDates,
   compareStartTimes,
@@ -113,17 +116,26 @@ export function buildScheduleCsv(
   return lines.map((cells) => cells.map(csvEscape).join(",")).join("\n");
 }
 
-export async function shareScheduleCsv(csv: string, fileName: string): Promise<boolean> {
-  if (!(await Sharing.isAvailableAsync())) return false;
-  const file = new FileSystem.File(FileSystem.Paths.cache, fileName);
-  await file.write(csv, { encoding: "utf8" });
-  await Sharing.shareAsync(file.uri, {
-    mimeType: "text/csv",
-    dialogTitle: "Share Schedule CSV",
-    UTI: "public.comma-separated-values-text",
+const csvFileWritten = (csv: string, fileName: string) =>
+  attempting(async () => {
+    const file = new FileSystem.File(FileSystem.Paths.cache, fileName);
+    await file.write(csv, { encoding: "utf8" });
+    return file.uri;
   });
-  return true;
-}
+
+export const scheduleCsvShared = (csv: string, fileName: string) =>
+  sharingRequired.pipe(
+    Effect.andThen(csvFileWritten(csv, fileName)),
+    Effect.flatMap((uri) =>
+      attempting(() =>
+        Sharing.shareAsync(uri, {
+          mimeType: "text/csv",
+          dialogTitle: "Share Schedule CSV",
+          UTI: "public.comma-separated-values-text",
+        }),
+      ),
+    ),
+  );
 
 export function scheduleCsvFileName(group: string, now: number): string {
   const safeGroup = group

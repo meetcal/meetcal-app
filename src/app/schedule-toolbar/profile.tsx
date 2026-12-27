@@ -106,7 +106,7 @@ export default function ProfileScreen() {
       {
         text: "Manage Subscription",
         onPress: () => {
-          void openWebLink(subscriptionManagementUrl(Platform.OS));
+          openWebLink(subscriptionManagementUrl(Platform.OS));
         },
       },
       {
@@ -248,7 +248,7 @@ export default function ProfileScreen() {
 
         <View style={styles.legalLinks}>
           <Pressable
-            onPress={() => void openWebLink("https://meetcal.app/privacy")}
+            onPress={() => openWebLink("https://meetcal.app/privacy")}
           >
             <ThemedText style={[styles.legalText, { color: colors.link }]}>
               Privacy Policy
@@ -262,7 +262,7 @@ export default function ProfileScreen() {
 {" "}
           </ThemedText>
           <Pressable
-            onPress={() => void openWebLink("https://meetcal.app/terms")}
+            onPress={() => openWebLink("https://meetcal.app/terms")}
           >
             <ThemedText style={[styles.legalText, { color: colors.link }]}>
               Terms of Use
@@ -277,7 +277,7 @@ export default function ProfileScreen() {
           </ThemedText>
           <Pressable
             onPress={() =>
-              void openWebLink(
+              openWebLink(
                 Platform.OS === "ios"
                   ? "https://www.apple.com/legal/internet-services/itunes/dev/stdeula/"
                   : "https://meetcal.app/eula",

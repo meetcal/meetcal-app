@@ -4,6 +4,7 @@ import {
   getMockSchedule,
   isMockedMeet,
 } from "@/config/dev-mock-meet";
+import type * as DevMockMeet from "@/config/dev-mock-meet";
 import { promised } from "@/lib/effects";
 
 const MEET = "Mock Meet";
@@ -19,6 +20,20 @@ describe("dev mock meet hydration", () => {
     ]);
 
     expect(answers).toEqual([true, false, true]);
+  });
+});
+
+describe("switching the mock meet on", () => {
+  it("wins over a stored answer that was still being read", async () => {
+    let stored: (meet: string) => void = () => {};
+    jest.mocked(AsyncStorage.getItem).mockReturnValueOnce(new Promise((resolve) => (stored = resolve)));
+    await jest.isolateModulesAsync(async () => {
+      const fresh = jest.requireActual<typeof DevMockMeet>("@/config/dev-mock-meet");
+      const answer = promised(fresh.isMockedMeet("Chosen Meet"));
+      await promised(fresh.mockMeetEnabled("Chosen Meet"));
+      stored("Older Meet");
+      await expect(answer).resolves.toBe(true);
+    });
   });
 });
 

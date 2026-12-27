@@ -26,8 +26,7 @@ jest.mock("@/components/schedule/VersionAnnouncement", () => ({
 }));
 jest.mock("@/lib/toast", () => ({ showToast: jest.fn() }));
 jest.mock("@/config/dev-mock-meet", () => ({
-  enableMockMeetData: jest.fn(),
-  disableMockMeetData: jest.fn(),
+  mockMeetEnabled: jest.fn(),
 }));
 let mockSelectedMeet: string | null = null;
 jest.mock("@/contexts/SelectedMeetContext", () => ({
