@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### Changed
+
+- Help, messages and table headings say "athlete" where they said "lifter". The `--lifter` flags and
+  the JSON and CSV keys are unchanged.
+
 ### Fixed
 
 - `meet` shows each lifter's own past-year bests when two lifters share a name.

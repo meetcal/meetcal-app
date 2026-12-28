@@ -29,6 +29,7 @@ import {
   RootErrorBoundary,
   ScreenErrorBoundary,
 } from "@/components/navigation/ScreenErrorBoundary";
+import { PolicyAgreementGate } from "@/components/legal/PolicyAgreementGate";
 import { OfflineFrame } from "@/components/offline/OfflineFrame";
 import { useHeaderInsetOptions } from "@/hooks/useStackScreenOptions";
 import { ToastProvider } from "@/components/ui/Toast";
@@ -56,7 +57,6 @@ import { useAccountServices } from "@/hooks/useAccountServices";
 import { useDataWidgetRefresh } from "@/hooks/useDataWidgetRefresh";
 import { useServerDataAccess } from "@/hooks/useServerDataAccess";
 import { useSiriToken } from "@/hooks/useSiriToken";
-import { useAgreedPolicies } from "@/hooks/useAgreedPolicies";
 import { useVerifiedAuthCache } from "@/hooks/useVerifiedAuthCache";
 import { pushPermissionAskedAfterFirstPaint } from "@/lib/push-permission";
 import { useLatestRun } from "@/hooks/useLatestRun";
@@ -229,8 +229,6 @@ function RootLayoutContent() {
 
   useSiriToken();
 
-  useAgreedPolicies();
-
   useVerifiedAuthCache();
 
   const openDeepLink = useCallback((value: string | null) => {
@@ -296,7 +294,9 @@ function RootLayoutContent() {
         <SplashRouteReporter />
         <WatchSync />
         <OfflineFrame>
-          <RootStack />
+          <PolicyAgreementGate>
+            <RootStack />
+          </PolicyAgreementGate>
         </OfflineFrame>
         <StatusBar style={currentTheme === "dark" ? "light" : "dark"} />
       </ToastProvider>

@@ -34,8 +34,14 @@ interface ConfirmedIdentity {
   isSubscribed: boolean;
 }
 
+interface PolicyAgreement {
+  userId: string;
+  isDue: boolean;
+}
+
 let pending: PendingIntent | null = null;
 let confirmed: ConfirmedIdentity | null = null;
+let agreement: PolicyAgreement | null = null;
 
 export function isPremiumFeature(feature: unknown): feature is string {
   return typeof feature === "string" && PREMIUM_FEATURES.has(feature);
@@ -47,11 +53,13 @@ export function hasSubscriptionEntitlement(info: CustomerInfo): boolean {
 
 function settle(now: number): PremiumIntent | null {
   if (!pending) return null;
+  const isAgreementKnown = agreement?.userId === pending.userId;
+  if (isAgreementKnown && agreement?.isDue) return null;
   if (now - pending.recordedAt > PREMIUM_INTENT_TTL_MS) {
     pending = null;
     return null;
   }
-  if (!confirmed || confirmed.appUserId !== pending.userId) return null;
+  if (!isAgreementKnown || !confirmed || confirmed.appUserId !== pending.userId) return null;
 
   const { feature, from } = pending;
   pending = null;
@@ -84,6 +92,13 @@ export function confirmRevenueCatIdentity(
   return settle(now);
 }
 
+export function policyAgreementKnown(userId: string, isDue: boolean, now: number = Date.now()): PremiumIntent | null {
+  const wasDue = agreement?.userId === userId && agreement.isDue;
+  agreement = { userId, isDue };
+  if (wasDue && !isDue && pending?.userId === userId) pending.recordedAt = now;
+  return settle(now);
+}
+
 export function forgetRevenueCatIdentity(): void {
   confirmed = null;
 }
@@ -91,11 +106,14 @@ export function forgetRevenueCatIdentity(): void {
 export function resetPremiumIntentState(): void {
   pending = null;
   confirmed = null;
+  agreement = null;
 }
+
+export const PAYWALL_PATH = "/shared-screens/paywall";
 
 export function paywallRouteFor(intent: PremiumIntent) {
   return {
-    pathname: "/shared-screens/paywall" as const,
+    pathname: PAYWALL_PATH,
     params: { from: intent.from, feature: intent.feature },
   };
 }

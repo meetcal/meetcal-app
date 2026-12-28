@@ -39,9 +39,13 @@ async function launched() {
   return app;
 }
 
-beforeAll(() => {
+const COLD_TRANSFORM_MS = 60_000;
+
+beforeAll(async () => {
   process.env.EXPO_PUBLIC_POSTHOG_API_KEY = 'phc_test';
-});
+  await launched();
+  mockFiles.clear();
+}, COLD_TRANSFORM_MS);
 afterAll(async () => {
   for (const client of clients) await client.shutdown();
   process.env.EXPO_PUBLIC_POSTHOG_API_KEY = originalKey;

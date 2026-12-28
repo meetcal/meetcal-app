@@ -161,7 +161,7 @@ pub(crate) fn report(search: &str, editions: &[Edition]) -> Report {
         column("start_date", "Dates"),
         export_only("end_date"),
         column("registered", "Registered"),
-        column("lifters_with_results", "Lifters With Results"),
+        column("lifters_with_results", "Athletes With Results"),
         column("status", "Status"),
     ];
     let edition_rows = sorted.iter().map(|edition| {

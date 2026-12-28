@@ -28,7 +28,7 @@ pub fn PrivacyPolicy() -> impl IntoView {
 
                     <ul>
                         <li>"Account information, such as your name, email address, account identifier, and authentication metadata, through Clerk."</li>
-                        <li>"When you sign in to the mobile app, the time you accepted the Terms of Use and this Privacy Policy and the versions you accepted."</li>
+                        <li>"When you accept the Terms of Use and this Privacy Policy in the mobile app, the time you accepted them and the versions you accepted."</li>
                         <li>"Subscription information, such as product, entitlement status, renewal or expiration status, app-store platform, and transaction identifiers, through RevenueCat and Apple or Google. MeetCal does not receive your full payment-card number."</li>
                         <li>"Saved sessions, selected athletes, notes, and preferences that you choose to sync across devices."</li>
                         <li>"Usage and device information, such as pages viewed, interactions, browser or device type, operating system, approximate location derived from an IP address, and diagnostic events, through PostHog."</li>

@@ -118,6 +118,20 @@ describe('imports', () => {
     expect(rows('wso_records')[0]).not.toHaveProperty('snatchBy');
   });
 
+  it('keep the other records of a set when a suppressed athlete takes one from its named holder', async () => {
+    const { ctx, rows } = world();
+    const { recordType: _recordType, ...regional } = record();
+    const held = { ...regional, snatchBy: { name: 'Ann Poe' } };
+    for (const taken of [held, { ...regional, snatchRecord: 41 }]) {
+      await run(upsertRecords, ctx, { rows: [{ ...taken, recordType: 'BWL' }] });
+      await run(replaceWsoRecordSet, ctx, { wso: 'Ontario', rows: [{ ...taken, wso: 'Ontario' }] });
+    }
+    for (const table of ['records', 'wso_records'] as const) {
+      expect(rows(table)).toMatchObject([{ snatchRecord: 41, cjBy: { name: 'Ann Poe' } }]);
+      expect(rows(table)[0]?.snatchBy).toBeUndefined();
+    }
+  });
+
   it('keep a suppressed athlete out of the international rankings and the Sport80 identities', async () => {
     const { ctx, rows } = world();
     await run(replaceIntlRankingsGroup, ctx, { meet: 'Worlds', gender: 'Women', ageCategory: 'U15', rankings: [{ ranking: 1, name: 'Jane Doe' }, { ranking: 2, name: 'Ann Poe' }] });
@@ -320,6 +334,50 @@ describe('results Sport80 lists under a name several athletes share', () => {
     await link(ctx, [result('Jane Doe')]);
     expect(rows('lifting_results').map((row) => row.total).sort()).toEqual([80, 90]);
     expect(rows('withheld_results')).toEqual([]);
+    expect(rows('lifting_results').map((row) => row.identityConflict)).toEqual(['collision', 'collision']);
+  });
+
+  it.each([
+    ['a row a person matched', { lifterMatch: 'manual' }],
+    ['a row its source dropped', { identityConflict: 'unmatched' }],
+  ])('leave %s as it was when the athlete is allowed again', async (_what, state) => {
+    const beside = storedResult('Jane Doe', { snatchBest: 30, total: 80, ...state });
+    const { ctx, docs, rows } = await withheldImport({ lifting_results: [beside] });
+    await run(suppression.allowAgain, ctx, { id: docs('suppressed_athletes')[0]?._id });
+    await link(ctx, []);
+    expect(rows('withheld_results')).toEqual([]);
+    expect(rows('lifting_results')).toHaveLength(2);
+    expect(rows('lifting_results').find(({ total }) => total === 80)).toMatchObject(beside);
+  });
+
+  it('are nobody’s, beside the namesake’s own row, when the athlete is allowed again', async () => {
+    const own = result('Jane Doe', { snatchBest: 30, total: 80 });
+    const { ctx, docs, rows } = await withheldImport();
+    await run(upsertLiftingResults, ctx, { rows: [result('Jane Doe'), own] });
+    await link(ctx, [own]);
+    await run(suppression.allowAgain, ctx, { id: docs('suppressed_athletes')[0]?._id });
+    await link(ctx, [own]);
+    const released = rows('lifting_results').find(({ total }) => total === 90);
+    expect(released).toMatchObject({ identityConflict: 'collision' });
+    expect([released?.lifterId, released?.soleLifterId]).toEqual([undefined, undefined]);
+    expect(rows('lifting_results').find(({ total }) => total === 80)).toMatchObject({ lifterId: '777' });
+  });
+
+  it('keep the match a person made on the same result when others stand beside it', async () => {
+    const matched = storedResult('Jane Doe', { lifterMatch: 'manual' });
+    const { ctx, docs, rows } = await withheldImport({ lifting_results: [matched, storedResult('Jane Doe', { snatchBest: 30, total: 80 })] });
+    await run(suppression.allowAgain, ctx, { id: docs('suppressed_athletes')[0]?._id });
+    await link(ctx, []);
+    expect(rows('lifting_results').find(({ total }) => total === 90)).toMatchObject({ lifterMatch: 'manual' });
+  });
+
+  it('do not wait a second time when a removal withheld them and they expired', async () => {
+    const { ctx, rows } = fakeMutationCtx({ lifters: [namesake], lifter_names: [{ nameKey: 'jane doe', athleteId: '777' }], lifting_results: [storedResult('Jane Doe', { legacyId: 'old-1' })] });
+    await run<Removal>(suppression.removeAthlete, actionCtx(ctx), { names: ['Jane Doe'], athleteIds: [], dryRun: false });
+    jest.spyOn(Date, 'now').mockReturnValue(Date.now() + WITHHELD_FOR_MS + 1);
+    await link(ctx, []);
+    await run(upsertLiftingResults, ctx, { rows: [result('Jane Doe')] });
+    expect(rows('withheld_results')).toMatchObject([{ judged: expect.any(String) }]);
   });
 
   it('are removed for good when no namesake is left', async () => {

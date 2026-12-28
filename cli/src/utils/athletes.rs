@@ -30,11 +30,11 @@ impl LifterFlag {
 
 #[derive(Clone, Debug, Default, clap::Args)]
 pub struct LifterPick {
-    #[arg(help = "One lifter's results, by the id a shared name lists")]
+    #[arg(help = "One athlete's results, by the id a shared name lists")]
     #[arg(long = LifterFlag::Single.long(), value_name = "ID", conflicts_with = "other")]
     pub lifter: Option<String>,
 
-    #[arg(help = "The name's results no one lifter holds")]
+    #[arg(help = "The name's results no one athlete holds")]
     #[arg(long)]
     pub other: bool,
 }
@@ -91,13 +91,13 @@ pub(crate) async fn history_for(
 fn nobody_picked(name: &str, pick: &LifterPick) -> Option<anyhow::Error> {
     if let Some(id) = &pick.lifter {
         return Some(anyhow!(
-            "No results found for lifter {id} of athlete \"{name}\". Run again without the id to \
+            "No results found for id {id} of athlete \"{name}\". Run again without the id to \
              see who has that name."
         ));
     }
     pick.other.then(|| {
         anyhow!(
-            "No results found for athlete \"{name}\" that no one lifter holds. Run again without \
+            "No results found for athlete \"{name}\" that no one athlete holds. Run again without \
              --other to see the name's results."
         )
     })
@@ -131,7 +131,7 @@ fn shared_name(
     flag: LifterFlag,
 ) -> String {
     let mut lines = vec![format!(
-        "\"{name}\" could be more than one lifter. Run again with one of:"
+        "\"{name}\" could be more than one athlete. Run again with one of:"
     )];
     for choice in lifters {
         let mut about = vec![results_count(choice.results)];
@@ -152,7 +152,7 @@ fn shared_name(
     }
     if other_results > 0 && flag == LifterFlag::Single {
         lines.push(format!(
-            "  --other  {} no one lifter holds",
+            "  --other  {} no one athlete holds",
             results_count(other_results)
         ));
     }
@@ -251,7 +251,7 @@ mod tests {
         let error = athlete_history(choose(), LifterFlag::Single).unwrap_err();
         assert_eq!(
             error.to_string(),
-            "\"Taylor Johnson\" could be more than one lifter. Run again with one of:\n  --lifter 24655  Age 18 · Barbell Club, 2 results, latest Jun 1, 2025\n  --lifter 20730  1 result\n  --other  3 results no one lifter holds"
+            "\"Taylor Johnson\" could be more than one athlete. Run again with one of:\n  --lifter 24655  Age 18 · Barbell Club, 2 results, latest Jun 1, 2025\n  --lifter 20730  1 result\n  --other  3 results no one athlete holds"
         );
     }
 
@@ -269,7 +269,7 @@ mod tests {
         };
         assert_eq!(
             nobody_picked("Ada Lee", &lifter).unwrap().to_string(),
-            "No results found for lifter 20730 of athlete \"Ada Lee\". Run again without the id \
+            "No results found for id 20730 of athlete \"Ada Lee\". Run again without the id \
              to see who has that name."
         );
         let others = LifterPick {
@@ -278,7 +278,7 @@ mod tests {
         };
         assert_eq!(
             nobody_picked("Ada Lee", &others).unwrap().to_string(),
-            "No results found for athlete \"Ada Lee\" that no one lifter holds. Run again without \
+            "No results found for athlete \"Ada Lee\" that no one athlete holds. Run again without \
              --other to see the name's results."
         );
     }

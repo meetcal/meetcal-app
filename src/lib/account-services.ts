@@ -51,8 +51,8 @@ export const signedInToServices = Effect.fnUntraced(function* (
   OneSignal.login(userId);
   tagOneSignalUserAsMeetCal();
 
-  yield* pushIdLinked(userId, isCurrent);
   if (email) yield* accountEmailSubscribedOnce({ userId, email, getToken }, isCurrent);
+  yield* pushIdLinked(userId, isCurrent);
 }, reportedAsServiceSync);
 
 export const signedOutOfServices = Effect.fnUntraced(function* (isCurrent: () => boolean) {

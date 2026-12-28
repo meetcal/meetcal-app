@@ -2,7 +2,7 @@ import { internal } from '../_generated/api';
 import type { MutationCtx } from '../_generated/server';
 import { candidateLifters } from '../lib/lifterCandidates';
 import { normalizeName } from '../lib/names';
-import { athleteOf, isSuppressed, suppressedAthletes, suppressionNameKey, type ListedAthlete } from '../lib/suppression';
+import { athleteOf, isSuppressed, standingBeside, suppressedAthletes, suppressionNameKey, type ListedAthlete, type Person } from '../lib/suppression';
 import type { LifterSightingRow } from './results';
 
 const sightingPerson = ({ athleteId, membership, name, gender, birthYear }: LifterSightingRow) => ({
@@ -32,11 +32,13 @@ async function followIdentity(ctx: MutationCtx, listed: ListedAthlete, own: read
   await ctx.scheduler.runAfter(0, internal.athleteSuppression.finishRemoval, { id: listed._id });
 }
 
-async function recordNamesakes(ctx: MutationCtx, listed: ListedAthlete, sightings: readonly LifterSightingRow[], shown: readonly LifterSightingRow[]): Promise<void> {
+type Seen = { person: Person & { athleteId: string }; nameKey: string; isShown: boolean };
+
+async function recordNamesakes(ctx: MutationCtx, listed: ListedAthlete, seen: readonly Seen[]): Promise<void> {
   const { otherAthleteIds, unsureAthleteIds = [] } = listed;
-  const namesakes = newTo(otherAthleteIds, shown.filter(({ name }) => listed.nameKeys.includes(suppressionNameKey(name))).map(({ athleteId }) => athleteId));
-  const mistakable = sightings.filter((sighting) => !listed.athleteIds.includes(sighting.athleteId) && isSuppressed([athleteOf(listed)], sightingPerson(sighting)));
-  const unsure = newTo(unsureAthleteIds, mistakable.map(({ athleteId }) => athleteId));
+  const namesakes = newTo(otherAthleteIds, seen.filter(({ isShown, nameKey }) => isShown && listed.nameKeys.includes(nameKey)).map(({ person }) => person.athleteId));
+  const mistakable = seen.filter(({ person, nameKey }) => !listed.athleteIds.includes(person.athleteId) && standingBeside(athleteOf(listed), person, nameKey) !== 'shown');
+  const unsure = newTo(unsureAthleteIds, mistakable.map(({ person }) => person.athleteId));
   if (unsure.length > 0) console.warn(`Sport80 id(s) ${unsure.join(', ')} left out: they may be suppressed athlete ${listed._id} or a namesake`);
   if (namesakes.length > 0) await ctx.db.patch(listed._id, { otherAthleteIds: [...otherAthleteIds, ...namesakes] });
   if (unsure.length > 0) await ctx.db.patch(listed._id, { unsureAthleteIds: [...unsureAthleteIds, ...unsure] });
@@ -44,11 +46,14 @@ async function recordNamesakes(ctx: MutationCtx, listed: ListedAthlete, sighting
 
 export async function shownSightings(ctx: MutationCtx, sightings: readonly LifterSightingRow[]): Promise<LifterSightingRow[]> {
   const suppressed = await suppressedAthletes(ctx);
-  const shown = sightings.filter((sighting) => !isSuppressed(suppressed, sightingPerson(sighting)));
+  const seen = sightings.map((sighting) => {
+    const person = sightingPerson(sighting);
+    return { person, nameKey: suppressionNameKey(person.name), isShown: !isSuppressed(suppressed, person) };
+  });
   for (const listed of suppressed) {
-    await recordNamesakes(ctx, listed, sightings, shown);
+    await recordNamesakes(ctx, listed, seen);
     const current = (await ctx.db.get(listed._id)) ?? listed;
     await followIdentity(ctx, current, sightings.filter(({ athleteId }) => listed.athleteIds.includes(athleteId)));
   }
-  return shown;
+  return sightings.filter((_sighting, index) => seen[index]?.isShown);
 }

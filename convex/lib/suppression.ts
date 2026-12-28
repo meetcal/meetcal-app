@@ -41,16 +41,17 @@ function hasFactsOfAnotherPerson(athlete: SuppressedAthlete, person: Person): bo
 
 export type Standing = 'shown' | 'suppressed' | 'maybe-namesake';
 
-function standingBeside(athlete: SuppressedAthlete, person: Person): Standing {
+export function standingBeside(athlete: SuppressedAthlete, person: Person, nameKey: string): Standing {
   if (person.athleteId !== undefined && athlete.athleteIds.includes(person.athleteId)) return 'suppressed';
   if (person.athleteId !== undefined && athlete.otherAthleteIds.includes(person.athleteId)) return 'shown';
   if (person.memberId !== undefined && athlete.memberIds.includes(person.memberId) && memberIdNamesLifter({ memberId: person.memberId, name: person.name }, athlete.nameKeys)) return 'suppressed';
-  if (!athlete.nameKeys.includes(suppressionNameKey(person.name)) || hasFactsOfAnotherPerson(athlete, person)) return 'shown';
+  if (!athlete.nameKeys.includes(nameKey) || hasFactsOfAnotherPerson(athlete, person)) return 'shown';
   return person.athleteId === undefined && athlete.otherAthleteIds.length > 0 ? 'maybe-namesake' : 'suppressed';
 }
 
 export function standingOf(suppressed: readonly SuppressedAthlete[], person: Person): Standing {
-  const standings = suppressed.map((athlete) => standingBeside(athlete, person));
+  const nameKey = suppressionNameKey(person.name);
+  const standings = suppressed.map((athlete) => standingBeside(athlete, person, nameKey));
   if (standings.includes('suppressed')) return 'suppressed';
   return standings.includes('maybe-namesake') ? 'maybe-namesake' : 'shown';
 }

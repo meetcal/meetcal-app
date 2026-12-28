@@ -38,9 +38,13 @@ describe("account deletion", () => {
       ["@savedSessions_user_1", "[]"],
       ["sessions_user_1", "[]"],
       ["@saved_sessions_user_2", "[]"],
+      ["@onesignal_account_email", '["user_1","ana@example.com"]'],
+      ["@policy_agreement_answer", '{"userId":"user_1","isDue":false}'],
+      ["@policy_acceptances_to_record", '[{"acceptedAt":1,"userId":"user_1"},{"acceptedAt":2,"userId":"user_2"}]'],
     ]));
     await promised(localUserDataCleared("user_1"));
-    expect(await AsyncStorage.getAllKeys()).toEqual(["@saved_sessions_user_2"]);
+    expect((await AsyncStorage.getAllKeys()).sort()).toEqual(["@policy_acceptances_to_record", "@saved_sessions_user_2"]);
+    expect(await AsyncStorage.getItem("@policy_acceptances_to_record")).toBe('[{"acceptedAt":2,"userId":"user_2"}]');
   });
 
   it("keeps a write still in flight from storing the deleted account's data again, until the user signs in again", async () => {

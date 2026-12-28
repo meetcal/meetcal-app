@@ -1,7 +1,9 @@
 import * as Effect from "effect/Effect";
 
+import { ACCOUNT_EMAIL_KEY } from "@/lib/account-email-key";
 import { markAccountDeleted } from "@/lib/deleted-accounts";
 import { removeStored } from "@/lib/device-storage";
+import { agreementsForgotten } from "@/lib/policy-acceptance";
 import { getOutboxSeededKey, getSavedSessionsOutboxKey } from "@/lib/saved-sessions-outbox";
 import { getSessionEditTimesKey } from "@/lib/session-edit-times";
 import { getSavedSessionsKey } from "@/utils/session";
@@ -40,5 +42,6 @@ export const localUserDataCleared = (userId: string) =>
       getSavedSessionsOutboxKey(userId),
       getOutboxSeededKey(userId),
       getSessionEditTimesKey(userId),
-    );
+      ACCOUNT_EMAIL_KEY,
+    ).pipe(Effect.andThen(agreementsForgotten(userId)));
   });

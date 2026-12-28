@@ -104,6 +104,7 @@ type WriteOptions = {
   personKnown?: boolean;
   hints?: WriteHint[];
   storedMatches?: (matches: StoredResult[]) => StoredResult[];
+  isRival?: (old: StoredResult) => boolean;
   merge?: (incoming: IncomingResult, stored: StoredResult) => IncomingResult;
 };
 
@@ -183,11 +184,16 @@ async function askAboutRepeats(ctx: MutationCtx, nameKey: string, waitedBefore: 
   return copies.length;
 }
 
+const personOf = (row: StoredResult) => row.lifterId ?? row.soleLifterId;
+
+const hasItsPerson = (row: StoredResult) => personOf(row) !== undefined || row.lifterMatch === 'manual';
+
 const storedPairs = (writes: readonly { stored: StoredResult | undefined; next: IncomingResult }[]) =>
   writes.flatMap(({ stored, next }) => stored ? [{ stored, next }] : []);
 
-export async function writeResults(ctx: MutationCtx, received: IncomingResult[], { allowShrink = false, incomplete, personKnown = false, hints = [], storedMatches, merge }: WriteOptions = {}) {
-  const { shown: rows, withheld } = personKnown ? { shown: received, withheld: [] } : await sortedBySuppression(ctx, received);
+export async function writeResults(ctx: MutationCtx, received: IncomingResult[], { allowShrink = false, incomplete, personKnown = false, hints = [], storedMatches, isRival, merge }: WriteOptions = {}) {
+  const normalized = received.map((row) => row.federation === undefined ? row : { ...row, federation: normalizeFederation(row.federation) });
+  const { shown: rows, withheld } = personKnown ? { shown: normalized, withheld: [] } : await sortedBySuppression(ctx, normalized);
   for (const nameKey of await withholdResults(ctx, withheld)) await queueRelink(ctx, nameKey);
   const partial = incomplete === true && !allowShrink;
   const prepared = [];
@@ -198,8 +204,7 @@ export async function writeResults(ctx: MutationCtx, received: IncomingResult[],
   const waits = (nameKey: string, before: StoredResult[] = []) => waiting.set(nameKey, [...(waiting.get(nameKey) ?? []), ...before]);
   const rewritten = new Set<StoredResult['_id']>();
   let refused = 0;
-  const normalized = rows.map((row) => row.federation === undefined ? row : { ...row, federation: normalizeFederation(row.federation) });
-  for (const [eventId, eventRows] of groupBy(normalized, (r) => r.eventId)) {
+  for (const [eventId, eventRows] of groupBy(rows, (r) => r.eventId)) {
     const byKey = await eventResultsByKey(ctx, eventId);
     const storedRows = [...byKey.values()].flat();
     const storedByName = groupBy(storedRows, (row) => normalizeName(row.name));
@@ -225,7 +230,9 @@ export async function writeResults(ctx: MutationCtx, received: IncomingResult[],
           refused += incoming.length;
           continue;
         }
-        prepared.push(...plan.writes);
+        const rivals = isRival ? matches.filter(isRival) : [];
+        await askAbout(ctx, rivals.filter((old) => !hasItsPerson(old)), { identityConflict: 'collision' }, hints);
+        prepared.push(...plan.writes.map((write) => (rivals.length === 0 || (write.stored && hasItsPerson(write.stored)) ? write : { ...write, identityConflict: write.identityConflict ?? ('collision' as const), keepLink: false })));
         if (!partial) duplicates.push(...plan.copies);
         retained.push(...plan.retained);
       }
@@ -289,7 +296,7 @@ export async function writeResults(ctx: MutationCtx, received: IncomingResult[],
     hints.push(...resultHints(doc));
   }
   for (const key of relink) await queueRelink(ctx, key);
-  const eventIds = new Set(normalized.map((row) => row.eventId));
+  const eventIds = new Set(rows.map((row) => row.eventId));
   for (const [key, before] of waiting) ambiguous += await askAboutRepeats(ctx, key, before, eventIds, rewritten, partial, hints);
   if (hints.length > 0) {
     await writeHistories(ctx, athleteKeys(hints));
@@ -530,12 +537,9 @@ async function releaseWithheld(ctx: MutationCtx, withheld: readonly WithheldResu
   const sorted = await sortWithheld(ctx, withheld, lifters, sources);
   const releasing = sorted.released.slice(0, most);
   for (const { held, owner } of releasing) {
-    const storedMatches = (matches: StoredResult[]) =>
-      matches.filter((old) => {
-        const person = old.lifterId ?? old.soleLifterId;
-        return person === undefined ? sameResultValues(old, held.row) : person === owner;
-      });
-    await writeResults(ctx, [held.row], { allowShrink: true, personKnown: true, storedMatches });
+    const storedMatches = (matches: StoredResult[]) => matches.filter((old) => (owner === undefined || personOf(old) === undefined ? sameResultValues(old, held.row) : personOf(old) === owner));
+    const isRival = (old: StoredResult) => owner === undefined && old.identityConflict !== 'unmatched' && !sameResultValues(old, held.row);
+    await writeResults(ctx, [held.row], { allowShrink: true, personKnown: true, storedMatches, isRival });
     await ctx.db.delete(held._id);
   }
   await forgetWithheld(ctx, sorted);

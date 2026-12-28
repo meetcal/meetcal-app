@@ -1,11 +1,10 @@
 import * as Effect from "effect/Effect";
 import { OneSignal } from "react-native-onesignal";
 
+import { ACCOUNT_EMAIL_KEY } from "@/lib/account-email-key";
 import { emailKnown } from "@/lib/api/email-subscriptions-api";
 import { logged, storedText, storeText } from "@/lib/device-storage";
 import { attempting, bugsAsFailures } from "@/lib/effects";
-
-const ACCOUNT_EMAIL_KEY = "@onesignal_account_email";
 
 type AccountEmail = { userId: string; email: string; getToken: () => Promise<string | null> };
 

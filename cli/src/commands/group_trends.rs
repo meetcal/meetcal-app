@@ -16,7 +16,7 @@ use crate::utils::stats::SINCLAIR_LABEL;
   meetcal club-trends "Texas Barbell Club""#
 )]
 #[command(
-    about = "Show a club's results year by year: athletes, meets, make rate, weight lifted, best total, PRs and medals; then its top lifters of all time. Counts results at meets where the athlete was registered with the club"
+    about = "Show a club's results year by year: athletes, meets, make rate, weight lifted, best total, PRs and medals; then its top athletes of all time. Counts results at meets where the athlete was registered with the club"
 )]
 pub struct ClubTrendsArgs {
     #[arg(help = "Exact club name (see `meetcal clubs`)")]
@@ -35,7 +35,7 @@ pub struct ClubTrendsArgs {
   meetcal wso-trends Florida"#
 )]
 #[command(
-    about = "Show a WSO's results year by year: athletes, meets, make rate, weight lifted, best total, PRs and medals; then its top lifters of all time. Counts results at meets where the athlete was registered with the WSO"
+    about = "Show a WSO's results year by year: athletes, meets, make rate, weight lifted, best total, PRs and medals; then its top athletes of all time. Counts results at meets where the athlete was registered with the WSO"
 )]
 pub struct WsoTrendsArgs {
     #[arg(help = "Exact WSO name (see `meetcal wsos`)")]
@@ -154,7 +154,7 @@ pub(crate) fn report(
         .headed("by_year", "BY YEAR", year_rows(years, with_medals))
         .headed(
             "top_lifters",
-            "TOP LIFTERS (ALL TIME)",
+            "TOP ATHLETES (ALL TIME)",
             lifter_rows(top_lifters),
         )
         .when_empty("No results found at meets where these athletes were registered.")

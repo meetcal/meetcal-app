@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+
 import { withFooter } from './footer';
 
 const text = (html: string) => html.replace(/<[^>]*>/g, '');
@@ -25,4 +27,10 @@ it('refuses an email it cannot give exactly one footer', () => {
   expect(() => withFooter('<p>Hello</p>', 'account')).toThrow('no place for the footer');
   expect(() => withFooter(template + template, 'account')).toThrow('found 2 paragraphs');
   expect(() => withFooter('<body><a href="[unsubscribe_url]">Unsubscribe</a></body>', 'account')).toThrow('found 0 paragraphs and 1 links');
+});
+
+it("gives the postal address of the website's legal pages", () => {
+  const address = '4030 Wake Forest Rd Ste 349, Raleigh, NC 27609';
+  expect(ACCOUNT).toContain(address);
+  expect(readFileSync('web/shells/terms.html', 'utf8')).toContain(address);
 });

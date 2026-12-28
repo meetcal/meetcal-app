@@ -215,7 +215,7 @@ fn a_canadian_lifter_the_server_does_not_know_is_named_too() {
     let output = run_logged_in(
         "canadian",
         &["search", "Avery Fixture", "--lifter", "wch-nobody"],
-        vec![failed(404, "Canadian lifter not found")],
+        vec![failed(404, "Canadian athlete not found")],
     );
     assert_fails_with(
         &output,

@@ -8,7 +8,7 @@ import * as Effect from "effect/Effect";
 
 import { emailKnown } from "@/lib/api/email-subscriptions-api";
 import { useAccountServices } from "@/hooks/useAccountServices";
-import { recordPremiumIntent, resetPremiumIntentState } from "@/lib/premium-intent";
+import { policyAgreementKnown, recordPremiumIntent, resetPremiumIntentState } from "@/lib/premium-intent";
 import { deferred, flushEffects } from "@/test-support/async";
 import { itemAt } from "@/test-support/checked-access";
 
@@ -74,6 +74,7 @@ beforeEach(async () => {
   await AsyncStorage.clear();
   jest.mocked(emailKnown).mockReturnValue(Effect.succeed(false));
   resetPremiumIntentState();
+  policyAgreementKnown(ANA.id, false);
   mockCalls.length = 0;
   const calls = (name: string) => () => void mockCalls.push(name);
   error = jest.spyOn(console, "error").mockImplementation(() => {});
@@ -122,6 +123,12 @@ describe("following the signed-in account", () => {
     await show(ANA);
     expect(emailKnown).toHaveBeenCalledWith("clerk-token", "ana@example.com");
     expect(OneSignal.User.addEmail).not.toHaveBeenCalled();
+  });
+
+  it("passes the email on even when the push ids cannot be linked", async () => {
+    jest.mocked(OneSignal.User.getExternalId).mockRejectedValueOnce(new Error("no push id"));
+    await show(ANA);
+    expect(OneSignal.User.addEmail).toHaveBeenCalledWith("ana@example.com");
   });
 
   it("leaves the email out for an account that has none", async () => {

@@ -23,7 +23,7 @@ pub fn TermsOfUse() -> impl IntoView {
 
                     <h2>"1. Acceptance of Terms"</h2>
 
-                    <p>"These Terms of Use are an agreement between you and MeetCal LLC, a North Carolina limited liability company (\"MeetCal LLC\", \"we\", or \"us\"). They cover the MeetCal mobile apps, website, command-line tool, connectors, and related services. By selecting the agreement control when you create an account or subscribe, you agree to these Terms. If you do not agree, do not use MeetCal. If you use MeetCal for a club or other organization, you confirm that you are authorized to agree for it."</p>
+                    <p>"These Terms of Use are an agreement between you and MeetCal LLC, a North Carolina limited liability company (\"MeetCal LLC\", \"we\", or \"us\"). They cover the MeetCal mobile apps, website, command-line tool, connectors, and related services. By selecting the agreement control when you create an account, you agree to these Terms. If you do not agree, do not use MeetCal. If you use MeetCal for a club or other organization, you confirm that you are authorized to agree for it."</p>
 
                     <p>"You must be at least 13 years old to create an account. If you are under 18, or under the age of majority where you live, you may use MeetCal only with the permission of a parent or legal guardian who agrees to these Terms for you."</p>
 

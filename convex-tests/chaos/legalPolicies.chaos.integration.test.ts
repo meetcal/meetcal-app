@@ -137,6 +137,9 @@ it('an acceptance delivered late, twice or beside another account is one record 
         const answer = await t.withIdentity({ subject: user }).mutation(api.policyAcceptances.record, { acceptedAt });
         if (!given.has(user)) given.set(user, Math.min(acceptedAt, Date.now()));
         expect(answer.accepted_at).toBe(given.get(user));
+        for (const other of ['first', 'second']) {
+          expect(await t.withIdentity({ subject: other }).query(api.policyAcceptances.isDue, { accountCreatedAt: Date.now() })).toEqual({ due: !given.has(other) });
+        }
         advanceClock(1_000);
       }
       const stored = await t.run(({ db }) => db.query('policy_acceptances').take(100));

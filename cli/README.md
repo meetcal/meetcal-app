@@ -128,9 +128,9 @@ meetcal progress "Maddisen Mohnsen" --format json | jq '.attempts'
 ```
 
 Sinclair scores use the IWF's 2021–2024 coefficients, the latest set confirmed published, and are
-labelled `Sinclair (2021-24)`. Q-points, which USA Weightlifting has used for best lifters since
+labelled `Sinclair (2021-24)`. Q-points, which USA Weightlifting has used for best athletes since
 2025, use the published formula (Huebner, Meltzer, Bjarnason and Perperoglou, 2023); they apply to
-juniors, seniors and Masters, not youth divisions, and lifters under 50 kg (men) or 41 kg (women)
+juniors, seniors and Masters, not youth divisions, and athletes under 50 kg (men) or 41 kg (women)
 are scored at that bodyweight. Both are left blank for results with an impossible bodyweight or a
 total that is not the snatch plus the clean & jerk, both source errors.
 
@@ -182,9 +182,9 @@ Search for an athlete by name. Prints meet results, comp PRs, and make rates.
 meetcal search "Maddisen Mohnsen"
 ```
 
-When more than one lifter has the name, `search`, `progress` and `qualify` list each one's id,
+When more than one athlete has the name, `search`, `progress` and `qualify` list each one's id,
 age, WSO and club instead; run again with `--lifter <id>`, or `--other` for the name's results no
-one lifter holds. `h2h` takes `--first-lifter` and `--second-lifter`. A pick with no results is an
+one athlete holds. `h2h` takes `--first-lifter` and `--second-lifter`. A pick with no results is an
 error.
 Canadian histories with a confirmed match have a `wch-` ID. The latest meet and total
 help distinguish them. Their birth years stay private.
@@ -286,8 +286,8 @@ Options:
 #### `meet-results`
 
 A meet's results and statistics: every result with its Sinclair and Q-points, a summary (bomb-outs,
-average total, make rate), the heaviest lifts, the top Q-points lifters (USAW's best-lifter
-measure) and top Sinclair lifters, make rates by attempt, and the
+average total, make rate), the heaviest lifts, the top Q-points athletes (USAW's best-athlete
+measure) and top Sinclair athletes, make rates by attempt, and the
 same numbers for the meet's three previous editions (the same name with an earlier year).
 
 ```sh
@@ -391,7 +391,7 @@ Options:
 #### `club-trends`
 
 A club's results year by year (athletes, meets, make rate, weight lifted, best total, PRs, and gold,
-silver and bronze totals) and its top lifters of all time. It counts results at meets where the
+silver and bronze totals) and its top athletes of all time. It counts results at meets where the
 athlete registered with the club; PRs are judged against each athlete's whole history.
 
 ```sh
@@ -485,7 +485,7 @@ today.
 
 #### `wso-trends`
 
-A WSO's results year by year and its top lifters of all time, as `club-trends` does for a club.
+A WSO's results year by year and its top athletes of all time, as `club-trends` does for a club.
 
 ```sh
 meetcal wso-trends Florida
@@ -559,7 +559,7 @@ Options:
 #### `nat-rankings`
 
 National rankings for a division (an age category, gender and class, as results name it) and
-federation: each lifter's best total.
+federation: each athlete's best total.
 
 ```sh
 meetcal nat-rankings "Junior Women's 77kg" --federation USAW
@@ -571,7 +571,7 @@ Options:
 
 #### `nat-ranking-year`
 
-National rankings for a division within one calendar year, with the date of each lifter's best.
+National rankings for a division within one calendar year, with the date of each athlete's best.
 
 ```sh
 meetcal nat-ranking-year "Junior Women's 77kg" --federation USAW --year 2025

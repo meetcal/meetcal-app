@@ -1,6 +1,6 @@
 import { readFromProject } from '@/test-support/project-files';
 import { POLICY_EFFECTIVE_DATES, policyVersionsAt } from '../convex/lib/policies';
-import { record } from '../convex/policyAcceptances';
+import { isDue, record } from '../convex/policyAcceptances';
 import { statusOf } from './support/errors';
 import { fakeMutationCtx, handlerOf } from './support/fakeDb';
 import { clerk } from './support/identity';
@@ -45,6 +45,25 @@ it.each([undefined, 'now', Number.NaN, 0])('refuses %s as a time', async (accept
 it('refuses a caller who is not signed in', async () => {
   const { ctx } = fakeMutationCtx();
   expect(await statusOf(handlerOf(record)({ ...ctx, auth: { getUserIdentity: async () => null } }, { acceptedAt: NOW }))).toBe(401);
+});
+
+describe('whether an account still has to agree', () => {
+  const STARTED = Date.parse(POLICY_EFFECTIVE_DATES.terms[0]);
+  const due = (ctx: object, accountCreatedAt: number) => handlerOf(isDue)({ ...ctx, auth: { getUserIdentity: async () => clerk('ana') } }, { accountCreatedAt });
+
+  it('never asks an account from before the policies took effect', async () => {
+    await expect(due(fakeMutationCtx().ctx, STARTED - 1)).resolves.toEqual({ due: false });
+  });
+
+  it('asks a newer account until its own acceptance is recorded', async () => {
+    const other = { userId: 'bo', acceptedAt: STARTED, recordedAt: STARTED, ...VERSIONS };
+    await expect(due(fakeMutationCtx({ policy_acceptances: [other] }).ctx, STARTED)).resolves.toEqual({ due: true });
+    await expect(due(fakeMutationCtx({ policy_acceptances: [other, { ...other, userId: 'ana' }] }).ctx, STARTED)).resolves.toEqual({ due: false });
+  });
+
+  it('refuses a caller who is not signed in', async () => {
+    expect(await statusOf(handlerOf(isDue)({ ...fakeMutationCtx().ctx, auth: { getUserIdentity: async () => null } }, { accountCreatedAt: STARTED }))).toBe(401);
+  });
 });
 
 it('gives an acceptance the version in force on its day', () => {

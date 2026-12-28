@@ -18,7 +18,7 @@ import { suppressedAthleteFields } from './schema';
 const REMOVAL_BATCH = 50;
 const EXAMPLES_SHOWN = 100;
 const NAMES_PAGE = 4_000;
-const SCHEDULES_A_CALL = 5;
+const SCHEDULES_A_CALL = 2;
 const SWEEP_RETRY_MS = 15 * 60 * 1_000;
 const SWEEP_RETRIES = 6;
 
@@ -112,7 +112,7 @@ const editSweep = {
   },
 };
 
-const sourceFieldsOf = ({ _id, _creationTime, lifterId, lifterMatch, soleLifterId, identityConflict, handMatched, nameShared, ...fields }: Doc<'lifting_results'>) => fields;
+const sourceFieldsOf = ({ _id, _creationTime, lifterId, lifterMatch, soleLifterId, identityConflict, handMatched, nameShared, nameKey, legacyId, ...fields }: Doc<'lifting_results'>) => fields;
 
 const SWEEPS: { [Table in SweptTable]: Sweep<Table> } = {
   sport80_entrants: {

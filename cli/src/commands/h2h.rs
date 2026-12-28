@@ -32,11 +32,11 @@ pub struct H2hArgs {
     #[arg(value_parser = crate::utils::filters::parse_name)]
     pub second: String,
 
-    #[arg(help = "The first athlete's lifter id, when their name is shared")]
+    #[arg(help = "The first athlete's id, when their name is shared")]
     #[arg(long = LifterFlag::First.long(), value_name = "ID")]
     pub first_lifter: Option<String>,
 
-    #[arg(help = "The second athlete's lifter id, when their name is shared")]
+    #[arg(help = "The second athlete's id, when their name is shared")]
     #[arg(long = LifterFlag::Second.long(), value_name = "ID")]
     pub second_lifter: Option<String>,
 }
