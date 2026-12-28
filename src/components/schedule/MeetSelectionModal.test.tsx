@@ -10,10 +10,12 @@ jest.mock("@/contexts/ThemeContext", () => ({ useTheme: () => ({ currentTheme: "
 
 const NATIONALS = "National Championships";
 
-it.each<[string, () => Effect.Effect<void>]>([
-  ["finishes", () => Effect.void],
-  ["hits a bug", () => Effect.die(new TypeError("bug"))],
-])("takes one pick at a time, and another once the first %s", async (_case, end) => {
+const BUG = new TypeError("bug");
+
+it.each<[string, () => Effect.Effect<void>, unknown[][]]>([
+  ["finishes", () => Effect.void, []],
+  ["hits a bug", () => Effect.die(BUG), [["Failed to select meet:", BUG]]],
+])("takes one pick at a time, and another once the first %s", async (_case, end, logged) => {
   const error = jest.spyOn(console, "error").mockImplementation(() => {});
   const answer = deferred();
   const onSelectMeet = jest.fn(() => Effect.promise(() => answer.promise).pipe(Effect.andThen(Effect.suspend(end))));
@@ -44,6 +46,7 @@ it.each<[string, () => Effect.Effect<void>]>([
   answer.resolve();
   await flushEffects();
   expect(option().props.disabled).toBe(false);
+  expect(error.mock.calls).toEqual(logged);
   pick();
   expect(onSelectMeet).toHaveBeenCalledTimes(2);
   error.mockRestore();

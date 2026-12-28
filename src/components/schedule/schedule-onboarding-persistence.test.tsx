@@ -89,10 +89,12 @@ let mockSchedule: { schedule: unknown[]; isLoading: boolean; loadError: string |
   isLoading: false,
   loadError: null,
 };
+const mockRefreshSchedule = jest.fn();
 jest.mock("@/hooks/useScheduleData", () => ({
   useScheduleData: () => ({
     ...mockSchedule,
     initialScrollIndex: 0,
+    refreshSchedule: () => mockRefreshSchedule(),
     scheduleRefreshed: jest.requireActual<typeof import("@/lib/effects")>("@/lib/effects").attempting(async () => {}),
   }),
 }));
@@ -215,6 +217,17 @@ describe("the Schedule tab and the meets list", () => {
     expect(mockRefreshAvailableMeets).not.toHaveBeenCalled();
     await act(async () => ask(tab));
     expect(mockRefreshAvailableMeets).toHaveBeenCalledTimes(1);
+    act(() => tab.unmount());
+  });
+
+  it("asks for the schedule again on Retry when it failed to load", async () => {
+    mockMeet = { ...mockMeet, ...NATIONALS };
+    mockSchedule = { ...mockSchedule, loadError: "down" };
+    const tab = await mountTab();
+    act(() => {
+      tab.root.findByProps({ children: "Couldn't Load the Schedule" }).props.onPress();
+    });
+    expect(mockRefreshSchedule).toHaveBeenCalledTimes(1);
     act(() => tab.unmount());
   });
 
