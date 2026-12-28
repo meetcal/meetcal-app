@@ -65,6 +65,27 @@ npx convex run ingest:deleteMeets '{"meets":["…","…"],"dryRun":false}'   # d
 
 It writes no `schedule_revisions` row, and leaves hints like every ingest write, so the meet index and the club list drop the meet at the next refresh, and so do the meet names unless results are stored under its name. An entries sync or builder load that was already reading Sport80 when the meet was deleted can still store its entrants afterwards, so run the counts again ten minutes later: `nothing is stored` means it is gone, and anything else is deleted by running it again. If the rerun counts only `entry_targets`, stop when the first run kept a target it could tie to the meet by title alone, since that one is another event's; otherwise first compare the event in the target's URL with the deleted meet's `sourceId`: with the meet gone, the target of another event with the same title counts as this meet's. A phone that still holds the meet can store a `saved_sessions` row for it later, online or after reconnecting; running the deletion again removes it. Loading the event in the schedule builder again stores the meet again.
 
+### Removing An Athlete
+
+`athleteSuppression:removeAthlete` removes an athlete's competition records and keeps them from coming back, for an athlete or guardian who asks (Privacy Policy, section 2). `names` is every spelling the athlete appears under:
+
+```sh
+npx convex run athleteSuppression:removeAthlete '{"names":["…"]}'                                         # counts only
+npx convex run athleteSuppression:removeAthlete '{"names":["…"],"athleteIds":["…"],"dryRun":false}'      # removes
+npx convex run athleteSuppression:list                                                                     # who is suppressed
+npx convex run athleteSuppression:sweep '{"dryRun":false}'                                                 # removes what is stored for everyone on the list
+npx convex run athleteSuppression:allowAgain '{"id":"…"}'                                                  # lets later imports store the athlete again
+```
+
+`dryRun` is true unless you pass `false`. The dry run lists the Sport80 identities that share the name (`namesakes`); when there are any, a removal is refused until you pass the athlete's own in `athleteIds`, or `[]` when none of them is the athlete. The dry run finds namesakes under any accents. `memberIds`, `gender` and `birthYear` narrow a name further. The list holds at most 1,000 athletes (`SUPPRESSED_ATHLETES_MAX`). The athlete goes on the list (`suppressed_athletes`) before anything is deleted, so an import that runs meanwhile cannot put a row back.
+
+- **Matching** (`isSuppressed` in `convex/lib/suppression.ts`): the Sport80 identity, a member number, or the name, folded as the search folds it. A name alone suppresses, unless the row's gender, birth year, division or Sport80 identity shows another person.
+- **Results a namesake may own:** a Sport80 result carries a name and no identity, so when the list knows a namesake (`otherAthleteIds`) the result is not shown and waits in `withheld_results`. The nightly `lifters` job reads the namesakes' Sport80 histories: a result one of them holds is stored under that athlete, and any other is deleted 14 days after it was withheld (`WITHHELD_FOR_MS` in `convex/lib/withheldResults.ts`).
+- **A new name or number:** when Sport80 lists a suppressed identity under another name or membership, `athleteSuppression:followIdentity` adds it to the entry with its namesakes, then sweeps. An athlete Sport80 lists under the same name with other facts is added as a namesake.
+- **Imports:** every ingest mutation that stores a person drops a suppressed one first, whatever the source: start lists and Sport80 entries, results, Weightlifting Canada files, records, WSO records, international rankings, lifter identities and schedule builder loads. It logs a count, never a name. A new mutation or table that stores people needs the same filter: `convex-tests/athleteSuppression.test.ts` fails on a table nobody classified.
+- **Derived views** (histories, summaries, search, rankings, clubs) follow at the next refresh, as after any ingest write, so the app, the website, the CLI, the MCP, Siri and Atlas stop getting the athlete there. A phone keeps what it already downloaded until its cache refreshes.
+- **Not touched:** a user's own saved sessions and notes, and files a user submitted, which `meet-submissions-cleanup` deletes after 30 days.
+
 ### Medals
 
 `lib/medals.ts` decides every medal Convex answers, for `reference:clubMeetStats`, `reference:wsoMeetStats` and `results:groupMedals`, so a club's page for a meet and its medal history follow one set of rules (`convex-tests/medals.test.ts`):
@@ -229,6 +250,22 @@ Sync checks the signed-in account for each request and waits for a reset to succ
 The app drops a write the server refuses and reads the list again, except a session saved before the queue existed or queued again after a damaged queue: that one stays on the device, unsent, until the user removes it, saves it again or saves it on another device.
 
 When a user deletes their account in Clerk, Clerk's `user.deleted` webhook (`POST /clerk/webhook` on the deployment's `.convex.site` host, Svix-signed with `CLERK_WEBHOOK_SECRET`) runs `users:deleteUserData`, which deletes their meet submissions (with their files) and every row of the tables in `USER_ROWS` (`convex/lib/userRows.ts`), and keeps only their id in `deleted_users`, so a request still carrying a valid token for the account is refused (403) rather than storing its data again. Other Clerk events are acknowledged and ignored. To set it up, add the endpoint `https://<deployment>.convex.site/clerk/webhook` with the `user.deleted` event in the Clerk dashboard, then `npx convex env set CLERK_WEBHOOK_SECRET whsec_…`.
+
+## Policy acceptances
+
+The app creates an account only after the user checks the agreement on the sign-in screen. It stores the time on the device (`src/lib/policy-acceptance.ts`) and sends it to `policyAcceptances:record` once the new account signs in, again at each return to the app or reconnection until the server has it. A row of `policy_acceptances` holds the user, when they agreed, when the server recorded it, and the versions in force that day. A version is its effective date, listed in `POLICY_EFFECTIVE_DATES` (`convex/lib/policies.ts`): add the new date there when a policy changes. A test fails while the last date differs from the one the website shows (`web/src/pages/legal.rs`). The rows are deleted with the account.
+
+## Marketing email
+
+Marketing email is sent from OneSignal templates and journeys, not from this repository. Every one needs the sender's postal address, the reason the recipient gets it and a working unsubscribe link. `scripts/commercial-email/footer.ts` holds that footer; this adds it to a template's HTML, in place of a bare Unsubscribe line:
+
+```sh
+bun scripts/commercial-email.ts account < template.html > template-with-footer.html
+```
+
+The reason is `account` for people who have a MeetCal or Atlas account, or `subscriber` for people who only signed up for updates. OneSignal fills `[unsubscribe_url]` for each recipient and sends no more email to an address that used it. Never send marketing with `include_unsubscribed`.
+
+The app gives OneSignal an account's email only when `emailSubscriptions:known` says OneSignal does not hold it: the SDK subscribes any address it is given, so adding it at each launch would undo an unsubscribe.
 
 ## Meet submissions
 

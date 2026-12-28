@@ -15,7 +15,7 @@ const SHORTEST_CURRENT_MEMBERSHIP = 6;
 
 const NAME_PARTICLES: ReadonlySet<string> = new Set(['al', 'da', 'de', 'del', 'der', 'di', 'dos', 'du', 'el', 'ii', 'iii', 'iv', 'jr', 'la', 'le', 'los', 'san', 'sr', 'st', 'van', 'von']);
 
-const wordsOf = (name: string) =>
+export const wordsOf = (name: string) =>
   name
     .normalize('NFD')
     .replace(/\p{M}/gu, '')

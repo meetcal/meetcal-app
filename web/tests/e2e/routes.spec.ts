@@ -148,7 +148,7 @@ test("legal pages expose the declared privacy services and cross-link", async ({
   await expect(page.getByText("Clerk, for authentication and account management.", { exact: true })).toBeVisible();
   await expect(page.getByText(/RevenueCat, Apple, and Google, for subscriptions/i)).toBeVisible();
   await expect(page.getByText("PostHog, for product analytics and diagnostics.", { exact: true })).toBeVisible();
-  await expect(page.getByText("OneSignal, for push notifications and in-app messages.", { exact: true })).toBeVisible();
+  await expect(page.getByText("OneSignal, for push notifications, in-app messages, and email.", { exact: true })).toBeVisible();
   await expect(page.getByText("Sentry, for crash and error diagnostics.", { exact: true })).toBeVisible();
   await expect(page.getByText(/asks for permission to send notifications/i)).toBeVisible();
   await expect(page.getByText(/open My Profile, then Delete Your Account/i)).toBeVisible();
@@ -156,7 +156,12 @@ test("legal pages expose the declared privacy services and cross-link", async ({
   await expect(page.getByText(/Website analytics are off by default\. If you select Accept/i)).toBeVisible();
   await expect(page.getByText(/open Cookie Preferences in the website footer\. Select Decline to stop future analytics requests/i)).toBeVisible();
   await expect(page.getByText(/manage analytics through available browser or device controls/i)).toHaveCount(0);
+  await expect(page.getByText(/does not affect analytics in the mobile app/i)).toHaveCount(0);
+  await expect(page.getByText(/open My Profile in the app and use Share Usage Analytics/i)).toBeVisible();
+  await expect(page.getByRole("heading", { name: "12. Marketing Communications" })).toBeVisible();
   await page.goto("/terms");
+  await expect(page.getByRole("heading", { name: "8. Subscriptions, Cancellation, and Refunds" })).toBeVisible();
+  await expect(page.getByText("4030 Wake Forest Rd Ste 349, Raleigh, NC 27609")).toBeVisible();
   await page.getByRole("link", { name: "Privacy Policy" }).first().click();
   await expect(page).toHaveURL(/\/privacy$/);
 });

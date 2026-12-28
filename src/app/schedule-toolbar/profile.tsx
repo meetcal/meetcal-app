@@ -1,4 +1,5 @@
 import { stackHeaderOptions } from "@/lib/stack-header-options";
+import { AnalyticsSetting } from "@/components/profile/AnalyticsSetting";
 import { AndroidCalendarSetting } from "@/components/profile/AndroidCalendarSetting";
 import { AutoUnsaveSetting } from "@/components/profile/AutoUnsaveSetting";
 import { ClerkAccountModal } from "@/components/profile/ClerkAccountModal";
@@ -21,6 +22,7 @@ import { attempting, bugsAsFailures, bugsReported } from "@/lib/effects";
 import { failureToasted } from "@/lib/failure-toast";
 import { logged } from "@/lib/device-storage";
 import { alerted } from "@/lib/alerted";
+import { PRIVACY_URL, TERMS_URL } from "@/lib/legal-links";
 import { openWebLink } from "@/utils/openWebLink";
 import { SUBMIT_MEET_ROUTE } from "@/lib/meet-submission";
 import {
@@ -213,6 +215,7 @@ export default function ProfileScreen() {
         <View style={[styles.card, { backgroundColor: colors.card }]}>
           <NotificationSettings />
           <AutoUnsaveSetting />
+          <AnalyticsSetting />
           <ListRow
             label="Widget Settings"
             detail={
@@ -246,7 +249,7 @@ export default function ProfileScreen() {
 
         <View style={styles.legalLinks}>
           <Pressable
-            onPress={() => openWebLink("https://meetcal.app/privacy")}
+            onPress={() => openWebLink(PRIVACY_URL)}
           >
             <ThemedText style={[styles.legalText, { color: colors.link }]}>
               Privacy Policy
@@ -260,7 +263,7 @@ export default function ProfileScreen() {
 {" "}
           </ThemedText>
           <Pressable
-            onPress={() => openWebLink("https://meetcal.app/terms")}
+            onPress={() => openWebLink(TERMS_URL)}
           >
             <ThemedText style={[styles.legalText, { color: colors.link }]}>
               Terms of Use

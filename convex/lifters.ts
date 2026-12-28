@@ -6,6 +6,7 @@ import { candidateLifters, rowsOfName } from './lib/lifterCandidates';
 import { isSport80Result } from './lib/lifters';
 import { federationOfSiteId, sport80FederationArg } from './lib/sport80Sites';
 import { normalizeName } from './lib/names';
+import { withheldUnder } from './lib/withheldResults';
 import { MAX_LINK_NAMES } from './ingest';
 
 export const UNLINKED_PAGE_SIZE = 2000;
@@ -89,7 +90,7 @@ export const liftersByName = internalQuery({
       [...new Set(nameKeys)].map(async (nameKey) => ({
         nameKey,
         athleteIds: (await candidateLifters(ctx, nameKey)).map((lifter) => lifter.athleteId),
-        sport80Results: (await rowsOfName(ctx, nameKey)).some(isSport80Result),
+        sport80Results: (await rowsOfName(ctx, nameKey)).some(isSport80Result) || (await withheldUnder(ctx, nameKey)).length > 0,
       })),
     );
   },

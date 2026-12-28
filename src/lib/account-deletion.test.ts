@@ -16,6 +16,9 @@ describe("account deletion", () => {
     expect(message).toMatch(/saved sessions, notes and reminder settings/);
     expect(message).toContain(`does not cancel your subscription. Cancel it in ${store}`);
     expect(message).toMatch(/Delete account/);
+    expect(message).toContain(
+      "MeetCal and Atlas share one sign-in. Deleting this account also removes your sign-in to Atlas. If you use Atlas, delete your account in Atlas before continuing.",
+    );
   });
 
   it("links to the platform's subscription management, not a sign-in page", () => {

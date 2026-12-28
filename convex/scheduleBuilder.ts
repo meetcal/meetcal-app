@@ -15,6 +15,7 @@ import { addedNote, sport80Changes, withdrawnNote } from './lib/scheduleChanges'
 import { labelOf, ownTimesLabel, publishedSchedule } from './lib/schedulePublishing';
 import { meetPageUrl } from './scrapers/parse/entries';
 import { bytesToBase64 } from './lib/base64';
+import { withoutSuppressedEdits } from './lib/suppression';
 import { EXPORT_CONTENT_TYPES, exportFileName, scheduleCsv, scheduleWorkbook } from './lib/scheduleExport';
 import {
   baseVersionValidator,
@@ -283,9 +284,10 @@ export const saveDraft = mutation({
     baseVersion: v.optional(baseVersionValidator),
     expectedDraft: expectedDraftValidator,
   },
-  handler: async (ctx, { meet, options, edits, base, baseVersion, expectedDraft }) => {
+  handler: async (ctx, { meet, options, edits: sent, base, baseVersion, expectedDraft }) => {
     const userId = await requireUserId(ctx);
-    checked(options, edits, base);
+    checked(options, sent, base);
+    const edits = await withoutSuppressedEdits(ctx, sent);
     const row = await requireMeet(ctx, meet);
     const revisionChecked = expectedDraft !== undefined;
     if (revisionChecked) await checkedVersion(ctx, row.name, baseVersion);

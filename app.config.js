@@ -31,7 +31,6 @@ export default ({ config }) => ({
       usesNonExemptEncryption: false
     },
     infoPlist: {
-      NSLocationWhenInUseUsageDescription: "MeetCal does not use your location, but frameworks we use have location-related things so I have to include this.",
       UIBackgroundModes: ["remote-notification"],
       MeetCalConvexURL: process.env.EXPO_PUBLIC_CONVEX_URL ?? '',
     },
@@ -57,7 +56,7 @@ export default ({ config }) => ({
     './plugins/withVersionSync',
     [
       'onesignal-expo-plugin',
-      { mode: 'production', iPhoneDeploymentTarget: '18.0' }
+      { mode: 'production', iPhoneDeploymentTarget: '18.0', disableLocation: true }
     ],
     [
       'expo-calendar',

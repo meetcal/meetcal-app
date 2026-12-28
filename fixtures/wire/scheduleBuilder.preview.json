@@ -256,8 +256,8 @@
               "occurrence": 0
             }
           ],
-          "addedNote": "1 new lifter isn’t placed, so they stay off the start list when you publish.",
-          "withdrawnNote": "1 lifter is marked on the board. Remove takes them off the start list when you publish."
+          "addedNote": "1 new athlete isn’t placed, so they stay off the start list when you publish.",
+          "withdrawnNote": "1 athlete is marked on the board. Remove takes them off the start list when you publish."
         }
       }
     },

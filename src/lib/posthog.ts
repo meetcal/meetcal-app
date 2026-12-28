@@ -23,7 +23,15 @@ function withoutLinkQueries<Event extends CapturedEvent>(event: Event | null): E
   return { ...event, properties };
 }
 
-const posthog = new PostHog(POSTHOG_API_KEY, {
+const nothingSent = Effect.sync(() => new Response('{}', { status: 200 }));
+
+class OptOutPostHog extends PostHog {
+  override fetch(...request: Parameters<PostHog['fetch']>): ReturnType<PostHog['fetch']> {
+    return this.optedOut ? Effect.runPromise(nothingSent) : super.fetch(...request);
+  }
+}
+
+const posthog = new OptOutPostHog(POSTHOG_API_KEY, {
   host: POSTHOG_HOST,
   disabled: !isPostHogConfigured,
   before_send: withoutLinkQueries,
@@ -34,6 +42,11 @@ export const capturedOnceReady = (...event: Parameters<typeof posthog.capture>) 
     Effect.andThen(Effect.sync(() => posthog.capture(...event))),
     bugsAsFailures,
   );
+
+export const analyticsShared = attempting(() => posthog.ready()).pipe(Effect.map(() => !posthog.optedOut));
+
+export const analyticsSharingChanged = (shared: boolean) =>
+  attempting(() => (shared ? posthog.optIn() : posthog.optOut())).pipe(Effect.andThen(analyticsShared));
 
 if (isPostHogConfigured) {
   Effect.runFork(

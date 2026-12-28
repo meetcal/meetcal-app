@@ -136,7 +136,7 @@ export function checkBuilderOptions(options: BuilderOptions, publishedPlatforms:
   }
 }
 
-export const HALF_SOURCE = "a lifter's move names both the session and the platform it comes from, or neither";
+export const HALF_SOURCE = "an athlete's move names both the session and the platform it comes from, or neither";
 
 export function checkBuilderEdits(edits: readonly BuilderEdit[]): void {
   if (edits.length > MAX_BUILDER_EDITS) throw apiError(400, `at most ${MAX_BUILDER_EDITS} edits`, { max: MAX_BUILDER_EDITS });

@@ -58,16 +58,16 @@ function withdrawnOf(session: BuiltSession, group: BuiltGroup): WithdrawnAthlete
 }
 
 export function addedNote(unplaced: number, placed: number): string {
-  if (unplaced > 0) return `${unplaced} new ${unplaced === 1 ? 'lifter isn’t' : 'lifters aren’t'} placed, so they stay off the start list when you publish.`;
-  return placed > 0 ? 'Every new lifter is placed.' : 'No new lifters.';
+  if (unplaced > 0) return `${unplaced} new ${unplaced === 1 ? 'athlete isn’t' : 'athletes aren’t'} placed, so they stay off the start list when you publish.`;
+  return placed > 0 ? 'Every new athlete is placed.' : 'No new athletes.';
 }
 
 export function withdrawnNote(removable: number, locked: number, removed: number): string {
-  const marked = removable > 0 ? `${removable} ${removable === 1 ? 'lifter is' : 'lifters are'} marked on the board. Remove takes them off the start list when you publish.` : '';
-  const leaving = removed > 0 ? `${removed} ${removed === 1 ? 'lifter comes' : 'lifters come'} off the start list when you publish.` : '';
+  const marked = removable > 0 ? `${removable} ${removable === 1 ? 'athlete is' : 'athletes are'} marked on the board. Remove takes them off the start list when you publish.` : '';
+  const leaving = removed > 0 ? `${removed} ${removed === 1 ? 'athlete comes' : 'athletes come'} off the start list when you publish.` : '';
   const note = [marked, leaving].filter((sentence) => sentence !== '').join(' ');
   if (note !== '') return note;
-  return locked === 0 ? 'Every published lifter is still on Sport80.' : 'No lifter marked on the board can be removed here.';
+  return locked === 0 ? 'Every published athlete is still on Sport80.' : 'No athlete marked on the board can be removed here.';
 }
 
 export function sport80Changes(build: PublishedBuild, checkedAt: number | null, separateAgeGroups: boolean, placedAdded = 0): Sport80Changes {

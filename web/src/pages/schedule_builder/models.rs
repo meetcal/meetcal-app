@@ -694,7 +694,7 @@ pub(crate) fn rebuild_warning(published: bool, edits: usize) -> String {
     }
 }
 
-const REBUILD_PUBLISHED: &str = "Rebuilding from scratch regroups the start list, with Sport80’s new lifters added and the lifters it no longer lists taken off, and replaces the published sessions when you publish.";
+const REBUILD_PUBLISHED: &str = "Rebuilding from scratch regroups the start list, with Sport80’s new athletes added and the athletes it no longer lists taken off, and replaces the published sessions when you publish.";
 
 pub(crate) fn cooldown_note(checked_at: &str, next_check_at: &str) -> String {
     format!(
@@ -1526,11 +1526,11 @@ mod tests {
         );
         assert_eq!(
             rebuild_warning(true, 0),
-            "Rebuilding from scratch regroups the start list, with Sport80’s new lifters added and the lifters it no longer lists taken off, and replaces the published sessions when you publish."
+            "Rebuilding from scratch regroups the start list, with Sport80’s new athletes added and the athletes it no longer lists taken off, and replaces the published sessions when you publish."
         );
         assert_eq!(
             rebuild_warning(true, 2),
-            "Rebuilding from scratch regroups the start list, with Sport80’s new lifters added and the lifters it no longer lists taken off, and replaces the published sessions when you publish. It also discards your 2 edits."
+            "Rebuilding from scratch regroups the start list, with Sport80’s new athletes added and the athletes it no longer lists taken off, and replaces the published sessions when you publish. It also discards your 2 edits."
         );
         assert_eq!(
             cooldown_note("7:20 PM", "7:30 PM"),

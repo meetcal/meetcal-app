@@ -13,6 +13,8 @@ import { joinRoster } from '../convex/lib/meetData';
 import { failureOf } from './support/errors';
 import { builderMeet, previewed } from './support/scheduleBuilder';
 import { fakeServer } from './support/server';
+import { writeBuiltSchedule } from '../convex/ingest/rosters';
+import type { MutationCtx } from '../convex/_generated/server';
 
 const NOW = Date.UTC(2027, 0, 10, 12);
 const MEET = 'Turkey Cup';
@@ -131,7 +133,7 @@ describe("recording Sport80's list", () => {
 describe('the changes on Sport80', () => {
   it('lists nothing before Sport80 was checked, rather than everyone as withdrawn', async () => {
     const store = server();
-    expect(await store.as(null)(changes, { meet: MEET })).toEqual({ checkedAt: null, added: [], withdrawn: [], addedNote: 'No new lifters.', withdrawnNote: 'Every published lifter is still on Sport80.' });
+    expect(await store.as(null)(changes, { meet: MEET })).toEqual({ checkedAt: null, added: [], withdrawn: [], addedNote: 'No new athletes.', withdrawnNote: 'Every published athlete is still on Sport80.' });
   });
 
   it('answers the new entrants with a session each and the withdrawn with where they lift, never an adaptive athlete', async () => {
@@ -181,7 +183,7 @@ describe('building on the published schedule', () => {
       [4, [['W 63 A', ['Ida Ito', 'Jo Kim']]]],
     ]);
     expect(answer.sessions.map((s) => s.id)).toEqual([1, 2, 3, 4]);
-    expect(answer.changes).toEqual({ checkedAt: null, added: [], withdrawn: [], addedNote: 'No new lifters.', withdrawnNote: 'Every published lifter is still on Sport80.' });
+    expect(answer.changes).toEqual({ checkedAt: null, added: [], withdrawn: [], addedNote: 'No new athletes.', withdrawnNote: 'Every published athlete is still on Sport80.' });
   });
 
   it('marks the withdrawn on the board, places a new entrant and removes a withdrawn one', async () => {
@@ -280,6 +282,28 @@ describe('publishing from the published schedule', () => {
     expect((await opened(store)).version).toBe('1');
   });
 
+  it('stores and publishes nothing of an athlete on the suppression list, from a builder opened before the removal', async () => {
+    jest.spyOn(console, 'warn').mockImplementation(() => {});
+    const store = server({ ...organizer, suppressed_athletes: [{ nameKeys: ['fay lund'], memberIds: ['109'], athleteIds: [], otherAthleteIds: [] }] });
+    const work = { meet: MEET, options: await publishedOptions(store), edits: foldIn, base: 'published', baseVersion: null, expectedDraft: null };
+    const saved = await store.as('user_b')(saveDraft, work);
+    expect(store.rows('schedule_drafts')).toMatchObject([{ edits: [foldIn[1]] }]);
+    expect(await store.as('user_b')(saveDraft, work)).toEqual(saved);
+    await store.record(sport80Today());
+    await publishAs(store, 'user_a', 'published', null, foldIn);
+    expect(store.rows('schedule_publications')).toMatchObject([{ edits: [foldIn[1]], removed: ['Dan Fox'] }]);
+    expect(store.rows('schedule_publications')[0]).not.toHaveProperty('added');
+    expect(store.rows('athletes').map((row) => row.name)).not.toContain('Fay Lund');
+  });
+
+  it('refuses to place an entrant stored before their removal', async () => {
+    jest.spyOn(console, 'warn').mockImplementation(() => {});
+    const store = server({ ...organizer, sport80_entrants: sport80Today(), sport80_entrant_checks: [{ meet: MEET, checkedAt: NOW, count: 8 }], suppressed_athletes: [{ nameKeys: ['fay lund'], memberIds: ['109'], athleteIds: [], otherAthleteIds: [] }] });
+    const built = { rows: [], placements: [{ name: 'Fay Lund', memberId: '109', sessionNumber: 1, platform: 'Red' }] };
+    await expect(writeBuiltSchedule(store.ctx as unknown as MutationCtx, MEET, built, { add: [entrant(fay)], remove: [] })).rejects.toMatchObject({ data: { error: expect.stringContaining('Fay Lund is no longer entered') } });
+    expect(store.rows('athletes').map((row) => row.name)).not.toContain('Fay Lund');
+  });
+
   it("keeps every session's published number when a session before it empties", async () => {
     const store = server({ ...organizer, athletes: [rostered(ann, 1), rostered(cal, 2), rostered(gia, 3)], session_schedule: [scheduleRow(1, '09:00:00', 'W 58'), scheduleRow(2, '11:00:00', 'M 89'), scheduleRow(3, '13:00:00', 'W 63')] });
     const emptied = [{ kind: 'removeAthlete', athlete: keyOf(cal), fromSession: 2, fromPlatform: 'Red', occurrence: 0 }];
@@ -353,7 +377,7 @@ describe('publishing from the published schedule', () => {
     await store.record(sport80Today());
     const takeOffAnn = [{ kind: 'removeAthlete', athlete: keyOf(ann), fromSession: 1, fromPlatform: 'Red', occurrence: 0 }];
     expect(await failureOf(publishAs(store, 'user_b', 'published', null, takeOffAnn))).toEqual({ status: 400, error: stillListedProblem(['Ann Lee']) });
-    expect(stillListedProblem(['Ann Lee'])).toBe('Ann Lee is still on Sport80, and only lifters Sport80 no longer lists can be taken off the start list before the publisher organizes this meet.');
+    expect(stillListedProblem(['Ann Lee'])).toBe('Ann Lee is still on Sport80, and only athletes Sport80 no longer lists can be taken off the start list before the publisher organizes this meet.');
     expect(await publishAs(store, 'user_b', 'published', null, foldIn)).toMatchObject({ status: 'pending', version: null });
     expect(await publishAs(store, 'user_a', 'published', null, takeOffAnn)).toMatchObject({ status: 'live' });
   });
@@ -432,7 +456,7 @@ describe('lifters without a member id', () => {
       session_schedule: [scheduleRow(1, '09:00:00', 'W 58'), scheduleRow(2, '11:00:00', 'M 89')],
     });
     await store.record([listed(ann), listed({ ...bea, memberId: 'noid:bea-cho' }), listed(cal)]);
-    expect(await store.as(null)(changes, { meet: MEET })).toEqual({ checkedAt: NOW, added: [], withdrawn: [], addedNote: 'No new lifters.', withdrawnNote: 'Every published lifter is still on Sport80.' });
+    expect(await store.as(null)(changes, { meet: MEET })).toEqual({ checkedAt: NOW, added: [], withdrawn: [], addedNote: 'No new athletes.', withdrawnNote: 'Every published athlete is still on Sport80.' });
   });
 });
 
@@ -936,10 +960,10 @@ describe('a platform with several published rows', () => {
     const store = locked();
     await store.record([listed(kim), listed(cal), listed(gia)]);
     const answer = await board(store);
-    expect((answer.changes as { withdrawnNote?: string }).withdrawnNote).toBe('1 lifter is marked on the board. Remove takes them off the start list when you publish.');
+    expect((answer.changes as { withdrawnNote?: string }).withdrawnNote).toBe('1 athlete is marked on the board. Remove takes them off the start list when you publish.');
     expect(answer.changes.withdrawn.map((w) => w.athlete.name)).toEqual(['Lea Orr', 'Dan Fox']);
     await store.record([listed(kim), listed(cal), listed(gia), listed(dan)]);
-    expect(((await board(store)).changes as { withdrawnNote?: string }).withdrawnNote).toBe('No lifter marked on the board can be removed here.');
+    expect(((await board(store)).changes as { withdrawnNote?: string }).withdrawnNote).toBe('No athlete marked on the board can be removed here.');
   });
 
   it('refuses a publish that tries one, and an approval of one', async () => {
@@ -972,7 +996,7 @@ describe('a platform with several published rows', () => {
     expect(answer.changes.added.map((a) => [a.athlete.name, a.suggestion])).toEqual([['Nia Ruiz', { session: 2, number: 2, platform: 'Red' }]]);
     expect(answer.changes.withdrawn.map((w) => w.athlete.name)).toEqual(['Lea Orr']);
     expect(answer.warnings.filter((w) => w.code === 'lockedWithdrawn').map((w) => (w as { message?: string }).message)).toEqual([
-      '1 lifter Sport80 no longer lists is on a platform with several published rows, which has no Remove. Use Rebuild From Scratch to take them off.',
+      '1 athlete Sport80 no longer lists is on a platform with several published rows, which has no Remove. Use Rebuild From Scratch to take them off.',
     ]);
   });
 
@@ -1112,11 +1136,11 @@ describe("the Sport80 panel's notes after edits", () => {
     await store.record(sport80Today());
     const before = (await board(store)).changes as { addedNote?: string; withdrawnNote?: string };
     expect([before.addedNote, before.withdrawnNote]).toEqual([
-      '2 new lifters aren’t placed, so they stay off the start list when you publish.',
-      '1 lifter is marked on the board. Remove takes them off the start list when you publish.',
+      '2 new athletes aren’t placed, so they stay off the start list when you publish.',
+      '1 athlete is marked on the board. Remove takes them off the start list when you publish.',
     ]);
     const after = (await board(store, [...foldIn, { kind: 'addAthlete', athlete: keyOf(gus), toSession: 2, toPlatform: 'Red' }])).changes as { addedNote?: string; withdrawnNote?: string };
-    expect([after.addedNote, after.withdrawnNote]).toEqual(['Every new lifter is placed.', '1 lifter comes off the start list when you publish.']);
+    expect([after.addedNote, after.withdrawnNote]).toEqual(['Every new athlete is placed.', '1 athlete comes off the start list when you publish.']);
   });
 });
 

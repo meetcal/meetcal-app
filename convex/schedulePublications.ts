@@ -15,6 +15,7 @@ import type { BuiltSchedule } from './lib/scheduleBuilderTypes';
 import { unlistedRemovals, type RosterChanges } from './lib/scheduleRosterDiff';
 import { baseVersionValidator, builderEditValidator, builderOptionsValidator, scheduleBaseValidator, type BuilderWork } from './lib/scheduleBuilderOptions';
 import { meetByName } from './lib/meetData';
+import { withoutSuppressedEdits } from './lib/suppression';
 import {
   lockedEditProblem,
   MAX_PUBLISHES_PER_DAY,
@@ -45,7 +46,7 @@ export const BASE_GONE = "This schedule was made on the meet's published schedul
 
 export function stillListedProblem(names: readonly string[]): string {
   const who = names.length === 1 ? `${names.join('')} is` : `${names.slice(0, -1).join(', ')} and ${names.slice(-1).join('')} are`;
-  return `${who} still on Sport80, and only lifters Sport80 no longer lists can be taken off the start list before the publisher organizes this meet.`;
+  return `${who} still on Sport80, and only athletes Sport80 no longer lists can be taken off the start list before the publisher organizes this meet.`;
 }
 
 type Decision = 'approve' | 'reject';
@@ -162,9 +163,10 @@ export const publish = mutation({
     previewHash: v.optional(v.string()),
     contactEmail: v.optional(v.union(v.string(), v.null())),
   },
-  handler: async (ctx, { meet, options, edits, base, baseVersion, expectedDraft, expectedPublication, previewHash, contactEmail }): Promise<Outcome> => {
+  handler: async (ctx, { meet, options, edits: sent, base, baseVersion, expectedDraft, expectedPublication, previewHash, contactEmail }): Promise<Outcome> => {
     const userId = await requireUserId(ctx);
-    checked(options, edits, base);
+    checked(options, sent, base);
+    const edits = await withoutSuppressedEdits(ctx, sent);
     const email = checkContactEmail(contactEmail);
     const row = await requireOpenMeet(ctx, meet);
     const previous = await publicationsForMeet(ctx, userId, row.name);

@@ -68,6 +68,12 @@ export const liftingResultsFields = {
     federation: v.optional(v.string()),
 };
 
+export const withheldResultFields = {
+    nameKey: v.string(),
+    row: v.object(liftingResultsFields),
+    heldAt: v.number(),
+};
+
 export const wchResultFileStatus = v.union(v.literal('stored'), v.literal('empty'), v.literal('mirror'), v.literal('failed'), v.literal('unreadable'));
 
 export const wchResultFileFields = {
@@ -179,6 +185,15 @@ export const wsoRecordsFields = {
     cjRecord: v.optional(v.number()),
     totalRecord: v.optional(v.number()),
     ...holders,
+};
+
+export const suppressedAthleteFields = {
+    nameKeys: v.array(v.string()),
+    memberIds: v.array(v.string()),
+    athleteIds: v.array(v.string()),
+    otherAthleteIds: v.array(v.string()),
+    gender: v.optional(v.string()),
+    birthYear: v.optional(v.number()),
 };
 
 export const sport80EntrantFields = {
@@ -449,6 +464,14 @@ export default defineSchema({
     updatedAt: v.number(),
   }).index('by_userId', ['userId']),
 
+  policy_acceptances: defineTable({
+    userId: v.string(),
+    acceptedAt: v.number(),
+    recordedAt: v.number(),
+    termsVersion: v.string(),
+    privacyVersion: v.string(),
+  }).index('by_userId_and_versions', ['userId', 'termsVersion', 'privacyVersion']),
+
   views: defineTable({
     key: v.string(),
     etag: v.string(),
@@ -483,6 +506,10 @@ export default defineSchema({
     .index('by_eventId', ['eventId'])
     .index('by_meet_and_date', ['meet', 'date'])
     .index('by_contentHash', ['contentHash']),
+
+  suppressed_athletes: defineTable(suppressedAthleteFields),
+
+  withheld_results: defineTable(withheldResultFields).index('by_nameKey', ['nameKey']),
 
   entry_targets: defineTable({
     label: v.string(),

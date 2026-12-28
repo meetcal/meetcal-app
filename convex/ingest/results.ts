@@ -18,6 +18,8 @@ import { clearedColumns, exceedsShrink, RESULT_COLUMNS } from '../lib/shrinkGuar
 import { liftingResultsFields } from '../schema';
 import { type WriteHint, recordWrite } from './hints';
 import { groupBy } from '../lib/groupBy';
+import { sortedBySuppression, sortWithheld, withheldUnder, withholdResults } from '../lib/withheldResults';
+import { shownSightings } from './suppressedSightings';
 
 type ResultFields = Pick<Doc<'lifting_results'>, 'federation' | 'age' | 'meet' | 'name' | 'adaptive' | 'date'>;
 
@@ -99,6 +101,7 @@ export function sameStoredPerformance(a: StoredResult, b: StoredResult) {
 type WriteOptions = {
   allowShrink?: boolean;
   incomplete?: boolean;
+  personKnown?: boolean;
   hints?: WriteHint[];
   storedMatches?: (matches: StoredResult[]) => StoredResult[];
   merge?: (incoming: IncomingResult, stored: StoredResult) => IncomingResult;
@@ -183,7 +186,9 @@ async function askAboutRepeats(ctx: MutationCtx, nameKey: string, waitedBefore: 
 const storedPairs = (writes: readonly { stored: StoredResult | undefined; next: IncomingResult }[]) =>
   writes.flatMap(({ stored, next }) => stored ? [{ stored, next }] : []);
 
-export async function writeResults(ctx: MutationCtx, rows: IncomingResult[], { allowShrink = false, incomplete, hints = [], storedMatches, merge }: WriteOptions = {}) {
+export async function writeResults(ctx: MutationCtx, received: IncomingResult[], { allowShrink = false, incomplete, personKnown = false, hints = [], storedMatches, merge }: WriteOptions = {}) {
+  const { shown: rows, withheld } = personKnown ? { shown: received, withheld: [] } : await sortedBySuppression(ctx, received);
+  for (const nameKey of await withholdResults(ctx, withheld)) await queueRelink(ctx, nameKey);
   const partial = incomplete === true && !allowShrink;
   const prepared = [];
   const duplicates: StoredResult[] = [];
@@ -406,6 +411,8 @@ const lifterSightingArg = v.object({
   date: v.string(),
 });
 
+export type LifterSightingRow = Infer<typeof lifterSightingArg>;
+
 function lifterFieldsOf(doc: Doc<'lifters'>): LifterFields {
   const { _id, _creationTime, ...fields } = doc;
   return fields;
@@ -466,7 +473,7 @@ export const upsertLifters = internalMutation({
   args: { sightings: v.array(lifterSightingArg), queueRelinks: v.optional(v.boolean()) },
   handler: async (ctx, { sightings, queueRelinks }) => {
     if (sightings.length > MAX_LIFTER_SIGHTINGS) throw new Error(`at most ${MAX_LIFTER_SIGHTINGS} sightings a call, got ${sightings.length}`);
-    const byAthlete = groupBy(sightings, (sighting) => sighting.athleteId);
+    const byAthlete = groupBy(await shownSightings(ctx, sightings), (sighting) => sighting.athleteId);
     let inserted = 0;
     let updated = 0;
     let unchanged = 0;
@@ -517,6 +524,17 @@ const nameToLink = v.object({
   histories: v.optional(v.array(v.object({ athleteId: v.string(), results: v.array(sourceResultArg) }))),
 });
 
+async function releaseWithheld(ctx: MutationCtx, withheld: readonly Doc<'withheld_results'>[], lifters: readonly Doc<'lifters'>[], sources: SourceHistories | null): Promise<number> {
+  const { released, dropped } = await sortWithheld(ctx, withheld, lifters, sources);
+  const settled = [...dropped];
+  for (const held of released) {
+    const { refused } = await writeResults(ctx, [held.row], { incomplete: true, personKnown: true });
+    if (refused === 0) settled.push(held);
+  }
+  for (const held of settled) await ctx.db.delete(held._id);
+  return withheld.length - settled.length;
+}
+
 export const linkLifterResults = internalMutation({
   args: { names: v.array(nameToLink), dryRun: v.optional(v.boolean()) },
   handler: async (ctx, { names, dryRun }) => {
@@ -524,16 +542,22 @@ export const linkLifterResults = internalMutation({
     const counts = { history: 0, fit: 0, unlinked: 0, changed: 0 };
     const stale: string[] = [];
     for (const { nameKey, histories } of names) {
-      const rows = await rowsOfName(ctx, nameKey);
+      const withheld = await withheldUnder(ctx, nameKey);
       const lifters = await candidateLifters(ctx, nameKey);
+      let rows = await rowsOfName(ctx, nameKey);
       let sources: SourceHistories | null = null;
-      if (needsSourceHistories(lifters.length, rows.some(isSport80Result))) {
+      if (needsSourceHistories(lifters.length, withheld.length > 0 || rows.some(isSport80Result))) {
         const given = new Map((histories ?? []).map((history) => [history.athleteId, history.results]));
         if (lifters.some((lifter) => !given.has(lifter.athleteId))) {
           stale.push(nameKey);
           continue;
         }
         sources = given;
+      }
+      let stillWithheld = 0;
+      if (withheld.length > 0 && !dryRun) {
+        stillWithheld = await releaseWithheld(ctx, withheld, lifters, sources);
+        rows = await rowsOfName(ctx, nameKey);
       }
       const hints: WriteHint[] = [];
       const fitted = rows.map((row) => linkFor(row, lifters, sources));
@@ -561,7 +585,7 @@ export const linkLifterResults = internalMutation({
       if (hints.length > 0) await recordWrite(ctx, 'lifting_results', hints);
       await clearRelink(ctx, nameKey);
       const listed = (row: StoredResult) => row.identityConflict !== undefined && listedInSource(row) && isSport80Result(row);
-      if (rows.some((row, index) => !links[index] && ((row.lifterMatch !== undefined && isSport80Result(row)) || listed(row)))) await ctx.db.insert('lifter_relinks', { nameKey });
+      if (stillWithheld > 0 || rows.some((row, index) => !links[index] && ((row.lifterMatch !== undefined && isSport80Result(row)) || listed(row)))) await ctx.db.insert('lifter_relinks', { nameKey });
     }
     return { ...counts, stale };
   },

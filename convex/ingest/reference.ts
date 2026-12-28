@@ -7,6 +7,7 @@ import { qualifyingTotalsFields, standardsFields } from '../schema';
 import { recordWrite } from './hints';
 import { DEFAULT_FEDERATION, federationOfRow, federationToStore, neverShrinks } from '../lib/federations';
 import { replaceExactSet } from './records';
+import { withoutSuppressedRankings } from '../lib/suppression';
 import { type UpsertOutcome, classArg, droppedClasses, onePerKey } from './shared';
 
 const storedGender = (gender: string | undefined) => (gender === undefined ? null : normalizeGender(gender));
@@ -207,17 +208,18 @@ export const replaceIntlRankingsGroup = internalMutation({
         'international rankings',
       )
     ).filter((row) => row.meet === meet);
+    const rankings = await withoutSuppressedRankings(ctx, args.rankings, { gender, ageCategory });
     const keyOf = (ranking: number | undefined, name: string | undefined) => JSON.stringify([ranking, name]);
     const incoming = new Set<string>();
     const writes: { id: (typeof existing)[number]['_id'] | null; doc: Omit<(typeof existing)[number], '_id' | '_creationTime'> }[] = [];
-    for (const row of args.rankings) {
+    for (const row of rankings) {
       const key = keyOf(row.ranking, row.name);
       if (incoming.has(key)) throw new Error(`Duplicate intl ranking in payload: ${meet}/${gender}/${ageCategory}/${row.ranking}/${row.name}`);
       incoming.add(key);
     }
     const { byKey: existingByKey, deleted: duplicates } = await onePerKey(ctx, existing, (row) => keyOf(row.ranking, row.name));
     const counts: SyncCounts = { inserted: 0, updated: 0, unchanged: 0, deleted: 0 };
-    for (const row of args.rankings) {
+    for (const row of rankings) {
       const key = keyOf(row.ranking, row.name);
       const doc = { meet, ranking: row.ranking, name: row.name, weightClass: row.weightClass, total: row.total, percentA: row.percentA, gender, ageCategory };
       const current = existingByKey.get(key);

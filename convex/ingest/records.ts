@@ -8,6 +8,7 @@ import { clearedLifts, exceedsShrink, liftCount } from '../lib/shrinkGuard';
 import { recordsFields, wsoRecordsFields } from '../schema';
 import { recordWrite } from './hints';
 import { isInternationalRegion } from '../lib/wsoSources';
+import { withoutSuppressedHolders } from '../lib/suppression';
 import { type UpsertOutcome, classArg, droppedClasses, groupKey, onePerKey } from './shared';
 
 const recordRow = v.object(recordsFields);
@@ -41,7 +42,7 @@ export const upsertRecords = internalMutation({
   args: { rows: v.array(recordRow), allowShrink: v.optional(v.boolean()) },
   handler: async (ctx, { rows, allowShrink }): Promise<UpsertOutcome[]> => {
     const pairs = [];
-    for (const row of rows) {
+    for (const row of await withoutSuppressedHolders(ctx, rows)) {
       const doc = { recordType: row.recordType, ...recordClassDoc(row) };
       const existing = (
         await readAll(
@@ -198,7 +199,7 @@ export const replaceRecordSet = internalMutation({
       insert: (doc) => ctx.db.insert('records', doc),
       replace: (current, doc) => ctx.db.replace(current._id, doc),
       stored: await readAll(ctx.db.query('records').withIndex('by_record_type', (q) => q.eq('recordType', recordType)), RECORDS_MAX, 'records'),
-      docs: rows.map((row) => ({ recordType, ...recordClassDoc(row) })),
+      docs: (await withoutSuppressedHolders(ctx, rows)).map((row) => ({ recordType, ...recordClassDoc(row) })),
       changed: recordChanged,
       duplicate: (key) => `Duplicate ${recordType} record in payload: ${key}`,
       onUpdate: (current, doc) => {
@@ -213,7 +214,8 @@ export const replaceRecordSet = internalMutation({
 
 export const replaceWsoRecordSet = internalMutation({
   args: { wso: v.string(), rows: v.array(wsoRecordRow), allowShrink: v.optional(v.boolean()) },
-  handler: async (ctx, { wso, rows, allowShrink }) => {
+  handler: async (ctx, { wso, rows: received, allowShrink }) => {
+    const rows = await withoutSuppressedHolders(ctx, received);
     if (!wso) throw new Error('wso is required');
     if (!rows.length) throw new Error(`refusing to replace ${wso} WSO records with an empty payload`);
     if (rows.some((row) => row.wso !== wso)) throw new Error('cannot replace records for another region');

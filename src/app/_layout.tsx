@@ -56,6 +56,7 @@ import { useAccountServices } from "@/hooks/useAccountServices";
 import { useDataWidgetRefresh } from "@/hooks/useDataWidgetRefresh";
 import { useServerDataAccess } from "@/hooks/useServerDataAccess";
 import { useSiriToken } from "@/hooks/useSiriToken";
+import { useAgreedPolicies } from "@/hooks/useAgreedPolicies";
 import { useVerifiedAuthCache } from "@/hooks/useVerifiedAuthCache";
 import { pushPermissionAskedAfterFirstPaint } from "@/lib/push-permission";
 import { useLatestRun } from "@/hooks/useLatestRun";
@@ -227,6 +228,8 @@ function RootLayoutContent() {
   useServerDataAccess();
 
   useSiriToken();
+
+  useAgreedPolicies();
 
   useVerifiedAuthCache();
 
