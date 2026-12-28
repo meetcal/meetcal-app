@@ -18,7 +18,7 @@ import { clearedColumns, exceedsShrink, RESULT_COLUMNS } from '../lib/shrinkGuar
 import { liftingResultsFields } from '../schema';
 import { type WriteHint, recordWrite } from './hints';
 import { groupBy } from '../lib/groupBy';
-import { forgetCorrected, forgetWithheld, sortedBySuppression, sortWithheld, withheldUnder, withholdResults, type WithheldResult } from '../lib/withheldResults';
+import { forgetCorrected, forgetUnlisted, forgetWithheld, samePlace, sortedBySuppression, sortWithheld, withheldUnder, withholdResults, type WithheldResult } from '../lib/withheldResults';
 import { shownSightings } from './suppressedSightings';
 
 type ResultFields = Pick<Doc<'lifting_results'>, 'federation' | 'age' | 'meet' | 'name' | 'adaptive' | 'date'>;
@@ -191,11 +191,26 @@ const hasItsPerson = (row: StoredResult) => personOf(row) !== undefined || row.l
 const storedPairs = (writes: readonly { stored: StoredResult | undefined; next: IncomingResult }[]) =>
   writes.flatMap(({ stored, next }) => stored ? [{ stored, next }] : []);
 
+const waitsForPerson = (row: StoredResult) => unresolvedResult(row) || matchedByHandBefore(row);
+
+async function retireReplaced(ctx: MutationCtx, received: readonly IncomingResult[], withheld: readonly IncomingResult[], hints: WriteHint[]): Promise<void> {
+  for (const [eventId, held] of groupBy(withheld, (row) => row.eventId)) {
+    const isReplaced = (old: StoredResult) => held.some((row) => samePlace(row, old)) && !received.some((row) => samePlace(row, old) && sameResultValues(row, old));
+    const replaced = (await eventResultDocs(ctx, eventId)).filter(isReplaced);
+    if (replaced.length === 0) continue;
+    for (const old of replaced.filter((row) => waitsForPerson(row) && listedInSource(row))) await markUnmatched(ctx, old, hints);
+    await deleteResultRows(ctx, replaced.filter((row) => !waitsForPerson(row)), hints);
+  }
+}
+
 export async function writeResults(ctx: MutationCtx, received: IncomingResult[], { allowShrink = false, incomplete, personKnown = false, hints = [], storedMatches, isRival, merge }: WriteOptions = {}) {
   const normalized = received.map((row) => row.federation === undefined ? row : { ...row, federation: normalizeFederation(row.federation) });
   const { shown: rows, withheld } = personKnown ? { shown: normalized, withheld: [] } : await sortedBySuppression(ctx, normalized);
   const partial = incomplete === true && !allowShrink;
-  if (!personKnown && !partial) await forgetCorrected(ctx, normalized);
+  if (!personKnown && incomplete !== true) {
+    await forgetCorrected(ctx, normalized);
+    await retireReplaced(ctx, normalized, withheld, hints);
+  }
   for (const nameKey of await withholdResults(ctx, withheld)) await queueRelink(ctx, nameKey);
   const prepared = [];
   const duplicates: StoredResult[] = [];
@@ -376,14 +391,14 @@ export const pruneEventResults = internalMutation({
     const kept = new Set(keep.map(resultKey));
     const names = new Set(keep.map((row) => normalizeName(row.name)));
     const dates = [...new Set(keep.map((row) => row.date))];
+    const isRead = (row: IncomingResult) => row.federation === federation && !row.adaptive && dates.some((date) => sameEditionDates(row.date, date));
     const stored = (
       await eventResultDocs(ctx, eventId)
-    ).filter((row) => row.federation === federation && !row.adaptive && dates.some((date) => sameEditionDates(row.date, date)));
+    ).filter(isRead);
     const listed = stored.filter((row) => kept.has(resultKey(row)));
     const unlisted = stored.filter((row) => !listed.includes(row));
     const listedCopies = (row: StoredResult) =>
       listed.filter((other) => listedInSource(other) && normalizeName(other.name) === normalizeName(row.name) && other.age === row.age && other.date === row.date && sameResultEntry(other, row));
-    const waitsForPerson = (row: StoredResult) => unresolvedResult(row) || matchedByHandBefore(row);
     const stale = unlisted.filter((row) => !waitsForPerson(row) || listedCopies(row).length > 0);
     const dropped = stale.filter((row) => !names.has(normalizeName(row.name)));
     const retitled = stale.filter((row) => names.has(normalizeName(row.name)));
@@ -395,6 +410,7 @@ export const pruneEventResults = internalMutation({
           `If Sport80 really dropped them: npx convex run scrapers/sport80:run '{"federation":"${federation}","only":["${sourceIdOf(eventId)}"],"years":[${dates[0]?.slice(0, 4) ?? ''}],"allowShrink":true}' (add --prod for production)`,
       );
     }
+    await forgetUnlisted(ctx, eventId, (row) => !isRead(row) || kept.has(resultKey(row)));
     const hints: WriteHint[] = [];
     for (const row of unlisted) {
       const lacksAnswer = (copy: StoredResult) => !matchedByHandBefore(copy) || (saysNameShared(row) && unresolvedResult(copy) && !saysNameShared(copy));

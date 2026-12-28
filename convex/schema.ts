@@ -70,6 +70,7 @@ export const liftingResultsFields = {
 
 export const withheldResultFields = {
     nameKey: v.string(),
+    eventId: v.optional(v.string()),
     row: v.optional(v.object(liftingResultsFields)),
     judged: v.optional(v.string()),
     heldAt: v.number(),
@@ -514,7 +515,7 @@ export default defineSchema({
     sweepDue: v.optional(v.literal(true)),
   }),
 
-  withheld_results: defineTable(withheldResultFields).index('by_nameKey', ['nameKey']),
+  withheld_results: defineTable(withheldResultFields).index('by_nameKey', ['nameKey']).index('by_eventId', ['eventId']),
 
   entry_targets: defineTable({
     label: v.string(),

@@ -2,12 +2,13 @@ import type { Infer } from 'convex/values';
 import type { Doc } from '../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../_generated/server';
 import type { withheldResultFields } from '../schema';
-import { readAll, WITHHELD_RESULTS_OF_NAME_MAX } from './boundedRead';
+import { readAll, WITHHELD_RESULTS_OF_EVENT_MAX, WITHHELD_RESULTS_OF_NAME_MAX } from './boundedRead';
 import { DAY_MS, sameEditionDates } from './dates';
 import { groupBy } from './groupBy';
 import { canonicalJson } from './json';
 import { isSport80Result, linkFor, type LifterFacts, type SourceHistories } from './lifters';
 import { eventResultDocs } from './meetReads';
+import { namesOfLifter, recordLifterName } from './lifterCandidates';
 import { normalizeName } from './names';
 import { resultKey, sameResultValues } from './results';
 import { sha256Hex } from './tokens';
@@ -19,15 +20,22 @@ type SourceRow = NonNullable<Infer<typeof withheldResultFields.row>>;
 
 export type WithheldResult = Doc<'withheld_results'> & { row: SourceRow };
 
+export const samePlace = (a: SourceRow, b: SourceRow): boolean => a.eventId === b.eventId && resultKey(a) === resultKey(b) && sameEditionDates(a.date, b.date);
+
 const isWaiting = (held: Doc<'withheld_results'>): held is WithheldResult => held.row !== undefined;
 
+const namesakesOf = (suppressed: readonly SuppressedAthlete[], name: string): string[] => {
+  const spelled = suppressionNameKey(name);
+  return suppressed.filter(({ nameKeys }) => nameKeys.includes(spelled)).flatMap(({ otherAthleteIds }) => otherAthleteIds);
+};
+
 function fingerprintOf(suppressed: readonly SuppressedAthlete[], row: SourceRow): Promise<string> {
-  const namesakes = suppressed.filter(({ nameKeys }) => nameKeys.includes(suppressionNameKey(row.name))).flatMap(({ otherAthleteIds }) => otherAthleteIds);
+  const namesakes = namesakesOf(suppressed, row.name);
   return sha256Hex(canonicalJson({ row, namesakes: namesakes.sort() }));
 }
 
 export const awaitsItsPerson = (suppressed: readonly SuppressedAthlete[], row: Doc<'lifting_results'> | SourceRow): boolean =>
-  isSport80Result(row) && standingOf(suppressed, resultPerson(row)) === 'maybe-namesake';
+  isSport80Result(row) && !('identityConflict' in row && row.identityConflict === 'unmatched') && standingOf(suppressed, resultPerson(row)) === 'maybe-namesake';
 
 async function everWithheldUnder(ctx: QueryCtx, nameKey: string): Promise<Doc<'withheld_results'>[]> {
   return await readAll(ctx.db.query('withheld_results').withIndex('by_nameKey', (q) => q.eq('nameKey', nameKey)), WITHHELD_RESULTS_OF_NAME_MAX, 'withheld results of one name');
@@ -37,45 +45,56 @@ export async function withheldUnder(ctx: QueryCtx, nameKey: string): Promise<Wit
   return (await everWithheldUnder(ctx, nameKey)).filter(isWaiting);
 }
 
+async function recordSpelling(ctx: MutationCtx, nameKey: string, athleteIds: readonly string[]): Promise<void> {
+  for (const athleteId of new Set(athleteIds)) {
+    const known = await namesOfLifter(ctx, athleteId);
+    if (!known.includes(nameKey) && known.some((name) => suppressionNameKey(name) === suppressionNameKey(nameKey))) await recordLifterName(ctx, nameKey, athleteId);
+  }
+}
+
 export async function withholdResults(ctx: MutationCtx, rows: readonly SourceRow[]): Promise<string[]> {
   if (rows.length === 0) return [];
   const suppressed = await suppressedAthletes(ctx);
   const byName = groupBy(rows, (row) => normalizeName(row.name));
   for (const [nameKey, named] of byName) {
+    await recordSpelling(ctx, nameKey, namesakesOf(suppressed, nameKey));
     const before = await everWithheldUnder(ctx, nameKey);
     const held = before.filter(isWaiting).map(({ row }) => row);
     const judged = new Set(before.map((result) => result.judged));
     for (const row of named) {
       if (judged.has(await fingerprintOf(suppressed, row))) continue;
-      if (held.some((other) => other.eventId === row.eventId && other.date === row.date && resultKey(other) === resultKey(row) && sameResultValues(other, row))) continue;
-      await ctx.db.insert('withheld_results', { nameKey, row, heldAt: Date.now() });
+      if (held.some((other) => other.date === row.date && samePlace(other, row) && sameResultValues(other, row))) continue;
+      await ctx.db.insert('withheld_results', { nameKey, eventId: row.eventId, row, heldAt: Date.now() });
       held.push(row);
     }
   }
   return [...byName.keys()];
 }
 
+async function forgetWaitingOf(ctx: MutationCtx, eventId: string, isGone: (row: SourceRow) => boolean): Promise<void> {
+  const ofEvent = await readAll(ctx.db.query('withheld_results').withIndex('by_eventId', (q) => q.eq('eventId', eventId)), WITHHELD_RESULTS_OF_EVENT_MAX, 'withheld results of one event');
+  for (const { _id, row } of ofEvent.filter(isWaiting)) if (isGone(row)) await ctx.db.delete(_id);
+}
+
 export async function forgetCorrected(ctx: MutationCtx, received: readonly SourceRow[]): Promise<void> {
-  const suppressed = await suppressedAthletes(ctx);
-  if (suppressed.length === 0) return;
-  const suppressedNames = new Set(suppressed.flatMap(({ nameKeys }) => nameKeys));
-  const listed = groupBy(received.filter((row) => suppressedNames.has(suppressionNameKey(row.name))), (row) => normalizeName(row.name));
-  for (const [nameKey, rows] of listed) {
-    for (const { _id, row: held } of await withheldUnder(ctx, nameKey)) {
-      const sameEvent = rows.filter((row) => row.eventId === held.eventId && sameEditionDates(row.date, held.date));
-      if (sameEvent.length > 0 && !sameEvent.some((row) => resultKey(row) === resultKey(held) && sameResultValues(row, held))) await ctx.db.delete(_id);
-    }
+  for (const [eventId, listed] of groupBy(received, (row) => row.eventId)) {
+    await forgetWaitingOf(ctx, eventId, (held) => {
+      const inPlace = listed.filter((row) => samePlace(row, held));
+      return inPlace.length > 0 && !inPlace.some((row) => row.date === held.date && sameResultValues(row, held));
+    });
   }
 }
+
+export const forgetUnlisted = (ctx: MutationCtx, eventId: string, isListed: (row: SourceRow) => boolean): Promise<void> =>
+  forgetWaitingOf(ctx, eventId, (held) => !isListed(held));
 
 async function knownNamesakes(ctx: QueryCtx, suppressed: readonly SuppressedAthlete[], waiting: readonly SourceRow[]): Promise<Set<SourceRow>> {
   const known = new Set<SourceRow>();
   for (const [eventId, rows] of groupBy(waiting, (row) => row.eventId)) {
     const stored = (await eventResultDocs(ctx, eventId)).filter((old) => (old.lifterId ?? old.soleLifterId) !== undefined && !isSuppressed(suppressed, resultPerson(old)));
     for (const row of rows) {
-      const samePlace = (other: SourceRow) => resultKey(other) === resultKey(row) && sameEditionDates(other.date, row.date);
-      const holdsPlaceAlone = !isSport80Result(row) && rows.filter(samePlace).length === 1;
-      if (stored.some((old) => samePlace(old) && (holdsPlaceAlone || sameResultValues(old, row)))) known.add(row);
+      const holdsPlaceAlone = !isSport80Result(row) && rows.filter((other) => samePlace(other, row)).length === 1;
+      if (stored.some((old) => samePlace(old, row) && (holdsPlaceAlone || sameResultValues(old, row)))) known.add(row);
     }
   }
   return known;
@@ -109,5 +128,6 @@ export async function forgetWithheld(ctx: MutationCtx, { dropped, expired }: Pic
   for (const { _id } of dropped) await ctx.db.delete(_id);
   if (expired.length === 0) return;
   const suppressed = await suppressedAthletes(ctx);
-  for (const { _id, row } of expired) await ctx.db.patch(_id, { row: undefined, judged: await fingerprintOf(suppressed, row) });
+  for (const { row } of expired) console.warn(`a result of event ${row.eventId} (${row.age ?? 'no division'}, ${row.date}) is no longer kept aside: no namesake's Sport80 history lists it`);
+  for (const { _id, row } of expired) await ctx.db.patch(_id, { row: undefined, eventId: undefined, judged: await fingerprintOf(suppressed, row) });
 }

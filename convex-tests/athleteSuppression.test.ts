@@ -1,6 +1,6 @@
 import { getFunctionName } from 'convex/server';
 import * as suppression from '../convex/athleteSuppression';
-import { linkLifterResults, recordSport80Entrants, replaceIntlRankingsGroup, replaceMeetAthletes, replaceRecordSet, replaceWsoRecordSet, settleWchResultFile, upsertEntryAthletes, upsertLifters, upsertLiftingResults, upsertRecords } from '../convex/ingest';
+import { linkLifterResults, pruneEventResults, recordSport80Entrants, replaceIntlRankingsGroup, replaceMeetAthletes, replaceRecordSet, replaceWsoRecordSet, settleWchResultFile, upsertEntryAthletes, upsertLifters, upsertLiftingResults, upsertRecords } from '../convex/ingest';
 import { SUPPRESSED_ATHLETES_MAX } from '../convex/lib/boundedRead';
 import { writeHistories } from '../convex/lib/history';
 import { isSuppressed, type SuppressedAthlete } from '../convex/lib/suppression';
@@ -263,7 +263,7 @@ describe('results Sport80 lists under a name several athletes share', () => {
     expect(rows('withheld_results')).toEqual([]);
     expect(rows('lifting_results')).toMatchObject([{ name: 'Jane Doe', lifterId: '777', lifterMatch: 'history' }]);
     await run(upsertLiftingResults, ctx, { rows: [result('Jane Doe', { snatchBest: 41, total: 91 })] });
-    expect(rows('lifting_results')).toMatchObject([{ total: 90, lifterId: '777' }]);
+    expect(rows('lifting_results')).toEqual([]);
     await link(ctx, [result('Jane Doe', { snatchBest: 41, total: 91 })]);
     expect(rows('lifting_results')).toMatchObject([{ total: 91, lifterId: '777' }]);
     expect(rows('withheld_results')).toEqual([]);
@@ -275,6 +275,100 @@ describe('results Sport80 lists under a name several athletes share', () => {
     await run(upsertLiftingResults, ctx, { rows: [result('Jane Doe', { snatchBest: 20, total: 70 }), result('Jane Doe', { age: 'Open' })] });
     expect(rows('lifting_results').map(({ total }) => total)).not.toContain(70);
     expect(rows('withheld_results')).toMatchObject([{ row: { total: 70 } }, { row: { age: 'Open' } }]);
+  });
+
+  const moved = result('Jane Doe', { age: 'Open' });
+  const others = result('Jane Doe', { snatchBest: 20, total: 70 });
+  const prune = (ctx: unknown, listed: Row[]) =>
+    run(pruneEventResults, ctx, { eventId: 'e1', keep: listed.map(({ meet, name, age, date }) => ({ meet, name, age, date })), allowShrink: true });
+
+  it('do not keep the namesake in a class they left', async () => {
+    const { ctx, rows } = await withheldImport();
+    await link(ctx, [result('Jane Doe')]);
+    await run(upsertLiftingResults, ctx, { rows: [others, moved] });
+    await prune(ctx, [others, moved]);
+    await link(ctx, [moved]);
+    expect(rows('lifting_results')).toMatchObject([{ age: 'Open', lifterId: '777' }]);
+    expect(rows('withheld_results')).toMatchObject([{ row: { total: 70 } }]);
+  });
+
+  it('are corrected even when the athlete was allowed again before the correction', async () => {
+    const { ctx, docs, rows } = await withheldImport();
+    await run(suppression.allowAgain, ctx, { id: docs('suppressed_athletes')[0]?._id });
+    await run(upsertLiftingResults, ctx, { rows: [result('Jane Doe', { snatchBest: 41, total: 91 })] });
+    await link(ctx, []);
+    expect(rows('withheld_results')).toEqual([]);
+    expect(rows('lifting_results')).toMatchObject([{ total: 91 }]);
+  });
+
+  it('keep waiting when only another class or part of the event is read', async () => {
+    const { ctx, rows } = await withheldImport();
+    await run(upsertLiftingResults, ctx, { rows: [result('Jane Doe'), moved] });
+    await run(upsertLiftingResults, ctx, { rows: [result('Jane Doe')] });
+    await run(upsertLiftingResults, ctx, { rows: [others], incomplete: true, allowShrink: true });
+    expect(rows('withheld_results').map(({ row }) => (row as Row).total)).toEqual([90, 90, 70]);
+  });
+
+  it('stop waiting once a whole read of the event lists the name no more, or spells it differently', async () => {
+    const { ctx, rows } = await withheldImport();
+    const respelled = result('Jané Doe');
+    await run(upsertLiftingResults, ctx, { rows: [respelled] });
+    await prune(ctx, [respelled]);
+    expect(rows('withheld_results')).toMatchObject([{ row: { name: 'Jané Doe' } }]);
+    await prune(ctx, [result('Ann Poe')]);
+    expect(rows('withheld_results')).toEqual([]);
+  });
+
+  it('move to a corrected date, once', async () => {
+    const { ctx, docs, rows } = await withheldImport();
+    const corrected = result('Jane Doe', { date: '2026-03-02' });
+    await run(upsertLiftingResults, ctx, { rows: [corrected] });
+    expect(rows('withheld_results')).toMatchObject([{ row: { date: '2026-03-02' } }]);
+    expect(rows('withheld_results')).toHaveLength(1);
+    await run(suppression.allowAgain, ctx, { id: docs('suppressed_athletes')[0]?._id });
+    await link(ctx, []);
+    expect(rows('lifting_results')).toMatchObject([{ date: '2026-03-02' }]);
+    expect(rows('lifting_results')).toHaveLength(1);
+  });
+
+  it('wait beside those of another year of the event', async () => {
+    const { ctx, rows } = await withheldImport({ lifting_results: [storedResult('Jane Doe', { date: '2024-03-01', lifterId: '777', lifterMatch: 'history', total: 80 })] });
+    await run(upsertLiftingResults, ctx, { rows: [result('Jane Doe', { date: '2025-03-01', total: 85 })] });
+    expect(rows('withheld_results').map(({ row }) => (row as Row).total)).toEqual([90, 85]);
+    expect(rows('lifting_results')).toMatchObject([{ date: '2024-03-01', lifterId: '777' }]);
+  });
+
+  it('find the namesake under a new spelling of the name, and only under it', async () => {
+    const { ctx, rows } = await withheldImport({ suppressed_athletes: [{ ...JANE, nameKeys: ['jane doe', 'jane smith'] }] });
+    const respelled = result('Jané Doe');
+    await run(upsertLiftingResults, ctx, { rows: [respelled, result('Jane Smith')] });
+    expect(rows('lifter_names').map(({ nameKey }) => nameKey)).toEqual(['jane doe', 'jané doe']);
+    await run(linkLifterResults, ctx, { names: [{ nameKey: 'jané doe', histories: [{ athleteId: '777', results: [source(respelled)] }] }] });
+    expect(rows('lifting_results')).toMatchObject([{ name: 'Jané Doe', lifterId: '777' }]);
+  });
+
+  it('leave a row a person matched for a person to settle when other numbers take its place', async () => {
+    const { rows } = await withheldImport({ lifting_results: [storedResult('Jane Doe', { lifterId: '777', lifterMatch: 'manual', snatchBest: 30, total: 80 })] });
+    expect(rows('lifting_results')).toMatchObject([{ total: 80, identityConflict: 'unmatched', handMatched: true }]);
+  });
+
+  it('wait on when adaptive, which the event’s table never lists', async () => {
+    const { ctx, rows } = await withheldImport();
+    await run(upsertLiftingResults, ctx, { rows: [result('Jane Doe', { age: 'Adaptive Women', adaptive: true })] });
+    await prune(ctx, [result('Jane Doe')]);
+    expect(rows('withheld_results')).toHaveLength(2);
+  });
+
+  it('do not come back from a row its source had dropped', async () => {
+    const { ctx, rows } = fakeMutationCtx({ lifters: [namesake], lifter_names: [{ nameKey: 'jane doe', athleteId: '777' }], lifting_results: [storedResult('Jane Doe', { identityConflict: 'unmatched' })] });
+    await run<Removal>(suppression.removeAthlete, actionCtx(ctx), { names: ['Jane Doe'], athleteIds: [], dryRun: false });
+    expect([rows('lifting_results'), rows('withheld_results')]).toEqual([[], []]);
+  });
+
+  it('replace the namesake’s row that a relink had already let go', async () => {
+    const { ctx, rows } = await withheldImport({ lifting_results: [storedResult('Jane Doe', { eventId: 'e1', snatchBest: 39, total: 89 })] });
+    await link(ctx, [result('Jane Doe')]);
+    expect(rows('lifting_results')).toMatchObject([{ total: 90, lifterId: '777' }]);
   });
 
   it('wait only as the event last listed them', async () => {
@@ -362,7 +456,8 @@ describe('results Sport80 lists under a name several athletes share', () => {
     ['a row waiting for a person again', { identityConflict: 'reopened' }],
   ])('leave %s as it was when the athlete is allowed again', async (_what, state) => {
     const beside = storedResult('Jane Doe', { snatchBest: 30, total: 80, ...state });
-    const { ctx, docs, rows } = await withheldImport({ lifting_results: [beside] });
+    const { ctx, docs, rows } = await withheldImport();
+    await ctx.db.insert('lifting_results', beside as never);
     await run(suppression.allowAgain, ctx, { id: docs('suppressed_athletes')[0]?._id });
     await link(ctx, []);
     expect(rows('withheld_results')).toEqual([]);
