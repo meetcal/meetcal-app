@@ -9,7 +9,7 @@ use crate::shared::{
     },
 };
 use crate::utils::api::{queries, query_with};
-use anyhow::Result;
+use crate::utils::error::Result;
 use leptos::prelude::*;
 use meetcal_wire::answers::{NationalRanking, RankingInAYear};
 use meetcal_wire::query::Query;

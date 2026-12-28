@@ -353,7 +353,7 @@ pub(crate) fn TableSkeleton(columns: usize) -> impl IntoView {
         .collect_view();
 
     view! {
-        <div class="data-table-wrap" aria-busy="true" aria-label="Loading data">
+        <div class="data-table-wrap" role="group" aria-busy="true" aria-label="Loading data">
             <table class="data-table data-table-skeleton">
                 <thead><tr>{header_cells}</tr></thead>
                 <tbody>{rows}</tbody>

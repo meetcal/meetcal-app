@@ -37,7 +37,7 @@ pub fn Header() -> impl IntoView {
     view! {
         <header class="site-header">
             <A href="/" attr:class="brand-link" attr:rel=link_rel("/")>
-                <img class="brand-logo" src="/images/logo.png" alt="MeetCal" width="34" height="34" />
+                <img class="brand-logo" src="/images/logo.webp" alt="" width="34" height="34" />
                 <span>"MeetCal"</span>
             </A>
             <nav
@@ -47,13 +47,11 @@ pub fn Header() -> impl IntoView {
                 node_ref=desktop_nav
                 on:focusin=move |_| allow_menus()
             >
-                <div
-                    class="nav-menu"
-                    on:pointerenter=move |_| allow_menus()
-                    on:pointerleave=move |_| allow_menus()
-                >
-                    <button class="nav-menu-trigger" type="button" aria-haspopup="true">"Products"</button>
-                    <div class="nav-menu-panel">
+                <div class="nav-menu products-menu">
+                    <button class="nav-menu-trigger" type="button" aria-expanded="false" aria-controls="products-menu">
+                        "Products"
+                    </button>
+                    <div class="nav-menu-panel" id="products-menu">
                         <a href="https://wargames.meetcal.app">"War Games"</a>
                         <a href=ATLAS_HEADER_URL>"Atlas"</a>
                     </div>

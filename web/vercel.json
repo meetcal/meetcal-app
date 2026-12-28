@@ -145,6 +145,22 @@
       "destination": "/seo/features.html"
     },
     {
+      "source": "/pricing",
+      "destination": "/seo/pricing.html"
+    },
+    {
+      "source": "/weightlifting-rankings",
+      "destination": "/seo/weightlifting-rankings.html"
+    },
+    {
+      "source": "/weightlifting-records",
+      "destination": "/seo/weightlifting-records.html"
+    },
+    {
+      "source": "/weightlifting-meets",
+      "destination": "/seo/weightlifting-meets.html"
+    },
+    {
       "source": "/privacy",
       "destination": "/seo/privacy.html"
     },

@@ -1,8 +1,10 @@
 pub mod comp_data;
 pub mod features;
+pub mod guides;
 pub mod home;
 pub mod link;
 pub mod not_found;
+pub mod pricing;
 pub mod privacy;
 pub mod schedule_builder;
 pub mod submit_meet;

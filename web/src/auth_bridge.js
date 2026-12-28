@@ -4,6 +4,8 @@ const SCRIPT_LOAD_TIMEOUT_MS = 15_000;
 const SESSION_TOKEN_TIMEOUT_MS = 5_000;
 const CLERK_UI_INTEGRITY = "sha384-1bG6zomvWoiEKel4ssWZFXxTG1vUyWR1Yi8dCSRBg59G5Zb5/tCR7EDtTqTc8GiH";
 const CLERK_JS_INTEGRITY = "sha384-f4psDrrkr4x7x3UCVrkr3dz+q3oPInry3lNTkjprqzRjPeMrgdGtLHBsIvZ3FViN";
+const STEPS_THE_SUBTITLE_EXPLAINS = ["start", "password", "emailCode", "emailCode2Fa"];
+const EMAIL_CODE_STEP = { subtitle: "Check your email for the code to continue to {{applicationName}}" };
 const scriptLoads = new Map();
 
 function loadScript(src, label, attributes = {}) {
@@ -89,9 +91,10 @@ async function startClerk(publishableKey, onAuthChanged) {
   if (!window.Clerk) throw new Error("Clerk did not initialize");
   await window.Clerk.load({
     ui: { ClerkUI: window.__internal_ClerkUICtor },
+    localization: { signIn: { emailCode: EMAIL_CODE_STEP, emailCodeMfa: EMAIL_CODE_STEP } },
     appearance: {
       variables: {
-        colorPrimary: "#007aff",
+        colorPrimary: "#0055cc",
         colorText: "#10223b",
         borderRadius: "0.85rem",
         fontFamily: "Inter, ui-sans-serif, system-ui, sans-serif",
@@ -153,7 +156,15 @@ export function mount_clerk_sign_in(element) {
   window.Clerk.mountSignIn(element, {
     fallbackRedirectUrl: here,
     signUpFallbackRedirectUrl: here,
-    appearance: { elements: { rootBox: { margin: "0 auto" } } },
+    appearance: {
+      elements: {
+        rootBox: { margin: "0 auto", maxWidth: "100%" },
+        cardBox: {
+          maxWidth: "100%",
+          ...Object.fromEntries(STEPS_THE_SUBTITLE_EXPLAINS.map(step => [`&.cl-signIn-${step} .cl-headerTitle`, { display: "none" }])),
+        },
+      },
+    },
   });
 }
 

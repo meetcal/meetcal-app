@@ -9,6 +9,7 @@ mod models;
 mod publish;
 
 use crate::auth::{AuthContext, AuthState};
+use crate::components::guide::{GuideList, GuideSection, GuideSections};
 use crate::shared::loading::{Load, LoadState, load_error};
 use crate::shared::send::{Leaving, Send, SendState};
 use crate::shared::ui::{DataStatus, StatusTone};
@@ -16,6 +17,7 @@ use crate::utils::api::{
     self, BuilderEdit, BuilderOptions, BuiltSchedule, Defaults, ExportFormat, MeetMatches,
     SavedDraft, ScheduleBase, Work,
 };
+use crate::utils::error::Result;
 use board::{Board, BoardActions, Menu, MenuId, UNDO_BUTTON_ID, alert_line};
 use browser::{
     focus_element, local_date_time, now_ms, print_page, read_local_work, remove_local_work,
@@ -35,6 +37,35 @@ use models::{
     rebuild_warning, starting_point, unbuilt_message,
 };
 use publish::PublishPanel;
+
+const HOW_THE_BUILDER_WORKS: [GuideSection; 4] = [
+    GuideSection {
+        title: "How to Build a Meet Schedule",
+        text: "Schedule Builder turns a meet’s Sport80 entries into weigh-ins, sessions, and platforms. It is made for meet organizers.",
+        list: GuideList::Steps(&[
+            "Paste the meet’s Sport80 link, or search for the meet by name.",
+            "Set the first start, platforms, session length, and athletes per platform.",
+            "Build the meet’s sessions in one click.",
+            "Adjust them: move athletes or weight classes, swap sessions, and edit times.",
+            "Export a CSV, Excel, or PDF file, or publish the schedule to MeetCal.",
+        ]),
+    },
+    GuideSection {
+        title: "What You Get",
+        text: "A schedule with each session’s date, weigh-in, start time, platforms, weight classes, and athletes, ready to post or print.",
+        list: GuideList::None,
+    },
+    GuideSection {
+        title: "What You Can Load",
+        text: "Use an upcoming USA Weightlifting meet that has a public entry list on Sport80. The meet page and the entry list link both work.",
+        list: GuideList::None,
+    },
+    GuideSection {
+        title: "What It Costs",
+        text: "Schedule Builder is free for meet organizers. You can build, adjust, and export without an account. Saving drafts to open anywhere and publishing need a free MeetCal sign-in. A meet’s first publish is reviewed before it goes live.",
+        list: GuideList::None,
+    },
+];
 
 #[component]
 pub fn ScheduleBuilderPage() -> impl IntoView {
@@ -70,6 +101,7 @@ pub fn ScheduleBuilderPage() -> impl IntoView {
                     view! {
                         <LoadForm />
                         <SavedSchedules />
+                        <div class="no-print"><GuideSections sections=&HOW_THE_BUILDER_WORKS /></div>
                     }
                         .into_any()
                 } else {
@@ -283,10 +315,7 @@ struct Opened {
 
 type DraftLoad = Load<DraftKey, api::DraftSnapshot>;
 
-async fn read_draft(
-    meet: String,
-    opened: RwSignal<Option<Opened>>,
-) -> anyhow::Result<api::DraftSnapshot> {
+async fn read_draft(meet: String, opened: RwSignal<Option<Opened>>) -> Result<api::DraftSnapshot> {
     let saved = api::builder_draft(&meet).await?;
     let made_on_an_unknown_version = |defaults: &Defaults| {
         saved

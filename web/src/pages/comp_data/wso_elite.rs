@@ -217,7 +217,7 @@ fn elite_lists(answer: &EliteAnswer, methods: &ByList<Method>) -> AnyView {
     let sections = shown
         .iter()
         .map(|(list, method, ranking)| {
-            let heading = format!("{} — {}", list.label(), list.method_label(*method));
+            let heading = format!("{}: {}", list.label(), list.method_label(*method));
             let tables = match ranking {
                 Some(ranking) => view! {
                     <h3 class="elite-gender">"Women"</h3>

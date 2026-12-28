@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { chmod, copyFile, mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -23,7 +23,7 @@ async function runSiteHook(t, environment) {
   const trunkCalls = join(scratch, "trunk-calls");
   await mkdir(join(staging, "snippets", "meetcal-web-0123", "src"), { recursive: true });
   await mkdir(bin);
-  await copyFile(join(webDir, "index.html"), join(staging, "index.html"));
+  await writeFile(join(staging, "index.html"), '<!doctype html><link href=/styles-0123.css integrity=sha384-0123 rel=stylesheet><body><script>reload()</script>');
   await writeFile(join(staging, "meetcal-web-0123456789abcdef.js"), 'import "./snippets/meetcal-web-0123/src/a.js";\n');
   await writeFile(join(staging, "meetcal-web-0123456789abcdef_bg.wasm"), "wasm");
   await writeFile(join(staging, "snippets", "meetcal-web-0123", "src", "a.js"), "export {};\n");
@@ -50,7 +50,10 @@ test("the site's dev server skips the nested Schedule Builder build", async (t) 
   const { result, calls, staging } = await runSiteHook(t, { MEETCAL_WEB_SITE_ONLY: "1" });
   assert.equal(result.status, 0, result.stderr);
   assert.equal(calls, "");
-  assert.ok((await stat(join(staging, "seo", "features.html"))).isFile());
+  const features = await readFile(join(staging, "seo", "features.html"), "utf8");
+  assert.match(features, /<link rel="stylesheet" href="\/styles-0123\.css" integrity="sha384-0123" \/>/);
+  assert.match(features, /<script>reload\(\)<\/script><\/body>/);
+  assert.doesNotMatch(features, /data-trunk/);
 });
 
 test("every other site build also builds the Schedule Builder", async (t) => {

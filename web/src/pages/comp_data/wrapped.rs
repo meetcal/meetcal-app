@@ -1,3 +1,4 @@
+use crate::components::guide::{GuideList, GuideSection, GuideSections};
 use crate::routes::catalog;
 use crate::shared::{
     address::{HistoryEntry, draft_of, query_param, use_page_address},
@@ -22,6 +23,39 @@ fn wrapped_year(text: &str) -> Result<i32, String> {
         )),
     }
 }
+
+const HOW_WRAPPED_WORKS: [GuideSection; 4] = [
+    GuideSection {
+        title: "What Athlete Wrapped Shows",
+        text: "Athlete Wrapped turns one athlete’s competition year in Olympic weightlifting into a short set of numbers, built from the results MeetCal has for that year.",
+        list: GuideList::Points(&[
+            "Meets entered, average total, and the meet with the highest total",
+            "Best snatch, best clean and jerk, and best total, in kilograms",
+            "Make rate, the share of attempts that were good lifts, and the longest streak of makes",
+            "Progress from the first meet of the year to the last",
+        ]),
+    },
+    GuideSection {
+        title: "How to Build a Wrapped",
+        text: "It takes a few seconds, on a phone or a computer.",
+        list: GuideList::Steps(&[
+            "Type an athlete’s name and pick a match from the suggestions.",
+            "Enter the competition year. The current year is filled in for you.",
+            "Select Build Wrapped. If several athletes match the name, choose the right one from the list.",
+            "Copy the page address to share the finished Wrapped.",
+        ]),
+    },
+    GuideSection {
+        title: "What You Can Enter",
+        text: "Use the athlete’s name as it appears in USA Weightlifting or USA Masters Weightlifting results, and any year with results on file. A full name works best. If the year has no results for that athlete, the page says so and suggests similar names when it can.",
+        list: GuideList::None,
+    },
+    GuideSection {
+        title: "Who Can Use It",
+        text: "Athlete Wrapped is free for everyone. You do not need an account or a subscription.",
+        list: GuideList::None,
+    },
+];
 
 const PICKED_FROM_THE_MATCHES: &str = "1";
 
@@ -173,6 +207,7 @@ pub fn Wrapped() -> impl IntoView {
                 WrappedAnswer::Narrow | WrappedAnswer::TooManyResults { .. } | WrappedAnswer::NoResults { .. } => view! { <DataStatus message=format!("Could not build wrapped: {}", unavailable_message(request, answer)) tone=StatusTone::Error /> }.into_any(),
             },
         })}
+        <div class="no-print"><GuideSections sections=&HOW_WRAPPED_WORKS /></div>
     </DataPage> }
 }
 
@@ -211,7 +246,7 @@ fn format_make_rate(stats: &WrappedStats) -> String {
 }
 
 fn report(athlete_name: &str, year: i32, stats: &WrappedStats) -> AnyView {
-    view! { <h2 class="data-section-title">{format!("{year} Wrapped — {athlete_name}")}</h2><div class="data-metric-grid"><DataMetric label="Meets" value=stats.total_meets.to_string() /><DataMetric label="Make Rate" value=format_make_rate(stats) /><DataMetric label="Best Snatch" value=format!("{}kg", stats.best_snatch) /><DataMetric label="Best C&J" value=format!("{}kg", stats.best_clean_jerk) /><DataMetric label="Best Total" value=format!("{}kg", stats.best_total) /><DataMetric label="Average Total" value=format!("{:.1}kg", stats.average_total) /><DataMetric label="Weight Lifted" value=format!("{}kg", stats.total_weight_lifted) /><DataMetric label="First-to-Last" value=format_improvement(stats.improvement_from_first) /><DataMetric label="Longest Make Streak" value=stats.longest_make_streak.to_string() /><DataMetric label="Favorite Attempt" value=stats.favorite_attempt.map(|value| value.to_string()).unwrap_or_else(|| NO_VALUE.to_owned()) /></div><div class="wrapped-top-meet"><span>"Top meet"</span><strong>{stats.top_meet.clone().unwrap_or_else(|| NO_VALUE.to_owned())}</strong></div> }.into_any()
+    view! { <h2 class="data-section-title">{format!("{year} Wrapped: {athlete_name}")}</h2><div class="data-metric-grid"><DataMetric label="Meets" value=stats.total_meets.to_string() /><DataMetric label="Make Rate" value=format_make_rate(stats) /><DataMetric label="Best Snatch" value=format!("{}kg", stats.best_snatch) /><DataMetric label="Best C&J" value=format!("{}kg", stats.best_clean_jerk) /><DataMetric label="Best Total" value=format!("{}kg", stats.best_total) /><DataMetric label="Average Total" value=format!("{:.1}kg", stats.average_total) /><DataMetric label="Weight Lifted" value=format!("{}kg", stats.total_weight_lifted) /><DataMetric label="First-to-Last" value=format_improvement(stats.improvement_from_first) /><DataMetric label="Longest Make Streak" value=stats.longest_make_streak.to_string() /><DataMetric label="Favorite Attempt" value=stats.favorite_attempt.map(|value| value.to_string()).unwrap_or_else(|| NO_VALUE.to_owned()) /></div><div class="wrapped-top-meet"><span>"Top meet"</span><strong>{stats.top_meet.clone().unwrap_or_else(|| NO_VALUE.to_owned())}</strong></div> }.into_any()
 }
 
 fn choices(

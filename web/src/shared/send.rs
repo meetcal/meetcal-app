@@ -1,4 +1,4 @@
-use anyhow::Result;
+use crate::utils::error::Result;
 use futures::future::{AbortHandle, FutureExt, LocalBoxFuture, abortable};
 use leptos::prelude::*;
 use leptos::task::spawn_local;
@@ -147,7 +147,7 @@ fn state_of<A, T>(phase: &Phase<A, T>) -> SendState<'_, A, T> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use anyhow::anyhow;
+    use crate::utils::error::Error;
     use futures::channel::oneshot;
     use futures::executor::block_on;
     use std::cell::RefCell;
@@ -165,7 +165,7 @@ mod tests {
                 let answer = answers.borrow_mut().next();
                 let finished = finished.clone();
                 async move {
-                    let answer = answer.ok_or_else(|| anyhow!("asked too often"))?.await?;
+                    let answer = answer.ok_or_else(|| Error::new("asked too often"))?.await?;
                     *finished.borrow_mut() += 1;
                     answer
                 }
@@ -201,7 +201,7 @@ mod tests {
 
         let sending = send.begin("approve").unwrap();
         send.with(|state| assert_eq!(state, SendState::Sending(&"approve")));
-        failure.send(Err(anyhow!("offline"))).unwrap();
+        failure.send(Err(Error::new("offline"))).unwrap();
         block_on(sending);
         send.with(|state| {
             assert_eq!(

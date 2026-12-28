@@ -2,7 +2,9 @@ use leptos::prelude::*;
 use leptos_router::components::A;
 
 use crate::components::store_links::{APP_STORE_URL, PLAY_STORE_URL};
-use crate::routes::link_rel;
+use crate::routes::{
+    MEETS_GUIDE_PATH, PRICING_PATH, RANKINGS_GUIDE_PATH, RECORDS_GUIDE_PATH, link_rel,
+};
 
 #[component]
 pub fn Footer() -> impl IntoView {
@@ -18,6 +20,12 @@ pub fn Footer() -> impl IntoView {
                 </a>
             </div>
 
+            <nav class="footer-explore" aria-label="Explore MeetCal">
+                <A href=PRICING_PATH attr:rel=link_rel(PRICING_PATH)>"Plans and Prices"</A>
+                <A href=RANKINGS_GUIDE_PATH attr:rel=link_rel(RANKINGS_GUIDE_PATH)>"Rankings Explained"</A>
+                <A href=RECORDS_GUIDE_PATH attr:rel=link_rel(RECORDS_GUIDE_PATH)>"Records Explained"</A>
+                <A href=MEETS_GUIDE_PATH attr:rel=link_rel(MEETS_GUIDE_PATH)>"Meets Explained"</A>
+            </nav>
             <p>"© " {current_year} " MeetCal LLC. All rights reserved."</p>
             <nav class="footer-legal" aria-label="Legal">
                 <A href="/privacy" attr:rel=link_rel("/privacy")>"Privacy Policy"</A>

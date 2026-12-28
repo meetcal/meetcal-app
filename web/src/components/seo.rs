@@ -1,32 +1,43 @@
-use crate::routes::catalog::{Access, DATA_HOME, DATA_PAGES};
+use crate::routes::catalog::{Access, DATA_HOME, DATA_PAGES, DataPageLink};
+use crate::routes::{
+    MEETS_GUIDE_PATH, PRICING_PATH, RANKINGS_GUIDE_PATH, RECORDS_GUIDE_PATH, SCHEDULE_BUILDER_PATH,
+};
 use leptos::prelude::*;
 use leptos_router::hooks::use_location;
 
-const SITE_URL: &str = "https://www.meetcal.app";
-const SOCIAL_IMAGE: &str = "https://www.meetcal.app/web-app-manifest-512x512.png";
+pub(crate) const SITE_URL: &str = "https://www.meetcal.app";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PageMetadata {
+    pub name: &'static str,
     pub title: &'static str,
     pub description: &'static str,
     pub indexable: bool,
     pub canonical: bool,
 }
 
-pub const SITE_PAGES: [&str; 8] = [
+pub const MARKETING_PAGES: [&str; 8] = [
     "/",
     "/features",
+    PRICING_PATH,
+    RANKINGS_GUIDE_PATH,
+    RECORDS_GUIDE_PATH,
+    MEETS_GUIDE_PATH,
     "/privacy",
     "/terms",
+];
+
+const APP_PAGES: [&str; 4] = [
     "/subscription",
     "/link",
     "/submit-meet",
-    "/schedule-builder",
+    SCHEDULE_BUILDER_PATH,
 ];
 
 pub fn shell_paths() -> impl Iterator<Item = &'static str> {
-    SITE_PAGES
+    MARKETING_PAGES
         .into_iter()
+        .chain(APP_PAGES)
         .chain([DATA_HOME.path])
         .chain(DATA_PAGES.iter().map(|page| page.path))
 }
@@ -37,68 +48,97 @@ pub fn metadata_for_path(path: &str) -> PageMetadata {
         .chain([&DATA_HOME])
         .find(|page| page.path == path)
     {
-        return match page.access {
-            Access::Subscription => competition_metadata(page.seo_title),
-            Access::Free { seo_description } => PageMetadata {
-                title: page.seo_title,
-                description: seo_description,
-                indexable: true,
-                canonical: true,
-            },
-        };
+        return data_page_metadata(page);
     }
 
     match path {
         "/" => PageMetadata {
-            title: "MeetCal — Weightlifting Meet Schedules & Competition Data",
+            name: "Home",
+            title: "MeetCal: Weightlifting Meet Schedules & Competition Data",
             description: "Explore Olympic weightlifting meet schedules, start lists, rankings, records, and competition tools with MeetCal.",
             indexable: true,
             canonical: true,
         },
         "/features" => PageMetadata {
-            title: "MeetCal Features — Schedules, Start Lists & Rankings",
+            name: "Features",
+            title: "MeetCal Features: Schedules, Start Lists & Rankings",
             description: "See how MeetCal helps athletes, coaches, and fans navigate weightlifting schedules, start lists, rankings, reminders, and meet-day details.",
             indexable: true,
             canonical: true,
         },
+        PRICING_PATH => PageMetadata {
+            name: "Plans and Prices",
+            title: "MeetCal Plans and Prices: Free and Paid Features",
+            description: "See which MeetCal features are free, which need a subscription, and what the free, quarterly, and lifetime memberships cost.",
+            indexable: true,
+            canonical: true,
+        },
+        RANKINGS_GUIDE_PATH => PageMetadata {
+            name: "Rankings Explained",
+            title: "Weightlifting Rankings Explained by MeetCal",
+            description: "Learn how international and national weightlifting rankings work, what percent of the A standard means, and how to read a ranking table.",
+            indexable: true,
+            canonical: true,
+        },
+        RECORDS_GUIDE_PATH => PageMetadata {
+            name: "Records Explained",
+            title: "Weightlifting Records Explained by MeetCal",
+            description: "Learn how weightlifting records are kept for the snatch, clean and jerk, and total, from state organizations to international records.",
+            indexable: true,
+            canonical: true,
+        },
+        MEETS_GUIDE_PATH => PageMetadata {
+            name: "Meets Explained",
+            title: "Weightlifting Meets Explained by MeetCal",
+            description: "Learn how a weightlifting meet runs: sessions, platforms, weigh-ins, start lists, attempts, and how results are read.",
+            indexable: true,
+            canonical: true,
+        },
         "/privacy" => PageMetadata {
-            title: "Privacy Policy — MeetCal",
+            name: "Privacy Policy",
+            title: "Privacy Policy for the MeetCal Apps and Website",
             description: "Learn how MeetCal collects, uses, shares, and protects information across its apps, website, and related services.",
             indexable: true,
             canonical: true,
         },
         "/terms" => PageMetadata {
-            title: "Terms of Use — MeetCal",
+            name: "Terms of Use",
+            title: "Terms of Use for the MeetCal Apps and Website",
             description: "Read the terms that apply when using the MeetCal apps, website, competition data, and related services.",
             indexable: true,
             canonical: true,
         },
         "/subscription" => PageMetadata {
+            name: "Subscription",
             title: "Manage Your MeetCal Subscription in the App",
             description: "Open MeetCal on iOS or Android to start, change, restore, or cancel your subscription.",
             indexable: false,
             canonical: true,
         },
         "/link" => PageMetadata {
+            name: "Approve a CLI Sign-In",
             title: "Approve a MeetCal CLI Sign-In",
             description: "Sign in to approve or deny a MeetCal CLI sign-in request from meetcal login.",
             indexable: false,
             canonical: true,
         },
-        "/schedule-builder" => PageMetadata {
-            title: "Weightlifting Meet Schedule Builder — MeetCal",
+        SCHEDULE_BUILDER_PATH => PageMetadata {
+            name: "Schedule Builder",
+            title: "Weightlifting Meet Schedule Builder by MeetCal",
             description: "Free for meet organizers: paste a meet's Sport80 link, build the meet's sessions in one click, adjust them, and export or publish the schedule.",
             indexable: true,
             canonical: true,
         },
         "/submit-meet" => PageMetadata {
-            title: "Submit a Meet — MeetCal",
+            name: "Submit a Meet",
+            title: "Submit a Meet to MeetCal",
             description: "Send MeetCal the schedule and start lists of a weightlifting meet it doesn't cover yet, and we'll add the meet.",
             indexable: false,
             canonical: true,
         },
         _ => PageMetadata {
-            title: "Page Not Found — MeetCal",
+            name: "Page Not Found",
+            title: "Page Not Found - MeetCal",
             description: "The requested MeetCal page could not be found.",
             indexable: false,
             canonical: false,
@@ -106,11 +146,12 @@ pub fn metadata_for_path(path: &str) -> PageMetadata {
     }
 }
 
-fn competition_metadata(name: &'static str) -> PageMetadata {
+fn data_page_metadata(page: &DataPageLink) -> PageMetadata {
     PageMetadata {
-        title: name,
-        description: "Sign in with your MeetCal account to explore subscription competition data on the web.",
-        indexable: false,
+        name: page.label,
+        title: page.seo_title,
+        description: page.seo_description,
+        indexable: page.access == Access::Free,
         canonical: true,
     }
 }
@@ -119,11 +160,12 @@ fn competition_metadata(name: &'static str) -> PageMetadata {
 pub fn RouteMetadata() -> impl IntoView {
     let location = use_location();
 
-    Effect::new(move |_| {
+    Effect::new(move |served: Option<String>| {
         let path = location.pathname.get();
+        let served = served.unwrap_or_else(|| path.clone());
         let metadata = metadata_for_path(&path);
         let Some(document) = web_sys::window().and_then(|window| window.document()) else {
-            return;
+            return served;
         };
 
         document.set_title(metadata.title);
@@ -141,18 +183,21 @@ pub fn RouteMetadata() -> impl IntoView {
         set_content(&document, "meta-og-description", metadata.description);
         set_content(&document, "meta-twitter-title", metadata.title);
         set_content(&document, "meta-twitter-description", metadata.description);
-        set_content(&document, "meta-og-image", SOCIAL_IMAGE);
-        set_content(&document, "meta-twitter-image", SOCIAL_IMAGE);
 
         let canonical = format!("{SITE_URL}{path}");
         set_canonical_link(&document, metadata.canonical.then_some(canonical.as_str()));
+        if path != served {
+            remove_structured_data(&document);
+        }
         set_content(&document, "meta-og-url", &canonical);
+        served
     });
 
     view! { <></> }
 }
 
 const CANONICAL_ID: &str = "canonical-url";
+const STRUCTURED_DATA_ID: &str = "structured-data";
 
 fn set_canonical_link(document: &web_sys::Document, href: Option<&str>) {
     let existing = document.get_element_by_id(CANONICAL_ID);
@@ -192,83 +237,131 @@ fn set_attribute(document: &web_sys::Document, id: &str, attribute: &str, value:
     }
 }
 
+fn remove_structured_data(document: &web_sys::Document) {
+    if let Some(data) = document.get_element_by_id(STRUCTURED_DATA_ID) {
+        data.remove();
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::collections::BTreeSet;
 
-    #[test]
-    fn public_pages_are_indexable_with_distinct_titles() {
-        let public = [
-            "/",
-            "/features",
-            "/privacy",
-            "/terms",
-            "/wrapped",
-            "/schedule-builder",
-        ];
-        let mut titles = public
-            .into_iter()
-            .map(metadata_for_path)
-            .inspect(|metadata| assert!(metadata.indexable))
-            .map(|metadata| metadata.title)
-            .collect::<Vec<_>>();
-        titles.sort_unstable();
-        titles.dedup();
-        assert_eq!(titles.len(), public.len());
+    const SOCIAL_IMAGE: &str = "https://www.meetcal.app/images/social-card.png";
+    const TITLE_LENGTHS: std::ops::RangeInclusive<usize> = 30..=60;
+
+    fn indexable_paths() -> Vec<&'static str> {
+        shell_paths()
+            .filter(|path| metadata_for_path(path).indexable)
+            .collect()
     }
 
     #[test]
-    fn gated_and_unknown_pages_are_not_indexable() {
-        for path in [
-            "/comp-data",
-            "/qualifying-totals",
-            "/subscription",
-            "/link",
-            "/submit-meet",
-            "/missing",
-        ] {
+    fn the_pages_search_engines_may_list() {
+        assert_eq!(
+            indexable_paths(),
+            [
+                "/",
+                "/features",
+                "/pricing",
+                "/weightlifting-rankings",
+                "/weightlifting-records",
+                "/weightlifting-meets",
+                "/privacy",
+                "/terms",
+                "/schedule-builder",
+                "/wrapped",
+            ]
+        );
+        assert!(!metadata_for_path("/missing").indexable);
+    }
+
+    #[test]
+    fn an_indexable_title_is_neither_cut_short_nor_too_short() {
+        for path in indexable_paths() {
+            let title = metadata_for_path(path).title;
             assert!(
-                !metadata_for_path(path).indexable,
-                "{path} should not be indexed"
+                TITLE_LENGTHS.contains(&title.chars().count()),
+                "{path}: {title}"
             );
+            assert!(title.contains("MeetCal"), "{path}: {title}");
         }
     }
 
     #[test]
-    fn free_data_pages_describe_themselves_without_asking_to_sign_in() {
+    fn no_two_pages_share_a_name_title_or_description() {
+        let all = shell_paths().map(metadata_for_path).collect::<Vec<_>>();
+        for (what, field) in [
+            (
+                "name",
+                (|page| page.name) as fn(&PageMetadata) -> &'static str,
+            ),
+            ("title", |page| page.title),
+            ("description", |page| page.description),
+        ] {
+            let distinct = all.iter().map(field).collect::<BTreeSet<_>>();
+            assert_eq!(distinct.len(), all.len(), "two pages share a {what}");
+        }
+    }
+
+    #[test]
+    fn metadata_says_athletes_and_uses_no_em_dash() {
+        for page in shell_paths().chain(["/missing"]).map(metadata_for_path) {
+            for text in [page.name, page.title, page.description] {
+                assert!(!text.contains('\u{2014}'), "{text}");
+                assert!(!text.to_lowercase().contains("lifters"), "{text}");
+            }
+        }
+    }
+
+    #[test]
+    fn free_data_pages_describe_themselves_as_free() {
         let wrapped = metadata_for_path("/wrapped");
-        assert_eq!(wrapped.title, "Weightlifting Athlete Wrapped");
         assert!(wrapped.description.starts_with("Free"));
-        assert!(!wrapped.description.contains("Sign in"));
+        assert!(!wrapped.description.contains("subscription"));
     }
 
     #[test]
     fn only_unknown_pages_lack_a_canonical_url() {
-        for path in [
-            "/",
-            "/features",
-            "/wrapped",
-            "/schedule-builder",
-            "/comp-data",
-            "/qualifying-totals",
-            "/subscription",
-            "/link",
-            "/submit-meet",
-        ] {
-            assert!(
-                metadata_for_path(path).canonical,
-                "{path} should have a canonical URL"
-            );
+        for path in shell_paths() {
+            assert!(metadata_for_path(path).canonical, "{path}");
         }
         assert!(!metadata_for_path("/missing").canonical);
     }
 
     #[test]
+    fn the_sitemap_dates_every_indexable_page_and_lists_no_other() {
+        let sitemap = include_str!("../../public/sitemap.xml");
+        let listed = sitemap
+            .lines()
+            .filter_map(|line| line.split_once("<loc>")?.1.split_once("</loc>"))
+            .map(|(url, rest)| {
+                let date = rest
+                    .strip_prefix("<lastmod>")
+                    .and_then(|rest| rest.split_once("</lastmod>"))
+                    .map(|(date, _)| date)
+                    .unwrap_or_default();
+                assert!(
+                    date.len() == 10 && date.starts_with("20"),
+                    "{url} has no lastmod"
+                );
+                url.to_owned()
+            })
+            .collect::<BTreeSet<_>>();
+        let expected = indexable_paths()
+            .into_iter()
+            .map(|path| format!("{SITE_URL}{path}"))
+            .collect::<BTreeSet<_>>();
+        assert_eq!(listed, expected);
+    }
+
+    #[test]
     fn static_urls_name_the_canonical_host() {
-        assert_eq!(SITE_URL, "https://www.meetcal.app");
-        assert!(SOCIAL_IMAGE.starts_with(SITE_URL));
+        let html = include_str!("../../index.html");
+        assert_eq!(html.matches(SOCIAL_IMAGE).count(), 2);
         for (name, text) in [
-            ("index.html", include_str!("../../index.html")),
+            ("index.html", html),
             (
                 "generate-bootstrap.sh",
                 include_str!("../../scripts/generate-bootstrap.sh"),

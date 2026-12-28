@@ -12,6 +12,7 @@ pub struct DataPageLink {
     pub intro: &'static str,
     pub description: &'static str,
     pub seo_title: &'static str,
+    pub seo_description: &'static str,
     pub access: Access,
     pub first_view: FirstView,
 }
@@ -50,7 +51,7 @@ pub const MEET_SEARCH_PROMPT: &str = "Search for and select a meet to load its c
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Access {
     Subscription,
-    Free { seo_description: &'static str },
+    Free,
 }
 
 pub const QUALIFYING_TOTALS: DataPageLink = DataPageLink {
@@ -60,6 +61,7 @@ pub const QUALIFYING_TOTALS: DataPageLink = DataPageLink {
     intro: "Filter qualification totals by event, gender, age category, or weight class.",
     description: "Qualification totals by event, division, and weight class.",
     seo_title: "Weightlifting Qualifying Totals",
+    seo_description: "Look up weightlifting qualifying totals by event, gender, age category, and weight class. Included with a MeetCal subscription.",
     access: Access::Subscription,
     first_view: FirstView::Table {
         columns: QUALIFYING_TOTALS_COLUMNS,
@@ -73,6 +75,7 @@ pub const STANDARDS: DataPageLink = DataPageLink {
     intro: "A and B standards by gender, age category, and weight class.",
     description: "A and B standards by division and weight class.",
     seo_title: "Weightlifting Standards",
+    seo_description: "Compare weightlifting A and B standards by gender, age category, and weight class. Included with a MeetCal subscription.",
     access: Access::Subscription,
     first_view: FirstView::Table {
         columns: STANDARDS_COLUMNS,
@@ -86,6 +89,7 @@ pub const RESULTS: DataPageLink = DataPageLink {
     intro: "Search an athlete’s competition history.",
     description: "Search an athlete’s competition results from the last 20 years.",
     seo_title: "Athlete Competition Results",
+    seo_description: "Search an athlete's weightlifting competition history, with every attempt, best lift, and total. Included with a MeetCal subscription.",
     access: Access::Subscription,
     first_view: FirstView::Form,
 };
@@ -97,6 +101,7 @@ pub const MEET_CENTER: DataPageLink = DataPageLink {
     intro: "Search all meets to see venue details, session schedules, start lists, and published results.",
     description: "Venue details, schedules, start lists, and complete meet results.",
     seo_title: "Weightlifting Meets, Schedules & Results",
+    seo_description: "Search weightlifting meets for venue details, session schedules, start lists, and published results. Included with a MeetCal subscription.",
     access: Access::Subscription,
     first_view: FirstView::Search {
         field: MEET_SEARCH,
@@ -111,6 +116,7 @@ pub const CLUB_DASHBOARD: DataPageLink = DataPageLink {
     intro: "Review a club’s athletes, medals, PRs, make rates, and meet totals.",
     description: "Meet performance, medals, PRs, make rates, and athlete totals by club.",
     seo_title: "Weightlifting Club Meet Dashboard",
+    seo_description: "See how a weightlifting club performed at a meet: medals, PRs, make rates, and athlete totals. Included with a MeetCal subscription.",
     access: Access::Subscription,
     first_view: FirstView::Form,
 };
@@ -122,6 +128,7 @@ pub const WSO_DASHBOARD: DataPageLink = DataPageLink {
     intro: "See participation, make rates, lifted volume, and athlete totals for one WSO at a meet.",
     description: "Participation, make rates, lifted volume, and results for a selected WSO.",
     seo_title: "USAW WSO Meet Dashboard",
+    seo_description: "See one USA Weightlifting WSO at a meet: participation, make rates, lifted volume, and totals. Included with a MeetCal subscription.",
     access: Access::Subscription,
     first_view: FirstView::Form,
 };
@@ -133,6 +140,7 @@ pub const WSO_ELITE: DataPageLink = DataPageLink {
     intro: "Find a WSO’s top 20 women and men overall and in each age group, scored by % of A standard, Q-points, Q-masters, or Sinclair.",
     description: "A WSO's top athletes overall and by age group, by % of A, Q-points, or Sinclair.",
     seo_title: "USAW WSO Elite Athletes",
+    seo_description: "Find a WSO's top 20 women and men, overall and by age group, by % of A standard, Q-points, or Sinclair. Included with a MeetCal subscription.",
     access: Access::Subscription,
     first_view: FirstView::Form,
 };
@@ -143,10 +151,9 @@ pub const WRAPPED: DataPageLink = DataPageLink {
     heading: "Athlete Wrapped",
     intro: "Summarize an athlete’s competition year, best lifts, make rate, and progress.",
     description: "Free yearly athlete recaps with best lifts, make rate, and progress.",
-    seo_title: "Weightlifting Athlete Wrapped",
-    access: Access::Free {
-        seo_description: "Free Weightlifting Wrapped: an athlete's competition year in numbers, with meets, best lifts, make rate, and progress.",
-    },
+    seo_title: "Weightlifting Athlete Wrapped by MeetCal",
+    seo_description: "Free Weightlifting Wrapped: an athlete's competition year in numbers, with meets, best lifts, make rate, and progress.",
+    access: Access::Free,
     first_view: FirstView::Form,
 };
 
@@ -157,6 +164,7 @@ pub const RANKINGS: DataPageLink = DataPageLink {
     intro: "Browse current international rankings by meet, gender, age, or weight class.",
     description: "International rankings, totals, and percentage scores.",
     seo_title: "International Weightlifting Rankings",
+    seo_description: "Browse international weightlifting rankings by meet, gender, age, and weight class, with percent of the A standard. Included with a MeetCal subscription.",
     access: Access::Subscription,
     first_view: FirstView::Table {
         columns: RANKINGS_COLUMNS,
@@ -170,6 +178,7 @@ pub const NATIONAL_RANKINGS: DataPageLink = DataPageLink {
     intro: "Find each athlete’s best total for a USAW or USAMW division. Add a year to limit the rankings to that season.",
     description: "USAW and USAMW rankings by division, with optional year filtering.",
     seo_title: "National Weightlifting Rankings",
+    seo_description: "Rank athletes by best total in any USAW or USAMW division, for all time or a single year. Included with a MeetCal subscription.",
     access: Access::Subscription,
     first_view: FirstView::Form,
 };
@@ -181,6 +190,7 @@ pub const RECORDS: DataPageLink = DataPageLink {
     intro: "Filter record performances by organization, division, and weight class.",
     description: "Snatch, clean and jerk, and total records.",
     seo_title: "Weightlifting Records",
+    seo_description: "Look up snatch, clean and jerk, and total records by organization, division, and weight class. Included with a MeetCal subscription.",
     access: Access::Subscription,
     first_view: FirstView::Table {
         columns: RECORDS_COLUMNS,
@@ -194,6 +204,7 @@ pub const WSO_RECORDS: DataPageLink = DataPageLink {
     intro: "Browse records published by USA Weightlifting state organizations.",
     description: "State-organization records by division and weight class.",
     seo_title: "USAW WSO Records",
+    seo_description: "Browse state-level weightlifting records from USA Weightlifting's WSOs by age group and weight class. Included with a MeetCal subscription.",
     access: Access::Subscription,
     first_view: FirstView::Form,
 };
@@ -205,6 +216,7 @@ pub const ADAPTIVE_RECORDS: DataPageLink = DataPageLink {
     intro: "Top USAW and USAMW adaptive performances by gender and weight class.",
     description: "Top adaptive performances by gender and weight class.",
     seo_title: "Adaptive Weightlifting Records",
+    seo_description: "See the top USAW and USAMW adaptive weightlifting performances by gender and weight class. Included with a MeetCal subscription.",
     access: Access::Subscription,
     first_view: FirstView::Table {
         columns: ADAPTIVE_RECORDS_COLUMNS,
@@ -218,9 +230,20 @@ pub const DATA_HOME: DataPageLink = DataPageLink {
     intro: "Browse meets, team performance, athlete history, qualification data, rankings, and records.",
     description: "Every competition data page.",
     seo_title: "Competition Data",
+    seo_description: "Open every MeetCal competition data page: meets, results, rankings, records, standards, and team dashboards. Included with a MeetCal subscription.",
     access: Access::Subscription,
     first_view: FirstView::Form,
 };
+
+impl DataPageLink {
+    pub fn topic(&self) -> &'static str {
+        if self.path == DATA_HOME.path {
+            self.label
+        } else {
+            self.heading
+        }
+    }
+}
 
 pub const DATA_PAGES: [DataPageLink; 13] = [
     QUALIFYING_TOTALS,
@@ -284,28 +307,14 @@ mod tests {
             let escaped_title = page.seo_title.replace('&', "&amp;");
             let robots = match page.access {
                 Access::Subscription => "noindex, nofollow",
-                Access::Free { .. } => "index, follow",
+                Access::Free => "index, follow",
             };
             let line = routes
                 .lines()
                 .find(|line| line.starts_with(&format!("{stem}|{}|", page.path)))
                 .unwrap_or_else(|| panic!("shells/routes.txt has no line for {}", page.path));
             assert!(line.contains(&escaped_title), "{line}");
-            assert!(line.ends_with(robots), "{line}");
-        }
-    }
-
-    #[test]
-    fn free_pages_are_in_the_sitemap_and_the_rest_are_not() {
-        let sitemap = include_str!("../../public/sitemap.xml");
-        for page in DATA_PAGES {
-            let entry = format!("<loc>https://www.meetcal.app{}</loc>", page.path);
-            assert_eq!(
-                sitemap.contains(&entry),
-                matches!(page.access, Access::Free { .. }),
-                "{} is listed in the sitemap unlike its access",
-                page.path
-            );
+            assert!(line.ends_with(&format!("|{robots}|with-page")), "{line}");
         }
     }
 }

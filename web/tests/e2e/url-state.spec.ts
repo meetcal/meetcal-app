@@ -42,12 +42,12 @@ test("a Wrapped address opens that athlete's year for a signed-out visitor, and 
   await mockAuth(page, { signedIn: false });
   const asked = await routeWrapped(page);
   await openApp(page, "/wrapped?athlete=Ann%20Lee&year=2025");
-  await expect(page.getByRole("heading", { name: "2025 Wrapped — Ann Lee" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "2025 Wrapped: Ann Lee" })).toBeVisible();
   await expect(page.getByLabel("Athlete", { exact: true })).toHaveValue("Ann Lee");
   await expect(page.getByLabel("Year")).toHaveValue("2025");
   expect(asked).toEqual([{ query: "Ann Lee", year: 2025 }]);
   await page.reload();
-  await expect(page.getByRole("heading", { name: "2025 Wrapped — Ann Lee" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "2025 Wrapped: Ann Lee" })).toBeVisible();
   await expect(page.locator('link[rel="canonical"]')).toHaveAttribute("href", "https://www.meetcal.app/wrapped");
 });
 
@@ -62,7 +62,7 @@ test("building a Wrapped and picking an athlete each add a history entry Back re
   await expect(page).toHaveURL(/\/wrapped\?athlete=Smith&year=2025$/);
   await page.getByRole("button", { name: "Dee Smith" }).click();
   await expect(page).toHaveURL(/\/wrapped\?athlete=Dee%20Smith&year=2025&picked=1$/);
-  await expect(page.getByRole("heading", { name: "2025 Wrapped — Dee Smith" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "2025 Wrapped: Dee Smith" })).toBeVisible();
   expect(asked.at(-1)).toEqual({ query: "Dee Smith", year: 2025, picked: true });
 
   await page.goBack();
@@ -82,21 +82,21 @@ test("building a Wrapped again after Back and Forward still writes its address, 
     await page.getByRole("button", { name: "Build Wrapped" }).click();
   };
   await openApp(page, "/wrapped?athlete=Start&year=2025");
-  await expect(page.getByRole("heading", { name: "2025 Wrapped — Start" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "2025 Wrapped: Start" })).toBeVisible();
   await build("Ann Lee");
   await expect(page).toHaveURL(/athlete=Ann%20Lee&year=2025$/);
   await build("Bo Kim");
   await expect(page).toHaveURL(/athlete=Bo%20Kim&year=2025$/);
   await page.goBack();
-  await expect(page.getByRole("heading", { name: "2025 Wrapped — Ann Lee" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "2025 Wrapped: Ann Lee" })).toBeVisible();
   await page.goForward();
-  await expect(page.getByRole("heading", { name: "2025 Wrapped — Bo Kim" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "2025 Wrapped: Bo Kim" })).toBeVisible();
 
   await build("Ann Lee");
-  await expect(page.getByRole("heading", { name: "2025 Wrapped — Ann Lee" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "2025 Wrapped: Ann Lee" })).toBeVisible();
   await expect(page).toHaveURL(/athlete=Ann%20Lee&year=2025$/);
   await page.reload();
-  await expect(page.getByRole("heading", { name: "2025 Wrapped — Ann Lee" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "2025 Wrapped: Ann Lee" })).toBeVisible();
 
   const before = asked.length;
   await page.getByRole("button", { name: "Build Wrapped" }).click();
@@ -237,7 +237,7 @@ test("a WSO Elite address asks for that WSO and range", async ({ page }) => {
     return { ...eliteLists({}), wso: args.wso, from: args.from, to: args.to };
   });
   await page.goto("/wso-elite?wso=Carolina&from=2024-02-01&to=2024-11-30");
-  await expect(page.getByRole("heading", { name: "Overall — % of A Standard" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Overall: % of A Standard" })).toBeVisible();
   expect(asked).toEqual([{ wso: "Carolina", from: "2024-02-01", to: "2024-11-30", pass: "pass_test" }]);
   await expect(page.getByLabel("WSO")).toHaveValue("Carolina");
   await expect(page.getByLabel("From")).toHaveValue("2024-02-01");

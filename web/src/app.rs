@@ -13,9 +13,11 @@ use crate::pages::{
         wso_records::WsoRecords,
     },
     features::FeaturesPage,
+    guides::GuidePage,
     home::Home,
     link::LinkPage,
     not_found::NotFound,
+    pricing::PricingPage,
     privacy::PrivacyPage,
     schedule_builder::ScheduleBuilderPage,
     submit_meet::SubmitMeetPage,
@@ -27,24 +29,25 @@ use leptos_router::components::*;
 use leptos_router::path;
 
 #[component]
-fn SiteFrame(footer: bool, children: Children) -> impl IntoView {
+fn SiteFrame(children: Children) -> impl IntoView {
     view! {
         <Router>
-            <RouteMetadata />
             <div class="site-shell">
+            <a class="skip-link" href="#main-content" rel="external">"Skip to Main Content"</a>
             <Header />
-            <main id="main-content">{children()}</main>
-            {footer.then(|| view! { <Footer /> })}
+            <main id="main-content" tabindex="-1">{children()}</main>
+            <Footer />
             </div>
         </Router>
     }
 }
 
 #[component]
-pub fn SiteRoutes(#[prop(default = true)] footer: bool) -> impl IntoView {
+pub fn SiteRoutes() -> impl IntoView {
     provide_context(WasmApp::Site);
     view! {
-        <SiteFrame footer>
+        <SiteFrame>
+                <RouteMetadata />
                 <Routes fallback=|| view! { <NotFound /> }>
                     <Route path=path!("/") view=Home />
                     <Route path=path!("/comp-data") view=|| view! { <SubscriptionGate page=catalog::DATA_HOME><CompData /></SubscriptionGate> } />
@@ -65,6 +68,10 @@ pub fn SiteRoutes(#[prop(default = true)] footer: bool) -> impl IntoView {
                     <Route path=path!("/link") view=LinkPage />
                     <Route path=path!("/submit-meet") view=SubmitMeetPage />
                     <Route path=path!("/features") view=FeaturesPage />
+                    <Route path=path!("/pricing") view=PricingPage />
+                    <Route path=path!("/weightlifting-rankings") view=GuidePage />
+                    <Route path=path!("/weightlifting-records") view=GuidePage />
+                    <Route path=path!("/weightlifting-meets") view=GuidePage />
                     <Route path=path!("/privacy") view=PrivacyPage />
                     <Route path=path!("/terms") view=TermsPage />
                 </Routes>
@@ -73,10 +80,10 @@ pub fn SiteRoutes(#[prop(default = true)] footer: bool) -> impl IntoView {
 }
 
 #[component]
-pub fn ScheduleBuilderRoutes(#[prop(default = true)] footer: bool) -> impl IntoView {
+pub fn ScheduleBuilderRoutes() -> impl IntoView {
     provide_context(WasmApp::ScheduleBuilder);
     view! {
-        <SiteFrame footer>
+        <SiteFrame>
             <Routes fallback=|| view! { <NotFound /> }>
                 <Route path=path!("/schedule-builder") view=ScheduleBuilderPage />
             </Routes>
@@ -85,9 +92,9 @@ pub fn ScheduleBuilderRoutes(#[prop(default = true)] footer: bool) -> impl IntoV
 }
 
 #[component]
-pub fn WasmAppRoutes(app: WasmApp, #[prop(default = true)] footer: bool) -> impl IntoView {
+pub fn WasmAppRoutes(app: WasmApp) -> impl IntoView {
     match app {
-        WasmApp::Site => view! { <SiteRoutes footer /> }.into_any(),
-        WasmApp::ScheduleBuilder => view! { <ScheduleBuilderRoutes footer /> }.into_any(),
+        WasmApp::Site => view! { <SiteRoutes /> }.into_any(),
+        WasmApp::ScheduleBuilder => view! { <ScheduleBuilderRoutes /> }.into_any(),
     }
 }

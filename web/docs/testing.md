@@ -49,8 +49,10 @@ of a file the browser gives none, the progress text and file sizes.
 `src/pages/comp_data/wrapped.rs` tests reading every `results:wrapped` answer
 kind through `read_body` (so its whole-number floats, such as `totalMeets: 3.0`,
 are covered), the arguments it sends, and the messages for answers with no
-Wrapped. `src/routes/catalog.rs` checks each data page's route, shell
-and sitemap entry against its `Access`.
+Wrapped. `src/routes/catalog.rs` checks each data page's route and shell
+against its `Access`, and `src/components/seo.rs` that every page's title and
+description are its own, that titles of indexable pages fit a search result, and that the sitemap lists those pages.
+`src/components/structured_data.rs` tests which pages carry which JSON-LD.
 
 `tests/labels.rs` reads every heading, button, table header, field label and
 other short label in `src/` and refuses one that is not in Title Case. The
@@ -99,9 +101,10 @@ Delete and its confirmation, signing in on an open meet that has a draft, a draf
 can't be read, a computer whose clock is wrong, a double press of Add, and accessibility.
 
 `tests/shells.rs` renders every route's first frame natively and fails when `shells/` differs
-from it; `UPDATE_SHELLS=1 cargo test --test shells` rewrites `shells/`. The config tests
+from it; `UPDATE_SHELLS=1 cargo test --test shells` rewrites `shells/`. It also holds every page to
+one skip link, header, `<main>`, footer and main heading, and every indexable page to 150 words. The config tests
 (`npm run test:config`, after a build) check that every page in `dist/` carries its route's shell
-and the preloads, that every content-hashed file is `immutable` and nothing else is, and that the
+and structured data, that the preloads are on the app's pages and off the marketing ones, that every content-hashed file is `immutable` and nothing else is, and that the
 production CSP permits only PostHog's capture endpoint, never its scripts.
 The browser suite starts with analytics declined so the banner doesn't cover other controls.
 Performance and security tests start without a saved choice. `tests/e2e/security.spec.ts`
@@ -143,8 +146,8 @@ rewrite equal to `vercel.json`'s.
 Size budgets live in `tests/budgets.json`. `npm run test:config` holds each
 app's Wasm to its own raw and brotli-11 budget (`wasmRawBytes` and
 `wasmBrotli11Bytes` for the site, `scheduleBuilderWasmRawBytes` and
-`scheduleBuilderWasmBrotli11Bytes` for the builder), checks that every page
-preloads only its own app's glue and Wasm, and caps the files asked for before
+`scheduleBuilderWasmBrotli11Bytes` for the builder), checks that no page
+preloads the other app's glue or Wasm, and caps the files asked for before
 it. `tests/e2e/performance.spec.ts` loads each main route, `/schedule-builder`
 included, on a throttled Slow 4G phone and holds it to its entry under
 `slow4gPhone.routes`.

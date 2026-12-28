@@ -1,6 +1,6 @@
 use super::models::LocalWork;
 use crate::utils::api::ExportFile;
-use anyhow::{Result, anyhow};
+use crate::utils::error::{Error, Result};
 use wasm_bindgen::JsCast;
 
 const DOWNLOAD_URL_LIFETIME: std::time::Duration = std::time::Duration::from_secs(60);
@@ -67,7 +67,7 @@ pub(crate) fn now_ms() -> f64 {
 
 pub(crate) fn save_download(file: &ExportFile) -> Result<()> {
     let bytes = file.bytes()?;
-    let failed = || anyhow!("Your browser couldn’t save the file.");
+    let failed = || Error::new("Your browser couldn’t save the file.");
     let window = web_sys::window().ok_or_else(failed)?;
     let document = window.document().ok_or_else(failed)?;
     let parts = js_sys::Array::of1(&js_sys::Uint8Array::from(bytes.as_slice()));

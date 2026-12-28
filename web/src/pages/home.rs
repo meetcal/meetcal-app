@@ -1,7 +1,8 @@
 use crate::components::feature::FeatureSection;
-use crate::components::store_links::{APP_STORE_URL, PLAY_STORE_URL};
+use crate::components::store_links::{APP_STORE_URL, PLAY_STORE_URL, StoreLinks};
+use crate::routes::PRICING_PATH;
 use crate::shared::send::{Leaving, Send};
-use anyhow::bail;
+use crate::utils::error::Error;
 use leptos::{html, prelude::*};
 use leptos_router::components::A;
 use wasm_bindgen::{JsCast, JsValue};
@@ -39,14 +40,7 @@ pub fn DownloadSection() -> impl IntoView {
                 <h2 id="download-title">"Take Meet Day with You"</h2>
                 <p>"Save sessions, follow your club, and be ready for anything"</p>
             </div>
-            <div class="store-links" aria-label="Download the MeetCal mobile app">
-                <a class="store-link store-link-primary" href=APP_STORE_URL>
-                    <span>"Download for iOS"</span>
-                </a>
-                <a class="store-link store-link-secondary" href=PLAY_STORE_URL>
-                    <span>"Download for Android"</span>
-                </a>
-            </div>
+            <StoreLinks />
         </section>
     }
 }
@@ -58,7 +52,7 @@ pub fn InteractionSection() -> impl IntoView {
             <div class="interaction-heading">
                 <p class="section-eyebrow">"MeetCal, Your Way"</p>
                 <h2 id="interaction-title">"Three Ways to Interact with MeetCal"</h2>
-                <p>"Use the experience that fits the moment—from the competition floor to deeper data exploration."</p>
+                <p>"Use the experience that fits the moment, from the competition floor to deeper data exploration."</p>
             </div>
 
             <div class="interaction-grid">
@@ -89,7 +83,11 @@ pub fn InteractionSection() -> impl IntoView {
                     <p class="interaction-label">"The web"</p>
                     <h3>"Explore from Any Browser"</h3>
                     <p>"Look up qualifying totals, standards, results, rankings, and records with nothing to install."</p>
-                    <A href="/comp-data" attr:class="interaction-link">"Explore Competition Data" <span aria-hidden="true">"→"</span></A>
+                    <p>"Competition data needs a MeetCal sign-in and a subscription. Athlete Wrapped and Schedule Builder are free."</p>
+                    <div class="interaction-links">
+                        <A href="/comp-data" attr:class="interaction-link">"Explore Competition Data" <span aria-hidden="true">"→"</span></A>
+                        <A href=PRICING_PATH attr:class="interaction-link">"See Plans and Prices" <span aria-hidden="true">"→"</span></A>
+                    </div>
                 </article>
             </div>
         </section>
@@ -130,7 +128,7 @@ fn CopyCommand(label: &'static str, command: &'static str) -> impl IntoView {
                 if let Some(shown) = shown_command.get_untracked() {
                     select_text(&shown);
                 }
-                bail!("the browser refused the copy");
+                return Err(Error::new("the browser refused the copy"));
             }
             set_copied.try_set(true);
             leptos::leptos_dom::helpers::set_timeout(
@@ -231,7 +229,7 @@ pub fn ReviewsSection() -> impl IntoView {
             <div class="review-grid">
                 {reviews.iter().map(|(title, quote, author)| view! {
                     <figure class="review-card">
-                        <div class="review-stars" aria-label="5 out of 5 stars">"5.0"</div>
+                        <div class="review-stars" role="img" aria-label="5 out of 5 stars">"5.0"</div>
                         <blockquote>"\"" {*quote} "\""</blockquote>
                         <figcaption>
                             <strong>{*title}</strong>
@@ -336,7 +334,7 @@ mod tests {
 
     #[test]
     fn header_logo_is_an_icon_sized_export() {
-        let path = format!("{}/public/images/logo.png", env!("CARGO_MANIFEST_DIR"));
+        let path = format!("{}/public/images/logo.webp", env!("CARGO_MANIFEST_DIR"));
         let bytes = std::fs::read(&path).unwrap_or_else(|error| panic!("{path}: {error}"));
         assert!(bytes.len() < 20_000, "{path} is {} bytes", bytes.len());
     }

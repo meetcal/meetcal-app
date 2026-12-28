@@ -1,0 +1,1 @@
+{"@context":"https://schema.org","@graph":[{"@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","item":"https://www.meetcal.app/","name":"Home","position":1},{"@type":"ListItem","item":"https://www.meetcal.app/terms","name":"Terms of Use","position":2}]}]}

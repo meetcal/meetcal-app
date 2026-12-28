@@ -1140,7 +1140,7 @@ describe('a removal or a move out of a platform the schedule has no row for', ()
 });
 
 describe("the Sport80 panel's notes after edits", () => {
-  it('say every new lifter is placed and how many withdrawn lifters come off', async () => {
+  it('say every new athlete is placed and how many withdrawn athletes come off', async () => {
     const store = server();
     await store.record(sport80Today());
     const before = (await board(store)).changes as { addedNote?: string; withdrawnNote?: string };

@@ -1,7 +1,7 @@
 use super::*;
+use crate::utils::error::Result;
 use crate::utils::http::{OK, SERVICE_UNAVAILABLE, TOO_MANY_REQUESTS};
 use crate::utils::sources::quoted_list;
-use anyhow::Result;
 use meetcal_wire::answers::AccessPass;
 use meetcal_wire::envelope::{FunctionError, TextAnswer, read_value};
 use meetcal_wire::query::REFRESH_ENTITLEMENT;
@@ -210,7 +210,7 @@ fn the_pass_answer_decides_who_sees_data_pages() {
         Err(PassRefusal::SignedOut)
     );
     assert_eq!(
-        refusal_of(Err(anyhow::anyhow!(
+        refusal_of(Err(crate::utils::error::Error::new(
             "MeetCal could not answer: no access pass yet"
         ))),
         Err(PassRefusal::Unavailable(

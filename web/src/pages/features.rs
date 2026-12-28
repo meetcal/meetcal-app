@@ -1,3 +1,4 @@
+use crate::components::store_links::StoreLinks;
 use leptos::prelude::*;
 
 #[component]
@@ -10,6 +11,7 @@ pub fn FeaturesPage() -> impl IntoView {
                 <p>
                     "MeetCal turns Olympic weightlifting meet schedules, start lists, rankings, and session details into a clean mobile experience for athletes, coaches, and fans."
                 </p>
+                <StoreLinks />
             </section>
 
             <section class="feature-grid" aria-label="MeetCal features">
@@ -66,7 +68,7 @@ pub fn FeaturesPage() -> impl IntoView {
                 <div>
                     <h2>"Built for Real Meet Days"</h2>
                     <p>
-                        "Build a clear plan for every athlete—from weigh-in to platform and session time—then keep the whole team’s schedule in one place."
+                        "Build a clear plan for every athlete, from weigh-in to platform and session time, then keep the whole team’s schedule in one place."
                     </p>
                 </div>
             </section>
