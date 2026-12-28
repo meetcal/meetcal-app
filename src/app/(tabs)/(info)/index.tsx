@@ -13,7 +13,7 @@ import { mockMeetDisabled, mockMeetEnabled } from "@/config/dev-mock-meet";
 import { useSelectedMeet } from "@/contexts/SelectedMeetContext";
 import { useAppColors } from "@/hooks/useAppColors";
 import { useAuthGuard } from "@/hooks/useAuthGuard";
-import { attempting } from "@/lib/effects";
+import { bugsAsFailures } from "@/lib/effects";
 import { failureToasted } from "@/lib/failure-toast";
 import { onboardingReset } from "@/lib/onboarding";
 import { PREMIUM_SIGN_IN_MESSAGE } from "@/lib/premium-access";
@@ -29,6 +29,7 @@ const runDevTool = (tool: Effect.Effect<unknown, Error>, done: string) => {
   Effect.runFork(
     tool.pipe(
       Effect.andThen(Effect.sync(() => showToast({ type: "success", message: done }))),
+      bugsAsFailures,
       Effect.catch(failureToasted("Development tool failed", "That development tool failed")),
     ),
   );
@@ -40,7 +41,7 @@ export default function InfoScreen() {
   const insets = useSafeAreaInsets();
   const router = useRouter();
   const { requireAuth } = useAuthGuard();
-  const { selectedMeet, setSelectedMeet } = useSelectedMeet();
+  const { selectedMeet, meetSelected } = useSelectedMeet();
   const [showOnboarding, setShowOnboarding] = useState(false);
   const [versionAnnouncementKey, setVersionAnnouncementKey] = useState(0);
 
@@ -186,9 +187,7 @@ export default function InfoScreen() {
                 title="Select 2026 Nationals"
                 onPress={() =>
                   runDevTool(
-                    attempting(() =>
-                      setSelectedMeet("2026 USA Weightlifting National Championships, Powered by Rogue Fitness"),
-                    ),
+                    meetSelected("2026 USA Weightlifting National Championships, Powered by Rogue Fitness"),
                     "Selected meet set to 2026 Nationals",
                   )
                 }

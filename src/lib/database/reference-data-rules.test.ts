@@ -9,9 +9,9 @@ import {
   qualifyingTotalsForEventResource,
   qualifyingTotalsResource,
 } from '@/lib/database/fetch-qualifying-totals';
-import { recordsDownloaded, federationRecordsResource, fetchAgeGroups, fetchRecordFederations } from '@/lib/database/fetch-records';
+import { recordsDownloaded, federationRecordsResource, ageGroupsOfFederation, recordFederations } from '@/lib/database/fetch-records';
 import { standardsDownloaded, standardsResource } from '@/lib/database/fetch-standards';
-import { wsoRecordsDownloaded, fetchWSOAgeGroups, wsoListResource, wsoRecordsResource } from '@/lib/database/fetch-wso-records';
+import { wsoRecordsDownloaded, ageGroupsOfWso, wsoListResource, wsoRecordsResource } from '@/lib/database/fetch-wso-records';
 import { intlRankingsDownloaded, intlRankingsResource } from '@/lib/database/fetchIntlRankings';
 import { OFFLINE_CACHE_KEYS } from '@/lib/database/offline-cache';
 import { isOfflineError } from '@/lib/database/tagged-read';
@@ -19,7 +19,7 @@ import { isolateApiTests } from '@/test-support/api-test-state';
 import { answer, installTransport } from '@/test-support/recording-transport';
 import { clearStorage, storedKeys, storeItem } from '@/test-support/stored';
 import { subscribeTestUser } from '@/test-support/subscriber';
-import { promised } from '@/lib/effects';
+import { promised } from '@/test-support/promising';
 
 jest.mock('@/lib/networkUtils', () => ({ ...jest.requireActual('@/lib/networkUtils'), networkAvailable: jest.requireActual('@/test-support/mocked-network').networkAvailable }));
 
@@ -56,8 +56,8 @@ const downloads = {
   'the adaptive records download': () => promised(adaptiveRecordsDownloaded),
   'the international rankings download': () => promised(intlRankingsDownloaded),
   'the qualifying totals download': () => promised(qualifyingTotalsDownloaded),
-  'the age groups of a federation': () => fetchAgeGroups('USAW'),
-  'the record federations': fetchRecordFederations,
+  'the age groups of a federation': () => promised(ageGroupsOfFederation('USAW')),
+  'the record federations': () => promised(recordFederations),
 };
 
 describe('without a connection', () => {
@@ -76,7 +76,7 @@ describe('without a connection', () => {
 describe('a read that asks without checking the connection first', () => {
   it.each<[string, () => Promise<unknown>, unknown]>([
     ['national rankings', () => promised(nationalRankingsResource.revalidate("Open Men's 89kg")), []],
-    ["a WSO's age groups", () => fetchWSOAgeGroups('Ohio'), ['Senior']],
+    ["a WSO's age groups", () => promised(ageGroupsOfWso('Ohio')), ['Senior']],
   ])('is %s', async (_name, read, body) => {
     mockIsNetworkAvailable.mockResolvedValue(false);
     const { dataCalls } = installTransport(answer(body));
@@ -103,12 +103,12 @@ describe('an empty answer', () => {
 
   it('gives no record federations to show', async () => {
     installTransport(answer([]));
-    await expect(fetchRecordFederations()).rejects.toThrow('Records table returned no federations');
+    await expect(promised(recordFederations)).rejects.toThrow('Records table returned no federations');
   });
 
   it('is no age groups when no federation is chosen, without asking', async () => {
     const { transport } = installTransport(answer([]));
-    await expect(fetchAgeGroups('')).resolves.toEqual([]);
+    await expect(promised(ageGroupsOfFederation(''))).resolves.toEqual([]);
     expect(transport).not.toHaveBeenCalled();
   });
 });
@@ -181,7 +181,7 @@ it('says why the age groups could not be read when none are stored', async () =>
   installTransport(() => {
     throw failure;
   });
-  await expect(fetchAgeGroups('USAW')).rejects.toBe(failure);
+  await expect(promised(ageGroupsOfFederation('USAW'))).rejects.toBe(failure);
   const [message, logged] = jest.mocked(console.error).mock.calls[0] ?? [];
   expect(message).toBe('Error fetching age groups for USAW:');
   expect(logged).toBe(failure);

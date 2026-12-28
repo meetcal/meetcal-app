@@ -3,7 +3,7 @@ import * as Effect from 'effect/Effect';
 import * as server from '../../convex/lib/meetSubmissions';
 import { apiError } from '../../convex/lib/validation';
 import type { MeetSubmissionBody } from '@/lib/api/meet-submissions-api';
-import { promised } from '@/lib/effects';
+import { promised } from '@/test-support/promising';
 import { MeetCalApiError, MeetCalApiTimeoutError } from '@/lib/api/meetcal-api';
 import {
   checkMeetSubmissionForm,

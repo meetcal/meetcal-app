@@ -1,7 +1,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as fc from 'fast-check';
 
-import { promised } from '@/lib/effects';
+import { promised } from '@/test-support/promising';
 import {
   createSavedSessionsCache,
   parseStoredSessions,

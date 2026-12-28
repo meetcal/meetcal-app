@@ -1,6 +1,6 @@
 import { NativeModules, Platform } from 'react-native';
 
-import { promised } from '@/lib/effects';
+import { promised } from '@/test-support/promising';
 import { hasWatchBridge, receivedWatchChanges, sendWatchSnapshot, subscribeToWatchChanges } from '@/utils/watchBridge';
 import { WATCH_CHANGES_EVENT, type WatchSnapshot } from '@/utils/watchContract';
 

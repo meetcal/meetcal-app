@@ -5,7 +5,7 @@ import {
   isMockedMeet,
 } from "@/config/dev-mock-meet";
 import type * as DevMockMeet from "@/config/dev-mock-meet";
-import { promised } from "@/lib/effects";
+import { promised } from "@/test-support/promising";
 
 const MEET = "Mock Meet";
 

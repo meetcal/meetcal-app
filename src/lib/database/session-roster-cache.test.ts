@@ -1,6 +1,7 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { captureClearEpoch } from "@/lib/database/offline-clears";
-import { getMeetWriteGeneration, initStore } from "@/lib/database/offline-store-index";
+import { getMeetWriteGeneration, offlineStoreReady } from "@/lib/database/offline-store-index";
+import { promised } from "@/test-support/promising";
 import { clearStorage, storeItem, storedKeys } from "@/test-support/stored";
 import { clearMeetData, getSessionAthletesFromMeetCache, saveMeetAthletes, saveSessionAthletes } from "@/test-support/promised";
 
@@ -13,7 +14,7 @@ jest.mock("@/lib/api/server-clock", () => ({
 describe("per-session roster caches", () => {
   beforeEach(async () => {
     clearStorage();
-    await initStore();
+    await promised(offlineStoreReady);
   });
 
   const lifter = (name: string, platform: string) => ({

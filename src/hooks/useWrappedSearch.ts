@@ -1,4 +1,5 @@
 import { useAtomSet, useAtomValue } from "@effect/atom-react/Hooks";
+import * as Effect from "effect/Effect";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { useIsOffline } from "@/hooks/useIsOffline";
@@ -47,7 +48,7 @@ export function useWrappedSearch() {
     cancelSearch();
   }, [cancelSearch, forgetPossibleNames]);
 
-  const searchAthlete = async () => {
+  const searchAthlete = () => {
     if (searchInFlightRef.current || isOffline) return;
     if (!searchQuery.trim()) {
       showToast({ type: "error", message: "Please enter an athlete name" });
@@ -56,11 +57,14 @@ export function useWrappedSearch() {
 
     searchInFlightRef.current = true;
     cancelSearch();
-    try {
-      await run(search.searched({ typed: searchQuery, year: selectedYear, pickedYear: pickedYear.current }));
-    } finally {
+    const searchEnded = Effect.sync(() => {
       searchInFlightRef.current = false;
-    }
+    });
+    run(
+      search
+        .searched({ typed: searchQuery, year: selectedYear, pickedYear: pickedYear.current })
+        .pipe(Effect.ensuring(searchEnded)),
+    );
   };
 
   const closeWrapped = useCallback(() => change((shown) => ({ ...shown, wrapped: null })), [change]);

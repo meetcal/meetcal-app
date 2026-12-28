@@ -8,7 +8,7 @@ import { failNextWriteOf } from "@/test-support/stored";
 import { rawStoredSchedule, storeSchedule } from "@/test-support/stored-schedule";
 import type { Schedule } from "@/types/schedule";
 import { mockMeetEventsMoved } from "@/test-support/mocked-calendar";
-import { promised } from "@/lib/effects";
+import { promised } from "@/test-support/promising";
 import { getMeetSchedule } from "@/test-support/promised";
 
 jest.mock("@/utils/calendar", () => jest.requireActual<typeof import("@/test-support/mocked-calendar")>("@/test-support/mocked-calendar").mockedCalendar());

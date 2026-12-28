@@ -132,9 +132,7 @@ function AttemptEstimatorContent() {
         {sortedEstimates.length === 0 && (
           <NoEstimatesMessage
             loadIssue={loadIssue}
-            onRetry={() => {
-              void reload();
-            }}
+            onRetry={reload}
             colors={colors}
           />
         )}

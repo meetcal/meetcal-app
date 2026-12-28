@@ -41,7 +41,7 @@ jest.mock("expo-router", () => ({
   }),
 }));
 jest.mock("@/hooks/useScheduleData", () => ({
-  useScheduleData: () => ({ schedule: [], refreshSchedule: mockRefreshSchedule }),
+  useScheduleData: () => ({ schedule: [], scheduleRefreshed: jest.requireActual<typeof import("@/lib/effects")>("@/lib/effects").attempting(() => mockRefreshSchedule()) }),
 }));
 let mockAthletes: { memberId: string; name: string; entryTotal: number }[] = [];
 let mockAthleteName: string | undefined;
@@ -52,7 +52,7 @@ jest.mock("@/hooks/useMeetAthletes", () => ({
     isRefreshing: false,
     loadError: null,
     refreshError: null,
-    refreshAthletes: mockRefreshAthletes,
+    athletesRefreshed: jest.requireActual<typeof import("@/lib/effects")>("@/lib/effects").attempting(() => mockRefreshAthletes()),
   }),
 }));
 
@@ -76,9 +76,8 @@ describe("session details pull-to-refresh", () => {
     mockRefreshAthletes.mockReturnValue(athletes.promise);
     const tree = await render();
 
-    let done!: Promise<void>;
     await act(async () => {
-      done = refreshControl(tree).props.onRefresh();
+      refreshControl(tree).props.onRefresh();
     });
     expect(mockRefreshSchedule).toHaveBeenCalledTimes(1);
     expect(mockRefreshAthletes).toHaveBeenCalledTimes(1);
@@ -86,7 +85,6 @@ describe("session details pull-to-refresh", () => {
 
     await act(async () => {
       athletes.resolve(true);
-      await done;
     });
     expect(refreshControl(tree).props.refreshing).toBe(false);
     expect(showToast).not.toHaveBeenCalled();
@@ -98,7 +96,7 @@ describe("session details pull-to-refresh", () => {
     const tree = await render();
 
     await act(async () => {
-      await refreshControl(tree).props.onRefresh();
+      refreshControl(tree).props.onRefresh();
     });
 
     expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: "error" }));

@@ -8,7 +8,7 @@ import { jsonTransportStub } from "@/test-support/json-transport-stub";
 import { setApiTransportForTests } from "@/test-support/promised-transport";
 import { subscribeTestUser } from "@/test-support/subscriber";
 import { writeBoundedCacheEntry } from "@/test-support/promised";
-import { promised } from "@/lib/effects";
+import { promised } from "@/test-support/promising";
 
 beforeEach(subscribeTestUser);
 

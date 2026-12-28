@@ -1,7 +1,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
 import { setApiTransportForTests } from '@/test-support/promised-transport';
-import { promised } from '@/lib/effects';
+import { promised } from '@/test-support/promising';
 import { storedSessionsSettled } from '@/lib/saved-sessions-load';
 import { getOutboxSeededKey, sessionPutQueued } from '@/lib/saved-sessions-outbox';
 import { parseOutbox } from '@/lib/saved-sessions-outbox-format';

@@ -3,7 +3,7 @@
  */
 import * as FileSystem from "expo-file-system";
 import * as Sharing from "expo-sharing";
-import { promised } from "@/lib/effects";
+import { promised } from "@/test-support/promising";
 
 import type { LiftResult } from "@/data/types/athletes";
 import { groupCalendarSessions } from "@/lib/calendar-export";

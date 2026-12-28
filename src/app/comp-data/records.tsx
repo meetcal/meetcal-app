@@ -5,6 +5,8 @@ import { FilterBar } from "@/components/ui/FilterBar";
 import { SubscriptionGate } from "@/components/ui/SubscriptionGate";
 import { ThemedView } from "@/components/ui/ThemedView";
 import { FilterSection, GenericFilterModal } from "@/components/ui/filters";
+import { logged } from "@/lib/device-storage";
+import { bugsAsFailures } from "@/lib/effects";
 import { useAgeGroupsByKey } from "@/hooks/useAgeGroupsByKey";
 import { useAppColors } from "@/hooks/useAppColors";
 import { useFilterState } from "@/hooks/useFilterState";
@@ -12,13 +14,14 @@ import { useMutableResource } from "@/hooks/useMutableResource";
 import {
   DEFAULT_RECORD_FEDERATION,
   federationRecordsResource,
-  fetchAgeGroups,
-  fetchRecordFederations,
+  ageGroupsOfFederation,
+  recordFederations,
 } from "@/lib/database/fetch-records";
 import { ageGroupOptions, GENDER_SECTION, pickOption } from "@/lib/comp-data-filters";
 import { filterSummary } from "@/lib/filter-summary";
 import { formatAgeGroupLabel, sortAgeGroups } from "@/lib/sortAgeGroups";
 import { RecordsFilters, Gender, RecordsData, WeightClassRecord } from "@/types/records";
+import * as Effect from "effect/Effect";
 import { Stack } from "expo-router";
 import React, { useEffect, useMemo, useState } from "react";
 import { StyleSheet } from "react-native";
@@ -38,23 +41,20 @@ function RecordsScreenContent() {
   const screenInsets = useScreenHorizontalInsets();
   const colors = useAppColors();
   const { ageGroupsByKey: ageGroupsByFederation, requestAgeGroups } =
-    useAgeGroupsByKey(fetchAgeGroups, "");
+    useAgeGroupsByKey(ageGroupsOfFederation, "");
   const [federations, setFederations] = useState<string[]>([
     DEFAULT_RECORD_FEDERATION,
   ]);
 
   useEffect(() => {
-    let cancelled = false;
-    fetchRecordFederations()
-      .then((next) => {
-        if (!cancelled) setFederations(next);
-      })
-      .catch((error) => {
-        console.error("Failed to fetch record federations", error);
-      });
-    return () => {
-      cancelled = true;
-    };
+    const load = Effect.runFork(
+      recordFederations.pipe(
+        Effect.map(setFederations),
+        bugsAsFailures,
+        Effect.catch(logged("Failed to fetch record federations")),
+      ),
+    );
+    return () => load.interruptUnsafe();
   }, []);
 
   const {

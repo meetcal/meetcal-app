@@ -19,7 +19,7 @@ import { FRESH_SNAPSHOT_TTL_MS, isSnapshotFresh } from "@/lib/athletes";
 import { rawStoredSchedule } from "@/test-support/stored-schedule";
 import { useScheduleData } from "./useScheduleData";
 import { useStartListData } from "./useStartListData";
-import { deferred, flushEffects } from "@/test-support/async";
+import { deferred, flushEffects, flushPromises } from "@/test-support/async";
 import { mockServerSchedule, mockStoredSchedule } from "@/test-support/mocked-schedules";
 
 jest.mock("@/lib/toast", () => ({ showToast: jest.fn() }));
@@ -219,7 +219,8 @@ describe("useStartListData", () => {
     await mount();
     mockIsNetworkAvailable.mockResolvedValue(false);
     await act(async () => {
-      await hook.refresh();
+      hook.refresh();
+      await flushPromises();
     });
     expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: "error" }));
     expect(hook.athletes).toEqual(CACHED.athletes);
@@ -231,7 +232,8 @@ describe("useStartListData", () => {
     await mount();
     mockRoster.mockRejectedValue(new Error("timeout"));
     await act(async () => {
-      await hook.refresh();
+      hook.refresh();
+      await flushPromises();
     });
     expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: "error" }));
     expect(hook.athletes).toEqual(CACHED.athletes);
@@ -263,7 +265,8 @@ describe("useStartListData", () => {
 
     mockServerSchedule.mockResolvedValue(FRESH.schedule);
     await act(async () => {
-      await hook.refresh();
+      hook.refresh();
+      await flushPromises();
     });
 
     expect(scheduleTab).toEqual(FRESH.schedule);
@@ -274,7 +277,8 @@ describe("useStartListData", () => {
     await mount();
     mockServerSchedule.mockRejectedValue(new Error("down"));
     await act(async () => {
-      await hook.refresh();
+      hook.refresh();
+      await flushPromises();
     });
     expect(showToast).not.toHaveBeenCalled();
     expect(hook.athletes).toEqual(FRESH.athletes);
@@ -336,7 +340,7 @@ describe("useStartListData", () => {
     await mount();
     const roster = deferred<LiftResult[]>();
     mockRoster.mockReturnValue(roster.promise);
-    act(() => void hook.refresh());
+    act(() => hook.refresh());
     await flushEffects();
     expect(mockRoster).toHaveBeenCalledTimes(1);
     act(() => tree?.unmount());
@@ -369,7 +373,7 @@ describe("useStartListData", () => {
     mockIsNetworkAvailable.mockResolvedValue(true);
     const pulled = deferred<LiftResult[]>();
     mockRoster.mockReturnValueOnce(pulled.promise);
-    act(() => void hook.refresh());
+    act(() => hook.refresh());
     await flushEffects();
     expect(hook.refreshing).toBe(true);
     act(() => reconnected?.());
@@ -394,7 +398,8 @@ describe("useStartListData", () => {
 
     mockRoster.mockResolvedValue([lifter("Later")]);
     await act(async () => {
-      await hook.refresh();
+      hook.refresh();
+      await flushPromises();
     });
     expect(hook.athletes).toEqual([lifter("Later")]);
   });
@@ -438,7 +443,8 @@ describe("useStartListData", () => {
     const bug = new TypeError("not a function");
     jest.mocked(latestRoster).mockReturnValue(Effect.die(bug));
     await act(async () => {
-      await hook.refresh();
+      hook.refresh();
+      await flushPromises();
     });
     expect(reported).toHaveBeenCalledWith("Asking for the roster hit a bug", bug);
     expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: "error" }));

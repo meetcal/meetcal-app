@@ -1,4 +1,4 @@
-import { promised } from "@/lib/effects";
+import { promised } from "@/test-support/promising";
 import React from "react";
 import { act, create } from "react-test-renderer";
 

@@ -2,7 +2,7 @@ import * as Effect from 'effect/Effect';
 import * as Fiber from 'effect/Fiber';
 import * as Latch from 'effect/Latch';
 
-import { promised } from '@/lib/effects';
+import { promised } from '@/test-support/promising';
 import { captureClearEpoch, isClearRunning, waitForClears, wasClearedSince, withHistoryClear, withMeetClear } from './offline-clears';
 
 it('takes a clear epoch only when run and releases a failed clear without losing the error', async () => {

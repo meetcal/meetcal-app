@@ -3,7 +3,7 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Latch from "effect/Latch";
-import { promised } from "@/lib/effects";
+import { promised } from "@/test-support/promising";
 import { fullMeetPrefetched, ROSTER_PREFETCH_AFTER_FIRST_SCREEN_MS, ROSTER_PREFETCH_MAX_DEFER_MS } from "@/lib/database/meet-manager";
 import { prefetchCriticalMeetData, prefetchMeetData, warmMeetData } from "@/test-support/promised-prefetch";
 import { HISTORY_DEFERRED_RETRY_DELAY_MS } from "@/lib/database/athlete-history-download";

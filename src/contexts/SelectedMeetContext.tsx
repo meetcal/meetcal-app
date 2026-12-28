@@ -14,7 +14,7 @@ import { fullMeetPrefetched, meetWarmed, quickMeetPrefetched, type WarmMeetOptio
 import { meetsListResource } from '@/lib/database/meets-list-resource';
 import { meetByName } from '@/lib/api/meets-api';
 import { logged } from '@/lib/device-storage';
-import { bugsAsFailures, promised } from '@/lib/effects';
+import { bugsAsFailures } from '@/lib/effects';
 import { chooseLaunchMeet } from '@/lib/launch-meet';
 import { meetsListState, type MeetsListState } from '@/lib/meets-list-state';
 import { listedMeetStored, storedMeetForgotten, unlistedMeetStored } from '@/lib/selected-meet-store';
@@ -27,11 +27,11 @@ type SelectedMeetContextType = {
   availableMeets: Meet[];
   currentMeets: CurrentMeets;
   meetsState: MeetsListState;
-  setSelectedMeet: (meet: MeetName) => Promise<void>;
+  meetSelected: (meet: MeetName) => Effect.Effect<void, Error>;
   isLoading: boolean;
   isResolvingStoredMeet: boolean;
-  forceSync: () => Promise<void>;
-  refreshAvailableMeets: () => Promise<void>;
+  selectedMeetSynced: Effect.Effect<void, Error>;
+  availableMeetsRefreshed: Effect.Effect<void, Error>;
 };
 
 const MEET_LIST_REFRESH_INTERVAL_MS = 5 * 60 * 1000;
@@ -75,7 +75,7 @@ export function SelectedMeetProvider({ children }: { children: React.ReactNode }
 
   const activateMeet = useCallback((meet: Meet) => {
     showDetails(meet);
-    void reindexAppEntities();
+    reindexAppEntities();
   }, [showDetails]);
 
   const openLaunchMeet = useCallback((meet: Meet) => {
@@ -90,12 +90,12 @@ export function SelectedMeetProvider({ children }: { children: React.ReactNode }
     updateShownDetails: showDetails,
   });
 
-  const refreshAvailableMeets = useCallback(() => {
+  const availableMeetsRefreshed = useMemo(() => {
     const shownListRefreshed = listRefreshed.pipe(
       Effect.filterOrFail(Boolean, () => new MeetsListNotRefreshed({ message: 'The meets list could not be refreshed' })),
     );
     const refreshed = hasMeets ? meetsListResource.revalidate().pipe(Effect.asVoid) : shownListRefreshed.pipe(Effect.asVoid);
-    return promised(refreshed.pipe(Effect.ensuring(expiredDownloadsCleared(currentMeets))));
+    return refreshed.pipe(Effect.ensuring(expiredDownloadsCleared(currentMeets)));
   }, [currentMeets, hasMeets, listRefreshed]);
 
   useEffect(() => {
@@ -161,9 +161,7 @@ export function SelectedMeetProvider({ children }: { children: React.ReactNode }
     [availableMeets, activateMeet, openLaunchMeet, showDetails],
   );
 
-  const setSelectedMeet = useCallback((meet: MeetName) => promised(meetSelected(meet)), [meetSelected]);
-
-  const forceSync = useCallback(() => promised(selectionSynced(selectedMeet)), [selectedMeet]);
+  const selectedMeetSynced = useMemo(() => selectionSynced(selectedMeet), [selectedMeet]);
 
   const value = useMemo<SelectedMeetContextType>(
     () => ({
@@ -172,11 +170,11 @@ export function SelectedMeetProvider({ children }: { children: React.ReactNode }
       availableMeets,
       currentMeets,
       meetsState,
-      setSelectedMeet,
+      meetSelected,
       isLoading,
       isResolvingStoredMeet,
-      forceSync,
-      refreshAvailableMeets,
+      selectedMeetSynced,
+      availableMeetsRefreshed,
     }),
     [
       selectedMeet,
@@ -184,11 +182,11 @@ export function SelectedMeetProvider({ children }: { children: React.ReactNode }
       availableMeets,
       currentMeets,
       meetsState,
-      setSelectedMeet,
+      meetSelected,
       isLoading,
       isResolvingStoredMeet,
-      forceSync,
-      refreshAvailableMeets,
+      selectedMeetSynced,
+      availableMeetsRefreshed,
     ],
   );
 

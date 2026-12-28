@@ -63,7 +63,7 @@ const NO_SESSIONS: SavedSession[] = [];
 
 function clearWidgetAndReindex(): void {
   clearSavedWidget();
-  void reindexAppEntities();
+  reindexAppEntities();
 }
 
 const widgetTimeZone = (meet: MeetName, lastKnown: Map<MeetName, string | null>) =>
@@ -176,14 +176,14 @@ export function useSavedSessions() {
     if (!canSyncWidget) return;
     if (!selectedMeet) {
       syncSavedWidget(null, savedSessions);
-      void reindexAppEntities();
+      reindexAppEntities();
       return;
     }
     const widgetSync = Effect.runFork(
       widgetTimeZone(selectedMeet, widgetZonesRef.current).pipe(
         Effect.map((timeZone) => {
           syncSavedWidget(selectedMeet, savedSessions, timeZone);
-          void reindexAppEntities();
+          reindexAppEntities();
         }),
         bugsAsFailures,
         Effect.catch(logged('Error syncing the saved-sessions widget:')),

@@ -9,7 +9,7 @@ import {
   type EstimatedSession,
 } from "@/lib/attempt-estimates-load";
 
-type AttemptEstimatesState = AttemptEstimatesView & { reload: () => Promise<void> };
+type AttemptEstimatesState = AttemptEstimatesView & { reload: () => void };
 
 export function useAttemptEstimates({
   meet,
@@ -27,7 +27,7 @@ export function useAttemptEstimates({
   const reload = useCallback(() => run(estimates.loaded), [run, estimates]);
 
   useEffect(() => {
-    void reload();
+    reload();
     return stop;
   }, [reload, stop]);
 

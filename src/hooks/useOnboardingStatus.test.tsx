@@ -1,7 +1,7 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 
 import { useOnboardingStatus } from "@/hooks/useOnboardingStatus";
-import { promised } from "@/lib/effects";
+import { promised } from "@/test-support/promising";
 import { onboardingFinished } from "@/lib/onboarding";
 import { flushEffects } from "@/test-support/async";
 import { renderHook } from "@/test-support/render";

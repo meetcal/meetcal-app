@@ -144,9 +144,7 @@ export default function SessionAthletes({
             <LoadFailureState
               subject="Athlete List"
               isOffline={isOffline}
-              onRetry={() => {
-                void refreshAthletes();
-              }}
+              onRetry={refreshAthletes}
             />
           </View>
         </SessionAthletesFrame>

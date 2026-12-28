@@ -1,15 +1,15 @@
 import { act } from "react-test-renderer";
 
-import { fetchWSOAgeGroups } from "@/lib/database/fetch-wso-records";
 import { useWSOAgeGroups } from "./useWSOAgeGroups";
 import { flushEffects } from "@/test-support/async";
 import { renderHook } from "@/test-support/render";
 
 jest.mock("@/lib/database/fetch-wso-records", () => ({
-  fetchWSOAgeGroups: jest.fn(),
+  ageGroupsOfWso: (wso: string) =>
+    jest.requireActual<typeof import("@/lib/effects")>("@/lib/effects").attempting(() => mockFetch(wso)),
 }));
 
-const mockFetch = jest.mocked(fetchWSOAgeGroups);
+const mockFetch = jest.fn<Promise<string[]>, [string]>();
 
 describe("useWSOAgeGroups", () => {
   beforeEach(() => {

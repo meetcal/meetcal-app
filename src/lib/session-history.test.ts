@@ -2,7 +2,8 @@ import * as Effect from 'effect/Effect';
 import * as Fiber from 'effect/Fiber';
 
 import type { AthleteMeetResult } from '@/data/types/athletes';
-import { attempting, promised } from '@/lib/effects';
+import { attempting } from '@/lib/effects';
+import { promised } from '@/test-support/promising';
 import { earlyHistoryStarted, historyForNames, type HistoryRead } from '@/lib/session-history';
 
 const row = (name: string, meet = 'Meet') => ({ name, meet, date: '2026-01-01' }) as unknown as AthleteMeetResult;

@@ -57,10 +57,6 @@ function ShareResultsByClubScreenContent() {
     });
   }, []);
 
-  const loadClubs = useCallback(async () => {
-    await refresh();
-  }, [refresh]);
-
   const clubQuery = searchText.trim();
   const queryWords = searchWords(clubQuery);
   const filteredClubs =
@@ -91,7 +87,7 @@ function ShareResultsByClubScreenContent() {
           subject="Club List"
           isOffline={isOffline}
           error={error}
-          onRetry={loadClubs}
+          onRetry={refresh}
         />
       );
     }

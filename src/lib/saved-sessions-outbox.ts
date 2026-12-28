@@ -3,6 +3,7 @@ import * as Effect from 'effect/Effect';
 import * as Result from 'effect/Result';
 
 import { MAX_SAVED_SESSION_ATHLETE_NAMES } from '../../convex/lib/requestLimits';
+import { startFlight, type Flights } from '@/lib/data/flights';
 import { createWriteChain, inTurn } from '@/lib/data/write-chain';
 import { isAccountDeleted } from '@/lib/deleted-accounts';
 import { type LocalEdit, normalizeStoredSession, type SavedSession, sessionDataWritten } from '@/lib/saved-sessions-store';
@@ -538,10 +539,10 @@ interface FlushTurn {
   rerun: boolean;
 }
 
-const inFlight = new Map<string, { turn: FlushTurn; flushed: Promise<FlushResult> }>();
+const flushes: Flights<FlushResult, never, FlushTurn> = new Map();
 
 export function isFlushing(userId: string): boolean {
-  return inFlight.has(userId);
+  return flushes.has(userId);
 }
 
 const passesRun = Effect.fnUntraced(function* (userId: string, getToken: GetToken, turn: FlushTurn, result: FlushResult) {
@@ -563,20 +564,17 @@ const flushRun = (userId: string, getToken: GetToken, turn: FlushTurn): Effect.E
       result.remaining = Math.max(result.remaining, 1);
     })),
     Effect.catch(logged('Saved sessions outbox: storage unavailable; writes stay queued')),
-    Effect.ensuring(Effect.sync(() => inFlight.delete(userId))),
     Effect.as(result),
   );
 };
 
 export const outboxFlushed = (userId: string, getToken: GetToken): Effect.Effect<FlushResult> =>
-  Effect.promise(() => {
-    const running = inFlight.get(userId);
+  Effect.withFiber(({ context }) => {
+    const running = flushes.get(userId);
     if (running) {
-      running.turn.rerun = true;
-      return running.flushed;
+      running.details.rerun = true;
+      return running.result;
     }
     const turn: FlushTurn = { rerun: false };
-    const flushed = Effect.runPromise(flushRun(userId, getToken, turn));
-    inFlight.set(userId, { turn, flushed });
-    return flushed;
+    return startFlight(context, flushes, userId, flushRun(userId, getToken, turn), turn);
   });

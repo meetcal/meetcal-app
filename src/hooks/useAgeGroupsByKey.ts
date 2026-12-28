@@ -1,10 +1,13 @@
+import * as Effect from "effect/Effect";
 import { useCallback, useEffect, useRef, useState } from "react";
 
+import { logged } from "@/lib/device-storage";
+import { bugsAsFailures } from "@/lib/effects";
 import { sortAgeGroups } from "@/lib/sortAgeGroups";
 
-type FetchAgeGroups = (key: string) => Promise<string[]>;
+type AgeGroupsOf = (key: string) => Effect.Effect<string[], unknown>;
 
-export function useAgeGroupsByKey(fetchAgeGroups: FetchAgeGroups, currentKey: string) {
+export function useAgeGroupsByKey(ageGroupsOf: AgeGroupsOf, currentKey: string) {
   const [ageGroupsByKey, setAgeGroupsByKey] = useState<
     Readonly<Record<string, string[]>>
   >({});
@@ -23,20 +26,22 @@ export function useAgeGroupsByKey(fetchAgeGroups: FetchAgeGroups, currentKey: st
       if (!key || requestedOrLoadedKeys.current.has(key)) return;
       requestedOrLoadedKeys.current.add(key);
 
-      fetchAgeGroups(key)
-        .then((ageGroups) => {
-          if (!mountedRef.current) return;
-          setAgeGroupsByKey((prev) => ({
-            ...prev,
-            [key]: sortAgeGroups(ageGroups),
-          }));
-        })
-        .catch((error) => {
-          requestedOrLoadedKeys.current.delete(key);
-          console.error(`Failed to fetch age groups for ${key}`, error);
-        });
+      const shown = (ageGroups: string[]) => {
+        if (!mountedRef.current) return;
+        setAgeGroupsByKey((prev) => ({ ...prev, [key]: sortAgeGroups(ageGroups) }));
+      };
+      const mayBeAskedAgain = Effect.sync(() => requestedOrLoadedKeys.current.delete(key));
+
+      Effect.runFork(
+        ageGroupsOf(key).pipe(
+          Effect.map(shown),
+          bugsAsFailures,
+          Effect.tapError(() => mayBeAskedAgain),
+          Effect.catch(logged(`Failed to fetch age groups for ${key}`)),
+        ),
+      );
     },
-    [fetchAgeGroups],
+    [ageGroupsOf],
   );
 
   useEffect(() => {

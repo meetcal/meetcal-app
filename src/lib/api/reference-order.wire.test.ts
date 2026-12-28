@@ -6,7 +6,7 @@ import { itemAt } from '@/test-support/checked-access';
 import { isClockCall } from '@/test-support/json-transport-stub';
 import { subscribeTestUser } from '@/test-support/subscriber';
 import { setApiTransportForTests } from '@/test-support/promised-transport';
-import { promised } from '@/lib/effects';
+import { promised } from '@/test-support/promising';
 
 jest.mock('@/lib/networkUtils', () => jest.requireActual('@/test-support/mocked-network'));
 

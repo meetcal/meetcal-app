@@ -6,7 +6,7 @@ import { setApiTransportForTests } from "@/test-support/promised-transport";
 import { scheduleResource } from "@/lib/database/schedule-resource";
 import { itemAt } from "@/test-support/checked-access";
 import { subscribeTestUser } from "@/test-support/subscriber";
-import { promised } from "@/lib/effects";
+import { promised } from "@/test-support/promising";
 
 beforeEach(subscribeTestUser);
 

@@ -67,7 +67,7 @@ export function NotificationSettings() {
   const { run, stop } = useLatestRun();
 
   useEffect(() => {
-    void run(
+    run(
       reminderPreference.pipe(
         Effect.catch(loggedAs(false, "Error loading notification settings:")),
         Effect.map((preference) => {

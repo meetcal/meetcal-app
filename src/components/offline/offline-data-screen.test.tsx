@@ -67,7 +67,7 @@ jest.mock("@/contexts/SelectedMeetContext", () => ({
     availableMeets: mockMeets,
     currentMeets: () => mockMeets,
     meetsState: mockMeetsState,
-    refreshAvailableMeets: mockRefreshAvailableMeets,
+    availableMeetsRefreshed: jest.requireActual<typeof import("@/lib/effects")>("@/lib/effects").attempting(() => mockRefreshAvailableMeets()),
     isLoading: false,
   }),
 }));

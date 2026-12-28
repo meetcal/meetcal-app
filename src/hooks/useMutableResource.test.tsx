@@ -5,7 +5,7 @@ import { ResourceCacheEntry } from "@/lib/data/mutable-resource";
 import { createPromisedResource } from "@/test-support/promised-resource";
 import { itemAt } from "@/test-support/checked-access";
 import { flushEffects } from "@/test-support/async";
-import { promised } from "@/lib/effects";
+import { promised } from "@/test-support/promising";
 
 jest.mock("@/lib/networkUtils", () => jest.requireActual("@/test-support/mocked-network"));
 
@@ -57,7 +57,7 @@ describe("useMutableResource", () => {
     const shown = captured!.data;
 
     await act(async () => {
-      await captured!.refresh();
+      await promised(captured!.refreshed);
     });
 
     expect(captured!.data).toBe(shown);
@@ -100,13 +100,13 @@ describe("useMutableResource", () => {
       const { disk, persist, shown } = await showThenClear(kind);
 
       await act(async () => {
-        await captured!.refresh();
+        await promised(captured!.refreshed);
       });
       expect(disk.entry).toEqual({ data: rows, lastUpdatedAt: 2, tag: kind === "tagged" ? '"v1"' : null });
       expect(captured!.data).toBe(shown);
 
       await act(async () => {
-        await captured!.refresh();
+        await promised(captured!.refreshed);
       });
       expect(persist).toHaveBeenCalledTimes(1);
     });
@@ -117,11 +117,11 @@ describe("useMutableResource", () => {
       persist.mockRejectedValueOnce(new Error("SQLITE_FULL"));
 
       await act(async () => {
-        await captured!.refresh();
+        await promised(captured!.refreshed);
       });
       expect(disk.entry).toBeNull();
       await act(async () => {
-        await captured!.refresh();
+        await promised(captured!.refreshed);
       });
 
       expect(disk.entry).toMatchObject({ data: rows, tag: '"v1"' });
@@ -151,7 +151,7 @@ describe("useMutableResource", () => {
     expect(persist).toHaveBeenCalledTimes(1);
 
     await act(async () => {
-      await captured!.refresh();
+      await promised(captured!.refreshed);
     });
 
     expect(persist).toHaveBeenCalledTimes(2);
@@ -191,7 +191,7 @@ describe("useMutableResource", () => {
     expect(persist).toHaveBeenCalledTimes(1);
 
     await act(async () => {
-      await captured!.refresh();
+      await promised(captured!.refreshed);
     });
 
     expect(persist).toHaveBeenCalledTimes(2);
@@ -213,9 +213,9 @@ describe("useMutableResource", () => {
     expect(current()).toBeNull();
 
     fresh = [{ id: "new" }];
-    await act(async () => { await captured!.refresh(); });
+    await act(async () => { await promised(captured!.refreshed); });
     fresh = [];
-    await act(async () => { await captured!.refresh(); });
+    await act(async () => { await promised(captured!.refreshed); });
     expect(current()).toEqual([{ id: "new" }]);
     act(() => tree.unmount());
   });
@@ -439,7 +439,7 @@ describe("useMutableResource", () => {
     shouldFail = false;
     let refreshed: boolean | undefined;
     await act(async () => {
-      refreshed = await captured!.refresh();
+      refreshed = await promised(captured!.refreshed);
     });
     await flushEffects();
 
@@ -467,7 +467,7 @@ describe("useMutableResource", () => {
 
     let refreshed: boolean | undefined;
     await act(async () => {
-      refreshed = await captured!.refresh();
+      refreshed = await promised(captured!.refreshed);
     });
 
     expect(refreshed).toBe(false);

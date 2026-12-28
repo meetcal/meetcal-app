@@ -2,7 +2,7 @@ import * as Effect from 'effect/Effect';
 import * as Latch from 'effect/Latch';
 import * as Scheduler from 'effect/Scheduler';
 
-import { promised } from '@/lib/effects';
+import { promised } from '@/test-support/promising';
 import { flushPromises } from '@/test-support/async';
 import { joined, type Flights } from './flights';
 

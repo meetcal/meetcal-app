@@ -11,7 +11,7 @@ import { deferred, until } from "@/test-support/async";
 import { failNextWriteOf } from "@/test-support/stored";
 import { storeSchedule } from "@/test-support/stored-schedule";
 import type { Meet } from "@/data/types/meet";
-import { promised } from "@/lib/effects";
+import { promised } from "@/test-support/promising";
 
 const mockFetchApiMeets = jest.fn<Promise<Meet[]>, []>();
 const mockBuildRequest = jest.fn();

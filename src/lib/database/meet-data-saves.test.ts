@@ -1,6 +1,7 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { captureClearEpoch } from "@/lib/database/offline-clears";
-import { getMeetWriteGeneration, initStore } from "@/lib/database/offline-store-index";
+import { getMeetWriteGeneration, offlineStoreReady } from "@/lib/database/offline-store-index";
+import { promised } from "@/test-support/promising";
 import { itemAt } from "@/test-support/checked-access";
 import { storeSchedule } from "@/test-support/stored-schedule";
 import { clearStorage, failNextWriteOf, storeItem, storedItem, storedKeys } from "@/test-support/stored";
@@ -15,7 +16,7 @@ jest.mock("@/lib/api/server-clock", () => ({
 describe("offline-store athlete lifting results", () => {
   beforeEach(async () => {
     clearStorage();
-    await initStore();
+    await promised(offlineStoreReady);
   });
 
   it("skips rewriting the roster blob when the payload is unchanged", async () => {
@@ -316,7 +317,7 @@ describe("offline-store athlete lifting results", () => {
 describe("roster freshness stamp", () => {
   beforeEach(async () => {
     clearStorage();
-    await initStore();
+    await promised(offlineStoreReady);
   });
 
   it("is set by roster writes and left alone by schedule writes", async () => {
@@ -354,7 +355,7 @@ describe("schedule sync stamp (#397)", () => {
 
   beforeEach(async () => {
     clearStorage();
-    await initStore();
+    await promised(offlineStoreReady);
   });
 
   it("restamps a checked, unchanged schedule only once the stamp is old enough", async () => {

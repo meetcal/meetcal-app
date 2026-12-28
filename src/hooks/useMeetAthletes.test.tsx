@@ -1,5 +1,5 @@
 import * as Effect from 'effect/Effect';
-import { promised } from '@/lib/effects';
+import { promised } from '@/test-support/promising';
 import React from 'react';
 import { act, create } from 'react-test-renderer';
 import { useSessionAthletes } from './useMeetAthletes';
@@ -72,7 +72,7 @@ it('reports a failed refresh as a load failure after an empty answer', async () 
   expect(current.loadError).toBeNull();
 
   mockFetch.mockRejectedValueOnce(new Error('Request failed'));
-  await act(async () => { await current.refreshAthletes(); });
+  await act(async () => { await promised(current.athletesRefreshed); });
 
   expect(current.athletes).toEqual([]);
   expect(current.loadError).toBe('Request failed');
@@ -107,7 +107,7 @@ it('keeps the cached session athletes when the fresh answer is empty, and does n
   }
   let tree!: ReturnType<typeof create>;
   await act(async () => { tree = create(<Harness />); });
-  await act(async () => { await current.refreshAthletes(); });
+  await act(async () => { await promised(current.athletesRefreshed); });
 
   expect(mockFetch).toHaveBeenCalled();
   expect(current.athletes).toEqual(cached);

@@ -1,7 +1,7 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import type { MeetName } from "@/data/types/meet";
 import { allPackageEtagsCleared, PACKAGE_ETAG_STORAGE_KEY } from "@/lib/database/package-etags";
-import { promised } from "@/lib/effects";
+import { promised } from "@/test-support/promising";
 import { clearStorage, failNextWriteOf, isStored, whileFirstReads } from "@/test-support/stored";
 import { clearPackageEtag, getStoredPackageEtag, savePackageEtag } from "@/test-support/promised";
 

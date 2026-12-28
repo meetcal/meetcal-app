@@ -1,7 +1,7 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { accountDeletionMessage, localUserDataCleared, subscriptionManagementUrl } from "@/lib/account-deletion";
 import { clearAccountDeleted, markAccountDeleted } from "@/lib/deleted-accounts";
-import { promised } from "@/lib/effects";
+import { promised } from "@/test-support/promising";
 import { markSessionPut } from "@/test-support/promised-outbox";
 import { createSavedSessionsCache } from "@/lib/saved-sessions-store";
 import { commitStoredSessions, readStoredSessions } from "@/test-support/promised";

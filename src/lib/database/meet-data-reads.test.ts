@@ -1,5 +1,6 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import { initStore } from "@/lib/database/offline-store-index";
+import { offlineStoreReady } from "@/lib/database/offline-store-index";
+import { promised } from "@/test-support/promising";
 import { storeSchedule } from "@/test-support/stored-schedule";
 import { clearStorage, storeItem } from "@/test-support/stored";
 import { clearMeetData, getMeetData, getMeetSchedule, getMeetLiftingResults } from "@/test-support/promised";
@@ -13,7 +14,7 @@ jest.mock("@/lib/api/server-clock", () => ({
 describe("offline-store corrupt payload handling", () => {
   beforeEach(async () => {
     clearStorage();
-    await initStore();
+    await promised(offlineStoreReady);
   });
 
   it.each([
@@ -68,7 +69,7 @@ describe("when a meet's stored data cannot be read", () => {
 
   beforeEach(async () => {
     clearStorage();
-    await initStore();
+    await promised(offlineStoreReady);
     logged = jest.spyOn(console, "error").mockImplementation(() => {});
   });
 

@@ -1,5 +1,5 @@
 import { createPromisedResource } from "@/test-support/promised-resource";
-import { promised } from "@/lib/effects";
+import { promised } from "@/test-support/promising";
 
 describe("createMutableResource", () => {
   it("persists fresh data when it differs from cached data", async () => {

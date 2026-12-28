@@ -3,7 +3,7 @@ import * as Effect from 'effect/Effect';
 import type { MeetSubmissionBody } from '@/lib/api/meet-submissions-api';
 import { meetSubmissionUploadUrl, meetSubmitted } from '@/lib/api/meet-submissions-api';
 import { MeetCalApiError, reading, type ReadFailure } from '@/lib/api/meetcal-api';
-import { attempting, promised } from '@/lib/effects';
+import { attempting } from '@/lib/effects';
 import {
   fileSentFromDisk,
   meetSubmissionFileUploaded,
@@ -12,7 +12,7 @@ import {
   type PickedFile,
   type UploadAnswer,
 } from '@/lib/meet-submission';
-import { promising } from '@/test-support/promising';
+import { promised, promising } from '@/test-support/promising';
 
 export const generateMeetSubmissionUploadUrl = promising(meetSubmissionUploadUrl);
 export const submitMeet = promising(meetSubmitted);

@@ -9,8 +9,7 @@ import { useScheduleData } from '@/hooks/useScheduleData';
 import { useStartListData } from '@/hooks/useStartListData';
 import * as meetsApi from '@/lib/api/meets-api';
 import { setApiTransportForTests } from '@/test-support/promised-transport';
-import { promising } from '@/test-support/promising';
-import { promised } from '@/lib/effects';
+import { promised, promising } from '@/test-support/promising';
 import { onReconnect } from '@/lib/networkUtils';
 import { SubscriptionUnchecked } from '@/lib/subscription-unchecked';
 import { deferred, flushEffects, until } from '@/test-support/async';
@@ -288,7 +287,7 @@ it('saves the corrected roster with the schedule when the Schedule tab is pulled
   const scheduleTab = renderHook(() => useScheduleData(meet));
   await flushEffects();
   installMeetServer({ schedule: () => publicSchedule(146), roster: () => publicRoster(146) });
-  await act(() => scheduleTab.current.refreshSchedule());
+  await act(() => promised(scheduleTab.current.scheduleRefreshed));
   await flushEffects();
   expect(await snapshot()).toEqual(['11:00 AM', 146, 146]);
 });
@@ -296,7 +295,7 @@ it('saves the corrected roster with the schedule when the Schedule tab is pulled
 it('moves the calendar events to a corrected schedule when the Start List closes while it is being saved', async () => {
   installMeetServer({ schedule: () => publicSchedule(146), roster: () => publicRoster(146) });
   mockMeetEventsMoved.mockClear();
-  let refresh = async () => {};
+  let refresh = () => {};
   function StartList() {
     const list = useStartListData(meet);
     useEffect(() => {
@@ -318,7 +317,7 @@ it('moves the calendar events to a corrected schedule when the Start List closes
     return write(key, value);
   });
   try {
-    act(() => void refresh());
+    act(() => refresh());
     await act(() => until(() => isWriting));
     act(() => screen.unmount());
     disk.resolve();
@@ -995,7 +994,7 @@ it.each([
   const early = deferred<ReturnType<typeof publicSchedule>>();
   const answers = [early.promise];
   installMeetServer({ schedule: () => answers.shift() ?? publicSchedule(143), roster: () => publicRoster(143) });
-  act(() => void scheduleTab.current.refreshSchedule());
+  act(() => void promised(scheduleTab.current.scheduleRefreshed));
   await flushEffects();
   await clearMeetData(meet);
   early.resolve(publicSchedule(143));
@@ -1003,7 +1002,7 @@ it.each([
   await flushEffects();
   expect(scheduleTab.current.schedule).toHaveLength(1);
   expect(await snapshot()).toEqual([undefined, undefined, undefined]);
-  await act(() => scheduleTab.current.refreshSchedule());
+  await act(() => promised(scheduleTab.current.scheduleRefreshed));
   expect((await snapshot())[0]).toBe('9:00 AM');
 });
 
@@ -1068,7 +1067,7 @@ it('asks for a session again when its meet is removed while the first request is
   await act(() => clearMeetData(browsed));
   let refreshed = Promise.resolve(false);
   act(() => {
-    refreshed = session.current.refreshAthletes();
+    refreshed = promised(session.current.athletesRefreshed);
   });
   await flushEffects();
   await act(async () => {

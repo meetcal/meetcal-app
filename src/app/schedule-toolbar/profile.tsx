@@ -70,7 +70,7 @@ export default function ProfileScreen() {
   const [isSigningOut, setIsSigningOut] = useState(false);
   const signOutInFlight = useRef(false);
   const insets = useSafeAreaInsets();
-  const { currentMeets, forceSync, refreshAvailableMeets } = useSelectedMeet();
+  const { currentMeets, selectedMeetSynced, availableMeetsRefreshed } = useSelectedMeet();
 
   useEffect(() => {
     devLog("[Profile] Mounted", { pathname, userId: user?.id });
@@ -153,7 +153,7 @@ export default function ProfileScreen() {
 
     setIsClearingCache(true);
     Effect.runFork(
-      cachedMeetDataCleared({ currentMeets, refreshAvailableMeets, refreshSelectedMeet: forceSync }).pipe(
+      cachedMeetDataCleared({ currentMeets, availableMeetsRefreshed, selectedMeetSynced }).pipe(
         Effect.map((outcome) => showToast(clearCacheToast(outcome))),
         bugsAsFailures,
         Effect.catch(failureToasted("Error clearing cache:", "Failed to clear cache. Please try again.")),

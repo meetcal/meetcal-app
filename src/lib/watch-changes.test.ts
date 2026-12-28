@@ -1,4 +1,5 @@
-import { attempting, promised } from "@/lib/effects";
+import { attempting } from "@/lib/effects";
+import { promised } from "@/test-support/promising";
 import type { SavedSession } from "@/lib/saved-sessions-store";
 import type { SessionEditTimes } from "@/lib/session-edit-times";
 import { parseWatchChanges, watchChangeApplied, watchChangesApplied, type WatchChangeDeps } from "@/lib/watch-changes";

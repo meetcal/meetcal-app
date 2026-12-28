@@ -4,7 +4,7 @@ import * as Fiber from "effect/Fiber";
 import type { AthleteBests, AthleteMeetResult, LiftResult } from "@/data/types/athletes";
 import type { BestsOwner } from "@/lib/athletes";
 import type { SavedBests } from "@/lib/database/athlete-bests-store";
-import { promised } from "@/lib/effects";
+import { promised } from "@/test-support/promising";
 import { compareStartListAthletes } from "@/lib/start-list-utils";
 import { itemAt } from "@/test-support/checked-access";
 import { bestsByOwner } from "@/test-support/athlete-bests";

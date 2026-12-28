@@ -1,7 +1,8 @@
 import { cacheAuthState, clearAuthCache, getCachedAuthState } from "@/test-support/promised-auth";
 import { mockIsNetworkAvailable } from "@/test-support/mocked-network";
 import { deferred } from "@/test-support/async";
-import { attempting, promised } from "@/lib/effects";
+import { attempting } from "@/lib/effects";
+import { promised } from "@/test-support/promising";
 import {
   authHintForDisplay,
   latestAuthHint,

@@ -6,7 +6,7 @@ import { calculateInitialPage } from "@/utils/dateTime";
 import { packagePairRefreshed } from "@/lib/database/meet-package-pair";
 import { captureClearEpoch } from "@/lib/database/offline-clears";
 import { scheduleResource } from "@/lib/database/schedule-resource";
-import { bugsAsFailures, promised } from "@/lib/effects";
+import { bugsAsFailures } from "@/lib/effects";
 import { logged } from "@/lib/device-storage";
 import { useMutableResource } from "@/hooks/useMutableResource";
 import type { ResourceSource } from "@/lib/data/mutable-resource";
@@ -18,7 +18,8 @@ interface UseScheduleDataReturn {
   refreshError: string | null;
   initialScrollIndex: number;
   source: ResourceSource | null;
-  refreshSchedule: () => Promise<void>;
+  scheduleRefreshed: Effect.Effect<void>;
+  refreshSchedule: () => void;
 }
 
 export function useScheduleData(
@@ -43,15 +44,18 @@ export function useScheduleData(
     initialData: emptySchedule,
   });
 
-  const refreshSchedule = useCallback(() => {
-    if (selectedMeet) {
-      Effect.runFork(packagePairRefreshed(selectedMeet, captureClearEpoch()).pipe(
+  const scheduleRefreshed = useMemo(() => {
+    const pairRefreshed = (meet: MeetName) =>
+      Effect.suspend(() => packagePairRefreshed(meet, captureClearEpoch())).pipe(
         bugsAsFailures,
         Effect.catch(logged("Could not refresh the downloaded schedule and roster", "warn")),
-      ));
-    }
-    return promised(refreshed.pipe(Effect.asVoid));
+      );
+    const pairStarted = selectedMeet
+      ? Effect.forkDetach(pairRefreshed(selectedMeet), { startImmediately: true })
+      : Effect.void;
+    return pairStarted.pipe(Effect.andThen(refreshed), Effect.asVoid);
   }, [refreshed, selectedMeet]);
+  const refreshSchedule = useCallback((): void => void Effect.runPromise(scheduleRefreshed), [scheduleRefreshed]);
 
   const initialScrollIndex = useMemo(() => {
     if (!schedule.length) return 0;
@@ -65,6 +69,7 @@ export function useScheduleData(
     refreshError,
     initialScrollIndex,
     source,
+    scheduleRefreshed,
     refreshSchedule,
   };
 }

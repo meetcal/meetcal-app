@@ -1,6 +1,6 @@
 import { awaitServerClock, getServerClockSample, getTrustedNow, MAX_PLAUSIBLE_CLOCK_SKEW_MS, SERVER_CLOCK_DECISION_GRACE_MS, SERVER_CLOCK_RESAMPLE_MS } from '@/lib/api/server-clock';
 import { MeetCalApiError, requested } from '@/lib/api/meetcal-api';
-import { promised } from '@/lib/effects';
+import { promised } from '@/test-support/promising';
 import { answer, apiFailure, installTransport } from '@/test-support/recording-transport';
 import { isolateApiTests } from '@/test-support/api-test-state';
 import { deferred, flushPromises } from '@/test-support/async';

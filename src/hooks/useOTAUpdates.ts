@@ -205,13 +205,13 @@ export function useOTAUpdates(): OTAUpdateState & OTAUpdateActions {
   useEffect(() => {
     if (Platform.OS === 'web') return;
 
-    void run(updateChecked);
+    run(updateChecked);
     const subscription = AppState.addEventListener('change', (nextAppState) => {
       if (nextAppState !== 'active') return;
       const now = Date.now();
       if (now - lastForegroundCheckRef.current < FOREGROUND_CHECK_THROTTLE_MS) return;
       lastForegroundCheckRef.current = now;
-      void run(updateChecked);
+      run(updateChecked);
     });
 
     return () => {

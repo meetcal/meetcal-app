@@ -10,8 +10,8 @@ import { useFilterState } from "@/hooks/useFilterState";
 import { useMutableResource } from "@/hooks/useMutableResource";
 import { useWSOAgeGroups } from "@/hooks/useWSOAgeGroups";
 import {
-  readRememberedWso,
-  rememberWso,
+  rememberedWso,
+  wsoRemembered,
   wsoListResource,
   wsoRecordsResource,
   wsoToShow,
@@ -25,6 +25,9 @@ import {
   WeightClassRecord,
 } from "@/types/records";
 import { WsoRecordsFilters } from "@/types/wso-records";
+import { bugsAsFailures } from "@/lib/effects";
+import { loggedAs } from "@/lib/device-storage";
+import * as Effect from "effect/Effect";
 import { Stack } from "expo-router";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { StyleSheet } from "react-native";
@@ -88,20 +91,17 @@ function WSORecordsScreenContent() {
   const pickedInItsPlace = useRef<string | null>(null);
   const [remembered, setRemembered] = useState<{ wso: string | null } | null>(null);
   useEffect(() => {
-    let cancelled = false;
-    readRememberedWso()
-      .then((wso) => {
-        if (!cancelled) setRemembered({ wso });
-      })
-      .catch((error) => {
-        console.warn("Could not read the remembered WSO", error);
-        if (cancelled) return;
-        rememberedIsUnread.current = true;
-        setRemembered({ wso: null });
-      });
-    return () => {
-      cancelled = true;
-    };
+    const read = Effect.runFork(
+      rememberedWso.pipe(
+        bugsAsFailures,
+        Effect.tapError(() => Effect.sync(() => {
+          rememberedIsUnread.current = true;
+        })),
+        Effect.catch(loggedAs(null, "Could not read the remembered WSO", "warn")),
+        Effect.map((wso) => setRemembered({ wso })),
+      ),
+    );
+    return () => read.interruptUnsafe();
   }, []);
 
   useEffect(() => {
@@ -115,7 +115,7 @@ function WSORecordsScreenContent() {
   useEffect(() => {
     if (!filters.wso || filters.wso === pickedInItsPlace.current) return;
     pickedInItsPlace.current = null;
-    void rememberWso(filters.wso);
+    Effect.runFork(wsoRemembered(filters.wso));
   }, [filters.wso]);
 
   const { ageGroupsByWSO, requestAgeGroups } = useWSOAgeGroups(filters.wso);

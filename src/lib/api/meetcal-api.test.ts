@@ -17,7 +17,7 @@ import { freshAnswer } from '@/test-support/fresh-answer';
 import { athleteRow, meetRow, resultRow } from '@/test-support/wire-rows';
 import { deferred } from '@/test-support/async';
 import { setConnected } from '@/test-support/network';
-import { promised } from '@/lib/effects';
+import { promised } from '@/test-support/promising';
 import { fetchAccessPass, refreshServerEntitlement, issueSiriToken, revokeApiToken, deleteSavedSession, deleteSavedSessions, fetchApiAdaptiveRecords, fetchApiAthletes, fetchApiAthletesWithSession, fetchApiClubMeets, fetchApiClubMeetStats, fetchApiClubNamesTagged, fetchApiIntlRankingsTagged, fetchApiMeetByName, fetchApiMeetPackageConditional, fetchApiMeets, fetchApiNationalRankingsTagged, fetchApiQualifyingTotalsTagged, fetchApiRecentResultsByNames, fetchApiRecords, fetchApiResultsByNames, fetchApiSchedule, fetchApiStandardsTagged, fetchApiWsoAgeGroups, fetchApiWsoListTagged, fetchApiWsoRecordsTagged, fetchApiYearBestsByNames, fetchSavedSessions, fetchUserPreferences, patchAutoUnsavePreference, putSavedSession, searchApi } from '@/test-support/promised';
 import { loadAccessPass, setAccessPassSource } from '@/test-support/promised-pass';
 

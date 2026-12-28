@@ -1,14 +1,16 @@
+import * as Effect from "effect/Effect";
 import React from "react";
 import { act } from "react-test-renderer";
 
+import { attempting } from "@/lib/effects";
 import { usePullToRefresh } from "@/hooks/usePullToRefresh";
 import { deferred } from "@/test-support/async";
-import { renderTree } from "@/test-support/render";
+import { renderHook, renderTree } from "@/test-support/render";
 
 let pull!: ReturnType<typeof usePullToRefresh>;
 
 function Harness({ refresh, meet = null }: { refresh: () => Promise<unknown>; meet?: string | null }) {
-  const value = usePullToRefresh(refresh, meet);
+  const value = usePullToRefresh(attempting(refresh), meet);
   React.useEffect(() => {
     pull = value;
   });
@@ -22,8 +24,8 @@ it("spins from the pull until its refresh ends, and ignores a second pull meanwh
   expect(pull.refreshing).toBe(false);
 
   await act(async () => {
-    void pull.onRefresh();
-    void pull.onRefresh();
+    pull.onRefresh();
+    pull.onRefresh();
   });
   expect(pull.refreshing).toBe(true);
   expect(refresh).toHaveBeenCalledTimes(1);
@@ -40,13 +42,13 @@ it("starts clean on another meet, and the first meet's answer does not stop its 
   const second = deferred<void>();
   const tree = renderTree(<Harness refresh={() => first.promise} meet="Meet A" />);
   await act(async () => {
-    void pull.onRefresh();
+    pull.onRefresh();
   });
   act(() => tree.update(<Harness refresh={() => second.promise} meet="Meet B" />));
   expect(pull.refreshing).toBe(false);
 
   await act(async () => {
-    void pull.onRefresh();
+    pull.onRefresh();
   });
   expect(pull.refreshing).toBe(true);
   await act(async () => {
@@ -65,10 +67,24 @@ it("stops spinning when the refresh fails", async () => {
   const failure = new Error("no answer");
   const tree = renderTree(<Harness refresh={() => Promise.reject(failure)} />);
   await act(async () => {
-    await pull.onRefresh();
+    pull.onRefresh();
   });
   expect(pull.refreshing).toBe(false);
   expect(error).toHaveBeenCalledWith("Pull to refresh failed:", failure);
   error.mockRestore();
   act(() => tree.unmount());
+});
+
+it("stops spinning when a bug stops the refresh, and can be pulled again", async () => {
+  const error = jest.spyOn(console, "error").mockImplementation(() => {});
+  const bug = new TypeError("bug");
+  const refresh = jest.fn();
+  const refreshed = Effect.sync(refresh).pipe(Effect.andThen(Effect.die(bug)));
+  const hook = renderHook(() => usePullToRefresh(refreshed));
+  await act(async () => hook.current.onRefresh());
+  expect(hook.current.refreshing).toBe(false);
+  expect(error).toHaveBeenCalledWith("Pull to refresh failed:", bug);
+  await act(async () => hook.current.onRefresh());
+  expect(refresh).toHaveBeenCalledTimes(2);
+  error.mockRestore();
 });

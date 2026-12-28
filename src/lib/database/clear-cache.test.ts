@@ -7,11 +7,11 @@ import {
   getOfflineActivity,
   resetOfflineActivityForTests,
 } from "@/lib/database/offline-activity";
-import { cachedMeetDataCleared, clearCacheToast } from "@/lib/database/clear-cache";
-import { promising } from "@/test-support/promising";
+import { cachedMeetDataCleared, clearCacheToast, type ClearCacheDeps } from "@/lib/database/clear-cache";
 import { MEETS_LIST_CACHE_KEY, meetsListSaved } from "@/lib/database/meets-list-cache";
 import { withDownloadDates } from "@/lib/database/meet-downloads-registry";
-import { promised } from "@/lib/effects";
+import { attempting } from "@/lib/effects";
+import { promised } from "@/test-support/promising";
 import { BROWSE_CACHE_KEYS } from "@/lib/database/offline-cache";
 import { PACKAGE_ETAG_STORAGE_KEY } from "@/lib/database/package-etags";
 import * as Effect from "effect/Effect";
@@ -41,9 +41,19 @@ async function seedDownloads(): Promise<void> {
   await AsyncStorage.setItem(HISTORY_KEY, "blob");
 }
 
-const clearCachedMeetData = promising(cachedMeetDataCleared);
+type PromisedDeps = Pick<ClearCacheDeps, "currentMeets"> & {
+  refreshAvailableMeets: () => Promise<void>;
+  refreshSelectedMeet: () => Promise<void>;
+};
 
-function deps(overrides: Partial<Parameters<typeof clearCachedMeetData>[0]> = {}) {
+const clearCachedMeetData = ({ refreshAvailableMeets, refreshSelectedMeet, currentMeets }: PromisedDeps) =>
+  promised(cachedMeetDataCleared({
+    currentMeets,
+    availableMeetsRefreshed: attempting(refreshAvailableMeets),
+    selectedMeetSynced: attempting(refreshSelectedMeet),
+  }));
+
+function deps(overrides: Partial<PromisedDeps> = {}) {
   return {
     refreshAvailableMeets: jest.fn(async () => {}),
     refreshSelectedMeet: jest.fn(async () => {}),

@@ -11,7 +11,7 @@ import {
   widgetSource,
   type DataWidgetRefreshDeps,
 } from "@/lib/data-widgets-refresh";
-import { attempting, promised } from "@/lib/effects";
+import { attempting } from "@/lib/effects";
 import type { MutableResource } from "@/lib/data/mutable-resource";
 import {
   buildLockedDataWidgetPayloads,
@@ -22,7 +22,7 @@ import {
 } from "@/utils/dataWidgets";
 import type { InstalledDataWidgets } from "@/utils/installedDataWidgets";
 import { flushPromises } from "@/test-support/async";
-import { promising } from "@/test-support/promising";
+import { promised, promising } from "@/test-support/promising";
 import { itemAt } from "@/test-support/checked-access";
 import { qualifyingTotalsResource } from "@/lib/database/fetch-qualifying-totals";
 import { standardsResource } from "@/lib/database/fetch-standards";

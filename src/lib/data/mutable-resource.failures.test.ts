@@ -3,7 +3,8 @@ import * as Fiber from "effect/Fiber";
 
 import { createMutableResource, type ResourceCacheEntry, type TaggedFresh } from "@/lib/data/mutable-resource";
 import { createPromisedResource, type PromisedConfig } from "@/test-support/promised-resource";
-import { promised, thrownError } from "@/lib/effects";
+import { thrownError } from "@/lib/effects";
+import { promised } from "@/test-support/promising";
 import { deferred, flushPromises } from "@/test-support/async";
 
 type Rows = { rows: number[] };

@@ -1,3 +1,4 @@
+import * as Effect from "effect/Effect";
 import React from "react";
 import { StyleSheet } from "react-native";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
@@ -33,7 +34,8 @@ function state(overrides: Partial<UseMeetAthletesReturn> = {}): UseMeetAthletesR
     isRefreshing: false,
     loadError: null,
     refreshError: null,
-    refreshAthletes: jest.fn(async () => true),
+    athletesRefreshed: Effect.succeed(true),
+    refreshAthletes: jest.fn(),
     ...overrides,
   };
 }

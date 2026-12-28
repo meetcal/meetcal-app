@@ -4,8 +4,10 @@ import { ThemedText } from "@/components/ui/ThemedText";
 import { useAppColors } from "@/hooks/useAppColors";
 import { UPCOMING_MEETS_MONTHS_RANGE } from "@/hooks/useUpcomingMeets";
 import { MeetSelectionModalProps } from "@/types/schedule";
+import { bugsReported } from "@/lib/effects";
 import { lightImpact } from "@/lib/haptics";
 import { noMeetsMessage } from "@/lib/meets-list-state";
+import * as Effect from "effect/Effect";
 import { useState } from "react";
 import {
   Pressable,
@@ -27,17 +29,16 @@ export function MeetSelectionModal({
   const colors = useAppColors();
   const [isSelecting, setIsSelecting] = useState(false);
 
-  const handleSelectMeet = async (meetName: string) => {
+  const handleSelectMeet = (meetName: string) => {
     if (isSelecting) return;
     lightImpact();
     setIsSelecting(true);
-    try {
-      await onSelectMeet(meetName);
-    } catch (error) {
-      console.error("Failed to select meet:", error);
-    } finally {
-      setIsSelecting(false);
-    }
+    Effect.runFork(
+      onSelectMeet(meetName).pipe(
+        bugsReported("Failed to select meet:"),
+        Effect.ensuring(Effect.sync(() => setIsSelecting(false))),
+      ),
+    );
   };
 
   return (

@@ -1,4 +1,4 @@
-import { promised } from '@/lib/effects';
+import { promised } from '@/test-support/promising';
 import { deferred, flushPromises } from '@/test-support/async';
 
 type Options = { before_send: (event: unknown) => unknown };

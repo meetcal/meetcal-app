@@ -40,7 +40,7 @@ export function AndroidCalendarSetting() {
   const { run, stop } = useLatestRun();
 
   useEffect(() => {
-    void run(
+    run(
       preferredCalendar.pipe(
         bugsAsFailures,
         Effect.catch(loggedAs(null, "Profile: failed to load preferred Android calendar")),
