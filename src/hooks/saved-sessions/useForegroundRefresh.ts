@@ -1,9 +1,10 @@
+import * as Effect from 'effect/Effect';
 import { useEffect, useRef } from 'react';
 import { AppState } from 'react-native';
 
-export function useForegroundRefresh(enabled: boolean, refresh: () => Promise<unknown>): void {
-  const refreshRef = useRef(refresh);
-  refreshRef.current = refresh;
+export function useForegroundRefresh(enabled: boolean, refreshed: Effect.Effect<void>): void {
+  const refreshedRef = useRef(refreshed);
+  refreshedRef.current = refreshed;
   useEffect(() => {
     if (!enabled) return;
     let previous: string | null | undefined = AppState.currentState;
@@ -11,9 +12,7 @@ export function useForegroundRefresh(enabled: boolean, refresh: () => Promise<un
       const wasActive = previous === 'active';
       previous = state;
       if (state !== 'active' || wasActive) return;
-      void refreshRef.current().catch((error: unknown) => {
-        console.error('Saved sessions: foreground refresh failed', error);
-      });
+      Effect.runFork(refreshedRef.current);
     });
     return () => subscription.remove();
   }, [enabled]);

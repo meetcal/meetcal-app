@@ -144,7 +144,7 @@ export const boundedCacheEntry = Effect.fnUntraced(function* <T>(cacheKey: strin
 export const boundedCacheKeys = (cacheKey: string) =>
   readEntryIfPossible(cacheKey).pipe(Effect.map((entry) => readBoundedRecords(entry).map((r) => r.key)));
 
-const inCacheTurn = <A, E>(cacheKey: string, work: Effect.Effect<A, E>) => inTurn((task) => browseCacheWrites(cacheKey, task), work);
+const inCacheTurn = <A, E>(cacheKey: string, work: Effect.Effect<A, E>) => inTurn(browseCacheWrites(cacheKey), work);
 
 const boundedEntryWritten = Effect.fnUntraced(function* <T>(cacheKey: string, entryKey: string, data: T, maxEntries: number, tag: string | null) {
   const lastSynced = Date.now();

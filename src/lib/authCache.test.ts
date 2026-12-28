@@ -318,6 +318,25 @@ describe("auth cache", () => {
     expect(mockStore.has("auth_state_cache")).toBe(true);
   });
 
+  it("reads no hint for an account whose sign-out waits behind the read", async () => {
+    mockWriteDelayMs = () => 5;
+    jest.requireMock("expo-secure-store").deleteItemAsync.mockImplementationOnce(async (key: string) => {
+      await mockWait(5);
+      mockStore.delete(key);
+    });
+    const signingIn = cacheAuthState(true, "user-1");
+    const reading = getCachedAuthState();
+    const signingOut = clearAuthCache();
+    await signingIn;
+    mockWriteDelayMs = () => 0;
+
+    await expect(reading).resolves.toBeNull();
+    await signingOut;
+    expect(latestAuthHint.value).toBeNull();
+    await cacheAuthState(true, "user-1");
+    expect(mockStore.has("auth_state_cache")).toBe(true);
+  });
+
   it("expires signed-in hints after seven days even while offline", async () => {
     mockIsNetworkAvailable.mockResolvedValue(false);
     mockStore.set("auth_state_cache", JSON.stringify({

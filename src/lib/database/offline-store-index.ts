@@ -24,7 +24,7 @@ export interface OfflineStore {
 
 const storeWrites = createWriteChain();
 
-const meetDataWriteChain = createKeyedWriteChain();
+const meetDataWrites = createKeyedWriteChain();
 
 const meetWriteGenerations = new Map<string, number>();
 
@@ -32,16 +32,10 @@ function bumpMeetWriteGeneration(meetId: string): void {
   meetWriteGenerations.set(meetId, (meetWriteGenerations.get(meetId) ?? 0) + 1);
 }
 
-function meetDataWrites<T>(meetId: string, task: () => Promise<T>): Promise<T> {
-  bumpMeetWriteGeneration(meetId);
-  const run = meetDataWriteChain(meetId, task);
-  const settle = () => bumpMeetWriteGeneration(meetId);
-  run.then(settle, settle);
-  return run;
-}
-
-export const inMeetTurn = <A, E>(meetId: string, work: Effect.Effect<A, E>): Effect.Effect<A, E> =>
-  inTurn((task) => meetDataWrites(meetId, task), work);
+export const inMeetTurn = <A, E>(meetId: string, work: Effect.Effect<A, E>): Effect.Effect<A, E> => {
+  const generationBumped = Effect.sync(() => bumpMeetWriteGeneration(meetId));
+  return generationBumped.pipe(Effect.andThen(inTurn(meetDataWrites(meetId), work.pipe(Effect.ensuring(generationBumped)))));
+};
 
 const storeUpdated = Effect.fnUntraced(function* (mutate: (store: OfflineStore) => void) {
   const store = parseStore(yield* storedText(STORE_KEY));

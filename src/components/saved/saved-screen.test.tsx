@@ -9,7 +9,8 @@ import { showToast } from "@/lib/toast";
 import { flushEffects } from "@/test-support/async";
 import { renderTree } from "@/test-support/render";
 
-const mockResetAllSessions = jest.fn(async () => true);
+const mockLoadSessions = jest.fn(async () => undefined);
+const mockResetAllSessions = jest.fn(async (_meet?: string) => true);
 let mockSavedSessions: SavedSession[] = [];
 let mockIsLoading = false;
 jest.mock("@/contexts/SavedSessionsContext", () => ({
@@ -18,8 +19,8 @@ jest.mock("@/contexts/SavedSessionsContext", () => ({
     isLoading: mockIsLoading,
     authExpired: false,
     syncFailed: false,
-    loadSavedSessions: jest.fn(async () => undefined),
-    resetAllSessions: mockResetAllSessions,
+    sessionsLoaded: jest.requireActual<typeof import("@/lib/effects")>("@/lib/effects").attempting(mockLoadSessions),
+    sessionsReset: (meet?: string) => jest.requireActual<typeof import("@/lib/effects")>("@/lib/effects").attempting(() => mockResetAllSessions(meet)),
   }),
 }));
 
@@ -148,8 +149,12 @@ describe("Saved tab", () => {
     expect(tree.root.findAllByProps({ testID: "atlas-hook-app_coach_view" })).toHaveLength(0);
   });
 
-  it("asks to reset offline, with no Clerk user, and resets through the hook (#287)", async () => {
+  it.each([
+    [true, { type: "success", message: "All saved sessions for this meet have been reset." }],
+    [false, { type: "error", message: "Failed to reset saved sessions." }],
+  ])("asks to reset offline, with no Clerk user, resets through the hook (#287) and says how it went (%s)", async (isReset, toast) => {
     const alert = jest.spyOn(Alert, "alert").mockImplementation(() => {});
+    mockResetAllSessions.mockResolvedValueOnce(isReset);
     await render();
 
     await act(async () => {
@@ -157,11 +162,21 @@ describe("Saved tab", () => {
     });
 
     expect(alert).toHaveBeenCalledTimes(1);
-    const buttons = itemAt(alert.mock.calls, 0)[2] as { text: string; onPress?: () => Promise<void> }[];
+    const buttons = itemAt(alert.mock.calls, 0)[2];
     await act(async () => {
-      await buttons.find((button) => button.text === "Reset")!.onPress!();
+      buttons?.find((button) => button.text === "Reset")?.onPress?.();
     });
     expect(mockResetAllSessions).toHaveBeenCalledWith("Ended Meet");
+    expect(showToast).toHaveBeenLastCalledWith(toast);
+  });
+
+  it("loads the list when the tab is opened and again on each pull", async () => {
+    const tree = await render();
+    expect(mockLoadSessions).toHaveBeenCalledTimes(1);
+
+    const { refreshControl } = tree.root.find((node) => node.props.refreshControl !== undefined).props;
+    await act(async () => refreshControl.props.onRefresh());
+    expect(mockLoadSessions).toHaveBeenCalledTimes(2);
   });
 
   it("says the schedule could not load instead of calling the sessions untimed", async () => {

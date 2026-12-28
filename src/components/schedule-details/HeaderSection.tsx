@@ -8,6 +8,7 @@ import { useAppColors } from "@/hooks/useAppColors";
 import { useRequirePremium } from "@/hooks/useRequirePremium";
 import { hasCalendarTimes } from "@/lib/calendar-export";
 import { reviewRequestedAfterFirstSave } from "@/lib/review-prompt";
+import type { SavedSession } from "@/lib/saved-sessions-store";
 import { DaySchedule, Session } from "@/types/schedule";
 import { HeaderSectionProps } from "@/types/schedule-details";
 import { CalendarDestinationPickerModal } from "@/components/calendar/CalendarDestinationPickerModal";
@@ -38,7 +39,7 @@ const HeaderSection: React.FC<HeaderSectionProps> = ({
 }) => {
   const router = useRouter();
   const colors = useAppColors();
-  const { saveSession, removeSession, isSessionSaved } = useSavedSessions();
+  const { sessionSaved, sessionRemoved, isSessionSaved } = useSavedSessions();
   const { meetDetails, availableMeets } = useSelectedMeet();
   const { requirePremium, requireCalendarExport, requireAuth, access } = useRequirePremium();
   const isSubscribed = access === "granted";
@@ -69,7 +70,21 @@ const HeaderSection: React.FC<HeaderSectionProps> = ({
     platform,
   });
 
-  const handleSavePress = async () => {
+  const removalShown = Effect.map(sessionRemoved(sessionId), (removed) => {
+    if (removed) showSaveAlert("remove");
+    else showToast({ type: "error", message: "Failed to remove saved session. Please try again." });
+  });
+
+  const saveShown = Effect.fnUntraced(function* (session: SavedSession) {
+    if (!(yield* sessionSaved(session))) {
+      showToast({ type: "error", message: "Failed to save session. Please try again." });
+      return;
+    }
+    showSaveAlert("save");
+    yield* reviewRequestedAfterFirstSave;
+  });
+
+  const handleSavePress = () => {
     const isAllowed = requireAuth({
       feature: "save-session",
       message: "Sign in to save sessions and sync them across your devices.",
@@ -78,15 +93,7 @@ const HeaderSection: React.FC<HeaderSectionProps> = ({
     if (!isAllowed) return;
 
     if (isSaved) {
-      const removed = await removeSession(sessionId);
-      if (!removed) {
-        showToast({
-          type: "error",
-          message: "Failed to remove saved session. Please try again.",
-        });
-        return;
-      }
-      showSaveAlert("remove");
+      Effect.runFork(removalShown);
     } else {
       const sessionDay = currentSchedule.find((day: DaySchedule) =>
         day.sessions.some((s: Session) => s.number === parseInt(sessionNumber)),
@@ -101,7 +108,7 @@ const HeaderSection: React.FC<HeaderSectionProps> = ({
         return;
       }
 
-      const saved = await saveSession({
+      Effect.runFork(saveShown({
         id: sessionId,
         sessionNumber: Number(sessionNumber),
         platform: platform,
@@ -111,16 +118,7 @@ const HeaderSection: React.FC<HeaderSectionProps> = ({
         date: sessionDay.fullDate,
         athleteNames: athleteName ? [athleteName] : undefined,
         meet: meet,
-      });
-      if (!saved) {
-        showToast({
-          type: "error",
-          message: "Failed to save session. Please try again.",
-        });
-        return;
-      }
-      showSaveAlert("save");
-      Effect.runFork(reviewRequestedAfterFirstSave);
+      }));
     }
   };
 

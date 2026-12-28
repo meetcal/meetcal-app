@@ -17,8 +17,10 @@ import { useRequirePremium } from "@/hooks/useRequirePremium";
 import { usePullToRefresh } from "@/hooks/usePullToRefresh";
 import { useSavedScheduleLookup } from "@/hooks/saved-sessions/useSavedScheduleLookup";
 import { calendarSessionsFromSaved } from "@/lib/calendar-export";
+import { promised } from "@/lib/effects";
 import { countSessionsOutsideMeet, savedTabMeetNames } from "@/lib/saved-sessions-list";
 import type { SavedSession } from "@/lib/saved-sessions-store";
+import * as Effect from "effect/Effect";
 import { useFocusEffect, useNavigation, useRouter } from "expo-router";
 import React, {
   useCallback,
@@ -47,8 +49,8 @@ export default function SavedScreen() {
     isLoading,
     authExpired,
     syncFailed,
-    loadSavedSessions,
-    resetAllSessions,
+    sessionsLoaded,
+    sessionsReset,
   } = useSavedSessions();
   const { selectedMeet, availableMeets, meetDetails } = useSelectedMeet();
   const allowedMeetNames = useMemo(
@@ -67,15 +69,15 @@ export default function SavedScreen() {
   useEffect(() => {
     if (!isLoading) setHasLoadedOnce(true);
   }, [isLoading]);
-  const loadSavedSessionsRef = React.useRef(loadSavedSessions);
+  const sessionsLoadedRef = React.useRef(sessionsLoaded);
 
   useEffect(() => {
-    loadSavedSessionsRef.current = loadSavedSessions;
-  }, [loadSavedSessions]);
+    sessionsLoadedRef.current = sessionsLoaded;
+  }, [sessionsLoaded]);
 
   useFocusEffect(
     useCallback(() => {
-      void loadSavedSessionsRef.current();
+      Effect.runFork(sessionsLoadedRef.current);
     }, []),
   );
 
@@ -96,23 +98,25 @@ export default function SavedScreen() {
         {
           text: "Reset",
           style: "destructive",
-          onPress: async () => {
-            const reset = await resetAllSessions(selectedMeet ?? undefined);
-            if (reset) {
-              showToast({
-                type: "success",
-                message: selectedMeet
-                  ? "All saved sessions for this meet have been reset."
-                  : "All saved sessions have been reset.",
-              });
-            } else {
-              showToast({ type: "error", message: "Failed to reset saved sessions." });
-            }
+          onPress: () => {
+            const resetShown = Effect.map(sessionsReset(selectedMeet ?? undefined), (reset) => {
+              if (reset) {
+                showToast({
+                  type: "success",
+                  message: selectedMeet
+                    ? "All saved sessions for this meet have been reset."
+                    : "All saved sessions have been reset.",
+                });
+              } else {
+                showToast({ type: "error", message: "Failed to reset saved sessions." });
+              }
+            });
+            Effect.runFork(resetShown);
           },
         },
       ],
     );
-  }, [requireAuth, resetAllSessions, selectedMeet]);
+  }, [requireAuth, sessionsReset, selectedMeet]);
 
   const meetZone = useMeetZone(meetDetails);
 
@@ -161,7 +165,8 @@ export default function SavedScreen() {
     exportToCalendar(sessions, { skipped });
   }, [requireCalendarExport, filteredSessions, isSchedulesLoading, scheduleLoadError, sessionLookupByMeet, allowedMeetNames, exportToCalendar]);
 
-  const { refreshing, onRefresh } = usePullToRefresh(loadSavedSessions);
+  const loadSessions = useCallback(() => promised(sessionsLoaded), [sessionsLoaded]);
+  const { refreshing, onRefresh } = usePullToRefresh(loadSessions);
 
   const handleSessionPress = useCallback(
     (session: SavedSession) => {

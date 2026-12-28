@@ -5,6 +5,7 @@ import { AppState, type AppStateStatus } from "react-native";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
 
 import { useWatchSync, WATCH_SNAPSHOT_DEBOUNCE_MS } from "@/hooks/useWatchSync";
+import { attempting } from "@/lib/effects";
 import type { SavedSession } from "@/lib/saved-sessions-store";
 import { deferred } from "@/test-support/async";
 import { recordSessionEdits } from "@/test-support/promised";
@@ -31,14 +32,14 @@ const removal: WatchChange = {
   changed_at_ms: 1_000,
 };
 
-const mockRemoveSession = jest.fn(async () => true);
+const mockRemoveSession = jest.fn(async (..._asked: [string, { editedAtMs: number }]) => true);
 const saved = {
   userId: "user_1" as string | null,
   isUserConfirmed: true,
   savedSessions: [session],
   isLoading: false,
-  saveSession: jest.fn(async () => true),
-  removeSession: mockRemoveSession,
+  sessionSaved: jest.fn(),
+  sessionRemoved: (...asked: Parameters<typeof mockRemoveSession>) => attempting(() => mockRemoveSession(...asked)),
 };
 const meet = {
   selectedMeet: MEET as string | null,

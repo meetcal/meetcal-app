@@ -1,5 +1,7 @@
+import * as Effect from "effect/Effect";
+
 import {
-  createLoadChain,
+  createLoadChain as createEffectLoadChain,
   createRefreshThrottle,
   savedSessionsLoadKey,
   sessionsFromApi,
@@ -70,6 +72,15 @@ describe("savedSessionsLoadKey", () => {
   });
 });
 
+function createLoadChain() {
+  const chain = createEffectLoadChain();
+  return {
+    isRunning: chain.isRunning,
+    run: (key: string, task: () => Promise<void>, options?: { fresh?: boolean }) =>
+      Effect.runPromise(chain.run(key, Effect.promise(task), options)),
+  };
+}
+
 describe("createLoadChain", () => {
   it("shares a running task with callers for the same key", async () => {
     const chain = createLoadChain();
@@ -77,9 +88,8 @@ describe("createLoadChain", () => {
     const task = jest.fn(() => gate.promise);
     const first = chain.run("a", task);
     const second = chain.run("a", task);
-    expect(second).toBe(first);
     gate.resolve();
-    await first;
+    await Promise.all([first, second]);
     expect(task).toHaveBeenCalledTimes(1);
   });
 
@@ -94,9 +104,8 @@ describe("createLoadChain", () => {
     const fresh = chain.run("a", async () => {
       log.push("fresh");
     }, { fresh: true });
-    expect(fresh).not.toBe(first);
     gate.resolve();
-    await fresh;
+    await Promise.all([first, fresh]);
     expect(log).toEqual(["first", "fresh"]);
   });
 
@@ -141,6 +150,33 @@ describe("createLoadChain", () => {
     await expect(first).rejects.toThrow("a failed");
     await second;
     expect(log).toEqual(["a", "b"]);
+  });
+});
+
+describe("createLoadChain while a load ends", () => {
+  it("runs a load asked for by the one that just ended, once, and is idle after it", async () => {
+    const chain = createEffectLoadChain();
+    const again = jest.fn();
+    await Effect.runPromise(
+      chain.run("a", Effect.promise(async () => {})).pipe(Effect.andThen(chain.run("a", Effect.sync(again)))),
+    );
+    expect(again).toHaveBeenCalledTimes(1);
+    expect(chain.isRunning()).toBe(false);
+  });
+
+  it("says it is running until the last waiting load ends", async () => {
+    const chain = createLoadChain();
+    const first = deferred();
+    const second = deferred();
+    expect(chain.isRunning()).toBe(false);
+    const running = chain.run("a", () => first.promise);
+    const waiting = chain.run("b", () => second.promise);
+    first.resolve();
+    await running;
+    expect(chain.isRunning()).toBe(true);
+    second.resolve();
+    await waiting;
+    expect(chain.isRunning()).toBe(false);
   });
 });
 

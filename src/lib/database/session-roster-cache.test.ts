@@ -2,7 +2,7 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import { captureClearEpoch } from "@/lib/database/offline-clears";
 import { getMeetWriteGeneration, initStore } from "@/lib/database/offline-store-index";
 import { clearStorage, storeItem, storedKeys } from "@/test-support/stored";
-import { getSessionAthletesFromMeetCache, saveMeetAthletes, saveSessionAthletes } from "@/test-support/promised";
+import { clearMeetData, getSessionAthletesFromMeetCache, saveMeetAthletes, saveSessionAthletes } from "@/test-support/promised";
 
 let mockTrustedNow: () => Date | null = () => new Date();
 
@@ -90,6 +90,14 @@ describe("per-session roster caches", () => {
       ["Error saving meet athletes:", expect.any(URIError)],
     ]);
     logged.mockRestore();
+  });
+
+  it("saves a session fetched after a clear that is still under way", async () => {
+    await saveMeetAthletes("Cleared Meet", [lifter("Ann", "Red")] as never);
+    const clearing = clearMeetData("Cleared Meet");
+    const saving = saveSessionAthletes("Cleared Meet", 12, "Red", [lifter("Bea", "Red")] as never, captureClearEpoch());
+    await Promise.all([clearing, saving]);
+    await expect(getSessionAthletesFromMeetCache("Cleared Meet", 12, "Red")).resolves.toMatchObject([{ name: "Bea" }]);
   });
 
   it("saves one session's athletes in the meet's turn, so a clear under way cannot be undone", async () => {
