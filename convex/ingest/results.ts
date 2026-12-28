@@ -18,7 +18,7 @@ import { clearedColumns, exceedsShrink, RESULT_COLUMNS } from '../lib/shrinkGuar
 import { liftingResultsFields } from '../schema';
 import { type WriteHint, recordWrite } from './hints';
 import { groupBy } from '../lib/groupBy';
-import { forgetWithheld, sortedBySuppression, sortWithheld, withheldUnder, withholdResults, type WithheldResult } from '../lib/withheldResults';
+import { forgetCorrected, forgetWithheld, sortedBySuppression, sortWithheld, withheldUnder, withholdResults, type WithheldResult } from '../lib/withheldResults';
 import { shownSightings } from './suppressedSightings';
 
 type ResultFields = Pick<Doc<'lifting_results'>, 'federation' | 'age' | 'meet' | 'name' | 'adaptive' | 'date'>;
@@ -194,8 +194,9 @@ const storedPairs = (writes: readonly { stored: StoredResult | undefined; next: 
 export async function writeResults(ctx: MutationCtx, received: IncomingResult[], { allowShrink = false, incomplete, personKnown = false, hints = [], storedMatches, isRival, merge }: WriteOptions = {}) {
   const normalized = received.map((row) => row.federation === undefined ? row : { ...row, federation: normalizeFederation(row.federation) });
   const { shown: rows, withheld } = personKnown ? { shown: normalized, withheld: [] } : await sortedBySuppression(ctx, normalized);
-  for (const nameKey of await withholdResults(ctx, withheld)) await queueRelink(ctx, nameKey);
   const partial = incomplete === true && !allowShrink;
+  if (!personKnown && !partial) await forgetCorrected(ctx, normalized);
+  for (const nameKey of await withholdResults(ctx, withheld)) await queueRelink(ctx, nameKey);
   const prepared = [];
   const duplicates: StoredResult[] = [];
   const retained: StoredResult[] = [];
@@ -231,7 +232,7 @@ export async function writeResults(ctx: MutationCtx, received: IncomingResult[],
           continue;
         }
         const rivals = isRival ? matches.filter(isRival) : [];
-        await askAbout(ctx, rivals.filter((old) => !hasItsPerson(old)), { identityConflict: 'collision' }, hints);
+        await askAbout(ctx, rivals.filter((old) => !old.identityConflict && !hasItsPerson(old)), { identityConflict: 'collision' }, hints);
         prepared.push(...plan.writes.map((write) => (rivals.length === 0 || (write.stored && hasItsPerson(write.stored)) ? write : { ...write, identityConflict: write.identityConflict ?? ('collision' as const), keepLink: false })));
         if (!partial) duplicates.push(...plan.copies);
         retained.push(...plan.retained);

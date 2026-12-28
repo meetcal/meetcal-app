@@ -263,8 +263,27 @@ describe('results Sport80 lists under a name several athletes share', () => {
     expect(rows('withheld_results')).toEqual([]);
     expect(rows('lifting_results')).toMatchObject([{ name: 'Jane Doe', lifterId: '777', lifterMatch: 'history' }]);
     await run(upsertLiftingResults, ctx, { rows: [result('Jane Doe', { snatchBest: 41, total: 91 })] });
-    expect(rows('lifting_results')).toMatchObject([{ total: 91 }]);
+    expect(rows('lifting_results')).toMatchObject([{ total: 90, lifterId: '777' }]);
+    await link(ctx, [result('Jane Doe', { snatchBest: 41, total: 91 })]);
+    expect(rows('lifting_results')).toMatchObject([{ total: 91, lifterId: '777' }]);
     expect(rows('withheld_results')).toEqual([]);
+  });
+
+  it('never take the namesake’s place when only the suppressed athlete is left in the class', async () => {
+    const { ctx, rows } = await withheldImport();
+    await link(ctx, [result('Jane Doe')]);
+    await run(upsertLiftingResults, ctx, { rows: [result('Jane Doe', { snatchBest: 20, total: 70 }), result('Jane Doe', { age: 'Open' })] });
+    expect(rows('lifting_results').map(({ total }) => total)).not.toContain(70);
+    expect(rows('withheld_results')).toMatchObject([{ row: { total: 70 } }, { row: { age: 'Open' } }]);
+  });
+
+  it('wait only as the event last listed them', async () => {
+    const { ctx, docs, rows } = await withheldImport();
+    await run(upsertLiftingResults, ctx, { rows: [result('Jane Doe', { snatchBest: 41, total: 91 })] });
+    expect(rows('withheld_results')).toMatchObject([{ row: { total: 91 } }]);
+    await run(suppression.allowAgain, ctx, { id: docs('suppressed_athletes')[0]?._id });
+    await link(ctx, []);
+    expect(rows('lifting_results')).toMatchObject([{ total: 91 }]);
   });
 
   it('are withheld again when two of the name lift in one class and only one is the namesake', async () => {
@@ -302,7 +321,7 @@ describe('results Sport80 lists under a name several athletes share', () => {
   });
 
   it('are stored in the next runs when one name has more than a run may store', async () => {
-    const events = Array.from({ length: 9 }, (_, index) => result('Jane Doe', { eventId: `e${index}`, date: `2026-0${index + 1}-01`, meet: `Meet ${index}` }));
+    const events = Array.from({ length: 9 }, (_, index) => result('Jane Doe', { eventId: `year-${index}`, date: `2026-0${index + 1}-01`, meet: `Meet ${index}` }));
     const { ctx, rows } = await withheldImport();
     await run(upsertLiftingResults, ctx, { rows: events });
     await link(ctx, [...events, result('Jane Doe')]);
@@ -340,6 +359,7 @@ describe('results Sport80 lists under a name several athletes share', () => {
   it.each([
     ['a row a person matched', { lifterMatch: 'manual' }],
     ['a row its source dropped', { identityConflict: 'unmatched' }],
+    ['a row waiting for a person again', { identityConflict: 'reopened' }],
   ])('leave %s as it was when the athlete is allowed again', async (_what, state) => {
     const beside = storedResult('Jane Doe', { snatchBest: 30, total: 80, ...state });
     const { ctx, docs, rows } = await withheldImport({ lifting_results: [beside] });

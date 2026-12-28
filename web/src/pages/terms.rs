@@ -69,7 +69,7 @@ pub fn TermsOfUse() -> impl IntoView {
                         </li>
                         <li>
                             <strong>"Refunds."</strong>
-                            " If the service ends before a period you already paid for, you may request a refund under the applicable app store’s refund process, as described in Section 8."
+                            " If the service ends before the end of a period you already paid for, you may request a refund under the applicable app store’s refund process, as described in Section 8."
                         </li>
                         <li>
                             <strong>"Data export."</strong>

@@ -55,14 +55,27 @@ export async function withholdResults(ctx: MutationCtx, rows: readonly SourceRow
   return [...byName.keys()];
 }
 
+export async function forgetCorrected(ctx: MutationCtx, received: readonly SourceRow[]): Promise<void> {
+  const suppressed = await suppressedAthletes(ctx);
+  if (suppressed.length === 0) return;
+  const suppressedNames = new Set(suppressed.flatMap(({ nameKeys }) => nameKeys));
+  const listed = groupBy(received.filter((row) => suppressedNames.has(suppressionNameKey(row.name))), (row) => normalizeName(row.name));
+  for (const [nameKey, rows] of listed) {
+    for (const { _id, row: held } of await withheldUnder(ctx, nameKey)) {
+      const sameEvent = rows.filter((row) => row.eventId === held.eventId && sameEditionDates(row.date, held.date));
+      if (sameEvent.length > 0 && !sameEvent.some((row) => resultKey(row) === resultKey(held) && sameResultValues(row, held))) await ctx.db.delete(_id);
+    }
+  }
+}
+
 async function knownNamesakes(ctx: QueryCtx, suppressed: readonly SuppressedAthlete[], waiting: readonly SourceRow[]): Promise<Set<SourceRow>> {
   const known = new Set<SourceRow>();
   for (const [eventId, rows] of groupBy(waiting, (row) => row.eventId)) {
     const stored = (await eventResultDocs(ctx, eventId)).filter((old) => (old.lifterId ?? old.soleLifterId) !== undefined && !isSuppressed(suppressed, resultPerson(old)));
     for (const row of rows) {
       const samePlace = (other: SourceRow) => resultKey(other) === resultKey(row) && sameEditionDates(other.date, row.date);
-      const isOnlyOne = rows.filter(samePlace).length === 1;
-      if (stored.some((old) => samePlace(old) && (isOnlyOne || sameResultValues(old, row)))) known.add(row);
+      const holdsPlaceAlone = !isSport80Result(row) && rows.filter(samePlace).length === 1;
+      if (stored.some((old) => samePlace(old) && (holdsPlaceAlone || sameResultValues(old, row)))) known.add(row);
     }
   }
   return known;
