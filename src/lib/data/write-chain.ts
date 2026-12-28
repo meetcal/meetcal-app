@@ -2,9 +2,9 @@ import * as Deferred from 'effect/Deferred';
 import * as Effect from 'effect/Effect';
 import * as Fiber from 'effect/Fiber';
 
-export type WriteChain = <A, E, R>(work: Effect.Effect<A, E, R>) => Effect.Effect<A, E, R>;
+import { microtaskPassed } from '@/lib/effects';
 
-const callerResumed = Effect.promise(() => Promise.resolve());
+export type WriteChain = <A, E, R>(work: Effect.Effect<A, E, R>) => Effect.Effect<A, E, R>;
 
 export const createWriteChain = (): WriteChain => {
   let lastTurnEnded: Effect.Effect<void> = Effect.void;
@@ -13,7 +13,7 @@ export const createWriteChain = (): WriteChain => {
       const previousTurnEnded = lastTurnEnded;
       const turnEnded = Deferred.makeUnsafe<void>();
       lastTurnEnded = Deferred.await(turnEnded);
-      const nextTurnStarted = callerResumed.pipe(Effect.andThen(Deferred.succeed(turnEnded, undefined)));
+      const nextTurnStarted = microtaskPassed.pipe(Effect.andThen(Deferred.succeed(turnEnded, undefined)));
       return previousTurnEnded.pipe(Effect.andThen(work), Effect.ensuring(Effect.forkDetach(nextTurnStarted, { startImmediately: true })));
     });
 };

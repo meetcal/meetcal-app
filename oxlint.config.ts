@@ -177,6 +177,7 @@ const PRODUCTION_SOURCE_OVERRIDES: OxlintOverride[] = [
   },
   { files: APP_SOURCE, excludeFiles: [...TESTS, ...TEST_SUPPORT], rules: { [labels.TITLE_CASE_LABEL_RULE]: 'error' } },
   { files: APP_SOURCE, rules: { [effects.GENERATORS_RUN_BY_EFFECT_RULE]: 'error' } },
+  { files: APP_SOURCE, excludeFiles: [...TESTS, ...TEST_SUPPORT], rules: { [effects.NO_PROMISE_CODE_RULE]: 'error' } },
   { files: TYPED_SOURCES, excludeFiles: TESTS, rules: { [errors.NO_MESSAGE_COMPARE_RULE]: 'error' } },
   { files: TYPED_SOURCES, excludeFiles: TESTS, rules: { [layers.LAYER_ORDER_RULE]: 'error' } },
   { files: CONVEX_SOURCE, excludeFiles: ['convex/_generated/**'], rules: { 'import/no-cycle': ['error', { ignoreTypes: true }] } },

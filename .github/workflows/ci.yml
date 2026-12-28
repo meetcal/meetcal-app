@@ -54,6 +54,12 @@ jobs:
       - name: Twin functions
         run: bun run test:twins
 
+      - name: Unrun Effects
+        run: bun run test:effects
+
+      - name: Convex Effect modules
+        run: bun scripts/convex-effect-modules.ts
+
       - name: Chaos coverage
         run: bun scripts/chaos-coverage.ts
 

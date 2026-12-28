@@ -8,7 +8,7 @@ describe('verifySteps', () => {
   });
 
   it('typechecks Convex with its own project for any app change', () => {
-    expect(namesFor('src/lib/logger.ts')).toEqual(expect.arrayContaining(['Lint', 'Typecheck', 'Convex typecheck', 'Twin functions']));
+    expect(namesFor('src/lib/logger.ts')).toEqual(expect.arrayContaining(['Lint', 'Typecheck', 'Convex typecheck', 'Twin functions', 'Unrun Effects', 'Convex Effect modules']));
   });
 
   it('runs the simulation for the functions it drives, not for scrapers', () => {

@@ -6,7 +6,7 @@ export type ReExports = ReadonlyMap<string, ModuleExports>;
 
 export const moduleId = (path: string): string => path.replace(/\.(?:[cm]?[jt]sx?)$/, '').replace(/\/index$/, '');
 
-const importedModule = (specifier: string, importer: string): string => {
+export const importedModule = (specifier: string, importer: string): string => {
   if (specifier.startsWith('@/assets/')) return moduleId(specifier.slice(2));
   if (specifier.startsWith('@/')) return moduleId(`src/${specifier.slice(2)}`);
   return specifier.startsWith('.') ? moduleId(join(dirname(importer), specifier)) : specifier.replace(/^node:/, '');

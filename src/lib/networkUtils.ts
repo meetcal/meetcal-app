@@ -8,7 +8,7 @@ import { isOfflineModeSimulated } from '@/config/development';
 import { callApi, SERVER_PING } from '@/lib/api/transport';
 import { joined, startFlight, type Flights } from '@/lib/data/flights';
 import { loggedAs } from '@/lib/device-storage';
-import { attempting, bugsAsFailures, bugsReported } from '@/lib/effects';
+import { attempting, bugsAsFailures, bugsReported, microtaskPassed } from '@/lib/effects';
 import { devLog } from './logger';
 
 const REACHABILITY_TIMEOUT_MS = 3000;
@@ -86,7 +86,6 @@ let reportGeneration = 0;
 let lastPending: Deferred.Deferred<boolean> | null = null;
 let receiving: { state: NetInfoState; decision: Deferred.Deferred<boolean> } | null = null;
 const startedAt = Date.now();
-const endOfNativeReport = Effect.promise(() => Promise.resolve());
 let interfaceConnected: boolean | null = null;
 let startup: 'listening' | 'checking' | 'finished' = 'listening';
 
@@ -111,7 +110,7 @@ function acceptStatus(state: NetInfoState) {
     const pending = nativeReads.get('refresh');
     Effect.runFork(Effect.gen(function* () {
       if (pending) yield* Effect.result(pending.result.pipe(Effect.timeout(REACHABILITY_TIMEOUT_MS)));
-      yield* endOfNativeReport;
+      yield* microtaskPassed;
       yield* Effect.sleep(0);
       if (startup !== 'checking' || !recent(startedAt)) return;
       startup = 'finished';
@@ -140,7 +139,7 @@ addEventListener((state) => {
   lastPending = decision;
   pendingReports.set(state, decision);
   Effect.runFork(Effect.gen(function* () {
-    yield* endOfNativeReport;
+    yield* microtaskPassed;
     if (receiving === batch) receiving = null;
     if (superseded.length) yield* Effect.sleep(0);
     const fresh = reportGeneration === current && !superseded.some((read) => read.answer === batch.state);

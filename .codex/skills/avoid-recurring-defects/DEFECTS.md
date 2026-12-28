@@ -62,7 +62,7 @@ Each entry: what it looks like here, what to do instead, and a search that finds
 
 **Looks like:** two or more requests that do not need each other's answers, each awaited before the next starts, so a screen waits for the sum of their round trips instead of the longest. Seen in the app's data widget refresh, WSO Records and the Attempt Estimator, the CLI's `qualify`, `meet-results` and name suggestions, and the website loading Clerk's two files.
 
-**Do instead:** start every read whose arguments are already known, then await them together: `Promise.all` over a fixed, small set in the app (never over a meet-sized collection; see A Read With No Bound), `tokio::join!` or `try_join!` in the CLI, `futures::join!` or one `Load` per answer on the website. Keep a read sequential only when it needs the earlier answer, and then the dependency is visible in its arguments.
+**Do instead:** start every read whose arguments are already known, then await them together: `Effect.all` over a fixed, small set in the app (never over a meet-sized collection; see A Read With No Bound), `tokio::join!` or `try_join!` in the CLI, `futures::join!` or one `Load` per answer on the website. Keep a read sequential only when it needs the earlier answer, and then the dependency is visible in its arguments.
 
 **Search:** `rg -U "= await [^;]+;\n\s*(const|let) \w+ = await " src convex --glob '!*test*'`; `rg -U "\.await\??;\n\s*let [^=]+= [^;]*\.await" cli/src web/src`. For each hit, check whether the second call's arguments use the first's answer.
 

@@ -146,6 +146,8 @@ describe('checkSteps', () => {
       'Convex typecheck',
       'Unused exports',
       'Twin functions',
+      'Unrun Effects',
+      'Convex Effect modules',
       'Chaos coverage',
       'App tests and coverage',
       'Convex simulation',

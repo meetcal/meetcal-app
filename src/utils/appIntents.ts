@@ -1,4 +1,6 @@
+import * as Effect from 'effect/Effect';
 import { NativeModules, Platform } from 'react-native';
+import { attempting } from '@/lib/effects';
 import { devLog } from '@/lib/logger';
 
 let hasLoggedMissingModule = false;
@@ -18,16 +20,11 @@ const performReindex = () => {
     return;
   }
 
-  try {
-    const result = module.reindexAppEntities();
-    if (result && typeof result.then === 'function') {
-      result.catch((error: unknown) => {
-        console.warn('[AppIntents] reindexAppEntities failed', error);
-      });
-    }
-  } catch (error) {
-    console.warn('[AppIntents] reindexAppEntities threw', error);
-  }
+  Effect.runFork(
+    attempting(() => module.reindexAppEntities()).pipe(
+      Effect.catch(({ cause }) => Effect.sync(() => console.warn('[AppIntents] reindexAppEntities failed', cause))),
+    ),
+  );
 };
 
 export const reindexAppEntities = (): void => {

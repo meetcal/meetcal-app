@@ -152,7 +152,7 @@ jest.mock("@/lib/haptics", () => ({
 }));
 jest.mock("@/utils/calendar", () => jest.requireActual<typeof import("@/test-support/mocked-calendar")>("@/test-support/mocked-calendar").mockedCalendar());
 jest.mock("react-native-view-shot", () => ({ captureRef: jest.fn(async () => "file:///shot.png") }));
-jest.mock("expo-file-system", () => ({ File: jest.fn(() => ({ uri: "file:///x.csv", write: jest.fn() })), Paths: { cache: "cache" } }));
+jest.mock("expo-file-system", () => ({ File: jest.fn(() => ({ uri: "file:///x.csv", write: jest.fn(async () => {}) })), Paths: { cache: "cache" } }));
 jest.mock("expo-sharing", () => ({
   isAvailableAsync: jest.fn(async () => false),
   shareAsync: jest.fn(async () => {}),

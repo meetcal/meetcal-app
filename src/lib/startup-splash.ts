@@ -51,7 +51,7 @@ export function createSplashGate<Handle>(deps: SplashGateDeps<Handle>) {
   let overlayShown = false;
   let capTimer: Handle | null = null;
   let unsubscribe: (() => void) | null = null;
-  let hide: () => Promise<unknown> | unknown = () => undefined;
+  let hide: (() => Promise<unknown>) | null = null;
 
   function hideNow(reason: SplashHideReason) {
     if (hidden) return;
@@ -64,7 +64,7 @@ export function createSplashGate<Handle>(deps: SplashGateDeps<Handle>) {
     unsubscribe = null;
     deps.timing.overrideFlags({ splashHideReason: reason });
     deps.timing.mark("splashHidden");
-    tryQuietly(async () => hide());
+    if (hide) tryQuietly(hide);
   }
 
   function evaluate() {
@@ -84,7 +84,7 @@ export function createSplashGate<Handle>(deps: SplashGateDeps<Handle>) {
   }
 
   return {
-    arm(hideSplash: () => Promise<unknown> | unknown) {
+    arm(hideSplash: () => Promise<unknown>) {
       if (armed) return;
       armed = true;
       hide = hideSplash;

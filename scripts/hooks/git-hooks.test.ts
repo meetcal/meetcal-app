@@ -38,6 +38,7 @@ describe('the hook steps', () => {
       'Convex typecheck',
       'Unused exports',
       'Twin functions',
+      'Convex Effect modules',
       'Chaos coverage',
     ]);
   });

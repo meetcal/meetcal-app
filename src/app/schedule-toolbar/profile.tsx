@@ -50,10 +50,8 @@ import { useScreenHorizontalInsets } from "@/hooks/useScreenInsets";
 import { devLog } from "@/lib/logger";
 import { Palette } from "@/constants/Palette";
 
-const customerCenterShown = attempting(async () => {
-  const { default: RevenueCatUI } = await import("react-native-purchases-ui");
-  await RevenueCatUI.presentCustomerCenter();
-}).pipe(
+const customerCenterShown = attempting(() => import("react-native-purchases-ui")).pipe(
+  Effect.flatMap(({ default: RevenueCatUI }) => attempting(() => RevenueCatUI.presentCustomerCenter())),
   Effect.catch(failureToasted("Error opening Customer Center:", "Unable to open Customer Center. Please try again later.")),
 );
 
