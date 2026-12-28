@@ -1,3 +1,4 @@
+import { promised } from "@/test-support/promising";
 import React from "react";
 import { act, create } from "react-test-renderer";
 
@@ -215,7 +216,7 @@ describe("useScheduleData", () => {
 
     mockServerSchedule.mockRejectedValueOnce(new Error("Network request failed"));
     await act(async () => {
-      await captured!.refreshSchedule();
+      await promised(captured!.scheduleRefreshed);
     });
 
     expect(captured!.schedule).toEqual([]);

@@ -2,7 +2,8 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import * as Effect from "effect/Effect";
 import { removeAllStored } from "@/lib/database/storage-batches";
 import { hasMeetEnded } from "@/lib/database/downloaded-meet-expiry";
-import { inMeetTurn, initStore } from "@/lib/database/offline-store-index";
+import { inMeetTurn, offlineStoreReady } from "@/lib/database/offline-store-index";
+import { promised } from "@/test-support/promising";
 import { isClearRunning } from "@/lib/database/offline-clears";
 import { storedDownloads, withDownloadDates } from "@/lib/database/meet-downloads-registry";
 import { deferred, until } from "@/test-support/async";
@@ -37,7 +38,7 @@ describe("downloaded meet expiry on the server's clock", () => {
 
   beforeEach(async () => {
     clearStorage();
-    await initStore();
+    await promised(offlineStoreReady);
     mockTrustedNow = () => new Date();
   });
 

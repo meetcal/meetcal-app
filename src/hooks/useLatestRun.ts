@@ -6,12 +6,9 @@ import * as Fiber from "effect/Fiber";
 import { AtomRegistry } from "effect/reactivity/AtomRegistry";
 import { useCallback, useContext, useRef } from "react";
 
-type Run = {
-  run: (work: Effect.Effect<void, never, AtomRegistry>) => Promise<void>;
-  stop: () => void;
-};
+type Work = Effect.Effect<void, never, AtomRegistry>;
 
-export function useLatestRun(): Run {
+export function useLatestRun() {
   const registry = useContext(RegistryContext);
   const latest = useRef<Fiber.Fiber<void> | null>(null);
 
@@ -20,16 +17,20 @@ export function useLatestRun(): Run {
     latest.current = null;
   }, []);
 
-  const run = useCallback(
-    async (work: Effect.Effect<void, never, AtomRegistry>) => {
-      stop();
-      const started = Effect.runFork(work.pipe(Effect.provideService(AtomRegistry, registry)));
-      latest.current = started;
-      const exit = await Effect.runPromise(Fiber.await(started));
-      if (Exit.isFailure(exit) && !Cause.hasInterruptsOnly(exit.cause)) throw Cause.squash(exit.cause);
-    },
+  const asLatest = useCallback(
+    (work: Work): Effect.Effect<void> =>
+      Effect.suspend(() => {
+        stop();
+        const started = Effect.runFork(work.pipe(Effect.provideService(AtomRegistry, registry)));
+        latest.current = started;
+        return Fiber.await(started).pipe(
+          Effect.flatMap((exit) => (Exit.isFailure(exit) && !Cause.hasInterruptsOnly(exit.cause) ? Effect.failCause(exit.cause) : Effect.void)),
+        );
+      }),
     [registry, stop],
   );
 
-  return { run, stop };
+  const run = useCallback((work: Work): void => void Effect.runPromise(asLatest(work)), [asLatest]);
+
+  return { run, asLatest, stop };
 }

@@ -1,6 +1,7 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { PACKAGE_ETAG_STORAGE_KEY } from "@/lib/database/package-etags";
-import { initStore } from "@/lib/database/offline-store-index";
+import { offlineStoreReady } from "@/lib/database/offline-store-index";
+import { promised } from "@/test-support/promising";
 import { normalizeAthleteName } from "@/lib/athletes";
 import { clearStorage, isStored, removeStoredItem, storeItem, storedItem, storedKeys } from "@/test-support/stored";
 import { clearAllAthleteHistory, clearAllMeetData, clearMeetData, clearExpiredDownloadedMeets, findAthleteNamesWithoutHistory, getAllCachedLiftingResultsForAthlete, getMeetData, getStoredAthleteBestsForNames, markHistorySynced, markMeetExplicitlyDownloaded, pruneOrphanedAthleteHistory, saveAthleteBestsBatch, saveAthleteHistoryBatch, saveMeetAthletes, saveMeetLiftingResults, savePackageSnapshot, writePackageBestsSnapshot, writePendingHistory } from "@/test-support/promised";
@@ -15,7 +16,7 @@ jest.mock("@/lib/api/server-clock", () => jest.requireActual<typeof import("@/te
 describe("clearAllAthleteHistory", () => {
   beforeEach(async () => {
     clearStorage();
-    await initStore();
+    await promised(offlineStoreReady);
   });
 
   const row = (overrides: Record<string, unknown> = {}) =>
@@ -162,7 +163,7 @@ describe("athlete history pruning", () => {
 
   beforeEach(async () => {
     clearStorage();
-    await initStore();
+    await promised(offlineStoreReady);
   });
 
   it("drops the history of athletes only the expired meet held and keeps shared athletes", async () => {

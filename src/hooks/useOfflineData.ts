@@ -65,7 +65,7 @@ export const useOfflineData = () => {
   const isDeletingAll = activity.bulk === "delete";
 
   useEffect(() => {
-    void run(data.loaded(availableMeets));
+    run(data.loaded(availableMeets));
     return stop;
   }, [activity.settled, availableMeets, data, run, stop]);
 

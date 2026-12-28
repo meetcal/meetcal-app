@@ -30,7 +30,7 @@ jest.mock("@/config/dev-mock-meet", () => ({
 }));
 let mockSelectedMeet: string | null = null;
 jest.mock("@/contexts/SelectedMeetContext", () => ({
-  useSelectedMeet: () => ({ selectedMeet: mockSelectedMeet, setSelectedMeet: jest.fn() }),
+  useSelectedMeet: () => ({ selectedMeet: mockSelectedMeet, meetSelected: jest.fn() }),
 }));
 jest.mock("@/lib/posthog", () => ({ posthog: { capture: jest.fn() } }));
 jest.mock("@/hooks/useScreenInsets", () => ({

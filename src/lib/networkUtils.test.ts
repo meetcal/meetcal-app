@@ -1,6 +1,6 @@
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
-import { promised } from "@/lib/effects";
+import { promised } from "@/test-support/promising";
 import { deferred, flushPromises, until } from "@/test-support/async";
 import { itemAt } from "@/test-support/checked-access";
 

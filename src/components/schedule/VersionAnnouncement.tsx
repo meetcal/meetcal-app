@@ -33,7 +33,7 @@ export function VersionAnnouncement() {
   useEffect(() => {
     if (isMaestroE2E() || !announcement) return;
 
-    void run(
+    run(
       announcementSeen(CURRENT_VERSION).pipe(
         Effect.map((isSeen) => {
           if (isSeen || announcementClaimedThisSession) return;

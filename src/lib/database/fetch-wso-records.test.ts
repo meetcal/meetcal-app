@@ -4,11 +4,11 @@ import { jsonTransportStub } from "@/test-support/json-transport-stub";
 import { setApiTransportForTests } from "@/test-support/promised-transport";
 import {
   wsoRecordsDownloaded,
-  fetchWSOAgeGroups,
+  ageGroupsOfWso,
   LAST_WSO_STORAGE_KEY,
   MAX_CACHED_WSO_RECORD_VIEWS,
-  readRememberedWso,
-  rememberWso,
+  rememberedWso,
+  wsoRemembered,
   wsoListResource,
   wsoRecordsResource,
   wsoToShow,
@@ -18,7 +18,7 @@ import type { RecordsData } from "@/types/records";
 import { valueAt } from "@/test-support/checked-access";
 import { subscribeTestUser } from "@/test-support/subscriber";
 import { getOfflineCache } from "@/test-support/promised";
-import { promised } from "@/lib/effects";
+import { promised } from "@/test-support/promising";
 
 beforeEach(subscribeTestUser);
 
@@ -207,31 +207,31 @@ describe("wsoRecordsResource offline cache", () => {
   });
 });
 
-describe("fetchWSOAgeGroups", () => {
+describe("ageGroupsOfWso", () => {
   beforeEach(() => {
     jest.clearAllMocks();
   });
 
   it("does not call the API for an empty WSO", async () => {
-    await expect(fetchWSOAgeGroups("")).resolves.toEqual([]);
+    await expect(promised(ageGroupsOfWso(""))).resolves.toEqual([]);
     expect(mockFetchApiWsoAgeGroups).not.toHaveBeenCalled();
   });
 
   it("falls back to the cached WSO's age groups and rethrows with nothing cached", async () => {
     mockFetchApiWsoAgeGroups.mockRejectedValue(new Error("down"));
-    await expect(fetchWSOAgeGroups("Carolina")).rejects.toThrow();
+    await expect(promised(ageGroupsOfWso("Carolina"))).rejects.toThrow();
 
     await seed(
       WSO_KEY,
       { Carolina: { Senior: { Men: [], Women: [] }, Junior: { Men: [], Women: [] } } },
       1,
     );
-    await expect(fetchWSOAgeGroups("Carolina")).resolves.toEqual(["Senior", "Junior"]);
+    await expect(promised(ageGroupsOfWso("Carolina"))).resolves.toEqual(["Senior", "Junior"]);
   });
 
   it("rejects a non-string age-group list from the API", async () => {
     mockFetchApiWsoAgeGroups.mockResolvedValue([{ age: "Senior" }]);
-    await expect(fetchWSOAgeGroups("Carolina")).rejects.toThrow();
+    await expect(promised(ageGroupsOfWso("Carolina"))).rejects.toThrow();
   });
 });
 
@@ -253,20 +253,20 @@ describe("the WSO the screen shows", () => {
   });
 
   it("remembers the WSO across visits, and ignores a blank one", async () => {
-    await expect(readRememberedWso()).resolves.toBeNull();
-    await rememberWso("Ohio");
-    await expect(readRememberedWso()).resolves.toBe("Ohio");
-    await rememberWso("  ");
-    await expect(readRememberedWso()).resolves.toBe("Ohio");
+    await expect(promised(rememberedWso)).resolves.toBeNull();
+    await promised(wsoRemembered("Ohio"));
+    await expect(promised(rememberedWso)).resolves.toBe("Ohio");
+    await promised(wsoRemembered("  "));
+    await expect(promised(rememberedWso)).resolves.toBe("Ohio");
     await AsyncStorage.setItem(LAST_WSO_STORAGE_KEY, " ");
-    await expect(readRememberedWso()).resolves.toBeNull();
+    await expect(promised(rememberedWso)).resolves.toBeNull();
   });
 
   it("warns when the WSO cannot be remembered, and lets the screen go on", async () => {
     const warned = jest.spyOn(console, "warn").mockImplementation(() => {});
     const full = new Error("SQLITE_FULL");
     jest.mocked(AsyncStorage.setItem).mockRejectedValueOnce(full);
-    await rememberWso("Ohio");
+    await promised(wsoRemembered("Ohio"));
     expect(warned.mock.calls[0]?.[0]).toBe("Could not remember the WSO");
     expect(warned.mock.calls[0]?.[1]).toBe(full);
     warned.mockRestore();

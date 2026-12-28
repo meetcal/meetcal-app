@@ -62,10 +62,6 @@ function ClubMeetsListScreenContent() {
     });
   }, [club]);
 
-  const loadMeets = useCallback(async () => {
-    await refresh();
-  }, [refresh]);
-
   const meetQuery = searchQuery.trim();
   const uniqueMeets = meetQuery
     ? allMeets.filter(({ meet }) =>
@@ -99,7 +95,7 @@ function ClubMeetsListScreenContent() {
           subject="Meet List"
           isOffline={isOffline}
           error={error}
-          onRetry={loadMeets}
+          onRetry={refresh}
         />
       );
     }

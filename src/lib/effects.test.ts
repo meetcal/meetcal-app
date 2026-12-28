@@ -2,7 +2,8 @@ import * as Effect from 'effect/Effect';
 
 import { MeetCalApiError } from '@/lib/api/meetcal-api';
 import { StorageFailed } from '@/lib/device-storage';
-import { attempting, bugsAsFailures, bugsReported, caught, promised } from '@/lib/effects';
+import { attempting, bugsAsFailures, bugsReported, caught } from '@/lib/effects';
+import { promised } from '@/test-support/promising';
 
 const rejection = (failure: unknown) => promised(Effect.fail(failure)).catch((error: unknown) => error);
 

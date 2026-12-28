@@ -168,9 +168,9 @@ function WidgetSettingsContent() {
   const isLoadingAnything = loading || settingsLoad === "loading";
   const retryFailed = () => {
     if (settingsFailed) setSettingsLoad("loading");
-    if (totalsError) void refreshTotals();
-    if (standardsError) void refreshStandards();
-    if (rankingsError) void refreshRankings();
+    if (totalsError) refreshTotals();
+    if (standardsError) refreshStandards();
+    if (rankingsError) refreshRankings();
   };
 
   const commitWidgets = useCallback(

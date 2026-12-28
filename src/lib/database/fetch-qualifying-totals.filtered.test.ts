@@ -11,7 +11,7 @@ import {
 } from "@/lib/database/fetch-qualifying-totals";
 import { OFFLINE_CACHE_KEYS } from "@/lib/database/offline-cache";
 import { subscribeTestUser } from "@/test-support/subscriber";
-import { promised } from "@/lib/effects";
+import { promised } from "@/test-support/promising";
 
 beforeEach(subscribeTestUser);
 

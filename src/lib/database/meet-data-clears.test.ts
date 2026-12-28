@@ -2,10 +2,10 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import * as Effect from "effect/Effect";
 import { removeAllStored } from "@/lib/database/storage-batches";
 import { storedMeets } from "@/lib/database/meet-data-clears";
-import { promised } from "@/lib/effects";
+import { promised } from "@/test-support/promising";
 import { meetYearBestsForgotten } from "@/lib/database/package-bests-snapshot";
 import { PACKAGE_ETAG_STORAGE_KEY } from "@/lib/database/package-etags";
-import { initStore } from "@/lib/database/offline-store-index";
+import { offlineStoreReady } from "@/lib/database/offline-store-index";
 import { captureClearEpoch, registerInFlightPrefetchSettler, resetOfflineClearsForTests, wasClearedSince } from "@/lib/database/offline-clears";
 import { clearStorage, failNextWriteOf, isStored, removeStoredItem, storeItem, storedItem, storedKeys, whileFirstReads } from "@/test-support/stored";
 import {
@@ -35,7 +35,7 @@ jest.mock("@/lib/database/storage-batches", () => {
 describe("clearing several meets", () => {
   beforeEach(async () => {
     clearStorage();
-    await initStore();
+    await promised(offlineStoreReady);
   });
 
   async function seedMeet(meet: string) {
@@ -115,7 +115,7 @@ describe("clearing several meets", () => {
 describe("clearImplicitMeetData", () => {
   beforeEach(async () => {
     clearStorage();
-    await initStore();
+    await promised(offlineStoreReady);
   });
 
   const athlete = (meet: string) => ({
@@ -214,7 +214,7 @@ describe("clearMeetData and the package ETag", () => {
     clearStorage();
     resetOfflineClearsForTests();
     registerInFlightPrefetchSettler(null);
-    await initStore();
+    await promised(offlineStoreReady);
   });
 
   afterEach(() => {
@@ -307,7 +307,7 @@ describe("clearMeetData and the package ETag", () => {
 describe("clearAllMeetData", () => {
   beforeEach(async () => {
     clearStorage();
-    await initStore();
+    await promised(offlineStoreReady);
   });
 
   it("finds and clears a meet whose only data is a session's roster", async () => {
@@ -369,7 +369,7 @@ describe("clearMeetData failure order", () => {
 
   beforeEach(async () => {
     clearStorage();
-    await initStore();
+    await promised(offlineStoreReady);
     jest.spyOn(console, "error").mockImplementation(() => {});
   });
 

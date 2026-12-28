@@ -247,7 +247,7 @@ function RootLayoutContent() {
   const { run: askForPushPermission, stop: stopAskingForPushPermission } = useLatestRun();
 
   useEffect(() => {
-    void askForPushPermission(pushPermissionAskedAfterFirstPaint);
+    askForPushPermission(pushPermissionAskedAfterFirstPaint);
     return stopAskingForPushPermission;
   }, [askForPushPermission, stopAskingForPushPermission]);
 

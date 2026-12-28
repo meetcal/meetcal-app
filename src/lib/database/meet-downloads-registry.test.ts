@@ -2,8 +2,8 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 
 import type { MeetName } from "@/data/types/meet";
 import { allDownloadsForgotten, downloadEndDatesUpdated, storedDownloads } from "@/lib/database/meet-downloads-registry";
-import { initStore } from "@/lib/database/offline-store-index";
-import { promised } from "@/lib/effects";
+import { offlineStoreReady } from "@/lib/database/offline-store-index";
+import { promised } from "@/test-support/promising";
 import { clearStorage, storedItem, storeItem, whileFirstReads } from "@/test-support/stored";
 import { storeSchedule } from "@/test-support/stored-schedule";
 import { getExplicitlyDownloadedMeetIds, getExplicitMeetDownloadEntries, isMeetExplicitlyDownloaded, markMeetExplicitlyDownloaded, savePackageEtag } from "@/test-support/promised";
@@ -17,7 +17,7 @@ jest.mock("@/lib/api/server-clock", () => ({
 describe("explicit meet downloads", () => {
   beforeEach(async () => {
     clearStorage();
-    await initStore();
+    await promised(offlineStoreReady);
   });
 
   it("returns an empty set when nothing has been downloaded", async () => {

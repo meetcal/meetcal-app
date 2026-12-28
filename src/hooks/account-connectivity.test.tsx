@@ -11,7 +11,7 @@ import { setApiTransportForTests } from "@/test-support/promised-transport";
 import { authCacheCleared } from "@/lib/authCache";
 import { signedOutThenHintForgotten } from "@/lib/profile-actions";
 import { deleteItemAsync, getItemAsync, setItemAsync } from "expo-secure-store";
-import { promised } from "@/lib/effects";
+import { promised } from "@/test-support/promising";
 import { networkAvailable, networkObserved } from "@/lib/networkUtils";
 import { deferred, flushEffects } from "@/test-support/async";
 import { setConnected } from "@/test-support/network";

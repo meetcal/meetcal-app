@@ -4,7 +4,7 @@ import { act, type ReactTestRenderer } from "react-test-renderer";
 
 import { VersionAnnouncement, versionAnnouncementReset } from "@/components/schedule/VersionAnnouncement";
 import { CURRENT_VERSION, VERSION_ANNOUNCEMENT_KEY } from "@/config/version-announcements";
-import { promised } from "@/lib/effects";
+import { promised } from "@/test-support/promising";
 import { flushEffects } from "@/test-support/async";
 import { renderTree } from "@/test-support/render";
 import { failNextWriteOf, holdNextRead } from "@/test-support/stored";

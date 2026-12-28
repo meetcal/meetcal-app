@@ -1,4 +1,5 @@
 import { IconSymbol } from "@/components/ui/IconSymbol";
+import * as Effect from "effect/Effect";
 import { useNavigation } from "expo-router";
 import { type ReactNode, useCallback, useEffect, useState } from "react";
 import {
@@ -25,7 +26,8 @@ import { EmptyState } from "@/components/ui/EmptyState";
 import { LoadFailureState } from "@/components/ui/LoadFailureState";
 import { ThemedText } from "@/components/ui/ThemedText";
 import { ThemedView } from "@/components/ui/ThemedView";
-import { showToast } from "@/lib/toast";
+import { bugsAsFailures } from "@/lib/effects";
+import { failureToasted } from "@/lib/failure-toast";
 import { useSavedSessions } from "@/contexts/SavedSessionsContext";
 import { useSelectedMeet } from "@/contexts/SelectedMeetContext";
 import { useAppColors } from "@/hooks/useAppColors";
@@ -39,7 +41,7 @@ import { useScheduleHeaderButtons } from "@/components/schedule/useScheduleHeade
 import { useInitialScheduleScroll, useMeetStartDateTitle } from "@/hooks/useScheduleOpeningView";
 import { useStartupScreenReport } from "@/hooks/useStartupScreenReport";
 import { useUpcomingMeets } from "@/hooks/useUpcomingMeets";
-import { initStore } from "@/lib/database/offline-store-index";
+import { offlineStoreReady } from "@/lib/database/offline-store-index";
 import { MEETS_LOADING_LABEL } from "@/lib/meets-list-state";
 import { noMeetState } from "@/lib/schedule-empty-state";
 import { DaySchedule } from "@/types/schedule";
@@ -62,7 +64,7 @@ export default function ScheduleScreen() {
     meetDetails,
     isLoading: isMeetLoading,
     isResolvingStoredMeet,
-    setSelectedMeet,
+    meetSelected,
     availableMeets,
     meetsState,
   } = useSelectedMeet();
@@ -78,10 +80,10 @@ export default function ScheduleScreen() {
     loadError,
     initialScrollIndex,
     source: scheduleSource,
-    refreshSchedule,
+    scheduleRefreshed,
   } = useScheduleData(selectedMeet, resolvedMeetTimeZone(meetDetails) ?? undefined);
 
-  const { refreshing, onRefresh } = usePullToRefresh(refreshSchedule, selectedMeet);
+  const { refreshing, onRefresh } = usePullToRefresh(scheduleRefreshed, selectedMeet);
 
   const onScheduleLayout = useStartupScreenReport(
     {
@@ -132,7 +134,7 @@ export default function ScheduleScreen() {
   useScheduleHeaderButtons();
 
   useEffect(() => {
-    void initStore();
+    Effect.runFork(offlineStoreReady);
   }, []);
 
   useInitialScheduleScroll({
@@ -153,19 +155,17 @@ export default function ScheduleScreen() {
   const { refreshing: isRefreshingMeets, onRefresh: handleRefreshMeets } = useRefreshMeets();
 
   const handleSelectMeet = useCallback(
-    async (meetName: string) => {
-      setShowFilterModal(false);
-      setIsChangingMeet(meetName !== selectedMeet);
-      try {
-        await setSelectedMeet(meetName);
-      } catch (error) {
-        console.error("Error saving selected meet:", error);
-        showToast({ type: "error", message: "Failed to update selected meet." });
-      } finally {
-        setIsChangingMeet(false);
-      }
-    },
-    [selectedMeet, setSelectedMeet],
+    (meetName: string) =>
+      Effect.suspend(() => {
+        setShowFilterModal(false);
+        setIsChangingMeet(meetName !== selectedMeet);
+        return meetSelected(meetName).pipe(
+          bugsAsFailures,
+          Effect.catch(failureToasted("Error saving selected meet:", "Failed to update selected meet.")),
+          Effect.ensuring(Effect.sync(() => setIsChangingMeet(false))),
+        );
+      }),
+    [selectedMeet, meetSelected],
   );
 
   const renderDayView = useCallback(
@@ -237,7 +237,7 @@ export default function ScheduleScreen() {
               isOffline={isOffline}
               image={require("@/assets/images/MeetCal-no-bg.png")}
               imageSize={144}
-              onRetry={() => void handleRefreshMeets()}
+              onRetry={handleRefreshMeets}
             />
           ) : (
             <EmptyState
@@ -249,7 +249,7 @@ export default function ScheduleScreen() {
               onActionPress={
                 emptyState.action === "choose-meet"
                   ? () => setShowFilterModal(true)
-                  : () => void handleRefreshMeets()
+                  : handleRefreshMeets
               }
             />
           )}
@@ -343,7 +343,7 @@ export default function ScheduleScreen() {
               image={require("@/assets/images/MeetCal-no-bg.png")}
               imageSize={144}
               onRetry={() => {
-                void refreshSchedule();
+                Effect.runFork(scheduleRefreshed);
               }}
             />
           ) : (

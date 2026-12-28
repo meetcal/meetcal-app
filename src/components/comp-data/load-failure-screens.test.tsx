@@ -48,7 +48,7 @@ jest.mock("@/hooks/useAgeGroupsByKey", () => ({
 }));
 jest.mock("@/lib/database/fetch-records", () => ({
   ...jest.requireActual("@/lib/database/fetch-records"),
-  fetchRecordFederations: jest.fn(async () => ["USAW"]),
+  recordFederations: jest.requireActual<typeof import("@/lib/effects")>("@/lib/effects").attempting(async () => ["USAW"]),
 }));
 jest.mock("@/hooks/useMutableResource", () => ({
   useMutableResource: ({ initialData }: { initialData: unknown }) => ({

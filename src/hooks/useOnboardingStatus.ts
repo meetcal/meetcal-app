@@ -19,7 +19,7 @@ export function useOnboardingStatus(): {
       setOnboardingStatus("done");
       return;
     }
-    void run(onboardingComplete.pipe(Effect.map((isComplete) => setOnboardingStatus(isComplete ? "done" : "showing"))));
+    run(onboardingComplete.pipe(Effect.map((isComplete) => setOnboardingStatus(isComplete ? "done" : "showing"))));
     return stop;
   }, [run, stop]);
 

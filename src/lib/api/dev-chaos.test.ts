@@ -5,9 +5,8 @@ import { CHAOS_GARBAGE, validateChaosConfig, withDevChaos, type ChaosConfig } fr
 import { SERVER_CLOCK_CALL } from '@/lib/api/server-clock';
 import type { ApiCall } from '@/lib/api/transport';
 import { callApi, setApiTransportForTests } from '@/test-support/promised-transport';
-import { promised } from '@/lib/effects';
 import { isMaestroE2E } from '@/lib/e2e';
-import { promising } from '@/test-support/promising';
+import { promised, promising } from '@/test-support/promising';
 
 jest.mock('@/lib/e2e', () => ({ isMaestroE2E: jest.fn(() => false) }));
 

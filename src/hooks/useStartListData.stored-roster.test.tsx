@@ -1,3 +1,4 @@
+import { flushPromises } from "@/test-support/async";
 import { mockIsNetworkAvailable } from "@/test-support/mocked-network";
 import React from "react";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
@@ -159,7 +160,8 @@ describe("a session the server cleared", () => {
     expect(shown()).toEqual(WITHOUT_CLEARED_SESSIONS);
 
     await act(async () => {
-      await startList.refresh();
+      startList.refresh();
+      await flushPromises();
     });
     expect(shown()).toEqual(WITHOUT_CLEARED_SESSIONS);
     expect(

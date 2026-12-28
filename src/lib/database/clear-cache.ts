@@ -12,7 +12,7 @@ import { allAthleteHistoryCleared } from '@/lib/database/athlete-history-clears'
 import { everyMeetCleared } from '@/lib/database/meet-data-clears';
 import { downloadsToRefresh, savedMeetDownloads } from '@/lib/database/downloaded-meet-expiry';
 import { captureClearEpoch } from '@/lib/database/offline-clears';
-import { attempting, thrownError } from '@/lib/effects';
+import { bugsAsFailures, thrownError } from '@/lib/effects';
 import { totalTally } from '@/lib/device-storage';
 import { networkObserved } from '@/lib/networkUtils';
 
@@ -28,8 +28,8 @@ export type ClearCacheOutcome =
 
 export interface ClearCacheDeps {
   currentMeets?: CurrentMeets;
-  refreshAvailableMeets: () => Promise<void>;
-  refreshSelectedMeet: () => Promise<void>;
+  availableMeetsRefreshed: Effect.Effect<void, unknown>;
+  selectedMeetSynced: Effect.Effect<void, unknown>;
 }
 
 const downloadedAgain = Effect.fnUntraced(function* (downloads: readonly RefreshableMeet[]) {
@@ -37,8 +37,6 @@ const downloadedAgain = Effect.fnUntraced(function* (downloads: readonly Refresh
   const refreshed = yield* offlineDownloadsRefreshed([], downloads, captureClearEpoch());
   return refreshed.status === 'offline' ? downloads.map(({ name }) => name) : refreshed.failed;
 });
-
-const screenRefreshed = (refresh: () => Promise<void>) => Effect.result(attempting(refresh));
 
 const cacheClearedAndRefilled = Effect.fnUntraced(function* (deps: ClearCacheDeps) {
   const downloads = yield* savedMeetDownloads(deps.currentMeets);
@@ -49,9 +47,9 @@ const cacheClearedAndRefilled = Effect.fnUntraced(function* (deps: ClearCacheDep
     yield* Effect.all([everyMeetCleared, allAthleteHistoryCleared, cachedMeetsListCleared, browseCachesCleared]),
   );
 
-  const availableMeets = yield* screenRefreshed(deps.refreshAvailableMeets);
+  const availableMeets = yield* Effect.result(deps.availableMeetsRefreshed.pipe(bugsAsFailures));
   const failedDownloads = yield* downloadedAgain(downloadsToRefresh(downloads));
-  const selectedMeet = yield* screenRefreshed(deps.refreshSelectedMeet);
+  const selectedMeet = yield* Effect.result(deps.selectedMeetSynced.pipe(bugsAsFailures));
 
   if (failedDownloads.length > 0) return { status: 'downloads-failed', failed: failedDownloads, notCleared } satisfies ClearCacheOutcome;
   if (notCleared > 0) return { status: 'clear-incomplete', failed: notCleared } satisfies ClearCacheOutcome;

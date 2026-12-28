@@ -3,7 +3,7 @@ import * as Effect from "effect/Effect";
 import { OneSignal } from "react-native-onesignal";
 
 import { PUSH_PERMISSION_PROMPT_DELAY_MS, pushPermissionAskedAfterFirstPaint } from "@/lib/push-permission";
-import { promised } from "@/lib/effects";
+import { promised } from "@/test-support/promising";
 import { onboardingFinished } from "@/lib/onboarding";
 
 jest.mock("react-native-onesignal", () => ({

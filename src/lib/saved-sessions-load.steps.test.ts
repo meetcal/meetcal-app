@@ -3,7 +3,7 @@ import * as Effect from 'effect/Effect';
 
 import { putSavedSession } from '../../convex/users';
 import { setApiTransportForTests } from '@/test-support/promised-transport';
-import { promised } from '@/lib/effects';
+import { promised } from '@/test-support/promising';
 import { posthog } from '@/lib/posthog';
 import { getOutboxSeededKey, sessionPutQueued } from '@/lib/saved-sessions-outbox';
 import { storedSessionsSettled } from '@/lib/saved-sessions-load';

@@ -10,7 +10,7 @@ export function useExactAlarmStatus(): ExactAlarmStatus | null {
   const { run, stop } = useLatestRun();
 
   useEffect(() => {
-    const read = () => void run(exactAlarmStatus.pipe(Effect.map(setStatus)));
+    const read = () => run(exactAlarmStatus.pipe(Effect.map(setStatus)));
     read();
     const subscription = AppState.addEventListener('change', (state) => {
       if (state === 'active') read();

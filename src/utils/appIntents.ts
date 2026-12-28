@@ -30,7 +30,7 @@ const performReindex = () => {
   }
 };
 
-export const reindexAppEntities = (): Promise<void> => {
+export const reindexAppEntities = (): void => {
   if (debounceTimer) {
     clearTimeout(debounceTimer);
   }
@@ -38,6 +38,4 @@ export const reindexAppEntities = (): Promise<void> => {
     debounceTimer = null;
     performReindex();
   }, REINDEX_DEBOUNCE_MS);
-
-  return Promise.resolve();
 };

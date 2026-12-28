@@ -124,7 +124,7 @@ function MeetResultsByClubScreenContent() {
             subject="Meet Recap"
             isOffline={isOffline}
             error={error}
-            onRetry={() => void refresh()}
+            onRetry={refresh}
           />
         )}
       </ThemedView>

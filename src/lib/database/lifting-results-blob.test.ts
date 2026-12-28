@@ -1,5 +1,6 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import { initStore } from "@/lib/database/offline-store-index";
+import { offlineStoreReady } from "@/lib/database/offline-store-index";
+import { promised } from "@/test-support/promising";
 import { clearStorage, isStored, removeStoredItem, storeItem, storedItem, storedKeys } from "@/test-support/stored";
 import { findAthleteNamesWithoutHistory, getAllCachedLiftingResultsForAthlete, getMeetLiftingResults, saveAthleteHistoryBatch, saveMeetLiftingResults } from "@/test-support/promised";
 
@@ -15,7 +16,7 @@ jest.mock("@/lib/api/server-clock", () => ({
 describe("cached lifting result row validation", () => {
   beforeEach(async () => {
     clearStorage();
-    await initStore();
+    await promised(offlineStoreReady);
   });
 
   it("reads rows an older build stored with an id as today's rows, so they compare equal to a fresh answer", async () => {
@@ -114,7 +115,7 @@ describe("batched athlete history writes", () => {
 
   beforeEach(async () => {
     clearStorage();
-    await initStore();
+    await promised(offlineStoreReady);
     jest.clearAllMocks();
     jest.spyOn(console, "error").mockImplementation(() => {});
   });

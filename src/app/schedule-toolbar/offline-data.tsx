@@ -182,7 +182,7 @@ function OfflineDataContent() {
                 {meetsState === "failed" && !isRefreshingMeets && (
                   <Pressable
                     accessibilityRole="button"
-                    onPress={() => void refreshMeets()}
+                    onPress={refreshMeets}
                     hitSlop={8}
                     style={({ pressed }) => [styles.retry, pressed && { opacity: 0.7 }]}
                   >

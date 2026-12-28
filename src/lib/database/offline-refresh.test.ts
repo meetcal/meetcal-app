@@ -1,8 +1,8 @@
 import { mockIsNetworkAvailable } from "@/test-support/mocked-network";
 import { mockPrefetchMeetData } from "@/test-support/mocked-downloads";
 import * as Effect from "effect/Effect";
-import { attempting, promised } from "@/lib/effects";
-import { promising } from "@/test-support/promising";
+import { attempting } from "@/lib/effects";
+import { promised, promising } from "@/test-support/promising";
 import {
   describeOfflineRefresh,
   offlineDownloadsRefreshed,

@@ -1,7 +1,7 @@
 import * as Data from 'effect/Data';
 import * as Effect from 'effect/Effect';
 
-import { bugsAsFailures, promised, thrownError } from '@/lib/effects';
+import { bugsAsFailures, thrownError } from '@/lib/effects';
 import { readRecordsData, readRecordsDataByKey } from './cached-shapes';
 import { createMutableResource } from '@/lib/data/mutable-resource';
 import { RecordsData } from '@/types/records';
@@ -116,7 +116,7 @@ export const federationRecordsResource = createMutableResource<
 
 const categoriesOnline = networkRequired.pipe(Effect.andThen(recordCategories));
 
-const ageGroupsOf = (federation: string) =>
+const anyAgeGroupsOfFederation = (federation: string) =>
   categoriesOnline.pipe(
     Effect.map((categories) => [
       ...new Set(categories.filter((category) => category.record_type === federation).map((category) => category.age_category)),
@@ -132,9 +132,8 @@ const ageGroupsOf = (federation: string) =>
     ),
   );
 
-export async function fetchAgeGroups(federation: string): Promise<string[]> {
-  return federation ? promised(ageGroupsOf(federation)) : [];
-}
+export const ageGroupsOfFederation = (federation: string) =>
+  federation ? anyAgeGroupsOfFederation(federation) : Effect.succeed<string[]>([]);
 
 function sortRecordFederations(federations: Iterable<string>): string[] {
   return [...new Set(federations)].sort((a, b) => {
@@ -151,7 +150,7 @@ const offlineFederations = Effect.all([downloadedRecords, boundedCacheKeys(OFFLI
   concurrency: 'unbounded',
 }).pipe(Effect.map(([downloaded, browsed]) => sortRecordFederations([...Object.keys(downloaded?.data ?? {}), ...browsed])));
 
-const recordFederations = categoriesOnline.pipe(
+export const recordFederations = categoriesOnline.pipe(
   Effect.map((categories) => sortRecordFederations(categories.map((category) => category.record_type))),
   Effect.filterOrFail(
     (federations) => federations.length > 0,
@@ -162,7 +161,3 @@ const recordFederations = categoriesOnline.pipe(
     offlineFederations.pipe(Effect.flatMap((cached) => (cached.length > 0 ? Effect.succeed(cached) : Effect.fail(failure)))),
   ),
 );
-
-export function fetchRecordFederations(): Promise<string[]> {
-  return promised(recordFederations);
-}

@@ -3,7 +3,7 @@ import { act, create } from "react-test-renderer";
 
 import { useMutableResource, type MutableResourceState } from "@/hooks/useMutableResource";
 import { type ResourceCacheEntry } from "@/lib/data/mutable-resource";
-import { promised } from "@/lib/effects";
+import { promised } from "@/test-support/promising";
 import { createPromisedResource } from "@/test-support/promised-resource";
 import { flushEffects } from "@/test-support/async";
 
@@ -84,7 +84,7 @@ function open(resource: ReturnType<typeof heldResource>["resource"], first: stri
 function startRefresh(): Promise<boolean> {
   let refreshed = Promise.resolve(false);
   act(() => {
-    refreshed = state.refresh();
+    refreshed = promised(state.refreshed);
   });
   return refreshed;
 }
@@ -308,13 +308,15 @@ describe("refresh", () => {
   it("stays the same function when what is shown changes", async () => {
     const { resource } = heldResource();
     const screen = open(resource, "a");
-    const { refresh } = state;
+    const { refresh, refreshed } = state;
 
     await screen.show("b");
     expect(state.refresh).toBe(refresh);
+    expect(state.refreshed).toBe(refreshed);
     await screen.show(null);
     expect(state.refresh).toBe(refresh);
-    await expect(refresh()).resolves.toBe(true);
+    expect(state.refreshed).toBe(refreshed);
+    await expect(promised(refreshed)).resolves.toBe(true);
   });
 });
 

@@ -1,3 +1,4 @@
+import * as Effect from "effect/Effect";
 import React from "react";
 import { ScrollView, StyleSheet } from "react-native";
 import { act, type ReactTestInstance, type ReactTestRenderer } from "react-test-renderer";
@@ -58,8 +59,8 @@ const meetSelector = (meetsState: MeetsListState) => (
     onClose={noop}
     meets={[]}
     selectedMeet={null}
-    onSelectMeet={async () => {}}
-    onRefresh={async () => {}}
+    onSelectMeet={() => Effect.void}
+    onRefresh={() => {}}
     isRefreshing={false}
     meetsState={meetsState}
   />

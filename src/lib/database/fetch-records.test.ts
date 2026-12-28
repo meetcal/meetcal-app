@@ -4,15 +4,15 @@ import { setApiTransportForTests } from "@/test-support/promised-transport";
 import {
   recordsDownloaded,
   federationRecordsResource,
-  fetchAgeGroups,
-  fetchRecordFederations,
+  ageGroupsOfFederation,
+  recordFederations,
 } from "@/lib/database/fetch-records";
 import { OFFLINE_CACHE_KEYS } from "@/lib/database/offline-cache";
 import type { RecordsData } from "@/types/records";
 import { subscribeTestUser } from "@/test-support/subscriber";
 import { clearStorage, isStored, storeItem, storedItem } from "@/test-support/stored";
 import { getOfflineCache } from "@/test-support/promised";
-import { promised } from "@/lib/effects";
+import { promised } from "@/test-support/promising";
 
 beforeEach(subscribeTestUser);
 
@@ -46,7 +46,7 @@ const seniorMen = (snatchRecord: number): RecordsData => ({
   },
 });
 
-describe("federationRecordsResource and fetchAgeGroups", () => {
+describe("federationRecordsResource and ageGroupsOfFederation", () => {
   beforeEach(() => {
     jest.clearAllMocks();
     clearStorage();
@@ -147,8 +147,8 @@ describe("federationRecordsResource and fetchAgeGroups", () => {
       row({ age_category: "Masters 35-39" }),
       row({ age_category: "Senior" }),
     ]);
-    await expect(fetchAgeGroups("USAW")).resolves.toEqual(["Senior", "Masters 35-39"]);
-    await expect(fetchAgeGroups("")).resolves.toEqual([]);
+    await expect(promised(ageGroupsOfFederation("USAW"))).resolves.toEqual(["Senior", "Masters 35-39"]);
+    await expect(promised(ageGroupsOfFederation(""))).resolves.toEqual([]);
   });
 
   it("falls back to the cached federation for age groups and rejects the records fetch", async () => {
@@ -164,17 +164,17 @@ describe("federationRecordsResource and fetchAgeGroups", () => {
     });
     storeItem(OFFLINE_CACHE_KEYS.records, downloaded);
 
-    await expect(fetchAgeGroups("USAW")).resolves.toEqual(["Senior", "Junior"]);
+    await expect(promised(ageGroupsOfFederation("USAW"))).resolves.toEqual(["Senior", "Junior"]);
     await expect(fetchRecords("USAW")).rejects.toThrow("down");
     expect(storedItem(OFFLINE_CACHE_KEYS.records)).toBe(downloaded);
     expect(isStored(OFFLINE_CACHE_KEYS.recordsBrowse)).toBe(false);
 
     clearStorage();
-    await expect(fetchAgeGroups("USAW")).rejects.toThrow("down");
+    await expect(promised(ageGroupsOfFederation("USAW"))).rejects.toThrow("down");
   });
 });
 
-describe("fetchRecordFederations", () => {
+describe("recordFederations", () => {
   beforeEach(() => {
     mockGetJsonArray.mockReset();
     clearStorage();
@@ -193,7 +193,7 @@ describe("fetchRecordFederations", () => {
         "not a row",
       ];
     });
-    await expect(fetchRecordFederations()).resolves.toEqual(["USAW", "IMWA", "IWF", "UMWF"]);
+    await expect(promised(recordFederations)).resolves.toEqual(["USAW", "IMWA", "IWF", "UMWF"]);
   });
 
   it("lists one federation's age groups from the categories", async () => {
@@ -203,7 +203,7 @@ describe("fetchRecordFederations", () => {
       { record_type: "USAW", gender: "Men", age_category: "U15" },
       { record_type: "IWF", gender: "Men", age_category: "Junior" },
     ]);
-    await expect(fetchAgeGroups("USAW")).resolves.toEqual(["Senior", "U15"]);
+    await expect(promised(ageGroupsOfFederation("USAW"))).resolves.toEqual(["Senior", "U15"]);
   });
 
   it("asks the server for one federation's records only", async () => {
@@ -217,7 +217,7 @@ describe("fetchRecordFederations", () => {
 
   it("falls back to the federations stored on the device", async () => {
     mockGetJsonArray.mockRejectedValue(new Error("down"));
-    await expect(fetchRecordFederations()).rejects.toThrow("down");
+    await expect(promised(recordFederations)).rejects.toThrow("down");
 
     storeItem(
       OFFLINE_CACHE_KEYS.records,
@@ -227,6 +227,6 @@ describe("fetchRecordFederations", () => {
       OFFLINE_CACHE_KEYS.recordsBrowse,
       JSON.stringify({ data: [{ key: "IMWA", data: {}, lastSynced: 2 }], lastSynced: 2 }),
     );
-    await expect(fetchRecordFederations()).resolves.toEqual(["USAW", "IMWA", "IWF"]);
+    await expect(promised(recordFederations)).resolves.toEqual(["USAW", "IMWA", "IWF"]);
   });
 });

@@ -3,7 +3,7 @@ import { deferred } from "@/test-support/async";
 import { readCopy, saveCopy } from "@/test-support/offline-cache";
 import { subscribeTestUser } from "@/test-support/subscriber";
 import { answerReferenceReads, mockGetJsonArray } from "@/test-support/reference-reads";
-import { promised } from "@/lib/effects";
+import { promised } from "@/test-support/promising";
 import { setAccessPassSource } from "@/test-support/promised-pass";
 
 jest.mock("@/lib/networkUtils", () => jest.requireActual("@/test-support/mocked-network"));

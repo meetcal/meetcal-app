@@ -9,7 +9,8 @@ import { HISTORY_DEFERRED_RETRY_DELAY_MS } from "@/lib/database/athlete-history-
 import { implicitMeetDataCleared } from "@/lib/database/meet-data-clears";
 import { prefetchMeetData } from "@/test-support/promised-prefetch";
 import { ATHLETE_HISTORY_KEY_PREFIX, packageStorageKey } from "@/lib/database/offline-storage-keys";
-import { initStore } from "@/lib/database/offline-store-index";
+import { offlineStoreReady } from "@/lib/database/offline-store-index";
+import { promised } from "@/test-support/promising";
 import { PACKAGE_ETAG_STORAGE_KEY } from "@/lib/database/package-etags";
 import { itemAt } from "@/test-support/checked-access";
 import { installMeetServer, taggedPackage } from "@/test-support/meet-server";
@@ -43,7 +44,7 @@ describe("full athlete history download", () => {
     jest.spyOn(console, "error").mockImplementation(() => {});
     clearStorage();
     await clearAllAthleteHistory();
-    await initStore();
+    await promised(offlineStoreReady);
     subscribeTestUser();
   });
 

@@ -9,7 +9,7 @@ import { prefetchMeetData } from "@/test-support/promised-prefetch";
 import { packageStorageKey, ATHLETE_HISTORY_KEY_PREFIX, liftingResultsStorageKey } from "@/lib/database/offline-storage-keys";
 import { PACKAGE_ETAG_STORAGE_KEY } from "@/lib/database/package-etags";
 import { PrefetchCancelledError, type StillWanted } from "@/lib/database/prefetch-requests";
-import { promised } from "@/lib/effects";
+import { promised } from "@/test-support/promising";
 import { SubscriptionUnchecked } from "@/lib/subscription-unchecked";
 import { installMeetServer, taggedPackage, type MeetServer } from "@/test-support/meet-server";
 import { apiFailure } from "@/test-support/recording-transport";

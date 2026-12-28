@@ -45,7 +45,7 @@ jest.mock("@/contexts/SubscriptionContext", () => ({
   useSubscription: () => ({ isSubscribed: false, subscriptionType: "free", isLoading: false }),
 }));
 jest.mock("@/contexts/SelectedMeetContext", () => ({
-  useSelectedMeet: () => ({ forceSync: jest.fn(), refreshAvailableMeets: jest.fn() }),
+  useSelectedMeet: () => ({ selectedMeetSynced: null, availableMeetsRefreshed: null }),
 }));
 jest.mock("@/hooks/useAuthGuard", () => ({ useAuthGuard: () => ({ requireAuth: jest.fn() }) }));
 const mockClearCache = jest.fn();

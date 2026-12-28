@@ -8,7 +8,7 @@ import { localUserDataCleared } from "@/lib/account-deletion";
 import { clearAccountDeleted } from "@/lib/deleted-accounts";
 import { NOTIFICATION_ENABLED_KEY } from "@/utils/notifications";
 import { remindersSet } from "@/lib/reminder-preference";
-import { promised } from "@/lib/effects";
+import { promised } from "@/test-support/promising";
 import { mockCancelNotification, mockListScheduled, mockScheduleNotification } from "@/test-support/mocked-notifications";
 import { mockDeleteSavedSession, mockDeleteSavedSessions, mockFetchSavedSessions, mockPutSavedSession } from "@/test-support/mocked-saved-sessions-api";
 import { mockFetchUserPreferences } from "@/test-support/mocked-user-preferences";

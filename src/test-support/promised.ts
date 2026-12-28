@@ -57,10 +57,9 @@ import { packageEtagCleared, packageEtagSaved, storedPackageEtag } from '@/lib/d
 import { latestRoster, latestSessionRoster } from '@/lib/database/queries';
 import { sessionRosterSaved, storedSessionRoster } from '@/lib/database/session-roster-cache';
 import { networkRequired } from '@/lib/database/tagged-read';
-import { promised } from '@/lib/effects';
 import { sessionsCommitted, storedSessions, storedSessionsRemoved } from '@/lib/saved-sessions-store';
 import { sessionEditsRecorded, sessionEditTimes, sessionsResetRecorded } from '@/lib/session-edit-times';
-import { promising } from '@/test-support/promising';
+import { promised, promising } from '@/test-support/promising';
 
 export const fetchAccessPass = promising(subscriberPass);
 export const refreshServerEntitlement = promising(serverEntitlementRefreshed);

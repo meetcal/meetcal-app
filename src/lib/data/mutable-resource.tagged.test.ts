@@ -1,6 +1,6 @@
 import { type TaggedFresh } from "@/lib/data/mutable-resource";
 import { createPromisedResource } from "@/test-support/promised-resource";
-import { promised } from "@/lib/effects";
+import { promised } from "@/test-support/promising";
 
 type Rows = { rows: number[] };
 

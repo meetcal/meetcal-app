@@ -3,11 +3,12 @@ import * as Effect from "effect/Effect";
 import { setApiTransportForTests } from "@/test-support/promised-transport";
 import { meetDataCleared } from "@/lib/database/meet-data-clears";
 import { prefetchCriticalMeetData, prefetchMeetData } from "@/test-support/promised-prefetch";
-import { inMeetTurn, initStore } from "@/lib/database/offline-store-index";
+import { inMeetTurn, offlineStoreReady } from "@/lib/database/offline-store-index";
 import { isClearRunning } from "@/lib/database/offline-clears";
 import { PACKAGE_ETAG_STORAGE_KEY } from "@/lib/database/package-etags";
 import { StorageFailed } from "@/lib/device-storage";
 import { caught } from "@/lib/effects";
+import { promised } from "@/test-support/promising";
 import { deferred, until } from "@/test-support/async";
 import { installMeetServer, taggedPackage } from "@/test-support/meet-server";
 import { clearStorage, seedStorage, storedJson, whileFirstReads } from "@/test-support/stored";
@@ -43,7 +44,7 @@ const clearedMeets = () => mockMeetDataCleared.mock.calls.map(([meet]) => meet);
 beforeEach(async () => {
   jest.clearAllMocks();
   clearStorage();
-  await initStore();
+  await promised(offlineStoreReady);
   subscribeTestUser();
 });
 

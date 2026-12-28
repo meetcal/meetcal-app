@@ -2,7 +2,7 @@ import * as Data from 'effect/Data';
 import * as Effect from 'effect/Effect';
 
 import { logged, storedText, storeText } from '@/lib/device-storage';
-import { bugsAsFailures, promised } from '@/lib/effects';
+import { bugsAsFailures } from '@/lib/effects';
 import { readRecordsData, readRecordsDataByKey, readStringList } from './cached-shapes';
 import { createMutableResource } from '@/lib/data/mutable-resource';
 import { RecordsData } from '@/types/records';
@@ -87,13 +87,9 @@ const browsedWsoList = offlineCopy(OFFLINE_CACHE_KEYS.wsoList, readStringList).p
 
 export const LAST_WSO_STORAGE_KEY = '@wso_records_last_wso';
 
-const rememberedWso = storedText(LAST_WSO_STORAGE_KEY).pipe(
+export const rememberedWso = storedText(LAST_WSO_STORAGE_KEY).pipe(
   Effect.map((stored) => (stored && stored.trim().length > 0 ? stored : null)),
 );
-
-export function readRememberedWso(): Promise<string | null> {
-  return promised(rememberedWso);
-}
 
 export function wsoToShow(current: string, remembered: string | null, available: readonly string[]): string | null {
   const listed = (wso: string) => available.length === 0 || available.includes(wso);
@@ -102,12 +98,10 @@ export function wsoToShow(current: string, remembered: string | null, available:
   return available[0] ?? null;
 }
 
-const wsoRemembered = (wso: string) =>
-  storeText(LAST_WSO_STORAGE_KEY, wso).pipe(Effect.catch(logged('Could not remember the WSO', 'warn')));
-
-export async function rememberWso(wso: string): Promise<void> {
-  if (wso.trim().length > 0) await promised(wsoRemembered(wso));
-}
+export const wsoRemembered = (wso: string) =>
+  wso.trim().length > 0
+    ? storeText(LAST_WSO_STORAGE_KEY, wso).pipe(Effect.catch(logged('Could not remember the WSO', 'warn')))
+    : Effect.void;
 
 class TooManyWsos extends Data.TaggedError('TooManyWsos')<{ message: string }> {}
 
@@ -157,7 +151,7 @@ export const wsoListResource = createMutableResource<string[], []>({
   },
 });
 
-const ageGroupsOf = (wso: string) =>
+const anyAgeGroupsOfWso = (wso: string) =>
   wsoAgeGroups(wso).pipe(
     bugsAsFailures,
     Effect.catch((failure) =>
@@ -167,6 +161,4 @@ const ageGroupsOf = (wso: string) =>
     ),
   );
 
-export async function fetchWSOAgeGroups(wso: string): Promise<string[]> {
-  return wso ? promised(ageGroupsOf(wso)) : [];
-}
+export const ageGroupsOfWso = (wso: string) => (wso ? anyAgeGroupsOfWso(wso) : Effect.succeed<string[]>([]));

@@ -12,7 +12,7 @@ export function usePreloadYearBests(athletes: readonly LiftResult[], enabled: bo
   const { run, stop } = useLatestRun();
   useEffect(() => {
     if (!enabled) return;
-    void run(firstBestsPreloaded(athletes));
+    run(firstBestsPreloaded(athletes));
     return stop;
   }, [athletes, enabled, run, stop]);
 }
@@ -26,9 +26,9 @@ export function useYearBestsForSort(athletes: readonly LiftResult[], enabled: bo
   const isMissing = isWanted && bests === null;
 
   useEffect(() => {
-    if (!isWanted) void run(sort.cleared);
+    if (!isWanted) run(sort.cleared);
     if (!isMissing) return;
-    void run(sort.loaded(athletes));
+    run(sort.loaded(athletes));
     return stop;
   }, [athletes, isMissing, isWanted, run, sort, stop]);
 

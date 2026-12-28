@@ -4,7 +4,8 @@ import {
   signedOutThenHintForgotten,
   type FeedbackContext,
 } from "@/lib/profile-actions";
-import { attempting, promised } from '@/lib/effects';
+import { attempting } from '@/lib/effects';
+import { promised } from '@/test-support/promising';
 import { itemAt } from '@/test-support/checked-access';
 
 const signOutThenForgetHint = (signOut: () => Promise<void>, forgetHint: () => Promise<void>) =>

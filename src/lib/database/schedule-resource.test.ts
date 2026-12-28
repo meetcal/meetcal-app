@@ -9,7 +9,7 @@ import {
 } from "@/lib/database/schedule-resource";
 import { deferred } from "@/test-support/async";
 import { mockServerSchedule, mockStoredSchedule } from "@/test-support/mocked-schedules";
-import { promised } from "@/lib/effects";
+import { promised } from "@/test-support/promising";
 
 const mockGenerations = new Map<string, number>();
 

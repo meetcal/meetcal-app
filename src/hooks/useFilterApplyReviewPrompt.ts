@@ -18,7 +18,7 @@ export function useFilterApplyReviewPrompt(): () => void {
   const { run, stop } = useLatestRun();
 
   useEffect(() => {
-    void run(
+    run(
       reviewPromptState.pipe(
         Effect.map((state) => {
           applyCountRef.current = state.applyCount;

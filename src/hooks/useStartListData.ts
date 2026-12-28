@@ -14,14 +14,14 @@ export function useStartListData(selectedMeet: string | null) {
     [selectedMeet],
   );
   const { athletes, schedule, loading, loadFailure } = useAtomValue(startList.view);
-  const { run, stop } = useLatestRun();
+  const { run, asLatest, stop } = useLatestRun();
   const loadStartedAtRef = useRef(performance.now());
   const loggedReadyRef = useRef(false);
 
   const load = useCallback(() => {
     loadStartedAtRef.current = performance.now();
     loggedReadyRef.current = false;
-    void run(startList.loaded);
+    run(startList.loaded);
   }, [run, startList]);
 
   useEffect(() => {
@@ -45,8 +45,8 @@ export function useStartListData(selectedMeet: string | null) {
     });
   }, [athletes.length, loading, schedule.length, selectedMeet]);
 
-  const reload = useCallback(() => run(startList.refreshed), [run, startList]);
-  const { refreshing, onRefresh: refresh } = usePullToRefresh(reload, selectedMeet);
+  const reloaded = useMemo(() => asLatest(startList.refreshed), [asLatest, startList]);
+  const { refreshing, onRefresh: refresh } = usePullToRefresh(reloaded, selectedMeet);
 
   return { athletes, schedule, loading, refreshing, refresh, loadFailure };
 }

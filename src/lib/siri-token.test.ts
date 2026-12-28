@@ -1,6 +1,5 @@
 import * as Effect from "effect/Effect";
-import { promised } from "@/lib/effects";
-import { promising } from "@/test-support/promising";
+import { promised, promising } from "@/test-support/promising";
 import { MeetCalApiError } from "@/lib/api/meetcal-api";
 import * as fs from "fs";
 import * as path from "path";

@@ -1,7 +1,8 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { rowsForRequest } from "@/lib/athlete-results-route";
 import { deriveDownloadedBests, emptyBests } from "@/lib/year-bests";
-import { initStore } from "@/lib/database/offline-store-index";
+import { offlineStoreReady } from "@/lib/database/offline-store-index";
+import { promised } from "@/test-support/promising";
 import type { AthleteMeetResult } from "@/data/types/athletes";
 import { liftingResultsStorageKey } from "@/lib/database/offline-storage-keys";
 import { clearStorage, failNextWriteOf, storeItem } from "@/test-support/stored";
@@ -41,7 +42,7 @@ describe("getAllCachedLiftingResultsForAthletes", () => {
   beforeEach(async () => {
     clearStorage();
     jest.clearAllMocks();
-    await initStore();
+    await promised(offlineStoreReady);
   });
 
   it("aggregates a name across every cached meet, newest date first", async () => {

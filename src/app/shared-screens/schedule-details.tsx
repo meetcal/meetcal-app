@@ -16,6 +16,7 @@ import { tappedSelection, type AthleteSelection } from "@/lib/athlete-selection"
 import { findSessionPlatform, platformSessionTimes } from "@/lib/schedule-lookup";
 import { generateSessionId } from "@/utils/session";
 import { resolveWeighInTime } from "@/utils/time";
+import * as Effect from "effect/Effect";
 import { Stack, useLocalSearchParams } from "expo-router";
 import React, { useCallback, useMemo, useState } from "react";
 import { RefreshControl, ScrollView, StyleSheet, View } from "react-native";
@@ -63,14 +64,14 @@ export default function SessionDetailsScreen() {
     : NaN;
   const {
     schedule: currentSchedule,
-    refreshSchedule,
+    scheduleRefreshed,
   } = useScheduleData((params.meet || null) as MeetName | null);
   const athletesState = useSessionAthletes(
     (params.meet || null) as MeetName | null,
     parsedSessionNumber,
     params.platform,
   );
-  const { athletes: sessionAthletes, refreshAthletes } = athletesState;
+  const { athletes: sessionAthletes, athletesRefreshed } = athletesState;
   const paneLayout = useAthletePaneLayout({ hasAthletes: sessionAthletes.length > 0 });
 
   const [selection, setSelection] = useState<AthleteSelection | null>(null);
@@ -114,13 +115,16 @@ export default function SessionDetailsScreen() {
   }, [sessionMatch, params.startTime, params.weighInTime]);
   const sessionFullDate = sessionMatch?.day.fullDate || params.date;
 
-  const refreshSession = useCallback(async () => {
-    const [, athletesRefreshed] = await Promise.all([refreshSchedule(), refreshAthletes()]);
-    if (!athletesRefreshed) {
-      showToast({ type: "error", message: REFRESH_FAILED_MESSAGE });
-    }
-  }, [refreshAthletes, refreshSchedule]);
-  const { refreshing, onRefresh } = usePullToRefresh(refreshSession);
+  const sessionRefreshed = useMemo(
+    () =>
+      Effect.all([scheduleRefreshed, athletesRefreshed], { concurrency: "unbounded" }).pipe(
+        Effect.map(([, hasLatestAthletes]) => {
+          if (!hasLatestAthletes) showToast({ type: "error", message: REFRESH_FAILED_MESSAGE });
+        }),
+      ),
+    [athletesRefreshed, scheduleRefreshed],
+  );
+  const { refreshing, onRefresh } = usePullToRefresh(sessionRefreshed);
 
   return (
     <ThemedView

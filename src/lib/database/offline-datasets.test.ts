@@ -1,4 +1,4 @@
-import { promised } from '@/lib/effects';
+import { promised } from '@/test-support/promising';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
 import { BROWSE_CACHE_KEYS, OFFLINE_CACHE_KEYS } from '@/lib/database/offline-cache';

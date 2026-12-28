@@ -1,5 +1,6 @@
 import type { MeetName } from '@/data/types/meet';
-import { attempting, promised } from '@/lib/effects';
+import { attempting } from '@/lib/effects';
+import { promised } from '@/test-support/promising';
 import { expiredSessionIds, type PruneStartedSessionsDeps, startedSessionsPruned } from '@/lib/saved-sessions-prune';
 import type { SavedSession } from '@/lib/saved-sessions-store';
 import type { Schedule } from '@/types/schedule';

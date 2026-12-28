@@ -26,7 +26,7 @@ export function useAthleteResults(
   const shown = useAtomValue(results.view);
   const { run, stop } = useLatestRun();
 
-  const load = useCallback(() => void run(results.loaded({ keepsForOffline })), [run, results, keepsForOffline]);
+  const load = useCallback(() => run(results.loaded({ keepsForOffline })), [run, results, keepsForOffline]);
 
   useEffect(() => {
     load();

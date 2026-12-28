@@ -3,7 +3,6 @@ import * as Effect from 'effect/Effect';
 import { isRecord } from '@/lib/is-record';
 import { createKeyedWriteChain, createWriteChain, inTurn } from '@/lib/data/write-chain';
 import { logged, storedText, storeJson } from '@/lib/device-storage';
-import { promised } from '@/lib/effects';
 import { decodePersistedTag } from './persisted-tag';
 
 const STORE_KEY = 'meetcal_offline_store';
@@ -65,9 +64,7 @@ const storeCreated = Effect.gen(function* () {
   yield* storeJson(STORE_KEY, initialStore);
 });
 
-export function initStore(): Promise<void> {
-  return promised(inTurn(storeWrites, storeCreated).pipe(Effect.catch(logged('Error initializing store:'))));
-}
+export const offlineStoreReady = inTurn(storeWrites, storeCreated).pipe(Effect.catch(logged('Error initializing store:')));
 
 export function getMeetWriteGeneration(meetId: string): number {
   return meetWriteGenerations.get(meetId) ?? 0;

@@ -1,5 +1,5 @@
 import { mockIsNetworkAvailable } from "@/test-support/mocked-network";
-import { promised } from "@/lib/effects";
+import { promised } from "@/test-support/promising";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { AppState, type AppStateStatus } from "react-native";
 import { SyncManager } from "@/lib/database/sync-manager";

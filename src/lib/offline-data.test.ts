@@ -8,7 +8,7 @@ import { describeOfflineRefresh, offlineDownloadsRefreshed } from '@/lib/databas
 import { meetDataCleared } from '@/lib/database/meet-data-clears';
 import { withDownloadDates } from '@/lib/database/meet-downloads-registry';
 import { liveEndDates, meetsListSaved } from '@/lib/database/meets-list-cache';
-import { promised } from '@/lib/effects';
+import { promised } from '@/test-support/promising';
 import { offlineData, savedDownloadsRefreshed } from '@/lib/offline-data';
 import { installMeetServer, taggedPackage } from '@/test-support/meet-server';
 import { makeEndedMeet, makeMeet } from '@/test-support/meets';

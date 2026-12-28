@@ -18,10 +18,10 @@ import {
 } from "@/lib/saved-sessions-reminders";
 import type { SavedSession } from "@/lib/saved-sessions-store";
 import type { Schedule } from "@/types/schedule";
-import { attempting, promised } from "@/lib/effects";
+import { attempting } from "@/lib/effects";
 import { NOTIFICATION_ENABLED_KEY } from "@/utils/notifications";
 import { mockCancelNotification, mockListScheduled, mockScheduleNotification } from "@/test-support/mocked-notifications";
-import { promising } from "@/test-support/promising";
+import { promised, promising } from "@/test-support/promising";
 import { itemAt } from "@/test-support/checked-access";
 import { UNUSABLE_SESSION_STARTS } from "@/test-support/unusable-session-starts";
 import { clearMeetConfigCache } from "@/data/meets/config";

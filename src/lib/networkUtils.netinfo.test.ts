@@ -1,5 +1,5 @@
 import * as Effect from "effect/Effect";
-import { promised } from "@/lib/effects";
+import { promised } from "@/test-support/promising";
 import { deferred, flushPromises, until } from "@/test-support/async";
 
 const reachabilityRequest = jest.spyOn(globalThis, "fetch").mockReturnValue(new Promise(() => {}));

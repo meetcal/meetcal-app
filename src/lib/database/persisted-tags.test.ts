@@ -7,7 +7,7 @@ import { standardsResource } from "@/lib/database/fetch-standards";
 import { nationalRankingsResource } from "@/lib/database/fetch-national-rankings";
 import { OFFLINE_CACHE_KEYS } from "@/lib/database/offline-cache";
 import { subscribeTestUser } from "@/test-support/subscriber";
-import { promised } from "@/lib/effects";
+import { promised } from "@/test-support/promising";
 
 beforeEach(subscribeTestUser);
 

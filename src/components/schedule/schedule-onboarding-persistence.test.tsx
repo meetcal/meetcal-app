@@ -73,8 +73,8 @@ jest.mock("@/contexts/SelectedMeetContext", () => ({
   useSelectedMeet: () => ({
     ...mockMeet,
     availableMeets: mockAvailableMeets,
-    setSelectedMeet: jest.fn(),
-    refreshAvailableMeets: mockRefreshAvailableMeets,
+    meetSelected: jest.fn(),
+    availableMeetsRefreshed: jest.requireActual<typeof import("@/lib/effects")>("@/lib/effects").attempting(() => mockRefreshAvailableMeets()),
   }),
 }));
 
@@ -87,7 +87,7 @@ jest.mock("@/hooks/useScheduleData", () => ({
   useScheduleData: () => ({
     ...mockSchedule,
     initialScrollIndex: 0,
-    refreshSchedule: jest.fn(async () => {}),
+    scheduleRefreshed: jest.requireActual<typeof import("@/lib/effects")>("@/lib/effects").attempting(async () => {}),
   }),
 }));
 jest.mock("@/hooks/useUpcomingMeets", () => ({ useUpcomingMeets: () => ({ upcomingMeets: [] }) }));
@@ -107,7 +107,7 @@ jest.mock("@/hooks/useIsOffline", () => ({ useIsOffline: () => ({ isOffline: moc
 jest.mock("@/hooks/useScreenInsets", () => ({
   useScreenHorizontalInsets: () => ({ paddingLeft: 0, paddingRight: 0 }),
 }));
-jest.mock("@/lib/database/offline-store-index", () => ({ initStore: jest.fn() }));
+jest.mock("@/lib/database/offline-store-index", () => ({ offlineStoreReady: jest.requireActual<typeof import("@/lib/effects")>("@/lib/effects").attempting(async () => {}) }));
 jest.mock("@/lib/e2e", () => ({ isMaestroE2E: () => false }));
 jest.mock("@/hooks/useAuthGuard", () => ({
   useAuthGuard: () => ({ isAuthenticated: false, authState: false, notifyAuthPending: jest.fn() }),

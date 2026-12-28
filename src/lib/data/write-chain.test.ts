@@ -2,7 +2,8 @@ import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 
 import * as writeChain from "@/lib/data/write-chain";
-import { attempting, promised } from "@/lib/effects";
+import { attempting } from "@/lib/effects";
+import { promised } from "@/test-support/promising";
 import { deferred, flushEffects } from "@/test-support/async";
 
 const promisedTurns = (chain: writeChain.WriteChain) => <T>(task: () => Promise<T>) => promised(writeChain.inTurn(chain, attempting(task)));

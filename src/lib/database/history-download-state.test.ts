@@ -6,7 +6,7 @@ import {
   pruneHistorySyncedAt,
   prunePendingHistory,
 } from "@/lib/database/history-download-state";
-import { promised } from "@/lib/effects";
+import { promised } from "@/test-support/promising";
 import { clearStorage, storedItems, whileFirstReads } from "@/test-support/stored";
 import { addPendingHistoryNames, markHistorySynced, planHistoryDownload, readHistorySyncedAt, readPendingHistory, writePendingHistory } from "@/test-support/promised";
 

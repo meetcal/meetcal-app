@@ -3,7 +3,7 @@ import { clearMeetConfigCache } from "@/data/meets/config";
 import { mockFetchUserPreferences } from "@/test-support/mocked-user-preferences";
 import { findExpiredSessionIds, pruneStartedSessions } from "@/test-support/promised-prune";
 import { mockFetchMeetByName } from "@/test-support/mocked-known-meet";
-import { promised } from "@/lib/effects";
+import { promised } from "@/test-support/promising";
 import { expiredSessionIds } from "@/lib/saved-sessions-prune";
 import type { SavedSession } from "@/lib/saved-sessions-store";
 import { UNUSABLE_SESSION_STARTS } from "@/test-support/unusable-session-starts";

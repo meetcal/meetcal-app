@@ -1,8 +1,8 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { storedMeets } from "@/lib/database/meet-data-clears";
-import { getMeetWriteGeneration, initStore } from "@/lib/database/offline-store-index";
+import { getMeetWriteGeneration, offlineStoreReady } from "@/lib/database/offline-store-index";
 import { storeSchedule } from "@/test-support/stored-schedule";
-import { promised } from "@/lib/effects";
+import { promised } from "@/test-support/promising";
 import { clearStorage, isStored, removeStoredItem, storeItem, storedItem, storedKeys, whileFirstReads } from "@/test-support/stored";
 import { clearAllMeetData, clearMeetData, getMeetData, getMeetSchedule, saveMeetAthletes, updateMeetEntry } from "@/test-support/promised";
 
@@ -15,7 +15,7 @@ jest.mock("@/lib/api/server-clock", () => ({
 describe("meet write generation", () => {
   beforeEach(async () => {
     clearStorage();
-    await initStore();
+    await promised(offlineStoreReady);
   });
 
   const schedule = [
@@ -122,7 +122,7 @@ describe("store index writes", () => {
 
   beforeEach(async () => {
     clearStorage();
-    await initStore();
+    await promised(offlineStoreReady);
   });
 
   afterEach(() => {
@@ -184,7 +184,7 @@ describe("store index writes", () => {
 
   it("keeps an entry saved while the index is being created", async () => {
     clearStorage();
-    await whileFirstReads(initStore, () => updateMeetEntry("Early Meet", () => ({ lastSyncTime: 1 })));
+    await whileFirstReads(() => promised(offlineStoreReady), () => updateMeetEntry("Early Meet", () => ({ lastSyncTime: 1 })));
     expect(storedMeetIds()).toEqual(["Early Meet"]);
   });
 
@@ -192,7 +192,7 @@ describe("store index writes", () => {
     const error = jest.spyOn(console, "error").mockImplementation(() => {});
     const disk = new Error("disk");
     jest.mocked(AsyncStorage.getItem).mockRejectedValueOnce(disk);
-    await expect(initStore()).resolves.toBeUndefined();
+    await expect(promised(offlineStoreReady)).resolves.toBeUndefined();
     expect(error.mock.lastCall?.[1]).toBe(disk);
   });
 

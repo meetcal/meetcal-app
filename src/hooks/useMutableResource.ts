@@ -8,12 +8,11 @@ import { useRetryOnReconnect } from "@/hooks/useRetryOnReconnect";
 import { useScreenTiming } from "@/hooks/useScreenTiming";
 import type { MutableResource } from "@/lib/data/mutable-resource";
 import { idleResourceAtoms, resourceAtoms, type ResourceView } from "@/lib/data/resource-atoms";
-import { promised } from "@/lib/effects";
 
 export type MutableResourceState<T> = Omit<ResourceView<T>, "tag" | "isStored"> & {
   currentNetworkData: () => T | null;
   refreshed: Effect.Effect<boolean>;
-  refresh: () => Promise<boolean>;
+  refresh: () => void;
 };
 
 type UseMutableResourceOptions<T, TParams extends readonly unknown[]> = {
@@ -59,7 +58,7 @@ export function useMutableResource<T, TParams extends readonly unknown[]>(
     [registry],
   );
   const refreshed = useMemo(() => refreshing(false), [refreshing]);
-  const refresh = useCallback(() => promised(refreshed), [refreshed]);
+  const refresh = useCallback((): void => void Effect.runPromise(refreshed), [refreshed]);
 
   useRetryOnReconnect(params !== null, () => {
     Effect.runFork(refreshing(true).pipe(

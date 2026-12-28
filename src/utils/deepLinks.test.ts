@@ -1,6 +1,6 @@
 import { Linking } from "react-native";
 
-import { promised } from "@/lib/effects";
+import { promised } from "@/test-support/promising";
 import {
   createAppDeepLink,
   createIntlRankingsDeepLink,

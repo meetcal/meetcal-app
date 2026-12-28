@@ -28,11 +28,11 @@ export function useLastYearBests({ name, memberId }: BestsOwner, enabled: boolea
 
   useEffect(() => {
     if (!enabled) return;
-    void run(lastYear.loaded(athlete));
+    run(lastYear.loaded(athlete));
     return stop;
   }, [athlete, enabled, lastYear, run, stop]);
 
   const bests = loaded.key === bestsKey(athlete) ? loaded.bests : null;
-  useRetryOnReconnect(enabled && bests === "failed", () => void run(lastYear.loaded(athlete)));
+  useRetryOnReconnect(enabled && bests === "failed", () => run(lastYear.loaded(athlete)));
   return bests;
 }

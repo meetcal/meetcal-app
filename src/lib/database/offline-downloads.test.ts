@@ -1,5 +1,5 @@
 import { mockIsNetworkAvailable } from "@/test-support/mocked-network";
-import { promised } from "@/lib/effects";
+import { promised } from "@/test-support/promising";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { qualifyingTotalsDownloaded } from "@/lib/database/fetch-qualifying-totals";
 import { adaptiveRecordsDownloaded } from "@/lib/database/fetch-adaptive-records";

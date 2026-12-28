@@ -1,7 +1,7 @@
 import { mockIsNetworkAvailable } from '@/test-support/mocked-network';
 import * as Effect from 'effect/Effect';
 
-import { promised } from '@/lib/effects';
+import { promised } from '@/test-support/promising';
 import { isOfflineError, newestOffline } from './tagged-read';
 import { requireNetwork } from '@/test-support/promised';
 

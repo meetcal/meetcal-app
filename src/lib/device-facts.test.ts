@@ -1,7 +1,7 @@
 import { fetch as fetchNetInfo } from '@react-native-community/netinfo';
 
 import { currentNetworkType, networkTypeOf } from '@/lib/device-facts';
-import { promised } from '@/lib/effects';
+import { promised } from '@/test-support/promising';
 
 describe('networkTypeOf', () => {
   it.each([

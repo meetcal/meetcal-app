@@ -49,7 +49,7 @@ export function useSessionAthleteBests(
   const { run, stop } = useLatestRun();
 
   useEffect(() => {
-    void run(session.loaded({ meetId, sessionNumber, platform }, isSubscribed ? sessionAthletes : []));
+    run(session.loaded({ meetId, sessionNumber, platform }, isSubscribed ? sessionAthletes : []));
     return stop;
   }, [isSubscribed, meetId, platform, run, session, sessionAthletes, sessionNumber, stop]);
 

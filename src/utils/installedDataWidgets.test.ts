@@ -1,6 +1,6 @@
 import { NativeModules, Platform } from "react-native";
 
-import { promised } from "@/lib/effects";
+import { promised } from "@/test-support/promising";
 import { installedDataWidgets } from "./installedDataWidgets";
 
 describe("installedDataWidgets", () => {

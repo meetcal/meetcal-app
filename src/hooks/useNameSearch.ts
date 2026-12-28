@@ -26,12 +26,12 @@ export function useNameSearch({
 
   useEffect(() => stop, [stop]);
 
-  const cancelSearch = useCallback(() => void run(search.cancelled), [run, search]);
+  const cancelSearch = useCallback(() => run(search.cancelled), [run, search]);
 
   const onQueryChange = useCallback(
     (text: string) => {
       queryRef.current = text.trim();
-      void run(search.asked(queryRef.current, { limit, onAnswer: (query, found) => onAnswerRef.current?.(query, found) }));
+      run(search.asked(queryRef.current, { limit, onAnswer: (query, found) => onAnswerRef.current?.(query, found) }));
     },
     [run, search, limit],
   );

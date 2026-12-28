@@ -10,7 +10,7 @@ import { isolateApiTests } from '@/test-support/api-test-state';
 import { fetchAthletesWithSession, fetchRosterTagged } from '@/test-support/promised';
 import { answer, installTransport } from '@/test-support/recording-transport';
 import { clearStorage } from '@/test-support/stored';
-import { promised } from '@/lib/effects';
+import { promised } from '@/test-support/promising';
 
 isolateApiTests();
 

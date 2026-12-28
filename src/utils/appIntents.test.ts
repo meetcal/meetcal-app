@@ -40,9 +40,9 @@ describe("app intents bridge", () => {
       Platform: { OS: "ios" },
     });
 
-    void reindexAppEntities();
-    void reindexAppEntities();
-    void reindexAppEntities();
+    reindexAppEntities();
+    reindexAppEntities();
+    reindexAppEntities();
 
     jest.advanceTimersByTime(1999);
     expect(reindexAppEntitiesNative).not.toHaveBeenCalled();
@@ -62,7 +62,7 @@ describe("app intents bridge", () => {
       Platform: { OS: "android" },
     });
 
-    void reindexAppEntities();
+    reindexAppEntities();
     jest.advanceTimersByTime(2000);
 
     expect(reindexAppEntitiesNative).not.toHaveBeenCalled();
@@ -74,9 +74,9 @@ describe("app intents bridge", () => {
       Platform: { OS: "ios" },
     });
 
-    void reindexAppEntities();
+    reindexAppEntities();
     jest.advanceTimersByTime(2000);
-    void reindexAppEntities();
+    reindexAppEntities();
     jest.advanceTimersByTime(2000);
 
     expect(console.log).toHaveBeenCalledTimes(1);
@@ -94,7 +94,7 @@ describe("app intents bridge", () => {
       Platform: { OS: "ios" },
     });
 
-    void reindexAppEntities();
+    reindexAppEntities();
     jest.advanceTimersByTime(2000);
     await Promise.resolve();
 

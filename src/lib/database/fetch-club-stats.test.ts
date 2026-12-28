@@ -8,7 +8,7 @@ import {
 } from "@/lib/database/fetch-club-stats";
 import { OFFLINE_CACHE_KEYS } from "@/lib/database/offline-cache";
 import { failNextWriteOf, storeItem } from "@/test-support/stored";
-import { promised } from "@/lib/effects";
+import { promised } from "@/test-support/promising";
 const { attempting: mockAttempting } = jest.requireActual<typeof import("@/lib/effects")>("@/lib/effects");
 const mockFetchApiClubMeets = jest.fn();
 const mockFetchApiClubMeetStats = jest.fn();

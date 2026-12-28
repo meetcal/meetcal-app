@@ -17,7 +17,8 @@ export interface UseMeetAthletesReturn {
   isRefreshing: boolean;
   loadError: string | null;
   refreshError: string | null;
-  refreshAthletes: () => Promise<boolean>;
+  athletesRefreshed: Effect.Effect<boolean>;
+  refreshAthletes: () => void;
 }
 
 const sessionAthletesResource = createMutableResource<
@@ -67,6 +68,7 @@ export function useSessionAthletes(
     refreshError,
     isInitialLoading,
     isRefreshing,
+    refreshed,
     refresh,
   } = useMutableResource({
     resource: sessionAthletesResource,
@@ -81,8 +83,9 @@ export function useSessionAthletes(
       isRefreshing,
       loadError: athletes.length === 0 ? (error ?? refreshError) : null,
       refreshError,
+      athletesRefreshed: refreshed,
       refreshAthletes: refresh,
     }),
-    [athletes, error, isInitialLoading, isRefreshing, refresh, refreshError],
+    [athletes, error, isInitialLoading, isRefreshing, refresh, refreshed, refreshError],
   );
 }

@@ -1,3 +1,4 @@
+import type * as Effect from "effect/Effect";
 import type { MeetsListState } from "@/lib/meets-list-state";
 import type { Platform as PlatformName } from '@/data/types/athletes';
 
@@ -28,7 +29,7 @@ export interface DayViewProps {
   day: DaySchedule;
   timeZone: string;
   meet: string;
-  onRefresh: () => Promise<void>;
+  onRefresh: () => void;
   refreshing: boolean;
 }
 
@@ -46,8 +47,8 @@ export interface MeetSelectionModalProps {
   onClose: () => void;
   meets: SelectableMeet[];
   selectedMeet: string | null;
-  onSelectMeet: (meetName: string) => Promise<void>;
-  onRefresh: () => Promise<void>;
+  onSelectMeet: (meetName: string) => Effect.Effect<void>;
+  onRefresh: () => void;
   isRefreshing: boolean;
   meetsState: MeetsListState;
 }

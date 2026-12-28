@@ -1,7 +1,7 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import React from "react";
 import { act, create } from "react-test-renderer";
-import { promised } from "@/lib/effects";
+import { promised } from "@/test-support/promising";
 import { clearAccountDeleted, onAccountDeleted } from "@/lib/deleted-accounts";
 import { useAccountSheetCleanup } from "@/hooks/useAccountSheetCleanup";
 

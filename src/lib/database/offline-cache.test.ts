@@ -1,4 +1,4 @@
-import { promised } from "@/lib/effects";
+import { promised } from "@/test-support/promising";
 import { removeStored } from "@/lib/device-storage";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import * as Effect from "effect/Effect";

@@ -3,8 +3,8 @@ import * as Effect from 'effect/Effect';
 import { accessPassLoaded, storedAccessPassFor as storedPassFor } from '@/lib/access-pass';
 import { setAccessPassSource as setSource, type AccessPass, type HeldPassStore } from '@/lib/api/premium-queries';
 import { storage } from '@/lib/device-storage';
-import { attempting, promised } from '@/lib/effects';
-import { promising } from '@/test-support/promising';
+import { attempting } from '@/lib/effects';
+import { promised, promising } from '@/test-support/promising';
 
 export type PromisedPassStore = {
   read: () => Promise<AccessPass | null>;

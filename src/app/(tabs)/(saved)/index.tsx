@@ -17,7 +17,6 @@ import { useRequirePremium } from "@/hooks/useRequirePremium";
 import { usePullToRefresh } from "@/hooks/usePullToRefresh";
 import { useSavedScheduleLookup } from "@/hooks/saved-sessions/useSavedScheduleLookup";
 import { calendarSessionsFromSaved } from "@/lib/calendar-export";
-import { promised } from "@/lib/effects";
 import { countSessionsOutsideMeet, savedTabMeetNames } from "@/lib/saved-sessions-list";
 import type { SavedSession } from "@/lib/saved-sessions-store";
 import * as Effect from "effect/Effect";
@@ -165,8 +164,7 @@ export default function SavedScreen() {
     exportToCalendar(sessions, { skipped });
   }, [requireCalendarExport, filteredSessions, isSchedulesLoading, scheduleLoadError, sessionLookupByMeet, allowedMeetNames, exportToCalendar]);
 
-  const loadSessions = useCallback(() => promised(sessionsLoaded), [sessionsLoaded]);
-  const { refreshing, onRefresh } = usePullToRefresh(loadSessions);
+  const { refreshing, onRefresh } = usePullToRefresh(sessionsLoaded);
 
   const handleSessionPress = useCallback(
     (session: SavedSession) => {
