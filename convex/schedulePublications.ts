@@ -166,7 +166,7 @@ export const publish = mutation({
   handler: async (ctx, { meet, options, edits: sent, base, baseVersion, expectedDraft, expectedPublication, previewHash, contactEmail }): Promise<Outcome> => {
     const userId = await requireUserId(ctx);
     checked(options, sent, base);
-    const edits = await withoutSuppressedEdits(ctx, sent);
+    const edits = await withoutSuppressedEdits(ctx, meet, sent);
     const email = checkContactEmail(contactEmail);
     const row = await requireOpenMeet(ctx, meet);
     const previous = await publicationsForMeet(ctx, userId, row.name);

@@ -24,7 +24,6 @@
   "ingest:setMeetSourceId": "No chaos suite drives it yet",
   "ingest:setMeetTimeZone": "No chaos suite drives it yet",
   "ingest:syncUsamwEvents": "No chaos suite drives it yet",
-  "ingest:upsertEntryAthletes": "No chaos suite drives it yet",
   "ingest:upsertRecords": "No chaos suite drives it yet",
   "ingest:upsertStandards": "No chaos suite drives it yet",
   "lifters:recordCompleteRun": "No chaos suite drives it yet",

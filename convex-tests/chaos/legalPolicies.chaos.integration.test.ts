@@ -3,7 +3,7 @@ import { expect, it } from 'vitest';
 import { api, internal } from '../../convex/_generated/api';
 import { itemAt } from '../../convex/lib/json';
 import { historyMismatches } from './viewOracle';
-import { advanceClock, chaosBackend, installChaosClock, interruptBeforeSteps, pendingJobs, runJobsByHand, withActionSteps, type ChaosBackend } from './world';
+import { advanceClock, chaosBackend, injectedFailure, installChaosClock, interruptBeforeSteps, pendingJobs, runJobsByHand, withActionSteps, type ChaosBackend } from './world';
 
 const clock = installChaosClock(Date.parse('2026-12-28T12:00:00Z'));
 
@@ -36,10 +36,14 @@ const link = (t: ChaosBackend) => t.mutation(internal.ingest.linkLifterResults, 
 const enter = (t: ChaosBackend, name: string, memberId: string) =>
   t.mutation(internal.ingest.upsertEntryAthletes, { meet: MEET, rows: [{ meet: MEET, memberId, name, age: 18, club: 'Oak', gender: 'Women', weightClass: '58', entryTotal: 90 }] });
 
+const finishRemovals = async (t: ChaosBackend) => await runJobsByHand(t, await pendingJobs(t, (name) => name === 'athleteSuppression:finishRemoval'));
+
 const follow = async (t: ChaosBackend) => {
-  const outcomes = await runJobsByHand(t, await pendingJobs(t, (name) => name === 'athleteSuppression:followIdentity'));
+  const outcomes = await finishRemovals(t);
   expect(outcomes.filter(({ error }) => error !== undefined)).toEqual([]);
 };
+
+const failOnce = (name: string) => interruptBeforeSteps([{ before: name, occurrence: 0, what: null }], async (_what, step) => { throw injectedFailure(step); });
 
 const everything = (t: ChaosBackend) =>
   t.run(async ({ db }) => ({
@@ -89,6 +93,7 @@ it('a removed athlete never returns and the namesake loses nothing, whatever the
       await withActionSteps(interruptBeforeSteps([{ before: 'athleteSuppression:extend', occurrence: 0, what: null }], () => enter(t, RENAMED, '300300').then(() => undefined)), () => follow(t));
       await enter(t, RENAMED, '300300');
       expect((await everything(t)).entrants).toEqual([]);
+      expect(await t.query(internal.athleteSuppression.list, {})).toEqual([expect.not.objectContaining({ sweepDue: true })]);
 
       await t.mutation(internal.athleteSuppression.allowAgain, { id: itemAt(settled.suppressed, 0)._id });
       await sight(t);
@@ -100,6 +105,24 @@ it('a removed athlete never returns and the namesake loses nothing, whatever the
       expect(allowed.withheld).toBe(0);
     }),
   );
+});
+
+it.each(['athleteSuppression:extend', 'athleteSuppression:removeRows', 'athleteSuppression:settle'])('a removal that dies before %s is finished by its retry', async (name) => {
+  clock.restartClock();
+  const t = chaosBackend();
+  await enter(t, NAME, '100100');
+  await sight(t);
+  const removal = { names: [NAME], athleteIds: [REMOVED], dryRun: false };
+  if (name === 'athleteSuppression:extend') await t.mutation(internal.athleteSuppression.add, { athlete: { nameKeys: ['jane doe'], memberIds: ['100100'], athleteIds: [REMOVED], otherAthleteIds: [] } });
+  else await expect(withActionSteps(failOnce(name), () => t.action(internal.athleteSuppression.removeAthlete, removal))).rejects.toThrow('chaos: injected failure');
+  if (name === 'athleteSuppression:extend') {
+    await sight(t);
+    expect((await withActionSteps(failOnce(name), () => finishRemovals(t))).filter(({ error }) => error !== undefined)).toHaveLength(1);
+    expect((await everything(t)).entrants).toEqual([NAME]);
+  }
+  await follow(t);
+  expect((await everything(t)).entrants).toEqual([]);
+  expect((await everything(t)).suppressed).toEqual([expect.not.objectContaining({ sweepDue: true })]);
 });
 
 it('an acceptance delivered late, twice or beside another account is one record of the moment it was given', async () => {

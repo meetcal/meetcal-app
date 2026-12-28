@@ -18,7 +18,7 @@ import { clearedColumns, exceedsShrink, RESULT_COLUMNS } from '../lib/shrinkGuar
 import { liftingResultsFields } from '../schema';
 import { type WriteHint, recordWrite } from './hints';
 import { groupBy } from '../lib/groupBy';
-import { sortedBySuppression, sortWithheld, withheldUnder, withholdResults } from '../lib/withheldResults';
+import { forgetWithheld, sortedBySuppression, sortWithheld, withheldUnder, withholdResults, type WithheldResult } from '../lib/withheldResults';
 import { shownSightings } from './suppressedSightings';
 
 type ResultFields = Pick<Doc<'lifting_results'>, 'federation' | 'age' | 'meet' | 'name' | 'adaptive' | 'date'>;
@@ -524,15 +524,22 @@ const nameToLink = v.object({
   histories: v.optional(v.array(v.object({ athleteId: v.string(), results: v.array(sourceResultArg) }))),
 });
 
-async function releaseWithheld(ctx: MutationCtx, withheld: readonly Doc<'withheld_results'>[], lifters: readonly Doc<'lifters'>[], sources: SourceHistories | null): Promise<number> {
-  const { released, dropped } = await sortWithheld(ctx, withheld, lifters, sources);
-  const settled = [...dropped];
-  for (const held of released) {
-    const { refused } = await writeResults(ctx, [held.row], { incomplete: true, personKnown: true });
-    if (refused === 0) settled.push(held);
+const RELEASES_A_CALL = 8;
+
+async function releaseWithheld(ctx: MutationCtx, withheld: readonly WithheldResult[], lifters: readonly Doc<'lifters'>[], sources: SourceHistories | null, most: number): Promise<{ released: number; waiting: number }> {
+  const sorted = await sortWithheld(ctx, withheld, lifters, sources);
+  const releasing = sorted.released.slice(0, most);
+  for (const { held, owner } of releasing) {
+    const storedMatches = (matches: StoredResult[]) =>
+      matches.filter((old) => {
+        const person = old.lifterId ?? old.soleLifterId;
+        return person === undefined ? sameResultValues(old, held.row) : person === owner;
+      });
+    await writeResults(ctx, [held.row], { allowShrink: true, personKnown: true, storedMatches });
+    await ctx.db.delete(held._id);
   }
-  for (const held of settled) await ctx.db.delete(held._id);
-  return withheld.length - settled.length;
+  await forgetWithheld(ctx, sorted);
+  return { released: releasing.length, waiting: withheld.length - releasing.length - sorted.dropped.length - sorted.expired.length };
 }
 
 export const linkLifterResults = internalMutation({
@@ -541,6 +548,7 @@ export const linkLifterResults = internalMutation({
     if (names.length > MAX_LINK_NAMES) throw new Error(`at most ${MAX_LINK_NAMES} names a call, got ${names.length}`);
     const counts = { history: 0, fit: 0, unlinked: 0, changed: 0 };
     const stale: string[] = [];
+    let releases = 0;
     for (const { nameKey, histories } of names) {
       const withheld = await withheldUnder(ctx, nameKey);
       const lifters = await candidateLifters(ctx, nameKey);
@@ -556,7 +564,9 @@ export const linkLifterResults = internalMutation({
       }
       let stillWithheld = 0;
       if (withheld.length > 0 && !dryRun) {
-        stillWithheld = await releaseWithheld(ctx, withheld, lifters, sources);
+        const { released, waiting } = await releaseWithheld(ctx, withheld, lifters, sources, RELEASES_A_CALL - releases);
+        releases += released;
+        stillWithheld = waiting;
         rows = await rowsOfName(ctx, nameKey);
       }
       const hints: WriteHint[] = [];

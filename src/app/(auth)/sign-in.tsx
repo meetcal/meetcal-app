@@ -3,11 +3,10 @@ import { AuthView } from "@clerk/expo/native-components";
 import { router, useLocalSearchParams } from "expo-router";
 import * as Effect from "effect/Effect";
 import { useEffect, useRef, useState } from "react";
-import { StyleSheet, View } from "react-native";
+import { Pressable, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { SignUpAgreement } from "@/components/auth/SignUpAgreement";
-import { Button } from "@/components/ui/Button";
 import { Spacing } from "@/constants/Layout";
 import { useAppColors } from "@/hooks/useAppColors";
 import { useScreenHorizontalInsets } from "@/hooks/useScreenInsets";
@@ -16,6 +15,7 @@ import { bugsAsFailures, bugsReported } from "@/lib/effects";
 import { failureToasted } from "@/lib/failure-toast";
 import { policiesAgreed, signUpAbandoned } from "@/lib/policy-acceptance";
 import { paywallRouteFor, recordPremiumIntent } from "@/lib/premium-intent";
+import { showToast } from "@/lib/toast";
 import { returnToOrigin } from "@/utils/returnToOrigin";
 
 export default function SignInScreen() {
@@ -31,7 +31,7 @@ export default function SignInScreen() {
   const insets = useSafeAreaInsets();
   const screenInsets = useScreenHorizontalInsets();
   const [agreed, setAgreed] = useState(false);
-  const [mode, setMode] = useState<"signIn" | "signUp">("signIn");
+  const [isMissing, setIsMissing] = useState(false);
 
   useEffect(() => {
     if (!isLoaded || !isSignedIn || hasHandledAuth.current) return;
@@ -48,44 +48,55 @@ export default function SignInScreen() {
     );
   }, [feature, from, isLoaded, isSignedIn, userId]);
 
-  const isSigningIn = isLoaded && !isSignedIn && mode === "signIn";
+  const isSignedOut = isLoaded && !isSignedIn;
   useEffect(() => {
-    if (isSigningIn) Effect.runFork(signUpAbandoned);
-  }, [isSigningIn]);
+    if (isSignedOut) Effect.runFork(signUpAbandoned);
+  }, [isSignedOut]);
 
-  const createAccount = () => {
-    if (!agreed) return;
+  const toggleAgreement = () => {
+    setIsMissing(false);
+    if (agreed) {
+      setAgreed(false);
+      Effect.runFork(signUpAbandoned);
+      return;
+    }
     Effect.runFork(
       policiesAgreed(Date.now()).pipe(
-        Effect.andThen(Effect.sync(() => setMode("signUp"))),
+        Effect.andThen(Effect.sync(() => setAgreed(true))),
         bugsAsFailures,
         Effect.catch(failureToasted("Error saving the sign-up agreement:", "Couldn't save your agreement. Please try again.")),
       ),
     );
   };
 
-  const returnToSignIn = () => {
-    setAgreed(false);
-    setMode("signIn");
+  const askForAgreement = () => {
+    setIsMissing(true);
+    showToast({ type: "info", message: "Check the box below to continue." });
   };
 
   return (
     <View style={[styles.screen, { backgroundColor: colors.background }, screenInsets]}>
       <View style={styles.clerk}>
-        <AuthView key={mode} mode={mode} isDismissible={false} />
-      </View>
-      <View style={[styles.footer, { borderTopColor: colors.border, paddingBottom: Math.max(insets.bottom, Spacing.lg) }]}>
-        {mode === "signIn" ? (
-          <SignUpAgreement agreed={agreed} onToggle={() => setAgreed(!agreed)} onCreateAccount={createAccount} />
-        ) : (
-          <Button
-            testID="back-to-sign-in"
-            title="Back to Sign In"
-            variant="secondary"
-            fullWidth
-            onPress={returnToSignIn}
+        <View
+          style={[styles.clerk, !agreed && styles.locked]}
+          accessibilityElementsHidden={!agreed}
+          importantForAccessibility={agreed ? "auto" : "no-hide-descendants"}
+        >
+          <AuthView mode="signInOrUp" isDismissible={false} />
+        </View>
+        {!agreed && (
+          <Pressable
+            testID="sign-in-locked"
+            accessibilityRole="button"
+            accessibilityLabel="Sign In"
+            accessibilityHint="Check the agreement box first"
+            style={StyleSheet.absoluteFill}
+            onPress={askForAgreement}
           />
         )}
+      </View>
+      <View style={[styles.footer, { borderTopColor: colors.border, paddingBottom: Math.max(insets.bottom, Spacing.lg) }]}>
+        <SignUpAgreement agreed={agreed} isMissing={isMissing} onToggle={toggleAgreement} />
       </View>
     </View>
   );
@@ -97,6 +108,9 @@ const styles = StyleSheet.create({
   },
   clerk: {
     flex: 1,
+  },
+  locked: {
+    opacity: 0.35,
   },
   footer: {
     paddingTop: Spacing.lg,

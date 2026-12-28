@@ -51,10 +51,12 @@ afterEach(() => {
   jest.restoreAllMocks();
 });
 
-it("opens where no account can be created, with the agreement unchecked", () => {
-  expect(new Set(mockModes)).toEqual(new Set(["signIn"]));
+const isLocked = () => control("sign-in-locked") !== undefined;
+
+it("opens with the agreement unchecked and every way to sign in locked", () => {
+  expect(new Set(mockModes)).toEqual(new Set(["signInOrUp"]));
   expect(control("sign-up-agreement")?.props.accessibilityState).toEqual({ checked: false });
-  expect(control("create-account")?.props.disabled).toBe(true);
+  expect(isLocked()).toBe(true);
 });
 
 it("states the agreement and links both policies", () => {
@@ -70,34 +72,32 @@ it("states the agreement and links both policies", () => {
   expect(jest.mocked(openWebLink).mock.calls.flat()).toEqual(["https://meetcal.app/terms", "https://meetcal.app/privacy"]);
 });
 
-it("does not start sign-up without the agreement", async () => {
-  await press("create-account");
-  expect(mockModes).not.toContain("signUp");
+it("says what is missing when someone tries to sign in first", async () => {
+  await press("sign-in-locked");
+  expect(showToast).toHaveBeenCalledWith({ type: "info", message: "Check the box below to continue." });
+  expect(isLocked()).toBe(true);
   expect(await stored()).toEqual([]);
 });
 
-it("keeps the time of the agreement, then shows sign-up", async () => {
+it("keeps the time of the agreement, then unlocks the same screen", async () => {
   jest.spyOn(Date, "now").mockReturnValue(1_800_000_000_000);
   await press("sign-up-agreement");
-  await press("create-account");
-  expect(mockModes.at(-1)).toBe("signUp");
+  expect(isLocked()).toBe(false);
+  expect(new Set(mockModes)).toEqual(new Set(["signInOrUp"]));
   expect(await stored()).toEqual([{ acceptedAt: 1_800_000_000_000, userId: null }]);
 });
 
-it("forgets the agreement and unchecks it on the way back to sign-in", async () => {
+it("forgets the agreement and locks again when it is unchecked", async () => {
   await press("sign-up-agreement");
-  await press("create-account");
-  await press("back-to-sign-in");
-  expect(mockModes.at(-1)).toBe("signIn");
-  expect(control("create-account")?.props.disabled).toBe(true);
+  await press("sign-up-agreement");
+  expect(isLocked()).toBe(true);
   expect(await stored()).toEqual([]);
 });
 
-it("stays on sign-in and says so when the agreement cannot be stored", async () => {
+it("stays locked and says so when the agreement cannot be stored", async () => {
   jest.spyOn(console, "error").mockImplementation(() => {});
   jest.spyOn(AsyncStorage, "setItem").mockRejectedValueOnce(new Error("disk full"));
   await press("sign-up-agreement");
-  await press("create-account");
-  expect(mockModes).not.toContain("signUp");
+  expect(isLocked()).toBe(true);
   expect(showToast).toHaveBeenCalledWith({ type: "error", message: "Couldn't save your agreement. Please try again." });
 });

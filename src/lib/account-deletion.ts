@@ -6,7 +6,7 @@ import { getOutboxSeededKey, getSavedSessionsOutboxKey } from "@/lib/saved-sessi
 import { getSessionEditTimesKey } from "@/lib/session-edit-times";
 import { getSavedSessionsKey } from "@/utils/session";
 
-export const SHARED_SIGN_IN_WARNING =
+const SHARED_SIGN_IN_WARNING =
   "MeetCal and Atlas share one sign-in. Deleting this account also removes your sign-in to Atlas. If you use Atlas, delete your account in Atlas before continuing.";
 
 export const ACCOUNT_DELETION_TITLE = "Delete Your Account";

@@ -215,10 +215,19 @@ export async function bumpScheduleRevision(ctx: MutationCtx, meet: string, work?
     .withIndex('by_meet', (q) => q.eq('meet', meet))
     .first();
   const revision = (row?.revision ?? 0) + 1;
-  const values = { meet, revision, ...(work && { ...work, edits: await withoutSuppressedEdits(ctx, work.edits) }) };
+  const values = { meet, revision, ...(work && { ...work, edits: await withoutSuppressedEdits(ctx, meet, work.edits) }) };
   if (row) await ctx.db.replace(row._id, values);
   else await ctx.db.insert('schedule_revisions', values);
   return revision;
+}
+
+export async function bumpKeepingWork(ctx: MutationCtx, meet: string): Promise<void> {
+  const row = await ctx.db
+    .query('schedule_revisions')
+    .withIndex('by_meet', (q) => q.eq('meet', meet))
+    .first();
+  if (row) await ctx.db.patch(row._id, { revision: row.revision + 1 });
+  else await bumpScheduleRevision(ctx, meet);
 }
 
 export async function writeBuiltSchedule(

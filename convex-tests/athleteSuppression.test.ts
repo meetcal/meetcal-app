@@ -33,7 +33,7 @@ function actionCtx(ctx: unknown) {
   const call = (reference: never, args: unknown) => {
     return run(commands.get(getFunctionName(reference).split(':')[1] ?? ''), ctx, args);
   };
-  return { runQuery: call, runMutation: call };
+  return { runQuery: call, runMutation: call, scheduler: (ctx as { scheduler: unknown }).scheduler };
 }
 
 beforeEach(() => jest.spyOn(console, 'warn').mockImplementation(() => {}));
@@ -267,7 +267,59 @@ describe('results Sport80 lists under a name several athletes share', () => {
     expect([rows('withheld_results').length, rows('lifter_relinks')]).toEqual([1, [{ nameKey: 'jane doe' }]]);
     jest.spyOn(Date, 'now').mockReturnValue(Date.now() + WITHHELD_FOR_MS + 1);
     await link(ctx, []);
-    expect([rows('withheld_results'), rows('lifter_relinks'), rows('lifting_results')]).toEqual([[], [], []]);
+    expect([rows('lifter_relinks'), rows('lifting_results')]).toEqual([[], []]);
+    const judged = [{ nameKey: 'jane doe', heldAt: expect.any(Number), judged: expect.stringMatching(/^[0-9a-f]{64}$/) }];
+    expect(rows('withheld_results')).toEqual(judged);
+    await run(upsertLiftingResults, ctx, { rows: [result('Jane Doe')] });
+    expect(rows('withheld_results')).toEqual(judged);
+    await run(upsertLiftingResults, ctx, { rows: [result('Jane Doe', { total: 91 })] });
+    expect(rows('withheld_results')).toMatchObject([judged[0], { row: { total: 91 } }]);
+  });
+
+  it('replace the namesake’s own row when Sport80 corrects it while both athletes share the class', async () => {
+    const { ctx, rows } = await withheldImport();
+    await link(ctx, [result('Jane Doe')]);
+    const corrected = result('Jane Doe', { snatchBest: 41, total: 91 });
+    await run(upsertLiftingResults, ctx, { rows: [corrected, result('Jane Doe', { snatchBest: 30, total: 80 })] });
+    expect(rows('withheld_results').map(({ row }) => (row as Row).total)).toEqual([91, 80]);
+    await link(ctx, [corrected]);
+    expect(rows('lifting_results')).toMatchObject([{ total: 91, lifterId: '777' }]);
+    expect(rows('withheld_results').map(({ row }) => (row as Row).total)).toEqual([80]);
+  });
+
+  it('are stored in the next runs when one name has more than a run may store', async () => {
+    const events = Array.from({ length: 9 }, (_, index) => result('Jane Doe', { eventId: `e${index}`, date: `2026-0${index + 1}-01`, meet: `Meet ${index}` }));
+    const { ctx, rows } = await withheldImport();
+    await run(upsertLiftingResults, ctx, { rows: events });
+    await link(ctx, [...events, result('Jane Doe')]);
+    expect([rows('lifting_results').length, rows('withheld_results').length, rows('lifter_relinks').length]).toEqual([8, 2, 1]);
+    await link(ctx, [...events, result('Jane Doe')]);
+    expect([rows('lifting_results').length, rows('withheld_results').length]).toEqual([10, 0]);
+  });
+
+  it('are read outside Sport80 as the namesake’s when the event already holds their row', async () => {
+    const masters = storedResult('Jane Doe', { federation: 'USAMW', age: 'Open', lifterId: '777' });
+    const { ctx, rows } = await withheldImport({ lifting_results: [masters] });
+    await run(upsertLiftingResults, ctx, { rows: [result('Jane Doe', { federation: 'USAMW', age: 'Open', total: 92 }), result('Jane Doe', { federation: 'USAMW', age: 'Open', eventId: 'e7' })] });
+    expect(rows('lifting_results')).toMatchObject([{ total: 92, lifterId: '777' }]);
+  });
+
+  it('are held again, once, when the operator names another namesake after they expired', async () => {
+    const { ctx, docs, rows } = await withheldImport();
+    jest.spyOn(Date, 'now').mockReturnValue(Date.now() + WITHHELD_FOR_MS + 1);
+    await link(ctx, []);
+    await run(suppression.extend, ctx, { id: docs('suppressed_athletes')[0]?._id, otherAthleteIds: ['999'] });
+    await run(upsertLiftingResults, ctx, { rows: [result('Jane Doe')] });
+    expect(rows('withheld_results').filter(({ row }) => row !== undefined)).toMatchObject([{ row: { total: 90 } }]);
+  });
+
+  it('are all stored beside each other when the athlete is allowed again', async () => {
+    const { ctx, docs, rows } = await withheldImport();
+    await run(upsertLiftingResults, ctx, { rows: [result('Jane Doe'), result('Jane Doe', { snatchBest: 30, total: 80 })] });
+    await run(suppression.allowAgain, ctx, { id: docs('suppressed_athletes')[0]?._id });
+    await link(ctx, [result('Jane Doe')]);
+    expect(rows('lifting_results').map((row) => row.total).sort()).toEqual([80, 90]);
+    expect(rows('withheld_results')).toEqual([]);
   });
 
   it('are removed for good when no namesake is left', async () => {
@@ -292,30 +344,70 @@ describe('results Sport80 lists under a name several athletes share', () => {
 describe('a suppressed athlete who comes back under another name or number', () => {
   const sighting = (extra: Row) => ({ athleteId: '501', membership: '1001', name: 'Jane Doe', gender: 'Women', birthYear: 2014, club: null, wso: null, date: '2026-03-01', ...extra });
 
-  it('is followed: the entry gains the name, the number and the namesakes, and their rows go', async () => {
-    const { ctx, docs, rows, scheduled } = fakeMutationCtx({
+  const renamedWorld = () =>
+    fakeMutationCtx({
       suppressed_athletes: listed,
       meets: [meetRow],
       athletes: [athlete('Jane Smith', { memberId: '4004' })],
-      lifters: [{ athleteId: '888', name: 'Jané Smith', nameKey: 'jané smith', gender: 'Women', seenAt: '2026-01-01' }],
-      lifter_names: [{ nameKey: 'jané smith', athleteId: '888' }],
+      lifters: [{ athleteId: '888', name: 'Jané Smith', nameKey: 'jané smith', gender: 'Women', seenAt: '2026-01-01' }, { athleteId: '889', name: 'Jane Smith', nameKey: 'jane smith', gender: 'Women', seenAt: '2026-01-01' }],
+      lifter_names: [{ nameKey: 'jané smith', athleteId: '888' }, { nameKey: 'jane smith', athleteId: '889' }],
     });
-    await run(upsertLifters, ctx, { sightings: [sighting({ name: 'Jane Smith', membership: '4004' }), sighting({})] });
-    expect(names(rows('lifters'))).toEqual(['Jané Smith']);
-    const id = docs('suppressed_athletes')[0]?._id;
-    expect(scheduled).toMatchObject([{ args: { id, names: ['Jane Smith'], memberIds: ['4004'] } }]);
-    await run(suppression.followIdentity, actionCtx(ctx), scheduled[0]?.args);
-    expect(rows('suppressed_athletes')).toEqual([{ ...JANE, nameKeys: ['jane doe', 'jane smith'], memberIds: ['1001', '4004'], otherAthleteIds: ['777', '888'] }]);
+  const renamed = sighting({ name: 'Jane Smith', membership: '4004' });
+  const finishing = (scheduled: { name: string }[]) => scheduled.filter(({ name }) => name === 'athleteSuppression:finishRemoval');
+
+  it('is followed: the entry gains the name, the number and the namesakes, and their rows go', async () => {
+    const { ctx, docs, rows, scheduled } = renamedWorld();
+    await run(upsertLifters, ctx, { sightings: [renamed, sighting({})] });
+    expect(names(rows('lifters'))).toEqual(['Jané Smith', 'Jane Smith']);
+    const followed = { ...JANE, nameKeys: ['jane doe', 'jane smith'], memberIds: ['1001', '4004'], otherAthleteIds: ['777', '889'] };
+    expect(rows('suppressed_athletes')).toEqual([{ ...followed, sweepDue: true }]);
+    expect(finishing(scheduled)).toMatchObject([{ delayMs: 0, args: { id: docs('suppressed_athletes')[0]?._id } }]);
+    await run(suppression.finishRemoval, actionCtx(ctx), { id: docs('suppressed_athletes')[0]?._id });
+    expect(rows('suppressed_athletes')).toEqual([{ ...followed, otherAthleteIds: ['777', '889', '888'] }]);
     expect(rows('athletes')).toEqual([]);
-    await run(upsertLifters, ctx, { sightings: [sighting({ name: 'Jane Smith', membership: '4004' })] });
-    expect(scheduled.filter(({ name }) => name === 'athleteSuppression:followIdentity')).toHaveLength(1);
+    const before = finishing(scheduled).length;
+    await run(upsertLifters, ctx, { sightings: [renamed] });
+    expect(finishing(scheduled)).toHaveLength(before);
+  });
+
+  it('is removed by the retry when the first removal dies half way', async () => {
+    const { ctx, docs, rows, scheduled } = renamedWorld();
+    await run(upsertLifters, ctx, { sightings: [renamed] });
+    const id = docs('suppressed_athletes')[0]?._id;
+    const dying = { ...actionCtx(ctx), runQuery: (reference: never, args: unknown) => (getFunctionName(reference).endsWith('foundPage') ? Promise.reject(new Error('died')) : actionCtx(ctx).runQuery(reference, args)) };
+    await expect(run(suppression.finishRemoval, dying, { id })).rejects.toThrow('died');
+    expect(names(rows('athletes'))).toEqual(['Jane Smith']);
+    expect(finishing(scheduled).at(-1)).toMatchObject({ delayMs: 15 * 60 * 1_000, args: { id, attempt: 1 } });
+    await run(suppression.finishRemoval, actionCtx(ctx), { id, attempt: 1 });
+    expect(rows('athletes')).toEqual([]);
+    expect(await run(suppression.finishRemoval, actionCtx(ctx), { id, attempt: 2 })).toBeNull();
+  });
+
+  it('stays due when the entry changed while its rows were removed', async () => {
+    const { ctx, docs, rows } = fakeMutationCtx({ suppressed_athletes: [{ ...JANE, sweepDue: true }] });
+    const id = docs('suppressed_athletes')[0]?._id;
+    expect(await run(suppression.settle, ctx, { id, swept: { ...JANE, nameKeys: [] } })).toBe(false);
+    expect(rows('suppressed_athletes')).toMatchObject([{ sweepDue: true }]);
   });
 
   it('is no longer followed once allowed again', async () => {
     const { ctx, docs } = fakeMutationCtx({ suppressed_athletes: listed });
     const id = docs('suppressed_athletes')[0]?._id;
     await run(suppression.allowAgain, ctx, { id });
-    expect(await run(suppression.followIdentity, actionCtx(ctx), { id, names: ['Jane Smith'], memberIds: [] })).toBeNull();
+    expect(await run(suppression.finishRemoval, actionCtx(ctx), { id })).toBeNull();
+    expect(await run(suppression.extend, ctx, { id, otherAthleteIds: ['5'] })).toBeNull();
+  });
+
+  it('is listed beside an identity too alike to tell apart, which the operator can clear', async () => {
+    const { ctx, docs, rows } = fakeMutationCtx({ suppressed_athletes: listed });
+    const alike = sighting({ athleteId: '999', membership: '5005' });
+    await run(upsertLifters, ctx, { sightings: [alike] });
+    expect(rows('lifters')).toEqual([]);
+    expect(rows('suppressed_athletes')).toEqual([{ ...JANE, unsureAthleteIds: ['999'] }]);
+    await run(suppression.extend, ctx, { id: docs('suppressed_athletes')[0]?._id, otherAthleteIds: ['999'] });
+    await run(upsertLifters, ctx, { sightings: [alike] });
+    expect(names(rows('lifters'))).toEqual(['Jane Doe']);
+    expect(rows('suppressed_athletes')).toEqual([{ ...JANE, otherAthleteIds: ['777', '999'], unsureAthleteIds: [] }]);
   });
 
   it('is told apart from a new namesake of another age', async () => {
@@ -336,6 +428,41 @@ describe('the list', () => {
   it('finds a namesake Sport80 spells with other accents', async () => {
     const { ctx } = fakeMutationCtx({ lifters: [{ athleteId: '888', name: 'Jané Doe', nameKey: 'jané doe', seenAt: '2026-01-01' }], lifter_names: [{ nameKey: 'jané doe', athleteId: '888' }] });
     expect(await run<Removal>(suppression.removeAthlete, actionCtx(ctx), { names: ['Jane Doe'] })).toMatchObject({ namesakes: [{ athleteId: '888' }], athlete: { otherAthleteIds: ['888'] } });
+  });
+});
+
+describe('an organizer’s work on a meet', () => {
+  const work = (athleteKeyOfEdit: string) => [{ kind: 'addAthlete', athlete: athleteKeyOfEdit, toSession: 1, toPlatform: 'Red' }];
+  const remove = (ctx: unknown) => run(suppression.removeAthlete, actionCtx(ctx), { names: ['Jane Doe'], athleteIds: ['501'], dryRun: false });
+  const identities = {
+    lifters: [{ athleteId: '501', name: 'Jane Doe', nameKey: 'jane doe', gender: 'Women', birthYear: 2014, seenAt: '2026-03-01' }, { athleteId: '777', name: 'Jane Doe', nameKey: 'jane doe', gender: 'Women', birthYear: 2014, seenAt: '2026-03-01' }],
+    lifter_names: [{ nameKey: 'jane doe', athleteId: '501' }, { nameKey: 'jane doe', athleteId: '777' }],
+    lifter_memberships: [{ membership: '1001', athleteId: '501' }, { membership: '9009', athleteId: '777' }],
+  };
+
+  it('keeps every other edit, the options and a new version when an entrant of the meet is removed', async () => {
+    const { ctx, rows } = fakeMutationCtx({ ...identities, meets: [meetRow], athletes: [athlete('Jane Doe')], schedule_revisions: [{ meet: MEET, revision: 3, options: { platforms: ['Red'] }, edits, base: 'entries' }] });
+    await remove(ctx);
+    expect(rows('schedule_revisions')).toEqual([{ meet: MEET, revision: 4, options: { platforms: ['Red'] }, edits: [edits[1]], base: 'entries' }]);
+  });
+
+  it('reads a meet’s entrants once for all the schedules a call changes', async () => {
+    const schedules = Array.from({ length: 5 }, (_, index) => ({ meet: MEET, userId: `u${index}`, edits, options: {} }));
+    const { ctx, docs, rows } = fakeMutationCtx({ meets: [meetRow], athletes: [athlete('Jane Doe')], schedule_drafts: schedules });
+    const query = jest.spyOn((ctx as unknown as { db: { query: (table: string) => unknown } }).db, 'query');
+    await run(suppression.removeRows, ctx, { table: 'schedule_drafts', suppressed: [JANE], ids: docs('schedule_drafts').map((row) => row._id) });
+    expect(rows('schedule_drafts').map((row) => row.edits)).toEqual(schedules.map(() => [edits[1]]));
+    expect(query.mock.calls.filter(([table]) => table === 'athletes').length).toBeLessThanOrEqual(2);
+  });
+
+  it.each([
+    ['an entrant of another age', '3003', { athletes: [athlete('Jane Doe', { memberId: '3003', age: 40 })] }],
+    ['a member Sport80 knows', '9009', {}],
+  ])('keeps the edits of a namesake who is %s', async (_who, memberId, stored) => {
+    const kept = work(`${memberId}|jane doe`);
+    const { ctx, rows } = fakeMutationCtx({ ...identities, meets: [meetRow], ...stored, schedule_drafts: [{ meet: MEET, userId: 'u', edits: [...kept, edits[0]] }] });
+    await remove(ctx);
+    expect(rows('schedule_drafts')).toMatchObject([{ edits: kept }]);
   });
 });
 

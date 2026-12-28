@@ -3,12 +3,19 @@ import type { QueryCtx } from '../_generated/server';
 import { readAll, SUPPRESSED_ATHLETES_MAX } from './boundedRead';
 import { BIRTH_YEAR_TOLERANCE, fitsDivision } from './lifters';
 import { lifterOfEntry } from './lifterHistory';
+import { groupBy } from './groupBy';
 import { meetByName } from './meetData';
+import { rosterDocs, sport80EntrantDocs } from './meetReads';
 import { hasNoMemberId, memberIdNamesLifter, wordsOf } from './memberIds';
 import { normalizeGender } from './normalize';
 import type { BuilderEdit } from './scheduleBuilderOptions';
+import { athleteKey } from './scheduleBuilderTypes';
 
-export type SuppressedAthlete = Omit<Doc<'suppressed_athletes'>, '_id' | '_creationTime'>;
+export type ListedAthlete = Doc<'suppressed_athletes'>;
+
+export type SuppressedAthlete = Omit<ListedAthlete, '_id' | '_creationTime' | 'unsureAthleteIds' | 'sweepDue'>;
+
+export const athleteOf = ({ _id, _creationTime, unsureAthleteIds, sweepDue, ...athlete }: ListedAthlete): SuppressedAthlete => athlete;
 
 export type Person = {
   name: string;
@@ -118,9 +125,35 @@ export function personOfKey(key: string): Person {
   return { memberId: key.slice(0, separator), name: key.slice(separator + 1) };
 }
 
-export const shownEdits = (suppressed: readonly SuppressedAthlete[], edits: readonly BuilderEdit[]): BuilderEdit[] =>
-  edits.filter((edit) => !('athlete' in edit) || !isSuppressed(suppressed, personOfKey(edit.athlete)));
+async function isSuppressedMember(ctx: QueryCtx, suppressed: readonly SuppressedAthlete[], key: string): Promise<boolean> {
+  const { name, memberId = '' } = personOfKey(key);
+  const athleteId = hasNoMemberId(memberId) ? null : await lifterOfEntry(ctx, { name, memberId });
+  return isSuppressed(suppressed, { name, memberId, athleteId: athleteId ?? undefined });
+}
 
-export async function withoutSuppressedEdits(ctx: QueryCtx, edits: readonly BuilderEdit[]): Promise<BuilderEdit[]> {
-  return shownEdits(await suppressedAthletes(ctx), edits);
+export function entrantReader(ctx: QueryCtx) {
+  const read = async (meet: string) => groupBy([...(await rosterDocs(ctx, meet)), ...(await sport80EntrantDocs(ctx, meet))], athleteKey);
+  const known = new Map<string, ReturnType<typeof read>>();
+  return (meet: string) => {
+    const entrants = known.get(meet) ?? read(meet);
+    known.set(meet, entrants);
+    return entrants;
+  };
+}
+
+export async function shownEdits(ctx: QueryCtx, suppressed: readonly SuppressedAthlete[], meet: string, edits: readonly BuilderEdit[], entrantsOf = entrantReader(ctx)): Promise<BuilderEdit[]> {
+  const keys = new Set(edits.flatMap((edit) => ('athlete' in edit && isSuppressed(suppressed, personOfKey(edit.athlete)) ? [edit.athlete] : [])));
+  if (keys.size === 0) return [...edits];
+  const entered = await entrantsOf(meet);
+  const hidden = new Set<string>();
+  for (const key of keys) {
+    const rows = entered.get(key);
+    const isHidden = rows ? (await suppressedEntrants(ctx, suppressed, meet, rows)).size === rows.length : await isSuppressedMember(ctx, suppressed, key);
+    if (isHidden) hidden.add(key);
+  }
+  return edits.filter((edit) => !('athlete' in edit) || !hidden.has(edit.athlete));
+}
+
+export async function withoutSuppressedEdits(ctx: QueryCtx, meet: string, edits: readonly BuilderEdit[]): Promise<BuilderEdit[]> {
+  return await shownEdits(ctx, await suppressedAthletes(ctx), meet, edits);
 }

@@ -70,7 +70,8 @@ export const liftingResultsFields = {
 
 export const withheldResultFields = {
     nameKey: v.string(),
-    row: v.object(liftingResultsFields),
+    row: v.optional(v.object(liftingResultsFields)),
+    judged: v.optional(v.string()),
     heldAt: v.number(),
 };
 
@@ -507,7 +508,11 @@ export default defineSchema({
     .index('by_meet_and_date', ['meet', 'date'])
     .index('by_contentHash', ['contentHash']),
 
-  suppressed_athletes: defineTable(suppressedAthleteFields),
+  suppressed_athletes: defineTable({
+    ...suppressedAthleteFields,
+    unsureAthleteIds: v.optional(v.array(v.string())),
+    sweepDue: v.optional(v.literal(true)),
+  }),
 
   withheld_results: defineTable(withheldResultFields).index('by_nameKey', ['nameKey']),
 

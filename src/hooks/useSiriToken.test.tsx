@@ -1,9 +1,10 @@
 import * as Effect from 'effect/Effect';
 import React from 'react';
-import { AppState, Platform, type AppStateStatus } from 'react-native';
+import { Platform } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import { siriTokenSynced, type SiriTokenState } from '@/lib/siri-token';
+import { appStateChanges } from '@/test-support/app-state';
 import { useSiriToken } from './useSiriToken';
 
 const mockAuth = { isLoaded: true as boolean, isSignedIn: true as boolean, userId: 'user_a' as string | null, getToken: jest.fn(async () => 'clerk-token') };
@@ -25,7 +26,7 @@ const render = () =>
     else tree = create(<Harness />);
   });
 
-let listener: ((state: AppStateStatus) => void) | undefined;
+let changeAppState: ReturnType<typeof appStateChanges>;
 const originalOS = Platform.OS;
 const synced = jest.fn<void, [SiriTokenState]>();
 
@@ -37,11 +38,7 @@ beforeEach(() => {
   mockAuth.isSignedIn = true;
   mockAuth.userId = 'user_a';
   mockSubscription.isSubscribed = true;
-  listener = undefined;
-  jest.spyOn(AppState, 'addEventListener').mockImplementation((_type, handler) => {
-    listener = handler as (state: AppStateStatus) => void;
-    return { remove: jest.fn() } as unknown as ReturnType<typeof AppState.addEventListener>;
-  });
+  changeAppState = appStateChanges();
 });
 
 afterEach(() => {
@@ -58,9 +55,9 @@ describe('useSiriToken', () => {
     expect(lastState()).toMatchObject({ isLoaded: true, userId: 'user_a', subscribed: true });
     await expect(lastState()?.getClerkToken()).resolves.toBe('clerk-token');
 
-    act(() => listener?.('background'));
+    changeAppState('background');
     expect(synced).toHaveBeenCalledTimes(1);
-    act(() => listener?.('active'));
+    changeAppState('active');
     expect(synced).toHaveBeenCalledTimes(2);
 
     mockAuth.isSignedIn = false;
@@ -80,7 +77,7 @@ describe('useSiriToken', () => {
   it('does nothing off iOS', () => {
     Object.defineProperty(Platform, 'OS', { configurable: true, value: 'android' });
     render();
-    act(() => listener?.('active'));
+    changeAppState('active');
     expect(synced).not.toHaveBeenCalled();
   });
 });

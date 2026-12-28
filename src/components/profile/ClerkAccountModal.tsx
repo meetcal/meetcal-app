@@ -5,9 +5,6 @@ import { StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useAppColors } from "@/hooks/useAppColors";
 import { AppModal } from "@/components/ui/AppModal";
-import { ThemedText } from "@/components/ui/ThemedText";
-import { Spacing, Type } from "@/constants/Layout";
-import { SHARED_SIGN_IN_WARNING } from "@/lib/account-deletion";
 
 interface ClerkAccountModalProps {
   visible: boolean;
@@ -45,7 +42,6 @@ export function ClerkAccountModal({ visible, onClose, onSignedOut }: ClerkAccoun
             screenInsets,
           ]}
         >
-          <ThemedText style={[styles.warning, { color: colors.secondaryText }]}>{SHARED_SIGN_IN_WARNING}</ThemedText>
           <UserProfileView isDismissible onDismiss={onClose} style={styles.container} />
         </View>
       )}
@@ -56,11 +52,5 @@ export function ClerkAccountModal({ visible, onClose, onSignedOut }: ClerkAccoun
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-  },
-  warning: {
-    ...Type.caption,
-    paddingHorizontal: Spacing.lg,
-    paddingTop: Spacing.lg,
-    paddingBottom: Spacing.sm,
   },
 });

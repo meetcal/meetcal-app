@@ -129,7 +129,8 @@ export function previewHashOf({ base, schedule, changes }: BaseBuild): Promise<s
   return sha256Hex(canonicalJson({ base, rows, placements: inAnyOrder(placements), added: inAnyOrder(added), removed: inAnyOrder(changes.remove) }));
 }
 
-export async function buildOn(ctx: QueryCtx, meet: MeetDates, base: ScheduleBase, options: BuilderOptions, edits: readonly BuilderEdit[]): Promise<BaseBuild> {
+export async function buildOn(ctx: QueryCtx, meet: MeetDates, base: ScheduleBase, options: BuilderOptions, sent: readonly BuilderEdit[]): Promise<BaseBuild> {
+  const edits = await withoutSuppressedEdits(ctx, meet.name, sent);
   const roster = await rosterDocs(ctx, meet.name);
   const published = await publishedMeetFrom(ctx, meet, roster);
   if (base === 'entries') {
@@ -287,7 +288,7 @@ export const saveDraft = mutation({
   handler: async (ctx, { meet, options, edits: sent, base, baseVersion, expectedDraft }) => {
     const userId = await requireUserId(ctx);
     checked(options, sent, base);
-    const edits = await withoutSuppressedEdits(ctx, sent);
+    const edits = await withoutSuppressedEdits(ctx, meet, sent);
     const row = await requireMeet(ctx, meet);
     const revisionChecked = expectedDraft !== undefined;
     if (revisionChecked) await checkedVersion(ctx, row.name, baseVersion);

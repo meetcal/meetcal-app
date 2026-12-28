@@ -157,7 +157,7 @@ test("legal pages expose the declared privacy services and cross-link", async ({
   await expect(page.getByText(/open Cookie Preferences in the website footer\. Select Decline to stop future analytics requests/i)).toBeVisible();
   await expect(page.getByText(/manage analytics through available browser or device controls/i)).toHaveCount(0);
   await expect(page.getByText(/does not affect analytics in the mobile app/i)).toHaveCount(0);
-  await expect(page.getByText(/open My Profile in the app and use Share Usage Analytics/i)).toBeVisible();
+  await expect(page.getByText(/update to the latest version of the app, open My Profile, and use Share Usage Analytics/i)).toBeVisible();
   await expect(page.getByRole("heading", { name: "12. Marketing Communications" })).toBeVisible();
   await page.goto("/terms");
   await expect(page.getByRole("heading", { name: "8. Subscriptions, Cancellation, and Refunds" })).toBeVisible();

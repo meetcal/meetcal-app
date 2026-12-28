@@ -296,6 +296,15 @@ describe('publishing from the published schedule', () => {
     expect(store.rows('athletes').map((row) => row.name)).not.toContain('Fay Lund');
   });
 
+  it('publishes the edits of a namesake as previewed', async () => {
+    const child = { nameKeys: ['cal diaz'], memberIds: ['999'], athleteIds: [], otherAthleteIds: ['7'], birthYear: 2014 };
+    const store = server({ ...organizer, suppressed_athletes: [child] });
+    const move = [{ kind: 'moveAthlete', athlete: keyOf(cal), fromSession: 2, fromPlatform: 'Red', toSession: 1, toPlatform: 'Red' }];
+    await publishAs(store, 'user_a', 'published', null, move);
+    expect(store.rows('schedule_publications')).toMatchObject([{ status: 'live', edits: move }]);
+    expect(store.rows('athletes').find((row) => row.name === 'Cal Diaz')).toMatchObject({ sessionNumber: 1 });
+  });
+
   it('refuses to place an entrant stored before their removal', async () => {
     jest.spyOn(console, 'warn').mockImplementation(() => {});
     const store = server({ ...organizer, sport80_entrants: sport80Today(), sport80_entrant_checks: [{ meet: MEET, checkedAt: NOW, count: 8 }], suppressed_athletes: [{ nameKeys: ['fay lund'], memberIds: ['109'], athleteIds: [], otherAthleteIds: [] }] });

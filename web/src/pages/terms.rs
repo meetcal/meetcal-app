@@ -1,5 +1,5 @@
 use crate::pages::legal::{
-    ContactEmail, DISCONTINUATION_NOTICE_PERIOD, LegalContact, TERMS_CHANGE_NOTICE_DAYS,
+    ContactEmail, DISCONTINUATION_NOTICE_DAYS, LegalContact, TERMS_CHANGE_NOTICE_DAYS,
     TERMS_EFFECTIVE_DATE,
 };
 use leptos::prelude::*;
@@ -58,14 +58,14 @@ pub fn TermsOfUse() -> impl IntoView {
 
                     <p>
                         "If MeetCal LLC decides to discontinue MeetCal, we will notify you by email or in the app at least "
-                        {DISCONTINUATION_NOTICE_PERIOD.shown()}
-                        " before the service ends. If that happens:"
+                        {DISCONTINUATION_NOTICE_DAYS}
+                        " days before the service ends. If that happens:"
                     </p>
 
                     <ul>
                         <li>
                             <strong>"Paid access."</strong>
-                            " A quarterly subscription keeps its access until the end of the period already paid for or until the service ends, whichever comes first. A lifetime purchase provides access for as long as MeetCal LLC offers the service, so that access ends when the service ends."
+                            " A subscription keeps its access until the end of the period already paid for or until the service ends, whichever comes first. A lifetime purchase provides access for as long as MeetCal LLC offers the service, so that access ends when the service ends."
                         </li>
                         <li>
                             <strong>"Refunds."</strong>
@@ -95,11 +95,11 @@ pub fn TermsOfUse() -> impl IntoView {
 
                     <h2>"8. Subscriptions, Cancellation, and Refunds"</h2>
 
-                    <p>"MeetCal offers a free version, a quarterly subscription, and a lifetime purchase. New purchases are made in the MeetCal mobile app through the Apple App Store or Google Play. The price, currency, and any taxes are shown before you buy."</p>
+                    <p>"MeetCal offers a free version and monthly and yearly subscriptions. New purchases are made in the MeetCal mobile app through the Apple App Store or Google Play. The price, currency, and any taxes are shown before you buy. If you already have a quarterly subscription or a lifetime purchase, these Terms also apply to it."</p>
 
                     <p>
-                        <strong>"The quarterly subscription automatically renews every three months at the price shown at purchase, and your app store account will be charged, unless you cancel before the renewal."</strong>
-                        " If a free trial or introductory offer is shown, it converts to a paid quarterly subscription at the price shown unless you cancel before the trial or offer ends. A lifetime purchase is a single payment and does not renew. It provides access to MeetCal's premium features for as long as MeetCal LLC offers the service."
+                        <strong>"A subscription automatically renews at the end of each billing period, which is one month, three months, or one year depending on your plan, at the price shown at purchase, and your app store account will be charged, unless you cancel before the renewal."</strong>
+                        " If a free trial or introductory offer is shown, it converts to a paid subscription at the price shown unless you cancel before the trial or offer ends. A lifetime purchase is a single payment and does not renew. It provides access to MeetCal's premium features for as long as MeetCal LLC offers the service."
                     </p>
 
                     <p>"To cancel a subscription, open My Profile in the MeetCal app, then Customer Support, or use the subscription settings of your Apple or Google account. Cancellation stops future renewals. You keep access until the end of the period already paid for. Deleting your MeetCal account or uninstalling the app does not cancel a subscription. You can restore a purchase through the MeetCal app."</p>
@@ -138,7 +138,7 @@ pub fn TermsOfUse() -> impl IntoView {
 
                     <p>
                         "We will post revised Terms with a new effective date. If a change materially affects you, we will notify you by email or in the app at least "
-                        {TERMS_CHANGE_NOTICE_DAYS.shown()}
+                        {TERMS_CHANGE_NOTICE_DAYS}
                         " days before it takes effect and, where appropriate, ask you to accept the revised Terms."
                     </p>
 

@@ -2,7 +2,7 @@ import { v } from 'convex/values';
 import { internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
 import { internalAction, internalMutation, internalQuery, type ActionCtx, type MutationCtx, type QueryCtx } from './_generated/server';
-import { bumpScheduleRevision, deleteResultRows, queueRelink, recordWrite } from './ingest';
+import { bumpKeepingWork, deleteResultRows, queueRelink, recordWrite } from './ingest';
 import { MEMBERSHIPS_OF_LIFTER_MAX, NAMES_OF_LIFTER_MAX, readAll, SUPPRESSED_ATHLETES_MAX } from './lib/boundedRead';
 import { chunks } from './lib/concurrency';
 import { groupBy } from './lib/groupBy';
@@ -11,13 +11,16 @@ import { candidateLifters, namesOfLifter } from './lib/lifterCandidates';
 import { lifterById, membershipsOfLifter } from './lib/lifterHistory';
 import { normalizeName } from './lib/names';
 import { normalizeGender } from './lib/normalize';
-import { isSuppressed, personOfKey, rankingPerson, resultPerson, shownEdits, standingOf, suppressedAthletes, suppressedEntrants, suppressedHolders, suppressionNameKey, type SuppressedAthlete } from './lib/suppression';
+import { athleteOf, entrantReader, isSuppressed, personOfKey, rankingPerson, resultPerson, shownEdits, standingOf, suppressedAthletes, suppressedEntrants, suppressedHolders, suppressionNameKey, type ListedAthlete, type SuppressedAthlete } from './lib/suppression';
 import { awaitsItsPerson, withholdResults } from './lib/withheldResults';
 import { suppressedAthleteFields } from './schema';
 
 const REMOVAL_BATCH = 50;
 const EXAMPLES_SHOWN = 100;
 const NAMES_PAGE = 4_000;
+const SCHEDULES_A_CALL = 5;
+const SWEEP_RETRY_MS = 15 * 60 * 1_000;
+const SWEEP_RETRIES = 6;
 
 const suppressedAthlete = v.object(suppressedAthleteFields);
 
@@ -56,11 +59,6 @@ const describeEntrant = (row: { name: string; meet: string; age: number; club: s
 
 type HolderRow = Doc<'records'> | Doc<'wso_records'>;
 
-const holdsSuppressed = (suppressed: Suppressed, row: HolderRow) => suppressedHolders(suppressed, row).length > 0;
-
-const describeHolders = (region: string, row: HolderRow, suppressed: Suppressed) =>
-  described(region, row.ageCategory, row.gender, row.weightClass, suppressedHolders(suppressed, row).map((field) => row[field]?.name).join(', '));
-
 async function clearHolders(ctx: MutationCtx, table: 'records' | 'wso_records', suppressed: Suppressed, rows: readonly HolderRow[]): Promise<void> {
   for (const row of rows) {
     const cleared: Partial<Pick<HolderRow, 'snatchBy' | 'cjBy' | 'totalBy'>> = {};
@@ -68,6 +66,16 @@ async function clearHolders(ctx: MutationCtx, table: 'records' | 'wso_records', 
     await ctx.db.patch(row._id, cleared);
   }
   await recordWrite(ctx, table, [{ kind: 'table', key: table }]);
+}
+
+function holderSweep<Row extends HolderRow>(table: 'records' | 'wso_records', regionOf: (row: Row) => string) {
+  return {
+    pageSize: 2_000,
+    find: async (_ctx: QueryCtx, suppressed: Suppressed, rows: Row[]) => rows.filter((row) => suppressedHolders(suppressed, row).length > 0),
+    describe: (row: Row, suppressed: Suppressed) =>
+      described(regionOf(row), row.ageCategory, row.gender, row.weightClass, suppressedHolders(suppressed, row).map((field) => row[field]?.name).join(', ')),
+    remove: (ctx: MutationCtx, suppressed: Suppressed, rows: Row[]) => clearHolders(ctx, table, suppressed, rows),
+  };
 }
 
 const fileRefsKept = (suppressed: Suppressed, { results, date }: Doc<'wch_result_files'>) =>
@@ -79,11 +87,29 @@ const namesKept = (suppressed: Suppressed, names: readonly string[] | undefined)
 
 const namesHeld = (row: Doc<'schedule_publications'>) => [...(row.added ?? []), ...(row.removed ?? [])];
 
-const holdsSuppressedEdit = (suppressed: Suppressed, row: Parameters<typeof heldEdits>[0]) => shownEdits(suppressed, heldEdits(row)).length < heldEdits(row).length;
+const editsKept = (ctx: QueryCtx, suppressed: Suppressed, row: Parameters<typeof heldEdits>[0], entrantsOf: ReturnType<typeof entrantReader>) =>
+  shownEdits(ctx, suppressed, row.meet, heldEdits(row), entrantsOf);
+
+async function holdingSuppressedEdits<Row extends Parameters<typeof heldEdits>[0]>(ctx: QueryCtx, suppressed: Suppressed, rows: readonly Row[]): Promise<Set<Row>> {
+  const holding = new Set<Row>();
+  const entrantsOf = entrantReader(ctx);
+  for (const row of rows) if ((await editsKept(ctx, suppressed, row, entrantsOf)).length < heldEdits(row).length) holding.add(row);
+  return holding;
+}
 
 const describeEdits = (row: Parameters<typeof heldEdits>[0], suppressed: Suppressed) => {
   const names = heldEdits(row).flatMap((edit) => ('athlete' in edit && isSuppressed(suppressed, personOfKey(edit.athlete)) ? [personOfKey(edit.athlete).name] : []));
   return described(row.meet, [...new Set(names)].join(', '));
+};
+
+const editSweep = {
+  pageSize: SCHEDULES_A_CALL,
+  find: async <Row extends Doc<'schedule_revisions'> | Doc<'schedule_drafts'>>(ctx: QueryCtx, suppressed: Suppressed, rows: Row[]) => [...(await holdingSuppressedEdits(ctx, suppressed, rows))],
+  describe: describeEdits,
+  remove: async (ctx: MutationCtx, suppressed: Suppressed, rows: (Doc<'schedule_revisions'> | Doc<'schedule_drafts'>)[]) => {
+    const entrantsOf = entrantReader(ctx);
+    for (const row of rows) await ctx.db.patch(row._id, { edits: await editsKept(ctx, suppressed, row, entrantsOf) });
+  },
 };
 
 const sourceFieldsOf = ({ _id, _creationTime, lifterId, lifterMatch, soleLifterId, identityConflict, handMatched, nameShared, ...fields }: Doc<'lifting_results'>) => fields;
@@ -104,7 +130,7 @@ const SWEEPS: { [Table in SweptTable]: Sweep<Table> } = {
     remove: async (ctx, _suppressed, rows) => {
       for (const row of rows) await ctx.db.delete(row._id);
       const meets = new Set(rows.map((row) => row.meet));
-      for (const meet of meets) await bumpScheduleRevision(ctx, meet);
+      for (const meet of meets) await bumpKeepingWork(ctx, meet);
       await recordWrite(ctx, 'athletes', [...[...meets].map((meet) => ({ kind: 'meet', key: meet })), { kind: 'table', key: 'athletes' }]);
     },
   },
@@ -120,24 +146,14 @@ const SWEEPS: { [Table in SweptTable]: Sweep<Table> } = {
   },
   withheld_results: {
     pageSize: 2_000,
-    find: async (_ctx, suppressed, rows) => rows.filter(({ row }) => standingOf(suppressed, resultPerson(row)) === 'suppressed'),
-    describe: ({ row }) => described(row.name, row.meet, row.date, row.age, row.federation),
+    find: async (_ctx, suppressed, rows) => rows.filter(({ row }) => row !== undefined && standingOf(suppressed, resultPerson(row)) === 'suppressed'),
+    describe: ({ row }) => described(row?.name, row?.meet, row?.date, row?.age, row?.federation),
     remove: async (ctx, _suppressed, rows) => {
       for (const row of rows) await ctx.db.delete(row._id);
     },
   },
-  records: {
-    pageSize: 2_000,
-    find: async (_ctx, suppressed, rows) => rows.filter((row) => holdsSuppressed(suppressed, row)),
-    describe: (row, suppressed) => describeHolders(row.recordType, row, suppressed),
-    remove: (ctx, suppressed, rows) => clearHolders(ctx, 'records', suppressed, rows),
-  },
-  wso_records: {
-    pageSize: 2_000,
-    find: async (_ctx, suppressed, rows) => rows.filter((row) => holdsSuppressed(suppressed, row)),
-    describe: (row, suppressed) => describeHolders(row.wso, row, suppressed),
-    remove: (ctx, suppressed, rows) => clearHolders(ctx, 'wso_records', suppressed, rows),
-  },
+  records: holderSweep('records', (row: Doc<'records'>) => row.recordType),
+  wso_records: holderSweep('wso_records', (row: Doc<'wso_records'>) => row.wso),
   intl_rankings: {
     pageSize: 2_000,
     find: async (_ctx, suppressed, rows) => rows.filter((row) => row.name !== undefined && isSuppressed(suppressed, rankingPerson(row.name, row))),
@@ -155,32 +171,22 @@ const SWEEPS: { [Table in SweptTable]: Sweep<Table> } = {
       for (const row of rows) await ctx.db.patch(row._id, { results: fileRefsKept(suppressed, row) });
     },
   },
-  schedule_revisions: {
-    pageSize: 50,
-    find: async (_ctx, suppressed, rows) => rows.filter((row) => holdsSuppressedEdit(suppressed, row)),
-    describe: describeEdits,
-    remove: async (ctx, suppressed, rows) => {
-      for (const row of rows) await ctx.db.patch(row._id, { edits: shownEdits(suppressed, heldEdits(row)) });
-    },
-  },
+  schedule_revisions: editSweep,
   schedule_publications: {
-    pageSize: 50,
-    find: async (_ctx, suppressed, rows) => rows.filter((row) => holdsSuppressedEdit(suppressed, row) || namesHeld(row).some((name) => isSuppressed(suppressed, { name }))),
+    pageSize: SCHEDULES_A_CALL,
+    find: async (ctx, suppressed, rows) => {
+      const holding = await holdingSuppressedEdits(ctx, suppressed, rows);
+      return rows.filter((row) => holding.has(row) || namesHeld(row).some((name) => isSuppressed(suppressed, { name })));
+    },
     describe: describeEdits,
     remove: async (ctx, suppressed, rows) => {
+      const entrantsOf = entrantReader(ctx);
       for (const row of rows) {
-        await ctx.db.patch(row._id, { edits: shownEdits(suppressed, row.edits), added: namesKept(suppressed, row.added), removed: namesKept(suppressed, row.removed) });
+        await ctx.db.patch(row._id, { edits: await editsKept(ctx, suppressed, row, entrantsOf), added: namesKept(suppressed, row.added), removed: namesKept(suppressed, row.removed) });
       }
     },
   },
-  schedule_drafts: {
-    pageSize: 50,
-    find: async (_ctx, suppressed, rows) => rows.filter((row) => holdsSuppressedEdit(suppressed, row)),
-    describe: describeEdits,
-    remove: async (ctx, suppressed, rows) => {
-      for (const row of rows) await ctx.db.patch(row._id, { edits: shownEdits(suppressed, heldEdits(row)) });
-    },
-  },
+  schedule_drafts: editSweep,
   lifters: {
     pageSize: 2_000,
     find: async (_ctx, suppressed, rows) => rows.filter((row) => isSuppressed(suppressed, row)),
@@ -316,29 +322,34 @@ export const add = internalMutation({
   args: { athlete: suppressedAthlete },
   handler: async (ctx, { athlete }): Promise<Id<'suppressed_athletes'>> => {
     const listed = await suppressedAthletes(ctx);
-    const same = listed.find(({ _id, _creationTime, ...fields }) => canonicalJson(fields) === canonicalJson(athlete));
-    if (same) return same._id;
+    const same = listed.find((entry) => canonicalJson(athleteOf(entry)) === canonicalJson(athlete));
+    if (same) {
+      await ctx.db.patch(same._id, { sweepDue: true });
+      return same._id;
+    }
     if (listed.length >= SUPPRESSED_ATHLETES_MAX) throw new Error(`the suppression list holds its most, ${SUPPRESSED_ATHLETES_MAX} athletes; raise SUPPRESSED_ATHLETES_MAX (convex/lib/boundedRead.ts) before adding another`);
-    return await ctx.db.insert('suppressed_athletes', athlete);
+    return await ctx.db.insert('suppressed_athletes', { ...athlete, sweepDue: true });
   },
 });
 
-const union = (stored: readonly string[], found: readonly string[]) => [...new Set([...stored, ...found])];
-
 export const extend = internalMutation({
-  args: { id: v.id('suppressed_athletes'), nameKeys: v.array(v.string()), memberIds: v.array(v.string()), otherAthleteIds: v.array(v.string()) },
-  handler: async (ctx, { id, nameKeys, memberIds, otherAthleteIds }): Promise<SuppressedAthlete | null> => {
+  args: { id: v.id('suppressed_athletes'), otherAthleteIds: v.array(v.string()) },
+  handler: async (ctx, { id, otherAthleteIds }): Promise<SuppressedAthlete | null> => {
     const listed = await ctx.db.get(id);
     if (!listed) return null;
-    const { _id, _creationTime, ...athlete } = listed;
-    const extended = {
-      ...athlete,
-      nameKeys: union(athlete.nameKeys, nameKeys),
-      memberIds: union(athlete.memberIds, memberIds),
-      otherAthleteIds: union(athlete.otherAthleteIds, otherAthleteIds),
-    };
-    await ctx.db.replace(id, extended);
+    const extended = { ...athleteOf(listed), otherAthleteIds: [...new Set([...listed.otherAthleteIds, ...otherAthleteIds])] };
+    await ctx.db.patch(id, { ...extended, unsureAthleteIds: listed.unsureAthleteIds?.filter((athleteId) => !otherAthleteIds.includes(athleteId)) });
     return extended;
+  },
+});
+
+export const settle = internalMutation({
+  args: { id: v.id('suppressed_athletes'), swept: suppressedAthlete },
+  handler: async (ctx, { id, swept }): Promise<boolean> => {
+    const listed = await ctx.db.get(id);
+    if (!listed || canonicalJson(athleteOf(listed)) !== canonicalJson(swept)) return false;
+    await ctx.db.patch(id, { sweepDue: undefined });
+    return true;
   },
 });
 
@@ -388,22 +399,28 @@ export const removeAthlete = internalAction({
       throw new Error(`Sport80 lists ${namesakes.length} athlete(s) with this name: ${JSON.stringify(namesakes)}. Pass the athlete's own ids in athleteIds, or [] when none of them is the athlete`);
     }
     const athlete = { ...described, otherAthleteIds: namesakes.map(({ athleteId }) => athleteId) };
-    const suppressionId = dryRun ? undefined : await ctx.runMutation(internal.athleteSuppression.add, { athlete });
+    if (dryRun) return { ...(await sweepTables(ctx, [athlete], dryRun)), athlete, namesakes };
+    const suppressionId: Id<'suppressed_athletes'> = await ctx.runMutation(internal.athleteSuppression.add, { athlete });
+    await ctx.scheduler.runAfter(SWEEP_RETRY_MS, internal.athleteSuppression.finishRemoval, { id: suppressionId });
     const answer = await sweepTables(ctx, [athlete], dryRun);
+    await ctx.runMutation(internal.athleteSuppression.settle, { id: suppressionId, swept: athlete });
     return { ...answer, athlete, namesakes, suppressionId };
   },
 });
 
-export const followIdentity = internalAction({
-  args: { id: v.id('suppressed_athletes'), names: v.array(v.string()), memberIds: v.array(v.string()) },
-  handler: async (ctx, { id, names, memberIds }): Promise<SweepAnswer | null> => {
-    const listed: Doc<'suppressed_athletes'>[] = await ctx.runQuery(internal.athleteSuppression.list, {});
+export const finishRemoval = internalAction({
+  args: { id: v.id('suppressed_athletes'), attempt: v.optional(v.number()) },
+  handler: async (ctx, { id, attempt = 0 }): Promise<SweepAnswer | null> => {
+    const listed: ListedAthlete[] = await ctx.runQuery(internal.athleteSuppression.list, {});
     const entry = listed.find(({ _id }) => _id === id);
-    if (!entry) return null;
-    const nameKeys = names.map(suppressionNameKey);
-    const namesakes = await findNamesakes(ctx, { ...entry, nameKeys }, names.map(normalizeName));
-    const athlete: SuppressedAthlete | null = await ctx.runMutation(internal.athleteSuppression.extend, { id, nameKeys, memberIds, otherAthleteIds: namesakes.map(({ athleteId }) => athleteId) });
-    return athlete && (await sweepTables(ctx, [athlete], false));
+    if (!entry?.sweepDue) return null;
+    if (attempt < SWEEP_RETRIES) await ctx.scheduler.runAfter(SWEEP_RETRY_MS * 2 ** attempt, internal.athleteSuppression.finishRemoval, { id, attempt: attempt + 1 });
+    const namesakes = await findNamesakes(ctx, entry, entry.nameKeys);
+    const athlete: SuppressedAthlete | null = await ctx.runMutation(internal.athleteSuppression.extend, { id, otherAthleteIds: namesakes.map(({ athleteId }) => athleteId) });
+    if (!athlete) return null;
+    const answer = await sweepTables(ctx, [athlete], false);
+    await ctx.runMutation(internal.athleteSuppression.settle, { id, swept: athlete });
+    return answer;
   },
 });
 
@@ -411,7 +428,6 @@ export const sweep = internalAction({
   args: { dryRun: v.optional(v.boolean()) },
   handler: async (ctx, { dryRun = true }): Promise<SweepAnswer> => {
     const listed: Doc<'suppressed_athletes'>[] = await ctx.runQuery(internal.athleteSuppression.list, {});
-    const suppressed = listed.map(({ _id, _creationTime, ...athlete }) => athlete);
-    return await sweepTables(ctx, suppressed, dryRun);
+    return await sweepTables(ctx, listed.map(athleteOf), dryRun);
   },
 });
