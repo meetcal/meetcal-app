@@ -4,6 +4,8 @@ import { bestsKey } from '@/lib/athletes';
 import { readWireFixture, wireAnswer, type WireAnswer } from '../../../convex-tests/wireFixture';
 import { clubMeetStatsFromApi } from '@/lib/database/fetch-club-stats';
 import { generateMeetSubmissionUploadUrl, submitMeet } from '@/test-support/promised-submission';
+import { emailKnown } from './email-subscriptions-api';
+import { policyAcceptanceDue, policyAcceptanceRecorded } from './policy-acceptances-api';
 import { yearBestsOf } from './results-api';
 import { clearHttpValidatorCache } from './revalidated-reads';
 import type { SavedSessionWriteRevision } from './saved-sessions-api';
@@ -46,11 +48,14 @@ function optionalText(args: Row, key: string): string | undefined {
   return args[key] === undefined ? undefined : text(args, key);
 }
 
-function optionalNumber(args: Row, key: string): number | undefined {
+function number(args: Row, key: string): number {
   const value = args[key];
-  if (value === undefined) return undefined;
   if (typeof value !== 'number') throw new Error(`argument ${key} is not a number`);
   return value;
+}
+
+function optionalNumber(args: Row, key: string): number | undefined {
+  return args[key] === undefined ? undefined : number(args, key);
 }
 
 function textList(args: Row, key: string): string[] {
@@ -288,6 +293,10 @@ const CHECKS: Record<string, Check> = {
   'apiTokens:issue': async (_args, body) => expect(await issueSiriToken(TOKEN)).toEqual(body),
   'accessPass:pass': async (_args, body) => expect(await fetchAccessPass(TOKEN)).toEqual(body),
   'entitlements:refresh': async (_args, body) => expect(await refreshServerEntitlement(TOKEN)).toEqual(body),
+  'emailSubscriptions:known': async (args, body) => expect(await Effect.runPromise(emailKnown(TOKEN, text(args, 'email')))).toBe(row(body).known),
+  'policyAcceptances:isDue': async (args, body) =>
+    expect(await Effect.runPromise(policyAcceptanceDue(TOKEN, number(args, 'accountCreatedAt')))).toBe(row(body).due),
+  'policyAcceptances:record': async (args) => expect(await Effect.runPromise(policyAcceptanceRecorded(TOKEN, number(args, 'acceptedAt')))).toBeUndefined(),
   'meetSubmissions:generateUploadUrl': async (_args, body) => expect(await generateMeetSubmissionUploadUrl(TOKEN)).toBe(row(body).uploadUrl),
   'meetSubmissions:submit': async (args) => {
     const files = rows(args.files).map((file) => ({ storageId: text(file, 'storageId'), name: text(file, 'name') }));

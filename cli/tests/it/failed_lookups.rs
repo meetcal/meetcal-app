@@ -186,7 +186,7 @@ fn assert_fails_with(output: &Output, message: &str) {
 
 #[test]
 fn a_picked_lifter_with_no_results_is_named_in_the_failure() {
-    let missing = "No results found for lifter 99999999 of athlete \"Avery Fixture\"";
+    let missing = "No results found for id 99999999 of athlete \"Avery Fixture\"";
     for command in ["search", "progress", "qualify"] {
         let output = run_logged_in(
             command,
@@ -219,7 +219,7 @@ fn a_canadian_lifter_the_server_does_not_know_is_named_too() {
     );
     assert_fails_with(
         &output,
-        "No results found for lifter wch-nobody of athlete \"Avery Fixture\"",
+        "No results found for id wch-nobody of athlete \"Avery Fixture\"",
     );
 }
 
@@ -232,7 +232,7 @@ fn other_results_that_do_not_exist_are_a_failure() {
     );
     assert_fails_with(
         &output,
-        "No results found for athlete \"Avery Fixture\" that no one lifter holds",
+        "No results found for athlete \"Avery Fixture\" that no one athlete holds",
     );
 }
 

@@ -5,6 +5,7 @@ import * as accessPass from '../convex/accessPass';
 import * as apiTokens from '../convex/apiTokens';
 import * as connectors from '../convex/connectors';
 import * as deviceLogin from '../convex/deviceLogin';
+import * as emailSubscriptions from '../convex/emailSubscriptions';
 import * as entitlements from '../convex/entitlements';
 import { PREMIUM_ACTIONS, PREMIUM_FUNCTIONS } from '../convex/lib/access';
 import { directoryText } from '../convex/lib/directory';
@@ -16,6 +17,7 @@ import { jsonChunks, textChunks, writeView } from '../convex/lib/views';
 import * as groupResults from '../convex/groupResults';
 import * as meetSubmissions from '../convex/meetSubmissions';
 import * as meets from '../convex/meets';
+import * as policyAcceptances from '../convex/policyAcceptances';
 import * as reference from '../convex/reference';
 import * as results from '../convex/results';
 import * as scheduleBuilder from '../convex/scheduleBuilder';
@@ -49,10 +51,12 @@ const MODULES: Record<string, Record<string, unknown>> = {
   apiTokens,
   connectors,
   deviceLogin,
+  emailSubscriptions,
   entitlements,
   groupResults,
   meetSubmissions,
   meets,
+  policyAcceptances,
   reference,
   results,
   scheduleBuilder,
@@ -70,6 +74,7 @@ const RECORDED_FUNCTIONS: Record<string, Kind> = {
   'apiTokens:revoke': 'mutation',
   'deviceLogin:poll': 'action',
   'deviceLogin:start': 'action',
+  'emailSubscriptions:known': 'action',
   'entitlements:refresh': 'action',
   'meetSubmissions:generateUploadUrl': 'mutation',
   'meetSubmissions:submit': 'mutation',
@@ -84,6 +89,8 @@ const RECORDED_FUNCTIONS: Record<string, Kind> = {
   'meets:packageForMeet': 'query',
   'meets:schedule': 'query',
   'meets:upcomingEntry': 'query',
+  'policyAcceptances:isDue': 'query',
+  'policyAcceptances:record': 'mutation',
   'reference:adaptiveRecords': 'query',
   'reference:clubAthletes': 'query',
   'reference:clubMeetStats': 'query',
@@ -498,6 +505,7 @@ function registered(fn: string): unknown {
 
 async function answer(fn: string, args: Record<string, unknown>): Promise<unknown> {
   const store = await seededContext(fn);
+  if (fn === 'emailSubscriptions:known') jest.spyOn(globalThis, 'fetch').mockImplementation(async () => Response.json(ONE_SIGNAL_USER));
   const auth = { getUserIdentity: async () => CLERK_IDENTITY };
   const ctx = { ...store.ctx, auth };
   const run = (ref: unknown, runArgs: unknown) => handlerOf(registered(getFunctionName(ref as never)))(ctx, runArgs);
@@ -521,7 +529,14 @@ function decoded(value: unknown): { encoding: WireEncoding; body: unknown } {
   return { encoding: 'value', body: value === undefined ? null : value };
 }
 
-const environment = { MEETCAL_TOKEN_SIGNING_KEY: '', CONVEX_SITE_URL: 'https://fixture.convex.site', DEVICE_LOGIN_URL: '' };
+const environment = {
+  MEETCAL_TOKEN_SIGNING_KEY: '',
+  CONVEX_SITE_URL: 'https://fixture.convex.site',
+  DEVICE_LOGIN_URL: '',
+  ONESIGNAL_APP_ID: 'fixture-app',
+  ONESIGNAL_REST_API_KEY: 'fixture-key',
+};
+const ONE_SIGNAL_USER = { subscriptions: [{ type: 'Email', token: 'fixture@example.com', enabled: false }] };
 const environmentBefore = new Map(Object.keys(environment).map((name) => [name, process.env[name]]));
 
 beforeAll(async () => {

@@ -42,7 +42,7 @@ export function attemptIdentity(favoriteAttempt: string): AttemptIdentity {
         description: "You save the best for last.\nClutch performer.",
       };
     default:
-      return { title: "THE LIFTER", description: "Every attempt counts." };
+      return { title: "THE ATHLETE", description: "Every attempt counts." };
   }
 }
 

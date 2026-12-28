@@ -1,0 +1,22 @@
+{
+  "function": "policyAcceptances:isDue",
+  "encoding": "value",
+  "answers": [
+    {
+      "args": {
+        "accountCreatedAt": 1798416000000
+      },
+      "body": {
+        "due": true
+      }
+    },
+    {
+      "args": {
+        "accountCreatedAt": 1790856000000
+      },
+      "body": {
+        "due": false
+      }
+    }
+  ]
+}
