@@ -18,7 +18,7 @@ import { clearedColumns, exceedsShrink, RESULT_COLUMNS } from '../lib/shrinkGuar
 import { liftingResultsFields } from '../schema';
 import { type WriteHint, recordWrite } from './hints';
 import { groupBy } from '../lib/groupBy';
-import { forgetCorrected, forgetUnlisted, forgetWithheld, samePlace, sortedBySuppression, sortWithheld, withheldUnder, withholdResults, type WithheldResult } from '../lib/withheldResults';
+import { forgetCorrected, forgetUnlisted, forgetWithheld, samePlace, sortedBySuppression, sortWithheld, withheldUnder, withholdResults, withRespelledNamesakes, type WithheldResult } from '../lib/withheldResults';
 import { shownSightings } from './suppressedSightings';
 
 type ResultFields = Pick<Doc<'lifting_results'>, 'federation' | 'age' | 'meet' | 'name' | 'adaptive' | 'date'>;
@@ -554,6 +554,7 @@ async function releaseWithheld(ctx: MutationCtx, withheld: readonly WithheldResu
   const sorted = await sortWithheld(ctx, withheld, lifters, sources);
   const releasing = sorted.released.slice(0, most);
   for (const { held, owner } of releasing) {
+    if (owner !== undefined) await recordLifterName(ctx, held.nameKey, owner);
     const storedMatches = (matches: StoredResult[]) => matches.filter((old) => (owner === undefined || personOf(old) === undefined ? sameResultValues(old, held.row) : personOf(old) === owner));
     const isRival = (old: StoredResult) => owner === undefined && old.identityConflict !== 'unmatched' && !sameResultValues(old, held.row);
     await writeResults(ctx, [held.row], { allowShrink: true, personKnown: true, storedMatches, isRival });
@@ -572,12 +573,13 @@ export const linkLifterResults = internalMutation({
     let releases = 0;
     for (const { nameKey, histories } of names) {
       const withheld = await withheldUnder(ctx, nameKey);
-      const lifters = await candidateLifters(ctx, nameKey);
+      let lifters = await candidateLifters(ctx, nameKey);
+      const judges = withheld.length > 0 ? await withRespelledNamesakes(ctx, nameKey, lifters) : lifters;
       let rows = await rowsOfName(ctx, nameKey);
       let sources: SourceHistories | null = null;
-      if (needsSourceHistories(lifters.length, withheld.length > 0 || rows.some(isSport80Result))) {
+      if (needsSourceHistories(judges.length, withheld.length > 0 || rows.some(isSport80Result))) {
         const given = new Map((histories ?? []).map((history) => [history.athleteId, history.results]));
-        if (lifters.some((lifter) => !given.has(lifter.athleteId))) {
+        if (judges.some((lifter) => !given.has(lifter.athleteId))) {
           stale.push(nameKey);
           continue;
         }
@@ -585,10 +587,11 @@ export const linkLifterResults = internalMutation({
       }
       let stillWithheld = 0;
       if (withheld.length > 0 && !dryRun) {
-        const { released, waiting } = await releaseWithheld(ctx, withheld, lifters, sources, RELEASES_A_CALL - releases);
+        const { released, waiting } = await releaseWithheld(ctx, withheld, judges, sources, RELEASES_A_CALL - releases);
         releases += released;
         stillWithheld = waiting;
         rows = await rowsOfName(ctx, nameKey);
+        if (judges.length > lifters.length) lifters = await candidateLifters(ctx, nameKey);
       }
       const hints: WriteHint[] = [];
       const fitted = rows.map((row) => linkFor(row, lifters, sources));

@@ -342,9 +342,26 @@ describe('results Sport80 lists under a name several athletes share', () => {
     const { ctx, rows } = await withheldImport({ suppressed_athletes: [{ ...JANE, nameKeys: ['jane doe', 'jane smith'] }] });
     const respelled = result('Jané Doe');
     await run(upsertLiftingResults, ctx, { rows: [respelled, result('Jane Smith')] });
+    expect(await run(liftersByName, ctx, { nameKeys: ['jané doe', 'jane smith'] })).toEqual([
+      { nameKey: 'jané doe', athleteIds: ['777'], sport80Results: true },
+      { nameKey: 'jane smith', athleteIds: [], sport80Results: true },
+    ]);
+    const linkRespelled = (listedFor777: Row[]) =>
+      run(linkLifterResults, ctx, { names: [{ nameKey: 'jané doe', histories: [{ athleteId: '777', results: listedFor777.map(source) }] }] });
+    await linkRespelled([]);
+    expect(rows('lifter_names').map(({ nameKey }) => nameKey)).toEqual(['jane doe']);
+    await linkRespelled([respelled]);
     expect(rows('lifter_names').map(({ nameKey }) => nameKey)).toEqual(['jane doe', 'jané doe']);
-    await run(linkLifterResults, ctx, { names: [{ nameKey: 'jané doe', histories: [{ athleteId: '777', results: [source(respelled)] }] }] });
     expect(rows('lifting_results')).toMatchObject([{ name: 'Jané Doe', lifterId: '777' }]);
+  });
+
+  it('leave other results under a new spelling as they were while nobody claims the one waiting', async () => {
+    const masters = storedResult('Jané Doe', { eventId: 'm1', federation: 'USAMW', age: 'Open' });
+    const { ctx, rows } = await withheldImport({ lifting_results: [masters] });
+    await run(upsertLiftingResults, ctx, { rows: [result('Jané Doe')] });
+    await run(linkLifterResults, ctx, { names: [{ nameKey: 'jané doe', histories: [{ athleteId: '777', results: [] }] }] });
+    expect(rows('lifting_results')).toMatchObject([{ eventId: 'm1' }]);
+    expect(rows('lifting_results')[0]?.lifterId).toBeUndefined();
   });
 
   it('leave a row a person matched for a person to settle when other numbers take its place', async () => {

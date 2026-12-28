@@ -8,7 +8,8 @@ import { groupBy } from './groupBy';
 import { canonicalJson } from './json';
 import { isSport80Result, linkFor, type LifterFacts, type SourceHistories } from './lifters';
 import { eventResultDocs } from './meetReads';
-import { namesOfLifter, recordLifterName } from './lifterCandidates';
+import { namesOfLifter } from './lifterCandidates';
+import { lifterById } from './lifterHistory';
 import { normalizeName } from './names';
 import { resultKey, sameResultValues } from './results';
 import { sha256Hex } from './tokens';
@@ -45,11 +46,18 @@ export async function withheldUnder(ctx: QueryCtx, nameKey: string): Promise<Wit
   return (await everWithheldUnder(ctx, nameKey)).filter(isWaiting);
 }
 
-async function recordSpelling(ctx: MutationCtx, nameKey: string, athleteIds: readonly string[]): Promise<void> {
-  for (const athleteId of new Set(athleteIds)) {
-    const known = await namesOfLifter(ctx, athleteId);
-    if (!known.includes(nameKey) && known.some((name) => suppressionNameKey(name) === suppressionNameKey(nameKey))) await recordLifterName(ctx, nameKey, athleteId);
+export async function withRespelledNamesakes(ctx: QueryCtx, nameKey: string, candidates: readonly Doc<'lifters'>[]): Promise<Doc<'lifters'>[]> {
+  const spelled = suppressionNameKey(nameKey);
+  const known = new Set(candidates.map(({ athleteId }) => athleteId));
+  const found = [...candidates];
+  for (const athleteId of new Set(namesakesOf(await suppressedAthletes(ctx), nameKey))) {
+    if (known.has(athleteId)) continue;
+    const names = await namesOfLifter(ctx, athleteId);
+    if (!names.some((name) => suppressionNameKey(name) === spelled)) continue;
+    const namesake = await lifterById(ctx, athleteId);
+    if (namesake) found.push(namesake);
   }
+  return found;
 }
 
 export async function withholdResults(ctx: MutationCtx, rows: readonly SourceRow[]): Promise<string[]> {
@@ -57,7 +65,6 @@ export async function withholdResults(ctx: MutationCtx, rows: readonly SourceRow
   const suppressed = await suppressedAthletes(ctx);
   const byName = groupBy(rows, (row) => normalizeName(row.name));
   for (const [nameKey, named] of byName) {
-    await recordSpelling(ctx, nameKey, namesakesOf(suppressed, nameKey));
     const before = await everWithheldUnder(ctx, nameKey);
     const held = before.filter(isWaiting).map(({ row }) => row);
     const judged = new Set(before.map((result) => result.judged));
