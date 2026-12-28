@@ -158,8 +158,7 @@ const readHint = Effect.fnUntraced(function* (readRevision: number) {
 });
 
 const storedAuthHint = Effect.gen(function* () {
-  yield* inTurn(writesAndClearsInOrder, Effect.void);
-  const revision = mutationRevision;
+  const revision = yield* inTurn(writesAndClearsInOrder, Effect.sync(() => mutationRevision));
   const result = yield* readHint(revision).pipe(
     bugsAsFailures,
     Effect.catch(loggedAs('unavailable' as const, 'Error getting cached auth state:')),

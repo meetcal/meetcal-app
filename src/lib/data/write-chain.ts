@@ -4,6 +4,8 @@ import * as Fiber from 'effect/Fiber';
 
 export type WriteChain = <A, E, R>(work: Effect.Effect<A, E, R>) => Effect.Effect<A, E, R>;
 
+const callerResumed = Effect.promise(() => Promise.resolve());
+
 export const createWriteChain = (): WriteChain => {
   let lastTurnEnded: Effect.Effect<void> = Effect.void;
   return (work) =>
@@ -11,7 +13,8 @@ export const createWriteChain = (): WriteChain => {
       const previousTurnEnded = lastTurnEnded;
       const turnEnded = Deferred.makeUnsafe<void>();
       lastTurnEnded = Deferred.await(turnEnded);
-      return previousTurnEnded.pipe(Effect.andThen(work), Effect.ensuring(Deferred.succeed(turnEnded, undefined)));
+      const nextTurnStarted = callerResumed.pipe(Effect.andThen(Deferred.succeed(turnEnded, undefined)));
+      return previousTurnEnded.pipe(Effect.andThen(work), Effect.ensuring(Effect.forkDetach(nextTurnStarted, { startImmediately: true })));
     });
 };
 

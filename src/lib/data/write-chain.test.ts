@@ -97,6 +97,40 @@ describe("inTurn", () => {
   });
 });
 
+describe("the order of a caller and the next turn", () => {
+  it.each([
+    ["succeeds", Effect.void],
+    ["fails", Effect.fail("disk full")],
+  ])("lets the caller go on before the next turn starts when its work %s", async (_name, ending) => {
+    const chain = writeChain.createWriteChain();
+    const written = deferred<void>();
+    const order: string[] = [];
+    const caller = writeChain.inTurn(chain, Effect.promise(() => written.promise).pipe(Effect.andThen(ending))).pipe(
+      Effect.exit,
+      Effect.andThen(Effect.sync(() => order.push("caller"))),
+    );
+    const first = Effect.runPromise(caller);
+    const next = Effect.runPromise(writeChain.inTurn(chain, Effect.sync(() => order.push("next turn"))));
+
+    written.resolve();
+    await Promise.all([first, next]);
+    expect(order).toEqual(["caller", "next turn"]);
+  });
+
+  it("gets through thousands of waiting turns that never pause", async () => {
+    const chain = writeChain.createWriteChain();
+    const written = deferred<void>();
+    let turns = 0;
+    const first = Effect.runPromise(writeChain.inTurn(chain, Effect.promise(() => written.promise)));
+    const waiting = Array.from({ length: 5_000 }, () =>
+      Effect.runPromise(writeChain.inTurn(chain, Effect.sync(() => (turns += 1)))),
+    );
+    written.resolve();
+    await Promise.all([first, ...waiting]);
+    expect(turns).toBe(5_000);
+  });
+});
+
 describe("createKeyedWriteChain", () => {
   it("runs one key's tasks in order while other keys go ahead", async () => {
     const chain = createKeyedWriteChain();
