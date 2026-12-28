@@ -59,7 +59,17 @@ const isInside = (node, names) => {
 
 const PROMISE_METHODS = ['then', 'catch', 'finally'];
 
-const isPromiseType = (annotation) => annotation?.type === 'TSTypeReference' && isNamed(annotation.typeName, 'Promise');
+const PROMISE_TYPES = ['Promise', 'PromiseLike'];
+
+const isPromiseType = (annotation) => {
+  if (annotation?.type === 'TSUnionType') return annotation.types.some(isPromiseType);
+  return annotation?.type === 'TSTypeReference' && PROMISE_TYPES.some((name) => isNamed(annotation.typeName, name));
+};
+
+const answersPromise = (node) => {
+  const variable = node.parent.type === 'VariableDeclarator' ? node.parent.id.typeAnnotation?.typeAnnotation : null;
+  return isPromiseType(node.returnType?.typeAnnotation) || (variable?.type === 'TSFunctionType' && isPromiseType(variable.returnType?.typeAnnotation));
+};
 
 const noPromiseCode = {
   meta: {
@@ -80,7 +90,7 @@ const noPromiseCode = {
     };
     const checkFunction = (node) => {
       if (node.async) report(node, 'An async function');
-      else if (isPromiseType(node.returnType?.typeAnnotation)) report(node, 'A function that answers a Promise');
+      else if (answersPromise(node)) report(node, 'A function that answers a Promise');
     };
     return {
       ImportDeclaration(node) {

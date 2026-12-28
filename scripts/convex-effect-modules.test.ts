@@ -14,6 +14,19 @@ describe('convexEffectProblems', () => {
     expect(problemsWith({ meets: `${EFFECT}export const list = ${kind}({});\n` })).toEqual([expect.stringContaining('convex/meets.ts')]);
   });
 
+  it.each([
+    ['has a declared type', 'export const list: Listed = query({});'],
+    ['is exported further down', 'const list = query({});\nexport { list };'],
+    ['is the default export', 'export default query({});'],
+  ])('reports a query that %s', (_, query) => {
+    expect(problemsWith({ meets: `${EFFECT}${query}\n` })).toEqual([expect.stringContaining('convex/meets.ts')]);
+  });
+
+  it('reports a file that passes on the queries of another, for what else it loads', () => {
+    const problems = problemsWith({ ingest: "export * from './ingest/meets';\nexport * from './ingest/sync';\n", 'ingest/meets': QUERY, 'ingest/sync': EFFECT });
+    expect(problems).toEqual([expect.stringContaining('convex/ingest > convex/ingest/sync > effect/Effect')]);
+  });
+
   it('names the files between the query and Effect', () => {
     const problems = problemsWith({
       'views/meets': `import { read } from '../lib/read';\n${QUERY}`,

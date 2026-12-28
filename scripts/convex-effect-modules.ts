@@ -3,7 +3,7 @@ import ts from 'typescript';
 import { convexSources, type ConvexSource } from './chaos-coverage';
 import { importedModule, moduleId } from './twins/imported-names';
 
-const QUERY_OR_MUTATION = /^export const [A-Za-z_$][\w$]*\s*=\s*(?:query|mutation|premiumQuery|internalQuery|internalMutation)\s*\(/m;
+const QUERY_OR_MUTATION = /(?:=|\bdefault)\s*(?:query|mutation|premiumQuery|internalQuery|internalMutation)\s*\(/;
 const EFFECT_LIBRARY = /^effect(?:\/|$)/;
 
 export const MODULES_THAT_ALREADY_LOAD_EFFECT: readonly string[] = [
@@ -15,6 +15,7 @@ export const MODULES_THAT_ALREADY_LOAD_EFFECT: readonly string[] = [
   'resultMatches',
   'schedulePublications',
   'unresolvedResults',
+  'views',
   'views/builders',
   'views/meetIndex',
   'views/rebuild',
@@ -31,21 +32,34 @@ const isTypeOnly = (statement: ts.ImportDeclaration | ts.ExportDeclaration): boo
   return !clause.name && bindings !== undefined && ts.isNamedImports(bindings) && bindings.elements.length > 0 && bindings.elements.every((element) => element.isTypeOnly);
 };
 
-const loadedBy = ({ module, text }: ConvexSource): string[] => {
+type Loaded = { from: string; passedOn: boolean };
+
+const loadedBy = ({ module, text }: ConvexSource): Loaded[] => {
   const path = `convex/${module}.ts`;
   return ts.createSourceFile(path, text, ts.ScriptTarget.Latest).statements.flatMap((statement) => {
     if (!ts.isImportDeclaration(statement) && !ts.isExportDeclaration(statement)) return [];
     const from = statement.moduleSpecifier;
-    return from && ts.isStringLiteral(from) && !isTypeOnly(statement) ? [importedModule(from.text, path)] : [];
+    if (!from || !ts.isStringLiteral(from) || isTypeOnly(statement)) return [];
+    return [{ from: importedModule(from.text, path), passedOn: ts.isExportDeclaration(statement) }];
   });
 };
 
-type Loads = ReadonlyMap<string, readonly string[]>;
+type Loads = ReadonlyMap<string, readonly Loaded[]>;
+
+const modulesThatAnswer = (sources: readonly ConvexSource[], loads: Loads): string[] => {
+  const answering = new Set(sources.filter(({ text }) => QUERY_OR_MUTATION.test(text)).map(({ module }) => `convex/${module}`));
+  const passesOneOn = (module: string) => (loads.get(module) ?? []).some(({ from, passedOn }) => passedOn && answering.has(from));
+  for (let size = -1; size !== answering.size; ) {
+    size = answering.size;
+    for (const module of loads.keys()) if (passesOneOn(module)) answering.add(module);
+  }
+  return [...answering].map((module) => module.replace(/^convex\//, '')).sort();
+};
 
 const pathToEffect = (start: string, loads: Loads): string[] | null => {
   const cameFrom = new Map<string, string | null>([[start, null]]);
   for (const module of cameFrom.keys()) {
-    for (const loaded of loads.get(module) ?? []) {
+    for (const { from: loaded } of loads.get(module) ?? []) {
       if (cameFrom.has(loaded)) continue;
       cameFrom.set(loaded, module);
       if (!EFFECT_LIBRARY.test(loaded)) continue;
@@ -59,7 +73,7 @@ const pathToEffect = (start: string, loads: Loads): string[] | null => {
 
 export const convexEffectProblems = (sources: readonly ConvexSource[], allowed: readonly string[]): string[] => {
   const loads: Loads = new Map(sources.map((source) => [moduleId(`convex/${source.module}.ts`), loadedBy(source)]));
-  const answering = sources.filter(({ text }) => QUERY_OR_MUTATION.test(text)).map(({ module }) => module);
+  const answering = modulesThatAnswer(sources, loads);
   const added = answering.flatMap((module) => {
     const path = allowed.includes(module) ? null : pathToEffect(`convex/${module}`, loads);
     return path ? [`convex/${module}.ts has queries or mutations and now loads Effect (${path.join(' > ')}), which slows every one of them. Keep it plain, or move what needs Effect to a file without them: docs/effect.md says why.`] : [];

@@ -2,57 +2,90 @@ import { relative } from 'node:path';
 import ts from 'typescript';
 
 const EFFECT_PROPERTY = '~effect/Effect';
-const EXIT_PROPERTY = '~effect/Exit';
+const NOT_WAITING_TO_RUN = ['~effect/Exit', 'stack'];
+const HOLDS_ITS_RESULT = new Set(['Fiber', 'Promise']);
 
-const DROPPED = 'this Effect is made and dropped, so it never runs. yield* it, return it, or run it with Effect.runFork.';
+const DROPPED = 'this Effect is made and dropped, so it never runs. yield* it, return it, run it with Effect.runFork, or use Effect.flatMap where Effect.map gives one back.';
 const IGNORED = 'this handler gives back an Effect that its caller ignores, so it never runs. Run it with Effect.runFork.';
 
-const isAssignment = (node: ts.Expression) =>
-  ts.isBinaryExpression(node) && node.operatorToken.kind >= ts.SyntaxKind.FirstAssignment && node.operatorToken.kind <= ts.SyntaxKind.LastAssignment;
+const isAssignment = (node: ts.BinaryExpression) =>
+  node.operatorToken.kind >= ts.SyntaxKind.FirstAssignment && node.operatorToken.kind <= ts.SyntaxKind.LastAssignment;
 
-const droppedBy = (node: ts.Node): ts.Expression | null => {
-  if (ts.isVoidExpression(node) || ts.isAwaitExpression(node)) return node.expression;
-  if (!ts.isExpressionStatement(node) || isAssignment(node.expression) || ts.isAwaitExpression(node.expression)) return null;
-  return node.expression;
+const valuesOf = (node: ts.Expression): ts.Expression[] => {
+  if (ts.isParenthesizedExpression(node)) return valuesOf(node.expression);
+  if (ts.isConditionalExpression(node)) return [...valuesOf(node.whenTrue), ...valuesOf(node.whenFalse)];
+  if (!ts.isBinaryExpression(node)) return [node];
+  return isAssignment(node) ? [] : valuesOf(node.right);
 };
 
-const handedOverBy = (node: ts.Node): readonly ts.Expression[] => {
-  if (ts.isCallExpression(node)) return node.arguments;
-  if (ts.isJsxExpression(node)) return node.expression ? [node.expression] : [];
-  return ts.isPropertyAssignment(node) ? [node.initializer] : [];
+const droppedBy = (node: ts.Node): ts.Expression[] => {
+  if (ts.isExpressionStatement(node)) return valuesOf(node.expression);
+  return ts.isVoidExpression(node) ? valuesOf(node.expression) : [];
+};
+
+const isFunction = (node: ts.Node): node is ts.ArrowFunction | ts.FunctionExpression => ts.isArrowFunction(node) || ts.isFunctionExpression(node);
+
+const isNamedValue = (node: ts.Expression) => ts.isIdentifier(node) || ts.isPropertyAccessExpression(node) || ts.isCallExpression(node);
+
+const handlersIn = (node: ts.Node): readonly ts.Expression[] => {
+  if (isFunction(node)) return [node];
+  if (ts.isCallExpression(node)) return node.arguments.filter(isNamedValue);
+  if (ts.isJsxExpression(node)) return node.expression && isNamedValue(node.expression) ? [node.expression] : [];
+  return ts.isPropertyAssignment(node) && isNamedValue(node.initializer) ? [node.initializer] : [];
+};
+
+const EVENT_NAME = /^on[A-Z]/;
+
+const isForAnEvent = (node: ts.Node): boolean => {
+  const place = ts.isJsxExpression(node.parent) ? node.parent.parent : ts.isPropertyAssignment(node.parent) ? node.parent : node;
+  return (ts.isJsxAttribute(place) || ts.isObjectLiteralElement(place)) && EVENT_NAME.test(place.name?.getText() ?? '');
 };
 
 const typeQuestions = (checker: ts.TypeChecker) => {
   const known = new Map<ts.Type, boolean>();
+  const has = (type: ts.Type, property: string) => checker.getPropertyOfType(type, property) !== undefined;
   const readsAsEffect = (type: ts.Type): boolean => {
     if (type.isUnion()) return type.types.some(isEffect);
     if (type.flags & (ts.TypeFlags.Any | ts.TypeFlags.Never)) return false;
-    return checker.getPropertyOfType(type, EFFECT_PROPERTY) !== undefined && checker.getPropertyOfType(type, EXIT_PROPERTY) === undefined;
+    return has(type, EFFECT_PROPERTY) && !NOT_WAITING_TO_RUN.some((property) => has(type, property));
   };
   const isEffect = (type: ts.Type): boolean => {
     const answer = known.get(type) ?? readsAsEffect(type);
     known.set(type, answer);
     return answer;
   };
+  const contentsOf = (type: ts.Type): readonly ts.Type[] =>
+    checker.isArrayType(type) || checker.isTupleType(type) || HOLDS_ITS_RESULT.has(type.symbol?.name) ? checker.getTypeArguments(type as ts.TypeReference) : [];
+  const holdsEffect = (type: ts.Type): boolean => isEffect(type) || (type.isUnion() ? type.types.some(holdsEffect) : contentsOf(type).some(isEffect));
   const answersOf = (type: ts.Type | undefined): ts.Type[] =>
     (type?.isUnion() ? type.types : type ? [type] : []).flatMap((one) => one.getCallSignatures()).map((signature) => checker.getReturnTypeOfSignature(signature));
-  const ignoresItsAnswer = (handler: ts.Expression) => {
-    const wanted = answersOf(checker.getContextualType(handler));
-    return wanted.length > 0 && wanted.every(({ flags }) => (flags & ts.TypeFlags.Void) !== 0);
+  const ignoresTheAnswer = (wanted: ts.Type | undefined, handler: ts.Node) => {
+    const answers = answersOf(wanted);
+    const ignored = ts.TypeFlags.Void | ts.TypeFlags.Unknown | (isForAnEvent(handler) ? ts.TypeFlags.Any : 0);
+    return answers.length > 0 && answers.every(({ flags }) => (flags & ignored) !== 0);
   };
+  const wantedFor = (member: ts.MethodDeclaration | ts.ShorthandPropertyAssignment): ts.Type | undefined => {
+    const wanted = ts.isObjectLiteralExpression(member.parent) ? checker.getContextualType(member.parent) : undefined;
+    const property = wanted && checker.getPropertyOfType(checker.getNonNullableType(wanted), member.name.getText());
+    return property && checker.getTypeOfSymbolAtLocation(property, member);
+  };
+  const givesEffect = (node: ts.Node) => answersOf(checker.getTypeAtLocation(node)).some(holdsEffect);
   return {
     isEffect: (node: ts.Expression) => isEffect(checker.getTypeAtLocation(node)),
-    isIgnoredHandler: (node: ts.Expression) => answersOf(checker.getTypeAtLocation(node)).some(isEffect) && ignoresItsAnswer(node),
+    holdsEffect: (node: ts.Expression) => holdsEffect(checker.getTypeAtLocation(node)),
+    isIgnoredHandler: (node: ts.Expression) => givesEffect(node) && ignoresTheAnswer(checker.getContextualType(node), node),
+    isIgnoredMember: (node: ts.MethodDeclaration | ts.ShorthandPropertyAssignment) => givesEffect(node.name) && ignoresTheAnswer(wantedFor(node), node),
   };
 };
 
 const unrunEffectsIn = (file: ts.SourceFile, checker: ts.TypeChecker): { node: ts.Node; problem: string }[] => {
-  const { isEffect, isIgnoredHandler } = typeQuestions(checker);
+  const { isEffect, holdsEffect, isIgnoredHandler, isIgnoredMember } = typeQuestions(checker);
   const found: { node: ts.Node; problem: string }[] = [];
   const visit = (node: ts.Node): void => {
-    const dropped = droppedBy(node);
-    if (dropped && isEffect(dropped)) found.push({ node: dropped, problem: DROPPED });
-    for (const handler of handedOverBy(node)) if (isIgnoredHandler(handler)) found.push({ node: handler, problem: IGNORED });
+    for (const dropped of droppedBy(node)) if (holdsEffect(dropped)) found.push({ node: dropped, problem: DROPPED });
+    if (ts.isAwaitExpression(node) && !ts.isExpressionStatement(node.parent) && isEffect(node.expression)) found.push({ node, problem: DROPPED });
+    for (const handler of handlersIn(node)) if (isIgnoredHandler(handler)) found.push({ node: handler, problem: IGNORED });
+    if ((ts.isMethodDeclaration(node) || ts.isShorthandPropertyAssignment(node)) && isIgnoredMember(node)) found.push({ node, problem: IGNORED });
     ts.forEachChild(node, visit);
   };
   visit(file);

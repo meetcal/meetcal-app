@@ -71,6 +71,18 @@ const CORPUS: CorpusEntry[] = [
   },
   {
     rule: 'meetcal-effects/no-promise-code',
+    file: 'src/lib/corpus/promiseOrNothing.ts',
+    violation: 'export function load(url: string): PromiseLike<Response> | null {\n  return url ? fetch(url) : null;\n}\n',
+    clean: 'export function load(url: string): string | null {\n  return url || null;\n}\n',
+  },
+  {
+    rule: 'meetcal-effects/no-promise-code',
+    file: 'src/lib/corpus/promiseTyped.ts',
+    violation: 'export const load: (url: string) => Promise<Response> = (url) => fetch(url);\n',
+    clean: 'export const named: (url: string) => string = (url) => url;\n',
+  },
+  {
+    rule: 'meetcal-effects/no-promise-code',
     file: 'src/lib/corpus/promiseMade.ts',
     violation: 'export const waited = () => new Promise((resolve) => setTimeout(resolve, 5));\n',
     clean: 'import * as Effect from "effect/Effect";\nexport const waited = Effect.sleep(5);\n',
