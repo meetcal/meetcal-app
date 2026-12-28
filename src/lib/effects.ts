@@ -23,6 +23,8 @@ export const bugsReported =
 
 export const thrownError = (failure: unknown): unknown => (failure instanceof Error && Object.hasOwn(failure, 'cause') ? failure.cause : failure);
 
+export const microtaskPassed = Effect.promise(() => Promise.resolve());
+
 export const tryQuietly = (work: () => Promise<unknown>): void => {
   Effect.runFork(attempting(work).pipe(Effect.ignore));
 };

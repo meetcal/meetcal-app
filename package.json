@@ -16,6 +16,7 @@
     "typecheck:convex": "tsrs --noEmit -p convex/tsconfig.json",
     "test:exports": "knip --no-progress && knip --no-progress --config knip.production.ts --include exports,nsExports",
     "test:twins": "bun scripts/twins/run-twin-check.ts",
+    "test:effects": "bun scripts/unrun-effects/run-unrun-effects-check.ts",
     "test:scrapers": "vitest run --config convex-tests/golden/vitest.config.mts",
     "verify-scrapers": "bun scripts/verify-scrapers.ts",
     "verify-scrapers:view": "bun scripts/verify-scrapers-view.ts",

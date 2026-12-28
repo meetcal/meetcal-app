@@ -152,6 +152,7 @@ export const COMMENTS_STEP: CheckStep = { name: 'Comments', command: ['bun', 'sc
 
 export const DOC_REFERENCES_STEP: CheckStep = { name: 'Doc references', command: ['bun', 'scripts/check/doc-refs.ts'] };
 export const CONVEX_CALLERS_STEP: CheckStep = { name: 'Convex callers', command: ['bun', 'scripts/check/convex-callers.ts'] };
+export const CONVEX_EFFECT_STEP: CheckStep = { name: 'Convex Effect modules', command: ['bun', 'scripts/convex-effect-modules.ts'] };
 export const CONVEX_API_TYPES_STEP: CheckStep = { name: 'Convex API types', command: ['bun', 'scripts/convex-api-types.ts'] };
 
 const APP_LINT_STEP: CheckStep = { name: 'App lint', command: ['bun', 'run', 'lint'] };
@@ -163,6 +164,8 @@ const appSteps = (): CheckStep[] => [
   { name: 'Convex typecheck', command: ['bun', 'run', 'typecheck:convex'] },
   { name: 'Unused exports', command: ['bun', 'run', 'test:exports'] },
   { name: 'Twin functions', command: ['bun', 'run', 'test:twins'] },
+  { name: 'Unrun Effects', command: ['bun', 'run', 'test:effects'] },
+  CONVEX_EFFECT_STEP,
   { name: 'Chaos coverage', command: ['bun', 'scripts/chaos-coverage.ts'] },
   { name: 'App tests and coverage', command: ['bun', 'run', 'test:coverage', `--testTimeout=${LOCAL_GATE_TEST_TIMEOUT_MS}`] },
   { name: 'Convex simulation', command: ['bun', 'run', 'test:simulation'] },

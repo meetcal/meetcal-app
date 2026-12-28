@@ -4,7 +4,7 @@ import * as Sharing from "expo-sharing";
 
 import type { LiftResult } from "@/data/types/athletes";
 import { isSamePlatform } from "@/lib/athletes";
-import { attempting } from "@/lib/effects";
+import { AttemptFailed, attempting, caught } from "@/lib/effects";
 import { platformSessionTimes } from "@/lib/schedule-lookup";
 import { sharingRequired } from "@/lib/share-image";
 import {
@@ -116,12 +116,14 @@ export function buildScheduleCsv(
   return lines.map((cells) => cells.map(csvEscape).join(",")).join("\n");
 }
 
-const csvFileWritten = (csv: string, fileName: string) =>
-  attempting(async () => {
-    const file = new FileSystem.File(FileSystem.Paths.cache, fileName);
-    await file.write(csv, { encoding: "utf8" });
-    return file.uri;
-  });
+const cacheFile = (fileName: string) =>
+  Effect.try({ try: () => new FileSystem.File(FileSystem.Paths.cache, fileName), catch: (cause) => new AttemptFailed(caught(cause)) });
+
+const csvFileWritten = Effect.fnUntraced(function* (csv: string, fileName: string) {
+  const file = yield* cacheFile(fileName);
+  yield* attempting(() => file.write(csv, { encoding: "utf8" }));
+  return file.uri;
+});
 
 export const scheduleCsvShared = (csv: string, fileName: string) =>
   sharingRequired.pipe(

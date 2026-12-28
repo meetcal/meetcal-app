@@ -6,7 +6,7 @@ export const isGitHookStage = (value: string | undefined): value is GitHookStage
   GIT_HOOK_STAGES.some((stage) => stage === value);
 
 const PRE_COMMIT_GATE_STEPS = ['Comments', 'Doc references', 'Shared crate format', 'Website format', 'CLI format'];
-const PRE_PUSH_ONLY_GATE_STEPS = ['App lint', 'App typecheck', 'Convex API types', 'Convex typecheck', 'Unused exports', 'Twin functions', 'Chaos coverage'];
+const PRE_PUSH_ONLY_GATE_STEPS = ['App lint', 'App typecheck', 'Convex API types', 'Convex typecheck', 'Unused exports', 'Twin functions', 'Convex Effect modules', 'Chaos coverage'];
 
 export const HOOK_GATE_STEPS: Readonly<Record<GitHookStage, ReadonlySet<string>>> = {
   'pre-commit': new Set(PRE_COMMIT_GATE_STEPS),

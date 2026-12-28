@@ -58,6 +58,36 @@ const CORPUS: CorpusEntry[] = [
     clean: 'import * as Effect from "effect/Effect";\nexport const run = Effect.gen(function* () {\n  yield* Effect.all([Effect.void]);\n});\n',
   },
   {
+    rule: 'meetcal-effects/no-promise-code',
+    file: 'src/lib/corpus/promiseFunction.ts',
+    violation: 'export async function load(url: string) {\n  return (await fetch(url)).status;\n}\n',
+    clean: 'import * as Effect from "effect/Effect";\nimport { attempting } from "@/lib/effects";\nexport const load = (url: string) => attempting(() => fetch(url)).pipe(Effect.map(({ status }) => status));\n',
+  },
+  {
+    rule: 'meetcal-effects/no-promise-code',
+    file: 'src/lib/corpus/promiseAnswer.ts',
+    violation: 'export function load(url: string): Promise<Response> {\n  return fetch(url);\n}\n',
+    clean: 'export type Load = (url: string) => Promise<Response>;\n',
+  },
+  {
+    rule: 'meetcal-effects/no-promise-code',
+    file: 'src/lib/corpus/promiseMade.ts',
+    violation: 'export const waited = () => new Promise((resolve) => setTimeout(resolve, 5));\n',
+    clean: 'import * as Effect from "effect/Effect";\nexport const waited = Effect.sleep(5);\n',
+  },
+  {
+    rule: 'meetcal-effects/no-promise-code',
+    file: 'src/lib/corpus/promiseTogether.ts',
+    violation: 'declare const loads: Promise<number>[];\nexport const loaded = Promise.all(loads);\n',
+    clean: 'import * as Effect from "effect/Effect";\ndeclare const loads: Effect.Effect<number>[];\nexport const loaded = Effect.all(loads);\n',
+  },
+  {
+    rule: 'meetcal-effects/no-promise-code',
+    file: 'src/lib/corpus/promiseChain.ts',
+    violation: 'declare const loading: Promise<number>;\nexport const loaded = loading.catch(() => 0);\n',
+    clean: 'import * as Effect from "effect/Effect";\ndeclare const loading: Effect.Effect<number, Error>;\nexport const loaded = loading.pipe(Effect.catch(() => Effect.succeed(0)));\n',
+  },
+  {
     rule: 'meetcal-network/no-whole-request-timeout',
     file: 'src/lib/corpus/timeout.ts',
     violation: 'export const signal = AbortSignal.timeout(5000);\n',

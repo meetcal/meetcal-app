@@ -37,7 +37,7 @@ const sessionStored = Effect.fnUntraced(function* (
   requestedAt: ClearEpoch,
 ) {
   if (isClearRunning(meetId) || wasClearedSince(meetId, requestedAt) || (yield* isOfflineCopy(meetId))) return;
-  yield* storage(async () => AsyncStorage.setItem(getSessionAthletesKey(meetId, sessionNumber, platform), JSON.stringify(athletes)));
+  yield* storage(() => AsyncStorage.setItem(getSessionAthletesKey(meetId, sessionNumber, platform), JSON.stringify(athletes)));
 });
 
 export const sessionRosterSaved = (meetId: MeetName, sessionNumber: number, platform: string, athletes: LiftResult[], requestedAt: ClearEpoch) =>
