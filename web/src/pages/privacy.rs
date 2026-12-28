@@ -1,4 +1,4 @@
-use crate::pages::legal::{ContactEmail, LegalContact, PRIVACY_EFFECTIVE_DATE};
+use crate::shared::legal::{ContactEmail, LegalContact, PRIVACY_EFFECTIVE_DATE};
 use leptos::prelude::*;
 
 #[component]

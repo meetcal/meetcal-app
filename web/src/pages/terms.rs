@@ -1,4 +1,4 @@
-use crate::pages::legal::{
+use crate::shared::legal::{
     ContactEmail, DISCONTINUATION_NOTICE_DAYS, LegalContact, TERMS_CHANGE_NOTICE_DAYS,
     TERMS_EFFECTIVE_DATE,
 };
