@@ -6,6 +6,7 @@ import { act, type ReactTestInstance, type ReactTestRenderer } from "react-test-
 import type { Meet } from "@/data/types/meet";
 import type { Schedule } from "@/types/schedule";
 import HeaderSection from "@/components/schedule-details/HeaderSection";
+import { showToast } from "@/lib/toast";
 import { itemAt } from "@/test-support/checked-access";
 import { flushEffects } from "@/test-support/async";
 import { renderTree } from "@/test-support/render";
@@ -31,11 +32,13 @@ jest.mock("@/hooks/useCalendarSessionsExport", () => ({
   }),
 }));
 const mockSaveSession = jest.fn(async () => false);
+const mockRemoveSession = jest.fn(async (_id: string) => true);
+let mockIsSaved = false;
 jest.mock("@/contexts/SavedSessionsContext", () => ({
   useSavedSessions: () => ({
-    saveSession: mockSaveSession,
-    removeSession: jest.fn(),
-    isSessionSaved: () => false,
+    sessionSaved: () => jest.requireActual<typeof import("@/lib/effects")>("@/lib/effects").attempting(mockSaveSession),
+    sessionRemoved: (id: string) => jest.requireActual<typeof import("@/lib/effects")>("@/lib/effects").attempting(() => mockRemoveSession(id)),
+    isSessionSaved: () => mockIsSaved,
   }),
 }));
 
@@ -191,6 +194,20 @@ describe("HeaderSection Add to Calendar", () => {
 
     expect(mockSaveSession).toHaveBeenCalled();
     expect(StoreReview.requestReview).toHaveBeenCalledTimes(requests);
+  });
+
+  it.each([
+    [true, { type: "success", message: "Session 3 removed from your list" }],
+    [false, { type: "error", message: "Failed to remove saved session. Please try again." }],
+  ])("says whether a saved session was removed (%s)", async (isRemoved, toast) => {
+    mockIsSaved = true;
+    mockRemoveSession.mockResolvedValueOnce(isRemoved);
+    pressText(await render("Selected Open"), "Unsave Session");
+    await flushEffects();
+    mockIsSaved = false;
+
+    expect(mockRemoveSession).toHaveBeenCalledWith("s-3");
+    expect(showToast).toHaveBeenLastCalledWith(toast);
   });
 
   it("does not try to write a session the schedule has not timed yet", async () => {

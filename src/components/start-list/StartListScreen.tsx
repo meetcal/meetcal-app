@@ -37,7 +37,7 @@ import { useStartListData } from "@/hooks/useStartListData";
 import { usePreloadYearBests, useYearBestsForSort } from "@/hooks/useStartListBests";
 import { useStartListFilters } from "@/hooks/useStartListFilters";
 import { groupCalendarSessions } from "@/lib/calendar-export";
-import { attempting, bugsAsFailures, bugsReported } from "@/lib/effects";
+import { bugsAsFailures, bugsReported } from "@/lib/effects";
 import { failureToasted } from "@/lib/failure-toast";
 import { successNotification } from "@/lib/haptics";
 import { PREMIUM_SIGN_IN_MESSAGE } from "@/lib/premium-access";
@@ -93,7 +93,7 @@ export default function StartListScreen() {
     requireCalendarExport,
     requireAuth,
   } = useRequirePremium();
-  const { saveAllFromAthletes } = useSavedSessions();
+  const { athletesSaved } = useSavedSessions();
 
   const { athletes, schedule, loading, refreshing, refresh, loadFailure } =
     useStartListData(selectedMeet);
@@ -313,7 +313,7 @@ export default function StartListScreen() {
           onPress: () => {
             showToast({ type: "info", message: "Saving sessions..." });
             Effect.runFork(
-              attempting(() => saveAllFromAthletes(filteredAthletes, validMeet, schedule)).pipe(
+              athletesSaved(filteredAthletes, validMeet, schedule).pipe(
                 Effect.andThen((result) =>
                   Effect.sync(() => {
                     const failure = describeSaveSessionsFailure(result);

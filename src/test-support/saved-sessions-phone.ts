@@ -8,7 +8,7 @@ import { setApiTransportForTests } from '@/test-support/promised-transport';
 import { attempting } from '@/lib/effects';
 import { getSavedSessionsOutboxKey, outboxFlushed, storedOutbox } from '@/lib/saved-sessions-outbox';
 import type { LoadSavedSessionsDeps } from '@/lib/saved-sessions-load';
-import { createSerialQueue } from '@/lib/saved-sessions-queue';
+import { createWriteChain, type WriteChain } from '@/lib/data/write-chain';
 import { createSavedSessionsCache, type SavedSession, sessionsCommitted, storedSessions } from '@/lib/saved-sessions-store';
 import { loadSavedSessions, saveAllFromAthletes } from '@/test-support/promised-saved-sessions';
 import { apiFailure } from '@/test-support/recording-transport';
@@ -87,18 +87,15 @@ export function device(changes: Partial<Pick<LoadSavedSessionsDeps, 'getToken' |
     isActive: (owner: string) => isSignedIn && owner === userId,
     publish,
   };
-  const serial = createSerialQueue();
-  const queue = {
-    run: <T>(task: () => Promise<T>) => serial.run(async () => {
-      isInQueue = true;
-      onTurn();
-      try {
-        return await task();
-      } finally {
-        isInQueue = false;
-      }
-    }),
-  };
+  const inOrder = createWriteChain();
+  const turnStarted = Effect.sync(() => {
+    isInQueue = true;
+    onTurn();
+  });
+  const turnEnded = Effect.sync(() => {
+    isInQueue = false;
+  });
+  const queue: WriteChain = (work) => inOrder(turnStarted.pipe(Effect.andThen(work), Effect.ensuring(turnEnded)));
   const getToken = changes.getToken ?? (async () => token);
   const pruned = shows('prune', () => {});
   const deps = {

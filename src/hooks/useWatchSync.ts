@@ -8,7 +8,7 @@ import { useOwnerReset } from '@/hooks/saved-sessions/useOwnerReset';
 import { createWriteChain, inTurn } from '@/lib/data/write-chain';
 import { latestSchedule } from '@/lib/database/latest-schedule';
 import { logged } from '@/lib/device-storage';
-import { attempting, bugsAsFailures } from '@/lib/effects';
+import { bugsAsFailures } from '@/lib/effects';
 import { sessionEditTimes } from '@/lib/session-edit-times';
 import { parseWatchChanges, watchChangesApplied } from '@/lib/watch-changes';
 import { buildWatchSnapshotContent } from '@/lib/watch-snapshot';
@@ -23,7 +23,7 @@ import {
 export const WATCH_SNAPSHOT_DEBOUNCE_MS = 500;
 
 export function useWatchSync(): void {
-  const { savedSessions, userId, isUserConfirmed, isLoading, saveSession, removeSession } = useSavedSessions();
+  const { savedSessions, userId, isUserConfirmed, isLoading, sessionSaved, sessionRemoved } = useSavedSessions();
   const { selectedMeet, meetDetails, isLoading: isMeetListLoading, isResolvingStoredMeet } = useSelectedMeet();
   const isMeetLoading = isMeetListLoading || isResolvingStoredMeet;
   const [handledChangeIds, setHandledChangeIds] = useState<readonly string[]>([]);
@@ -46,8 +46,8 @@ export function useWatchSync(): void {
         savedSessions,
         readEditTimes: sessionEditTimes,
         readSchedule: latestSchedule,
-        saveSession: (session, options) => attempting(() => saveSession(session, options)),
-        removeSession: (sessionId, options) => attempting(() => removeSession(sessionId, options)),
+        saveSession: sessionSaved,
+        removeSession: sessionRemoved,
       });
       setHandledChangeIds((shown) =>
         shown.length === handled.length && shown.every((id, index) => id === handled[index]) ? shown : handled,

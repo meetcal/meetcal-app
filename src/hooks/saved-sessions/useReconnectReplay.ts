@@ -1,14 +1,14 @@
+import * as Effect from 'effect/Effect';
 import type { MutableRefObject } from 'react';
+
 import { useRetryOnReconnect } from '@/hooks/useRetryOnReconnect';
 
 export function useReconnectReplay(
   clerkUserId: string | undefined,
   pendingWriteCountRef: MutableRefObject<number>,
-  onReconnect: (hasPendingWrites: boolean) => Promise<unknown>,
+  reconnected: (hasPendingWrites: boolean) => Effect.Effect<void>,
 ): void {
   useRetryOnReconnect(Boolean(clerkUserId), () => {
-    void onReconnect(pendingWriteCountRef.current > 0).catch((error: unknown) => {
-      console.error('Saved sessions: reconnect refresh failed', error);
-    });
+    Effect.runFork(reconnected(pendingWriteCountRef.current > 0));
   });
 }

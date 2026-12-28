@@ -21,8 +21,8 @@ import {
 } from '@/lib/saved-sessions-outbox';
 import { clearAccountDeleted, isAccountDeleted, onAccountDeleted } from '@/lib/deleted-accounts';
 import { logged } from '@/lib/device-storage';
-import { bugsAsFailures, promised } from '@/lib/effects';
-import { createSerialQueue } from '@/lib/saved-sessions-queue';
+import { bugsAsFailures } from '@/lib/effects';
+import { createWriteChain } from '@/lib/data/write-chain';
 import {
   clearSavedSessionsCache,
   createSavedSessionsCache,
@@ -43,7 +43,6 @@ import {
   athletesSaved,
   type SavedSessionsActionDeps,
   type SaveSessionOptions,
-  type SaveSessionsResult,
   type SessionEditOptions,
   sessionRemoved,
   sessionSaved,
@@ -117,7 +116,7 @@ export function useSavedSessions() {
   const confirmedIsSubscribed = confirmedSubscriptionFor(confirmedEntitlement, clerkUserId);
   const confirmedIsSubscribedRef = useRef(confirmedIsSubscribed);
   confirmedIsSubscribedRef.current = confirmedIsSubscribed;
-  const mutationQueue = useRef(createSerialQueue()).current;
+  const mutationQueue = useRef(createWriteChain()).current;
   const unconfirmedEdits = useRef<SavedSessionsActionDeps['unconfirmedEdits']>(new Map()).current;
   const isUserConfirmed = (canEdit && activeUserId !== null && storedSessions !== null) || isSignedOut;
   useEffect(() => {
@@ -180,11 +179,9 @@ export function useSavedSessions() {
       void reindexAppEntities();
       return;
     }
-    let cancelled = false;
-    void promised(
+    const widgetSync = Effect.runFork(
       widgetTimeZone(selectedMeet, widgetZonesRef.current).pipe(
         Effect.map((timeZone) => {
-          if (cancelled) return;
           syncSavedWidget(selectedMeet, savedSessions, timeZone);
           void reindexAppEntities();
         }),
@@ -192,9 +189,7 @@ export function useSavedSessions() {
         Effect.catch(logged('Error syncing the saved-sessions widget:')),
       ),
     );
-    return () => {
-      cancelled = true;
-    };
+    return () => widgetSync.interruptUnsafe();
   }, [canSyncWidget, selectedMeet, savedSessions]);
 
   const commitSessions = useCallback(
@@ -231,7 +226,7 @@ export function useSavedSessions() {
     if (clerkUserId) return;
     const timer = setTimeout(() => {
       isAwaitingSignInRef.current = false;
-      void promised(refreshPendingCount());
+      Effect.runFork(refreshPendingCount());
     }, SIGN_IN_GRACE_MS);
     return () => clearTimeout(timer);
   }, [clerkUserId, refreshPendingCount]);
@@ -285,10 +280,13 @@ export function useSavedSessions() {
     unconfirmedEdits,
   }), [editableUserId, commitSessions, mutationQueue, readStoredSessions, store, syncOutbox, unconfirmedEdits]);
 
-  const removeSession = useCallback(
-    (sessionId: string, options?: SessionEditOptions) => promised(sessionRemoved(actionDeps, sessionId, options)),
-    [actionDeps],
-  );
+  const edits = useMemo(() => ({
+    sessionSaved: (session: SavedSession, options?: SaveSessionOptions) => sessionSaved(actionDeps, session, options),
+    sessionRemoved: (sessionId: string, options?: SessionEditOptions) => sessionRemoved(actionDeps, sessionId, options),
+    athletesSaved: (athletes: LiftResult[], meet: MeetName, scheduleOverride?: ScheduleType) =>
+      athletesSaved(actionDeps, athletes, meet, scheduleOverride),
+    sessionsReset: (meet?: MeetName) => sessionsReset(actionDeps, meet),
+  }), [actionDeps]);
 
   const pruneStartedSessions = useMemo(() => startedSessionsPruned({
     clerkUserId,
@@ -296,11 +294,11 @@ export function useSavedSessions() {
     isActive: store.isActive,
     getToken: () => getTokenRef.current(),
     readStoredSessions,
-    removeSession: (sessionId) => sessionRemoved(actionDeps, sessionId),
+    removeSession: edits.sessionRemoved,
     readSchedule: storedScheduleOrEmpty,
-  }), [actionDeps, clerkUserId, readStoredSessions, store]);
+  }), [clerkUserId, edits, readStoredSessions, store]);
 
-  const runLoad = useCallback((prunes = true) => promised(savedSessionsLoaded({
+  const listLoaded = useCallback((prunes = true) => savedSessionsLoaded({
     ...actionDeps,
     userId: activeUserId,
     isActive: store.isActive,
@@ -312,7 +310,7 @@ export function useSavedSessions() {
     setIsLoading,
     setAuthExpired,
     setSyncFailed: setLoadFailed,
-  })), [
+  }), [
     actionDeps,
     activeUserId,
     clerkUserId,
@@ -323,33 +321,20 @@ export function useSavedSessions() {
 
   const loadChain = useRef(createLoadChain()).current;
   const refreshThrottle = useRef(createRefreshThrottle()).current;
-  const loadsInFlightRef = useRef(0);
-  const trackLoad = useCallback((load: Promise<void>): Promise<void> => {
-    loadsInFlightRef.current += 1;
-    const settle = () => {
-      loadsInFlightRef.current -= 1;
-    };
-    load.then(settle, settle);
-    return load;
-  }, []);
-  const loadSavedSessions = useCallback((): Promise<void> => {
+  const loadKey = savedSessionsLoadKey(activeUserId, Boolean(clerkUserId));
+  const sessionsLoaded = useMemo(() => Effect.suspend(() => {
     refreshThrottle.markRun();
-    return trackLoad(
-      loadChain.run(savedSessionsLoadKey(activeUserId, Boolean(clerkUserId)), runLoad),
-    );
-  }, [activeUserId, clerkUserId, loadChain, refreshThrottle, runLoad, trackLoad]);
+    return loadChain.run(loadKey, listLoaded());
+  }), [listLoaded, loadChain, loadKey, refreshThrottle]);
 
-  reloadWithoutPruningRef.current = () => {
-    const key = `${savedSessionsLoadKey(activeUserId, Boolean(clerkUserId))}:without-pruning`;
-    void trackLoad(loadChain.run(key, () => runLoad(false), { fresh: true }));
-  };
+  reloadWithoutPruningRef.current = () => Effect.runFork(loadChain.run(`${loadKey}:without-pruning`, listLoaded(false), { fresh: true }));
 
-  const refreshSavedSessions = useCallback(async (): Promise<void> => {
-    if (!activeUserId) return;
-    if (!syncFailedRef.current && !refreshThrottle.shouldRun()) return;
-    await loadSavedSessions();
-  }, [activeUserId, loadSavedSessions, refreshThrottle]);
-  useForegroundRefresh(Boolean(activeUserId), refreshSavedSessions);
+  const sessionsRefreshed = useMemo(() => Effect.suspend(() => {
+    if (!activeUserId) return Effect.void;
+    if (!syncFailedRef.current && !refreshThrottle.shouldRun()) return Effect.void;
+    return sessionsLoaded;
+  }), [activeUserId, refreshThrottle, sessionsLoaded]);
+  useForegroundRefresh(Boolean(activeUserId), sessionsRefreshed);
 
   const lastLoadKeyRef = useRef<string | null>(null);
   useEffect(() => {
@@ -357,11 +342,10 @@ export function useSavedSessions() {
       lastLoadKeyRef.current = null;
       return;
     }
-    const loadKey = savedSessionsLoadKey(activeUserId, Boolean(clerkUserId));
     if (lastLoadKeyRef.current === loadKey) return;
     lastLoadKeyRef.current = loadKey;
-    void loadSavedSessions();
-  }, [activeUserId, clerkUserId, hasResolvedUser, loadSavedSessions]);
+    Effect.runFork(sessionsLoaded);
+  }, [activeUserId, hasResolvedUser, loadKey, sessionsLoaded]);
 
   const lastConfirmedRef = useRef({ userId: clerkUserId, confirmed: confirmedIsSubscribed });
   useEffect(() => {
@@ -369,26 +353,18 @@ export function useSavedSessions() {
     lastConfirmedRef.current = { userId: clerkUserId, confirmed: confirmedIsSubscribed };
     if (!clerkUserId || last.userId !== clerkUserId) return;
     if (confirmedIsSubscribed === true && last.confirmed !== true) {
-      void trackLoad(loadChain.run(savedSessionsLoadKey(activeUserId, true), runLoad, { fresh: true }));
+      Effect.runFork(loadChain.run(loadKey, listLoaded(), { fresh: true }));
     }
-  }, [activeUserId, clerkUserId, confirmedIsSubscribed, loadChain, runLoad, trackLoad]);
+  }, [clerkUserId, confirmedIsSubscribed, listLoaded, loadChain, loadKey]);
 
-  const reconnect = useCallback(
-    (hasPendingWrites: boolean): Promise<void> => {
-      if (loadsInFlightRef.current > 0 && activeUserId) {
-        refreshThrottle.markRun();
-        return trackLoad(
-          loadChain.run(savedSessionsLoadKey(activeUserId, Boolean(clerkUserId)), runLoad, {
-            fresh: true,
-          }),
-        );
-      }
-      if (hasPendingWrites) return loadSavedSessions();
-      return refreshSavedSessions();
-    },
-    [activeUserId, clerkUserId, loadChain, loadSavedSessions, refreshSavedSessions, refreshThrottle, runLoad, trackLoad],
-  );
-  useReconnectReplay(clerkUserId, pendingWriteCountRef, reconnect);
+  const reconnected = useCallback((hasPendingWrites: boolean) => {
+    if (loadChain.isRunning() && activeUserId) {
+      refreshThrottle.markRun();
+      return loadChain.run(loadKey, listLoaded(), { fresh: true });
+    }
+    return hasPendingWrites ? sessionsLoaded : sessionsRefreshed;
+  }, [activeUserId, listLoaded, loadChain, loadKey, refreshThrottle, sessionsLoaded, sessionsRefreshed]);
+  useReconnectReplay(clerkUserId, pendingWriteCountRef, reconnected);
 
   useReminderSync(
     savedSessions,
@@ -396,57 +372,30 @@ export function useSavedSessions() {
     changedOwner || (hasResolvedUser && storedSessions !== null && !isLoading && isUserConfirmed),
   );
 
-  const saveSession = useCallback(
-    (session: SavedSession, options?: SaveSessionOptions) =>
-      promised(sessionSaved(actionDeps, session, options)),
-    [actionDeps],
-  );
-
-  const saveAllFromAthletes = useCallback(
-    (
-      athletes: LiftResult[],
-      meet: MeetName,
-      scheduleOverride?: ScheduleType,
-    ): Promise<SaveSessionsResult> =>
-      promised(athletesSaved(actionDeps, athletes, meet, scheduleOverride)),
-    [actionDeps],
-  );
-
   const isSessionSaved = useCallback((sessionId: string) => {
     if (!activeUserId) return false;
     return savedSessions.some(session => session.id === sessionId);
   }, [activeUserId, savedSessions]);
 
-  const resetAllSessions = useCallback(
-    (meet?: MeetName) => promised(sessionsReset(actionDeps, meet)),
-    [actionDeps],
-  );
-
   return useMemo(() => ({
+    ...edits,
     userId: activeUserId,
     isUserConfirmed,
     savedSessions,
     isLoading,
     authExpired,
     syncFailed,
-    loadSavedSessions,
-    saveAllFromAthletes,
-    saveSession,
-    removeSession,
+    sessionsLoaded,
     isSessionSaved,
-    resetAllSessions,
   }), [
+    edits,
     activeUserId,
     isUserConfirmed,
     savedSessions,
     isLoading,
     authExpired,
     syncFailed,
-    loadSavedSessions,
-    saveAllFromAthletes,
-    saveSession,
-    removeSession,
+    sessionsLoaded,
     isSessionSaved,
-    resetAllSessions,
   ]);
 }

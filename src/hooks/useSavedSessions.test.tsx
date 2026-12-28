@@ -1,5 +1,5 @@
 import { MAX_SAVED_SESSION_ATHLETE_NAMES } from "../../convex/lib/requestLimits";
-import React from "react";
+import React, { useMemo } from "react";
 import { act, create } from "react-test-renderer";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { AppState, type AppStateStatus } from "react-native";
@@ -18,6 +18,7 @@ import { mockFetchMeetByName } from "@/test-support/mocked-known-meet";
 import { clearSavedWidget, syncSavedWidget } from "@/utils/savedWidget";
 import { reindexAppEntities } from "@/utils/appIntents";
 import { countPendingWrites, getSavedSessionsOutboxKey } from "@/lib/saved-sessions-outbox";
+import { promisedSavedSessions } from "@/test-support/promised-saved-sessions";
 import { flushOutbox, markSessionPut, readOutbox } from "@/test-support/promised-outbox";
 import { MAX_RECONCILE_FETCHES } from "@/lib/saved-sessions-load";
 import { getSessionEditTimesKey, hasEditSince } from "@/lib/session-edit-times";
@@ -168,7 +169,7 @@ const ATHLETES: LiftResult[] = [1, 2, 3].map((number) => ({
   session: { number, platform: "Red" },
 })) as unknown as LiftResult[];
 
-type Hook = ReturnType<typeof useSavedSessions>;
+type Hook = ReturnType<typeof promisedSavedSessions>;
 
 const mountedRenderers: ReturnType<typeof create>[] = [];
 afterEach(async () => {
@@ -189,7 +190,8 @@ async function mountHook(): Promise<{
     rerender: async () => {},
   };
   function Harness() {
-    ref.current = useSavedSessions();
+    const shown = useSavedSessions();
+    ref.current = useMemo(() => promisedSavedSessions(shown), [shown]);
     ref.renders += 1;
     return null;
   }

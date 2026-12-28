@@ -9,12 +9,12 @@ const mockHookValue = {
   savedSessions: [],
   isLoading: false,
   authExpired: false,
-  loadSavedSessions: jest.fn(async () => {}),
-  saveSessionsFromAthletes: jest.fn(async () => true),
-  saveSession: jest.fn(async () => true),
-  removeSession: jest.fn(async () => true),
+  sessionsLoaded: jest.fn(),
+  athletesSaved: jest.fn(),
+  sessionSaved: jest.fn(),
+  sessionRemoved: jest.fn(),
   isSessionSaved: jest.fn(() => false),
-  resetAllSessions: jest.fn(async () => true),
+  sessionsReset: jest.fn(),
 };
 
 jest.mock("@/hooks/useSavedSessions", () => ({

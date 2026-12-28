@@ -1,4 +1,18 @@
-import { createKeyedWriteChain, createWriteChain } from "@/lib/data/write-chain";
+import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
+
+import * as writeChain from "@/lib/data/write-chain";
+import { attempting, promised } from "@/lib/effects";
+import { deferred, flushEffects } from "@/test-support/async";
+
+const promisedTurns = (chain: writeChain.WriteChain) => <T>(task: () => Promise<T>) => promised(writeChain.inTurn(chain, attempting(task)));
+
+const createWriteChain = () => promisedTurns(writeChain.createWriteChain());
+
+const createKeyedWriteChain = () => {
+  const chainOf = writeChain.createKeyedWriteChain();
+  return <T>(key: string, task: () => Promise<T>) => promisedTurns(chainOf(key))(task);
+};
 
 describe("createWriteChain", () => {
   it("runs each task only after the previous one settled", async () => {
@@ -47,6 +61,39 @@ describe("createWriteChain", () => {
     await expect(second(async () => "not blocked")).resolves.toBe("not blocked");
     release();
     await blocked;
+  });
+});
+
+describe("inTurn", () => {
+  it("finishes a turn whose caller stopped waiting before it starts the next one", async () => {
+    const chain = writeChain.createWriteChain();
+    const written = deferred<void>();
+    const order: string[] = [];
+    const work = Effect.promise(() => written.promise).pipe(Effect.andThen(Effect.sync(() => order.push("first"))));
+    const caller = Effect.runFork(writeChain.inTurn(chain, work));
+    const next = Effect.runPromise(writeChain.inTurn(chain, Effect.sync(() => order.push("next"))));
+
+    await Effect.runPromise(Fiber.interrupt(caller));
+    await flushEffects();
+    expect(order).toEqual([]);
+
+    written.resolve();
+    await next;
+    expect(order).toEqual(["first", "next"]);
+  });
+
+  it("still takes the turn of a caller that stopped waiting before its turn came", async () => {
+    const chain = writeChain.createWriteChain();
+    const written = deferred<void>();
+    const order: string[] = [];
+    const first = Effect.runPromise(writeChain.inTurn(chain, Effect.promise(() => written.promise)));
+    const caller = Effect.runFork(writeChain.inTurn(chain, Effect.sync(() => order.push("left"))));
+    const last = Effect.runPromise(writeChain.inTurn(chain, Effect.sync(() => order.push("last"))));
+
+    await Effect.runPromise(Fiber.interrupt(caller));
+    written.resolve();
+    await Promise.all([first, last]);
+    expect(order).toEqual(["left", "last"]);
   });
 });
 

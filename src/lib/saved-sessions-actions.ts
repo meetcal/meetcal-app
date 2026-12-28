@@ -3,7 +3,7 @@ import * as Effect from 'effect/Effect';
 
 import { LiftResult } from '@/data/types/athletes';
 import { MeetName } from '@/data/types/meet';
-import { inTurn } from '@/lib/data/write-chain';
+import { inTurn, type WriteChain } from '@/lib/data/write-chain';
 import { latestSchedule } from '@/lib/database/latest-schedule';
 import { logged, loggedAs } from '@/lib/device-storage';
 import { bugsAsFailures } from '@/lib/effects';
@@ -35,7 +35,6 @@ import {
   sessionEditTimes,
   sessionsResetRecorded,
 } from '@/lib/session-edit-times';
-import type { SerialQueue } from '@/lib/saved-sessions-queue';
 import type { LocalEdit, SavedSession } from '@/lib/saved-sessions-store';
 import type { Schedule as ScheduleType } from '@/types/schedule';
 
@@ -43,7 +42,7 @@ type QueueFailure = Effect.Error<ReturnType<typeof sessionPutQueued>>;
 
 export interface SavedSessionsActionDeps {
   userId: string | null;
-  queue: SerialQueue;
+  queue: WriteChain;
   isActive: (userId: string) => boolean;
   publishPending: (sessions: SavedSession[]) => void;
   readStoredSessions: (force?: boolean) => Effect.Effect<SavedSession[], Error>;
@@ -145,7 +144,7 @@ export const sessionsRecovered = Effect.fnUntraced(function* (deps: SavedSession
 
 const MAX_EDIT_WAITS = 5;
 
-const editWaited = (deps: SavedSessionsActionDeps) => inTurn(deps.queue.run, Effect.void);
+const editWaited = (deps: SavedSessionsActionDeps) => inTurn(deps.queue, Effect.void);
 
 const queuedSynced = Effect.fnUntraced(function* (deps: SavedSessionsActionDeps) {
   const rejected = new Set<number>();
@@ -228,7 +227,7 @@ const savesSynced = Effect.fnUntraced(function* (deps: SavedSessionsActionDeps, 
   for (const save of refused) {
     console.error(`Saved sessions: server refused ${save.updatedSession.id}`);
   }
-  yield* inTurn(deps.queue.run, refusedSavesReverted(deps, userId, refused));
+  yield* inTurn(deps.queue, refusedSavesReverted(deps, userId, refused));
   return refused;
 });
 
@@ -256,7 +255,7 @@ export const sessionSaved = Effect.fnUntraced(
     }
     if (!userId) return false;
 
-    const staged = yield* inTurn(deps.queue.run, saveStaged(deps, userId, session, options));
+    const staged = yield* inTurn(deps.queue, saveStaged(deps, userId, session, options));
     if (!staged) return false;
     const { isUpdate, rev, ...save } = staged;
 
@@ -295,7 +294,7 @@ const removalSynced = Effect.fnUntraced(function* (
 ) {
   const start = currentDeliverySeq();
   if (rev === null || !(yield* queuedSynced(deps)).has(rev)) return true;
-  yield* inTurn(deps.queue.run, refusedRemovalReverted(deps, userId, key, removed, start));
+  yield* inTurn(deps.queue, refusedRemovalReverted(deps, userId, key, removed, start));
   return false;
 });
 
@@ -325,7 +324,7 @@ export const sessionRemoved = Effect.fnUntraced(
     const { userId } = deps;
     if (!userId) return false;
 
-    const staged = yield* inTurn(deps.queue.run, removalStaged(deps, userId, sessionId, options));
+    const staged = yield* inTurn(deps.queue, removalStaged(deps, userId, sessionId, options));
     if (!staged) return staged === null;
     if (staged.rev === null) return options?.editedAtMs === undefined;
     return yield* removalSynced(deps, userId, sessionId, staged.rev, staged.found ? [staged.found] : []);
@@ -347,7 +346,7 @@ const batchStaged = Effect.fnUntraced(function* (deps: SavedSessionsActionDeps, 
 });
 
 const batchSaved = Effect.fnUntraced(function* (deps: SavedSessionsActionDeps, userId: string, rows: SavedSession[]) {
-  const { saves, revs } = yield* inTurn(deps.queue.run, batchStaged(deps, userId, rows));
+  const { saves, revs } = yield* inTurn(deps.queue, batchStaged(deps, userId, rows));
   for (const save of saves) captureSessionSaved(save.updatedSession, save.isUpdate);
   if (!revs) return rows.length;
   const refused = yield* savesSynced(deps, userId, saves.map((save, index) => ({ ...save, rev: revs[index]! })));
@@ -392,7 +391,7 @@ export const sessionsReset = Effect.fnUntraced(
     const { userId } = deps;
     if (!userId) return false;
     const target = meet ?? null;
-    const { rev, removed } = yield* inTurn(deps.queue.run, resetStaged(deps, userId, target));
+    const { rev, removed } = yield* inTurn(deps.queue, resetStaged(deps, userId, target));
     return yield* removalSynced(deps, userId, target ?? RESET_ALL_MEETS, rev, removed);
   },
   bugsAsFailures,

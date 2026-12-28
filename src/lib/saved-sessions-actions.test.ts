@@ -2,7 +2,7 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import type { LiftResult } from "@/data/types/athletes";
 import * as Effect from "effect/Effect";
 import { describeSaveSessionsFailure, type SavedSessionsActionDeps } from "@/lib/saved-sessions-actions";
-import { createSerialQueue } from "@/lib/saved-sessions-queue";
+import { createWriteChain } from "@/lib/data/write-chain";
 import { countPendingWrites, mergeServerSessions } from "@/lib/saved-sessions-outbox";
 import { readOutbox } from "@/test-support/promised-outbox";
 import { removeSession, resetAllSessions, saveAllFromAthletes, saveSession } from "@/test-support/promised-saved-sessions";
@@ -68,7 +68,7 @@ describe("when a session was last edited", () => {
   let stored: SavedSession[] = [];
   const deps: SavedSessionsActionDeps = {
     userId: USER,
-    queue: createSerialQueue(),
+    queue: createWriteChain(),
     isActive: (id) => id === USER,
     publishPending: (next) => { stored = next; },
     readStoredSessions: () => Effect.sync(() => stored),

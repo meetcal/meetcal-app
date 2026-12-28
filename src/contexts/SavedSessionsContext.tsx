@@ -1,3 +1,4 @@
+import type * as Effect from 'effect/Effect';
 import React from 'react';
 import { createRequiredContext } from '@/contexts/createRequiredContext';
 import { useSavedSessions as useHook } from '@/hooks/useSavedSessions';
@@ -14,12 +15,12 @@ interface SavedSessionsContextType {
   isLoading: boolean;
   authExpired: boolean;
   syncFailed: boolean;
-  loadSavedSessions: () => Promise<void>;
-  saveAllFromAthletes: (athletes: LiftResult[], meet: MeetName, scheduleOverride?: ScheduleType) => Promise<SaveSessionsResult>;
-  saveSession: (session: SavedSession, options?: SaveSessionOptions) => Promise<boolean>;
-  removeSession: (sessionId: string, options?: SessionEditOptions) => Promise<boolean>;
+  sessionsLoaded: Effect.Effect<void>;
+  athletesSaved: (athletes: LiftResult[], meet: MeetName, scheduleOverride?: ScheduleType) => Effect.Effect<SaveSessionsResult>;
+  sessionSaved: (session: SavedSession, options?: SaveSessionOptions) => Effect.Effect<boolean>;
+  sessionRemoved: (sessionId: string, options?: SessionEditOptions) => Effect.Effect<boolean>;
   isSessionSaved: (sessionId: string) => boolean;
-  resetAllSessions: (meet?: MeetName) => Promise<boolean>;
+  sessionsReset: (meet?: MeetName) => Effect.Effect<boolean>;
 }
 
 const [SavedSessionsContextProvider, useSavedSessions] = createRequiredContext<SavedSessionsContextType>('SavedSessions');

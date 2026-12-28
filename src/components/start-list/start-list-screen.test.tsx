@@ -125,7 +125,7 @@ jest.mock("@/contexts/SubscriptionContext", () => ({
   useSubscription: () => ({ isSubscribed: mockSubscription.isSubscribed }),
 }));
 jest.mock("@/contexts/SavedSessionsContext", () => ({
-  useSavedSessions: () => ({ saveAllFromAthletes: mockSaveSessions }),
+  useSavedSessions: () => ({ athletesSaved: (...asked: unknown[]) => jest.requireActual<typeof import("@/lib/effects")>("@/lib/effects").attempting(() => mockSaveSessions(...asked)) }),
 }));
 jest.mock("@/hooks/useAuthGuard", () => ({
   useAuthGuard: () => ({ requireAuth: mockRequireAuth }),

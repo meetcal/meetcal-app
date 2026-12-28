@@ -1,3 +1,4 @@
+import * as Deferred from 'effect/Deferred';
 import * as Effect from 'effect/Effect';
 
 import { MeetName } from '@/data/types/meet';
@@ -58,49 +59,40 @@ export function savedSessionsLoadKey(userId: string | null | undefined, verified
   return `${userId ?? ''}:${verified ? 'verified' : 'cached'}`;
 }
 
-export interface LoadChain {
-  run(key: string, task: () => Promise<void>, options?: { fresh?: boolean }): Promise<void>;
-}
+type QueuedLoad = { key: string; work: Effect.Effect<void>; settled: Deferred.Deferred<void> };
 
-interface QueuedLoad {
-  key: string;
-  task: () => Promise<void>;
-  done: Promise<void>;
-  settle: (result: Promise<void>) => void;
-}
-
-function queuedLoad(key: string, task: () => Promise<void>): QueuedLoad {
-  let settle: QueuedLoad['settle'] = () => {};
-  const done = new Promise<void>((resolve) => {
-    settle = resolve;
-  });
-  return { key, task, done, settle };
-}
-
-export function createLoadChain(): LoadChain {
+export function createLoadChain() {
   const waiting: QueuedLoad[] = [];
   let running: QueuedLoad | null = null;
-  const runWaiting = async () => {
-    while (waiting.length > 0) {
-      const load = waiting.shift()!;
-      running = load;
-      const result = load.task();
-      await result.catch(() => undefined);
-      running = null;
-      load.settle(result);
-    }
+
+  const startNext = () => {
+    running = waiting.shift() ?? null;
+    return running;
   };
+
+  const waitingRun = Effect.gen(function* () {
+    let load = startNext();
+    while (load) {
+      const exit = yield* Effect.exit(load.work);
+      const { settled } = load;
+      load = startNext();
+      Deferred.doneUnsafe(settled, exit);
+    }
+  });
+
   return {
-    run(key, task, options) {
-      const last = waiting.at(-1) ?? running;
-      if (last?.key === key && (last !== running || !options?.fresh)) return last.done;
-      const repeated = waiting.findIndex((load) => load.key === key);
-      const load = waiting.splice(repeated, repeated < 0 ? 0 : 1)[0] ?? queuedLoad(key, task);
-      load.task = task;
-      waiting.push(load);
-      if (!running) void runWaiting();
-      return load.done;
-    },
+    isRunning: () => running !== null,
+    run: (key: string, work: Effect.Effect<void>, { fresh = false } = {}): Effect.Effect<void> =>
+      Effect.suspend(() => {
+        const last = waiting.at(-1) ?? running;
+        if (last?.key === key && (last !== running || !fresh)) return Deferred.await(last.settled);
+        const repeated = waiting.findIndex((load) => load.key === key);
+        const load = waiting.splice(repeated, repeated < 0 ? 0 : 1)[0] ?? { key, work, settled: Deferred.makeUnsafe() };
+        load.work = work;
+        waiting.push(load);
+        const settled = Deferred.await(load.settled);
+        return running ? settled : Effect.forkDetach(waitingRun, { startImmediately: true }).pipe(Effect.andThen(settled));
+      }),
   };
 }
 
@@ -156,12 +148,12 @@ const storedAdopted = Effect.fnUntraced(function* (deps: SettleDeps, userId: str
 
 const settled = Effect.fnUntraced(function* (deps: SettleDeps, userId: string) {
   if (yield* preOutboxSessionsSettled(userId)) return true;
-  yield* inTurn(deps.queue.run, storedIdentified(deps, userId));
+  yield* inTurn(deps.queue, storedIdentified(deps, userId));
   if (yield* preOutboxSessionsSettled(userId)) return true;
   const token = yield* attempting(deps.getToken);
   if (!token || !tokenBelongsTo(token, userId)) return false;
   const serverIsEmpty = (yield* savedSessionRows(token)).length === 0;
-  return yield* inTurn(deps.queue.run, storedAdopted(deps, userId, serverIsEmpty));
+  return yield* inTurn(deps.queue, storedAdopted(deps, userId, serverIsEmpty));
 });
 
 export const storedSessionsSettled = (deps: SettleDeps, userId: string) =>
@@ -209,7 +201,7 @@ const reconciledWithServer = Effect.fnUntraced(function* (deps: LoadSavedSession
     deps.setAuthExpired(false);
     deps.setSyncFailed(false);
 
-    const answer = yield* inTurn(deps.queue.run, fetchedListMerged(deps, userId, sessionsFromApi(apiSessions), fetchStartedAt));
+    const answer = yield* inTurn(deps.queue, fetchedListMerged(deps, userId, sessionsFromApi(apiSessions), fetchStartedAt));
     if (answer.requeued) yield* deps.syncOutbox();
     if (!isCurrent()) return false;
     merged = answer.merged && !mustRefetchSince(userId, fetchStartedAt);
@@ -276,7 +268,7 @@ const storedListShown = Effect.fnUntraced(function* (deps: LoadSavedSessionsDeps
 
 const loadRun = Effect.fnUntraced(function* (deps: LoadSavedSessionsDeps, userId: string) {
   const isCurrent = () => deps.store.isActive(userId);
-  yield* inTurn(deps.queue.run, storedListShown(deps, userId));
+  yield* inTurn(deps.queue, storedListShown(deps, userId));
   if (!isCurrent()) return;
   yield* deps.refreshPendingCount(deps.verified);
 
@@ -301,7 +293,7 @@ const recoveredOrStored = (deps: LoadSavedSessionsDeps, userId: string) =>
 const loadFallenBack = Effect.fnUntraced(function* (deps: LoadSavedSessionsDeps, userId: string, failure: Error) {
   if (!deps.store.isActive(userId)) return;
   reportLoadFailure(thrownError(failure), deps);
-  yield* inTurn(deps.queue.run, storedSessionsShown(deps.store, userId, recoveredOrStored(deps, userId)));
+  yield* inTurn(deps.queue, storedSessionsShown(deps.store, userId, recoveredOrStored(deps, userId)));
 });
 
 export const savedSessionsLoaded = Effect.fnUntraced(function* (deps: LoadSavedSessionsDeps) {
