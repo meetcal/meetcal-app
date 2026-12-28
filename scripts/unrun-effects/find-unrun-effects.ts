@@ -25,18 +25,38 @@ const droppedBy = (node: ts.Node): ts.Expression[] => {
 
 const isFunction = (node: ts.Node): node is ts.ArrowFunction | ts.FunctionExpression => ts.isArrowFunction(node) || ts.isFunctionExpression(node);
 
+const EITHER_SIDE = [ts.SyntaxKind.BarBarToken, ts.SyntaxKind.QuestionQuestionToken];
+
+const isRestated = (node: ts.Node): node is ts.ParenthesizedExpression | ts.NonNullExpression | ts.AsExpression | ts.SatisfiesExpression =>
+  ts.isParenthesizedExpression(node) || ts.isNonNullExpression(node) || ts.isAsExpression(node) || ts.isSatisfiesExpression(node);
+
+const isChoice = (node: ts.Node): boolean => isRestated(node) || ts.isConditionalExpression(node) || (ts.isBinaryExpression(node) && !isAssignment(node));
+
+const choicesOf = (node: ts.Expression): ts.Expression[] => {
+  if (isRestated(node)) return choicesOf(node.expression);
+  if (ts.isConditionalExpression(node)) return [...choicesOf(node.whenTrue), ...choicesOf(node.whenFalse)];
+  if (!ts.isBinaryExpression(node) || isAssignment(node)) return [node];
+  return [...(EITHER_SIDE.includes(node.operatorToken.kind) ? choicesOf(node.left) : []), ...choicesOf(node.right)];
+};
+
 const isNamedValue = (node: ts.Expression) => ts.isIdentifier(node) || ts.isPropertyAccessExpression(node) || ts.isCallExpression(node);
 
+const handedOverBy = (node: ts.Node): readonly (ts.Expression | undefined)[] => {
+  if (ts.isCallExpression(node)) return node.arguments;
+  if (ts.isJsxExpression(node) || ts.isReturnStatement(node)) return [node.expression];
+  if (ts.isPropertyAssignment(node) || (ts.isVariableDeclaration(node) && node.type)) return [node.initializer];
+  return ts.isArrowFunction(node) && !ts.isBlock(node.body) ? [node.body] : [];
+};
+
 const handlersIn = (node: ts.Node): readonly ts.Expression[] => {
-  if (isFunction(node)) return [node];
-  if (ts.isCallExpression(node)) return node.arguments.filter(isNamedValue);
-  if (ts.isJsxExpression(node)) return node.expression && isNamedValue(node.expression) ? [node.expression] : [];
-  return ts.isPropertyAssignment(node) && isNamedValue(node.initializer) ? [node.initializer] : [];
+  const named = handedOverBy(node).flatMap((value) => (value ? choicesOf(value).filter(isNamedValue) : []));
+  return isFunction(node) ? [node, ...named] : named;
 };
 
 const EVENT_NAME = /^on[A-Z]/;
 
 const isForAnEvent = (node: ts.Node): boolean => {
+  if (isChoice(node.parent)) return isForAnEvent(node.parent);
   const place = ts.isJsxExpression(node.parent) ? node.parent.parent : ts.isPropertyAssignment(node.parent) ? node.parent : node;
   return (ts.isJsxAttribute(place) || ts.isObjectLiteralElement(place)) && EVENT_NAME.test(place.name?.getText() ?? '');
 };
@@ -72,17 +92,20 @@ const typeQuestions = (checker: ts.TypeChecker) => {
   const givesEffect = (node: ts.Node) => answersOf(checker.getTypeAtLocation(node)).some(holdsEffect);
   return {
     isEffect: (node: ts.Expression) => isEffect(checker.getTypeAtLocation(node)),
-    holdsEffect: (node: ts.Expression) => holdsEffect(checker.getTypeAtLocation(node)),
+    isLeftUnrun: (node: ts.Expression) => {
+      const type = checker.getTypeAtLocation(node);
+      return holdsEffect(type) || (ts.isNewExpression(node) && has(type, EFFECT_PROPERTY));
+    },
     isIgnoredHandler: (node: ts.Expression) => givesEffect(node) && ignoresTheAnswer(checker.getContextualType(node), node),
     isIgnoredMember: (node: ts.MethodDeclaration | ts.ShorthandPropertyAssignment) => givesEffect(node.name) && ignoresTheAnswer(wantedFor(node), node),
   };
 };
 
 const unrunEffectsIn = (file: ts.SourceFile, checker: ts.TypeChecker): { node: ts.Node; problem: string }[] => {
-  const { isEffect, holdsEffect, isIgnoredHandler, isIgnoredMember } = typeQuestions(checker);
+  const { isEffect, isLeftUnrun, isIgnoredHandler, isIgnoredMember } = typeQuestions(checker);
   const found: { node: ts.Node; problem: string }[] = [];
   const visit = (node: ts.Node): void => {
-    for (const dropped of droppedBy(node)) if (holdsEffect(dropped)) found.push({ node: dropped, problem: DROPPED });
+    for (const dropped of droppedBy(node)) if (isLeftUnrun(dropped)) found.push({ node: dropped, problem: DROPPED });
     if (ts.isAwaitExpression(node) && !ts.isExpressionStatement(node.parent) && isEffect(node.expression)) found.push({ node, problem: DROPPED });
     for (const handler of handlersIn(node)) if (isIgnoredHandler(handler)) found.push({ node: handler, problem: IGNORED });
     if ((ts.isMethodDeclaration(node) || ts.isShorthandPropertyAssignment(node)) && isIgnoredMember(node)) found.push({ node, problem: IGNORED });

@@ -66,9 +66,16 @@ const isPromiseType = (annotation) => {
   return annotation?.type === 'TSTypeReference' && PROMISE_TYPES.some((name) => isNamed(annotation.typeName, name));
 };
 
+const answersPromiseType = (annotation) => {
+  if (annotation?.type === 'TSUnionType') return annotation.types.some(answersPromiseType);
+  if (annotation?.type === 'TSParenthesizedType') return answersPromiseType(annotation.typeAnnotation);
+  return annotation?.type === 'TSFunctionType' && isPromiseType(annotation.returnType?.typeAnnotation);
+};
+
 const answersPromise = (node) => {
-  const variable = node.parent.type === 'VariableDeclarator' ? node.parent.id.typeAnnotation?.typeAnnotation : null;
-  return isPromiseType(node.returnType?.typeAnnotation) || (variable?.type === 'TSFunctionType' && isPromiseType(variable.returnType?.typeAnnotation));
+  const { parent } = node;
+  const holder = parent.type === 'VariableDeclarator' ? parent.id : parent.type === 'PropertyDefinition' ? parent : null;
+  return isPromiseType(node.returnType?.typeAnnotation) || answersPromiseType(holder?.typeAnnotation?.typeAnnotation);
 };
 
 const noPromiseCode = {
