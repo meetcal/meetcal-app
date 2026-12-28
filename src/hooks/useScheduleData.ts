@@ -1,5 +1,5 @@
 import * as Effect from "effect/Effect";
-import { useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { MeetName } from "@/data/types/meet";
 import { Schedule } from "@/types/schedule";
 import { calculateInitialPage } from "@/utils/dateTime";
@@ -19,6 +19,7 @@ interface UseScheduleDataReturn {
   initialScrollIndex: number;
   source: ResourceSource | null;
   scheduleRefreshed: Effect.Effect<void>;
+  refreshSchedule: () => void;
 }
 
 export function useScheduleData(
@@ -54,6 +55,7 @@ export function useScheduleData(
       : Effect.void;
     return pairStarted.pipe(Effect.andThen(refreshed), Effect.asVoid);
   }, [refreshed, selectedMeet]);
+  const refreshSchedule = useCallback((): void => void Effect.runPromise(scheduleRefreshed), [scheduleRefreshed]);
 
   const initialScrollIndex = useMemo(() => {
     if (!schedule.length) return 0;
@@ -68,5 +70,6 @@ export function useScheduleData(
     initialScrollIndex,
     source,
     scheduleRefreshed,
+    refreshSchedule,
   };
 }

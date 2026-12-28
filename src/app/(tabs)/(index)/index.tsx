@@ -81,6 +81,7 @@ export default function ScheduleScreen() {
     initialScrollIndex,
     source: scheduleSource,
     scheduleRefreshed,
+    refreshSchedule,
   } = useScheduleData(selectedMeet, resolvedMeetTimeZone(meetDetails) ?? undefined);
 
   const { refreshing, onRefresh } = usePullToRefresh(scheduleRefreshed, selectedMeet);
@@ -342,9 +343,7 @@ export default function ScheduleScreen() {
               isOffline={isOffline}
               image={require("@/assets/images/MeetCal-no-bg.png")}
               imageSize={144}
-              onRetry={() => {
-                Effect.runFork(scheduleRefreshed);
-              }}
+              onRetry={refreshSchedule}
             />
           ) : (
             <EmptyState

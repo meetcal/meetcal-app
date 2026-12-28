@@ -1,9 +1,12 @@
+import * as Effect from "effect/Effect";
 import React from "react";
 import { RefreshControl, Text } from "react-native";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import ScheduleScreen from "@/app/(tabs)/(index)/index";
 import type { MeetsListState } from "@/lib/meets-list-state";
-import { flushEffects } from "@/test-support/async";
+import { showToast } from "@/lib/toast";
+import type { MeetSelectionModalProps } from "@/types/schedule";
+import { deferred, flushEffects } from "@/test-support/async";
 
 let mockOnboardingMounts = 0;
 let mockOnboardingUnmounts = 0;
@@ -32,9 +35,12 @@ jest.mock("@/components/schedule/ScheduleSkeleton", () => {
 });
 jest.mock("@/components/schedule/DayView", () => ({ DayView: () => null }));
 const mockPickerState = jest.fn();
+let mockPick: MeetSelectionModalProps["onSelectMeet"] | null = null;
+const mockMeetSelected = jest.fn<Effect.Effect<void, Error>, [string]>();
 jest.mock("@/components/schedule/MeetSelectionModal", () => ({
-  MeetSelectionModal: ({ meetsState }: { meetsState: MeetsListState }) => {
+  MeetSelectionModal: ({ meetsState, onSelectMeet }: MeetSelectionModalProps) => {
     mockPickerState(meetsState);
+    mockPick = onSelectMeet;
     return null;
   },
 }));
@@ -73,7 +79,7 @@ jest.mock("@/contexts/SelectedMeetContext", () => ({
   useSelectedMeet: () => ({
     ...mockMeet,
     availableMeets: mockAvailableMeets,
-    meetSelected: jest.fn(),
+    meetSelected: (meet: string) => mockMeetSelected(meet),
     availableMeetsRefreshed: jest.requireActual<typeof import("@/lib/effects")>("@/lib/effects").attempting(() => mockRefreshAvailableMeets()),
   }),
 }));
@@ -222,6 +228,31 @@ describe("the Schedule tab and the meets list", () => {
     mockIsOffline = isOffline;
     expect(await openTab()).toContain(title);
     expect(mockPickerState).toHaveBeenLastCalledWith(meetsState);
+  });
+
+  it.each<[string, () => Effect.Effect<void, Error>, number]>([
+    ["is stored", () => Effect.void, 0],
+    ["cannot be stored", () => Effect.fail(new Error("disk")), 1],
+    ["hits a bug", () => Effect.die(new TypeError("bug")), 1],
+  ])("shows the skeleton while another meet opens, and the schedule again when the pick %s", async (_case, end, toasts) => {
+    const error = jest.spyOn(console, "error").mockImplementation(() => {});
+    jest.mocked(showToast).mockClear();
+    const answer = deferred();
+    mockMeetSelected.mockReturnValue(Effect.promise(() => answer.promise).pipe(Effect.andThen(Effect.suspend(end))));
+    mockMeet = { ...mockMeet, ...NATIONALS };
+    const tab = await mountTab();
+
+    act(() => void Effect.runFork(mockPick!("Arnold")));
+    expect(mockMeetSelected).toHaveBeenCalledWith("Arnold");
+    expect(texts(tab)).toContain("Loading schedule...");
+
+    await act(async () => answer.resolve());
+    expect(texts(tab)).toContain("No Schedule Yet");
+    expect(jest.mocked(showToast).mock.calls).toEqual(
+      Array.from({ length: toasts }, () => [{ type: "error", message: "Failed to update selected meet." }]),
+    );
+    error.mockRestore();
+    act(() => tab.unmount());
   });
 
   it("does not call a list it has missing when offline with no upcoming meets", async () => {
