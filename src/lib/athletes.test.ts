@@ -93,6 +93,14 @@ describe("canonicalizePlatform", () => {
     expect(canonicalizePlatform(input)).toBe(expected);
   });
 
+  it.each([
+    ["\u1F80", "\u1F08\u03B9"],
+    ["\u00DFlue", "Sslue"],
+  ])("keeps %j stable when its first letter uppercases to two", (input, expected) => {
+    expect(canonicalizePlatform(input)).toBe(expected);
+    expect(canonicalizePlatform(expected)).toBe(expected);
+  });
+
   it("never remaps an unknown platform to Red", () => {
     expect(canonicalizePlatform("Gold")).toBe("Gold");
     expect(canonicalizePlatform("Platform 3")).toBe("Platform 3");

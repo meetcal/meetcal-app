@@ -135,12 +135,17 @@ export function isSamePlatform(
   return normalizePlatformKey(a) === normalizePlatformKey(b);
 }
 
+function capitalizedPlatformWord(word: string): string {
+  const initial = word.charAt(0).toUpperCase();
+  return initial.charAt(0) + (initial.slice(1) + word.slice(1)).toLowerCase();
+}
+
 export function canonicalizePlatform(value: string | null | undefined): Platform {
   const collapsed = (value || '').trim().replace(/\s+/g, ' ');
   if (collapsed.length === 0) return UNKNOWN_PLATFORM;
   return collapsed
     .split(' ')
-    .map((word) => word.charAt(0).toUpperCase() + word.slice(1).toLowerCase())
+    .map(capitalizedPlatformWord)
     .join(' ');
 }
 
