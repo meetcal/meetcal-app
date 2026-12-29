@@ -234,6 +234,15 @@ describe('WCH Masters qualifying totals', () => {
     expect(mastersChampionshipUrl(listed(`<a href="/2028/">${event}</a>`), 2028)).toBe('https://wchm.ca/2028/');
     expect(mastersChampionshipUrl(listed(`<div>${event}</div>`), 2028)).toBeNull();
   });
+  it('takes the year from the name when the dates lack one, and fails when neither has it', () => {
+    const undated = home.replace('June 18–20, 2027', 'June 18–20');
+    expect(mastersChampionshipUrl(undated.replace('<h3>Canadian', '<h3>2027 Canadian'), 2027)).toBe(EVENT_2027);
+    expect(() => mastersChampionshipUrl(undated, 2027)).toThrow('without a year');
+  });
+  it('reads one page linked with and without www as one link', () => {
+    const both = totalsLink + totalsLink.replace('/totals-', 'https://wchm.ca/totals-');
+    expect(mastersTotalsUrl(both, EVENT_2027)).toBe('https://wchm.ca/totals-2027.pdf');
+  });
   it('fails, rather than reporting no totals, when the homepage lists no competitions where it looks', () => {
     expect(() => mastersChampionshipUrl('<a href="/2027/">2027 Canadian Masters Weightlifting Championships</a>', 2027)).toThrow('lists no upcoming competitions');
   });

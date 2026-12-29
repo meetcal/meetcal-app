@@ -15,19 +15,25 @@ const AGES = WCHM_AGES.filter((age) => age <= 90);
 const WCHM_ORIGINS: ReadonlySet<string> = new Set(['https://wchm.ca', 'https://www.wchm.ca']);
 
 function onlyOfficialLink(hrefs: readonly string[], base: string, isExpected: (url: URL) => boolean = () => true): string | null {
-  const links = new Set<string>();
+  const links = new Map<string, string>();
   for (const href of hrefs) {
     const url = new URL(href, base);
     if (!WCHM_ORIGINS.has(url.origin) || !isExpected(url)) throw new Error('wch-masters-totals: unexpected destination for the championships or qualifying totals');
-    links.add(url.href);
+    links.set(url.pathname + url.search, url.href);
   }
   if (links.size > 1) throw new Error('wch-masters-totals: ambiguous championships or qualifying totals links');
-  return [...links][0] ?? null;
+  return [...links.values()][0] ?? null;
 }
 
 export function mastersChampionshipUrl(html: string, year: number): string | null {
-  const championships = upcomingWchmCompetitions(html).filter(({ name, dates }) => CHAMPIONSHIPS.test(name) && yearOf(dates) === year);
-  return onlyOfficialLink(championships.flatMap(({ href }) => href ?? []), WCHM_HOME);
+  const links: string[] = [];
+  for (const { name, dates, href } of upcomingWchmCompetitions(html)) {
+    if (!CHAMPIONSHIPS.test(name) || href === null) continue;
+    const listedYear = yearOf(name) ?? yearOf(dates);
+    if (listedYear === null) throw new Error(`wch-masters-totals: the homepage links ${name} without a year`);
+    if (listedYear === year) links.push(href);
+  }
+  return onlyOfficialLink(links, WCHM_HOME);
 }
 
 export function mastersTotalsUrl(html: string, event: string): string | null {
