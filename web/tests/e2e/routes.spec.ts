@@ -228,9 +228,9 @@ test("structured data follows internal navigation and Back", async ({ page }) =>
   expect(original).toContain("MobileApplication");
   await page.locator("footer").getByRole("link", { name: "Privacy Policy" }).click();
   await expect(page).toHaveTitle(/Privacy Policy/);
-  await expect(data).toHaveText((await readFile("shells/privacy.jsonld", "utf8")).trim());
+  await expect(data).toHaveJSProperty("textContent", (await readFile("shells/privacy.jsonld", "utf8")).trim());
   await page.goBack();
-  await expect(data).toHaveText(original ?? "");
+  await expect(data).toHaveJSProperty("textContent", original);
 });
 
 test("a signed-out visitor learns before the gate what competition data needs and costs", async ({ page }) => {
