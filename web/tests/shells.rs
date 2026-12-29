@@ -8,7 +8,9 @@ use meetcal_web::components::seo::{MARKETING_PAGES, PageMetadata, metadata_for_p
 use meetcal_web::components::structured_data::structured_data;
 use meetcal_web::components::subscription_gate::provide_access;
 use meetcal_web::routes::{WasmApp, route_needs_sign_in};
-use meetcal_web::utils::organization::{GITHUB_URL, INSTAGRAM_URL, LEGAL_NAME, contact_link};
+use meetcal_web::utils::organization::{
+    CONTACT_EMAIL, GITHUB_URL, INSTAGRAM_URL, LEGAL_NAME, contact_link,
+};
 use meetcal_web::utils::page::this_year;
 use std::path::{Path, PathBuf};
 
@@ -208,6 +210,23 @@ fn a_shell_leaves_the_copyright_year_to_the_build() {
         with_the_build_year(&format!("<p>© {} MeetCal LLC</p>", this_year())),
         "<p>© {{build-year}} MeetCal LLC</p>"
     );
+}
+
+#[test]
+fn both_apps_show_the_support_address_without_javascript() {
+    for template in [
+        include_str!("../index.html"),
+        include_str!("../schedule-builder.html"),
+    ] {
+        let fallback = template
+            .split_once("<noscript>")
+            .unwrap()
+            .1
+            .split_once("</noscript>")
+            .unwrap()
+            .0;
+        assert!(fallback.contains(CONTACT_EMAIL));
+    }
 }
 
 #[test]
