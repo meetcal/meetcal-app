@@ -4,6 +4,7 @@ use crate::components::plans::WEB_ACCESS;
 use crate::routes::catalog::DATA_PAGES;
 use crate::routes::{PRICING_PATH, link_rel};
 use crate::utils::atlas::ATLAS_HEADER_URL;
+use crate::utils::organization::{GITHUB_URL, INSTAGRAM_URL, NAME, contact_link};
 use leptos::prelude::*;
 use leptos::wasm_bindgen::JsCast;
 use leptos_router::components::A;
@@ -47,7 +48,7 @@ pub fn Header() -> impl IntoView {
         <header class="site-header">
             <A href="/" attr:class="brand-link" attr:rel=link_rel("/")>
                 <img class="brand-logo" src="/images/logo.webp" alt="" width="34" height="34" />
-                <span>"MeetCal"</span>
+                <span>{NAME}</span>
             </A>
             <nav
                 class="site-nav"
@@ -83,7 +84,7 @@ pub fn Header() -> impl IntoView {
                 <A href="/features" attr:rel=link_rel("/features")>"Features"</A>
                 <A href="/schedule-builder" attr:rel=link_rel("/schedule-builder")>"Schedule Builder"</A>
                 <A href="/submit-meet" attr:rel=link_rel("/submit-meet")>"Submit a Meet"</A>
-                <A href="mailto:maddisen@meetcal.app">"Contact Us"</A>
+                <A href=contact_link()>"Contact Us"</A>
             </nav>
             <details class="mobile-nav" node_ref=mobile_nav>
                 <summary aria-label="Open navigation menu">
@@ -98,17 +99,17 @@ pub fn Header() -> impl IntoView {
                     <A href="/features" attr:rel=link_rel("/features")>"Features"</A>
                     <A href="/schedule-builder" attr:rel=link_rel("/schedule-builder")>"Schedule Builder"</A>
                     <A href="/submit-meet" attr:rel=link_rel("/submit-meet")>"Submit a Meet"</A>
-                    <A href="mailto:maddisen@meetcal.app">"Contact Us"</A>
+                    <A href=contact_link()>"Contact Us"</A>
                     <div class="mobile-nav-socials">
                         <a
-                            href="https://www.instagram.com/meetcalapp/"
+                            href=INSTAGRAM_URL
                             target="_blank"
                             rel="noopener noreferrer"
                         >
                             "Instagram"
                         </a>
                         <a
-                            href="https://github.com/meetcal"
+                            href=GITHUB_URL
                             target="_blank"
                             rel="noopener noreferrer"
                         >
@@ -121,7 +122,7 @@ pub fn Header() -> impl IntoView {
                 <nav class="social-links" aria-label="MeetCal social media">
                     <a
                         class="social-link"
-                        href="https://www.instagram.com/meetcalapp/"
+                        href=INSTAGRAM_URL
                         target="_blank"
                         rel="noopener noreferrer"
                         aria-label="MeetCal on Instagram"
@@ -134,7 +135,7 @@ pub fn Header() -> impl IntoView {
                     </a>
                     <a
                         class="social-link"
-                        href="https://github.com/meetcal"
+                        href=GITHUB_URL
                         target="_blank"
                         rel="noopener noreferrer"
                         aria-label="MeetCal on GitHub"

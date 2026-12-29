@@ -4,7 +4,6 @@ pub mod feature;
 pub mod footer;
 pub mod guide;
 pub mod header;
-pub mod organization;
 pub mod plans;
 pub mod seo;
 pub mod signed_in;

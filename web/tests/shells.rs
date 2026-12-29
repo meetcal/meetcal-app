@@ -4,11 +4,11 @@ use leptos::prelude::*;
 use leptos_router::location::RequestUrl;
 use meetcal_web::app::WasmAppRoutes;
 use meetcal_web::auth::{AuthContext, initial_auth_state};
-use meetcal_web::components::organization::{GITHUB_URL, INSTAGRAM_URL, LEGAL_NAME, contact_link};
 use meetcal_web::components::seo::{MARKETING_PAGES, PageMetadata, metadata_for_path, shell_paths};
 use meetcal_web::components::structured_data::structured_data;
 use meetcal_web::components::subscription_gate::provide_access;
 use meetcal_web::routes::{WasmApp, route_needs_sign_in};
+use meetcal_web::utils::organization::{GITHUB_URL, INSTAGRAM_URL, LEGAL_NAME, contact_link};
 use meetcal_web::utils::page::this_year;
 use std::path::{Path, PathBuf};
 

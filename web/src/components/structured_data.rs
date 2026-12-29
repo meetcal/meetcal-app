@@ -1,9 +1,9 @@
-use crate::components::organization::{CONTACT_EMAIL, GITHUB_URL, INSTAGRAM_URL, LEGAL_NAME, NAME};
 use crate::components::plans::{CURRENCY, PLANS, Plan};
 use crate::components::seo::{SITE_URL, metadata_for_path};
 use crate::components::store_links::{APP_STORE_URL, PLAY_STORE_URL};
 use crate::routes::catalog::{DATA_HOME, DATA_PAGES, WRAPPED};
 use crate::routes::{PRICING_PATH, SCHEDULE_BUILDER_PATH};
+use crate::utils::organization::{CONTACT_EMAIL, GITHUB_URL, INSTAGRAM_URL, LEGAL_NAME, NAME};
 use serde_json::{Value, json};
 
 const HOME: &str = "/";
