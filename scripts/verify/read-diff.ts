@@ -42,6 +42,8 @@ const testsNaming = (text: string, ...within: readonly string[]): string[] =>
 const TESTS_THAT_BUILD_THE_PATH = [
   [/^fixtures\/wire\//, ['convex-tests/wireFixtures.test.ts', 'src/lib/api/meetcal-api.wire.test.ts']],
   [/^scripts\/mutation\/floors\.json$/, ['scripts/mutation/ratchet.test.ts']],
+  [/^web\/shells\/(?:privacy|terms)\.html$/, ['convex-tests/policyAcceptances.test.ts']],
+  [/^web\/shells\/terms\.html$/, ['scripts/commercial-email/footer.test.ts']],
 ] as const;
 
 const SCRAPER_TESTS = 'convex-tests/scrapers/*.test.ts';

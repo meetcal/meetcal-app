@@ -1,7 +1,7 @@
-import { useUser } from "@clerk/expo";
+import { useAuth, useUser } from "@clerk/expo";
 import * as Effect from "effect/Effect";
 import { router } from "expo-router";
-import { useEffect } from "react";
+import { useEffect, useEffectEvent } from "react";
 import { OneSignal } from "react-native-onesignal";
 
 import { pushIdLinked, signedInToServices, signedOutOfServices, type PushIds } from "@/lib/account-services";
@@ -11,6 +11,8 @@ import { paywallRouteFor } from "@/lib/premium-intent";
 
 export function useAccountServices(): void {
   const { isLoaded, user } = useUser();
+  const { getToken } = useAuth();
+  const latestToken = useEffectEvent(() => getToken());
   const userId = user?.id;
   const email = user?.primaryEmailAddress?.emailAddress;
 
@@ -37,7 +39,7 @@ export function useAccountServices(): void {
     };
     Effect.runFork(
       signedInToServices(
-        { userId, email },
+        { userId, email, getToken: () => latestToken() },
         {
           isCurrent,
           onPaywallDue: (intent) => router.push(paywallRouteFor(intent)),

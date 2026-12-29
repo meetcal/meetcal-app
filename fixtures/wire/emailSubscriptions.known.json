@@ -1,0 +1,22 @@
+{
+  "function": "emailSubscriptions:known",
+  "encoding": "value",
+  "answers": [
+    {
+      "args": {
+        "email": "fixture@example.com"
+      },
+      "body": {
+        "known": true
+      }
+    },
+    {
+      "args": {
+        "email": "other@example.com"
+      },
+      "body": {
+        "known": false
+      }
+    }
+  ]
+}

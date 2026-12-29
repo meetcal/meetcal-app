@@ -16,6 +16,8 @@ export const APP_TESTS_READ_FROM_THE_WEBSITE_AND_CLI = [
   'web/src/utils/api/meet_submissions.rs',
   'web/src/utils/api/pass.rs',
   'web/src/pages/comp_data/ranking_divisions.json',
+  'web/shells/privacy.html',
+  'web/shells/terms.html',
   'web/vercel.json',
   'cli/src/utils/access.rs',
   'cli/tests/fixtures/scores.json',

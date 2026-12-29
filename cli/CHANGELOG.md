@@ -2,11 +2,16 @@
 
 ## Unreleased
 
+### Changed
+
+- Help, messages and table headings say "athlete" where they said "lifter". The `--lifter` flags and
+  the JSON and CSV keys are unchanged.
+
 ### Fixed
 
-- `meet` shows each lifter's own past-year bests when two lifters share a name.
-- Search, progress and meet reports count a performance once when a lifter appears in multiple divisions. Each division still appears in the results.
-- Head-to-head comparisons suggest the correct lifter flag for each shared name and reject two names for the same lifter.
+- `meet` shows each athlete's own past-year bests when two athletes share a name.
+- Search, progress and meet reports count a performance once when an athlete appears in multiple divisions. Each division still appears in the results.
+- Head-to-head comparisons suggest the correct id flag for each shared name and reject two names for the same athlete.
 - A pending or failed subscription check no longer tells subscribers to buy again.
 
 ## 4.2.0

@@ -8,6 +8,7 @@ import { clearedLifts, exceedsShrink, liftCount } from '../lib/shrinkGuard';
 import { recordsFields, wsoRecordsFields } from '../schema';
 import { recordWrite } from './hints';
 import { isInternationalRegion } from '../lib/wsoSources';
+import { withoutSuppressedHolders } from '../lib/suppression';
 import { type UpsertOutcome, classArg, droppedClasses, groupKey, onePerKey } from './shared';
 
 const recordRow = v.object(recordsFields);
@@ -41,7 +42,8 @@ export const upsertRecords = internalMutation({
   args: { rows: v.array(recordRow), allowShrink: v.optional(v.boolean()) },
   handler: async (ctx, { rows, allowShrink }): Promise<UpsertOutcome[]> => {
     const pairs = [];
-    for (const row of rows) {
+    const shown = await withoutSuppressedHolders(ctx, rows);
+    for (const [index, row] of shown.entries()) {
       const doc = { recordType: row.recordType, ...recordClassDoc(row) };
       const existing = (
         await readAll(
@@ -52,16 +54,16 @@ export const upsertRecords = internalMutation({
           'records',
         )
       ).find((r) => r.weightClass === doc.weightClass);
-      pairs.push({ key: JSON.stringify([doc.recordType, doc.ageCategory, doc.gender, doc.weightClass]), doc, existing });
+      pairs.push({ key: JSON.stringify([doc.recordType, doc.ageCategory, doc.gender, doc.weightClass]), doc, existing, received: rows[index] });
     }
     if (!allowShrink) {
       const final = new Map(pairs.map((pair) => [pair.key, pair]));
       const matched = [...final.values()].filter((pair) => pair.existing !== undefined);
-      for (const { doc, existing, key } of matched) {
+      for (const { doc, existing, key, received } of matched) {
         const nation = neverShrinks('records', doc.recordType);
         if (!nation || !existing) continue;
         if (clearedLifts(existing, doc)) throw new Error(`refusing to clear ${nation} record lifts for ${key}`);
-        preserveHolders(doc.recordType, key, existing, doc);
+        preserveHolders(doc.recordType, key, existing, received);
       }
       const storedLifts = matched.reduce((sum, { existing }) => sum + liftCount(existing!), 0);
       const cleared = matched.reduce((sum, { doc, existing }) => sum + clearedLifts(existing!, doc), 0);
@@ -198,7 +200,7 @@ export const replaceRecordSet = internalMutation({
       insert: (doc) => ctx.db.insert('records', doc),
       replace: (current, doc) => ctx.db.replace(current._id, doc),
       stored: await readAll(ctx.db.query('records').withIndex('by_record_type', (q) => q.eq('recordType', recordType)), RECORDS_MAX, 'records'),
-      docs: rows.map((row) => ({ recordType, ...recordClassDoc(row) })),
+      docs: (await withoutSuppressedHolders(ctx, rows)).map((row) => ({ recordType, ...recordClassDoc(row) })),
       changed: recordChanged,
       duplicate: (key) => `Duplicate ${recordType} record in payload: ${key}`,
       onUpdate: (current, doc) => {
@@ -213,7 +215,8 @@ export const replaceRecordSet = internalMutation({
 
 export const replaceWsoRecordSet = internalMutation({
   args: { wso: v.string(), rows: v.array(wsoRecordRow), allowShrink: v.optional(v.boolean()) },
-  handler: async (ctx, { wso, rows, allowShrink }) => {
+  handler: async (ctx, { wso, rows: received, allowShrink }) => {
+    const rows = await withoutSuppressedHolders(ctx, received);
     if (!wso) throw new Error('wso is required');
     if (!rows.length) throw new Error(`refusing to replace ${wso} WSO records with an empty payload`);
     if (rows.some((row) => row.wso !== wso)) throw new Error('cannot replace records for another region');
@@ -225,11 +228,11 @@ export const replaceWsoRecordSet = internalMutation({
       const storedLifts = [...stored.values()].reduce((sum, row) => sum + liftCount(row), 0);
       const cleared = [...stored].reduce((sum, [key, row]) => sum + (incoming.has(key) ? clearedLifts(row, incoming.get(key)!) : 0), 0);
       if (isInternationalRegion(wso)) {
+        const receivedByClass = new Map(received.map((row) => [classKey(row), row]));
         if (stored.size !== storedRows.length) throw new Error(`refusing to overwrite duplicate stored ${wso} record classes`);
         if (dropped || cleared) throw new Error(`refusing to lose ${dropped} ${wso} classes and ${cleared} published lifts`);
         for (const [key, row] of stored) {
-          const next = incoming.get(key);
-          preserveHolders(wso, key, row, next);
+          preserveHolders(wso, key, row, receivedByClass.get(key));
         }
       }
       const rerun = `npx convex run scrapers/wsoRecords:run '{"only":["${wso}"],"allowShrink":true}' (add --prod for production)`;

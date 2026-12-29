@@ -93,8 +93,8 @@ function publishedBoard(edits: Edit[], checkedAt: number, locked = false) {
       checkedAt,
       added: add ? [] : [{ athlete: newcomer, suggestion: { session: 1, number: 1, platform: "Red" } }],
       withdrawn,
-      addedNote: add ? "Every new lifter is placed." : "1 new lifter isn’t placed, so they stay off the start list when you publish.",
-      withdrawnNote: removed ? "1 lifter comes off the start list when you publish." : "1 lifter is marked on the board. Remove takes them off the start list when you publish.",
+      addedNote: add ? "Every new athlete is placed." : "1 new athlete isn’t placed, so they stay off the start list when you publish.",
+      withdrawnNote: removed ? "1 athlete comes off the start list when you publish." : "1 athlete is marked on the board. Remove takes them off the start list when you publish.",
     },
   };
 }
@@ -691,7 +691,7 @@ test("a publish on its way holds Rebuild From Scratch and the Sport80 changes to
   const calls = await mockBuilder(page, { signedIn: true, published: true });
   await openApp(page, "/schedule-builder?meet=Turkey%20Cup");
   const changes = page.getByRole("region", { name: "Sport80 Changes" });
-  await expect(changes).toContainText("1 new lifter isn’t placed");
+  await expect(changes).toContainText("1 new athlete isn’t placed");
   const rebuild = page.locator(".builder-options").getByRole("button", { name: "Rebuild From Scratch" });
   await rebuild.click();
   const confirm = page.getByRole("alertdialog", { name: "Rebuild From Scratch?" });
@@ -1263,7 +1263,7 @@ test("a Sport80 check that comes too soon is announced while the schedule reload
   await mockBuilder(page, { published: true });
   await openApp(page, "/schedule-builder?meet=Turkey%20Cup");
   const changes = page.getByRole("region", { name: "Sport80 Changes" });
-  await expect(changes).toContainText("1 new lifter isn’t placed");
+  await expect(changes).toContainText("1 new athlete isn’t placed");
   const checkedAt = Date.UTC(2026, 10, 12, 17, 30);
   await routeAction(page, "scheduleBuilderLoad:load", () => ({ meet: MEET, refreshed: false, checkedAt, nextCheckAt: checkedAt + 10 * 60 * 1000 }));
   const release = await holdPreviews(page);
@@ -1323,18 +1323,18 @@ test("a published meet opens on its schedule, folds in Sport80's changes, and as
   const calls = await mockBuilder(page, { signedIn: true, published: true });
   await openApp(page, "/schedule-builder?meet=Turkey%20Cup");
   const changes = page.getByRole("region", { name: "Sport80 Changes" });
-  await expect(changes).toContainText("1 new lifter isn’t placed, so they stay off the start list when you publish.");
-  await expect(changes).toContainText("1 lifter is marked on the board.");
+  await expect(changes).toContainText("1 new athlete isn’t placed, so they stay off the start list when you publish.");
+  await expect(changes).toContainText("1 athlete is marked on the board.");
   await expect(changes).toContainText("Last Checked");
   expect(calls.previews.at(-1)?.args).toEqual({ meet: MEET, options: defaultOptions, edits: [], base: "published" });
   await expect(sessionCard(page, 1).locator("li", { hasText: "Ava Smith" })).toContainText("No Longer on Sport80");
 
   await changes.getByRole("button", { name: "Ella Late: Add to Session 1 · Red" }).click();
   await expect(sessionCard(page, 1)).toContainText("Ella Late");
-  await expect(changes).toContainText("Every new lifter is placed.");
+  await expect(changes).toContainText("Every new athlete is placed.");
   await page.getByRole("button", { name: "Ava Smith: Remove" }).click();
   await expect(sessionCard(page, 1)).not.toContainText("Ava Smith");
-  await expect(changes).toContainText("1 lifter comes off the start list when you publish.");
+  await expect(changes).toContainText("1 athlete comes off the start list when you publish.");
   expect(calls.previews.at(-1)?.args.edits).toEqual([
     { kind: "addAthlete", athlete: "9|ella late", toSession: 1, toPlatform: "Red" },
     { kind: "removeAthlete", athlete: "2|ava smith", fromSession: 1, fromPlatform: "Red", occurrence: 0 },
@@ -1374,7 +1374,7 @@ test("a published meet opens on its schedule, folds in Sport80's changes, and as
   await page.getByRole("button", { name: "Rebuild From Scratch" }).click();
   const confirm = page.getByRole("alertdialog", { name: "Rebuild From Scratch?" });
   await expect(confirm).toContainText(
-    "Rebuilding from scratch regroups the start list, with Sport80’s new lifters added and the lifters it no longer lists taken off, and replaces the published sessions when you publish. It also discards your edit.",
+    "Rebuilding from scratch regroups the start list, with Sport80’s new athletes added and the athletes it no longer lists taken off, and replaces the published sessions when you publish. It also discards your edit.",
   );
   await confirm.getByRole("button", { name: "Keep Editing" }).click();
   await expect(confirm).toHaveCount(0);

@@ -16,6 +16,7 @@ import { athleteKey, type Sport80Entrant } from '../lib/scheduleBuilderTypes';
 import { NO_ROSTER_CHANGES, type RosterChanges } from '../lib/scheduleRosterDiff';
 import type { BuilderWork } from '../lib/scheduleBuilderOptions';
 import { groupBy } from '../lib/groupBy';
+import { withoutSuppressedEdits, withoutSuppressedEntrants } from '../lib/suppression';
 
 function refuseEmptyReplace(what: string, meet: string, rows: readonly unknown[], allowEmpty: boolean | undefined): void {
   if (rows.length === 0 && !allowEmpty) {
@@ -39,9 +40,10 @@ export const replaceMeetAthletes = internalMutation({
     if (problems.length && !allowUnchecked) {
       throw new Error(`refusing ${meet}'s start list: ${problems.join('; ')}. If it really is so, pass '{"allowUnchecked":true}'`);
     }
+    const shown = await withoutSuppressedEntrants(ctx, meet, rows);
     const existing = await rosterDocs(ctx, meet);
     for (const row of existing) await ctx.db.delete(row._id);
-    for (const row of rows) {
+    for (const row of shown) {
       const memberId = row.memberId.trim() === '' ? placeholderMemberId(row.name) : row.memberId;
       await ctx.db.insert('athletes', { ...row, memberId, gender: normalizeGender(row.gender) });
     }
@@ -50,7 +52,7 @@ export const replaceMeetAthletes = internalMutation({
       { kind: 'meet', key: meet },
       { kind: 'table', key: 'athletes' },
     ]);
-    return { deleted: existing.length, inserted: rows.length };
+    return { deleted: existing.length, inserted: shown.length };
   },
 });
 
@@ -97,7 +99,7 @@ export const upsertEntryAthletes = internalMutation({
     const stored = [...existing];
     const published = existing.some(hasSession);
     const counts = { inserted: 0, updated: 0, unchanged: 0, sessionSkipped: 0, notOnStartList: 0, rejected: 0, deleted: 0 };
-    const { accepted, rejected } = acceptedEntries(rows);
+    const { accepted, rejected } = acceptedEntries(await withoutSuppressedEntrants(ctx, meet, rows));
     counts.rejected = rejected;
     if (counts.rejected) console.warn(`upsertEntryAthletes: ${meet}: ${counts.rejected} placeholder row(s) not stored`);
     const incomingKeys = new Set(accepted.map((row) => normalizeName(row.name)));
@@ -213,10 +215,19 @@ export async function bumpScheduleRevision(ctx: MutationCtx, meet: string, work?
     .withIndex('by_meet', (q) => q.eq('meet', meet))
     .first();
   const revision = (row?.revision ?? 0) + 1;
-  const values = { meet, revision, ...work };
+  const values = { meet, revision, ...(work && { ...work, edits: await withoutSuppressedEdits(ctx, meet, work.edits) }) };
   if (row) await ctx.db.replace(row._id, values);
   else await ctx.db.insert('schedule_revisions', values);
   return revision;
+}
+
+export async function bumpKeepingWork(ctx: MutationCtx, meet: string): Promise<void> {
+  const row = await ctx.db
+    .query('schedule_revisions')
+    .withIndex('by_meet', (q) => q.eq('meet', meet))
+    .first();
+  if (row) await ctx.db.patch(row._id, { revision: row.revision + 1 });
+  else await bumpScheduleRevision(ctx, meet);
 }
 
 export async function writeBuiltSchedule(
@@ -230,8 +241,9 @@ export async function writeBuiltSchedule(
   const byId = new Map(roster.map((row) => [String(row._id), row]));
   const taken = new Set<string>();
   const rowsByKey = groupBy(roster, athleteKey);
-  const listed = new Set(changes.add.length > 0 ? (await sport80EntrantDocs(ctx, meet)).map(athleteKey) : []);
-  const addable = new Map(changes.add.map((entrant) => [athleteKey(entrant), entrant]));
+  const entrants = await withoutSuppressedEntrants(ctx, meet, changes.add);
+  const listed = new Set(entrants.length > 0 ? (await sport80EntrantDocs(ctx, meet)).map(athleteKey) : []);
+  const addable = new Map(entrants.map((entrant) => [athleteKey(entrant), entrant]));
   const placed = new Map<string, { sessionNumber: number; platform: string; entrant?: Sport80Entrant }>();
   const additions: { entrant: Sport80Entrant; sessionNumber: number; platform: string }[] = [];
   const entriesChanged = (name: string) => apiError(409, `the entries changed since this schedule was built (${name} is no longer entered); build it again`);
@@ -327,7 +339,7 @@ export const recordSport80Entrants = internalMutation({
     if (rows.some((row) => row.meet !== meet)) throw new Error('every row must belong to `meet`');
     const roster = await rosterDocs(ctx, meet);
     if (!roster.some(hasSession)) return { published: false, inserted: 0, updated: 0, deleted: await forgetSport80(ctx, meet) };
-    const { accepted } = acceptedEntries(rows);
+    const { accepted } = acceptedEntries(await withoutSuppressedEntrants(ctx, meet, rows));
     refuseMoreEntrantsThanARosterHolds(meet, accepted.length);
     const { rows: stored, check } = await sport80RowsOf(ctx, meet);
     const storedByKey = new Map(stored.map((row) => [athleteKey(row), row]));

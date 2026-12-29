@@ -1,4 +1,5 @@
 import { stackHeaderOptions } from "@/lib/stack-header-options";
+import { AnalyticsSetting } from "@/components/profile/AnalyticsSetting";
 import { AndroidCalendarSetting } from "@/components/profile/AndroidCalendarSetting";
 import { AutoUnsaveSetting } from "@/components/profile/AutoUnsaveSetting";
 import { ClerkAccountModal } from "@/components/profile/ClerkAccountModal";
@@ -21,19 +22,19 @@ import { attempting, bugsAsFailures, bugsReported } from "@/lib/effects";
 import { failureToasted } from "@/lib/failure-toast";
 import { logged } from "@/lib/device-storage";
 import { alerted } from "@/lib/alerted";
+import { PRIVACY_URL, TERMS_URL } from "@/lib/legal-links";
 import { openWebLink } from "@/utils/openWebLink";
 import { SUBMIT_MEET_ROUTE } from "@/lib/meet-submission";
 import {
   feedbackMailtoUrl,
   NO_MAIL_APP_ALERT,
-  signedOutThenHintForgotten,
 } from "@/lib/profile-actions";
-import { useClerk, useUser } from "@clerk/expo";
+import { useUser } from "@clerk/expo";
 import * as Effect from "effect/Effect";
 import * as Application from "expo-application";
 import * as Updates from "expo-updates";
 import { Stack, usePathname, useRouter } from "expo-router";
-import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
@@ -47,6 +48,7 @@ import {
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useScreenHorizontalInsets } from "@/hooks/useScreenInsets";
+import { useSignOut } from "@/hooks/useSignOut";
 import { devLog } from "@/lib/logger";
 import { Palette } from "@/constants/Palette";
 
@@ -58,15 +60,13 @@ const customerCenterShown = attempting(() => import("react-native-purchases-ui")
 export default function ProfileScreen() {
   const screenInsets = useScreenHorizontalInsets();
   const colors = useAppColors();
-  const { signOut } = useClerk();
+  const { signOutNow, isSigningOut } = useSignOut();
   const { user } = useUser();
   const router = useRouter();
   const pathname = usePathname();
   const [isAccountOpen, setIsAccountOpen] = useState(false);
   const accountSheet = useAccountSheetCleanup();
   const [isClearingCache, setIsClearingCache] = useState(false);
-  const [isSigningOut, setIsSigningOut] = useState(false);
-  const signOutInFlight = useRef(false);
   const insets = useSafeAreaInsets();
   const { currentMeets, selectedMeetSynced, availableMeetsRefreshed } = useSelectedMeet();
 
@@ -78,23 +78,6 @@ export default function ProfileScreen() {
   }, [pathname, user?.id]);
 
   const screenLeft = useMemo(() => Effect.sync(() => router.dismissTo("/(tabs)/(index)")), [router]);
-
-  const handleSignOut = () => {
-    if (signOutInFlight.current) return;
-    signOutInFlight.current = true;
-    setIsSigningOut(true);
-    Effect.runFork(
-      signedOutThenHintForgotten(signOut, authCacheCleared).pipe(
-        Effect.andThen(screenLeft),
-        bugsAsFailures,
-        Effect.catch(failureToasted("Error signing out:", "Failed to sign out. Please try again.")),
-        Effect.ensuring(Effect.sync(() => {
-          signOutInFlight.current = false;
-          setIsSigningOut(false);
-        })),
-      ),
-    );
-  };
 
   const closeAccount = useCallback(() => setIsAccountOpen(false), []);
 
@@ -213,6 +196,7 @@ export default function ProfileScreen() {
         <View style={[styles.card, { backgroundColor: colors.card }]}>
           <NotificationSettings />
           <AutoUnsaveSetting />
+          <AnalyticsSetting />
           <ListRow
             label="Widget Settings"
             detail={
@@ -246,7 +230,7 @@ export default function ProfileScreen() {
 
         <View style={styles.legalLinks}>
           <Pressable
-            onPress={() => openWebLink("https://meetcal.app/privacy")}
+            onPress={() => openWebLink(PRIVACY_URL)}
           >
             <ThemedText style={[styles.legalText, { color: colors.link }]}>
               Privacy Policy
@@ -260,7 +244,7 @@ export default function ProfileScreen() {
 {" "}
           </ThemedText>
           <Pressable
-            onPress={() => openWebLink("https://meetcal.app/terms")}
+            onPress={() => openWebLink(TERMS_URL)}
           >
             <ThemedText style={[styles.legalText, { color: colors.link }]}>
               Terms of Use
@@ -299,7 +283,7 @@ export default function ProfileScreen() {
 
         <TouchableOpacity
           style={[styles.signOutButton, isSigningOut && styles.disabledButton]}
-          onPress={handleSignOut}
+          onPress={signOutNow}
           disabled={isSigningOut}
           accessibilityRole="button"
           accessibilityState={{ disabled: isSigningOut, busy: isSigningOut }}

@@ -8,6 +8,7 @@ import { watchNetworkStatus } from "@/lib/networkUtils";
 import {
   confirmRevenueCatIdentity,
   forgetRevenueCatIdentity,
+  policyAgreementKnown,
   resetPremiumIntentState,
 } from "@/lib/premium-intent";
 import { flushEffects } from "@/test-support/async";
@@ -85,6 +86,7 @@ describe("sign-in return path", () => {
   beforeEach(async () => {
     await clearAuthCache();
     resetPremiumIntentState();
+    policyAgreementKnown("user_1", false);
     jest.clearAllMocks();
     jest.spyOn(console, "log").mockImplementation(() => {});
     mockSecureStore.clear();

@@ -16,6 +16,7 @@ import type { WriteHint } from './hints';
 import { deleteResultRows, eventResultsByKey, resultHints, resultKey, writeResults } from './results';
 import { filesOfEvent, filesWithHash, storedEdition } from './wchFiles';
 import { groupBy } from '../lib/groupBy';
+import { sortedBySuppression } from '../lib/withheldResults';
 
 export const WCH_LEDGER_LOOKUP_MAX = 500;
 
@@ -256,6 +257,7 @@ function conflictingAttempts(a: Incoming, b: Incoming): boolean {
 }
 
 type ResultRef = { name: string; age: string };
+const fileResultOf = (row: Incoming): ResultRef => ({ name: row.name, age: row.age ?? '' });
 type StoredRow = Doc<'lifting_results'>;
 
 const performanceWithoutWeight = (row: Incoming) => wchPerformanceKey({ ...row, bodyWeight: null });
@@ -350,8 +352,7 @@ async function reconcileResultKeys(ctx: MutationCtx, file: SettledFile, rows: In
       if (results.some((key, i) => key !== sibling.results[i])) await ctx.db.patch(sibling._id, { results });
     }
   }
-  const results = updated.map((row) => ({ name: row.name, age: row.age ?? '' }));
-  return { file: { ...file, results }, rows: updated };
+  return { file: { ...file, results: updated.map(fileResultOf) }, rows: updated };
 }
 
 function validateRows(file: SettledFile, rows: Incoming[]) {
@@ -413,7 +414,11 @@ export const settleWchResultFile = internalMutation({
     rows: v.optional(v.array(resultRow)),
   },
   handler: async (ctx, { file, allowShrink, preserve, rows, verifiedScan }): Promise<{ deleted: number; status: Doc<'wch_result_files'>['status'] }> => {
-    if (rows) validateRows(file, rows);
+    if (rows) {
+      validateRows(file, rows);
+      rows = (await sortedBySuppression(ctx, rows)).shown;
+      file = { ...file, results: rows.map(fileResultOf) };
+    }
     if (preserve && allowShrink) throw new Error('a Canadian backfill cannot prune results');
     const now = Date.now();
     const previous = await ledgerEntry(ctx, file.url);

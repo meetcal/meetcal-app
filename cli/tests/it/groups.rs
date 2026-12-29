@@ -24,8 +24,8 @@ fn every_group_report_is_one_finished_answer_from_the_server() {
         ("wso-wrapped", "wso", "1234.5kg"),
         ("club-compare", "club", "Athletes"),
         ("wso-compare", "wso", "Athletes"),
-        ("club-trends", "club", "TOP LIFTERS"),
-        ("wso-trends", "wso", "TOP LIFTERS"),
+        ("club-trends", "club", "TOP ATHLETES"),
+        ("wso-trends", "wso", "TOP ATHLETES"),
     ] {
         let (base_url, requests) = serve(vec![value(json!({
             "years": [year(&previous.to_string(), 1), year(&current_label, 2)],

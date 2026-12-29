@@ -251,7 +251,7 @@ pub fn Results() -> impl IntoView {
                         .collect::<Vec<_>>();
                     view! {
                         <DataStatus message tone=StatusTone::Announced />
-                        <div class="wrapped-choices" role="group" aria-label="Lifters with this name">
+                        <div class="wrapped-choices" role="group" aria-label="Athletes with this name">
                             {choices.into_iter().map(|(href, text)| view! { <A href=href>{text}</A> }).collect_view()}
                             {other}
                         </div>

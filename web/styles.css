@@ -2310,8 +2310,10 @@ body > .analytics-preferences {
     margin: 38px 0 8px;
 }
 
-.legal-page p {
+.legal-page p,
+.legal-page address {
     margin: 0 0 14px;
+    font-style: normal;
     color: var(--text);
     font-size: 0.98rem;
 }

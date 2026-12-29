@@ -7,6 +7,7 @@
     "convex/views/*.ts",
     "convex/scrapers/*.ts",
     "scripts/check.ts",
+    "scripts/commercial-email.ts",
     "scripts/generate-token-signing-key.ts",
     "scripts/harness-eval/github/gh.ts",
     "scripts/hooks/run-git-hook.ts",

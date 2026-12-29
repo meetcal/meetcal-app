@@ -6,6 +6,8 @@ import { candidateLifters, rowsOfName } from './lib/lifterCandidates';
 import { isSport80Result } from './lib/lifters';
 import { federationOfSiteId, sport80FederationArg } from './lib/sport80Sites';
 import { normalizeName } from './lib/names';
+import { suppressedAthletes } from './lib/suppression';
+import { withheldUnder, withRespelledNamesakes } from './lib/withheldResults';
 import { MAX_LINK_NAMES } from './ingest';
 
 export const UNLINKED_PAGE_SIZE = 2000;
@@ -85,12 +87,18 @@ export const liftersByName = internalQuery({
   args: { nameKeys: v.array(v.string()) },
   handler: async (ctx, { nameKeys }): Promise<LifterName[]> => {
     if (nameKeys.length > MAX_LIFTER_NAME_LOOKUPS) throw new Error(`at most ${MAX_LIFTER_NAME_LOOKUPS} names a call, got ${nameKeys.length}`);
+    let listed: ReturnType<typeof suppressedAthletes> | undefined;
     return await Promise.all(
-      [...new Set(nameKeys)].map(async (nameKey) => ({
-        nameKey,
-        athleteIds: (await candidateLifters(ctx, nameKey)).map((lifter) => lifter.athleteId),
-        sport80Results: (await rowsOfName(ctx, nameKey)).some(isSport80Result),
-      })),
+      [...new Set(nameKeys)].map(async (nameKey) => {
+        const candidates = await candidateLifters(ctx, nameKey);
+        const holdsWithheld = (await withheldUnder(ctx, nameKey)).length > 0;
+        const lifters = holdsWithheld ? await withRespelledNamesakes(ctx, nameKey, candidates, await (listed ??= suppressedAthletes(ctx))) : candidates;
+        return {
+          nameKey,
+          athleteIds: lifters.map((lifter) => lifter.athleteId),
+          sport80Results: holdsWithheld || (await rowsOfName(ctx, nameKey)).some(isSport80Result),
+        };
+      }),
     );
   },
 });

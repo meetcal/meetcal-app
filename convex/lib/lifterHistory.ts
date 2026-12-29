@@ -204,7 +204,7 @@ export async function requestedLifters(ctx: QueryCtx, histories: Histories, entr
     }
   }
   const reads = earlierRanges + histories.size + RANGES_PER_MEMBER * candidates.length + missing.size + 2;
-  if (reads > INDEX_RANGES_ONE_QUERY_MAY_READ) throw apiError(413, 'Too many alternate lifter names in one request');
+  if (reads > INDEX_RANGES_ONE_QUERY_MAY_READ) throw apiError(413, 'Too many alternate athlete names in one request');
   const aliases = missing.size ? await readHistories(ctx, [...missing]) : new Map<string, ApiLiftingResult[]>();
   for (const [entry, { athleteId, nameKeys }] of unmatched) {
     const linked = nameKeys.some((key) => (histories.get(key) ?? aliases.get(key))?.some((row) => matchesHistory(row, athleteId)));

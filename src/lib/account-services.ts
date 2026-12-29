@@ -2,6 +2,7 @@ import * as Effect from "effect/Effect";
 import { OneSignal } from "react-native-onesignal";
 import Purchases from "react-native-purchases";
 
+import { accountEmailSubscribedOnce } from "@/lib/account-email";
 import { logged } from "@/lib/device-storage";
 import { attempting, bugsAsFailures } from "@/lib/effects";
 import {
@@ -15,7 +16,7 @@ import { tagOneSignalUserAsMeetCal } from "@/utils/oneSignalAppTag";
 
 export type PushIds = { externalId?: string; onesignalId?: string };
 
-type Account = { userId: string; email: string | undefined };
+type Account = { userId: string; email: string | undefined; getToken: () => Promise<string | null> };
 
 type AccountEvents = {
   isCurrent: () => boolean;
@@ -34,7 +35,7 @@ const reportedAsServiceSync = <A, E>(sync: Effect.Effect<A, E>) =>
   sync.pipe(bugsAsFailures, Effect.asVoid, Effect.catch(logged("Error syncing authenticated user services:")));
 
 export const signedInToServices = Effect.fnUntraced(function* (
-  { userId, email }: Account,
+  { userId, email, getToken }: Account,
   { isCurrent, onPaywallDue, onPurchasesSignedIn }: AccountEvents,
 ) {
   forgetRevenueCatIdentity();
@@ -49,8 +50,8 @@ export const signedInToServices = Effect.fnUntraced(function* (
   onPurchasesSignedIn();
   OneSignal.login(userId);
   tagOneSignalUserAsMeetCal();
-  if (email) OneSignal.User.addEmail(email);
 
+  if (email) yield* accountEmailSubscribedOnce({ userId, email, getToken }, isCurrent);
   yield* pushIdLinked(userId, isCurrent);
 }, reportedAsServiceSync);
 

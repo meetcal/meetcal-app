@@ -14,6 +14,7 @@ import { fitsDivision, liftersForResult } from './lib/lifters';
 import { eventResultDocs } from './lib/meetReads';
 import { normalizeName } from './lib/names';
 import { AMBIGUOUS_RESULTS_STEPS, editionItRepeats, resultKey, sameResultValues, saysNameShared, unresolvedResult, type ResultValues } from './lib/results';
+import { isSuppressed, resultPerson, suppressedAthletes, type SuppressedAthlete } from './lib/suppression';
 import { RESULT_COLUMNS } from './lib/shrinkGuard';
 
 export const UNRESOLVED_PAGE_ROWS = 1000;
@@ -85,9 +86,9 @@ export const ofEvent = internalQuery({
   },
 });
 
-async function refresh(ctx: MutationCtx, row: StoredResult): Promise<void> {
+async function refresh(ctx: MutationCtx, row: StoredResult, suppressed: readonly SuppressedAthlete[]): Promise<void> {
   const nameKey = normalizeName(row.name);
-  await markSoleLifters(ctx, nameKey);
+  await markSoleLifters(ctx, nameKey, suppressed);
   await writeHistories(ctx, [nameKey]);
   await recordWrite(ctx, 'lifting_results', resultHints(row));
 }
@@ -104,10 +105,13 @@ export const match = internalMutation({
   handler: async (ctx, { resultId, to }): Promise<{ matched: string | null }> => {
     const row = await resultToSettle(ctx, resultId);
     if (row.identityConflict === 'unmatched') throw new Error(`the source no longer lists result ${resultId}: remove it with unresolvedResults:remove, or read its meet again`);
+    const suppressed = await suppressedAthletes(ctx);
+    const target = to === 'name' || to === 'undecided' ? undefined : to;
+    if (isSuppressed(suppressed, { ...resultPerson(row), athleteId: target })) throw new Error('Cannot assign a result to a suppressed athlete');
     if (to === 'undecided') {
       await ctx.db.patch(row._id, { lifterId: undefined, lifterMatch: undefined, soleLifterId: undefined, identityConflict: 'reopened', nameShared: saysNameShared(row) || undefined });
       await queueRelink(ctx, normalizeName(row.name));
-      await refresh(ctx, row);
+      await refresh(ctx, row, suppressed);
       return { matched: null };
     }
     const original = editionItRepeats(row, await rowsOfName(ctx, normalizeName(row.name)));
@@ -117,7 +121,7 @@ export const match = internalMutation({
       throw new Error(`${to} is no lifter of this result's name and federation: pass ${[...candidates, '"name"', '"undecided"'].join(', ')}`);
     }
     await ctx.db.patch(row._id, { lifterId: to === 'name' ? undefined : to, lifterMatch: 'manual', soleLifterId: undefined, nameShared: undefined });
-    await refresh(ctx, row);
+    await refresh(ctx, row, suppressed);
     return { matched: to };
   },
 });
@@ -134,11 +138,13 @@ export const remove = internalMutation({
     const edition = named.filter((other) => sameEditionDates(other.date, row.date));
     const alone = edition.filter((other) => !named.some((twin) => twin !== other && resultKey(twin) === resultKey(other) && sameEditionDates(twin.date, other.date)));
     const released = alone.filter((only) => only.identityConflict === 'collision' && !repeatsWaitingResult(only, named));
-    if (released.length > 0) await queueRelink(ctx, nameKey);
+    if (released.length === 0) return { deleted };
+    const suppressed = await suppressedAthletes(ctx);
+    await queueRelink(ctx, nameKey);
     for (const only of released) {
       const alsoRepeats = unresolvedResult(only) && editionItRepeats(only, await rowsOfName(ctx, nameKey)) !== undefined;
       await ctx.db.patch(only._id, { identityConflict: alsoRepeats ? 'waiting' : undefined });
-      await refresh(ctx, only);
+      await refresh(ctx, only, suppressed);
     }
     return { deleted };
   },

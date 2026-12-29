@@ -31,8 +31,8 @@ pub(crate) const TOP_SINCLAIR: usize = 10;
   meetcal meet-results "Testify Leprechaun Lift-off" --year 2022"#
 )]
 #[command(
-    about = "Show a meet's results and statistics: every result with its Sinclair, the heaviest lifts, the top Q-points and Sinclair lifters (men and women apart), bomb-outs, make rates by attempt, and how the meet compares with its previous editions",
-    long_about = "Show a meet's results and statistics: every result with its Sinclair, the heaviest lifts, the top Q-points and Sinclair lifters (men and women apart), bomb-outs, make rates by attempt, and how the meet compares with its previous editions.\n\nA meet held every year under one name (no year in it) has a results edition per year: the latest is shown, and `--year` picks another."
+    about = "Show a meet's results and statistics: every result with its Sinclair, the heaviest lifts, the top Q-points and Sinclair athletes (men and women apart), bomb-outs, make rates by attempt, and how the meet compares with its previous editions",
+    long_about = "Show a meet's results and statistics: every result with its Sinclair, the heaviest lifts, the top Q-points and Sinclair athletes (men and women apart), bomb-outs, make rates by attempt, and how the meet compares with its previous editions.\n\nA meet held every year under one name (no year in it) has a results edition per year: the latest is shown, and `--year` picks another."
 )]
 pub struct MeetResultsArgs {
     #[arg(help = "Meet to search for")]

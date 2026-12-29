@@ -33,7 +33,7 @@ describe("attemptIdentity", () => {
   });
 
   it("gives a year with no made attempt the general identity", () => {
-    expect(attemptIdentity("—")).toEqual({ title: "THE LIFTER", description: "Every attempt counts." });
+    expect(attemptIdentity("—")).toEqual({ title: "THE ATHLETE", description: "Every attempt counts." });
   });
 });
 

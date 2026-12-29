@@ -6,15 +6,20 @@ import { isRecord } from './json';
 
 export const EMAIL_RETRY_DELAYS_MS = [60_000, 5 * 60_000, 30 * 60_000] as const;
 
-export async function sendEmail(to: string, subject: string, html: string, options: { replyTo?: string } = {}): Promise<string> {
+export function oneSignalCredentials(): { appId: string; authorization: string } {
   const appId = process.env.ONESIGNAL_APP_ID;
   const key = process.env.ONESIGNAL_REST_API_KEY;
-  if (!appId || !key) throw new Error('ONESIGNAL_APP_ID and ONESIGNAL_REST_API_KEY must be set to send email');
+  if (!appId || !key) throw new Error('ONESIGNAL_APP_ID and ONESIGNAL_REST_API_KEY must be set to reach OneSignal');
+  return { appId, authorization: key.startsWith('os_') ? `Key ${key}` : `Basic ${key}` };
+}
+
+export async function sendEmail(to: string, subject: string, html: string, options: { replyTo?: string } = {}): Promise<string> {
+  const { appId, authorization } = oneSignalCredentials();
   const response = await fetch('https://api.onesignal.com/notifications?c=email', {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
-      Authorization: key.startsWith('os_') ? `Key ${key}` : `Basic ${key}`,
+      Authorization: authorization,
     },
     body: JSON.stringify({
       app_id: appId,

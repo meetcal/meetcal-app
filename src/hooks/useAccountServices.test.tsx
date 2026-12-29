@@ -3,8 +3,12 @@ import { OneSignal } from "react-native-onesignal";
 import Purchases from "react-native-purchases";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
 
+import AsyncStorage from "@react-native-async-storage/async-storage";
+import * as Effect from "effect/Effect";
+
+import { emailKnown } from "@/lib/api/email-subscriptions-api";
 import { useAccountServices } from "@/hooks/useAccountServices";
-import { recordPremiumIntent, resetPremiumIntentState } from "@/lib/premium-intent";
+import { policyAgreementKnown, recordPremiumIntent, resetPremiumIntentState } from "@/lib/premium-intent";
 import { deferred, flushEffects } from "@/test-support/async";
 import { itemAt } from "@/test-support/checked-access";
 
@@ -14,7 +18,8 @@ const mockPush = jest.fn();
 const mockCalls: string[] = [];
 
 jest.mock("@/config/development", () => ({ getSimulatedSubscriptionStatus: () => null }));
-jest.mock("@clerk/expo", () => ({ useUser: () => mockClerk }));
+jest.mock("@clerk/expo", () => ({ useUser: () => mockClerk, useAuth: () => ({ getToken: async () => "clerk-token" }) }));
+jest.mock("@/lib/api/email-subscriptions-api", () => ({ emailKnown: jest.fn() }));
 jest.mock("expo-router", () => ({ router: { push: (href: unknown) => mockPush(href) } }));
 jest.mock("react-native-purchases", () => ({
   __esModule: true,
@@ -64,9 +69,12 @@ async function show(user: User | null, isLoaded = true) {
 const changeListener = () => itemAt(jest.mocked(OneSignal.User.addEventListener).mock.calls, -1)[1];
 const linkedIds = () => jest.mocked(Purchases.setAttributes).mock.calls.map(([attributes]) => attributes.$onesignalUserId);
 
-beforeEach(() => {
+beforeEach(async () => {
   jest.clearAllMocks();
+  await AsyncStorage.clear();
+  jest.mocked(emailKnown).mockReturnValue(Effect.succeed(false));
   resetPremiumIntentState();
+  policyAgreementKnown(ANA.id, false);
   mockCalls.length = 0;
   const calls = (name: string) => () => void mockCalls.push(name);
   error = jest.spyOn(console, "error").mockImplementation(() => {});
@@ -108,6 +116,19 @@ describe("following the signed-in account", () => {
     expect(Purchases.setEmail).toHaveBeenCalledWith("ana@example.com");
     expect(linkedIds()).toEqual(["push_ana"]);
     expect(error).not.toHaveBeenCalled();
+  });
+
+  it("leaves alone an email OneSignal already holds, which may have unsubscribed", async () => {
+    jest.mocked(emailKnown).mockReturnValue(Effect.succeed(true));
+    await show(ANA);
+    expect(emailKnown).toHaveBeenCalledWith("clerk-token", "ana@example.com");
+    expect(OneSignal.User.addEmail).not.toHaveBeenCalled();
+  });
+
+  it("passes the email on even when the push ids cannot be linked", async () => {
+    jest.mocked(OneSignal.User.getExternalId).mockRejectedValueOnce(new Error("no push id"));
+    await show(ANA);
+    expect(OneSignal.User.addEmail).toHaveBeenCalledWith("ana@example.com");
   });
 
   it("leaves the email out for an account that has none", async () => {

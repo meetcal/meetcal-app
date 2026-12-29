@@ -16,6 +16,9 @@ describe("account deletion", () => {
     expect(message).toMatch(/saved sessions, notes and reminder settings/);
     expect(message).toContain(`does not cancel your subscription. Cancel it in ${store}`);
     expect(message).toMatch(/Delete account/);
+    expect(message).toContain(
+      "MeetCal and Atlas share one sign-in. Deleting this account also removes your sign-in to Atlas. If you use Atlas, delete your account in Atlas before continuing.",
+    );
   });
 
   it("links to the platform's subscription management, not a sign-in page", () => {
@@ -35,9 +38,13 @@ describe("account deletion", () => {
       ["@savedSessions_user_1", "[]"],
       ["sessions_user_1", "[]"],
       ["@saved_sessions_user_2", "[]"],
+      ["@onesignal_account_email", '["user_1","ana@example.com"]'],
+      ["@policy_agreement_answer", '{"userId":"user_1","isDue":false}'],
+      ["@policy_acceptances_to_record", '[{"acceptedAt":1,"userId":"user_1"},{"acceptedAt":2,"userId":"user_2"}]'],
     ]));
     await promised(localUserDataCleared("user_1"));
-    expect(await AsyncStorage.getAllKeys()).toEqual(["@saved_sessions_user_2"]);
+    expect((await AsyncStorage.getAllKeys()).sort()).toEqual(["@policy_acceptances_to_record", "@saved_sessions_user_2"]);
+    expect(await AsyncStorage.getItem("@policy_acceptances_to_record")).toBe('[{"acceptedAt":2,"userId":"user_2"}]');
   });
 
   it("keeps a write still in flight from storing the deleted account's data again, until the user signs in again", async () => {

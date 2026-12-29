@@ -30,3 +30,6 @@ export const NAME_RESULTS_MAX = 2_000;
 export const LIFTERS_OF_NAME_MAX = 200;
 export const NAMES_OF_LIFTER_MAX = 200;
 export const MEMBERSHIPS_OF_LIFTER_MAX = 200;
+export const SUPPRESSED_ATHLETES_MAX = 1_000;
+export const WITHHELD_RESULTS_OF_NAME_MAX = 1_000;
+export const WITHHELD_RESULTS_OF_EVENT_MAX = 1_000;

@@ -29,6 +29,7 @@ import {
   RootErrorBoundary,
   ScreenErrorBoundary,
 } from "@/components/navigation/ScreenErrorBoundary";
+import { PolicyAgreementGate } from "@/components/legal/PolicyAgreementGate";
 import { OfflineFrame } from "@/components/offline/OfflineFrame";
 import { useHeaderInsetOptions } from "@/hooks/useStackScreenOptions";
 import { ToastProvider } from "@/components/ui/Toast";
@@ -293,7 +294,9 @@ function RootLayoutContent() {
         <SplashRouteReporter />
         <WatchSync />
         <OfflineFrame>
-          <RootStack />
+          <PolicyAgreementGate>
+            <RootStack />
+          </PolicyAgreementGate>
         </OfflineFrame>
         <StatusBar style={currentTheme === "dark" ? "light" : "dark"} />
       </ToastProvider>

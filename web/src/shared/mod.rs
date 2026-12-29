@@ -4,6 +4,7 @@ pub(crate) mod combobox;
 pub(crate) mod filter_row;
 pub(crate) mod filters;
 pub(crate) mod format;
+pub(crate) mod legal;
 pub(crate) mod loading;
 pub(crate) mod meets;
 pub(crate) mod models;

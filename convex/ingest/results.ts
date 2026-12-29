@@ -1,6 +1,6 @@
 import { eventResultDocs } from '../lib/meetReads';
 import { candidateLifters, namesOfLifter, recordLifterName, rowsOfName } from '../lib/lifterCandidates';
-import { isSport80Result, linkFor, mergeSighting, needsSourceHistories, sameLifterFields, sameLink, sameSourceResult, sharedByHand, soleLifterIds, type LifterFields, type SourceHistories } from '../lib/lifters';
+import { isSport80Result, mergeSighting, needsSourceHistories, sameLifterFields, sameLink, sameSourceResult, soleLifterIds, type LifterFields, type SourceHistories } from '../lib/lifters';
 import { v, type Infer } from 'convex/values';
 import { itemAt } from '../lib/json';
 import { internalMutation, type MutationCtx } from '../_generated/server';
@@ -18,6 +18,9 @@ import { clearedColumns, exceedsShrink, RESULT_COLUMNS } from '../lib/shrinkGuar
 import { liftingResultsFields } from '../schema';
 import { type WriteHint, recordWrite } from './hints';
 import { groupBy } from '../lib/groupBy';
+import { isSuppressed, suppressedAthletes, type SuppressedAthlete } from '../lib/suppression';
+import { linksForStoredResults, forgetCorrected, forgetUnlisted, forgetWithheld, samePlace, sortedBySuppression, sortWithheld, withheldUnder, withholdResults, withRespelledNamesakes, type WithheldResult } from '../lib/withheldResults';
+import { shownSightings } from './suppressedSightings';
 
 type ResultFields = Pick<Doc<'lifting_results'>, 'federation' | 'age' | 'meet' | 'name' | 'adaptive' | 'date'>;
 
@@ -99,8 +102,10 @@ export function sameStoredPerformance(a: StoredResult, b: StoredResult) {
 type WriteOptions = {
   allowShrink?: boolean;
   incomplete?: boolean;
+  personKnown?: boolean;
   hints?: WriteHint[];
   storedMatches?: (matches: StoredResult[]) => StoredResult[];
+  isRival?: (old: StoredResult) => boolean;
   merge?: (incoming: IncomingResult, stored: StoredResult) => IncomingResult;
 };
 
@@ -180,11 +185,32 @@ async function askAboutRepeats(ctx: MutationCtx, nameKey: string, waitedBefore: 
   return copies.length;
 }
 
+const hasItsPerson = (row: StoredResult) => row.lifterId !== undefined || row.lifterMatch === 'manual';
+
 const storedPairs = (writes: readonly { stored: StoredResult | undefined; next: IncomingResult }[]) =>
   writes.flatMap(({ stored, next }) => stored ? [{ stored, next }] : []);
 
-export async function writeResults(ctx: MutationCtx, rows: IncomingResult[], { allowShrink = false, incomplete, hints = [], storedMatches, merge }: WriteOptions = {}) {
+const waitsForPerson = (row: StoredResult) => unresolvedResult(row) || matchedByHandBefore(row);
+
+async function retireReplaced(ctx: MutationCtx, received: readonly IncomingResult[], withheld: readonly IncomingResult[], hints: WriteHint[]): Promise<void> {
+  for (const [eventId, held] of groupBy(withheld, (row) => row.eventId)) {
+    const isReplaced = (old: StoredResult) => held.some((row) => samePlace(row, old)) && !received.some((row) => samePlace(row, old) && sameResultValues(row, old));
+    const replaced = (await eventResultDocs(ctx, eventId)).filter(isReplaced);
+    if (replaced.length === 0) continue;
+    for (const old of replaced.filter((row) => waitsForPerson(row) && listedInSource(row))) await markUnmatched(ctx, old, hints);
+    await deleteResultRows(ctx, replaced.filter((row) => !waitsForPerson(row)), hints);
+  }
+}
+
+export async function writeResults(ctx: MutationCtx, received: IncomingResult[], { allowShrink = false, incomplete, personKnown = false, hints = [], storedMatches, isRival, merge }: WriteOptions = {}) {
+  const normalized = received.map((row) => row.federation === undefined ? row : { ...row, federation: normalizeFederation(row.federation) });
+  const { shown: rows, withheld } = personKnown ? { shown: normalized, withheld: [] } : await sortedBySuppression(ctx, normalized);
   const partial = incomplete === true && !allowShrink;
+  if (!personKnown && incomplete !== true) {
+    await forgetCorrected(ctx, normalized);
+    await retireReplaced(ctx, normalized, withheld, hints);
+  }
+  for (const nameKey of await withholdResults(ctx, withheld)) await queueRelink(ctx, nameKey);
   const prepared = [];
   const duplicates: StoredResult[] = [];
   const retained: StoredResult[] = [];
@@ -193,8 +219,7 @@ export async function writeResults(ctx: MutationCtx, rows: IncomingResult[], { a
   const waits = (nameKey: string, before: StoredResult[] = []) => waiting.set(nameKey, [...(waiting.get(nameKey) ?? []), ...before]);
   const rewritten = new Set<StoredResult['_id']>();
   let refused = 0;
-  const normalized = rows.map((row) => row.federation === undefined ? row : { ...row, federation: normalizeFederation(row.federation) });
-  for (const [eventId, eventRows] of groupBy(normalized, (r) => r.eventId)) {
+  for (const [eventId, eventRows] of groupBy(rows, (r) => r.eventId)) {
     const byKey = await eventResultsByKey(ctx, eventId);
     const storedRows = [...byKey.values()].flat();
     const storedByName = groupBy(storedRows, (row) => normalizeName(row.name));
@@ -220,7 +245,9 @@ export async function writeResults(ctx: MutationCtx, rows: IncomingResult[], { a
           refused += incoming.length;
           continue;
         }
-        prepared.push(...plan.writes);
+        const rivals = isRival ? matches.filter(isRival) : [];
+        await askAbout(ctx, rivals.filter((old) => !old.identityConflict && !hasItsPerson(old)), { identityConflict: 'collision' }, hints);
+        prepared.push(...plan.writes.map((write) => (rivals.length === 0 || (write.stored && hasItsPerson(write.stored)) ? write : { ...write, identityConflict: write.identityConflict ?? ('collision' as const), keepLink: false })));
         if (!partial) duplicates.push(...plan.copies);
         retained.push(...plan.retained);
       }
@@ -284,7 +311,7 @@ export async function writeResults(ctx: MutationCtx, rows: IncomingResult[], { a
     hints.push(...resultHints(doc));
   }
   for (const key of relink) await queueRelink(ctx, key);
-  const eventIds = new Set(normalized.map((row) => row.eventId));
+  const eventIds = new Set(rows.map((row) => row.eventId));
   for (const [key, before] of waiting) ambiguous += await askAboutRepeats(ctx, key, before, eventIds, rewritten, partial, hints);
   if (hints.length > 0) {
     await writeHistories(ctx, athleteKeys(hints));
@@ -363,14 +390,14 @@ export const pruneEventResults = internalMutation({
     const kept = new Set(keep.map(resultKey));
     const names = new Set(keep.map((row) => normalizeName(row.name)));
     const dates = [...new Set(keep.map((row) => row.date))];
+    const isRead = (row: IncomingResult) => row.federation === federation && !row.adaptive && dates.some((date) => sameEditionDates(row.date, date));
     const stored = (
       await eventResultDocs(ctx, eventId)
-    ).filter((row) => row.federation === federation && !row.adaptive && dates.some((date) => sameEditionDates(row.date, date)));
+    ).filter(isRead);
     const listed = stored.filter((row) => kept.has(resultKey(row)));
     const unlisted = stored.filter((row) => !listed.includes(row));
     const listedCopies = (row: StoredResult) =>
       listed.filter((other) => listedInSource(other) && normalizeName(other.name) === normalizeName(row.name) && other.age === row.age && other.date === row.date && sameResultEntry(other, row));
-    const waitsForPerson = (row: StoredResult) => unresolvedResult(row) || matchedByHandBefore(row);
     const stale = unlisted.filter((row) => !waitsForPerson(row) || listedCopies(row).length > 0);
     const dropped = stale.filter((row) => !names.has(normalizeName(row.name)));
     const retitled = stale.filter((row) => names.has(normalizeName(row.name)));
@@ -382,6 +409,7 @@ export const pruneEventResults = internalMutation({
           `If Sport80 really dropped them: npx convex run scrapers/sport80:run '{"federation":"${federation}","only":["${sourceIdOf(eventId)}"],"years":[${dates[0]?.slice(0, 4) ?? ''}],"allowShrink":true}' (add --prod for production)`,
       );
     }
+    await forgetUnlisted(ctx, eventId, (row) => !isRead(row) || kept.has(resultKey(row)));
     const hints: WriteHint[] = [];
     for (const row of unlisted) {
       const lacksAnswer = (copy: StoredResult) => !matchedByHandBefore(copy) || (saysNameShared(row) && unresolvedResult(copy) && !saysNameShared(copy));
@@ -405,6 +433,8 @@ const lifterSightingArg = v.object({
   wso: v.union(v.string(), v.null()),
   date: v.string(),
 });
+
+export type LifterSightingRow = Infer<typeof lifterSightingArg>;
 
 function lifterFieldsOf(doc: Doc<'lifters'>): LifterFields {
   const { _id, _creationTime, ...fields } = doc;
@@ -466,7 +496,7 @@ export const upsertLifters = internalMutation({
   args: { sightings: v.array(lifterSightingArg), queueRelinks: v.optional(v.boolean()) },
   handler: async (ctx, { sightings, queueRelinks }) => {
     if (sightings.length > MAX_LIFTER_SIGHTINGS) throw new Error(`at most ${MAX_LIFTER_SIGHTINGS} sightings a call, got ${sightings.length}`);
-    const byAthlete = groupBy(sightings, (sighting) => sighting.athleteId);
+    const byAthlete = groupBy(await shownSightings(ctx, sightings), (sighting) => sighting.athleteId);
     let inserted = 0;
     let updated = 0;
     let unchanged = 0;
@@ -517,30 +547,56 @@ const nameToLink = v.object({
   histories: v.optional(v.array(v.object({ athleteId: v.string(), results: v.array(sourceResultArg) }))),
 });
 
+const RELEASES_A_CALL = 8;
+
+async function releaseWithheld(ctx: MutationCtx, suppressed: readonly SuppressedAthlete[], withheld: readonly WithheldResult[], lifters: readonly Doc<'lifters'>[], sources: SourceHistories | null, most: number): Promise<{ released: number; waiting: number }> {
+  const sorted = sortWithheld(suppressed, withheld, lifters, sources);
+  const releasing = sorted.released.slice(0, most);
+  for (const { held, owner } of releasing) {
+    if (owner !== undefined) await recordLifterName(ctx, held.nameKey, owner);
+    const storedMatches = (matches: StoredResult[]) => matches.filter((old) => (owner === undefined || old.lifterId === undefined ? sameResultValues(old, held.row) : old.lifterId === owner));
+    const isRival = (old: StoredResult) => owner === undefined && old.identityConflict !== 'unmatched' && !sameResultValues(old, held.row);
+    await writeResults(ctx, [held.row], { allowShrink: true, personKnown: true, storedMatches, isRival });
+    await ctx.db.delete(held._id);
+  }
+  await forgetWithheld(ctx, sorted, suppressed);
+  return { released: releasing.length, waiting: withheld.length - releasing.length - sorted.dropped.length - sorted.expired.length };
+}
+
 export const linkLifterResults = internalMutation({
   args: { names: v.array(nameToLink), dryRun: v.optional(v.boolean()) },
   handler: async (ctx, { names, dryRun }) => {
     if (names.length > MAX_LINK_NAMES) throw new Error(`at most ${MAX_LINK_NAMES} names a call, got ${names.length}`);
     const counts = { history: 0, fit: 0, unlinked: 0, changed: 0 };
     const stale: string[] = [];
+    const suppressed = await suppressedAthletes(ctx);
+    let releases = 0;
     for (const { nameKey, histories } of names) {
-      const rows = await rowsOfName(ctx, nameKey);
-      const lifters = await candidateLifters(ctx, nameKey);
+      const withheld = await withheldUnder(ctx, nameKey);
+      let lifters = await candidateLifters(ctx, nameKey);
+      const judges = withheld.length > 0 ? await withRespelledNamesakes(ctx, nameKey, lifters, suppressed) : lifters;
+      let rows = await rowsOfName(ctx, nameKey);
       let sources: SourceHistories | null = null;
-      if (needsSourceHistories(lifters.length, rows.some(isSport80Result))) {
+      if (needsSourceHistories(judges.length, withheld.length > 0 || rows.some(isSport80Result))) {
         const given = new Map((histories ?? []).map((history) => [history.athleteId, history.results]));
-        if (lifters.some((lifter) => !given.has(lifter.athleteId))) {
+        if (judges.some((lifter) => !given.has(lifter.athleteId))) {
           stale.push(nameKey);
           continue;
         }
         sources = given;
       }
+      let stillWithheld = 0;
+      if (withheld.length > 0 && !dryRun) {
+        const { released, waiting } = await releaseWithheld(ctx, suppressed, withheld, judges, sources, RELEASES_A_CALL - releases);
+        releases += released;
+        stillWithheld = waiting;
+        rows = await rowsOfName(ctx, nameKey);
+        if (judges.length > lifters.length) lifters = await candidateLifters(ctx, nameKey);
+      }
       const hints: WriteHint[] = [];
-      const fitted = rows.map((row) => linkFor(row, lifters, sources));
-      const relinked = rows.map((row, index) => ({ ...row, lifterId: fitted[index]?.lifterId, lifterMatch: fitted[index]?.lifterMatch }));
-      const asked = rows.map((row, index) => fitted[index]?.lifterMatch === 'fit' && !isSport80Result(row) && fitted[index]?.lifterId !== row.lifterId && sharedByHand(row, relinked));
-      const links = fitted.map((link, index) => (asked[index] ? null : link));
-      const soles = soleLifterIds(relinked, links.map((link) => link?.lifterId), lifters);
+      const { eligible, links, asked, soles, removed, waiting } = linksForStoredResults(suppressed, rows, lifters, sources);
+      rows = eligible;
+      counts.changed += removed.length;
       rows.forEach((row, index) => {
         const link = links[index] ?? null;
         if (link?.lifterMatch !== 'manual') counts[link?.lifterMatch ?? 'unlinked'] += 1;
@@ -549,6 +605,8 @@ export const linkLifterResults = internalMutation({
         hints.push(...resultHints(row));
       });
       if (!dryRun) {
+        if (removed.length > 0) await deleteResultRows(ctx, removed);
+        if (waiting.length > 0) stillWithheld += (await withholdResults(ctx, waiting, suppressed)).length;
         await askAbout(ctx, rows.filter((_, index) => asked[index]), { identityConflict: 'reopened' }, hints);
         for (const [index, row] of rows.entries()) {
           const link = links[index] ?? null;
@@ -561,7 +619,7 @@ export const linkLifterResults = internalMutation({
       if (hints.length > 0) await recordWrite(ctx, 'lifting_results', hints);
       await clearRelink(ctx, nameKey);
       const listed = (row: StoredResult) => row.identityConflict !== undefined && listedInSource(row) && isSport80Result(row);
-      if (rows.some((row, index) => !links[index] && ((row.lifterMatch !== undefined && isSport80Result(row)) || listed(row)))) await ctx.db.insert('lifter_relinks', { nameKey });
+      if (stillWithheld > 0 || rows.some((row, index) => !links[index] && ((row.lifterMatch !== undefined && isSport80Result(row)) || listed(row)))) await ctx.db.insert('lifter_relinks', { nameKey });
     }
     return { ...counts, stale };
   },
@@ -571,15 +629,17 @@ export const markSoleLifterRows = internalMutation({
   args: { names: v.array(v.string()) },
   handler: async (ctx, { names }): Promise<number> => {
     if (names.length > MAX_LINK_NAMES) throw new Error(`at most ${MAX_LINK_NAMES} names a call, got ${names.length}`);
+    const suppressed = await suppressedAthletes(ctx);
     let marked = 0;
-    for (const nameKey of names) marked += await markSoleLifters(ctx, nameKey);
+    for (const nameKey of names) marked += await markSoleLifters(ctx, nameKey, suppressed);
     return marked;
   },
 });
 
-export async function markSoleLifters(ctx: MutationCtx, nameKey: string): Promise<number> {
+export async function markSoleLifters(ctx: MutationCtx, nameKey: string, suppressed: readonly SuppressedAthlete[]): Promise<number> {
   const rows = await rowsOfName(ctx, nameKey);
-  const soles = soleLifterIds(rows, rows.map((row) => row.lifterId), await candidateLifters(ctx, nameKey));
+  const lifters = await candidateLifters(ctx, nameKey);
+  const soles = soleLifterIds(rows, rows.map((row) => row.lifterId), lifters.filter((lifter) => !isSuppressed(suppressed, lifter)));
   const changed = rows.flatMap((row, index) => (row.soleLifterId === soles[index] ? [] : [{ row, soleLifterId: soles[index] }]));
   if (changed.length === 0) return 0;
   for (const { row, soleLifterId } of changed) await ctx.db.patch(row._id, { soleLifterId });

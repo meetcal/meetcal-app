@@ -503,8 +503,8 @@ function lockedPlace(slots: readonly Slot[], edit: BuilderEdit): LockedPlace | n
 }
 
 function lockedWithdrawnWarning(count: number): BuilderWarning {
-  const lifters = count === 1 ? '1 lifter Sport80 no longer lists is' : `${count} lifters Sport80 no longer lists are`;
-  return { code: 'lockedWithdrawn', message: `${lifters} on a platform with several published rows, which has no Remove. Use Rebuild From Scratch to take them off.` };
+  const athletes = count === 1 ? '1 athlete Sport80 no longer lists is' : `${count} athletes Sport80 no longer lists are`;
+  return { code: 'lockedWithdrawn', message: `${athletes} on a platform with several published rows, which has no Remove. Use Rebuild From Scratch to take them off.` };
 }
 
 function lockedWarning(count: number): BuilderWarning {

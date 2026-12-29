@@ -14,7 +14,7 @@ use serde_json::json;
   meetcal nat-rankings "Junior Women's 77kg" --federation USAW"#
 )]
 #[command(
-    about = "Show a division's national rankings: each lifter's best total (see nat-ranking-year for one calendar year)"
+    about = "Show a division's national rankings: each athlete's best total (see nat-ranking-year for one calendar year)"
 )]
 pub struct NatRankingsArgs {
     #[arg(help = "Division to rank, e.g. \"Junior Women's 77kg\" or \"Open Men's 89kg\"")]

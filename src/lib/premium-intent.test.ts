@@ -5,6 +5,7 @@ import {
   forgetRevenueCatIdentity,
   hasSubscriptionEntitlement,
   paywallRouteFor,
+  policyAgreementKnown,
   recordPremiumIntent,
   resetPremiumIntentState,
 } from "@/lib/premium-intent";
@@ -24,6 +25,7 @@ function customerInfo(active: Record<string, unknown>): CustomerInfo {
 describe("premium intent across sign-in", () => {
   beforeEach(() => {
     resetPremiumIntentState();
+    policyAgreementKnown("user_1", false, T0);
     mockSimulated.value = null;
   });
 
@@ -35,6 +37,20 @@ describe("premium intent across sign-in", () => {
       from: "/shared-screens/schedule-details",
     });
     expect(confirmRevenueCatIdentity("user_1", false, T0 + 600)).toBeNull();
+  });
+
+  it("holds the paywall until it is known whether the account must agree to the policies", () => {
+    policyAgreementKnown("user_2", false, T0);
+    recordPremiumIntent(QT, T0);
+    expect(confirmRevenueCatIdentity("user_1", false, T0 + 500)).toBeNull();
+    expect(policyAgreementKnown("user_1", false, T0 + 600)).toMatchObject({ feature: "qualifying-totals" });
+  });
+
+  it("opens the paywall after a new account agrees, however long it reads", () => {
+    recordPremiumIntent(QT, T0);
+    expect(policyAgreementKnown("user_1", true, T0 + 100)).toBeNull();
+    expect(confirmRevenueCatIdentity("user_1", false, T0 + PREMIUM_INTENT_TTL_MS + 1)).toBeNull();
+    expect(policyAgreementKnown("user_1", false, T0 + 10 * PREMIUM_INTENT_TTL_MS)).toMatchObject({ feature: "qualifying-totals" });
   });
 
   it("decides at sign-in when logIn already resolved for this user", () => {

@@ -522,7 +522,7 @@ export const athlete = premiumQuery('results:athlete', {
     const year = new Date(Date.now()).getUTCFullYear();
     const nameKey = normalizeName(args.name);
     const sport80Answer = async (athleteId: string) => {
-      if (!shown(federationOfSiteId(athleteId))) throw apiError(404, `no lifter ${athleteId} among the federations asked for`);
+      if (!shown(federationOfSiteId(athleteId))) throw apiError(404, `no athlete ${athleteId} among the federations asked for`);
       const [lifter, rows] = await Promise.all([lifterById(ctx, athleteId), rowsOfLifter(ctx, athleteId, [nameKey])]);
       return athleteResults(lifterCard(athleteId, lifter, rows, year), rows, args.cutoffDate);
     };
@@ -530,7 +530,7 @@ export const athlete = premiumQuery('results:athlete', {
     if (args.lifter !== undefined) {
       requireNonEmpty('lifter', args.lifter);
       if (!args.lifter.startsWith(WCH_ID_PREFIX)) return await sport80Answer(args.lifter);
-      if (!shown(WCH_FEDERATION)) throw apiError(404, 'Canadian lifter not found');
+      if (!shown(WCH_FEDERATION)) throw apiError(404, 'Canadian athlete not found');
     } else if (args.other !== true && args.membership !== undefined) {
       const member = await lifterOfEntry(ctx, { memberId: args.membership, name: args.name });
       if (member !== null && shown(federationOfSiteId(member))) {
@@ -555,7 +555,7 @@ export const athlete = premiumQuery('results:athlete', {
       if (!id.startsWith(WCH_ID_PREFIX)) return await sport80Answer(id);
       const card = canada?.cards.get(id);
       const rows = byLifter.get(id);
-      if (!card || !rows) throw apiError(404, 'Canadian lifter not found');
+      if (!card || !rows) throw apiError(404, 'Canadian athlete not found');
       return athleteResults(card, rows, args.cutoffDate);
     };
     if (args.lifter !== undefined) return await answer(args.lifter);
