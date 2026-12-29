@@ -1,6 +1,6 @@
 import { eventResultDocs } from '../lib/meetReads';
 import { candidateLifters, namesOfLifter, recordLifterName, rowsOfName } from '../lib/lifterCandidates';
-import { isSport80Result, mergeSighting, needsSourceHistories, sameLifterFields, sameLink, sameSourceResult, sharedByHand, soleLifterIds, type LifterFields, type SourceHistories } from '../lib/lifters';
+import { isSport80Result, mergeSighting, needsSourceHistories, sameLifterFields, sameLink, sameSourceResult, soleLifterIds, type LifterFields, type SourceHistories } from '../lib/lifters';
 import { v, type Infer } from 'convex/values';
 import { itemAt } from '../lib/json';
 import { internalMutation, type MutationCtx } from '../_generated/server';
@@ -18,7 +18,7 @@ import { clearedColumns, exceedsShrink, RESULT_COLUMNS } from '../lib/shrinkGuar
 import { liftingResultsFields } from '../schema';
 import { type WriteHint, recordWrite } from './hints';
 import { groupBy } from '../lib/groupBy';
-import { suppressedAthletes } from '../lib/suppression';
+import { isSuppressed, suppressedAthletes } from '../lib/suppression';
 import { linksForStoredResults, forgetCorrected, forgetUnlisted, forgetWithheld, samePlace, sortedBySuppression, sortWithheld, withheldUnder, withholdResults, withRespelledNamesakes, type WithheldResult } from '../lib/withheldResults';
 import { shownSightings } from './suppressedSightings';
 
@@ -594,12 +594,9 @@ export const linkLifterResults = internalMutation({
         if (judges.length > lifters.length) lifters = await candidateLifters(ctx, nameKey);
       }
       const hints: WriteHint[] = [];
-      const { eligible, fitted } = linksForStoredResults(suppressed, rows, lifters, sources);
+      const { eligible, links, asked, soles, removed, waiting } = linksForStoredResults(suppressed, rows, lifters, sources);
       rows = eligible;
-      const relinked = rows.map((row, index) => ({ ...row, lifterId: fitted[index]?.lifterId, lifterMatch: fitted[index]?.lifterMatch }));
-      const asked = rows.map((row, index) => fitted[index]?.lifterMatch === 'fit' && !isSport80Result(row) && fitted[index]?.lifterId !== row.lifterId && sharedByHand(row, relinked));
-      const links = fitted.map((link, index) => (asked[index] ? null : link));
-      const soles = soleLifterIds(relinked, links.map((link) => link?.lifterId), lifters);
+      counts.changed += removed.length;
       rows.forEach((row, index) => {
         const link = links[index] ?? null;
         if (link?.lifterMatch !== 'manual') counts[link?.lifterMatch ?? 'unlinked'] += 1;
@@ -608,6 +605,8 @@ export const linkLifterResults = internalMutation({
         hints.push(...resultHints(row));
       });
       if (!dryRun) {
+        if (removed.length > 0) await deleteResultRows(ctx, removed);
+        if (waiting.length > 0) stillWithheld += (await withholdResults(ctx, waiting)).length;
         await askAbout(ctx, rows.filter((_, index) => asked[index]), { identityConflict: 'reopened' }, hints);
         for (const [index, row] of rows.entries()) {
           const link = links[index] ?? null;
@@ -638,7 +637,8 @@ export const markSoleLifterRows = internalMutation({
 
 export async function markSoleLifters(ctx: MutationCtx, nameKey: string): Promise<number> {
   const rows = await rowsOfName(ctx, nameKey);
-  const soles = soleLifterIds(rows, rows.map((row) => row.lifterId), await candidateLifters(ctx, nameKey));
+  const [lifters, suppressed] = await Promise.all([candidateLifters(ctx, nameKey), suppressedAthletes(ctx)]);
+  const soles = soleLifterIds(rows, rows.map((row) => row.lifterId), lifters.filter((lifter) => !isSuppressed(suppressed, lifter)));
   const changed = rows.flatMap((row, index) => (row.soleLifterId === soles[index] ? [] : [{ row, soleLifterId: soles[index] }]));
   if (changed.length === 0) return 0;
   for (const { row, soleLifterId } of changed) await ctx.db.patch(row._id, { soleLifterId });

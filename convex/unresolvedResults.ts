@@ -14,6 +14,7 @@ import { fitsDivision, liftersForResult } from './lib/lifters';
 import { eventResultDocs } from './lib/meetReads';
 import { normalizeName } from './lib/names';
 import { AMBIGUOUS_RESULTS_STEPS, editionItRepeats, resultKey, sameResultValues, saysNameShared, unresolvedResult, type ResultValues } from './lib/results';
+import { isSuppressed, resultPerson, suppressedAthletes } from './lib/suppression';
 import { RESULT_COLUMNS } from './lib/shrinkGuard';
 
 export const UNRESOLVED_PAGE_ROWS = 1000;
@@ -104,6 +105,9 @@ export const match = internalMutation({
   handler: async (ctx, { resultId, to }): Promise<{ matched: string | null }> => {
     const row = await resultToSettle(ctx, resultId);
     if (row.identityConflict === 'unmatched') throw new Error(`the source no longer lists result ${resultId}: remove it with unresolvedResults:remove, or read its meet again`);
+    const suppressed = await suppressedAthletes(ctx);
+    const target = to === 'name' || to === 'undecided' ? undefined : to;
+    if (isSuppressed(suppressed, { ...resultPerson(row), athleteId: target })) throw new Error('Cannot assign a result to a suppressed athlete');
     if (to === 'undecided') {
       await ctx.db.patch(row._id, { lifterId: undefined, lifterMatch: undefined, soleLifterId: undefined, identityConflict: 'reopened', nameShared: saysNameShared(row) || undefined });
       await queueRelink(ctx, normalizeName(row.name));

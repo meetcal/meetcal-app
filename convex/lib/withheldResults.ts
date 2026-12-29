@@ -6,7 +6,7 @@ import { readAll, WITHHELD_RESULTS_OF_EVENT_MAX, WITHHELD_RESULTS_OF_NAME_MAX } 
 import { DAY_MS, sameEditionDates } from './dates';
 import { groupBy } from './groupBy';
 import { canonicalJson } from './json';
-import { isSport80Result, linkFor, type LifterFacts, type SourceHistories } from './lifters';
+import { isSport80Result, linkFor, sharedByHand, soleLifterIds, type LifterFacts, type SourceHistories } from './lifters';
 import { eventResultDocs } from './meetReads';
 import { namesOfLifter } from './lifterCandidates';
 import { lifterById } from './lifterHistory';
@@ -121,17 +121,32 @@ type Sorted = { released: { held: WithheldResult; owner: string | undefined }[];
 const confirmedLink = (row: SourceRow, lifters: readonly LifterFacts[], sources: SourceHistories | null) =>
   linkFor({ ...row, identityConflict: 'waiting' }, lifters, sources);
 
+export const sourceFieldsOf = ({ _id, _creationTime, lifterId, lifterMatch, soleLifterId, identityConflict, handMatched, nameShared, nameKey, legacyId, ...fields }: Doc<'lifting_results'>) => fields;
+
 export function linksForStoredResults(suppressed: readonly SuppressedAthlete[], rows: Doc<'lifting_results'>[], lifters: readonly LifterFacts[], sources: SourceHistories | null) {
   const eligible: Doc<'lifting_results'>[] = [];
+  const removed: Doc<'lifting_results'>[] = [];
+  const waiting: SourceRow[] = [];
   const fitted = [];
   for (const row of rows) {
     const standing = suppressed.length === 0 ? 'shown' : standingOf(suppressed, resultPerson(row));
-    if (standing === 'suppressed') continue;
-    eligible.push(row);
     const confirm = standing === 'maybe-namesake' && listedInSource(row);
-    fitted.push(confirm ? confirmedLink(row, lifters, sources) : linkFor(row, lifters, sources));
+    const link = confirm ? confirmedLink(row, lifters, sources) : linkFor(row, lifters, sources);
+    const next = link?.lifterId === row.lifterId || suppressed.length === 0 ? standing : standingOf(suppressed, { ...resultPerson(row), athleteId: link?.lifterId });
+    const hold = next === 'maybe-namesake' && listedInSource(row) && isSport80Result(row);
+    if (standing === 'suppressed' || next === 'suppressed' || hold) {
+      removed.push(row);
+      if (standing !== 'suppressed' && hold) waiting.push(sourceFieldsOf(row));
+      continue;
+    }
+    eligible.push(row);
+    fitted.push(link);
   }
-  return { eligible, fitted };
+  const relinked = eligible.map((row, index) => ({ ...row, lifterId: fitted[index]?.lifterId, lifterMatch: fitted[index]?.lifterMatch }));
+  const asked = eligible.map((row, index) => fitted[index]?.lifterMatch === 'fit' && !isSport80Result(row) && fitted[index]?.lifterId !== row.lifterId && sharedByHand(row, relinked));
+  const links = fitted.map((link, index) => (asked[index] ? null : link));
+  const soles = soleLifterIds(relinked, links.map((link) => link?.lifterId), lifters);
+  return { eligible, links, asked, soles, removed, waiting };
 }
 
 export async function sortWithheld(ctx: QueryCtx, withheld: readonly WithheldResult[], lifters: readonly LifterFacts[], sources: SourceHistories | null): Promise<Sorted> {

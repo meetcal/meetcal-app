@@ -12,7 +12,7 @@ import { lifterById, membershipsOfLifter } from './lib/lifterHistory';
 import { normalizeName } from './lib/names';
 import { normalizeGender } from './lib/normalize';
 import { athleteOf, entrantReader, isSuppressed, personOfKey, rankingPerson, resultPerson, shownEdits, standingOf, suppressedAthletes, suppressedEntrants, suppressedHolders, suppressionNameKey, type ListedAthlete, type SuppressedAthlete } from './lib/suppression';
-import { awaitsItsPerson, withholdResults } from './lib/withheldResults';
+import { awaitsItsPerson, sourceFieldsOf, withholdResults } from './lib/withheldResults';
 import { suppressedAthleteFields } from './schema';
 
 const REMOVAL_BATCH = 50;
@@ -111,8 +111,6 @@ const editSweep = {
     for (const row of rows) await ctx.db.patch(row._id, { edits: await editsKept(ctx, suppressed, row, entrantsOf) });
   },
 };
-
-const sourceFieldsOf = ({ _id, _creationTime, lifterId, lifterMatch, soleLifterId, identityConflict, handMatched, nameShared, nameKey, legacyId, ...fields }: Doc<'lifting_results'>) => fields;
 
 const SWEEPS: { [Table in SweptTable]: Sweep<Table> } = {
   sport80_entrants: {

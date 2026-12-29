@@ -7,6 +7,7 @@ import { isSuppressed, type SuppressedAthlete } from '../convex/lib/suppression'
 import { WITHHELD_FOR_MS } from '../convex/lib/withheldResults';
 import { liftersByName } from '../convex/lifters';
 import schema from '../convex/schema';
+import { match } from '../convex/unresolvedResults';
 import type { MutationCtx } from '../convex/_generated/server';
 import { fakeMutationCtx, handlerOf } from './support/fakeDb';
 
@@ -269,7 +270,28 @@ describe('results Sport80 lists under a name several athletes share', () => {
     expect(rows('withheld_results')).toMatchObject([{ row: result('Jane Doe') }]);
   });
 
-  it('leaves a suppressed identity in place for the removal sweep even under an unknown spelling', async () => {
+  it('removes a result when history identifies the suppressed owner after the sweep passed it', async () => {
+    const stored = storedResult('Jane Doe', { lifterId: '777', lifterMatch: 'history', bodyWeight: 46 });
+    const { ctx, docs, rows } = fakeMutationCtx({
+      suppressed_athletes: listed, lifting_results: [stored], lifters: [namesake, { ...namesake, athleteId: '501' }],
+    });
+    const page = await run<{ ids: string[] }>(suppression.foundPage, ctx, { table: 'lifting_results', suppressed: listed, cursor: null });
+    expect(page.ids).toEqual([]);
+    const histories = [{ athleteId: '777', results: [source({ ...stored, bodyWeight: 47 })] }, { athleteId: '501', results: [source(stored)] }];
+    await run(linkLifterResults, ctx, { names: [{ nameKey: 'jane doe', histories }] });
+    await run(suppression.removeRows, ctx, { table: 'lifters', suppressed: listed, ids: docs('lifters').map((row) => row._id) });
+    await link(ctx, [result('Jane Doe', { bodyWeight: 47 })]);
+    expect(rows('lifting_results')).toEqual([]);
+    expect(rows('withheld_results')).toEqual([]);
+    expect(rows('athlete_history').some((row) => String(row.json).includes('501'))).toBe(false);
+  });
+
+  it('does not let a manual match assign a result to a suppressed athlete pending removal', async () => {
+    const { ctx, docs } = fakeMutationCtx({ suppressed_athletes: listed, lifters: [{ ...namesake, athleteId: '501' }], lifting_results: [storedResult('Jane Doe')] });
+    await expect(run(match, ctx, { resultId: docs('lifting_results')[0]?._id, to: '501' })).rejects.toThrow('suppressed');
+  });
+
+  it('keeps a result under an unknown spelling out when a suppressed identity is relinked', async () => {
     const old = storedResult('Jane Smith', { lifterId: '501', lifterMatch: 'history' });
     const { ctx, rows } = fakeMutationCtx({ suppressed_athletes: listed, lifting_results: [old] });
     await run(linkLifterResults, ctx, { names: [{ nameKey: 'jane smith' }] });
