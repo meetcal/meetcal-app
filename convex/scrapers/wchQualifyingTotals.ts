@@ -19,7 +19,8 @@ import {
   type QualifyingTotalSet,
 } from './parse/wchQualifyingTotals';
 import { nationalMarkerSets, WCH_2027_MARKERS } from './parse/wchStandards';
-import { mastersChampionshipUrl, mastersTotalsUrl, parseMastersTotals, WCHM_HOME } from './parse/wchMastersTotals';
+import { mastersChampionshipUrl, mastersTotalsUrl, parseMastersTotals } from './parse/wchMastersTotals';
+import { WCHM_HOME } from './parse/wchmHome';
 
 const WCH_TIME_ZONE = 'America/Toronto';
 

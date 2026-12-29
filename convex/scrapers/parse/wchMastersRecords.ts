@@ -27,7 +27,7 @@ export function mastersGroup(ageGroup: string): RecordGroup | null {
 function recordsTable(html: string): { columns: Map<Column, number>; width: number; rows: HTMLElement[] } {
   const tables = parseHtml(html)
     .querySelectorAll('table')
-    .map((table) => ({ table, headers: table.querySelectorAll('thead th').map((th) => foldedText(th.text)) }))
+    .map((table) => ({ table, headers: table.querySelectorAll('thead th').map((th) => foldedText(th.text).replaceAll(' ', '')) }))
     .filter(({ headers }) => COLUMNS.every((column) => headers.includes(column)));
   const [found, ...others] = tables;
   if (!found || others.length) throw new Error(`wch-records: expected one masters records table on the page, found ${tables.length}`);

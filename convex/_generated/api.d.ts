@@ -229,6 +229,7 @@ import type * as scrapers_parse_wchQualifyingTotals from "../scrapers/parse/wchQ
 import type * as scrapers_parse_wchRecords from "../scrapers/parse/wchRecords.js";
 import type * as scrapers_parse_wchResults from "../scrapers/parse/wchResults.js";
 import type * as scrapers_parse_wchStandards from "../scrapers/parse/wchStandards.js";
+import type * as scrapers_parse_wchmHome from "../scrapers/parse/wchmHome.js";
 import type * as scrapers_parse_wso_common from "../scrapers/parse/wso/common.js";
 import type * as scrapers_parse_wso_flat from "../scrapers/parse/wso/flat.js";
 import type * as scrapers_parse_wso_illinois from "../scrapers/parse/wso/illinois.js";
@@ -498,6 +499,7 @@ declare const fullApi: ApiFromModules<{
   "scrapers/parse/wchRecords": typeof scrapers_parse_wchRecords;
   "scrapers/parse/wchResults": typeof scrapers_parse_wchResults;
   "scrapers/parse/wchStandards": typeof scrapers_parse_wchStandards;
+  "scrapers/parse/wchmHome": typeof scrapers_parse_wchmHome;
   "scrapers/parse/wso/common": typeof scrapers_parse_wso_common;
   "scrapers/parse/wso/flat": typeof scrapers_parse_wso_flat;
   "scrapers/parse/wso/illinois": typeof scrapers_parse_wso_illinois;

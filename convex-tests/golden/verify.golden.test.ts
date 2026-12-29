@@ -3,6 +3,7 @@ import { describe, expect, it, onTestFinished, vi } from 'vitest';
 
 import { isRecord } from '../../convex/lib/json';
 import { WATCHED_PAGES } from '../../convex/scrapers/parse/watchedPages';
+import { WCHM_HOME } from '../../convex/scrapers/parse/wchmHome';
 import { attempt, ScriptError } from '../../scripts/effects/script-error';
 import { documentsOf } from '../../scripts/verify-scrapers/documents';
 import { loadGolden } from '../../scripts/verify-scrapers/golden';
@@ -88,13 +89,19 @@ describe('a run that read less than it should', () => {
     expect(report.checks[0]).toMatchObject({ severity: 'error', kind: 'nothing-read' });
   });
 
-  it('is not clean when the page that links the qualifying totals file has moved', async () => {
-    vi.useFakeTimers({ toFake: ['Date'], now: Date.parse(loadGolden('wch-masters-totals').recordedAt) });
+  it('is not clean when the page that links the qualifying totals file, or the homepage that leads to it, has moved', async () => {
+    const golden = loadGolden('wch-masters-totals');
+    vi.useFakeTimers({ toFake: ['Date'], now: Date.parse(golden.recordedAt) });
     onTestFinished(() => void vi.useRealTimers());
     const { rows } = await goldenRows('wch-masters-totals');
+    const replay = replayTransport(golden.exchanges);
     const moved: Transport = () => Effect.succeed({ status: 200, contentType: 'text/html', body: new TextEncoder().encode('<html><body>We have moved</body></html>') });
-    const { report } = await Effect.runPromise(verifyJob('wch-masters-totals', verifyOptions({ qualifying_totals: rows.qualifying_totals?.after }, moved)));
-    expect(report.checks).toContainEqual(expect.objectContaining({ severity: 'error', kind: 'nothing-read', message: expect.stringContaining('holds 208 of its rows') }));
+    const checksWith = async (transport: Transport) =>
+      (await Effect.runPromise(verifyJob('wch-masters-totals', verifyOptions({ qualifying_totals: rows.qualifying_totals?.after }, transport)))).report.checks;
+    expect(await checksWith((request) => (request.url === WCHM_HOME ? replay : moved)(request))).toContainEqual(
+      expect.objectContaining({ severity: 'error', kind: 'nothing-read', message: expect.stringContaining('holds 208 of its rows') }),
+    );
+    expect(await checksWith(moved)).toContainEqual(expect.objectContaining({ severity: 'error', message: expect.stringContaining('lists no upcoming competitions') }));
   });
 
   it('is not clean when a stored start list is empty at the source', async () => {

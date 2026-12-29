@@ -1,4 +1,7 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { unifiedDiff } from '../../convex/scrapers/lib/diff';
+import { wchmCompetitionLines } from '../../convex/scrapers/parse/wchmHome';
 import { pageChange, pageText, WATCHED_PAGES } from '../../convex/scrapers/parse/watchedPages';
 
 describe('urlwatch', () => {
@@ -82,7 +85,7 @@ describe('urlwatch', () => {
     const wch = WATCHED_PAGES.filter((page) => /weightliftingcanada\.ca|wchm\.ca/.test(page.url));
     expect(wch.map((page) => [page.url, page.selector, page.pdfLinks])).toEqual([
       ['https://weightliftingcanada.ca/resources/qualifying-standards-for-international-events/', '.resources-page__content', true],
-      ['https://wchm.ca/', '.wchm-event-name', undefined],
+      ['https://wchm.ca/', wchmCompetitionLines, undefined],
     ]);
     const html = `<header><a href="/menu.pdf">Menu</a></header>
       <div class="entry-content"><h3>Qualifying Totals</h3><p><a href="https://wchm.ca/wp-content/uploads/2026/08/2027-Canadian-Masters-Qualifying-Totals-EN-rev3.pdf">Qualification Totals</a></p></div>`;
@@ -91,6 +94,19 @@ describe('urlwatch', () => {
       'Qualification Totals',
       'PDF: https://wchm.ca/wp-content/uploads/2026/08/2027-Canadian-Masters-Qualifying-Totals-EN-rev3.pdf',
     ]);
+  });
+
+  it('reads the name and dates of each upcoming competition on the WCHM homepage', () => {
+    const home = readFileSync(join(__dirname, 'fixtures/wchm-home-20261229.html'), 'utf8');
+    expect(pageText(home, wchmCompetitionLines).split('\n')).toEqual([
+      'Canadian Masters Weightlifting Championships: June 18–20, 2027',
+      'IMWA World Masters Championships and World Masters Games: May 17–25 2027',
+      'Pan American Weightlifting Championships: July 15–18 2027',
+      'IMWA World Masters Championships: Jul 31–Aug 8 2028',
+    ]);
+    expect(pageText('<section class="ev"><div class="home"><h3>Masters Cup</h3></div></section>', wchmCompetitionLines)).toBe('Masters Cup');
+    expect(() => pageText(home.replace('class="ev"', 'class="events"'), wchmCompetitionLines)).toThrow('lists no upcoming competitions');
+    expect(() => pageText(home.replaceAll('class="nm"', 'class="title"'), wchmCompetitionLines)).toThrow('without a readable name');
   });
 
   it('diffs line by line with three lines of context, removals first', () => {
