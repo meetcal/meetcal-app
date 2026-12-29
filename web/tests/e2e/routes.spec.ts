@@ -219,14 +219,18 @@ test("starting the app leaves one title, one footer, one main heading and one co
   }
 });
 
-test("moving to another page inside the app drops the structured data of the page it left", async ({ page }) => {
+test("structured data follows internal navigation and Back", async ({ page }) => {
   const served = await readFile("dist/seo/features.html", "utf8");
   await page.route((url) => url.pathname === "/features", (route) => route.fulfill({ contentType: "text/html", body: served }));
   await openApp(page, "/features");
-  await expect(page.locator('script[type="application/ld+json"]')).toHaveCount(1);
+  const data = page.locator('script[type="application/ld+json"]');
+  const original = await data.textContent();
+  expect(original).toContain("MobileApplication");
   await page.locator("footer").getByRole("link", { name: "Privacy Policy" }).click();
   await expect(page).toHaveTitle(/Privacy Policy/);
-  await expect(page.locator('script[type="application/ld+json"]')).toHaveCount(0);
+  await expect(data).toHaveText((await readFile("shells/privacy.jsonld", "utf8")).trim());
+  await page.goBack();
+  await expect(data).toHaveText(original ?? "");
 });
 
 test("a signed-out visitor learns before the gate what competition data needs and costs", async ({ page }) => {

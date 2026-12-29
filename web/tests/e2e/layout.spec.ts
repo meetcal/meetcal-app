@@ -165,6 +165,8 @@ test("the competition data menu closes after one of its pages is opened", async 
   const navigation = page.getByRole("navigation", { name: "Primary navigation" });
   const wrapped = navigation.locator('.nav-menu-panel a[href="/wrapped"]');
   await navigation.getByRole("link", { name: "Competition Data" }).hover();
+  await expect(navigation.getByText(/sign-in and a subscription/)).toBeVisible();
+  await expect(navigation.getByRole("link", { name: "Plans and Prices" })).toHaveAttribute("href", "/pricing");
   await expect(wrapped).toBeVisible();
   await wrapped.click();
   await expect(page).toHaveURL(/\/wrapped$/);
@@ -184,6 +186,8 @@ test("mobile navigation opens and supports internal navigation", async ({ page, 
   await expect(page.getByRole("navigation", { name: "Primary navigation" })).toBeHidden();
   const menu = page.locator("details.mobile-nav");
   await menu.locator("summary").click();
+  await expect(menu.getByText(/sign-in and a subscription/)).toBeVisible();
+  await expect(menu.getByRole("link", { name: "Plans and Prices" })).toHaveAttribute("href", "/pricing");
   await expect(page.getByRole("navigation", { name: "Mobile navigation" })).toBeVisible();
   await expect(page.getByRole("navigation", { name: "Mobile navigation" }).getByRole("link", { name: "War Games" })).toHaveAttribute("href", "https://wargames.meetcal.app");
   await expect(page.getByRole("navigation", { name: "Mobile navigation" }).getByRole("link", { name: "Atlas" })).toHaveAttribute("href", "https://atlas.meetcal.app/?utm_source=meetcal&utm_medium=web_header");

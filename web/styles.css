@@ -450,6 +450,21 @@ a {
     border-top: 1px solid var(--border);
 }
 
+.nav-access {
+    max-width: 18rem;
+    padding: 8px 10px;
+    color: var(--text-secondary);
+    font-size: 0.875rem;
+    line-height: 1.4;
+    white-space: normal;
+}
+
+.mobile-nav-panel,
+.nav-menu-panel {
+    max-height: calc(100dvh - 100px);
+    overflow-y: auto;
+}
+
 .nav-menu {
     position: relative;
 }

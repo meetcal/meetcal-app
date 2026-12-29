@@ -117,6 +117,38 @@ else afterFirstPaint(startApp);
 EOF
 cat "${web_dir}/scripts/products-menu.js" >> "${dist_dir}/app-bootstrap.js"
 
+if [[ "${app}" == "meetcal-web" ]]; then
+  {
+    echo 'const graphs = {'
+    while IFS='|' read -r stem path _; do
+      [[ -n "${path}" && "${stem}" != "${schedule_builder_stem}" ]] || continue
+      printf '"%s":' "${path}"
+      cat "${shells_dir}/${stem}.jsonld"
+      echo ','
+    done < "${shells_dir}/routes.txt"
+    cat <<'EOF'
+};
+const pageUrl = document.getElementById("meta-og-url");
+let currentPath = new URL(pageUrl.content).pathname;
+new MutationObserver(() => {
+  const path = new URL(pageUrl.content).pathname;
+  if (path === currentPath) return;
+  currentPath = path;
+  const existing = document.getElementById("structured-data");
+  if (!graphs[path]) {
+    existing?.remove();
+    return;
+  }
+  const script = existing ?? document.createElement("script");
+  script.id = "structured-data";
+  script.type = "application/ld+json";
+  script.textContent = JSON.stringify(graphs[path]);
+  if (!existing) document.head.append(script);
+}).observe(pageUrl, { attributes: true, attributeFilter: ["content"] });
+EOF
+  } >> "${dist_dir}/app-bootstrap.js"
+fi
+
 if [[ -n "${POSTHOG_API_KEY:-}" ]]; then
   if [[ ! "${POSTHOG_API_KEY}" =~ ^phc_[A-Za-z0-9_-]+$ ]]; then
     echo "POSTHOG_API_KEY must be a public PostHog project token" >&2

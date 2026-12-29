@@ -95,7 +95,7 @@ pub fn TermsOfUse() -> impl IntoView {
 
                     <h2>"8. Subscriptions, Cancellation, and Refunds"</h2>
 
-                    <p>"MeetCal offers a free version and monthly and yearly subscriptions. New purchases are made in the MeetCal mobile app through the Apple App Store or Google Play. The price, currency, and any taxes are shown before you buy. If you already have a quarterly subscription or a lifetime purchase, these Terms also apply to it."</p>
+                    <p>"MeetCal offers a free version and paid subscriptions. Available plans depend on your app store. New purchases are made in the MeetCal mobile app through the Apple App Store or Google Play. The price, currency, and any taxes are shown before you buy. These Terms also apply to existing lifetime purchases."</p>
 
                     <p>
                         <strong>"A subscription automatically renews at the end of each billing period, which is one month, three months, or one year depending on your plan, at the price shown at purchase, and your app store account will be charged, unless you cancel before the renewal."</strong>

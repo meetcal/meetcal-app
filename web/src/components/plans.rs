@@ -1,3 +1,4 @@
+pub const WEB_ACCESS: &str = "Competition data needs a MeetCal sign-in and a subscription. Athlete Wrapped and Schedule Builder are free.";
 pub const CURRENCY: &str = "USD";
 pub const MANAGED_IN_THE_APP: &str =
     "Subscriptions are created and managed only in the mobile app.";

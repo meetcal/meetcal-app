@@ -160,12 +160,11 @@ fn data_page_metadata(page: &DataPageLink) -> PageMetadata {
 pub fn RouteMetadata() -> impl IntoView {
     let location = use_location();
 
-    Effect::new(move |served: Option<String>| {
+    Effect::new(move |_| {
         let path = location.pathname.get();
-        let served = served.unwrap_or_else(|| path.clone());
         let metadata = metadata_for_path(&path);
         let Some(document) = web_sys::window().and_then(|window| window.document()) else {
-            return served;
+            return;
         };
 
         document.set_title(metadata.title);
@@ -186,18 +185,13 @@ pub fn RouteMetadata() -> impl IntoView {
 
         let canonical = format!("{SITE_URL}{path}");
         set_canonical_link(&document, metadata.canonical.then_some(canonical.as_str()));
-        if path != served {
-            remove_structured_data(&document);
-        }
         set_content(&document, "meta-og-url", &canonical);
-        served
     });
 
     view! { <></> }
 }
 
 const CANONICAL_ID: &str = "canonical-url";
-const STRUCTURED_DATA_ID: &str = "structured-data";
 
 fn set_canonical_link(document: &web_sys::Document, href: Option<&str>) {
     let existing = document.get_element_by_id(CANONICAL_ID);
@@ -234,12 +228,6 @@ fn set_content(document: &web_sys::Document, id: &str, value: &str) {
 fn set_attribute(document: &web_sys::Document, id: &str, attribute: &str, value: &str) {
     if let Some(element) = document.get_element_by_id(id) {
         let _ = element.set_attribute(attribute, value);
-    }
-}
-
-fn remove_structured_data(document: &web_sys::Document) {
-    if let Some(data) = document.get_element_by_id(STRUCTURED_DATA_ID) {
-        data.remove();
     }
 }
 
@@ -285,6 +273,13 @@ mod tests {
                 TITLE_LENGTHS.contains(&title.chars().count()),
                 "{path}: {title}"
             );
+        }
+    }
+
+    #[test]
+    fn every_page_title_names_meetcal() {
+        for path in shell_paths() {
+            let title = metadata_for_path(path).title;
             assert!(title.contains("MeetCal"), "{path}: {title}");
         }
     }

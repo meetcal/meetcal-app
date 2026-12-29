@@ -449,9 +449,9 @@ Each route needs a document that search engines and link previews can read befor
   application for `/wrapped` and `/schedule-builder`, and breadcrumbs on every page below the home
   page. The offers read `PLANS` in `src/components/plans.rs`, as `/pricing` does: the free membership
   and the US prices of the plans each platform's published RevenueCat paywall sells. A page out of the
-  index has only its breadcrumbs. JSON-LD is data, not script, so the CSP needs no hash for it. It is only in the
-  documents, not in the Wasm: search engines read each page's own document, and `RouteMetadata`
-  removes it when a visitor moves on to another page inside the app.
+  index has only its breadcrumbs. JSON-LD is data, not script, so the CSP needs no hash for it. Each document
+  carries its own graph. The site bootstrap reads the same generated graphs at build time and
+  updates the script when `RouteMetadata` changes the page URL, including on Back and Forward.
 - `public/sitemap.xml` lists exactly the pages that may be indexed (a test compares them) with the day
   each one's content last changed; `UPDATE_SHELLS=1 cargo test --test shells` dates a page whose
   `<main>` it rewrote.

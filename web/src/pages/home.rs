@@ -1,4 +1,5 @@
 use crate::components::feature::FeatureSection;
+use crate::components::plans::WEB_ACCESS;
 use crate::components::store_links::{APP_STORE_URL, PLAY_STORE_URL, StoreLinks};
 use crate::routes::PRICING_PATH;
 use crate::shared::send::{Leaving, Send};
@@ -83,7 +84,7 @@ pub fn InteractionSection() -> impl IntoView {
                     <p class="interaction-label">"The web"</p>
                     <h3>"Explore from Any Browser"</h3>
                     <p>"Look up qualifying totals, standards, results, rankings, and records with nothing to install."</p>
-                    <p>"Competition data needs a MeetCal sign-in and a subscription. Athlete Wrapped and Schedule Builder are free."</p>
+                    <p>{WEB_ACCESS}</p>
                     <div class="interaction-links">
                         <A href="/comp-data" attr:class="interaction-link">"Explore Competition Data" <span aria-hidden="true">"→"</span></A>
                         <A href=PRICING_PATH attr:class="interaction-link">"See Plans and Prices" <span aria-hidden="true">"→"</span></A>
