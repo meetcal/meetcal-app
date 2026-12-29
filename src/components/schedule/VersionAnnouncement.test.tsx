@@ -1,5 +1,5 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import { Modal } from "react-native";
+import { Modal, Text } from "react-native";
 import { act, type ReactTestRenderer } from "react-test-renderer";
 
 import { VersionAnnouncement, versionAnnouncementReset } from "@/components/schedule/VersionAnnouncement";
@@ -11,7 +11,7 @@ import { failNextWriteOf, holdNextRead } from "@/test-support/stored";
 
 jest.mock("@/config/version-announcements", () => ({
   ...jest.requireActual<typeof import("@/config/version-announcements")>("@/config/version-announcements"),
-  getAnnouncementForVersion: () => ({ title: "What's New", message: "Better" }),
+  CURRENT_VERSION: "6.5.0",
 }));
 
 const isShown = (tree: ReactTestRenderer) => tree.root.findAllByType(Modal).some((modal) => modal.props.visible);
@@ -31,6 +31,13 @@ describe("VersionAnnouncement", () => {
   beforeEach(async () => {
     await AsyncStorage.clear();
     await promised(versionAnnouncementReset);
+  });
+
+  it("renders the 6.5.0 features without an empty introduction", async () => {
+    const tree = await mount();
+    const labels = tree.root.findAllByType(Text).map((node) => node.props.children);
+    expect(labels).toContain("Share your year in weightlifting with illustrated Wrapped stories.");
+    expect(labels).not.toContain(undefined);
   });
 
   it("shows once, on one screen, and is remembered as seen when closed", async () => {
