@@ -6,7 +6,7 @@ import { readAll, WITHHELD_RESULTS_OF_EVENT_MAX, WITHHELD_RESULTS_OF_NAME_MAX } 
 import { DAY_MS, sameEditionDates } from './dates';
 import { groupBy } from './groupBy';
 import { canonicalJson } from './json';
-import { isSport80Result, linkFor, sharedByHand, soleLifterIds, type LifterFacts, type SourceHistories } from './lifters';
+import { isSport80Result, linkFor, sharedByHand, soleLifterIds, type LifterFacts, type LifterLink, type SourceHistories } from './lifters';
 import { eventResultDocs } from './meetReads';
 import { namesOfLifter } from './lifterCandidates';
 import { lifterById } from './lifterHistory';
@@ -127,7 +127,7 @@ export function linksForStoredResults(suppressed: readonly SuppressedAthlete[], 
   const eligible: Doc<'lifting_results'>[] = [];
   const removed: Doc<'lifting_results'>[] = [];
   const waiting: SourceRow[] = [];
-  const fitted = [];
+  const fitted: LifterLink[] = [];
   for (const row of rows) {
     const standing = suppressed.length === 0 ? 'shown' : standingOf(suppressed, resultPerson(row));
     const confirm = standing === 'maybe-namesake' && listedInSource(row);
