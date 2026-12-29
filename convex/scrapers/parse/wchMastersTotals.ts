@@ -26,14 +26,10 @@ function onlyOfficialLink(hrefs: readonly string[], base: string, isExpected: (u
 }
 
 export function mastersChampionshipUrl(html: string, year: number): string | null {
-  const links: string[] = [];
-  for (const { name, dates, href } of upcomingWchmCompetitions(html)) {
-    if (!CHAMPIONSHIPS.test(name) || href === null) continue;
-    const listedYear = yearOf(name) ?? yearOf(dates);
-    if (listedYear === null) throw new Error(`wch-masters-totals: the homepage links ${name} without a year`);
-    if (listedYear === year) links.push(href);
-  }
-  return onlyOfficialLink(links, WCHM_HOME);
+  const linked = upcomingWchmCompetitions(html).flatMap(({ name, dates, href }) => (CHAMPIONSHIPS.test(name) && href !== null ? [{ href, year: yearOf(name) ?? yearOf(dates) }] : []));
+  const wanted = linked.filter((championships) => championships.year === year);
+  if (!wanted.length && linked.some((championships) => championships.year === null)) throw new Error('wch-masters-totals: the homepage links the championships without a year');
+  return onlyOfficialLink(wanted.map(({ href }) => href), WCHM_HOME);
 }
 
 export function mastersTotalsUrl(html: string, event: string): string | null {

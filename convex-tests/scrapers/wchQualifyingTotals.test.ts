@@ -238,6 +238,8 @@ describe('WCH Masters qualifying totals', () => {
     const undated = home.replace('June 18–20, 2027', 'June 18–20');
     expect(mastersChampionshipUrl(undated.replace('<h3>Canadian', '<h3>2027 Canadian'), 2027)).toBe(EVENT_2027);
     expect(() => mastersChampionshipUrl(undated, 2027)).toThrow('without a year');
+    const nextUndated = '<li><a href="/next/"><span class="dt">TBA</span><span class="nm"><strong>Canadian Masters Weightlifting Championships</strong></span></a></li></ul></section>';
+    expect(mastersChampionshipUrl(home.replace('</ul></section>', nextUndated), 2027)).toBe(EVENT_2027);
   });
   it('reads one page linked with and without www as one link', () => {
     const both = totalsLink + totalsLink.replace('/totals-', 'https://wchm.ca/totals-');
