@@ -98,7 +98,7 @@ export const forgetUnlisted = (ctx: MutationCtx, eventId: string, isListed: (row
 async function knownNamesakes(ctx: QueryCtx, suppressed: readonly SuppressedAthlete[], waiting: readonly SourceRow[]): Promise<Set<SourceRow>> {
   const known = new Set<SourceRow>();
   for (const [eventId, rows] of groupBy(waiting, (row) => row.eventId)) {
-    const stored = (await eventResultDocs(ctx, eventId)).filter((old) => (old.lifterId ?? old.soleLifterId) !== undefined && !isSuppressed(suppressed, resultPerson(old)));
+    const stored = (await eventResultDocs(ctx, eventId)).filter((old) => old.lifterId !== undefined && !isSuppressed(suppressed, resultPerson(old)));
     for (const row of rows) {
       const holdsPlaceAlone = !isSport80Result(row) && rows.filter((other) => samePlace(other, row)).length === 1;
       if (stored.some((old) => samePlace(old, row) && (holdsPlaceAlone || sameResultValues(old, row)))) known.add(row);

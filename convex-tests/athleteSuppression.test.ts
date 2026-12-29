@@ -213,6 +213,21 @@ describe('removing an athlete', () => {
     expect(hints).toEqual(expect.arrayContaining([`meet:${MEET}`, 'athlete:jane doe', 'name:Jane Doe', 'table:records', 'table:wso_records', 'table:intl_rankings', 'table:athletes']));
   });
 
+  it.each(['501', '777'])('withholds an inferred result when removing athlete %s until a history confirms ownership', async (athleteId) => {
+    const { ctx, rows } = await storedWorld();
+    const other = athleteId === '501' ? '777' : '501';
+    const unconfirmed = result('Jane Doe', { eventId: 'e2', meet: 'Another Open', date: '2026-05-01' });
+    await run(upsertLiftingResults, ctx, { rows: [unconfirmed] });
+    await run(linkLifterResults, ctx, { names: [{ nameKey: 'jane doe', histories: [{ athleteId: '501', results: [] }, { athleteId: '777', results: [result('Jane Doe')] }] }] });
+    expect(rows('lifting_results').find((row) => row.eventId === 'e2')).toMatchObject({ soleLifterId: '777' });
+    await run(suppression.removeAthlete, actionCtx(ctx), { names: ['Jane Doe'], athleteIds: [athleteId], dryRun: false });
+    expect(rows('withheld_results')).toMatchObject([{ row: unconfirmed }]);
+    await run(upsertLiftingResults, ctx, { rows: [unconfirmed] });
+    expect(rows('lifting_results').some((row) => row.eventId === 'e2')).toBe(false);
+    await run(linkLifterResults, ctx, { names: [{ nameKey: 'jane doe', histories: [{ athleteId: other, results: [unconfirmed] }] }] });
+    expect(rows('lifting_results').find((row) => row.eventId === 'e2')).toMatchObject({ lifterId: other, lifterMatch: 'history' });
+  });
+
   it('can be repeated: the entry stays single and a later sweep finds nothing', async () => {
     const { ctx, rows } = await storedWorld();
     const request = { names: ['Jane Doe'], athleteIds: ['501'], memberIds: ['1001'], gender: 'Women', birthYear: 2014, dryRun: false };
@@ -245,6 +260,11 @@ describe('results Sport80 lists under a name several athletes share', () => {
     await run(upsertLiftingResults, world.ctx, { rows: [result('Jane Doe')] });
     return world;
   }
+
+  it('does not confirm a re-import from an inferred owner before the removal sweep reaches it', async () => {
+    const { rows } = await withheldImport({ lifting_results: [storedResult('Jane Doe', { soleLifterId: '777' })] });
+    expect(rows('withheld_results')).toMatchObject([{ row: result('Jane Doe') }]);
+  });
 
   it('are kept aside, not lost, until Sport80 says whose they are', async () => {
     const { ctx, rows } = await withheldImport();

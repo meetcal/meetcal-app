@@ -64,11 +64,11 @@ export function kept<Row>(rows: readonly Row[], stays: (row: Row) => boolean, wh
   return staying;
 }
 
-type ResultRow = Pick<Doc<'lifting_results'>, 'name' | 'age' | 'date' | 'wchBirthYear'> & Partial<Pick<Doc<'lifting_results'>, 'lifterId' | 'soleLifterId'>>;
+type ResultRow = Pick<Doc<'lifting_results'>, 'name' | 'age' | 'date' | 'wchBirthYear' | 'lifterId'>;
 
 export const resultPerson = (row: ResultRow): Person => ({
   name: row.name,
-  athleteId: row.lifterId ?? row.soleLifterId,
+  athleteId: row.lifterId,
   birthYear: row.wchBirthYear,
   division: row.age,
   date: row.date,

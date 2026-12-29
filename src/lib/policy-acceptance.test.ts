@@ -98,6 +98,33 @@ it.each([400, 403])("drops an agreement the server answers with %s, which it alw
   expect(console.error).toHaveBeenCalled();
 });
 
+it("checks with the server when storage cannot be read and keeps another account's queued agreement", async () => {
+  await promised(agreed("bo"));
+  const read = jest.mocked(AsyncStorage.getItem);
+  const working = read.getMockImplementation();
+  read.mockRejectedValue(new Error("unreadable"));
+  try {
+    expect(await stillDue("ana")).toBe(true);
+    await promised(agreed("ana"));
+    expect(await stillDue("ana")).toBe(false);
+    expect(sent).toEqual([["token-ana", 1_000]]);
+  } finally {
+    read.mockImplementation(working);
+  }
+  expect(await waiting()).toEqual([{ acceptedAt: 1_000, userId: "bo" }]);
+});
+
+it("respects a queued agreement when only the cached answer is unreadable", async () => {
+  refusing(OFFLINE);
+  await promised(agreed("ana"));
+  const read = jest.mocked(AsyncStorage.getItem);
+  const working = read.getMockImplementation();
+  read.mockImplementationOnce(working).mockRejectedValueOnce(new Error("unreadable"));
+  expect(await stillDue("ana")).toBe(false);
+  expect(policyAcceptanceDue).not.toHaveBeenCalled();
+  expect(await waiting()).toEqual([{ acceptedAt: 1_000, userId: "ana" }]);
+});
+
 it("sends an agreement the device cannot hold straight to the server", async () => {
   fullDisk();
   expect(await stillDue("ana")).toBe(true);

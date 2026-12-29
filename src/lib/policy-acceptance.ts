@@ -46,6 +46,7 @@ const lastAnswerFor = (userId: string) =>
       const answer = parsed(raw);
       return isRecord(answer) && answer.userId === userId && typeof answer.isDue === 'boolean' ? answer.isDue : null;
     }),
+    Effect.catch(loggedAs(null, '[policies] could not read the last answer', 'warn')),
   );
 
 const answerForgotten = removeStored(ANSWER_KEY).pipe(Effect.catch(logged('[policies] could not forget the last answer', 'warn')));
@@ -89,10 +90,16 @@ const recordFor = Effect.fnUntraced(function* ({ userId, getToken }: SignedInUse
   yield* inTurn(storedAcceptances, toRecord.pipe(Effect.flatMap((waiting) => stored(waiting.filter((acceptance) => !isSent(acceptance))))));
 });
 
+const localAnswerFor = (userId: string) =>
+  Effect.all([lastAnswerFor(userId), waitingOf(userId)]).pipe(
+    Effect.map(([last, waiting]) => (waiting.length > 0 ? false : last)),
+    bugsAsFailures,
+    Effect.catch(loggedAs(null, '[policies] could not check pending agreements', 'warn')),
+  );
+
 const agreementIsDue = Effect.fnUntraced(function* ({ userId, accountCreatedAt, getToken }: SignedInUser) {
-  const last = yield* lastAnswerFor(userId);
+  const last = yield* localAnswerFor(userId);
   if (last === false) return false;
-  if ((yield* waitingOf(userId)).length > 0) return false;
   const isDue = yield* policyAcceptanceDue(yield* attempting(getToken), accountCreatedAt);
   if (isDue !== last) {
     yield* storeJson(ANSWER_KEY, { userId, isDue }).pipe(Effect.catch(logged('[policies] could not keep the answer', 'warn')));
@@ -100,12 +107,7 @@ const agreementIsDue = Effect.fnUntraced(function* ({ userId, accountCreatedAt, 
   return isDue;
 });
 
-export const agreementKnownDue = (userId: string) =>
-  Effect.all([lastAnswerFor(userId), waitingOf(userId)]).pipe(
-    Effect.map(([last, waiting]) => last === true && waiting.length === 0),
-    bugsAsFailures,
-    Effect.catch(loggedAs(false, '[policies] could not read the last answer', 'warn')),
-  );
+export const agreementKnownDue = (userId: string) => localAnswerFor(userId).pipe(Effect.map((last) => last === true));
 
 export const agreementStillDue = (user: SignedInUser) =>
   recordFor(user).pipe(
