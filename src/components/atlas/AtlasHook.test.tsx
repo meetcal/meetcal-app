@@ -9,7 +9,7 @@ jest.mock("@/lib/posthog", () => ({ posthog: { capture: jest.fn() } }));
 jest.mock("@/utils/openWebLink", () => ({ openWebLink: jest.fn(async () => undefined) }));
 
 const START_FREE_URL =
-  "https://atlas.meetcal.app/start?plan=free&utm_source=meetcal&utm_medium=app_coach_view&utm_campaign=atlas_coach_free&utm_content=meet-alpha";
+  "https://atlas.meetcal.app/?utm_source=meetcal&utm_medium=app_coach_view&utm_campaign=atlas_coach_free&utm_content=meet-alpha";
 
 function render(element: React.ReactElement): ReactTestRenderer {
   return renderTree(element);

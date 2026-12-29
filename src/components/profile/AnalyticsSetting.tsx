@@ -38,7 +38,6 @@ export function AnalyticsSetting() {
   return (
     <ProfileSwitchSetting
       label="Share Usage Analytics"
-      description="Send PostHog information about how you use the app on this device."
       value={isShared === true}
       onToggle={handleToggle}
       isLoading={isShared === null || isSaving}
