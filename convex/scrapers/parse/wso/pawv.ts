@@ -16,9 +16,6 @@ export const PAWV_TABS: PawvTab[] = [
   { gid: '846901037', gender: 'Women', base: 'Masters' },
 ];
 
-export const pawvCsvUrl = (publishedId: string, gid: string) =>
-  `https://docs.google.com/spreadsheets/d/e/${publishedId}/pub?gid=${gid}&single=true&output=csv`;
-
 export function pawvSection(header: string, base: PawvTab['base']): string | null {
   const text = header.trim();
   if (text.includes('13') && text.includes('Under')) return 'U13';

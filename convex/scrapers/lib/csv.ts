@@ -1,3 +1,5 @@
+export const sheetCsvUrl = (baseUrl: string, gid: string | number) => `${baseUrl}?gid=${gid}&single=true&output=csv`;
+
 export function parseCsv(text: string): string[][] {
   const rows: string[][] = [];
   let row: string[] = [];
