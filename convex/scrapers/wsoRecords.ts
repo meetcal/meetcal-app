@@ -13,7 +13,6 @@ import { pdfLines, pdfRunLines } from './lib/pdf';
 import {
   gidOf,
   gvizCsvByGid,
-  gvizCsvFirstTab,
   resolveTabs,
   sheetExportCsvByGid,
   sheetHtmlViewUrl,
@@ -26,7 +25,7 @@ import { carolinaLayout, floridaLayout, parseSideBySide, type SideBySide } from 
 import { consolidateRecords, NEW_JERSEY_TABS, parseNewJerseyTab } from './parse/wso/newJersey';
 import { parseTnkyTab, TNKY_SHEET_ID, tnkyTabs } from './parse/wso/tnky';
 import { OHIO_SHEET_ID, OHIO_TAB_GIDS, OHIO_TABS, parseOhioTab } from './parse/wso/ohio';
-import { PAWV_TABS, parsePawvTab, pawvCsvUrl } from './parse/wso/pawv';
+import { PAWV_TABS, parsePawvTab } from './parse/wso/pawv';
 import { illinoisPdfHref, parseIllinois } from './parse/wso/illinois';
 import { mountainSouthPdfUrls, parseMountainSouth } from './parse/wso/mountainSouth';
 import { newYorkPdfUrls, parseNewYork } from './parse/wso/newYork';
@@ -43,6 +42,7 @@ import {
 import { MISSOURI_VALLEY_URL, missouriValleyLines, parseMissouriValley } from './parse/wso/missouriValley';
 import { parseUsawTemplate } from './parse/wso/usawTemplate';
 import { FLAT_COLUMNS, parseFlatSheet, type FlatColumns } from './parse/wso/flat';
+import { sheetCsvUrl } from './lib/csv';
 import { runBudget } from './lib/budget';
 
 export const SHEET_CONCURRENCY = 4;
@@ -85,14 +85,6 @@ const flat = (
     const { ref, sheetId } = yield* parsing(() => ({ ref: flatTab(wso, sheetUrl, tab), sheetId: sheetIdOf(sheetUrl) }));
     const [csv] = yield* tabTexts(sheetId, [ref], { headers });
     return yield* parsing(() => parseFlatSheet(csv ?? '', wso, columns));
-  }),
-});
-
-const californiaSouth = (sheetUrl: string): WsoSource => ({
-  wso: 'California South',
-  scrape: Effect.gen(function* () {
-    const csv = yield* sheetText(yield* parsing(() => gvizCsvFirstTab(sheetIdOf(sheetUrl))));
-    return yield* parsing(() => parseFlatSheet(csv, 'California South', { ...FLAT_COLUMNS, record: 'WSO record' }));
   }),
 });
 
@@ -218,8 +210,8 @@ export const WSO_SOURCES: WsoSource[] = [
   {
     wso: 'Pennsylvania-West Virginia',
     scrape: Effect.gen(function* () {
-      const publishedId = '2PACX-1vR8exp9-mwi8dpkZa9-48G-CUVuZ5rAlpOYdMCiNMka25wZ6V2XPLurpgMDtyiarqnQxYrW6dWfQ042';
-      const texts = yield* sheetTexts(PAWV_TABS.map((tab) => pawvCsvUrl(publishedId, tab.gid)));
+      const baseUrl = 'https://docs.google.com/spreadsheets/d/e/2PACX-1vR8exp9-mwi8dpkZa9-48G-CUVuZ5rAlpOYdMCiNMka25wZ6V2XPLurpgMDtyiarqnQxYrW6dWfQ042/pub';
+      const texts = yield* sheetTexts(PAWV_TABS.map((tab) => sheetCsvUrl(baseUrl, tab.gid)));
       return yield* parsing(() =>
         everyPart('Pennsylvania-West Virginia', PAWV_TABS.map((tab, i) => parsePawvTab(texts[i] ?? '', 'Pennsylvania-West Virginia', tab)), (i) => `tab gid ${itemAt(PAWV_TABS, i).gid}`),
       );
@@ -267,7 +259,14 @@ export const WSO_SOURCES: WsoSource[] = [
     wso: 'Missouri Valley',
     scrape: pageText(MISSOURI_VALLEY_URL, { timeoutMs: SLOW_SITE_TIMEOUT_MS }).pipe(Effect.flatMap((html) => parsing(() => parseMissouriValley(missouriValleyLines(html))))),
   },
-  californiaSouth('https://docs.google.com/spreadsheets/d/1PHYJ-lhkXYMrQIIo6YaipePFxruSfbRw1TEUtIoknR0/edit?usp=sharing'),
+  {
+    wso: 'California South',
+    scrape: Effect.gen(function* () {
+      const baseUrl = 'https://docs.google.com/spreadsheets/d/e/2PACX-1vRW1MK5A2xQ0Od5qWG6qS2tzUBEa3GrCt75vhHXA4kS4QbPL9sH-ZfUu2kkygm56eS86GgPlK1vdJQQ/pub';
+      const csv = yield* sheetText(sheetCsvUrl(baseUrl, '589335192'));
+      return yield* parsing(() => parseFlatSheet(csv, 'California South', { ...FLAT_COLUMNS, record: 'WSO record' }));
+    }),
+  },
   {
     wso: 'Minnesota-Dakotas',
     scrape: sheetText('https://docs.google.com/spreadsheets/d/1tVJuneaIrPigqz5V9dLH9kKMbtU3sQC9/export?format=csv').pipe(Effect.flatMap((csv) => parsing(() => usawTemplate(csv, 'Minnesota-Dakotas')))),

@@ -35,7 +35,7 @@ export const WOMEN_SHEETS: [string, number][] = [
   ['Masters 80', 1803872396],
 ];
 
-export const sheetCsvUrl = (baseUrl: string, gid: number) => `${baseUrl}?gid=${gid}&single=true&output=csv`;
+export { sheetCsvUrl } from '../lib/csv';
 
 export function formatWeightClass(text: string): string | null {
   const match = /(\d+)(\+)?\s*kg/i.exec(text);
