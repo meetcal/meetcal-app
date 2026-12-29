@@ -823,8 +823,10 @@ select.data-filter {
     margin: 0 auto 28px;
 }
 
+.access-topic,
 .access-heading h1,
 .access-status h1 {
+    display: block;
     margin: 7px 0 10px;
     font-size: clamp(2rem, 5vw, 3.25rem);
     letter-spacing: -0.045em;

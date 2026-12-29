@@ -47,7 +47,7 @@ test("signed out, the code waits behind the sign-in, which returns to it", async
   const calls = await mockDeviceLogin(page);
 
   await page.goto("/link?code=WXYZ-BCDF");
-  await expect(page.getByRole("heading", { level: 1, name: "MeetCal CLI" })).toBeVisible();
+  await expect(page.locator(".access-topic")).toHaveText("MeetCal CLI");
   await expect.poll(async () => (await signInMounts()).length).toBeGreaterThan(0);
   const [options] = await signInMounts();
   expect(String(options.fallbackRedirectUrl)).toMatch(/\/link\?code=WXYZ-BCDF$/);
@@ -304,7 +304,7 @@ test("a failed sign-out of CLI logins is not sent again until Try Again", async 
 test("signed out, there is no sign-out of CLI logins to offer", async ({ page }) => {
   await mockAuth(page, { signedIn: false });
   await page.goto("/link?code=WXYZ-BCDF");
-  await expect(page.getByRole("heading", { level: 1, name: "MeetCal CLI" })).toBeVisible();
+  await expect(page.locator(".access-topic")).toHaveText("MeetCal CLI");
   await expect(page.getByRole("button", { name: "Sign Out All CLI Logins" })).toHaveCount(0);
 });
 

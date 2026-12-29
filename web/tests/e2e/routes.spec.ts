@@ -20,7 +20,8 @@ for (const [path, topic] of protectedDataRoutes) {
     await expect(page.locator("header.site-header")).toBeVisible();
     await expect(page.locator("footer.site-footer")).toBeVisible();
     await expect(page.getByText("Sign In to Continue")).toBeVisible();
-    await expect(page.getByRole("heading", { level: 1 })).toHaveText(topic);
+    await expect(page.locator(".access-topic")).toHaveText(topic);
+    await expect(page.locator("h1")).toHaveText("Sign in to MeetCal");
     await expect(page.getByText("This page needs a MeetCal account and a subscription.")).toBeVisible();
     await expect(page.locator("main").getByRole("link", { name: "See Plans and Prices" })).toHaveAttribute("href", "/pricing");
   });
@@ -32,7 +33,8 @@ for (const [path, heading] of signedInRoutes) {
     await page.goto(path);
     await expect(page.locator("header.site-header")).toBeVisible();
     await expect(page.locator("footer.site-footer")).toBeVisible();
-    await expect(page.getByRole("heading", { level: 1, name: heading })).toBeVisible();
+    await expect(page.locator(".access-topic")).toHaveText(heading);
+    await expect(page.locator("h1")).toHaveText("Sign in to MeetCal");
     await expect(page.locator(".access-requirements")).toHaveCount(0);
   });
 

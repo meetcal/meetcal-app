@@ -60,7 +60,10 @@ export async function mockAuth(
         Object.assign(window, { __userButtonOptions: options });
       },
       unmountUserButton: () => {},
-      mountSignIn: (_element: HTMLElement, options: Record<string, unknown>) => {
+      mountSignIn: (element: HTMLElement, options: Record<string, unknown>) => {
+        const title = document.createElement("h1");
+        title.textContent = "Sign in to MeetCal";
+        element.replaceChildren(title);
         mock.signInMounts.push(options);
       },
       unmountSignIn: () => {},

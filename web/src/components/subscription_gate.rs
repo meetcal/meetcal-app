@@ -228,13 +228,10 @@ pub fn SubscriptionGate(page: DataPageLink, children: ChildrenFn) -> impl IntoVi
             }.into_any(),
             AccessState::SignedOut => view! {
                 <AccessShell>
-                    <div class="access-heading">
-                        <p class="data-eyebrow">"Sign In to Continue"</p>
-                        <h1>{page.topic()}</h1>
+                    <ClerkSignIn topic=page.topic()>
                         <p>{page.intro}</p>
                         <p class="access-requirements">"This page needs a MeetCal account and a subscription. " <A href=PRICING_PATH>"See Plans and Prices"</A></p>
-                    </div>
-                    <ClerkSignIn />
+                    </ClerkSignIn>
                 </AccessShell>
             }.into_any(),
             AccessState::Paid => children().into_any(),
@@ -266,8 +263,15 @@ fn AccessShell(children: Children) -> impl IntoView {
 }
 
 #[component]
-pub fn ClerkSignIn() -> impl IntoView {
-    view! { <ClerkMount class="clerk-sign-in" mount=mount_clerk_sign_in unmount=unmount_clerk_sign_in /> }
+pub fn ClerkSignIn(topic: &'static str, children: Children) -> impl IntoView {
+    view! {
+        <div class="access-heading">
+            <p class="data-eyebrow">"Sign In to Continue"</p>
+            <strong class="access-topic">{topic}</strong>
+            {children()}
+        </div>
+        <ClerkMount class="clerk-sign-in" mount=mount_clerk_sign_in unmount=unmount_clerk_sign_in />
+    }
 }
 
 #[component]

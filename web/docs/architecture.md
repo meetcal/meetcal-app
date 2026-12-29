@@ -201,11 +201,9 @@ Clerk user changes, when a page opens after a refusal or an error, and in the ba
 page opens more than ten minutes after the last grant; that background check asks Convex only once
 the held pass has run out, and an error there keeps the open page.
 
-Signed out, the gate shows the page's topic as the page's only main heading, "Sign In to Continue"
-above it, and what the page needs, with a link to `/pricing`. Clerk's form brings a main heading of
-its own, which `src/auth_bridge.js` hides through Clerk's `appearance` on the start, password and
-email-code steps, where the form's subtitle says what to do. Other steps, such as a password reset,
-keep Clerk's heading because it carries their instruction.
+Signed out, the gate shows the topic, the access requirements and a link to `/pricing`.
+The gate, `/link` and `/submit-meet` share `ClerkSignIn`. It displays the topic in bold and leaves
+the single main heading to Clerk so each step keeps its instructions, including password resets.
 
 The gate decides what the page shows; Convex enforces the subscription through the pass, refusing
 a premium read without a current pass.

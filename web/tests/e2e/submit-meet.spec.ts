@@ -61,7 +61,8 @@ test("signed out, the page asks for sign-in instead of the form", async ({ page 
   const { calls } = await mockSubmissions(page);
 
   await page.goto("/submit-meet");
-  await expect(page.getByRole("heading", { level: 1, name: "Submit a Meet" })).toBeVisible();
+  await expect(page.locator(".access-topic")).toHaveText("Submit a Meet");
+  await expect(page.locator("h1")).toHaveText("Sign in to MeetCal");
   await expect.poll(async () => (await signInMounts()).length).toBeGreaterThan(0);
   await expect(page.getByLabel("Meet Name")).toHaveCount(0);
   await expect(page.locator(".access-requirements")).toHaveCount(0);
