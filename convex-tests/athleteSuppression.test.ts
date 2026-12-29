@@ -251,7 +251,7 @@ describe('removing an athlete', () => {
 
 describe('results Sport80 lists under a name several athletes share', () => {
   const namesake: Row = { athleteId: '777', name: 'Jane Doe', nameKey: 'jane doe', gender: 'Women', birthYear: 2014, seenAt: '2026-03-01' };
-  const source = ({ date, meet, age, snatchBest, cjBest, total }: Row) => ({ date, meet, age, snatchBest, cjBest, total });
+  const source = ({ date, meet, age, bodyWeight, snatchBest, cjBest, total }: Row) => ({ date, meet, age, bodyWeight, snatchBest, cjBest, total });
   const link = (ctx: unknown, listedFor777: Row[], dryRun = false) =>
     run(linkLifterResults, ctx, { dryRun, names: [{ nameKey: 'jane doe', histories: [{ athleteId: '777', results: listedFor777.map(source) }] }] });
 
@@ -261,9 +261,28 @@ describe('results Sport80 lists under a name several athletes share', () => {
     return world;
   }
 
-  it('does not confirm a re-import from an inferred owner before the removal sweep reaches it', async () => {
-    const { rows } = await withheldImport({ lifting_results: [storedResult('Jane Doe', { soleLifterId: '777' })] });
+  it('does not let a partial history match claim a re-import before the removal sweep reaches it', async () => {
+    const { ctx, rows } = await withheldImport({ lifting_results: [storedResult('Jane Doe', { soleLifterId: '777' })] });
+    await link(ctx, [result('Jane Doe', { bodyWeight: 47 })]);
+    await run(suppression.sweep, actionCtx(ctx), { dryRun: false });
+    expect(rows('lifting_results')).toEqual([]);
     expect(rows('withheld_results')).toMatchObject([{ row: result('Jane Doe') }]);
+  });
+
+  it('leaves a suppressed identity in place for the removal sweep even under an unknown spelling', async () => {
+    const old = storedResult('Jane Smith', { lifterId: '501', lifterMatch: 'history' });
+    const { ctx, rows } = fakeMutationCtx({ suppressed_athletes: listed, lifting_results: [old] });
+    await run(linkLifterResults, ctx, { names: [{ nameKey: 'jane smith' }] });
+    await run(suppression.sweep, actionCtx(ctx), { dryRun: false });
+    expect(rows('lifting_results')).toEqual([]);
+  });
+
+  it('keeps just one result when history corrects the inferred owner during removal', async () => {
+    const { ctx, rows } = await withheldImport({ lifting_results: [storedResult('Jane Doe', { soleLifterId: '501' })] });
+    await link(ctx, [result('Jane Doe')]);
+    await run(suppression.sweep, actionCtx(ctx), { dryRun: false });
+    expect(rows('lifting_results')).toMatchObject([{ lifterId: '777', lifterMatch: 'history' }]);
+    expect(rows('withheld_results')).toEqual([]);
   });
 
   it('are kept aside, not lost, until Sport80 says whose they are', async () => {

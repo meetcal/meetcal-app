@@ -1,6 +1,6 @@
 import { eventResultDocs } from '../lib/meetReads';
 import { candidateLifters, namesOfLifter, recordLifterName, rowsOfName } from '../lib/lifterCandidates';
-import { isSport80Result, linkFor, mergeSighting, needsSourceHistories, sameLifterFields, sameLink, sameSourceResult, sharedByHand, soleLifterIds, type LifterFields, type SourceHistories } from '../lib/lifters';
+import { isSport80Result, mergeSighting, needsSourceHistories, sameLifterFields, sameLink, sameSourceResult, sharedByHand, soleLifterIds, type LifterFields, type SourceHistories } from '../lib/lifters';
 import { v, type Infer } from 'convex/values';
 import { itemAt } from '../lib/json';
 import { internalMutation, type MutationCtx } from '../_generated/server';
@@ -18,7 +18,8 @@ import { clearedColumns, exceedsShrink, RESULT_COLUMNS } from '../lib/shrinkGuar
 import { liftingResultsFields } from '../schema';
 import { type WriteHint, recordWrite } from './hints';
 import { groupBy } from '../lib/groupBy';
-import { forgetCorrected, forgetUnlisted, forgetWithheld, samePlace, sortedBySuppression, sortWithheld, withheldUnder, withholdResults, withRespelledNamesakes, type WithheldResult } from '../lib/withheldResults';
+import { suppressedAthletes } from '../lib/suppression';
+import { linksForStoredResults, forgetCorrected, forgetUnlisted, forgetWithheld, samePlace, sortedBySuppression, sortWithheld, withheldUnder, withholdResults, withRespelledNamesakes, type WithheldResult } from '../lib/withheldResults';
 import { shownSightings } from './suppressedSightings';
 
 type ResultFields = Pick<Doc<'lifting_results'>, 'federation' | 'age' | 'meet' | 'name' | 'adaptive' | 'date'>;
@@ -184,9 +185,7 @@ async function askAboutRepeats(ctx: MutationCtx, nameKey: string, waitedBefore: 
   return copies.length;
 }
 
-const personOf = (row: StoredResult) => row.lifterId ?? row.soleLifterId;
-
-const hasItsPerson = (row: StoredResult) => personOf(row) !== undefined || row.lifterMatch === 'manual';
+const hasItsPerson = (row: StoredResult) => row.lifterId !== undefined || row.lifterMatch === 'manual';
 
 const storedPairs = (writes: readonly { stored: StoredResult | undefined; next: IncomingResult }[]) =>
   writes.flatMap(({ stored, next }) => stored ? [{ stored, next }] : []);
@@ -555,7 +554,7 @@ async function releaseWithheld(ctx: MutationCtx, withheld: readonly WithheldResu
   const releasing = sorted.released.slice(0, most);
   for (const { held, owner } of releasing) {
     if (owner !== undefined) await recordLifterName(ctx, held.nameKey, owner);
-    const storedMatches = (matches: StoredResult[]) => matches.filter((old) => (owner === undefined || personOf(old) === undefined ? sameResultValues(old, held.row) : personOf(old) === owner));
+    const storedMatches = (matches: StoredResult[]) => matches.filter((old) => (owner === undefined || old.lifterId === undefined ? sameResultValues(old, held.row) : old.lifterId === owner));
     const isRival = (old: StoredResult) => owner === undefined && old.identityConflict !== 'unmatched' && !sameResultValues(old, held.row);
     await writeResults(ctx, [held.row], { allowShrink: true, personKnown: true, storedMatches, isRival });
     await ctx.db.delete(held._id);
@@ -570,6 +569,7 @@ export const linkLifterResults = internalMutation({
     if (names.length > MAX_LINK_NAMES) throw new Error(`at most ${MAX_LINK_NAMES} names a call, got ${names.length}`);
     const counts = { history: 0, fit: 0, unlinked: 0, changed: 0 };
     const stale: string[] = [];
+    const suppressed = await suppressedAthletes(ctx);
     let releases = 0;
     for (const { nameKey, histories } of names) {
       const withheld = await withheldUnder(ctx, nameKey);
@@ -594,7 +594,8 @@ export const linkLifterResults = internalMutation({
         if (judges.length > lifters.length) lifters = await candidateLifters(ctx, nameKey);
       }
       const hints: WriteHint[] = [];
-      const fitted = rows.map((row) => linkFor(row, lifters, sources));
+      const { eligible, fitted } = linksForStoredResults(suppressed, rows, lifters, sources);
+      rows = eligible;
       const relinked = rows.map((row, index) => ({ ...row, lifterId: fitted[index]?.lifterId, lifterMatch: fitted[index]?.lifterMatch }));
       const asked = rows.map((row, index) => fitted[index]?.lifterMatch === 'fit' && !isSport80Result(row) && fitted[index]?.lifterId !== row.lifterId && sharedByHand(row, relinked));
       const links = fitted.map((link, index) => (asked[index] ? null : link));

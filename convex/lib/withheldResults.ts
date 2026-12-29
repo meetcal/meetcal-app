@@ -11,7 +11,7 @@ import { eventResultDocs } from './meetReads';
 import { namesOfLifter } from './lifterCandidates';
 import { lifterById } from './lifterHistory';
 import { normalizeName } from './names';
-import { resultKey, sameResultValues } from './results';
+import { listedInSource, resultKey, sameResultValues } from './results';
 import { sha256Hex } from './tokens';
 import { isSuppressed, kept, resultPerson, standingOf, suppressedAthletes, suppressionNameKey, type SuppressedAthlete } from './suppression';
 
@@ -118,11 +118,27 @@ export async function sortedBySuppression<Row extends SourceRow>(ctx: QueryCtx, 
 
 type Sorted = { released: { held: WithheldResult; owner: string | undefined }[]; dropped: WithheldResult[]; expired: WithheldResult[] };
 
+const confirmedLink = (row: SourceRow, lifters: readonly LifterFacts[], sources: SourceHistories | null) =>
+  linkFor({ ...row, identityConflict: 'waiting' }, lifters, sources);
+
+export function linksForStoredResults(suppressed: readonly SuppressedAthlete[], rows: Doc<'lifting_results'>[], lifters: readonly LifterFacts[], sources: SourceHistories | null) {
+  const eligible: Doc<'lifting_results'>[] = [];
+  const fitted = [];
+  for (const row of rows) {
+    const standing = suppressed.length === 0 ? 'shown' : standingOf(suppressed, resultPerson(row));
+    if (standing === 'suppressed') continue;
+    eligible.push(row);
+    const confirm = standing === 'maybe-namesake' && listedInSource(row);
+    fitted.push(confirm ? confirmedLink(row, lifters, sources) : linkFor(row, lifters, sources));
+  }
+  return { eligible, fitted };
+}
+
 export async function sortWithheld(ctx: QueryCtx, withheld: readonly WithheldResult[], lifters: readonly LifterFacts[], sources: SourceHistories | null): Promise<Sorted> {
   const suppressed = await suppressedAthletes(ctx);
   const sorted: Sorted = { released: [], dropped: [], expired: [] };
   for (const held of withheld) {
-    const owner = linkFor({ ...held.row, identityConflict: 'waiting' }, lifters, sources)?.lifterId;
+    const owner = confirmedLink(held.row, lifters, sources)?.lifterId;
     const standing = standingOf(suppressed, { ...resultPerson(held.row), athleteId: owner });
     if (standing === 'shown') sorted.released.push({ held, owner });
     else if (standing === 'suppressed') sorted.dropped.push(held);
