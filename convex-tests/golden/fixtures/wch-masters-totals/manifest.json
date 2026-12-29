@@ -1,7 +1,7 @@
 {
   "job": "wch-masters-totals",
   "only": null,
-  "recordedAt": "2026-12-25T06:23:21.545Z",
+  "recordedAt": "2026-12-29T23:02:52.161Z",
   "seed": {},
   "exchanges": [
     {
@@ -14,7 +14,7 @@
     },
     {
       "method": "GET",
-      "url": "https://wchm.ca/2027-canadian-masters-weightlifting-championships/",
+      "url": "https://www.wchm.ca/2027-canadian-masters-weightlifting-championships/",
       "body": null,
       "status": 200,
       "contentType": "text/html; charset=UTF-8",
@@ -22,7 +22,7 @@
     },
     {
       "method": "GET",
-      "url": "https://wchm.ca/wp-content/uploads/2026/08/2027-Canadian-Masters-Qualifying-Totals-EN-rev3.pdf",
+      "url": "https://www.wchm.ca/wp-content/uploads/2026/08/2027-Canadian-Masters-Qualifying-Totals-EN-rev3.pdf",
       "body": null,
       "status": 200,
       "contentType": "application/pdf",

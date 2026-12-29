@@ -1,34 +1,39 @@
 import { IWF_SENIOR_CLASSES_2026 } from '../../lib/weightClass';
 import { parseHtml } from '../lib/html';
 import { normalizeWeightClass } from './standards';
+import { yearOf } from './wchDates';
+import { upcomingWchmCompetitions, WCHM_HOME } from './wchmHome';
 import { mastersGroup, WCHM_AGES } from './wchMastersRecords';
 import { GENDERS } from './wchRecords';
 import { canadianChampionship, type QualifyingTotalSet } from './wchQualifyingTotals';
 import { squash } from '../../lib/normalize';
 
-export const WCHM_HOME = 'https://wchm.ca/';
-
-const EVENT = /^(20\d\d) Canadian Masters Weightlifting Championships$/i;
+const CHAMPIONSHIPS = /^(?:20\d\d )?Canadian Masters Weightlifting Championships$/i;
 const TOTALS = /^Qualif(?:ying|ication) Totals(?: \(English\))?$/i;
 const TITLE = /^(20\d\d) Canadian Masters (?:Nationals|(?:Weightlifting )?Championships)\s*[-–—]\s*(Men|Women)['’]s Qualifying Totals$/i;
 const AGES = WCHM_AGES.filter((age) => age <= 90);
+const WCHM_ORIGINS: ReadonlySet<string> = new Set(['https://wchm.ca', 'https://www.wchm.ca']);
 
-function linkTo(html: string, base: string, pattern: RegExp, year?: number): string | null {
+function onlyOfficialLink(hrefs: readonly string[], base: string, isExpected: (url: URL) => boolean = () => true): string | null {
   const links = new Set<string>();
-  for (const anchor of parseHtml(html).querySelectorAll('a[href]')) {
-    const label = pattern.exec(squash(anchor.text));
-    if (!label || (year !== undefined && Number(label[1]) !== year)) continue;
-    const url = new URL(anchor.getAttribute('href') ?? '', base);
-    if (url.origin !== new URL(WCHM_HOME).origin || (pattern === TOTALS && !/\.pdf$/i.test(url.pathname)))
-      throw new Error('wch-masters-totals: unexpected destination for the championships or qualifying totals');
+  for (const href of hrefs) {
+    const url = new URL(href, base);
+    if (!WCHM_ORIGINS.has(url.origin) || !isExpected(url)) throw new Error('wch-masters-totals: unexpected destination for the championships or qualifying totals');
     links.add(url.href);
   }
   if (links.size > 1) throw new Error('wch-masters-totals: ambiguous championships or qualifying totals links');
   return [...links][0] ?? null;
 }
 
-export const mastersChampionshipUrl = (html: string, year: number) => linkTo(html, WCHM_HOME, EVENT, year);
-export const mastersTotalsUrl = (html: string, event: string) => linkTo(html, event, TOTALS);
+export function mastersChampionshipUrl(html: string, year: number): string | null {
+  const championships = upcomingWchmCompetitions(html).filter(({ name, dates }) => CHAMPIONSHIPS.test(name) && yearOf(dates) === year);
+  return onlyOfficialLink(championships.flatMap(({ href }) => href ?? []), WCHM_HOME);
+}
+
+export function mastersTotalsUrl(html: string, event: string): string | null {
+  const totals = parseHtml(html).querySelectorAll('a[href]').filter((anchor) => TOTALS.test(squash(anchor.text)));
+  return onlyOfficialLink(totals.map((anchor) => anchor.getAttribute('href') ?? ''), event, (url) => /\.pdf$/i.test(url.pathname));
+}
 
 export function parseMastersTotals(pages: readonly (readonly string[])[], year: number): QualifyingTotalSet {
   const rows: QualifyingTotalSet['rows'] = [];

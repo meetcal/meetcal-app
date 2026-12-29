@@ -1,6 +1,6 @@
 import { ALBERTA_RANKINGS } from '../../lib/wch';
 import { sheetTabList } from './wso/common';
-import { WCHM_HOME } from './wchMastersTotals';
+import { wchmCompetitionLines, WCHM_HOME } from './wchmHome';
 import { WCH_STANDARDS_PAGE } from './wchStandards';
 import { botChallengeOf } from '../lib/botChallenge';
 import { parseHtml, unescapeHtml } from '../lib/html';
@@ -57,7 +57,7 @@ export const WATCHED_PAGES: WatchedPage[] = [
     name: 'Weightlifting Canada Masters Championships',
     federation: 'WCH',
     url: WCHM_HOME,
-    selector: '.wchm-event-name',
+    selector: wchmCompetitionLines,
   },
   { name: 'Alberta Published Workbook', federation: 'WCH', url: ALBERTA_RANKINGS, selector: publishedTabs },
   { name: 'New Brunswick Provincial Records', federation: 'WCH', url: 'https://nbweightlifting.wordpress.com/current-nb-records/', selector: '.entry-content', recordLinks: true },

@@ -214,16 +214,28 @@ describe('wch-qualifying-totals run', () => {
 });
 
 const mastersPages: string[][] = JSON.parse(readFileSync(join(__dirname, 'fixtures/wch-masters-totals-2027.json'), 'utf8'));
-const home = '<a href="/international">2027 Pan American Masters Weightlifting Championships</a><a href="/2027/">2027 Canadian Masters Weightlifting Championships</a>';
+const home = readFileSync(join(__dirname, 'fixtures/wchm-home-20261229.html'), 'utf8');
+const EVENT_2027 = 'https://www.wchm.ca/2027-canadian-masters-weightlifting-championships/';
 const totalsLink = '<a href="/start-list.pdf">Start List</a><a href="/totals-2027.pdf">Qualifying Totals</a>';
 
 describe('WCH Masters qualifying totals', () => {
   it('discovers the event for the cycle on the official site and accepts just its PDF', () => {
     expect(mastersChampionshipUrl(home, 2028)).toBeNull();
-    expect(mastersChampionshipUrl(home, 2027)).toBe('https://wchm.ca/2027/');
+    expect(mastersChampionshipUrl(home, 2027)).toBe(EVENT_2027);
+    expect(() => mastersChampionshipUrl(home.replace(EVENT_2027, 'https://elsewhere.test/2027/'), 2027)).toThrow('destination');
+    expect(mastersTotalsUrl(totalsLink, EVENT_2027)).toBe('https://www.wchm.ca/totals-2027.pdf');
     expect(mastersTotalsUrl(totalsLink, 'https://wchm.ca/2027/')).toBe('https://wchm.ca/totals-2027.pdf');
     expect(() => mastersTotalsUrl(totalsLink.replace('/totals-', 'https://elsewhere.test/totals-'), 'https://wchm.ca/')).toThrow('destination');
     expect(() => mastersTotalsUrl(totalsLink + totalsLink.replace('totals-2027', 'other'), 'https://wchm.ca/')).toThrow('ambiguous');
+  });
+  it('finds the championships in the list once another event is featured, and waits for a page that is not linked yet', () => {
+    const listed = (item: string) => `<section class="ev"><ul><li>${item}</li></ul></section>`;
+    const event = '<span class="dt">June 9–11<small>2028</small></span><span class="nm"><strong>Canadian Masters Weightlifting Championships</strong></span>';
+    expect(mastersChampionshipUrl(listed(`<a href="/2028/">${event}</a>`), 2028)).toBe('https://wchm.ca/2028/');
+    expect(mastersChampionshipUrl(listed(`<div>${event}</div>`), 2028)).toBeNull();
+  });
+  it('fails, rather than reporting no totals, when the homepage lists no competitions where it looks', () => {
+    expect(() => mastersChampionshipUrl('<a href="/2027/">2027 Canadian Masters Weightlifting Championships</a>', 2027)).toThrow('lists no upcoming competitions');
   });
   it('reads both published grids including the two open classes and M90+ and W90+', () => {
     const set = parseMastersTotals(mastersPages, 2027);

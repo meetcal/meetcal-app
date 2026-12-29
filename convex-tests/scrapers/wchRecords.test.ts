@@ -180,6 +180,12 @@ describe('Weightlifting Canada masters records page', () => {
     ]);
   });
 
+  it('reads the table whether its headers and lifts are written as one word or several', () => {
+    const spaced = mastersPage.replace('AgeGroup', 'Age group').replace('WeightClass', 'Weight class').replaceAll('CLEANJERK', 'Clean &amp; Jerk');
+    expect(spaced).not.toMatch(/AgeGroup|WeightClass|CLEANJERK/);
+    expect(parseWchMastersRecords(spaced)).toEqual({ records, failures });
+  });
+
   it('stores a record and its holder, meet, place and day', () => {
     expect(find(records, 'Masters 30', 'Men', '60kg')).toEqual({
       ageCategory: 'Masters 30',
