@@ -46,11 +46,11 @@ export async function withheldUnder(ctx: QueryCtx, nameKey: string): Promise<Wit
   return (await everWithheldUnder(ctx, nameKey)).filter(isWaiting);
 }
 
-export async function withRespelledNamesakes(ctx: QueryCtx, nameKey: string, candidates: readonly Doc<'lifters'>[]): Promise<Doc<'lifters'>[]> {
+export async function withRespelledNamesakes(ctx: QueryCtx, nameKey: string, candidates: readonly Doc<'lifters'>[], suppressed: readonly SuppressedAthlete[]): Promise<Doc<'lifters'>[]> {
   const spelled = suppressionNameKey(nameKey);
   const known = new Set(candidates.map(({ athleteId }) => athleteId));
   const found = [...candidates];
-  for (const athleteId of new Set(namesakesOf(await suppressedAthletes(ctx), nameKey))) {
+  for (const athleteId of new Set(namesakesOf(suppressed, nameKey))) {
     if (known.has(athleteId)) continue;
     const names = await namesOfLifter(ctx, athleteId);
     if (!names.some((name) => suppressionNameKey(name) === spelled)) continue;
@@ -60,9 +60,9 @@ export async function withRespelledNamesakes(ctx: QueryCtx, nameKey: string, can
   return found;
 }
 
-export async function withholdResults(ctx: MutationCtx, rows: readonly SourceRow[]): Promise<string[]> {
+export async function withholdResults(ctx: MutationCtx, rows: readonly SourceRow[], listed?: readonly SuppressedAthlete[]): Promise<string[]> {
   if (rows.length === 0) return [];
-  const suppressed = await suppressedAthletes(ctx);
+  const suppressed = listed ?? await suppressedAthletes(ctx);
   const byName = groupBy(rows, (row) => normalizeName(row.name));
   for (const [nameKey, named] of byName) {
     const before = await everWithheldUnder(ctx, nameKey);
@@ -149,8 +149,7 @@ export function linksForStoredResults(suppressed: readonly SuppressedAthlete[], 
   return { eligible, links, asked, soles, removed, waiting };
 }
 
-export async function sortWithheld(ctx: QueryCtx, withheld: readonly WithheldResult[], lifters: readonly LifterFacts[], sources: SourceHistories | null): Promise<Sorted> {
-  const suppressed = await suppressedAthletes(ctx);
+export function sortWithheld(suppressed: readonly SuppressedAthlete[], withheld: readonly WithheldResult[], lifters: readonly LifterFacts[], sources: SourceHistories | null): Sorted {
   const sorted: Sorted = { released: [], dropped: [], expired: [] };
   for (const held of withheld) {
     const owner = confirmedLink(held.row, lifters, sources)?.lifterId;
@@ -162,10 +161,9 @@ export async function sortWithheld(ctx: QueryCtx, withheld: readonly WithheldRes
   return sorted;
 }
 
-export async function forgetWithheld(ctx: MutationCtx, { dropped, expired }: Pick<Sorted, 'dropped' | 'expired'>): Promise<void> {
+export async function forgetWithheld(ctx: MutationCtx, { dropped, expired }: Pick<Sorted, 'dropped' | 'expired'>, suppressed: readonly SuppressedAthlete[]): Promise<void> {
   for (const { _id } of dropped) await ctx.db.delete(_id);
   if (expired.length === 0) return;
-  const suppressed = await suppressedAthletes(ctx);
   for (const { row } of expired) console.warn(`a result of event ${row.eventId} (${row.age ?? 'no division'}, ${row.date}) is no longer kept aside: no namesake's Sport80 history lists it`);
   for (const { _id, row } of expired) await ctx.db.patch(_id, { row: undefined, eventId: undefined, judged: await fingerprintOf(suppressed, row) });
 }

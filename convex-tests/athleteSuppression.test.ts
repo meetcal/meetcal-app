@@ -1,6 +1,6 @@
 import { getFunctionName } from 'convex/server';
 import * as suppression from '../convex/athleteSuppression';
-import { linkLifterResults, pruneEventResults, recordSport80Entrants, replaceIntlRankingsGroup, replaceMeetAthletes, replaceRecordSet, replaceWsoRecordSet, settleWchResultFile, upsertEntryAthletes, upsertLifters, upsertLiftingResults, upsertRecords } from '../convex/ingest';
+import { linkLifterResults, markSoleLifterRows, MAX_LINK_NAMES, pruneEventResults, recordSport80Entrants, replaceIntlRankingsGroup, replaceMeetAthletes, replaceRecordSet, replaceWsoRecordSet, settleWchResultFile, upsertEntryAthletes, upsertLifters, upsertLiftingResults, upsertRecords } from '../convex/ingest';
 import { SUPPRESSED_ATHLETES_MAX } from '../convex/lib/boundedRead';
 import { writeHistories } from '../convex/lib/history';
 import { isSuppressed, type SuppressedAthlete } from '../convex/lib/suppression';
@@ -275,15 +275,27 @@ describe('results Sport80 lists under a name several athletes share', () => {
     const { ctx, docs, rows } = fakeMutationCtx({
       suppressed_athletes: listed, lifting_results: [stored], lifters: [namesake, { ...namesake, athleteId: '501' }],
     });
+    await writeHistories(ctx as unknown as MutationCtx, ['jane doe']);
+    expect(rows('athlete_history')).toHaveLength(1);
     const page = await run<{ ids: string[] }>(suppression.foundPage, ctx, { table: 'lifting_results', suppressed: listed, cursor: null });
     expect(page.ids).toEqual([]);
     const histories = [{ athleteId: '777', results: [source({ ...stored, bodyWeight: 47 })] }, { athleteId: '501', results: [source(stored)] }];
     await run(linkLifterResults, ctx, { names: [{ nameKey: 'jane doe', histories }] });
+    expect(rows('lifting_results')).toEqual([]);
+    expect(rows('athlete_history')).toEqual([]);
+    expect(rows('athlete_summary')).toEqual([]);
     await run(suppression.removeRows, ctx, { table: 'lifters', suppressed: listed, ids: docs('lifters').map((row) => row._id) });
     await link(ctx, [result('Jane Doe', { bodyWeight: 47 })]);
     expect(rows('lifting_results')).toEqual([]);
     expect(rows('withheld_results')).toEqual([]);
     expect(rows('athlete_history').some((row) => String(row.json).includes('501'))).toBe(false);
+  });
+
+  it('reads the suppression list once per batch when inferring owners', async () => {
+    const { ctx } = fakeMutationCtx({ suppressed_athletes: listed });
+    const query = jest.spyOn((ctx as unknown as MutationCtx).db, 'query');
+    await run(markSoleLifterRows, ctx, { names: Array.from({ length: MAX_LINK_NAMES }, (_, index) => `name ${index}`) });
+    expect(query.mock.calls.filter(([table]) => table === 'suppressed_athletes')).toHaveLength(1);
   });
 
   it('does not let a manual match assign a result to a suppressed athlete pending removal', async () => {

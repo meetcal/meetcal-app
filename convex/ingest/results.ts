@@ -18,7 +18,7 @@ import { clearedColumns, exceedsShrink, RESULT_COLUMNS } from '../lib/shrinkGuar
 import { liftingResultsFields } from '../schema';
 import { type WriteHint, recordWrite } from './hints';
 import { groupBy } from '../lib/groupBy';
-import { isSuppressed, suppressedAthletes } from '../lib/suppression';
+import { isSuppressed, suppressedAthletes, type SuppressedAthlete } from '../lib/suppression';
 import { linksForStoredResults, forgetCorrected, forgetUnlisted, forgetWithheld, samePlace, sortedBySuppression, sortWithheld, withheldUnder, withholdResults, withRespelledNamesakes, type WithheldResult } from '../lib/withheldResults';
 import { shownSightings } from './suppressedSightings';
 
@@ -549,8 +549,8 @@ const nameToLink = v.object({
 
 const RELEASES_A_CALL = 8;
 
-async function releaseWithheld(ctx: MutationCtx, withheld: readonly WithheldResult[], lifters: readonly Doc<'lifters'>[], sources: SourceHistories | null, most: number): Promise<{ released: number; waiting: number }> {
-  const sorted = await sortWithheld(ctx, withheld, lifters, sources);
+async function releaseWithheld(ctx: MutationCtx, suppressed: readonly SuppressedAthlete[], withheld: readonly WithheldResult[], lifters: readonly Doc<'lifters'>[], sources: SourceHistories | null, most: number): Promise<{ released: number; waiting: number }> {
+  const sorted = sortWithheld(suppressed, withheld, lifters, sources);
   const releasing = sorted.released.slice(0, most);
   for (const { held, owner } of releasing) {
     if (owner !== undefined) await recordLifterName(ctx, held.nameKey, owner);
@@ -559,7 +559,7 @@ async function releaseWithheld(ctx: MutationCtx, withheld: readonly WithheldResu
     await writeResults(ctx, [held.row], { allowShrink: true, personKnown: true, storedMatches, isRival });
     await ctx.db.delete(held._id);
   }
-  await forgetWithheld(ctx, sorted);
+  await forgetWithheld(ctx, sorted, suppressed);
   return { released: releasing.length, waiting: withheld.length - releasing.length - sorted.dropped.length - sorted.expired.length };
 }
 
@@ -574,7 +574,7 @@ export const linkLifterResults = internalMutation({
     for (const { nameKey, histories } of names) {
       const withheld = await withheldUnder(ctx, nameKey);
       let lifters = await candidateLifters(ctx, nameKey);
-      const judges = withheld.length > 0 ? await withRespelledNamesakes(ctx, nameKey, lifters) : lifters;
+      const judges = withheld.length > 0 ? await withRespelledNamesakes(ctx, nameKey, lifters, suppressed) : lifters;
       let rows = await rowsOfName(ctx, nameKey);
       let sources: SourceHistories | null = null;
       if (needsSourceHistories(judges.length, withheld.length > 0 || rows.some(isSport80Result))) {
@@ -587,7 +587,7 @@ export const linkLifterResults = internalMutation({
       }
       let stillWithheld = 0;
       if (withheld.length > 0 && !dryRun) {
-        const { released, waiting } = await releaseWithheld(ctx, withheld, judges, sources, RELEASES_A_CALL - releases);
+        const { released, waiting } = await releaseWithheld(ctx, suppressed, withheld, judges, sources, RELEASES_A_CALL - releases);
         releases += released;
         stillWithheld = waiting;
         rows = await rowsOfName(ctx, nameKey);
@@ -606,7 +606,7 @@ export const linkLifterResults = internalMutation({
       });
       if (!dryRun) {
         if (removed.length > 0) await deleteResultRows(ctx, removed);
-        if (waiting.length > 0) stillWithheld += (await withholdResults(ctx, waiting)).length;
+        if (waiting.length > 0) stillWithheld += (await withholdResults(ctx, waiting, suppressed)).length;
         await askAbout(ctx, rows.filter((_, index) => asked[index]), { identityConflict: 'reopened' }, hints);
         for (const [index, row] of rows.entries()) {
           const link = links[index] ?? null;
@@ -629,15 +629,16 @@ export const markSoleLifterRows = internalMutation({
   args: { names: v.array(v.string()) },
   handler: async (ctx, { names }): Promise<number> => {
     if (names.length > MAX_LINK_NAMES) throw new Error(`at most ${MAX_LINK_NAMES} names a call, got ${names.length}`);
+    const suppressed = await suppressedAthletes(ctx);
     let marked = 0;
-    for (const nameKey of names) marked += await markSoleLifters(ctx, nameKey);
+    for (const nameKey of names) marked += await markSoleLifters(ctx, nameKey, suppressed);
     return marked;
   },
 });
 
-export async function markSoleLifters(ctx: MutationCtx, nameKey: string): Promise<number> {
+export async function markSoleLifters(ctx: MutationCtx, nameKey: string, suppressed: readonly SuppressedAthlete[]): Promise<number> {
   const rows = await rowsOfName(ctx, nameKey);
-  const [lifters, suppressed] = await Promise.all([candidateLifters(ctx, nameKey), suppressedAthletes(ctx)]);
+  const lifters = await candidateLifters(ctx, nameKey);
   const soles = soleLifterIds(rows, rows.map((row) => row.lifterId), lifters.filter((lifter) => !isSuppressed(suppressed, lifter)));
   const changed = rows.flatMap((row, index) => (row.soleLifterId === soles[index] ? [] : [{ row, soleLifterId: soles[index] }]));
   if (changed.length === 0) return 0;
