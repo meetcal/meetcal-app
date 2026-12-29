@@ -102,7 +102,7 @@ pub fn LinkPage() -> impl IntoView {
                 let request = StoredValue::new(request);
                 view! {
                     <section class="access-card">
-                        <SignedInOnly eyebrow="MeetCal MCP" sign_in_prompt=|| view! { "Sign in to manage access to MeetCal reports." }>
+                        <SignedInOnly topic="MeetCal MCP" sign_in_prompt=|| view! { "Sign in to manage access to MeetCal reports." }>
                             {if request.with_value(|request| request == MANAGE_CONNECTIONS) {
                                 view! { <RevokeConnections /> }.into_any()
                             } else {
@@ -115,7 +115,7 @@ pub fn LinkPage() -> impl IntoView {
                 view! {
             <section class="access-card">
                 <SignedInOnly
-                    eyebrow="MeetCal CLI"
+                    topic="MeetCal CLI"
                     sign_in_prompt=|| view! { "Sign in to your MeetCal account to approve " <code>"meetcal login"</code> "." }
                 >
                     {move || match code.get() {
@@ -436,7 +436,7 @@ fn login_finished((decision, outcome): &(Decision, DeviceLoginOutcome)) -> AnyVi
             <div class="access-status link-result" role="status" aria-live="polite">
                 <span class="link-result-icon" aria-hidden="true">"✓"</span>
                 <h1>"CLI Signed In"</h1>
-                <p>"Done — you can return to your terminal."</p>
+                <p>"Done! You can return to your terminal."</p>
             </div>
         }
         .into_any(),

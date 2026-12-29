@@ -23,7 +23,7 @@ async function openFromHeader(page: Page, path: string) {
 }
 
 const paywall = (page: Page) => page.getByRole("heading", { level: 1, name: "Continue in the MeetCal App" });
-const signIn = (page: Page) => page.getByRole("heading", { level: 1, name: "Sign In to Continue" });
+const signIn = (page: Page) => page.locator(".access-heading").getByText("Sign In to Continue");
 const accessError = (page: Page) => page.getByRole("heading", { level: 1, name: "We Couldn’t Verify Your Access" });
 
 test("signed out, a data page shows the sign-in that returns to it, and reads no data", async ({ page }) => {

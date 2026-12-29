@@ -1,5 +1,5 @@
+use crate::utils::error::{Error, Result};
 use crate::utils::http::{self, Failure, OK, Post, SERVICE_UNAVAILABLE, TOO_MANY_REQUESTS};
-use anyhow::{Result, anyhow};
 use meetcal_wire::envelope::{FunctionError, Request, Response, read_value};
 use serde::{Serialize, de::DeserializeOwned};
 use serde_json::Value;
@@ -39,9 +39,9 @@ pub(super) fn convex_url() -> &'static str {
 
 pub(super) type QueryResponse = Response<Box<RawValue>>;
 
-pub(super) fn over_the_daily_limit(error: FunctionError) -> anyhow::Error {
+pub(super) fn over_the_daily_limit(error: FunctionError) -> Error {
     if error.status == Some(TOO_MANY_REQUESTS) {
-        anyhow!("{}. Please try again tomorrow.", error.sentence())
+        Error::new(format!("{}. Please try again tomorrow.", error.sentence()))
     } else {
         error.into()
     }
@@ -73,20 +73,16 @@ pub(crate) fn transport_message(timed_out: bool, offline: bool) -> &'static str 
     }
 }
 
-pub(super) fn user_error(
-    function: &str,
-    message: &str,
-    detail: impl std::fmt::Display,
-) -> anyhow::Error {
+pub(super) fn user_error(function: &str, message: &str, detail: impl std::fmt::Display) -> Error {
     leptos::logging::warn!("MeetCal request for {function} failed: {detail}");
-    anyhow!(message.to_owned())
+    Error::new(message)
 }
 
 pub(super) fn is_offline() -> bool {
     web_sys::window().is_some_and(|window| !window.navigator().on_line())
 }
 
-pub(super) fn transport_error(function: &str, failure: &Failure) -> anyhow::Error {
+pub(super) fn transport_error(function: &str, failure: &Failure) -> Error {
     user_error(
         function,
         transport_message(matches!(failure, Failure::TimedOut), is_offline()),
@@ -139,7 +135,7 @@ pub(super) fn signed_in_answer<T: DeserializeOwned>(
     response: QueryResponse,
 ) -> Result<Result<T, FunctionError>> {
     if response.status() == Some(401) {
-        return Err(anyhow!(SESSION_MESSAGE));
+        return Err(Error::new(SESSION_MESSAGE));
     }
     answered(function, response)
 }
@@ -155,7 +151,7 @@ pub(super) async fn signed_in_call<T: DeserializeOwned>(
 ) -> Result<Result<T, FunctionError>> {
     let token = crate::auth::session_token()
         .await
-        .ok_or_else(|| anyhow!(SESSION_MESSAGE))?;
+        .ok_or_else(|| Error::new(SESSION_MESSAGE))?;
     let args = args_of(function, args)?;
     signed_in_answer(
         function,
@@ -222,7 +218,7 @@ pub(super) async fn post_within(
             continue;
         }
         if is_retryable_status(reply.status) {
-            return Err(anyhow!(exhausted_retries_message(reply.status)));
+            return Err(Error::new(exhausted_retries_message(reply.status)));
         }
         if reply.status != OK && reply.status != FUNCTION_FAILED {
             return Err(user_error(

@@ -2,7 +2,6 @@ function configureAnalytics(projectToken, routes) {
   const page = document.getElementById("meta-og-url");
   if (!page) return;
   const preferences = document.createElement("button");
-  preferences.className = "analytics-preferences";
   preferences.textContent = "Cookie Preferences";
   const banner = document.createElement("aside");
   banner.className = "analytics-banner no-print";
@@ -21,6 +20,7 @@ function configureAnalytics(projectToken, routes) {
     </div>
     <button class="analytics-close" aria-label="Close Preferences">×</button>`;
   document.body.append(preferences, banner);
+  showPreferencesInFooter();
   new ResizeObserver(() => {
     document.documentElement.style.setProperty("--analytics-height", `${banner.offsetHeight}px`);
   }).observe(banner);
@@ -29,6 +29,11 @@ function configureAnalytics(projectToken, routes) {
   let path = location.pathname;
   let allowed = false;
   let reopened = false;
+  let started = false;
+
+  function showPreferencesInFooter() {
+    document.querySelector(".footer-legal")?.append(preferences);
+  }
 
   function readChoice() {
     try {
@@ -47,7 +52,7 @@ function configureAnalytics(projectToken, routes) {
   }
 
   async function capture(event) {
-    if (!preferences.closest("footer") || !routes.has(path) || !allowed || readChoice() !== "allow") return;
+    if (!routes.has(path) || !allowed || readChoice() !== "allow") return;
     try {
       await fetch("https://us.i.posthog.com/i/v0/e/", {
         method: "POST",
@@ -67,6 +72,10 @@ function configureAnalytics(projectToken, routes) {
     } catch {
       return;
     }
+  }
+
+  function captureView() {
+    if (started) capture("$pageview");
   }
 
   function closeBanner() {
@@ -97,7 +106,7 @@ function configureAnalytics(projectToken, routes) {
       }
       syncChoice();
       closeBanner();
-      if (!wasAllowed && allowed) capture("$pageview");
+      if (!wasAllowed && allowed) captureView();
     });
   }
   window.addEventListener("storage", ({ key }) => {
@@ -109,14 +118,16 @@ function configureAnalytics(projectToken, routes) {
 
   syncChoice();
   window.addEventListener("TrunkApplicationStarted", () => {
-    document.querySelector(".footer-legal")?.append(preferences);
-    capture("$pageview");
+    banner.before(document.querySelector(".site-shell"));
+    showPreferencesInFooter();
+    started = true;
+    captureView();
   }, { once: true });
   new MutationObserver(() => {
     const next = new URL(page.content).pathname;
     if (path === next) return;
     path = next;
-    capture("$pageview");
+    captureView();
   }).observe(page, { attributeFilter: ["content"] });
   document.addEventListener("click", (click) => {
     const link = click.target.closest?.("a");

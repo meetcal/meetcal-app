@@ -631,8 +631,8 @@ test("the WSO elite page ranks a WSO's athletes, and a list's score picker switc
   await page.getByLabel("To").fill("2025-12-31");
   await page.getByRole("button", { name: "View Elite Lists" }).click();
 
-  await expect(page.getByRole("heading", { name: "Overall — % of A Standard" })).toBeVisible();
-  await expect(page.getByRole("heading", { name: "Masters — Q-masters" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Overall: % of A Standard" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Masters: Q-masters" })).toBeVisible();
   await expect(page.locator(".data-metric-grid")).toContainText("54");
   await expect(page.locator("tbody").first()).toContainText("Harley Creech");
   await expect(page.locator("tbody").first()).toContainText("90.5%");
@@ -650,7 +650,7 @@ test("the WSO elite page ranks a WSO's athletes, and a list's score picker switc
   await expect(download).toHaveAttribute("href", /^data:text\/csv/);
 
   await page.getByLabel("Masters score").selectOption("sinclair");
-  await expect(page.getByRole("heading", { name: "Masters — Sinclair" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Masters: Sinclair" })).toBeVisible();
   await expect(page.getByText("251.20")).toBeVisible();
   expect(asked).toHaveLength(1);
 });
@@ -686,12 +686,12 @@ test("a WSO elite score the answer lacks says so, and a score the page does not 
   await page.getByLabel("WSO").selectOption("Carolina");
   await page.getByRole("button", { name: "View Elite Lists" }).click();
 
-  await expect(page.getByRole("heading", { name: "Youth — % of A Standard" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Youth: % of A Standard" })).toBeVisible();
   await expect(page.getByRole("alert")).toHaveCount(0);
   await page.getByLabel("Youth score").selectOption("sinclair");
-  await expect(page.getByRole("heading", { name: "Youth — Sinclair" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Youth: Sinclair" })).toBeVisible();
   await expect(page.getByText("This score isn’t available for this list right now.")).toBeVisible();
-  await expect(page.getByRole("heading", { name: "Overall — % of A Standard" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Overall: % of A Standard" })).toBeVisible();
 });
 
 test("Show More announces the row count, and its last click moves focus to the first row it added", async ({ page }) => {

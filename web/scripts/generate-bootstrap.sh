@@ -7,6 +7,7 @@ html_file="${TRUNK_HTML_FILE:?Trunk must provide TRUNK_HTML_FILE}"
 web_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 shells_dir="${web_dir}/shells"
 schedule_builder_stem="schedule-builder"
+paint_patience_ms=3000
 shopt -s nullglob
 
 case "$(basename "${html_file}")" in
@@ -36,7 +37,7 @@ snippet_crate="$(basename "${snippet_dir}")"
 snippet_hash="$(cd "${snippet_dir}" && find . -type f -print | LC_ALL=C sort | xargs cat | content_hash)"
 hashed_snippet_crate="${snippet_crate}-${snippet_hash}"
 mv "${snippet_dir}" "${dist_dir}/snippets/${hashed_snippet_crate}"
-sed -i -E "s#(from [\"']\./snippets/)${snippet_crate}/#\1${hashed_snippet_crate}/#g" "${javascript_candidates[0]}"
+sed -i -E "s#(from ?[\"']\./snippets/)${snippet_crate}/#\1${hashed_snippet_crate}/#g" "${javascript_candidates[0]}"
 javascript_file="${app}-$(content_hash < "${javascript_candidates[0]}").js"
 mv "${javascript_candidates[0]}" "${dist_dir}/${javascript_file}"
 
@@ -67,21 +68,86 @@ function showLoadError() {
 }
 
 async function startApp() {
+  const binary = fetch("/${wasm_file}");
+  binary.catch(() => {});
   try {
     const bindings = await import("/${javascript_file}");
-    const wasm = await bindings.default({ module_or_path: "/${wasm_file}" });
+    const wasm = await bindings.default({ module_or_path: binary });
     window.wasmBindings = bindings;
+    const readingContent = prerendered?.querySelector("#main-content")?.contains(document.activeElement);
     prerendered?.remove();
     shell?.remove();
     dispatchEvent(new CustomEvent("TrunkApplicationStarted", { detail: { wasm } }));
+    if (readingContent) document.getElementById("main-content")?.focus({ preventScroll: true });
   } catch (error) {
     console.error("MeetCal failed to load", error);
     showLoadError();
   }
 }
 
-startApp();
+document.addEventListener("click", (click) => {
+  if (!(click.target instanceof Element) || !click.target.closest(".skip-link")) return;
+  const content = document.getElementById("main-content");
+  if (!content) return;
+  click.preventDefault();
+  content.focus({ preventScroll: true });
+  content.scrollIntoView();
+});
+
+function afterFirstPaint(start) {
+  if (document.hidden || !PerformanceObserver.supportedEntryTypes?.includes("paint")) {
+    start();
+    return;
+  }
+  let patience;
+  const painted = new PerformanceObserver((entries) => {
+    if (entries.getEntriesByName("first-contentful-paint").length > 0) begin();
+  });
+  function begin() {
+    painted.disconnect();
+    clearTimeout(patience);
+    start();
+  }
+  patience = setTimeout(begin, ${paint_patience_ms});
+  painted.observe({ type: "paint", buffered: true });
+}
+
+if (document.querySelector('link[rel="preload"][as="fetch"]')) startApp();
+else afterFirstPaint(startApp);
 EOF
+cat "${web_dir}/scripts/products-menu.js" >> "${dist_dir}/app-bootstrap.js"
+
+if [[ "${app}" == "meetcal-web" ]]; then
+  {
+    echo 'const graphs = {'
+    while IFS='|' read -r stem path _; do
+      [[ -n "${path}" && "${stem}" != "${schedule_builder_stem}" ]] || continue
+      printf '"%s":' "${path}"
+      cat "${shells_dir}/${stem}.jsonld"
+      echo ','
+    done < "${shells_dir}/routes.txt"
+    cat <<'EOF'
+};
+const pageUrl = document.getElementById("meta-og-url");
+let currentPath = new URL(pageUrl.content).pathname;
+new MutationObserver(() => {
+  const path = new URL(pageUrl.content).pathname;
+  if (path === currentPath) return;
+  currentPath = path;
+  const existing = document.getElementById("structured-data");
+  if (!graphs[path]) {
+    existing?.remove();
+    return;
+  }
+  const script = existing ?? document.createElement("script");
+  script.id = "structured-data";
+  script.type = "application/ld+json";
+  script.textContent = JSON.stringify(graphs[path]);
+  if (!existing) document.head.append(script);
+}).observe(pageUrl, { attributes: true, attributeFilter: ["content"] });
+EOF
+  } >> "${dist_dir}/app-bootstrap.js"
+fi
 
 if [[ -n "${POSTHOG_API_KEY:-}" ]]; then
   if [[ ! "${POSTHOG_API_KEY}" =~ ^phc_[A-Za-z0-9_-]+$ ]]; then
@@ -103,20 +169,37 @@ mv "${dist_dir}/app-bootstrap.js" "${dist_dir}/${bootstrap_file}"
 template="$(mktemp)"
 trap 'rm -f "${template}"' EXIT
 BOOTSTRAP_FILE="${bootstrap_file}" \
-JAVASCRIPT_FILE="${javascript_file}" \
-WASM_FILE="${wasm_file}" \
-SNIPPET_PATHS="${snippet_paths}" \
+BUILT_DOCUMENT="${dist_dir}/index.html" \
   perl -0pe '
-    my $preloads = join("\n    ",
-      qq{<link rel="modulepreload" href="/$ENV{JAVASCRIPT_FILE}" />},
-      (map { qq{<link rel="modulepreload" href="$_" />} } split(" ", $ENV{SNIPPET_PATHS})),
-      qq{<link rel="preload" href="/$ENV{WASM_FILE}" as="fetch" type="application/wasm" crossorigin />},
-    );
-    s{<script type="module" src="/app-bootstrap\.js"></script>}{$preloads\n    <script type="module" src="/$ENV{BOOTSTRAP_FILE}"></script>}
+    BEGIN {
+      open(my $built, "<:raw", $ENV{BUILT_DOCUMENT}) or die "Trunk wrote no index.html\n";
+      our $document = do { local $/; <$built> };
+    }
+    our $document;
+    my @sheets = map {
+      my ($href) = m{\bhref="?([^">\s]+)};
+      my ($integrity) = m{\bintegrity="?([^">\s]+)};
+      qq{<link rel="stylesheet" href="$href" integrity="$integrity" />};
+    } $document =~ m{<link\b(?=[^>]*\brel="?stylesheet)[^>]*>}g;
+    @sheets or die "Trunk linked no stylesheet\n";
+    my @reloader = grep { !m{/app-bootstrap\.js} } $document =~ m{<script\b.*?</script>}gs;
+    s{\n[ \t]*<link data-trunk[^>]*>}{}g;
+    s{(?=\n[ \t]*</head>)}{join "", map { "\n    $_" } @sheets}e;
+    s{(?=</body>)}{join "", @reloader}e;
+    s{<script type="module" src="/app-bootstrap\.js"></script>}{<script type="module" src="/$ENV{BOOTSTRAP_FILE}"></script>}
       or die "index.html has no app-bootstrap.js script\n";
-  ' "${dist_dir}/index.html" > "${template}"
+  ' "${web_dir}/$(basename "${html_file}")" > "${template}"
+
+preload_links() {
+  local file
+  for file in "/${javascript_file}" ${snippet_paths}; do
+    printf '<link rel="modulepreload" href="%s" />\n    ' "${file}"
+  done
+  printf '<link rel="preload" href="/%s" as="fetch" type="application/wasm" crossorigin />\n    ' "${wasm_file}"
+}
 
 seo_dir="${dist_dir}/seo"
+build_year="$(date -u +%Y)"
 mkdir -p "${seo_dir}"
 
 render_page() {
@@ -125,17 +208,30 @@ render_page() {
   local title="$3"
   local description="$4"
   local robots="$5"
-  local output="$6"
+  local app_loads="$6"
+  local output="$7"
   local canonical=""
   if [[ -n "${path}" ]]; then
     canonical="https://www.meetcal.app${path}"
   fi
+  local preloads=""
+  case "${app_loads}" in
+    after-paint) ;;
+    with-page) preloads="$(preload_links)" ;;
+    *)
+      echo "${stem} does not say when its app loads: ${app_loads}" >&2
+      exit 1
+      ;;
+  esac
 
   PAGE_TITLE="${title}" \
   PAGE_DESCRIPTION="${description}" \
   PAGE_ROBOTS="${robots}" \
   PAGE_CANONICAL="${canonical}" \
   PAGE_SHELL="${shells_dir}/${stem}.html" \
+  PAGE_STRUCTURED_DATA="${shells_dir}/${stem}.jsonld" \
+  PAGE_PRELOADS="${preloads}" \
+  BUILD_YEAR="${build_year}" \
     perl -0pe '
       my $og_url = $ENV{PAGE_CANONICAL} ne "" ? $ENV{PAGE_CANONICAL} : "https://www.meetcal.app/";
       s{<title>.*?</title>}{<title>$ENV{PAGE_TITLE}</title>}s;
@@ -156,18 +252,30 @@ render_page() {
       } else {
         s{(<link(?=[^>]*\bid="canonical-url")[^>]*\bhref=")[^"]*(")}{$1$ENV{PAGE_CANONICAL}$2}gs;
       }
-      open(my $shell, "<:raw", $ENV{PAGE_SHELL}) or die "no shell for this route: $ENV{PAGE_SHELL}\n";
-      my $page = do { local $/; <$shell> };
-      $page =~ s{\s+\z}{};
+      sub contents_of {
+        open(my $file, "<:raw", $_[0]) or die "no $_[0] for this route\n";
+        my $contents = do { local $/; <$file> };
+        $contents =~ s{\s+\z}{};
+        return $contents;
+      }
+      s{(?=<script type="module" src="/app-bootstrap-)}{$ENV{PAGE_PRELOADS}}
+        or die "index.html has no bootstrap script\n";
+      if (-e $ENV{PAGE_STRUCTURED_DATA}) {
+        my $data = contents_of($ENV{PAGE_STRUCTURED_DATA});
+        s{(?=</head>)}{<script id="structured-data" type="application/ld+json">$data</script>}
+          or die "index.html has no </head>\n";
+      }
+      my $page = contents_of($ENV{PAGE_SHELL});
+      $page =~ s/\{\{build-year\}\}/$ENV{BUILD_YEAR}/g;
       s{<div id="app-prerendered"></div>}{<div id="app-prerendered" class="app-prerendered">$page</div>}
         or die "index.html has no #app-prerendered placeholder\n";
     ' "${template}" > "${output}"
 }
 
-while IFS='|' read -r stem path title description robots; do
+while IFS='|' read -r stem path title description robots app_loads; do
   if [[ "${app}" == "meetcal-web-schedule-builder" ]]; then
     [[ "${stem}" == "${schedule_builder_stem}" ]] || continue
-    render_page "${stem}" "${path}" "${title}" "${description}" "${robots}" "${dist_dir}/index.html"
+    render_page "${stem}" "${path}" "${title}" "${description}" "${robots}" "${app_loads}" "${dist_dir}/index.html"
   elif [[ "${stem}" == "${schedule_builder_stem}" ]]; then
     continue
   fi
@@ -176,7 +284,7 @@ while IFS='|' read -r stem path title description robots; do
     404) output="${dist_dir}/404.html" ;;
     *) output="${seo_dir}/${stem}.html" ;;
   esac
-  render_page "${stem}" "${path}" "${title}" "${description}" "${robots}" "${output}"
+  render_page "${stem}" "${path}" "${title}" "${description}" "${robots}" "${app_loads}" "${output}"
 done < "${shells_dir}/routes.txt"
 
 if [[ "${app}" == "meetcal-web" && "${MEETCAL_WEB_SITE_ONLY:-}" != "1" ]]; then

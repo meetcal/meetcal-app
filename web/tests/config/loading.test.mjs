@@ -89,13 +89,13 @@ test("the glue and the snippet folder are named by their own content, so a year'
   assert.equal(glue.length, 1);
   const glueText = await readFile(new URL(glue[0], dist));
   assert.equal(glue[0], `meetcal-web-${hash(glueText)}.js`);
-  const imported = [...glueText.toString().matchAll(/from ["']\.\/(snippets\/[^"']+)["']/g)].map(([, path]) => path);
+  const imported = [...glueText.toString().matchAll(/from ?["']\.\/(snippets\/[^"']+)["']/g)].map(([, path]) => path);
   assert.ok(imported.length > 0, "the glue imports no snippet");
   for (const path of imported) {
     assert.ok(path.startsWith(`snippets/${snippetFolder}/`), `the glue imports ${path} from another folder`);
     await readFile(new URL(path, dist));
   }
-  const importObjectKeys = [...glueText.toString().matchAll(/"\.\/(snippets\/[^"]+)": import/g)].map(([, path]) => path);
+  const importObjectKeys = [...glueText.toString().matchAll(/"\.\/(snippets\/[^"]+)": ?\w/g)].map(([, path]) => path);
   for (const path of importObjectKeys) {
     assert.ok(!path.startsWith(`snippets/${snippetFolder}/`), `${path}: the Wasm imports its snippets under the name wasm-bindgen gave them`);
   }
@@ -116,11 +116,24 @@ function appOfPage(file) {
   return file === "seo/schedule-builder.html" ? APPS.scheduleBuilder : APPS.site;
 }
 
-test("every page starts its own app's downloads with the HTML", async () => {
-  for (const file of ["index.html", "seo/records.html", "seo/wrapped.html", "404.html", "seo/schedule-builder.html"]) {
+const ROUTES = (await readFile(new URL("../../shells/routes.txt", import.meta.url), "utf8"))
+  .trim()
+  .split("\n")
+  .map((line) => {
+    const [stem, path, title, description, robots, appLoads] = line.split("|");
+    const file = stem === "index" ? "index.html" : stem === "404" ? "404.html" : `seo/${stem}.html`;
+    return { stem, path, title, description, robots, appLoads, file };
+  });
+
+const builtPage = (file) => readFile(new URL(`../../dist/${file}`, import.meta.url), "utf8");
+const headOf = (html) => html.slice(0, html.indexOf("</head>"));
+
+test("a page that is an app starts its own app's downloads with the HTML", async () => {
+  const pages = ROUTES.filter(({ appLoads }) => appLoads === "with-page");
+  assert.ok(pages.length >= 15);
+  for (const { file } of pages) {
     const app = appOfPage(file);
-    const html = await readFile(new URL(`../../dist/${file}`, import.meta.url), "utf8");
-    const head = html.slice(0, html.indexOf("</head>"));
+    const head = headOf(await builtPage(file));
     assert.match(head, new RegExp(`<link rel="modulepreload" href="/${app}-[0-9a-f]{16}\\.js"`), `${file}: no ${app} glue modulepreload`);
     for (const snippet of ["auth_bridge.js", "answer_store.js"]) {
       assert.match(head, new RegExp(`<link rel="modulepreload" href="/snippets/meetcal-web-[0-9a-f]+-[0-9a-f]{16}/src/${snippet.replace(".", "\\.")}"`), `${file}: no ${snippet} modulepreload`);
@@ -128,20 +141,75 @@ test("every page starts its own app's downloads with the HTML", async () => {
     assert.match(head, new RegExp(`<link rel="preload" href="/${app}-${UNPADDED_TRUNK_HASH}_bg\\.wasm" as="fetch" type="application/wasm" crossorigin`), `${file}: no ${app} wasm preload`);
     const otherApp = app === APPS.site ? APPS.scheduleBuilder : APPS.site;
     assert.doesNotMatch(head, new RegExp(`href="/${otherApp}-[0-9a-f]`), `${file}: preloads the ${otherApp} app`);
-    assert.doesNotMatch(head, /<script src=/, `${file}: a classic script in <head> blocks the first paint`);
   }
 });
 
+test("a marketing page paints before it asks for the app", async () => {
+  const pages = ROUTES.filter(({ appLoads }) => appLoads === "after-paint");
+  assert.deepEqual(pages.map(({ path }) => path), ["/", "/features", "/pricing", "/weightlifting-rankings", "/weightlifting-records", "/weightlifting-meets", "/privacy", "/terms"]);
+  for (const { file } of pages) {
+    const html = await builtPage(file);
+    assert.doesNotMatch(headOf(html), /rel="(?:module)?preload"|\.wasm/, `${file} downloads the app with the page`);
+    const bootstrap = html.match(/<script type="module" src="\/(app-bootstrap-[0-9a-f]{16}\.js)"><\/script>/)?.[1];
+    assert.match(await builtPage(bootstrap), /else afterFirstPaint\(startApp\);/);
+  }
+});
+
+test("no classic script in a page's head blocks its first paint", async () => {
+  for (const { file } of ROUTES) assert.doesNotMatch(headOf(await builtPage(file)), /<script src=/, file);
+});
+
 test("every page shell paints its route's own page before the app runs", async () => {
-  const routes = (await readFile(new URL("../../shells/routes.txt", import.meta.url), "utf8")).trim().split("\n");
-  assert.ok(routes.length >= 20);
-  for (const line of routes) {
-    const [stem] = line.split("|");
-    const file = stem === "index" ? "index.html" : stem === "404" ? "404.html" : `seo/${stem}.html`;
-    const html = await readFile(new URL(`../../dist/${file}`, import.meta.url), "utf8");
+  assert.ok(ROUTES.length >= 20);
+  for (const { stem, file } of ROUTES) {
+    const html = await builtPage(file);
     const shell = await readFile(new URL(`../../shells/${stem}.html`, import.meta.url), "utf8");
-    assert.ok(html.includes(`<div id="app-prerendered" class="app-prerendered">${shell.trimEnd()}</div>`), `${file} lacks its route's shell`);
-    assert.match(shell, /<h1[ >]/, `${stem} has no heading`);
+    const dated = shell.trimEnd().replaceAll("{{build-year}}", String(new Date().getUTCFullYear()));
+    assert.ok(html.includes(`<div id="app-prerendered" class="app-prerendered">${dated}</div>`), `${file} lacks its route's shell`);
+    assert.doesNotMatch(html, /\{\{/, `${file} has an unfilled placeholder`);
+  }
+});
+
+test("every page with a canonical URL carries its structured data, and no other page does", async () => {
+  for (const { stem, path, file } of ROUTES) {
+    const blocks = [...(await builtPage(file)).matchAll(/<script id="structured-data" type="application\/ld\+json">(.*?)<\/script>/gs)];
+    assert.equal(blocks.length, path === "" ? 0 : 1, file);
+    for (const [, data] of blocks) {
+      const parsed = JSON.parse(data);
+      assert.deepEqual(parsed, JSON.parse(await readFile(new URL(`../../shells/${stem}.jsonld`, import.meta.url), "utf8")));
+      assert.equal(parsed["@context"], "https://schema.org");
+    }
+  }
+});
+
+test("every page shares the app's picture at the size its tags give", async () => {
+  const picture = await readFile(new URL("../../dist/images/social-card.png", import.meta.url));
+  const [width, height] = [picture.readUInt32BE(16), picture.readUInt32BE(20)];
+  assert.deepEqual([width, height], [1200, 630]);
+  for (const { file } of ROUTES) {
+    const head = headOf(await builtPage(file));
+    const content = (key) => head.match(new RegExp(`(?:name|property)="${key}" content="([^"]*)"`))?.[1];
+    assert.equal(content("og:image"), "https://www.meetcal.app/images/social-card.png", file);
+    assert.equal(content("twitter:image"), content("og:image"), file);
+    assert.equal(content("og:image:width"), String(width), file);
+    assert.equal(content("og:image:height"), String(height), file);
+    assert.equal(content("twitter:card"), "summary_large_image", file);
+    assert.ok((content("og:image:alt") ?? "").length > 40, file);
+  }
+});
+
+test("the stylesheets are minified, and only the Schedule Builder downloads its own", async () => {
+  const dist = new URL("../../dist/", import.meta.url);
+  const sheets = (await readdir(dist)).filter((file) => file.endsWith(".css"));
+  assert.equal(sheets.length, 2);
+  for (const sheet of sheets) {
+    const css = await readFile(new URL(sheet, dist), "utf8");
+    assert.ok(css.split("\n").length < 5, `${sheet} is not minified`);
+  }
+  for (const { file } of ROUTES) {
+    const linked = [...headOf(await builtPage(file)).matchAll(/<link rel="stylesheet" href="\/([^"]+)"/g)].map(([, name]) => name);
+    assert.equal(linked.length, file === "seo/schedule-builder.html" ? 2 : 1, file);
+    assert.equal(linked.some((name) => name.startsWith("styles-schedule-builder-")), file === "seo/schedule-builder.html", file);
   }
 });
 
@@ -197,8 +265,7 @@ test("no page asks for more than its budget of files before the Wasm binary", as
   for (const file of await builtPages()) {
     const html = await readFile(new URL(`../../dist/${file}`, import.meta.url), "utf8");
     const wasmPreload = html.search(new RegExp(`<link rel="preload" href="/${appOfPage(file)}-[0-9a-f]+_bg\\.wasm"`));
-    assert.ok(wasmPreload > 0, `${file}: no wasm preload`);
-    const before = html.slice(0, wasmPreload).match(fetching) ?? [];
+    const before = html.slice(0, wasmPreload === -1 ? undefined : wasmPreload).match(fetching) ?? [];
     const requests = 1 + before.length;
     assert.ok(
       requests <= REQUESTS_BEFORE_WASM_BUDGET,
@@ -228,10 +295,17 @@ test("every page shows a loading shell until the app mounts", async () => {
   }
 });
 
-test("the Schedule Builder's Trunk page is the site's, building the builder's binary", async () => {
+test("the Schedule Builder's Trunk page is the site's, with the builder's binary and styles", async () => {
   const site = await readFile(new URL("../../index.html", import.meta.url), "utf8");
   const builder = await readFile(new URL("../../schedule-builder.html", import.meta.url), "utf8");
-  assert.equal(builder, site.replace('data-bin="meetcal-web"', 'data-bin="meetcal-web-schedule-builder"'));
+  const siteStyles = '    <link data-trunk rel="css" href="styles.css" />\n';
+  assert.ok(site.includes(siteStyles));
+  assert.equal(
+    builder,
+    site
+      .replace('data-bin="meetcal-web"', 'data-bin="meetcal-web-schedule-builder"')
+      .replace(siteStyles, `${siteStyles}    <link data-trunk rel="css" href="styles-schedule-builder.css" />\n`),
+  );
 });
 
 test("each app's bootstrap loads its own Wasm and reports a failed load instead of leaving the page blank", async () => {
@@ -245,7 +319,7 @@ test("each app's bootstrap loads its own Wasm and reports a failed load instead 
     const bootstrap = await readFile(new URL(name, dist), "utf8");
     assert.doesNotMatch(bootstrap, /^import /m);
     assert.match(bootstrap, new RegExp(`await import\\("/${app}-[0-9a-f]{16}\\.js"\\)`));
-    assert.match(bootstrap, new RegExp(`module_or_path: "/${app}-${UNPADDED_TRUNK_HASH}_bg\\.wasm"`));
+    assert.match(bootstrap, new RegExp(`fetch\\("/${app}-${UNPADDED_TRUNK_HASH}_bg\\.wasm"\\)`));
     assert.match(bootstrap, /catch \(error\)/);
     assert.match(bootstrap, /couldn\\u2019t load/);
     assert.match(bootstrap, /location\.reload\(\)/);

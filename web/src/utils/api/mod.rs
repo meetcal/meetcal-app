@@ -29,7 +29,7 @@ pub(crate) use transport::*;
 
 pub(crate) use meetcal_wire::query::actions;
 
-use anyhow::Result;
+use crate::utils::error::Result;
 use meetcal_wire::envelope::{NoArgs, TAG_ARGUMENT, TextAnswer};
 use meetcal_wire::query::{ANSWER_WITHOUT_ITS_BODY, Body, PremiumAction, Query};
 use serde::{Serialize, de::DeserializeOwned};

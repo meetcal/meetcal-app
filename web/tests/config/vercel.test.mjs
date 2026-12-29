@@ -79,7 +79,12 @@ test("production rewrites serve route-specific metadata shells", async () => {
   assert.equal(config.rewrites.find(({ source }) => source === "/wrapped").destination, "/seo/wrapped.html");
   const wrappedHtml = await readFile(new URL("../../dist/seo/wrapped.html", import.meta.url), "utf8");
   assert.match(wrappedHtml, /name="description"\s+content="Free Weightlifting Wrapped: /);
-  assert.doesNotMatch(wrappedHtml, /Sign in with your MeetCal account/);
+  assert.doesNotMatch(wrappedHtml, /name="description"[^>]*subscription/);
+  for (const line of (await readFile(new URL("../../shells/routes.txt", import.meta.url), "utf8")).trim().split("\n")) {
+    const [stem, path] = line.split("|");
+    if (path === "" || path === "/") continue;
+    assert.equal(config.rewrites.find(({ source }) => source === path)?.destination, `/seo/${stem}.html`, path);
+  }
 
   assert.equal(config.rewrites.find(({ source }) => source === "/schedule-builder").destination, "/seo/schedule-builder.html");
 });

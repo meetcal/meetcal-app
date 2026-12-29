@@ -91,7 +91,7 @@ async function startClerk(publishableKey, onAuthChanged) {
     ui: { ClerkUI: window.__internal_ClerkUICtor },
     appearance: {
       variables: {
-        colorPrimary: "#007aff",
+        colorPrimary: "#0055cc",
         colorText: "#10223b",
         borderRadius: "0.85rem",
         fontFamily: "Inter, ui-sans-serif, system-ui, sans-serif",
@@ -153,7 +153,12 @@ export function mount_clerk_sign_in(element) {
   window.Clerk.mountSignIn(element, {
     fallbackRedirectUrl: here,
     signUpFallbackRedirectUrl: here,
-    appearance: { elements: { rootBox: { margin: "0 auto" } } },
+    appearance: {
+      elements: {
+        rootBox: { margin: "0 auto", maxWidth: "100%" },
+        cardBox: { maxWidth: "100%" },
+      },
+    },
   });
 }
 

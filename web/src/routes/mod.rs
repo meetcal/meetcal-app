@@ -5,6 +5,10 @@ use catalog::{Access, DATA_HOME, DATA_PAGES, DataPageLink, RESULTS};
 use leptos::prelude::use_context;
 
 pub const SCHEDULE_BUILDER_PATH: &str = "/schedule-builder";
+pub const PRICING_PATH: &str = "/pricing";
+pub const RANKINGS_GUIDE_PATH: &str = "/weightlifting-rankings";
+pub const RECORDS_GUIDE_PATH: &str = "/weightlifting-records";
+pub const MEETS_GUIDE_PATH: &str = "/weightlifting-meets";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum WasmApp {
@@ -126,6 +130,10 @@ mod tests {
         for path in [
             "/",
             "/features",
+            PRICING_PATH,
+            RANKINGS_GUIDE_PATH,
+            RECORDS_GUIDE_PATH,
+            MEETS_GUIDE_PATH,
             "/privacy",
             "/terms",
             "/wrapped",

@@ -1,5 +1,5 @@
 use crate::js::error_message;
-use anyhow::{Result, anyhow};
+use crate::utils::error::{Error, Result};
 use leptos::prelude::*;
 use wasm_bindgen::{JsCast, JsValue, closure::Closure, prelude::wasm_bindgen};
 use wasm_bindgen_futures::JsFuture;
@@ -177,10 +177,10 @@ pub async fn session_token() -> Option<String> {
 pub async fn requested_session_token() -> Result<Option<String>> {
     match JsFuture::from(clerk_session_token()).await {
         Ok(token) => Ok(token.as_string().filter(|token| !token.is_empty())),
-        Err(error) => Err(anyhow!(
+        Err(error) => Err(Error::new(format!(
             "No Clerk session token: {}",
             error_message(&error, || UNREACHABLE.to_owned())
-        )),
+        ))),
     }
 }
 

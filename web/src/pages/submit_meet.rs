@@ -1,7 +1,7 @@
 use crate::components::signed_in::SignedInOnly;
 use crate::shared::send::{Leaving, Send, SendState};
 use crate::utils::api::{self, MeetSubmission, MeetSubmissionFile, MeetSubmissionOutcome};
-use anyhow::{Result, anyhow};
+use crate::utils::error::{Error, Result};
 use leptos::prelude::*;
 use std::collections::HashMap;
 use wasm_bindgen_futures::JsFuture;
@@ -201,7 +201,7 @@ pub fn SubmitMeetPage() -> impl IntoView {
         <div class="access-page">
             <section class="access-card submit-card">
                 <SignedInOnly
-                    eyebrow="Submit a Meet"
+                    topic="Submit a Meet"
                     sign_in_prompt=|| "Sign in to your MeetCal account to send us the schedule or start lists of a meet MeetCal doesn’t cover yet."
                 >
                     <SubmitMeetForm />
@@ -526,7 +526,7 @@ async fn send_submission(
     {
         tried = try_submission(&checked, &picked, &ids, progress, tries).await?;
     }
-    sent_or_why_not(tried.outcome, tried.is_unchanged_retry).map_err(anyhow::Error::msg)
+    sent_or_why_not(tried.outcome, tried.is_unchanged_retry).map_err(Error::new)
 }
 
 struct Tried {
@@ -595,12 +595,16 @@ async fn upload_files(
         let upload_url = api::meet_submission_upload_url().await?;
         let buffer = JsFuture::from(picked.file.array_buffer())
             .await
-            .map_err(|_| anyhow!("{name} couldn’t be read. Choose it again and retry."))?;
+            .map_err(|_| {
+                Error::new(format!(
+                    "{name} couldn’t be read. Choose it again and retry."
+                ))
+            })?;
         let bytes = js_sys::Uint8Array::new(&buffer).to_vec();
         let content_type = upload_content_type(&name, &picked.file.type_());
         let storage_id = api::upload_meet_submission_file(&upload_url, &content_type, bytes)
             .await
-            .map_err(|error| anyhow!("{name} couldn’t be uploaded. {error}"))?;
+            .map_err(|error| Error::new(format!("{name} couldn’t be uploaded. {error}")))?;
         tries.try_update_value(|tries| {
             tries.unsent_uploads.insert(picked.id, storage_id.clone());
         });

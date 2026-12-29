@@ -1,3 +1,4 @@
+import { readFile } from "node:fs/promises";
 import { expect, test, type Page } from "@playwright/test";
 import { expectAccessible, expectLandmarks } from "./support/accessibility";
 import { mockAuth } from "./support/api";
@@ -12,13 +13,17 @@ for (const [path, heading] of publicRoutes) {
   });
 }
 
-for (const path of protectedDataRoutes) {
-  test(`${path} deep link reaches the subscription gate`, async ({ page }) => {
+for (const [path, topic] of protectedDataRoutes) {
+  test(`${path} deep link reaches a sign-in that keeps its topic`, async ({ page }) => {
     await mockAuth(page, { signedIn: false });
     await page.goto(path);
     await expect(page.locator("header.site-header")).toBeVisible();
     await expect(page.locator("footer.site-footer")).toBeVisible();
-    await expect(page.getByRole("heading", { level: 1, name: "Sign In to Continue" })).toBeVisible();
+    await expect(page.getByText("Sign In to Continue")).toBeVisible();
+    await expect(page.locator(".access-topic")).toHaveText(topic);
+    await expect(page.locator("h1")).toHaveText("Sign in to MeetCal");
+    await expect(page.getByText("This page needs a MeetCal account and a subscription.")).toBeVisible();
+    await expect(page.locator("main").getByRole("link", { name: "See Plans and Prices" })).toHaveAttribute("href", "/pricing");
   });
 }
 
@@ -28,8 +33,9 @@ for (const [path, heading] of signedInRoutes) {
     await page.goto(path);
     await expect(page.locator("header.site-header")).toBeVisible();
     await expect(page.locator("footer.site-footer")).toBeVisible();
-    await expect(page.getByRole("heading", { level: 1, name: heading })).toBeVisible();
-    await expect(page.getByText(/subscription-only/i)).toHaveCount(0);
+    await expect(page.locator(".access-topic")).toHaveText(heading);
+    await expect(page.locator("h1")).toHaveText("Sign in to MeetCal");
+    await expect(page.locator(".access-requirements")).toHaveCount(0);
   });
 
   test(`${path} is kept out of the site navigation`, async ({ page }) => {
@@ -175,7 +181,11 @@ test("routes expose specific titles, descriptions, canonicals, and indexing rule
     ["/subscription", /Manage Your MeetCal Subscription/, "noindex, nofollow"],
     ["/link", /Approve a MeetCal CLI Sign-In/, "noindex, nofollow"],
     ["/submit-meet", /Submit a Meet/, "noindex, nofollow"],
-    ["/wrapped", /Weightlifting Athlete Wrapped/, "index, follow"],
+    ["/wrapped", /Weightlifting Athlete Wrapped by MeetCal/, "index, follow"],
+    ["/pricing", /Plans and Prices/, "index, follow"],
+    ["/weightlifting-rankings", /Rankings Explained/, "index, follow"],
+    ["/weightlifting-records", /Records Explained/, "index, follow"],
+    ["/weightlifting-meets", /Meets Explained/, "index, follow"],
     ["/schedule-builder", /Schedule Builder/, "index, follow"],
     ["/qualifying-totals", /Weightlifting Qualifying Totals/, "noindex, nofollow"],
   ] as const;
@@ -191,6 +201,50 @@ test("routes expose specific titles, descriptions, canonicals, and indexing rule
   await expect(page.locator('meta[name="robots"]')).toHaveAttribute("content", "noindex, nofollow");
 });
 
+test("starting the app leaves one title, one footer, one main heading and one copy of the structured data", async ({ page }) => {
+  test.slow();
+  await mockAuth(page, { signedIn: false });
+  for (const path of [...[...publicRoutes, ...protectedDataRoutes, ...signedInRoutes].map(([path]) => path), "/submit-meet"]) {
+    const file = path === "/" ? "dist/index.html" : `dist/seo${path}.html`;
+    const served = await readFile(file, "utf8");
+    await page.route((url) => url.pathname === path, (route) => route.fulfill({ contentType: "text/html", body: served }));
+    await openApp(page, path);
+    await expect(page.locator("footer.site-footer"), `${path} footers`).toHaveCount(1);
+    await expect(page.locator("footer.site-footer").getByRole("button", { name: "Cookie Preferences" }), `${path} Cookie Preferences`).toHaveCount(1);
+    await expect(page.locator("h1"), `${path} main headings`).toHaveCount(1);
+    await expect(page.locator("title"), `${path} titles`).toHaveCount(1);
+    const data = await page.locator('script[type="application/ld+json"]').allTextContents();
+    const servedData = [...served.matchAll(/<script[^>]*type="application\/ld\+json"[^>]*>(.*?)<\/script>/gs)].map((match) => match[1]);
+    expect(data.map((text) => JSON.parse(text)), `${path} structured data`).toEqual(servedData.map((text) => JSON.parse(text ?? "")));
+  }
+});
+
+test("structured data follows internal navigation and Back", async ({ page }) => {
+  const served = await readFile("dist/seo/features.html", "utf8");
+  await page.route((url) => url.pathname === "/features", (route) => route.fulfill({ contentType: "text/html", body: served }));
+  await openApp(page, "/features");
+  const data = page.locator('script[type="application/ld+json"]');
+  const original = await data.textContent();
+  expect(original).toContain("MobileApplication");
+  await page.locator("footer").getByRole("link", { name: "Privacy Policy" }).click();
+  await expect(page).toHaveTitle(/Privacy Policy/);
+  await expect(data).toHaveJSProperty("textContent", (await readFile("shells/privacy.jsonld", "utf8")).trim());
+  await page.goBack();
+  await expect(data).toHaveJSProperty("textContent", original);
+});
+
+test("a signed-out visitor learns before the gate what competition data needs and costs", async ({ page }) => {
+  await openApp(page, "/");
+  const card = page.locator(".interaction-card").filter({ hasText: "Explore Competition Data" });
+  await expect(card.getByText(/sign-in and a subscription/i)).toBeVisible();
+  await card.getByRole("link", { name: "See Plans and Prices" }).click();
+  await expect(page).toHaveURL(/\/pricing$/);
+  for (const text of ["Free", "Monthly", "$6", "Yearly", "$48", "Quarterly", "$7.99", "$24.99", "Lifetime", "Athlete Wrapped", "Schedule Builder"]) {
+    await expect(page.locator("main").getByText(text).first()).toBeVisible();
+  }
+  await expect(page.locator("main").getByText(/created and managed only in the mobile app/i)).toBeVisible();
+});
+
 test("footer uses valid, non-nested interactive links", async ({ page }) => {
   await page.goto("/");
   await expect(page.locator("a button, button a")).toHaveCount(0);
@@ -201,7 +255,7 @@ test("footer uses valid, non-nested interactive links", async ({ page }) => {
 test("public pages have no accessibility violations", async ({ page }) => {
   test.slow();
   for (const [path] of publicRoutes) {
-    await page.goto(path);
+    await openApp(page, path);
     await expectAccessible(page);
   }
 });

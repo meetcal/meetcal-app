@@ -1,8 +1,12 @@
 use crate::{
     auth::{AuthContext, AuthState, mount_clerk_sign_in, unmount_clerk_sign_in},
     components::clerk_mount::ClerkMount,
+    components::plans::MANAGED_IN_THE_APP,
     components::store_links::{APP_STORE_URL, PLAY_STORE_URL},
-    routes::catalog::{DataPageLink, FirstView},
+    routes::{
+        PRICING_PATH,
+        catalog::{DataPageLink, FirstView},
+    },
     shared::ui::{DataPage, DataStatus, SearchFieldLoading, TableSkeleton},
     utils::{
         api::{PassRefusal, check_access},
@@ -10,6 +14,7 @@ use crate::{
     },
 };
 use leptos::prelude::*;
+use leptos_router::components::A;
 
 const ACCESS_RECHECK_AFTER_MS: f64 = 10.0 * 60.0 * 1000.0;
 
@@ -223,12 +228,10 @@ pub fn SubscriptionGate(page: DataPageLink, children: ChildrenFn) -> impl IntoVi
             }.into_any(),
             AccessState::SignedOut => view! {
                 <AccessShell>
-                    <div class="access-heading">
-                        <p class="data-eyebrow">"Competition Data"</p>
-                        <h1>"Sign In to Continue"</h1>
-                        <p>"Use your MeetCal account before accessing subscription-only competition data."</p>
-                    </div>
-                    <ClerkSignIn />
+                    <ClerkSignIn topic=page.topic()>
+                        <p>{page.intro}</p>
+                        <p class="access-requirements">"This page needs a MeetCal account and a subscription. " <A href=PRICING_PATH>"See Plans and Prices"</A></p>
+                    </ClerkSignIn>
                 </AccessShell>
             }.into_any(),
             AccessState::Paid => children().into_any(),
@@ -260,8 +263,15 @@ fn AccessShell(children: Children) -> impl IntoView {
 }
 
 #[component]
-pub fn ClerkSignIn() -> impl IntoView {
-    view! { <ClerkMount class="clerk-sign-in" mount=mount_clerk_sign_in unmount=unmount_clerk_sign_in /> }
+pub fn ClerkSignIn(topic: &'static str, children: Children) -> impl IntoView {
+    view! {
+        <div class="access-heading">
+            <p class="data-eyebrow">"Sign In to Continue"</p>
+            <strong class="access-topic">{topic}</strong>
+            {children()}
+        </div>
+        <ClerkMount class="clerk-sign-in" mount=mount_clerk_sign_in unmount=unmount_clerk_sign_in />
+    }
 }
 
 #[component]
@@ -271,15 +281,15 @@ pub fn MobileSubscriptionPage() -> impl IntoView {
             <div class="access-heading">
                 <p class="data-eyebrow">"MeetCal Subscription"</p>
                 <h1>"Continue in the MeetCal App"</h1>
-                <p>"Subscriptions are created and managed only in the mobile app. Sign in there with the same account you use on the web."</p>
+                <p>{MANAGED_IN_THE_APP} " Sign in there with the same account you use on the web."</p>
             </div>
-            <div class="purchase-benefits" aria-label="Subscription benefits">
+            <div class="purchase-benefits" role="group" aria-label="Subscription benefits">
                 <span>"Qualifying Totals"</span>
                 <span>"Standards"</span>
                 <span>"Results and Rankings"</span>
                 <span>"Competition Records"</span>
             </div>
-            <div class="mobile-subscription-links" aria-label="Open MeetCal on mobile">
+            <div class="mobile-subscription-links" role="group" aria-label="Open MeetCal on mobile">
                 <a class="access-button" href=APP_STORE_URL>"Open on iPhone or iPad"</a>
                 <a class="access-button access-button-secondary" href=PLAY_STORE_URL>"Open on Android"</a>
             </div>

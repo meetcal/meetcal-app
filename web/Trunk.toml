@@ -1,5 +1,6 @@
 [build]
 inject_scripts = false
+minify = "on_release"
 
 [[hooks]]
 stage = "post_build"

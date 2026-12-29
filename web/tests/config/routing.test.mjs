@@ -25,7 +25,7 @@ test("trailing-slash URLs redirect to the route without one", () => {
 
 test("unknown URLs get a noindex 404 document that boots the app", async () => {
   const html = await readFile(new URL("../../dist/404.html", import.meta.url), "utf8");
-  assert.match(html, /<title>Page Not Found — MeetCal<\/title>/);
+  assert.match(html, /<title>Page Not Found - MeetCal<\/title>/);
   assert.match(html, /<meta id="meta-robots" name="robots" content="noindex, nofollow"/);
   assert.doesNotMatch(html, /rel="canonical"/);
   assert.match(html, /<script type="module" src="\/app-bootstrap-[0-9a-f]{16}\.js"><\/script>/);

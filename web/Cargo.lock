@@ -936,7 +936,6 @@ name = "meetcal-web"
 version = "0.1.0"
 dependencies = [
  "any_spawner",
- "anyhow",
  "futures",
  "js-sys",
  "leptos",

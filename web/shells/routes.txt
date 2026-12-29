@@ -1,23 +1,27 @@
-index|/|MeetCal — Weightlifting Meet Schedules &amp; Competition Data|Explore Olympic weightlifting meet schedules, start lists, rankings, records, and competition tools with MeetCal.|index, follow
-features|/features|MeetCal Features — Schedules, Start Lists &amp; Rankings|See how MeetCal helps athletes, coaches, and fans navigate weightlifting schedules, start lists, rankings, reminders, and meet-day details.|index, follow
-privacy|/privacy|Privacy Policy — MeetCal|Learn how MeetCal collects, uses, shares, and protects information across its apps, website, and related services.|index, follow
-terms|/terms|Terms of Use — MeetCal|Read the terms that apply when using the MeetCal apps, website, competition data, and related services.|index, follow
-subscription|/subscription|Manage Your MeetCal Subscription in the App|Open MeetCal on iOS or Android to start, change, restore, or cancel your subscription.|noindex, nofollow
-link|/link|Approve a MeetCal CLI Sign-In|Sign in to approve or deny a MeetCal CLI sign-in request from meetcal login.|noindex, nofollow
-submit-meet|/submit-meet|Submit a Meet — MeetCal|Send MeetCal the schedule and start lists of a weightlifting meet it doesn't cover yet, and we'll add the meet.|noindex, nofollow
-schedule-builder|/schedule-builder|Weightlifting Meet Schedule Builder — MeetCal|Free for meet organizers: paste a meet's Sport80 link, build the meet's sessions in one click, adjust them, and export or publish the schedule.|index, follow
-comp-data|/comp-data|Competition Data|Sign in with your MeetCal account to explore subscription competition data on the web.|noindex, nofollow
-qualifying-totals|/qualifying-totals|Weightlifting Qualifying Totals|Sign in with your MeetCal account to explore subscription competition data on the web.|noindex, nofollow
-standards|/standards|Weightlifting Standards|Sign in with your MeetCal account to explore subscription competition data on the web.|noindex, nofollow
-results|/results|Athlete Competition Results|Sign in with your MeetCal account to explore subscription competition data on the web.|noindex, nofollow
-meet-center|/meet-center|Weightlifting Meets, Schedules &amp; Results|Sign in with your MeetCal account to explore subscription competition data on the web.|noindex, nofollow
-club-dashboard|/club-dashboard|Weightlifting Club Meet Dashboard|Sign in with your MeetCal account to explore subscription competition data on the web.|noindex, nofollow
-wso-dashboard|/wso-dashboard|USAW WSO Meet Dashboard|Sign in with your MeetCal account to explore subscription competition data on the web.|noindex, nofollow
-wso-elite|/wso-elite|USAW WSO Elite Athletes|Sign in with your MeetCal account to explore subscription competition data on the web.|noindex, nofollow
-wrapped|/wrapped|Weightlifting Athlete Wrapped|Free Weightlifting Wrapped: an athlete's competition year in numbers, with meets, best lifts, make rate, and progress.|index, follow
-rankings|/rankings|International Weightlifting Rankings|Sign in with your MeetCal account to explore subscription competition data on the web.|noindex, nofollow
-national-rankings|/national-rankings|National Weightlifting Rankings|Sign in with your MeetCal account to explore subscription competition data on the web.|noindex, nofollow
-records|/records|Weightlifting Records|Sign in with your MeetCal account to explore subscription competition data on the web.|noindex, nofollow
-wso-records|/wso-records|USAW WSO Records|Sign in with your MeetCal account to explore subscription competition data on the web.|noindex, nofollow
-adaptive-records|/adaptive-records|Adaptive Weightlifting Records|Sign in with your MeetCal account to explore subscription competition data on the web.|noindex, nofollow
-404||Page Not Found — MeetCal|The requested MeetCal page could not be found.|noindex, nofollow
+index|/|MeetCal: Weightlifting Meet Schedules &amp; Competition Data|Explore Olympic weightlifting meet schedules, start lists, rankings, records, and competition tools with MeetCal.|index, follow|after-paint
+features|/features|MeetCal Features: Schedules, Start Lists &amp; Rankings|See how MeetCal helps athletes, coaches, and fans navigate weightlifting schedules, start lists, rankings, reminders, and meet-day details.|index, follow|after-paint
+pricing|/pricing|MeetCal Plans and Prices: Free and Paid Features|See which MeetCal features are free, which need a subscription, and what each MeetCal membership costs on iOS and Android.|index, follow|after-paint
+weightlifting-rankings|/weightlifting-rankings|Weightlifting Rankings Explained by MeetCal|Learn how international and national weightlifting rankings work, what percent of the A standard means, and how to read a ranking table.|index, follow|after-paint
+weightlifting-records|/weightlifting-records|Weightlifting Records Explained by MeetCal|Learn how weightlifting records are kept for the snatch, clean and jerk, and total, from state organizations to international records.|index, follow|after-paint
+weightlifting-meets|/weightlifting-meets|Weightlifting Meets Explained by MeetCal|Learn how a weightlifting meet runs: sessions, platforms, weigh-ins, start lists, attempts, and how results are read.|index, follow|after-paint
+privacy|/privacy|Privacy Policy for the MeetCal Apps and Website|Learn how MeetCal collects, uses, shares, and protects information across its apps, website, and related services.|index, follow|after-paint
+terms|/terms|Terms of Use for the MeetCal Apps and Website|Read the terms that apply when using the MeetCal apps, website, competition data, and related services.|index, follow|after-paint
+subscription|/subscription|Manage Your MeetCal Subscription in the App|Open MeetCal on iOS or Android to start, change, restore, or cancel your subscription.|noindex, nofollow|with-page
+link|/link|Approve a MeetCal CLI Sign-In|Sign in to approve or deny a MeetCal CLI sign-in request from meetcal login.|noindex, nofollow|with-page
+submit-meet|/submit-meet|Submit a Meet to MeetCal|Send MeetCal the schedule and start lists of a weightlifting meet it doesn't cover yet, and we'll add the meet.|noindex, nofollow|with-page
+schedule-builder|/schedule-builder|Weightlifting Meet Schedule Builder by MeetCal|Free for meet organizers: paste a meet's Sport80 link, build the meet's sessions in one click, adjust them, and export or publish the schedule.|index, follow|with-page
+comp-data|/comp-data|Competition Data by MeetCal|Open every MeetCal competition data page: meets, results, rankings, records, standards, and team dashboards. Included with a MeetCal subscription.|noindex, nofollow|with-page
+qualifying-totals|/qualifying-totals|Weightlifting Qualifying Totals by MeetCal|Look up weightlifting qualifying totals by event, gender, age category, and weight class. Included with a MeetCal subscription.|noindex, nofollow|with-page
+standards|/standards|Weightlifting Standards by MeetCal|Compare weightlifting A and B standards by gender, age category, and weight class. Included with a MeetCal subscription.|noindex, nofollow|with-page
+results|/results|Athlete Competition Results by MeetCal|Search an athlete's weightlifting competition history, with every attempt, best lift, and total. Included with a MeetCal subscription.|noindex, nofollow|with-page
+meet-center|/meet-center|Weightlifting Meets, Schedules &amp; Results by MeetCal|Search weightlifting meets for venue details, session schedules, start lists, and published results. Included with a MeetCal subscription.|noindex, nofollow|with-page
+club-dashboard|/club-dashboard|Weightlifting Club Meet Dashboard by MeetCal|See how a weightlifting club performed at a meet: medals, PRs, make rates, and athlete totals. Included with a MeetCal subscription.|noindex, nofollow|with-page
+wso-dashboard|/wso-dashboard|USAW WSO Meet Dashboard by MeetCal|See one USA Weightlifting WSO at a meet: participation, make rates, lifted volume, and totals. Included with a MeetCal subscription.|noindex, nofollow|with-page
+wso-elite|/wso-elite|USAW WSO Elite Athletes by MeetCal|Find a WSO's top 20 women and men, overall and by age group, by % of A standard, Q-points, or Sinclair. Included with a MeetCal subscription.|noindex, nofollow|with-page
+wrapped|/wrapped|Weightlifting Athlete Wrapped by MeetCal|Free Weightlifting Wrapped: an athlete's competition year in numbers, with meets, best lifts, make rate, and progress.|index, follow|with-page
+rankings|/rankings|International Weightlifting Rankings by MeetCal|Browse international weightlifting rankings by meet, gender, age, and weight class, with percent of the A standard. Included with a MeetCal subscription.|noindex, nofollow|with-page
+national-rankings|/national-rankings|National Weightlifting Rankings by MeetCal|Rank athletes by best total in any USAW or USAMW division, for all time or a single year. Included with a MeetCal subscription.|noindex, nofollow|with-page
+records|/records|Weightlifting Records by MeetCal|Look up snatch, clean and jerk, and total records by organization, division, and weight class. Included with a MeetCal subscription.|noindex, nofollow|with-page
+wso-records|/wso-records|USAW WSO Records by MeetCal|Browse state-level weightlifting records from USA Weightlifting's WSOs by age group and weight class. Included with a MeetCal subscription.|noindex, nofollow|with-page
+adaptive-records|/adaptive-records|Adaptive Weightlifting Records by MeetCal|See the top USAW and USAMW adaptive weightlifting performances by gender and weight class. Included with a MeetCal subscription.|noindex, nofollow|with-page
+404||Page Not Found - MeetCal|The requested MeetCal page could not be found.|noindex, nofollow|with-page

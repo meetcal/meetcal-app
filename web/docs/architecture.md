@@ -9,15 +9,18 @@ subscription data, through its access pass.
 
 `/schedule-builder` is its own WebAssembly app, so its code never adds to the download of any other
 page. Both apps are binaries of the one `meetcal-web` crate and share everything else through its
-library (`src/lib.rs`): the header, footer, route metadata, auth, `utils/api` and `styles.css`.
+library (`src/lib.rs`): the header, footer, auth, `utils/api` and `styles.css`. The builder's own
+rules are in `styles-schedule-builder.css`, which only its document links.
 
 | App | Binary | Trunk page | Routes |
 |---|---|---|---|
 | The site | `meetcal-web` (`src/main.rs`, `SiteRoutes`) | `index.html` | Every route except `/schedule-builder` |
 | The Schedule Builder | `meetcal-web-schedule-builder` (`src/bin/meetcal-web-schedule-builder.rs`, `ScheduleBuilderRoutes`) | `schedule-builder.html` | `/schedule-builder` |
 
-- Both route sets sit in the same frame (`SiteFrame` in `src/app.rs`: the router, route metadata,
-  header, `<main>` and footer). `WasmApp::serving(path)` names the app that serves a path, and each
+- Both route sets sit in the same frame (`SiteFrame` in `src/app.rs`: the router, the skip link to
+  `#main-content`, header, `<main>` and footer). The bootstrap moves focus to `<main>` when the skip
+  link is used and leaves the address alone, since Clerk keeps its sign-in step in the fragment. Only the site's app updates the route metadata,
+  since the builder serves one route and its document already carries it. `WasmApp::serving(path)` names the app that serves a path, and each
   app provides its `WasmApp` as context.
 - A link into the other app is a whole-page load: `link_rel` gives it `rel="external"`, which the
   router leaves to the browser. The header, footer and Not Found page use it on every link to a
@@ -26,7 +29,8 @@ library (`src/lib.rs`): the header, footer, route metadata, auth, `utils/api` an
 - Trunk builds one app per page, so `trunk build` builds the site from `index.html`, and its
   post-build hook (`scripts/generate-bootstrap.sh`) builds the builder from `schedule-builder.html`
   into a temporary folder and copies its loader, Wasm, bootstrap, shell and snippets into the
-  site's `dist/`. The two pages differ only in their `data-bin` (a config test compares them).
+  site's `dist/`. The two pages differ only in their `data-bin` and the builder's stylesheet (a
+  config test compares them).
   Every `trunk build --release --locked` (CI, `scripts/vercel-build.sh`, `mise run build`) builds
   both.
 - `mise run run` serves the site alone: it sets `MEETCAL_WEB_SITE_ONLY=1`, so the hook skips the
@@ -186,9 +190,9 @@ While it checks, the gate shows the page's own heading and intro from `catalog.r
 view (`FirstView`): a table skeleton, or for a page that opens on a search (Meet Center) the
 search field, disabled until its list loads, and the prompt under it. That is the same first frame
 the route's static shell paints, so nothing moves when the app mounts or when the check passes.
-Every data page is at least a screen tall (`.data-page`), so the footer, which only the app
-draws, arrives below the first screen: a table or a meet arriving after mount never moves it,
-and it is never the page's largest paint. The Meet Center shows a meet's sections only once the
+Every data page is at least a screen tall (`.data-page`), so the footer, which is in
+the shell too, starts below the first screen: a table or a meet arriving after mount moves it only
+out of sight, and it is never the page's largest paint. The Meet Center shows a meet's sections only once the
 meet list has loaded, so the meet's details and its sections appear together.
 
 Every route's gate reads one shared answer (`provide_access`, next to `provide_auth`), so moving
@@ -196,6 +200,10 @@ between data pages neither checks again nor rebuilds the page. It is checked aga
 Clerk user changes, when a page opens after a refusal or an error, and in the background when a
 page opens more than ten minutes after the last grant; that background check asks Convex only once
 the held pass has run out, and an error there keeps the open page.
+
+Signed out, the gate shows the topic, the access requirements and a link to `/pricing`.
+The gate, `/link` and `/submit-meet` share `ClerkSignIn`. It displays the topic in bold and leaves
+the single main heading to Clerk so each step keeps its instructions, including password resets.
 
 The gate decides what the page shows; Convex enforces the subscription through the pass, refusing
 a premium read without a current pass.
@@ -246,7 +254,7 @@ is the page the link opens. It needs a signed-in user but no subscription, so it
   with a fresh token. The calls are in `utils/api` (`describe_device_login`,
   `approve_device_login`, `deny_device_login`, `revoke_all_cli_logins`).
 - States: checking sign-in, sign-in, code entry, looking up, the request (Approve / Deny),
-  approved ("Done — you can return to your terminal."), denied, expired or used (a `null`
+  approved ("Done! You can return to your terminal."), denied, expired or used (a `null`
   describe or a 404 approve: run `meetcal login` again; a 404 deny: it could not be denied), and
   an error with Try Again, which repeats the call that failed.
 - `?connector=<request>` approves an app that asks to read MeetCal reports (`connectors:describe` and
@@ -306,7 +314,8 @@ calls in `src/utils/api/schedule_builder.rs`, backend in `../convex/scheduleBuil
 indexable, in the sitemap, and linked as "Schedule Builder" in the header; signing in adds drafts
 and publishing. It is its own Wasm app ([Two apps](#two-apps-the-site-and-the-schedule-builder)),
 downloaded only when someone opens `/schedule-builder`, with its own size budget. Like every public page, it loads Clerk only when the browser has a Clerk session or
-the visitor taps Sign In, and its shell is the empty Load a Meet form. The page computes nothing about a schedule: it sends options and edits and shows
+the visitor taps Sign In, and its shell is the empty Load a Meet form over the guide (`HOW_THE_BUILDER_WORKS` in `schedule_builder/mod.rs`), which
+leaves the page once a meet is loaded. The page computes nothing about a schedule: it sends options and edits and shows
 Convex's answer.
 
 - Pasting the meet's Sport80 link (its entries list, public page or registration link; Convex
@@ -361,7 +370,7 @@ Convex's answer.
   could not be read shows an error with Try Again.
 - Export opens a list of CSV, Excel and PDF. CSV and Excel save `scheduleBuilder:exportFile`'s
   answer as a file (an Excel workbook arrives as base64). PDF prints the page: the print styles in
-  `styles.css` hide the header, footer, options and every control (`.no-print`) and keep each
+  `styles.css` and `styles-schedule-builder.css` hide the header, footer, options and every control (`.no-print`) and keep each
   session's date, weigh-in, start, platforms, group labels and athletes.
 - Publishing waits for sign-in, a settled draft, the current preview and publication history.
   `schedulePublications:publish` takes the draft revision, preview hash, latest submission ID,
@@ -373,7 +382,7 @@ Convex's answer.
 - A meet with a published schedule (`defaults.published`) opens on it: the page sends
   `base: 'published'` with every preview, export, draft and publish, and the options form's button
   reads Rebuild From Scratch, which asks first (the same confirmation as Build Again, saying that it
-  regroups the start list with Sport80's new lifters and without the ones it no longer lists) and
+  regroups the start list with Sport80's new athletes and without the ones it no longer lists) and
   then builds with `base: 'entries'`, keeping the schedule's version (`defaults.version`), which
   every publish sends. Drafts and the browser copy keep their base and version (`basis`).
   Saved work reopens when it was made on the meet's current version, from scratch or not, or, for a
@@ -394,11 +403,11 @@ Convex's answer.
   heading, on the board and in print. A platform Convex answers as `locked` (several published
   rows in one session) offers no Move To, class chips or Remove, a session whose `lockedPlatforms` Convex answers non-empty no
   Swap With… or Edit Time, and neither is a Move To, Add To or Swap target; a warning from Convex says to use
-  Rebuild From Scratch for withdrawn lifters there. While a publish is on its
+  Rebuild From Scratch for withdrawn athletes there. While a publish is on its
   way the board and the Sport80 lists are inert, and Undo, Check Sport80 Now and both Rebuild From
-  Scratch buttons are disabled, so no edit or rebuild is made that its answer would discard. Lifters no
+  Scratch buttons are disabled, so no edit or rebuild is made that its answer would discard. Athletes no
   longer on Sport80 are marked on the board, each with Remove (`removeAthlete`), and the section
-  shows Convex's `withdrawnNote`, which counts only the lifters Remove can take off.
+  shows Convex's `withdrawnNote`, which counts only the athletes Remove can take off.
 - A function error's `error` is shown as the sentence the server wrote, and a 401 asks the user to
   sign in again.
 
@@ -409,10 +418,10 @@ Each route needs a document that search engines and link previews can read befor
 - Every route's first frame is in its HTML: `tests/shells.rs` renders the route set of the app
   that serves it (`WasmAppRoutes`: `SiteRoutes`, or `ScheduleBuilderRoutes` for `/schedule-builder`)
   natively (Leptos' `ssr` feature, on in native tests only) for each route, as the app's first
-  frame shows it before Clerk answers (the header, and for a gated route the page's heading, intro
-  and a table skeleton from `catalog.rs`), and keeps `shells/<route>.html` and `shells/routes.txt`
-  (each route's title, description and robots) equal to it. After a change to a page, the header
-  or the catalog, run `UPDATE_SHELLS=1 cargo test --test shells`; the test fails until the
+  frame shows it before Clerk answers (the header, the footer, and for a gated route the page's
+  heading, intro and a table skeleton from `catalog.rs`), and keeps `shells/<route>.html`,
+  `shells/<route>.jsonld` and `shells/routes.txt` (each route's title, description, robots and when
+  its app loads) equal to it. After a change to a page, the header, the footer or the catalog, run `UPDATE_SHELLS=1 cargo test --test shells`; the test fails until the
   committed shells match.
 - `scripts/generate-bootstrap.sh` runs after every Trunk build. wasm-bindgen names the snippet
   folder (`snippets/meetcal-web-<crate hash>/`) after the crate, not its files, so the script adds
@@ -421,7 +430,8 @@ Each route needs a document that search engines and link previews can read befor
   `app-bootstrap-<hash>.js` (which loads the Wasm, then removes the prerendered page and
   `#app-loading`, or turns `#app-loading` into an error with a retry when the load fails),
   adds `modulepreload` for the glue and the auth bridge
-  and `preload` for the Wasm, so all three download with the HTML, and renders every line of
+  and `preload` for the Wasm to the routes marked `with-page`, so all three download with the HTML,
+  and renders every line of
   `shells/routes.txt` into its document (`index.html`, `404.html`, `dist/seo/<name>.html`), each
   with its own title, description, canonical URL and robots directive and its route's shell. The
   script runs once per app (`TRUNK_HTML_FILE` names which): the site's run renders every line but
@@ -430,6 +440,26 @@ Each route needs a document that search engines and link previews can read befor
   `dist/seo/schedule-builder.html`; the site's run copies them into `dist/`. Competition data pages are
   `noindex, nofollow`, except the free `/wrapped`, which is `index, follow`, has its own
   description and is in `public/sitemap.xml`, as is `/schedule-builder`.
+- The marketing pages (`MARKETING_PAGES` in `src/components/seo.rs`: the home page, features, prices,
+  the three guides and the legal pages) are marked `after-paint`: they are complete without the app,
+  so they preload none of it, and their bootstrap asks for the glue and the Wasm after the first
+  paint. The Wasm then never competes with the page's text and styles on a slow phone.
+- `src/components/structured_data.rs` writes each public page's JSON-LD: Organization and WebSite on
+  the home page, the mobile app with its store links and offers there and on `/features` and `/pricing`, a free web
+  application for `/wrapped` and `/schedule-builder`, and breadcrumbs on every page below the home
+  page. The offers read `PLANS` in `src/components/plans.rs`, as `/pricing` does: the free membership
+  and the US prices of the plans each platform's published RevenueCat paywall sells. A page out of the
+  index has only its breadcrumbs. JSON-LD is data, not script, so the CSP needs no hash for it. Each document
+  carries its own graph. The site bootstrap reads the same generated graphs at build time and
+  updates the script when `RouteMetadata` changes the page URL, including on Back and Forward.
+- `public/sitemap.xml` lists exactly the pages that may be indexed (a test compares them) with the day
+  each one's content last changed; `UPDATE_SHELLS=1 cargo test --test shells` dates a page whose
+  `<main>` it rewrote.
+- Trunk minifies the CSS and the glue in a release build (`minify` in `Trunk.toml`). It minifies its
+  copy of the page too, so the script fills in the source page instead and takes only the stylesheet
+  links (and the dev server's reload script) from Trunk's copy.
+- The header's Products menu opens from `scripts/products-menu.js`, which the bootstrap carries, so it
+  works on a prerendered page before the app starts, and in both apps.
 - `vercel.json` rewrites each route to its shell (`/records` to `/seo/records.html`).
 - Once the app runs, `RouteMetadata` (`src/components/seo.rs`) keeps the title and meta tags in
   step as the user navigates. Data pages take theirs from `DATA_PAGES` in
@@ -451,11 +481,12 @@ For a new competition data page, all of these change together:
 6. `tests/e2e/support/routes.ts`: `protectedDataRoutes`, so the route, gate and metadata tests
    cover it; and a test for the page itself in `tests/e2e/competition.spec.ts`.
 
-A free data page (`Access::Free { seo_description }`, like `/wrapped`) has no gate, its own
-`render_page` call (`index, follow`, its description) instead of a line in the list, a sitemap
-entry, and a place in `publicRoutes`; the catalog's tests check each of these against its access.
-A public page follows the same steps without the gate, with its own entry in
-`metadata_for_path` and `render_page` instead of the catalog, and in `publicRoutes`. A page that
+A free data page (`Access::Free`, like `/wrapped`) has no gate, is `index, follow`, and has a sitemap
+entry and a place in `publicRoutes`; the tests check each of these against its access.
+A public page follows the same steps without the gate, with its own entry in `MARKETING_PAGES` or
+`APP_PAGES` (`src/components/seo.rs`) instead of the catalog, a sitemap entry when it may be
+indexed, and in `publicRoutes`. Copy that shows sample rows says so above them, as the guides do
+(`src/pages/guides.rs`). A page that
 needs a signed-in user but no subscription and is in no menu (`/link`) goes in `signedInRoutes`
 instead; `/submit-meet`, which the header links to, has its own spec.
 
@@ -479,7 +510,8 @@ Set `POSTHOG_API_KEY` to the US project's public `phc_` token for the local Trun
 include the **Allow Website Analytics?** banner in both apps. Without a token the bootstrap
 omits analytics. Analytics stay off until a visitor selects **Accept**. Both **Accept** and
 **Decline** persist in local storage across tabs. Closing the banner leaves the choice unchanged.
-The footer’s **Cookie Preferences** button reopens it to review or change that choice.
+The footer’s **Cookie Preferences** button reopens it to review or change that choice;
+`scripts/analytics.js` puts it in the prerendered footer, and again in the app's once that replaces it.
 
 `scripts/generate-bootstrap.sh` takes the static paths from `shells/routes.txt` except `/link`
 and `/submit-meet`. `scripts/analytics.js` checks the path and the saved choice before each

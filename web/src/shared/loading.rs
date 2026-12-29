@@ -1,7 +1,7 @@
 use super::models::MeetQuery;
 use super::ui::{DataStatus, TableSkeleton};
 use crate::utils::api::query_with;
-use anyhow::Result;
+use crate::utils::error::Result;
 use futures::future::{AbortHandle, LocalBoxFuture, abortable};
 use leptos::prelude::*;
 use leptos::task::spawn_local;

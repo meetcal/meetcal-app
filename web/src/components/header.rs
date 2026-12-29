@@ -1,12 +1,22 @@
 use crate::auth::{AuthContext, AuthState, mount_clerk_user_button, unmount_clerk_user_button};
 use crate::components::clerk_mount::ClerkMount;
+use crate::components::plans::WEB_ACCESS;
 use crate::routes::catalog::DATA_PAGES;
-use crate::routes::link_rel;
+use crate::routes::{PRICING_PATH, link_rel};
 use crate::utils::atlas::ATLAS_HEADER_URL;
+use crate::utils::organization::{GITHUB_URL, INSTAGRAM_URL, NAME, contact_link};
 use leptos::prelude::*;
 use leptos::wasm_bindgen::JsCast;
 use leptos_router::components::A;
 use leptos_router::hooks::use_location;
+
+#[component]
+fn CompetitionAccess() -> impl IntoView {
+    view! {
+        <span class="nav-access">{WEB_ACCESS}</span>
+        <A href=PRICING_PATH attr:rel=link_rel(PRICING_PATH)>"Plans and Prices"</A>
+    }
+}
 
 #[component]
 pub fn Header() -> impl IntoView {
@@ -37,8 +47,8 @@ pub fn Header() -> impl IntoView {
     view! {
         <header class="site-header">
             <A href="/" attr:class="brand-link" attr:rel=link_rel("/")>
-                <img class="brand-logo" src="/images/logo.png" alt="MeetCal" width="34" height="34" />
-                <span>"MeetCal"</span>
+                <img class="brand-logo" src="/images/logo.webp" alt="" width="34" height="34" />
+                <span>{NAME}</span>
             </A>
             <nav
                 class="site-nav"
@@ -47,13 +57,11 @@ pub fn Header() -> impl IntoView {
                 node_ref=desktop_nav
                 on:focusin=move |_| allow_menus()
             >
-                <div
-                    class="nav-menu"
-                    on:pointerenter=move |_| allow_menus()
-                    on:pointerleave=move |_| allow_menus()
-                >
-                    <button class="nav-menu-trigger" type="button" aria-haspopup="true">"Products"</button>
-                    <div class="nav-menu-panel">
+                <div class="nav-menu products-menu">
+                    <button class="nav-menu-trigger" type="button" aria-expanded="false" aria-controls="products-menu">
+                        "Products"
+                    </button>
+                    <div class="nav-menu-panel" id="products-menu">
                         <a href="https://wargames.meetcal.app">"War Games"</a>
                         <a href=ATLAS_HEADER_URL>"Atlas"</a>
                     </div>
@@ -66,6 +74,7 @@ pub fn Header() -> impl IntoView {
                 >
                     <A href="/comp-data" attr:class="nav-menu-trigger" attr:rel=link_rel("/comp-data")>"Competition Data"</A>
                     <div class="nav-menu-panel">
+                        <CompetitionAccess />
                         {DATA_PAGES
                             .iter()
                             .map(|page| view! { <A href=page.path attr:rel=link_rel(page.path)>{page.label}</A> })
@@ -75,7 +84,7 @@ pub fn Header() -> impl IntoView {
                 <A href="/features" attr:rel=link_rel("/features")>"Features"</A>
                 <A href="/schedule-builder" attr:rel=link_rel("/schedule-builder")>"Schedule Builder"</A>
                 <A href="/submit-meet" attr:rel=link_rel("/submit-meet")>"Submit a Meet"</A>
-                <A href="mailto:maddisen@meetcal.app">"Contact Us"</A>
+                <A href=contact_link()>"Contact Us"</A>
             </nav>
             <details class="mobile-nav" node_ref=mobile_nav>
                 <summary aria-label="Open navigation menu">
@@ -85,21 +94,22 @@ pub fn Header() -> impl IntoView {
                     <span class="mobile-nav-heading">"Products"</span>
                     <a href="https://wargames.meetcal.app">"War Games"</a>
                     <a href=ATLAS_HEADER_URL>"Atlas"</a>
+                    <CompetitionAccess />
                     <A href="/comp-data" attr:rel=link_rel("/comp-data")>"Competition Data"</A>
                     <A href="/features" attr:rel=link_rel("/features")>"Features"</A>
                     <A href="/schedule-builder" attr:rel=link_rel("/schedule-builder")>"Schedule Builder"</A>
                     <A href="/submit-meet" attr:rel=link_rel("/submit-meet")>"Submit a Meet"</A>
-                    <A href="mailto:maddisen@meetcal.app">"Contact Us"</A>
+                    <A href=contact_link()>"Contact Us"</A>
                     <div class="mobile-nav-socials">
                         <a
-                            href="https://www.instagram.com/meetcalapp/"
+                            href=INSTAGRAM_URL
                             target="_blank"
                             rel="noopener noreferrer"
                         >
                             "Instagram"
                         </a>
                         <a
-                            href="https://github.com/meetcal"
+                            href=GITHUB_URL
                             target="_blank"
                             rel="noopener noreferrer"
                         >
@@ -112,7 +122,7 @@ pub fn Header() -> impl IntoView {
                 <nav class="social-links" aria-label="MeetCal social media">
                     <a
                         class="social-link"
-                        href="https://www.instagram.com/meetcalapp/"
+                        href=INSTAGRAM_URL
                         target="_blank"
                         rel="noopener noreferrer"
                         aria-label="MeetCal on Instagram"
@@ -125,7 +135,7 @@ pub fn Header() -> impl IntoView {
                     </a>
                     <a
                         class="social-link"
-                        href="https://github.com/meetcal"
+                        href=GITHUB_URL
                         target="_blank"
                         rel="noopener noreferrer"
                         aria-label="MeetCal on GitHub"

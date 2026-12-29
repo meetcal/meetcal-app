@@ -1,5 +1,5 @@
 use super::*;
-use anyhow::Result;
+use crate::utils::error::Result;
 use meetcal_wire::envelope::{FunctionError, NoArgs};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;

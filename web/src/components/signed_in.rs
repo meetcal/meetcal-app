@@ -5,7 +5,7 @@ use leptos::prelude::*;
 
 #[component]
 pub fn SignedInOnly(
-    eyebrow: &'static str,
+    topic: &'static str,
     #[prop(into)] sign_in_prompt: ViewFn,
     children: ChildrenFn,
 ) -> impl IntoView {
@@ -21,12 +21,9 @@ pub fn SignedInOnly(
         }
         .into_any(),
         AuthState::SignedOut => view! {
-            <div class="access-heading">
-                <p class="data-eyebrow">{eyebrow}</p>
-                <h1>"Sign In to Continue"</h1>
+            <ClerkSignIn topic clone:sign_in_prompt>
                 <p>{sign_in_prompt.run()}</p>
-            </div>
-            <ClerkSignIn />
+            </ClerkSignIn>
         }
         .into_any(),
         AuthState::ConfigurationError(message) => view! {

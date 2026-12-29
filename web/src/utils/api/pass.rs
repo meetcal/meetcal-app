@@ -1,7 +1,7 @@
 use super::*;
 use crate::auth::KeptForUser;
+use crate::utils::error::{Error, Result};
 use crate::utils::http::Failure;
-use anyhow::{Result, anyhow};
 use futures::future::{FutureExt, LocalBoxFuture, Shared};
 use meetcal_wire::answers::{AccessPass, Entitlement};
 use meetcal_wire::envelope::FunctionError;
@@ -28,7 +28,7 @@ pub(super) async fn send_with_pass(
     let generation = ACCESS_PASS_STATE.with_borrow(|state| state.generation);
     let check_user = || {
         if ACCESS_PASS_STATE.with_borrow(|state| state.generation) != generation {
-            return Err(anyhow!(ACCESS_UNAVAILABLE_MESSAGE));
+            return Err(Error::new(ACCESS_UNAVAILABLE_MESSAGE));
         }
         Ok(())
     };
@@ -62,7 +62,7 @@ pub(super) async fn read_with_pass(
     let Some(held) = held else {
         return match renew(None).await {
             Ok(pass) => send(pass).await,
-            Err(PassRefusal::Unavailable(message)) => Err(anyhow!(message)),
+            Err(PassRefusal::Unavailable(message)) => Err(Error::new(message)),
             Err(PassRefusal::SignedOut | PassRefusal::SubscriptionRequired) => {
                 Ok(access_pass_required())
             }
@@ -74,7 +74,7 @@ pub(super) async fn read_with_pass(
     }
     let fresh = match renew(Some(held)).await {
         Ok(fresh) => fresh,
-        Err(PassRefusal::Unavailable(message)) => return Err(anyhow!(message)),
+        Err(PassRefusal::Unavailable(message)) => return Err(Error::new(message)),
         Err(PassRefusal::SignedOut | PassRefusal::SubscriptionRequired) => return Ok(response),
     };
     leptos::logging::warn!(
@@ -124,7 +124,7 @@ pub(super) fn read_pass_answer(response: QueryResponse) -> Result<PassAnswer> {
     }
     let pass = queries::ACCESS_PASS.read(&*response.value()?)?;
     if pass.pass.is_empty() {
-        return Err(anyhow!("malformed access pass"));
+        return Err(Error::new("malformed access pass"));
     }
     Ok(PassAnswer::Granted(pass))
 }
@@ -156,7 +156,7 @@ pub(super) fn read_entitlement(response: QueryResponse) -> Result<bool> {
     Ok(entitlement.active)
 }
 
-pub(super) fn unavailable(error: &anyhow::Error) -> PassRefusal {
+pub(super) fn unavailable(error: &Error) -> PassRefusal {
     leptos::logging::warn!("No access pass: {error}");
     PassRefusal::Unavailable(ACCESS_UNAVAILABLE_MESSAGE.to_owned())
 }

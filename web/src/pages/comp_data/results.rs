@@ -10,7 +10,7 @@ use crate::shared::{
     ui::{DataPage, DataStatus, RowsTable, SortSelect, StatusTone, TableSkeleton},
 };
 use crate::utils::api::{queries, query_with};
-use anyhow::Result;
+use crate::utils::error::Result;
 use js_sys::Date;
 use leptos::prelude::*;
 use leptos_router::components::A;

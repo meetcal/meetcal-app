@@ -8,7 +8,7 @@
     "ownRequests": 11,
     "filterBlockingMs": 800,
     "routes": {
-      "home": { "lcpMs": 4000, "cls": 0.01, "ownBytes": 678000 },
+      "home": { "lcpMs": 2500, "cls": 0.01, "ownBytes": 678000 },
       "records": { "lcpMs": 4000, "cls": 0.01, "ownBytes": 685000 },
       "qualifyingTotals": { "lcpMs": 4000, "cls": 0.01, "ownBytes": 684000 },
       "meetCenter": { "lcpMs": 4000, "cls": 0.01, "ownBytes": 682000 },
