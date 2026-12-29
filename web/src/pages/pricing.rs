@@ -4,7 +4,7 @@ use crate::components::store_links::{APP_STORE_URL, PLAY_STORE_URL, StoreLinks};
 use crate::shared::ui::TableHead;
 use leptos::prelude::*;
 
-const HEADERS: &[&str] = &["Membership", "Price", "Billing", "Includes"];
+const HEADERS: &[&str] = &["Membership", "Price", "Billing", "Available On"];
 
 const WHAT_IS_FREE_AND_PAID: [GuideSection; 2] = [
     GuideSection {
@@ -34,13 +34,14 @@ const WHAT_IS_FREE_AND_PAID: [GuideSection; 2] = [
 #[component]
 pub fn PricingPage() -> impl IntoView {
     view! {
-        <section class="data-page guide-page">
+        <section class="data-page">
             <p class="data-eyebrow">"MeetCal Memberships"</p>
             <h1>"Plans and Prices"</h1>
             <p class="data-intro">"MeetCal is free to download and free to follow a meet with. A subscription opens the full competition database."</p>
             <GuideSections sections=&WHAT_IS_FREE_AND_PAID />
             <section class="guide-section">
                 <h2>"Current Prices"</h2>
+                <p>"The free membership covers every free feature. Each paid membership covers every feature for as long as you subscribe."</p>
                 <div class="data-table-wrap" role="region" tabindex="0" aria-label="Current prices">
                     <table class="data-table guide-table">
                         <TableHead headers=HEADERS />
@@ -52,7 +53,7 @@ pub fn PricingPage() -> impl IntoView {
                                         <td>{plan.label}</td>
                                         <td>{format!("${}", plan.price)}</td>
                                         <td>{plan.billed}</td>
-                                        <td>{plan.includes}</td>
+                                        <td>{plan.available_on}</td>
                                     </tr>
                                 })
                                 .collect_view()}
@@ -60,10 +61,11 @@ pub fn PricingPage() -> impl IntoView {
                     </table>
                 </div>
                 <p>
-                    "These are US prices from the App Store. Google Play prices, taxes, and other currencies can differ, and each store may offer other plans. See every current price on the "
+                    "These are the US prices the app offers on each platform. Taxes and other currencies can differ. See the listings on the "
                     <a href=APP_STORE_URL>"App Store"</a> " or " <a href=PLAY_STORE_URL>"Google Play"</a>
                     ". The app shows the plans and the final price for your device before you buy."
                 </p>
+                <p>"Lifetime memberships bought earlier keep working, and you can restore one in the app. Lifetime is not sold to new members at the moment."</p>
             </section>
             <section class="guide-section">
                 <h2>"How to Subscribe"</h2>

@@ -159,7 +159,7 @@ pub fn GuidePage() -> impl IntoView {
     let path = use_location().pathname.get_untracked();
     let guide = GUIDES.iter().find(|guide| guide.path == path)?;
     Some(view! {
-        <article class="data-page guide-page">
+        <article class="data-page">
             <p class="data-eyebrow">"Competition Data Guide"</p>
             <h1>{guide.title}</h1>
             <p class="data-intro">{guide.intro}</p>

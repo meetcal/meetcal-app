@@ -2,7 +2,6 @@ function configureAnalytics(projectToken, routes) {
   const page = document.getElementById("meta-og-url");
   if (!page) return;
   const preferences = document.createElement("button");
-  preferences.className = "analytics-preferences";
   preferences.textContent = "Cookie Preferences";
   const banner = document.createElement("aside");
   banner.className = "analytics-banner no-print";

@@ -18,7 +18,8 @@ rules are in `styles-schedule-builder.css`, which only its document links.
 | The Schedule Builder | `meetcal-web-schedule-builder` (`src/bin/meetcal-web-schedule-builder.rs`, `ScheduleBuilderRoutes`) | `schedule-builder.html` | `/schedule-builder` |
 
 - Both route sets sit in the same frame (`SiteFrame` in `src/app.rs`: the router, the skip link to
-  `#main-content`, header, `<main>` and footer). Only the site's app updates the route metadata,
+  `#main-content`, header, `<main>` and footer). The bootstrap moves focus to `<main>` when the skip
+  link is used and leaves the address alone, since Clerk keeps its sign-in step in the fragment. Only the site's app updates the route metadata,
   since the builder serves one route and its document already carries it. `WasmApp::serving(path)` names the app that serves a path, and each
   app provides its `WasmApp` as context.
 - A link into the other app is a whole-page load: `link_rel` gives it `rel="external"`, which the
@@ -202,7 +203,9 @@ the held pass has run out, and an error there keeps the open page.
 
 Signed out, the gate shows the page's topic as the page's only main heading, "Sign In to Continue"
 above it, and what the page needs, with a link to `/pricing`. Clerk's form brings a main heading of
-its own, which `src/auth_bridge.js` hides through Clerk's `appearance`.
+its own, which `src/auth_bridge.js` hides through Clerk's `appearance` on the start, password and
+email-code steps, where the form's subtitle says what to do. Other steps, such as a password reset,
+keep Clerk's heading because it carries their instruction.
 
 The gate decides what the page shows; Convex enforces the subscription through the pass, refusing
 a premium read without a current pass.
@@ -444,9 +447,10 @@ Each route needs a document that search engines and link previews can read befor
   so they preload none of it, and their bootstrap asks for the glue and the Wasm after the first
   paint. The Wasm then never competes with the page's text and styles on a slow phone.
 - `src/components/structured_data.rs` writes each public page's JSON-LD: Organization and WebSite on
-  the home page, the mobile app with its store links and offers there and on `/features`, a free web
+  the home page, the mobile app with its store links and offers there and on `/features` and `/pricing`, a free web
   application for `/wrapped` and `/schedule-builder`, and breadcrumbs on every page below the home
-  page. The offers read `PLANS` in `src/components/plans.rs`, as `/pricing` does. A page out of the
+  page. The offers read `PLANS` in `src/components/plans.rs`, as `/pricing` does: the free membership
+  and the US prices of the plans each platform's published RevenueCat paywall sells. A page out of the
   index has only its breadcrumbs. JSON-LD is data, not script, so the CSP needs no hash for it. It is only in the
   documents, not in the Wasm: search engines read each page's own document, and `RouteMetadata`
   removes it when a visitor moves on to another page inside the app.

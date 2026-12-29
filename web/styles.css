@@ -941,7 +941,7 @@ select.data-filter {
     color: var(--text);
 }
 
-.access-button-secondary:hover {
+.access-button-secondary:hover:not(:disabled) {
     background: color-mix(in srgb, var(--accent) 8%, var(--card));
 }
 
@@ -2056,14 +2056,6 @@ main > h2:has(+ .home-feature) {
 
 :is(.footer-explore, .footer-legal) :is(a, button):hover {
     color: #fff;
-}
-
-body > .analytics-preferences {
-    display: block;
-    margin: 0 auto;
-    padding: 12px;
-    color: var(--text-secondary);
-    font-size: 0.85rem;
 }
 
 @media screen {

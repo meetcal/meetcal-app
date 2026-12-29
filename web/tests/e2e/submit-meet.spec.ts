@@ -64,7 +64,7 @@ test("signed out, the page asks for sign-in instead of the form", async ({ page 
   await expect(page.getByRole("heading", { level: 1, name: "Submit a Meet" })).toBeVisible();
   await expect.poll(async () => (await signInMounts()).length).toBeGreaterThan(0);
   await expect(page.getByLabel("Meet Name")).toHaveCount(0);
-  await expect(page.getByText(/subscription-only/i)).toHaveCount(0);
+  await expect(page.locator(".access-requirements")).toHaveCount(0);
   expect(calls.uploadUrls).toEqual([]);
 });
 

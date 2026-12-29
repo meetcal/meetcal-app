@@ -33,7 +33,7 @@ for (const [path, heading] of signedInRoutes) {
     await expect(page.locator("header.site-header")).toBeVisible();
     await expect(page.locator("footer.site-footer")).toBeVisible();
     await expect(page.getByRole("heading", { level: 1, name: heading })).toBeVisible();
-    await expect(page.getByText(/subscription-only/i)).toHaveCount(0);
+    await expect(page.locator(".access-requirements")).toHaveCount(0);
   });
 
   test(`${path} is kept out of the site navigation`, async ({ page }) => {
@@ -233,7 +233,7 @@ test("a signed-out visitor learns before the gate what competition data needs an
   await expect(card.getByText(/sign-in and a subscription/i)).toBeVisible();
   await card.getByRole("link", { name: "See Plans and Prices" }).click();
   await expect(page).toHaveURL(/\/pricing$/);
-  for (const text of ["Free", "Quarterly", "Lifetime", "$8", "$75", "Athlete Wrapped", "Schedule Builder"]) {
+  for (const text of ["Free", "Monthly", "$6", "Yearly", "$48", "Quarterly", "$7.99", "$24.99", "Lifetime", "Athlete Wrapped", "Schedule Builder"]) {
     await expect(page.locator("main").getByText(text).first()).toBeVisible();
   }
   await expect(page.locator("main").getByText(/created and managed only in the mobile app/i)).toBeVisible();
@@ -249,7 +249,7 @@ test("footer uses valid, non-nested interactive links", async ({ page }) => {
 test("public pages have no accessibility violations", async ({ page }) => {
   test.slow();
   for (const [path] of publicRoutes) {
-    await page.goto(path);
+    await openApp(page, path);
     await expectAccessible(page);
   }
 });

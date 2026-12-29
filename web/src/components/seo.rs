@@ -69,7 +69,7 @@ pub fn metadata_for_path(path: &str) -> PageMetadata {
         PRICING_PATH => PageMetadata {
             name: "Plans and Prices",
             title: "MeetCal Plans and Prices: Free and Paid Features",
-            description: "See which MeetCal features are free, which need a subscription, and what the free, quarterly, and lifetime memberships cost.",
+            description: "See which MeetCal features are free, which need a subscription, and what each MeetCal membership costs on iOS and Android.",
             indexable: true,
             canonical: true,
         },

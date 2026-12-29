@@ -4,6 +4,8 @@ import { errorAnswer, mockSubscribedUser, routeQuery } from "./support/api";
 import { publicRoutes } from "./support/routes";
 import { openApp } from "./support/app";
 
+const tabToLink = (browserName: string) => (browserName === "webkit" ? "Alt+Tab" : "Tab");
+
 test("desktop navigation remains visible and complete", async ({ page, isMobile }) => {
   test.skip(isMobile, "Desktop-only navigation assertion");
   await openApp(page, "/");
@@ -15,7 +17,7 @@ test("desktop navigation remains visible and complete", async ({ page, isMobile 
   await expect(page.getByRole("navigation", { name: "Primary navigation" }).getByRole("link", { name: "Atlas" })).toHaveAttribute("href", "https://atlas.meetcal.app/?utm_source=meetcal&utm_medium=web_header");
 });
 
-test("the Products menu says whether it is open and works by keyboard, mouse and touch", async ({ page, isMobile }) => {
+test("the Products menu says whether it is open and works by keyboard, mouse and touch", async ({ page, isMobile, browserName }) => {
   test.skip(isMobile, "Desktop-only navigation assertion");
   await openApp(page, "/");
   const products = page.getByRole("button", { name: "Products" });
@@ -28,7 +30,7 @@ test("the Products menu says whether it is open and works by keyboard, mouse and
   await page.keyboard.press("Enter");
   await expect(products).toHaveAttribute("aria-expanded", "true");
   await expect(wargames).toBeVisible();
-  await page.keyboard.press("Tab");
+  await page.keyboard.press(tabToLink(browserName));
   await expect(page.locator("#products-menu a:focus")).toHaveCount(1);
   await page.keyboard.press("Escape");
   await expect(products).toHaveAttribute("aria-expanded", "false");
@@ -63,8 +65,8 @@ test("the skip link is the first stop and moves focus to the page's content", as
   for (const path of ["/", "/subscription", "/schedule-builder", "/records"]) {
     await openApp(page, path);
     const skip = page.getByRole("link", { name: "Skip to Main Content" });
-    await expect(skip).not.toBeInViewport({ ratio: 0.5 });
-    await page.keyboard.press(browserName === "webkit" ? "Alt+Tab" : "Tab");
+    expect((await skip.boundingBox())?.height, `${path} hidden until focused`).toBeLessThanOrEqual(1);
+    await page.keyboard.press(tabToLink(browserName));
     await expect(skip, `${path} first stop`).toBeFocused();
     await expect(skip).toBeInViewport({ ratio: 1 });
     await page.keyboard.press("Enter");
@@ -72,11 +74,36 @@ test("the skip link is the first stop and moves focus to the page's content", as
   }
 });
 
+test("the skip link leaves a sign-in step in the address alone", async ({ page }) => {
+  await openApp(page, "/records#/factor-one");
+  await page.getByRole("link", { name: "Skip to Main Content" }).focus();
+  await page.keyboard.press("Enter");
+  await expect(page.locator("#main-content")).toBeFocused();
+  expect(new URL(page.url()).hash).toBe("#/factor-one");
+});
+
+test("a secondary access button keeps its light fill on hover", async ({ page, isMobile }) => {
+  test.skip(isMobile, "Hover needs a mouse");
+  await openApp(page, "/subscription");
+  const button = page.getByRole("link", { name: "Open on Android" });
+  await button.hover();
+  await expect(button).toHaveCSS("transform", "matrix(1, 0, 0, 1, 0, -1)");
+  const fill = await button.evaluate((element) => {
+    const probe = document.createElement("span");
+    probe.style.background = "color-mix(in srgb, var(--accent) 8%, var(--card))";
+    document.body.append(probe);
+    const expected = getComputedStyle(probe).backgroundColor;
+    probe.remove();
+    return expected;
+  });
+  await expect(button).toHaveCSS("background-color", fill);
+});
+
 test("the skip link comes before the analytics question on a first visit", async ({ page, browserName }) => {
   await page.addInitScript(() => localStorage.removeItem("meetcal:website-analytics:v1"));
   await openApp(page, "/");
   await expect(page.getByRole("complementary", { name: "Allow Website Analytics?" })).toBeVisible();
-  await page.keyboard.press(browserName === "webkit" ? "Alt+Tab" : "Tab");
+  await page.keyboard.press(tabToLink(browserName));
   await expect(page.getByRole("link", { name: "Skip to Main Content" })).toBeFocused();
 });
 

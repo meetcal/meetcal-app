@@ -85,6 +85,15 @@ async function startApp() {
   }
 }
 
+document.addEventListener("click", (click) => {
+  if (!(click.target instanceof Element) || !click.target.closest(".skip-link")) return;
+  const content = document.getElementById("main-content");
+  if (!content) return;
+  click.preventDefault();
+  content.focus({ preventScroll: true });
+  content.scrollIntoView();
+});
+
 function afterFirstPaint(start) {
   if (document.hidden || !PerformanceObserver.supportedEntryTypes?.includes("paint")) {
     start();

@@ -94,7 +94,7 @@ fn mobile_application() -> Value {
 fn offer(plan: &Plan) -> Value {
     let mut offer = json!({
         "@type": "Offer",
-        "name": plan.label,
+        "name": format!("{} on {}", plan.label, plan.available_on),
         "price": plan.price,
         "priceCurrency": CURRENCY,
         "url": url(PRICING_PATH),
@@ -248,7 +248,7 @@ mod tests {
         }
         assert_eq!(
             offers[1]["priceSpecification"]["referenceQuantity"]["value"],
-            3
+            1
         );
     }
 
