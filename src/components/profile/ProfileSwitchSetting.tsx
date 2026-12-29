@@ -7,7 +7,7 @@ import { Palette, SwitchPalette } from "@/constants/Palette";
 
 interface ProfileSwitchSettingProps {
   label: string;
-  description: string;
+  description?: string;
   value: boolean;
   onToggle: () => void;
   showPremiumBadge?: boolean;
@@ -40,16 +40,18 @@ export function ProfileSwitchSetting({
         <View style={styles.textContainer}>
           <ThemedText style={[styles.label, { color: colors.text }]}>
             {label}
-            {" "}
             {showPremiumBadge && (
-              <IconSymbol name="crown.fill" size={16} color={Palette.gold} />
+              <>
+                {" "}
+                <IconSymbol name="crown.fill" size={16} color={Palette.gold} />
+              </>
             )}
           </ThemedText>
-          <ThemedText
-            style={[styles.description, { color: colors.secondaryText }]}
-          >
-            {description}
-          </ThemedText>
+          {description ? (
+            <ThemedText style={[styles.description, { color: colors.secondaryText }]}>
+              {description}
+            </ThemedText>
+          ) : null}
         </View>
         <Switch
           trackColor={{ false: SwitchPalette.trackOff, true: SwitchPalette.trackOn }}
@@ -82,9 +84,9 @@ const styles = StyleSheet.create({
   label: {
     fontSize: 17,
     fontWeight: "400",
-    marginBottom: 4,
   },
   description: {
+    marginTop: 4,
     fontSize: 14,
   },
 });

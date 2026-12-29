@@ -1,6 +1,6 @@
 import * as Effect from "effect/Effect";
 import React from "react";
-import { Switch } from "react-native";
+import { Switch, Text } from "react-native";
 import { act } from "react-test-renderer";
 
 import { AnalyticsSetting } from "@/components/profile/AnalyticsSetting";
@@ -32,11 +32,17 @@ async function shown() {
     await act(async () => control().onValueChange());
     await flushEffects();
   };
-  return { control, press };
+  return { tree, control, press };
 }
 
 beforeEach(() => {
   mockShared = true;
+});
+
+it("labels the analytics switch in a single line of copy", async () => {
+  const { tree } = await shown();
+  const labels = tree.root.findAllByType(Text).map((node) => React.Children.toArray(node.props.children).join(""));
+  expect(labels).toEqual(["Share Usage Analytics"]);
 });
 
 it("stops analytics and starts them again", async () => {

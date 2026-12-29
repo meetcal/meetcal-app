@@ -1,8 +1,8 @@
 use crate::utils::{text::slug, url::address};
 
-macro_rules! atlas_origin {
+macro_rules! atlas_home_url {
     () => {
-        "https://atlas.meetcal.app"
+        "https://atlas.meetcal.app/"
     };
 }
 
@@ -12,11 +12,10 @@ macro_rules! utm_source {
     };
 }
 
-const ATLAS_ORIGIN: &str = atlas_origin!();
 const UTM_SOURCE: &str = utm_source!();
 pub const ATLAS_HEADER_URL: &str = concat!(
-    atlas_origin!(),
-    "/?utm_source=",
+    atlas_home_url!(),
+    "?utm_source=",
     utm_source!(),
     "&utm_medium=web_header"
 );
@@ -70,9 +69,8 @@ pub fn atlas_hook_url(surface: AtlasSurface, meet: &str) -> String {
     let hook = surface.hook();
     let content = slug(meet);
     address(
-        &format!("{ATLAS_ORIGIN}/start"),
+        atlas_home_url!(),
         &[
-            ("plan", "free"),
             ("utm_source", UTM_SOURCE),
             ("utm_medium", surface.medium()),
             ("utm_campaign", hook.campaign()),

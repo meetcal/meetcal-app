@@ -25,7 +25,7 @@ export type AtlasHookLink = {
   };
 };
 
-const ATLAS_FREE_PLAN_URL = "https://atlas.meetcal.app/start";
+const ATLAS_HOME_URL = "https://atlas.meetcal.app/";
 const UTM_SOURCE = "meetcal";
 
 const ATLAS_HOOKS: Record<AtlasHookKind, AtlasHookTarget> = {
@@ -63,7 +63,6 @@ export function atlasHookLink(surface: AtlasAppSurface, meetName: string): Atlas
   const hook = ATLAS_HOOKS[HOOK_BY_SURFACE[surface]];
   const slug = meetSlug(meetName);
   const params: (readonly [string, string])[] = [
-    ["plan", "free"],
     ["utm_source", UTM_SOURCE],
     ["utm_medium", surface],
     ["utm_campaign", hook.campaign],
@@ -72,7 +71,7 @@ export function atlasHookLink(surface: AtlasAppSurface, meetName: string): Atlas
   const query = params
     .map(([name, value]) => `${name}=${encodeURIComponent(value)}`)
     .join("&");
-  const url = `${ATLAS_FREE_PLAN_URL}?${query}`;
+  const url = `${ATLAS_HOME_URL}?${query}`;
   return {
     url,
     lead: hook.lead,
