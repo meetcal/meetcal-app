@@ -118,10 +118,18 @@ it("respects a queued agreement when only the cached answer is unreadable", asyn
   refusing(OFFLINE);
   await promised(agreed("ana"));
   const read = jest.mocked(AsyncStorage.getItem);
+  const queued = await AsyncStorage.getItem(POLICY_ACCEPTANCES_KEY);
   const working = read.getMockImplementation();
-  read.mockImplementationOnce(working).mockRejectedValueOnce(new Error("unreadable"));
-  expect(await stillDue("ana")).toBe(false);
-  expect(policyAcceptanceDue).not.toHaveBeenCalled();
+  read.mockImplementation(async (key) => {
+    if (key === POLICY_ACCEPTANCES_KEY) return queued;
+    throw new Error("unreadable");
+  });
+  try {
+    expect(await stillDue("ana")).toBe(false);
+    expect(policyAcceptanceDue).not.toHaveBeenCalled();
+  } finally {
+    read.mockImplementation(working);
+  }
   expect(await waiting()).toEqual([{ acceptedAt: 1_000, userId: "ana" }]);
 });
 
