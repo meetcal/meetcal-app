@@ -31,6 +31,18 @@ describe("parseSeenVersions", () => {
 });
 
 describe("getAnnouncementForVersion", () => {
+  it("announces Apple Watch only on iOS in 6.5.0", () => {
+    const shared = [
+      "Share your year in weightlifting with illustrated Wrapped stories.",
+      "Get more accurate results for athletes who share a name or compete in multiple divisions.",
+    ];
+    expect(getAnnouncementForVersion("6.5.0", "ios")?.features).toEqual([
+      "View your meet schedule and saved sessions on Apple Watch.",
+      ...shared,
+    ]);
+    expect(getAnnouncementForVersion("6.5.0", "android")?.features).toEqual(shared);
+  });
+
   it("shows the 6.4.0 announcement on every platform", () => {
     const features = [
       "Better Siri integration",

@@ -6,13 +6,32 @@ export type AnnouncementPlatform = "ios" | "android";
 export interface VersionAnnouncement {
   version: string;
   title: string;
-  message: string;
+  message?: string;
   features?: string[];
   platforms?: AnnouncementPlatform[];
 }
 
-const VERSION_ANNOUNCEMENTS: Record<string, Omit<VersionAnnouncement, 'version'>> = {
-  '6.4.0': {
+const release650 = {
+  version: '6.5.0',
+  title: "What's New",
+  features: [
+    'Share your year in weightlifting with illustrated Wrapped stories.',
+    'Get more accurate results for athletes who share a name or compete in multiple divisions.',
+  ],
+};
+
+const VERSION_ANNOUNCEMENTS: VersionAnnouncement[] = [
+  {
+    ...release650,
+    platforms: ['ios'],
+    features: [
+      'View your meet schedule and saved sessions on Apple Watch.',
+      ...release650.features,
+    ],
+  },
+  { ...release650, platforms: ['android'] },
+  {
+    version: '6.4.0',
     title: 'What\'s New',
     message: 'We\'ve made some improvements to enhance your experience!',
     features: [
@@ -22,15 +41,18 @@ const VERSION_ANNOUNCEMENTS: Record<string, Omit<VersionAnnouncement, 'version'>
       'Bug fixes and performance improvements',
     ],
   },
-  '6.3.0': {
+  {
+    version: '6.3.0',
     title: 'What\'s New',
     message: 'Better results for athletes with the same name\n\nBug fixes and performance improvements',
   },
-  '6.2.2': {
+  {
+    version: '6.2.2',
     title: 'What\'s New',
     message: 'Bug fixes and improvements.',
   },
-  '6.1.0': {
+  {
+    version: '6.1.0',
     title: 'What\'s New',
     message: 'We\'ve made some improvements to enhance your experience!',
     features: [
@@ -39,21 +61,16 @@ const VERSION_ANNOUNCEMENTS: Record<string, Omit<VersionAnnouncement, 'version'>
       'Smoother animations and cleaner notifications throughout the app'
     ],
   },
-};
+];
 
 export function getAnnouncementForVersion(
   version: string,
   platform: string = Platform.OS,
-): Omit<VersionAnnouncement, 'version'> | null {
-  const announcement = VERSION_ANNOUNCEMENTS[version];
-  if (!announcement) return null;
-  if (
-    announcement.platforms &&
-    !announcement.platforms.some((allowed) => allowed === platform)
-  ) {
-    return null;
-  }
-  return announcement;
+): VersionAnnouncement | null {
+  return VERSION_ANNOUNCEMENTS.find((announcement) =>
+    announcement.version === version &&
+    (!announcement.platforms || announcement.platforms.some((allowed) => allowed === platform))
+  ) ?? null;
 }
 
 export const VERSION_ANNOUNCEMENT_KEY = "@version_announcement_seen";

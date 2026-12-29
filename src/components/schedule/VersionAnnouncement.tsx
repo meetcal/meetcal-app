@@ -102,9 +102,11 @@ export function VersionAnnouncement() {
       }
     >
       <View style={styles.content}>
-        <Text style={[styles.message, { color: colors.text }]}>
-          {announcement.message}
-        </Text>
+        {announcement.message && (
+          <Text style={[styles.message, { color: colors.text }]}>
+            {announcement.message}
+          </Text>
+        )}
 
         {announcement.features && announcement.features.length > 0 && (
           <View style={styles.featuresContainer}>
