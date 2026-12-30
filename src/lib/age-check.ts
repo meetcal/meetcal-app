@@ -1,6 +1,6 @@
 import * as Effect from 'effect/Effect';
 
-import { isAgeGroup, type AgeGroup } from '@/lib/age-group';
+import { isAgeGroup, type KnownAgeGroup } from '@/lib/age-group';
 import { lastAccountAgeKnown } from '@/lib/account-age';
 import { ageAsked, ageMustBeAsked } from '@/lib/age-signal';
 import { appInFront } from '@/lib/app-in-front';
@@ -16,7 +16,7 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 export const AGE_RECHECK_AFTER_MS = 30 * DAY_MS;
 export const DECLINED_RECHECK_AFTER_MS = 90 * DAY_MS;
 
-type AgeAnswer = { group: AgeGroup | null; askedAt: number; declined: boolean };
+type AgeAnswer = { group: KnownAgeGroup | null; askedAt: number; declined: boolean };
 
 function parsedAnswer(raw: string | null): AgeAnswer | null {
   if (raw === null) return null;

@@ -1,5 +1,5 @@
 export type MinorAgeGroup = 'under13' | '13to17';
-export type AgeGroup = MinorAgeGroup | 'adult';
+export type KnownAgeGroup = MinorAgeGroup | 'adult';
 
 const MINIMUM_ACCOUNT_AGE = 13;
 const OLDER_TEEN_AGE = 16;
@@ -9,7 +9,7 @@ export const AGE_LIMITS = [MINIMUM_ACCOUNT_AGE, OLDER_TEEN_AGE, ADULT_AGE] as co
 
 export type AgeRange = { from: number | null | undefined; to: number | null | undefined };
 
-export function ageGroupOf({ from, to }: AgeRange): AgeGroup | null {
+export function ageGroupOf({ from, to }: AgeRange): KnownAgeGroup | null {
   const youngest = from ?? null;
   const oldest = to ?? null;
   if (youngest === null && oldest === null) return null;
@@ -20,4 +20,4 @@ export function ageGroupOf({ from, to }: AgeRange): AgeGroup | null {
 
 export const isMinorAgeGroup = (value: unknown): value is MinorAgeGroup => value === 'under13' || value === '13to17';
 
-export const isAgeGroup = (value: unknown): value is AgeGroup => value === 'adult' || isMinorAgeGroup(value);
+export const isAgeGroup = (value: unknown): value is KnownAgeGroup => value === 'adult' || isMinorAgeGroup(value);

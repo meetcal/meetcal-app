@@ -1,6 +1,6 @@
 import * as Effect from 'effect/Effect';
 
-import { isAgeGroup, isMinorAgeGroup, type AgeGroup, type MinorAgeGroup } from '@/lib/age-group';
+import { isAgeGroup, isMinorAgeGroup, type KnownAgeGroup, type MinorAgeGroup } from '@/lib/age-group';
 import { accountAgeGroup, accountAgeGroupRecorded } from '@/lib/api/age-groups-api';
 import { logged, loggedAs, storedText, storeJson } from '@/lib/device-storage';
 import { attempting, bugsAsFailures } from '@/lib/effects';
@@ -11,7 +11,7 @@ export const ACCOUNT_AGE_KEY = '@account_age_group';
 
 type Account = { userId: string; getToken: () => Promise<string | null> };
 
-type AccountAge = { group: MinorAgeGroup | null; reported: AgeGroup | null };
+type AccountAge = { group: MinorAgeGroup | null; reported: KnownAgeGroup | null };
 
 type StoredAges = { lastUserId: string | null; accounts: Record<string, AccountAge> };
 
@@ -47,7 +47,7 @@ export const accountAgeCleared = Effect.fnUntraced(function* (userId: string) {
   yield* storeJson(ACCOUNT_AGE_KEY, { lastUserId: lastUserId === userId ? null : lastUserId, accounts: others });
 });
 
-export function reportDue(device: AgeGroup | null, { group, reported }: AccountAge): AgeGroup | null {
+export function reportDue(device: KnownAgeGroup | null, { group, reported }: AccountAge): KnownAgeGroup | null {
   if (device === 'adult') return group === null ? null : 'adult';
   return device === null || device === group || device === reported ? null : device;
 }

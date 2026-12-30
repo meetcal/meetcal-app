@@ -1,11 +1,11 @@
 import * as Deferred from 'effect/Deferred';
 import * as Effect from 'effect/Effect';
 
-import { isMinorAgeGroup, type AgeGroup, type MinorAgeGroup } from '@/lib/age-group';
+import { isMinorAgeGroup, type KnownAgeGroup, type MinorAgeGroup } from '@/lib/age-group';
 
 type AccountAge = { userId: string; group: MinorAgeGroup | null };
 
-let device: AgeGroup | null = null;
+let device: KnownAgeGroup | null = null;
 let account: AccountAge | null = null;
 const settled = Deferred.makeUnsafe<void>();
 const confirmed = new Map<string, Deferred.Deferred<void>>();
@@ -20,15 +20,15 @@ export function onKnownAgeChange(listener: () => void): () => void {
   return () => void listeners.delete(listener);
 }
 
-export const deviceAgeGroup = (): AgeGroup | null => device;
+export const deviceAgeGroup = (): KnownAgeGroup | null => device;
 
-export const knownAgeGroup = (): AgeGroup | null => device ?? account?.group ?? null;
+export const knownAgeGroup = (): KnownAgeGroup | null => device ?? account?.group ?? null;
 
 export const isKnownMinor = (): boolean => isMinorAgeGroup(knownAgeGroup());
 
 export const isKnownUnder13 = (): boolean => knownAgeGroup() === 'under13';
 
-export function deviceAgeKnown(group: AgeGroup | null): void {
+export function deviceAgeKnown(group: KnownAgeGroup | null): void {
   device = group;
   changed();
 }
