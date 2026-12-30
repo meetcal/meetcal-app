@@ -106,6 +106,8 @@ one skip link, header, `<main>`, footer and main heading, and every indexable pa
 (`npm run test:config`, after a build) check that every page in `dist/` carries its route's shell
 and structured data, that the preloads are on the app's pages and off the marketing ones, that every content-hashed file is `immutable` and nothing else is, and that the
 production CSP permits only PostHog's capture endpoint, never its scripts.
+`age.spec.ts` covers the accounts `ageGroups:mine` says belong to a minor: the block under 13, and analytics off under 18.
+
 The browser suite starts with analytics declined so the banner doesn't cover other controls.
 Performance and security tests start without a saved choice. `tests/e2e/security.spec.ts`
 intercepts analytics in both apps, checks the exact payloads after opt-in and verifies silence

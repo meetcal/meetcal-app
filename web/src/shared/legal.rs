@@ -2,7 +2,7 @@ use crate::utils::organization::{CONTACT_EMAIL, LEGAL_NAME, contact_link};
 use leptos::prelude::*;
 
 pub const TERMS_EFFECTIVE_DATE: &str = "December 28, 2026";
-pub const PRIVACY_EFFECTIVE_DATE: &str = "December 28, 2026";
+pub const PRIVACY_EFFECTIVE_DATE: &str = "December 30, 2026";
 
 pub const TERMS_CHANGE_NOTICE_DAYS: &str = "14";
 pub const DISCONTINUATION_NOTICE_DAYS: &str = "30";

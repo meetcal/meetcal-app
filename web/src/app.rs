@@ -1,4 +1,5 @@
 use crate::components::{
+    age_gate::AgeGate,
     footer::Footer,
     header::Header,
     seo::RouteMetadata,
@@ -35,7 +36,7 @@ fn SiteFrame(children: Children) -> impl IntoView {
             <div class="site-shell">
             <a class="skip-link" href="#main-content" rel="external">"Skip to Main Content"</a>
             <Header />
-            <main id="main-content" tabindex="-1">{children()}</main>
+            <main id="main-content" tabindex="-1"><AgeGate />{children()}</main>
             <Footer />
             </div>
         </Router>

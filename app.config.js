@@ -22,6 +22,7 @@ export default ({ config }) => ({
     buildNumber: '1',
     entitlements: {
       'aps-environment': 'production',
+      'com.apple.developer.declared-age-range': true,
       'com.apple.security.application-groups': [
         'group.com.memohnsen.meetcal',
         'group.com.memohnsen.meetcal.onesignal'

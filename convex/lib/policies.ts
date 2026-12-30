@@ -4,7 +4,7 @@ export type PolicyVersions = Pick<Doc<'policy_acceptances'>, 'termsVersion' | 'p
 
 export const POLICY_EFFECTIVE_DATES = {
   terms: ['2026-12-28'],
-  privacy: ['2026-12-28'],
+  privacy: ['2026-12-28', '2026-12-30'],
 } as const satisfies Record<string, readonly [string, ...string[]]>;
 
 function versionOn(dates: readonly [string, ...string[]], day: string): string {

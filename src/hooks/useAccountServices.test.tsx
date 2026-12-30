@@ -8,6 +8,7 @@ import * as Effect from "effect/Effect";
 
 import { emailKnown } from "@/lib/api/email-subscriptions-api";
 import { useAccountServices } from "@/hooks/useAccountServices";
+import { accountAgeConfirmed, resetKnownAgeForTests } from "@/lib/known-age";
 import { policyAgreementKnown, recordPremiumIntent, resetPremiumIntentState } from "@/lib/premium-intent";
 import { deferred, flushEffects } from "@/test-support/async";
 import { itemAt } from "@/test-support/checked-access";
@@ -73,6 +74,8 @@ beforeEach(async () => {
   jest.clearAllMocks();
   await AsyncStorage.clear();
   jest.mocked(emailKnown).mockReturnValue(Effect.succeed(false));
+  resetKnownAgeForTests();
+  accountAgeConfirmed(ANA.id, null);
   resetPremiumIntentState();
   policyAgreementKnown(ANA.id, false);
   mockCalls.length = 0;
@@ -122,6 +125,23 @@ describe("following the signed-in account", () => {
     jest.mocked(emailKnown).mockReturnValue(Effect.succeed(true));
     await show(ANA);
     expect(emailKnown).toHaveBeenCalledWith("clerk-token", "ana@example.com");
+    expect(OneSignal.User.addEmail).not.toHaveBeenCalled();
+  });
+
+  it("holds the email until the server has said the account's age group, and nothing else", async () => {
+    resetKnownAgeForTests();
+    await show(ANA);
+    expect(mockCalls).toEqual(["purchases login", "purchases email", "push login", "push tag"]);
+    expect(linkedIds()).toEqual(["push_ana"]);
+    accountAgeConfirmed(ANA.id, null);
+    await flushEffects();
+    expect(OneSignal.User.addEmail).toHaveBeenCalledWith("ana@example.com");
+  });
+
+  it.each(["under13", "13to17"] as const)("never subscribes an account that is %s to marketing email", async (group) => {
+    accountAgeConfirmed(ANA.id, group);
+    await show(ANA);
+    expect(emailKnown).not.toHaveBeenCalled();
     expect(OneSignal.User.addEmail).not.toHaveBeenCalled();
   });
 

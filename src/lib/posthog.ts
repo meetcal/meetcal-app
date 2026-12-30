@@ -3,6 +3,7 @@ import PostHog from 'posthog-react-native';
 import Constants from 'expo-constants';
 
 import { attempting, bugsAsFailures, thrownError } from '@/lib/effects';
+import { deviceAgeAwaited, isKnownMinor } from '@/lib/known-age';
 import { devWarn } from '@/lib/logger';
 
 const POSTHOG_API_KEY = process.env.EXPO_PUBLIC_POSTHOG_API_KEY ?? '';
@@ -27,7 +28,10 @@ const nothingSent = Effect.sync(() => new Response('{}', { status: 200 }));
 
 class OptOutPostHog extends PostHog {
   override fetch(...request: Parameters<PostHog['fetch']>): ReturnType<PostHog['fetch']> {
-    return this.optedOut ? Effect.runPromise(nothingSent) : super.fetch(...request);
+    const sent = attempting(() => super.fetch(...request)).pipe(Effect.mapError(thrownError));
+    return Effect.runPromise(
+      deviceAgeAwaited.pipe(Effect.andThen(Effect.suspend(() => (this.optedOut || isKnownMinor() ? nothingSent : sent)))),
+    );
   }
 }
 

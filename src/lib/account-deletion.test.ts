@@ -39,6 +39,7 @@ describe("account deletion", () => {
       ["sessions_user_1", "[]"],
       ["@saved_sessions_user_2", "[]"],
       ["@onesignal_account_email", '["user_1","ana@example.com"]'],
+      ["@account_age_group", '{"userId":"user_1","group":"13to17","reported":null}'],
       ["@policy_agreement_answer", '{"userId":"user_1","isDue":false}'],
       ["@policy_acceptances_to_record", '[{"acceptedAt":1,"userId":"user_1"},{"acceptedAt":2,"userId":"user_2"}]'],
     ]));

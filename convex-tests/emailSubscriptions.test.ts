@@ -3,8 +3,11 @@ import { statusOf } from './support/errors';
 import { handlerOf } from './support/fakeDb';
 import { clerk } from './support/identity';
 
-const ask = (email = 'ana@example.com', identity: unknown = clerk('user/ana')) =>
-  handlerOf<{ email: string }, { known: boolean }>(known)({ auth: { getUserIdentity: async () => identity } }, { email });
+const ask = (email = 'ana@example.com', identity: unknown = clerk('user/ana'), minor = false) =>
+  handlerOf<{ email: string }, { known: boolean }>(known)(
+    { auth: { getUserIdentity: async () => identity }, runQuery: async () => minor },
+    { email },
+  );
 
 const originalFetch = global.fetch;
 const asked: string[] = [];
@@ -44,6 +47,12 @@ it('fails instead of guessing when OneSignal refuses or answers something else',
   await expect(ask()).rejects.toThrow('OneSignal user lookup failed (500)');
   answer(200, { identity: {} });
   await expect(ask()).rejects.toThrow('without subscriptions');
+});
+
+it('tells the app there is nothing to add for a minor, without asking OneSignal', async () => {
+  answer(200, { subscriptions: [] });
+  await expect(ask(undefined, undefined, true)).resolves.toEqual({ known: true });
+  expect(asked).toEqual([]);
 });
 
 it('refuses a caller who is not signed in, and asks nothing', async () => {

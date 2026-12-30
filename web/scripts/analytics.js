@@ -30,9 +30,10 @@ function configureAnalytics(projectToken, routes) {
   let allowed = false;
   let reopened = false;
   let started = false;
+  let stopped = false;
 
   function showPreferencesInFooter() {
-    document.querySelector(".footer-legal")?.append(preferences);
+    if (!stopped) document.querySelector(".footer-legal")?.append(preferences);
   }
 
   function readChoice() {
@@ -45,8 +46,8 @@ function configureAnalytics(projectToken, routes) {
 
   function syncChoice() {
     const choice = readChoice();
-    allowed = choice === "allow";
-    banner.hidden = allowed || choice === "decline";
+    allowed = choice === "allow" && !stopped;
+    banner.hidden = stopped || allowed || choice === "decline";
     status.textContent = choice === undefined ? "Browser storage is unavailable. Analytics are off."
       : banner.hidden ? `Analytics are ${allowed ? "on" : "off"} in this browser.` : "";
   }
@@ -114,6 +115,16 @@ function configureAnalytics(projectToken, routes) {
   });
   window.addEventListener("pageshow", ({ persisted }) => {
     if (persisted) syncChoice();
+  });
+
+  window.addEventListener("meetcal:stop-analytics", () => {
+    stopped = true;
+    preferences.remove();
+    try {
+      localStorage.setItem(preference, "decline");
+    } finally {
+      syncChoice();
+    }
   });
 
   syncChoice();

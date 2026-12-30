@@ -2,6 +2,7 @@ import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { getFunctionName } from 'convex/server';
 import * as accessPass from '../convex/accessPass';
+import * as ageGroups from '../convex/ageGroups';
 import * as apiTokens from '../convex/apiTokens';
 import * as connectors from '../convex/connectors';
 import * as deviceLogin from '../convex/deviceLogin';
@@ -48,6 +49,7 @@ jest.mock('../convex/lib/jwt', () => ({
 
 const MODULES: Record<string, Record<string, unknown>> = {
   accessPass,
+  ageGroups,
   apiTokens,
   connectors,
   deviceLogin,
@@ -70,6 +72,8 @@ type Kind = 'query' | 'mutation' | 'action';
 
 const RECORDED_FUNCTIONS: Record<string, Kind> = {
   'accessPass:pass': 'query',
+  'ageGroups:mine': 'query',
+  'ageGroups:record': 'mutation',
   'apiTokens:issue': 'action',
   'apiTokens:revoke': 'mutation',
   'deviceLogin:poll': 'action',
@@ -477,6 +481,7 @@ async function signingKey(): Promise<string> {
 async function seededContext(fn: string) {
   const world = fn in WEBSITE_FUNCTIONS ? await websiteSeed(USER, NOW) : { ...seed(), device_logins: await deviceLogins() };
   const store = fakeMutationCtx(world, [{ _id: '_storage:fixture', _creationTime: NOW - 1_000, size: 52_000, contentType: 'application/pdf' }]);
+  if (fn === 'ageGroups:mine') await store.db.insert('age_groups', { userId: USER, group: '13to17' });
   if (fn === 'results:wrapped') {
     await store.db.insert('lifting_results', result(TWIN, '2026-05-01', 'Spring Twin Open', {
       age: "Men's 16-17 Age Group 79kg", lifterId: '30003', lifterMatch: 'history',

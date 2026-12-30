@@ -4,6 +4,8 @@ import AuthRoutesLayout from "@/app/(auth)/_layout";
 import { setItemAsync } from "expo-secure-store";
 import { authSignedOut } from "@/lib/authCache";
 import { cacheAuthState, clearAuthCache } from "@/test-support/promised-auth";
+import { deviceAgeKnown, resetKnownAgeForTests } from "@/lib/known-age";
+import { ACCOUNT_AGE_TITLE, OPEN_TO_EVERYONE } from "@/lib/under-13-copy";
 import { watchNetworkStatus } from "@/lib/networkUtils";
 import {
   confirmRevenueCatIdentity,
@@ -86,6 +88,7 @@ describe("sign-in return path", () => {
   beforeEach(async () => {
     await clearAuthCache();
     resetPremiumIntentState();
+    resetKnownAgeForTests();
     policyAgreementKnown("user_1", false);
     jest.clearAllMocks();
     jest.spyOn(console, "log").mockImplementation(() => {});
@@ -232,6 +235,19 @@ describe("sign-in return path", () => {
     expect(mockRouter.dismissTo).not.toHaveBeenCalled();
     expect(mockRouter.replace).not.toHaveBeenCalled();
     act(() => layout.unmount());
+  });
+
+  it("offers a child under 13 the way back instead of an account", async () => {
+    deviceAgeKnown("under13");
+    mockParams = { from: "/(tabs)/(start-list)" };
+    const { root } = await mountLayout();
+    const shown = JSON.stringify(root.findAll((node) => typeof node.props.children === "string").map((node) => node.props.children));
+    expect(shown).toContain(ACCOUNT_AGE_TITLE);
+    expect(shown).toContain(OPEN_TO_EVERYONE);
+    expect(root.findAllByProps({ mode: "signInOrUp" })).toEqual([]);
+    const { onActionPress } = root.findAll((node) => node.props.actionLabel === "Go Back")[0]?.props ?? {};
+    act(() => void onActionPress());
+    expect(mockRouter.dismissTo).toHaveBeenCalledWith("/(tabs)/(start-list)");
   });
 
   it("still redirects a user who arrives already signed in", async () => {

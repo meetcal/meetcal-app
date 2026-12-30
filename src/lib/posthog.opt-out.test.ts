@@ -25,18 +25,23 @@ const recordingFetch = (async (url: unknown) => {
   return new Response('{}', { status: 200 });
 }) as typeof fetch;
 
-async function launched() {
+type KnownAge = typeof import('./known-age');
+
+async function launched(ageSaid: (age: KnownAge) => void = (age) => age.deviceAgeSettled()) {
   requests.length = 0;
   let app: typeof import('./posthog') | undefined;
+  let age: KnownAge | undefined;
   jest.isolateModules(() => {
     app = jest.requireActual<typeof import('./posthog')>('./posthog');
+    age = jest.requireActual<KnownAge>('./known-age');
   });
-  if (!app) throw new Error('posthog did not load');
+  if (!app || !age) throw new Error('posthog did not load');
   globalThis.fetch = recordingFetch;
   clients.push(app.posthog);
+  ageSaid(age);
   await promised(app.analyticsShared);
   await flushEffects();
-  return app;
+  return Object.assign({}, app, { age });
 }
 
 const COLD_TRANSFORM_MS = 60_000;
@@ -76,4 +81,43 @@ it('sends nothing at all after an opt-out, on this launch or the next, until ana
   expect(requests.length).toBeGreaterThan(0);
 
   await expect(promised((await launched()).analyticsShared)).resolves.toBe(true);
+});
+
+describe('while the age is unknown or known to be under 18', () => {
+  beforeEach(() => mockFiles.clear());
+
+  it('holds every request until the store has answered, then sends an adult\'s', async () => {
+    const app = await launched(() => {});
+    app.posthog.capture('opened');
+    const flushed = app.posthog.flush();
+    await flushEffects();
+    expect(requests).toEqual([]);
+    app.age.deviceAgeKnown('adult');
+    app.age.deviceAgeSettled();
+    await flushed;
+    expect(requests.length).toBeGreaterThan(0);
+  });
+
+  it.each(['under13', '13to17'] as const)('sends nothing for %s', async (group) => {
+    const app = await launched((age) => {
+      age.deviceAgeKnown(group);
+      age.deviceAgeSettled();
+    });
+    app.posthog.capture('opened');
+    await app.posthog.flush();
+    expect(requests).toEqual([]);
+  });
+
+  it('stops for an account another device said is a minor, and starts again when it leaves', async () => {
+    const app = await launched();
+    app.age.accountAgeKnown('ana', '13to17');
+    requests.length = 0;
+    app.posthog.capture('opened');
+    await app.posthog.flush();
+    expect(requests).toEqual([]);
+    app.age.signedInAccountIs(null);
+    app.posthog.capture('again');
+    await app.posthog.flush();
+    expect(requests.length).toBeGreaterThan(0);
+  });
 });

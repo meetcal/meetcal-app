@@ -7,6 +7,7 @@ export const USER_ROWS = {
   saved_sessions: (ctx, userId) => ctx.db.query('saved_sessions').withIndex('by_userId', (q) => q.eq('userId', userId)),
   user_preferences: (ctx, userId) => ctx.db.query('user_preferences').withIndex('by_userId', (q) => q.eq('userId', userId)),
   policy_acceptances: (ctx, userId) => ctx.db.query('policy_acceptances').withIndex('by_userId_and_versions', (q) => q.eq('userId', userId)),
+  age_groups: (ctx, userId) => ctx.db.query('age_groups').withIndex('by_userId', (q) => q.eq('userId', userId)),
   saved_session_revisions: (ctx, userId) => ctx.db.query('saved_session_revisions').withIndex('by_userId_and_device_and_rev', (q) => q.eq('userId', userId)),
   saved_session_resets: (ctx, userId) => ctx.db.query('saved_session_resets').withIndex('by_userId_and_device_and_rev', (q) => q.eq('userId', userId)),
   entitlements: (ctx, userId) => ctx.db.query('entitlements').withIndex('by_userId', (q) => q.eq('userId', userId)),

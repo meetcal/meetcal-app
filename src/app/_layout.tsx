@@ -29,6 +29,7 @@ import {
   RootErrorBoundary,
   ScreenErrorBoundary,
 } from "@/components/navigation/ScreenErrorBoundary";
+import { AccountAgeGate } from "@/components/legal/AccountAgeGate";
 import { PolicyAgreementGate } from "@/components/legal/PolicyAgreementGate";
 import { OfflineFrame } from "@/components/offline/OfflineFrame";
 import { useHeaderInsetOptions } from "@/hooks/useStackScreenOptions";
@@ -54,6 +55,7 @@ import {
 import { tagOneSignalUserAsMeetCal } from "@/utils/oneSignalAppTag";
 import * as Sentry from '@sentry/react-native';
 import { useAccountServices } from "@/hooks/useAccountServices";
+import { useAgeRules } from "@/hooks/useAgeRules";
 import { useDataWidgetRefresh } from "@/hooks/useDataWidgetRefresh";
 import { useServerDataAccess } from "@/hooks/useServerDataAccess";
 import { useSiriToken } from "@/hooks/useSiriToken";
@@ -243,6 +245,8 @@ function RootLayoutContent() {
     Effect.runFork(externalLinkOpened(value));
   }, []);
 
+  useAgeRules();
+
   useAccountServices();
 
   const { run: askForPushPermission, stop: stopAskingForPushPermission } = useLatestRun();
@@ -294,9 +298,11 @@ function RootLayoutContent() {
         <SplashRouteReporter />
         <WatchSync />
         <OfflineFrame>
-          <PolicyAgreementGate>
-            <RootStack />
-          </PolicyAgreementGate>
+          <AccountAgeGate>
+            <PolicyAgreementGate>
+              <RootStack />
+            </PolicyAgreementGate>
+          </AccountAgeGate>
         </OfflineFrame>
         <StatusBar style={currentTheme === "dark" ? "light" : "dark"} />
       </ToastProvider>

@@ -4,6 +4,7 @@ import { OneSignal } from "react-native-onesignal";
 
 import { PUSH_PERMISSION_PROMPT_DELAY_MS, pushPermissionAskedAfterFirstPaint } from "@/lib/push-permission";
 import { promised } from "@/test-support/promising";
+import { deviceAgeKnown, deviceAgeSettled, resetKnownAgeForTests } from "@/lib/known-age";
 import { onboardingFinished } from "@/lib/onboarding";
 
 jest.mock("react-native-onesignal", () => ({
@@ -15,6 +16,8 @@ const requestPermission = jest.mocked(OneSignal.Notifications.requestPermission)
 beforeEach(async () => {
   jest.clearAllMocks();
   await AsyncStorage.clear();
+  resetKnownAgeForTests();
+  deviceAgeSettled();
   jest.useFakeTimers();
 });
 
@@ -42,6 +45,27 @@ describe("pushPermissionAskedAfterFirstPaint", () => {
     await jest.advanceTimersByTimeAsync(PUSH_PERMISSION_PROMPT_DELAY_MS);
     await asked;
     expect(requestPermission).not.toHaveBeenCalled();
+  });
+
+  it("waits for the store's answer about age, and never asks a child under 13", async () => {
+    resetKnownAgeForTests();
+    await promised(onboardingFinished);
+    const asked = promised(pushPermissionAskedAfterFirstPaint);
+    await jest.advanceTimersByTimeAsync(2 * PUSH_PERMISSION_PROMPT_DELAY_MS);
+    expect(requestPermission).not.toHaveBeenCalled();
+    deviceAgeKnown("under13");
+    deviceAgeSettled();
+    await asked;
+    expect(requestPermission).not.toHaveBeenCalled();
+  });
+
+  it("asks a teenager as it asks an adult", async () => {
+    deviceAgeKnown("13to17");
+    await promised(onboardingFinished);
+    const asked = promised(pushPermissionAskedAfterFirstPaint);
+    await jest.advanceTimersByTimeAsync(PUSH_PERMISSION_PROMPT_DELAY_MS);
+    await asked;
+    expect(requestPermission).toHaveBeenCalledTimes(1);
   });
 
   it("does not ask when it is stopped first", async () => {

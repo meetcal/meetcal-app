@@ -5,6 +5,7 @@ import Purchases from "react-native-purchases";
 import { accountEmailSubscribedOnce } from "@/lib/account-email";
 import { logged } from "@/lib/device-storage";
 import { attempting, bugsAsFailures } from "@/lib/effects";
+import { accountAgeAwaited, isKnownMinor } from "@/lib/known-age";
 import {
   confirmRevenueCatIdentity,
   forgetRevenueCatIdentity,
@@ -31,6 +32,11 @@ export const pushIdLinked = Effect.fnUntraced(function* (userId: string, isCurre
   yield* attempting(() => Purchases.setAttributes({ $onesignalUserId: pushId }));
 });
 
+const adultEmailSubscribed = ({ userId, email, getToken }: Account, isCurrent: () => boolean) =>
+  accountAgeAwaited(userId).pipe(
+    Effect.andThen(Effect.suspend(() => (email && isCurrent() && !isKnownMinor() ? accountEmailSubscribedOnce({ userId, email, getToken }, isCurrent) : Effect.void))),
+  );
+
 const reportedAsServiceSync = <A, E>(sync: Effect.Effect<A, E>) =>
   sync.pipe(bugsAsFailures, Effect.asVoid, Effect.catch(logged("Error syncing authenticated user services:")));
 
@@ -51,8 +57,10 @@ export const signedInToServices = Effect.fnUntraced(function* (
   OneSignal.login(userId);
   tagOneSignalUserAsMeetCal();
 
-  if (email) yield* accountEmailSubscribedOnce({ userId, email, getToken }, isCurrent);
-  yield* pushIdLinked(userId, isCurrent);
+  const [linked] = yield* Effect.all([Effect.exit(pushIdLinked(userId, isCurrent)), adultEmailSubscribed({ userId, email, getToken }, isCurrent)], {
+    concurrency: "unbounded",
+  });
+  yield* linked;
 }, reportedAsServiceSync);
 
 export const signedOutOfServices = Effect.fnUntraced(function* (isCurrent: () => boolean) {

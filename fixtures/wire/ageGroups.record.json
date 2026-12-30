@@ -1,0 +1,30 @@
+{
+  "function": "ageGroups:record",
+  "encoding": "value",
+  "answers": [
+    {
+      "args": {
+        "group": "under13"
+      },
+      "body": {
+        "group": "under13"
+      }
+    },
+    {
+      "args": {
+        "group": "13to17"
+      },
+      "body": {
+        "group": "13to17"
+      }
+    },
+    {
+      "args": {
+        "group": "adult"
+      },
+      "body": {
+        "group": null
+      }
+    }
+  ]
+}

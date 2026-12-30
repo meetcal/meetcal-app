@@ -1,3 +1,4 @@
+mod age_groups;
 mod catalog;
 mod clubs;
 mod connectors;
@@ -15,6 +16,7 @@ mod transport;
 #[cfg(test)]
 pub(crate) mod wire;
 
+pub(crate) use age_groups::*;
 pub(crate) use catalog::*;
 pub(crate) use clubs::*;
 pub(crate) use connectors::*;

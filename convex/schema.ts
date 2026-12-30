@@ -1,5 +1,6 @@
 import { defineSchema, defineTable } from 'convex/server';
 import { v } from 'convex/values';
+import { minorAgeGroup } from './lib/ageGroups';
 import { baseVersionValidator, builderEditValidator, builderOptionsValidator, scheduleBaseValidator } from './lib/scheduleBuilderOptions';
 
 export const recordHolder = v.object({
@@ -473,6 +474,11 @@ export default defineSchema({
     termsVersion: v.string(),
     privacyVersion: v.string(),
   }).index('by_userId_and_versions', ['userId', 'termsVersion', 'privacyVersion']),
+
+  age_groups: defineTable({
+    userId: v.string(),
+    group: minorAgeGroup,
+  }).index('by_userId', ['userId']),
 
   views: defineTable({
     key: v.string(),

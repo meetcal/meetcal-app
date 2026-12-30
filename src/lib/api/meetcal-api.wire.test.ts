@@ -4,6 +4,8 @@ import { bestsKey } from '@/lib/athletes';
 import { readWireFixture, wireAnswer, type WireAnswer } from '../../../convex-tests/wireFixture';
 import { clubMeetStatsFromApi } from '@/lib/database/fetch-club-stats';
 import { generateMeetSubmissionUploadUrl, submitMeet } from '@/test-support/promised-submission';
+import { isAgeGroup } from '@/lib/age-group';
+import { accountAgeGroup, accountAgeGroupRecorded } from './age-groups-api';
 import { emailKnown } from './email-subscriptions-api';
 import { policyAcceptanceDue, policyAcceptanceRecorded } from './policy-acceptances-api';
 import { yearBestsOf } from './results-api';
@@ -294,6 +296,11 @@ const CHECKS: Record<string, Check> = {
   'accessPass:pass': async (_args, body) => expect(await fetchAccessPass(TOKEN)).toEqual(body),
   'entitlements:refresh': async (_args, body) => expect(await refreshServerEntitlement(TOKEN)).toEqual(body),
   'emailSubscriptions:known': async (args, body) => expect(await Effect.runPromise(emailKnown(TOKEN, text(args, 'email')))).toBe(row(body).known),
+  'ageGroups:mine': async (_args, body) => expect(await Effect.runPromise(accountAgeGroup(TOKEN))).toBe(row(body).group),
+  'ageGroups:record': async (args, body) => {
+    if (!isAgeGroup(args.group)) throw new Error('the fixture records no age group');
+    expect(await Effect.runPromise(accountAgeGroupRecorded(TOKEN, args.group))).toBe(row(body).group);
+  },
   'policyAcceptances:isDue': async (args, body) =>
     expect(await Effect.runPromise(policyAcceptanceDue(TOKEN, number(args, 'accountCreatedAt')))).toBe(row(body).due),
   'policyAcceptances:record': async (args) => expect(await Effect.runPromise(policyAcceptanceRecorded(TOKEN, number(args, 'acceptedAt')))).toBeUndefined(),

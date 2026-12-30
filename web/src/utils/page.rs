@@ -4,6 +4,16 @@ pub fn reload() {
     }
 }
 
+const STOP_ANALYTICS_EVENT: &str = "meetcal:stop-analytics";
+
+pub fn stop_analytics() {
+    if let (Some(window), Ok(event)) =
+        (web_sys::window(), web_sys::Event::new(STOP_ANALYTICS_EVENT))
+    {
+        let _ = window.dispatch_event(&event);
+    }
+}
+
 #[cfg(not(target_arch = "wasm32"))]
 const SECONDS_PER_GREGORIAN_YEAR: u64 = 31_556_952;
 

@@ -2,12 +2,14 @@ import * as Effect from "effect/Effect";
 import React, { useEffect, useState } from "react";
 
 import { ProfileSwitchSetting } from "@/components/profile/ProfileSwitchSetting";
+import { useIsMinor } from "@/hooks/useKnownAge";
 import { logged } from "@/lib/device-storage";
 import { bugsAsFailures } from "@/lib/effects";
 import { failureToasted } from "@/lib/failure-toast";
 import { analyticsShared, analyticsSharingChanged } from "@/lib/posthog";
 
 export function AnalyticsSetting() {
+  const isMinor = useIsMinor();
   const [isShared, setIsShared] = useState<boolean | null>(null);
   const [isSaving, setIsSaving] = useState(false);
 
@@ -34,6 +36,8 @@ export function AnalyticsSetting() {
       ),
     );
   };
+
+  if (isMinor) return null;
 
   return (
     <ProfileSwitchSetting
