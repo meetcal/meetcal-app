@@ -1,8 +1,9 @@
 import { useAuth, useUser } from '@clerk/expo';
 import * as Effect from 'effect/Effect';
-import { useEffect, useEffectEvent, useSyncExternalStore } from 'react';
+import { useEffect, useEffectEvent, useRef, useSyncExternalStore } from 'react';
 import { AppState } from 'react-native';
 
+import { useIsUnder13 } from '@/hooks/useKnownAge';
 import { useLatestRun } from '@/hooks/useLatestRun';
 import { useRetryOnReconnect } from '@/hooks/useRetryOnReconnect';
 import { accountAgeSynced } from '@/lib/account-age';
@@ -11,22 +12,36 @@ import { pushFollowsAge } from '@/lib/age-push';
 import { isMaestroE2E } from '@/lib/e2e';
 import { deviceAgeGroup, deviceAgeSettled, onKnownAgeChange, signedInAccountIs } from '@/lib/known-age';
 
-const ageCheckedOnDevice = Effect.suspend(() => (isMaestroE2E() ? Effect.sync(deviceAgeSettled) : ageChecked));
+const ageCheckedOnDevice = Effect.suspend(() => (isMaestroE2E() ? Effect.sync(deviceAgeSettled).pipe(Effect.as(true)) : ageChecked));
 
 export function useAgeRules(): void {
   const { isLoaded, user } = useUser();
   const { getToken } = useAuth();
   const { run: runSync, stop: stopSync } = useLatestRun();
   const { run: runPush } = useLatestRun();
+  const { run: runCheck, stop: stopCheck } = useLatestRun();
+  const isCheckDue = useRef(true);
+  const isUnder13 = useIsUnder13();
   const deviceGroup = useSyncExternalStore(onKnownAgeChange, deviceAgeGroup);
   const userId = user?.id ?? null;
 
-  useEffect(() => {
-    const checking = Effect.runFork(ageCheckedOnDevice);
-    return () => checking.interruptUnsafe();
-  }, []);
+  const checkIfDue = useEffectEvent(() => {
+    if (!isCheckDue.current) return;
+    isCheckDue.current = false;
+    runCheck(ageCheckedOnDevice.pipe(Effect.map((isAnswered) => void (isCheckDue.current = !isAnswered))));
+  });
 
-  useEffect(() => runPush(pushFollowsAge), [deviceGroup, runPush]);
+  useEffect(() => {
+    checkIfDue();
+    return () => {
+      isCheckDue.current = true;
+      stopCheck();
+    };
+  }, [stopCheck]);
+
+  useEffect(() => {
+    if (isLoaded) runPush(pushFollowsAge(userId));
+  }, [isLoaded, userId, isUnder13, runPush]);
 
   const syncNow = () => {
     if (userId === null) return;
@@ -43,7 +58,9 @@ export function useAgeRules(): void {
 
   useEffect(() => {
     const subscription = AppState.addEventListener('change', (state) => {
-      if (state === 'active') sync();
+      if (state !== 'active') return;
+      checkIfDue();
+      sync();
     });
     return () => subscription.remove();
   }, []);

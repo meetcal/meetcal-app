@@ -1,6 +1,6 @@
 import * as Effect from "effect/Effect";
 
-import { ACCOUNT_AGE_KEY } from "@/lib/account-age";
+import { accountAgeCleared } from "@/lib/account-age";
 import { ACCOUNT_EMAIL_KEY } from "@/lib/account-email-key";
 import { markAccountDeleted } from "@/lib/deleted-accounts";
 import { removeStored } from "@/lib/device-storage";
@@ -44,6 +44,5 @@ export const localUserDataCleared = (userId: string) =>
       getOutboxSeededKey(userId),
       getSessionEditTimesKey(userId),
       ACCOUNT_EMAIL_KEY,
-      ACCOUNT_AGE_KEY,
-    ).pipe(Effect.andThen(agreementsForgotten(userId)));
+    ).pipe(Effect.andThen(accountAgeCleared(userId)), Effect.andThen(agreementsForgotten(userId)));
   });

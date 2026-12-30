@@ -1,7 +1,7 @@
 import * as Deferred from 'effect/Deferred';
 import * as Effect from 'effect/Effect';
 
-import { isMinorAgeGroup, youngerOf, type AgeGroup, type MinorAgeGroup } from '@/lib/age-group';
+import { isMinorAgeGroup, type AgeGroup, type MinorAgeGroup } from '@/lib/age-group';
 
 type AccountAge = { userId: string; group: MinorAgeGroup | null };
 
@@ -22,7 +22,7 @@ export function onKnownAgeChange(listener: () => void): () => void {
 
 export const deviceAgeGroup = (): AgeGroup | null => device;
 
-export const knownAgeGroup = (): AgeGroup | null => youngerOf(device, account?.group ?? null);
+export const knownAgeGroup = (): AgeGroup | null => device ?? account?.group ?? null;
 
 export const isKnownMinor = (): boolean => isMinorAgeGroup(knownAgeGroup());
 

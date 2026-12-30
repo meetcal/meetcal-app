@@ -1,5 +1,6 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Effect from 'effect/Effect';
+import { AppState } from 'react-native';
 
 import { AGE_ANSWER_KEY, AGE_RECHECK_AFTER_MS, ageChecked, DECLINED_RECHECK_AFTER_MS } from '@/lib/age-check';
 import { deviceAgeGroup } from '@/lib/known-age';
@@ -27,6 +28,7 @@ const isSettledIn = async ({ deviceAgeAwaited }: Launch) => {
 };
 const onFreshLaunch = (check: (launch: Launch) => Promise<void>) =>
   jest.isolateModulesAsync(async () => {
+    jest.requireActual<typeof import('react-native')>('react-native').AppState.currentState = 'active';
     const age = jest.requireActual<typeof import('@/lib/known-age')>('@/lib/known-age');
     const { ageChecked } = jest.requireActual<typeof import('@/lib/age-check')>('@/lib/age-check');
     await check({ ageChecked, deviceAgeAwaited: age.deviceAgeAwaited, deviceAgeGroup: age.deviceAgeGroup });
@@ -43,6 +45,7 @@ beforeEach(async () => {
   await AsyncStorage.clear();
   jest.clearAllMocks();
   forgetKnownAge();
+  AppState.currentState = 'active';
   mockMustAsk.mockReturnValue(Effect.succeed(true));
   mockAsk.mockReturnValue(Effect.succeed('13to17'));
 });
@@ -107,6 +110,30 @@ it('leaves the app as it is after a refusal, and waits longer before it asks aga
   await launch();
   expect(mockAsk).toHaveBeenCalledTimes(2);
 });
+
+it('forgets an old answer once the law no longer applies here', async () => {
+  await answeredBefore({ group: '13to17', askedAt: NOW - AGE_RECHECK_AFTER_MS });
+  mockMustAsk.mockReturnValue(Effect.succeed(false));
+  await launch();
+  expect(deviceAgeGroup()).toBeNull();
+  expect(await stored()).toBeNull();
+});
+
+it('waits for the user to open an app the phone started in the background', () =>
+  onFreshLaunch(async (first) => {
+    const state = jest.requireActual<typeof import('react-native')>('react-native').AppState;
+    const changed = jest.spyOn(state, 'addEventListener').mockReturnValue({ remove: jest.fn() } as never);
+    state.currentState = 'background';
+    const checking = promised(first.ageChecked);
+    await jest.advanceTimersByTimeAsync(10 * SPLASH_HOLD_MAX_MS);
+    expect(changed).toHaveBeenCalled();
+    expect(mockAsk).not.toHaveBeenCalled();
+    expect(await isSettledIn(first)).toBe(false);
+    for (const [, listener] of changed.mock.calls) listener('active');
+    await jest.advanceTimersByTimeAsync(0);
+    await expect(checking).resolves.toBe(true);
+    expect(first.deviceAgeGroup()).toBe('13to17');
+  }));
 
 it('does not let a refusal undo an age it was told before', async () => {
   await answeredBefore({ group: 'under13', askedAt: NOW - AGE_RECHECK_AFTER_MS });

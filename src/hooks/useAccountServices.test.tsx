@@ -146,6 +146,12 @@ describe("following the signed-in account", () => {
     expect(OneSignal.User.addEmail).not.toHaveBeenCalled();
   });
 
+  it("tells the push and purchase services nothing new about a child under 13", async () => {
+    accountAgeConfirmed(ANA.id, "under13");
+    await show(ANA);
+    expect(mockCalls).toEqual(["purchases login"]);
+  });
+
   it("passes the email on even when the push ids cannot be linked", async () => {
     jest.mocked(OneSignal.User.getExternalId).mockRejectedValueOnce(new Error("no push id"));
     await show(ANA);

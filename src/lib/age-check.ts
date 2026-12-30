@@ -1,8 +1,10 @@
 import * as Effect from 'effect/Effect';
 
 import { isAgeGroup, type AgeGroup } from '@/lib/age-group';
+import { lastAccountAgeKnown } from '@/lib/account-age';
 import { ageAsked, ageMustBeAsked } from '@/lib/age-signal';
-import { logged, loggedAs, storedText, storeJson } from '@/lib/device-storage';
+import { appInFront } from '@/lib/app-in-front';
+import { logged, loggedAs, removeStored, storedText, storeJson } from '@/lib/device-storage';
 import { bugsAsFailures } from '@/lib/effects';
 import { isRecord } from '@/lib/is-record';
 import { deviceAgeKnown, deviceAgeSettled } from '@/lib/known-age';
@@ -35,23 +37,35 @@ function isRecent({ askedAt, declined }: AgeAnswer, now: number): boolean {
   return age >= 0 && age < (declined ? DECLINED_RECHECK_AFTER_MS : AGE_RECHECK_AFTER_MS);
 }
 
-export const ageChecked: Effect.Effect<void> = Effect.gen(function* () {
+const answerForgotten = Effect.suspend(() => {
+  deviceAgeKnown(null);
+  return removeStored(AGE_ANSWER_KEY);
+});
+
+export const ageChecked: Effect.Effect<boolean> = Effect.gen(function* () {
+  yield* lastAccountAgeKnown;
   const last = yield* lastAnswer;
   if (last) {
     deviceAgeKnown(last.group);
     deviceAgeSettled();
   }
-  if (!(yield* ageMustBeAsked)) return;
-  if (last && isRecent(last, Date.now())) return;
+  const wasAskedLately = last !== null && isRecent(last, Date.now());
+  if (!(yield* ageMustBeAsked)) {
+    if (last && !wasAskedLately) yield* answerForgotten;
+    return true;
+  }
+  if (wasAskedLately) return true;
   yield* Effect.sleep(SPLASH_HOLD_MAX_MS);
+  yield* appInFront;
   const shared = yield* ageAsked;
   const group = shared ?? last?.group ?? null;
   deviceAgeKnown(group);
   yield* storeJson(AGE_ANSWER_KEY, { group, askedAt: Date.now(), declined: shared === null }).pipe(
     Effect.catch(logged('[age] could not keep the answer', 'warn')),
   );
+  return true;
 }).pipe(
   bugsAsFailures,
-  Effect.catch(logged('[age] no answer; it is asked again next launch', 'warn')),
+  Effect.catch(loggedAs(false, '[age] no answer; it is asked again when the app is next opened', 'warn')),
   Effect.ensuring(Effect.sync(deviceAgeSettled)),
 );

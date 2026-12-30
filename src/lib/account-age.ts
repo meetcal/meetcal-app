@@ -1,6 +1,6 @@
 import * as Effect from 'effect/Effect';
 
-import { isMinorAgeGroup, type AgeGroup, type MinorAgeGroup } from '@/lib/age-group';
+import { isAgeGroup, isMinorAgeGroup, type AgeGroup, type MinorAgeGroup } from '@/lib/age-group';
 import { accountAgeGroup, accountAgeGroupRecorded } from '@/lib/api/age-groups-api';
 import { logged, loggedAs, storedText, storeJson } from '@/lib/device-storage';
 import { attempting, bugsAsFailures } from '@/lib/effects';
@@ -11,39 +11,57 @@ export const ACCOUNT_AGE_KEY = '@account_age_group';
 
 type Account = { userId: string; getToken: () => Promise<string | null> };
 
-type LastSync = { userId: string; group: MinorAgeGroup | null; reported: MinorAgeGroup | null };
+type AccountAge = { group: MinorAgeGroup | null; reported: AgeGroup | null };
 
-const minorOrNull = (value: unknown) => (isMinorAgeGroup(value) ? value : null);
+type StoredAges = { lastUserId: string | null; accounts: Record<string, AccountAge> };
 
-function parsedSync(raw: string | null, userId: string): LastSync | null {
-  if (raw === null) return null;
-  const sync: unknown = JSON.parse(raw);
-  if (!isRecord(sync) || sync.userId !== userId) return null;
-  return { userId, group: minorOrNull(sync.group), reported: minorOrNull(sync.reported) };
+const NOTHING_STORED: StoredAges = { lastUserId: null, accounts: {} };
+
+function parsedAges(raw: string | null): StoredAges {
+  if (raw === null) return NOTHING_STORED;
+  const stored: unknown = JSON.parse(raw);
+  if (!isRecord(stored) || !isRecord(stored.accounts)) return NOTHING_STORED;
+  const accounts = Object.entries(stored.accounts).flatMap(([userId, age]): [string, AccountAge][] =>
+    isRecord(age) ? [[userId, { group: isMinorAgeGroup(age.group) ? age.group : null, reported: isAgeGroup(age.reported) ? age.reported : null }]] : [],
+  );
+  return { lastUserId: typeof stored.lastUserId === 'string' ? stored.lastUserId : null, accounts: Object.fromEntries(accounts) };
 }
 
-const lastSyncOf = (userId: string) =>
-  storedText(ACCOUNT_AGE_KEY).pipe(
-    Effect.map((raw) => parsedSync(raw, userId)),
-    bugsAsFailures,
-    Effect.catch(loggedAs(null, '[age] could not read what this account was told', 'warn')),
-  );
+const storedAges = storedText(ACCOUNT_AGE_KEY).pipe(
+  Effect.map(parsedAges),
+  bugsAsFailures,
+  Effect.catch(loggedAs(NOTHING_STORED, '[age] could not read what the accounts here were told', 'warn')),
+);
 
-export function reportDue(device: AgeGroup | null, reported: MinorAgeGroup | null): AgeGroup | null {
-  if (device === null) return null;
-  if (device === 'adult') return reported === null ? null : 'adult';
-  return device === reported ? null : device;
+const agesStored = (ages: StoredAges) => storeJson(ACCOUNT_AGE_KEY, ages).pipe(Effect.catch(logged('[age] could not keep the account age group', 'warn')));
+
+export const lastAccountAgeKnown: Effect.Effect<void> = Effect.gen(function* () {
+  const { lastUserId, accounts } = yield* storedAges;
+  if (lastUserId !== null) accountAgeKnown(lastUserId, accounts[lastUserId]?.group ?? null);
+});
+
+export const accountAgeCleared = Effect.fnUntraced(function* (userId: string) {
+  const { lastUserId, accounts } = yield* storedAges;
+  if (accounts[userId] === undefined) return;
+  const { [userId]: _deleted, ...others } = accounts;
+  yield* storeJson(ACCOUNT_AGE_KEY, { lastUserId: lastUserId === userId ? null : lastUserId, accounts: others });
+});
+
+export function reportDue(device: AgeGroup | null, { group, reported }: AccountAge): AgeGroup | null {
+  if (device === 'adult') return group === null ? null : 'adult';
+  return device === null || device === group || device === reported ? null : device;
 }
 
 export const accountAgeSynced = Effect.fnUntraced(function* ({ userId, getToken }: Account) {
-  const last = yield* lastSyncOf(userId);
+  const last = (yield* storedAges).accounts[userId];
   if (last) accountAgeKnown(userId, last.group);
   yield* deviceAgeAwaited;
   const device = deviceAgeGroup();
-  const report = reportDue(device, last?.reported ?? null);
   const token = yield* attempting(getToken);
-  const group = yield* report === null ? accountAgeGroup(token) : accountAgeGroupRecorded(token, report);
+  const onServer = yield* accountAgeGroup(token);
+  const report = reportDue(device, { group: onServer, reported: last?.reported ?? null });
+  const group = report === null ? onServer : yield* accountAgeGroupRecorded(token, report);
   accountAgeConfirmed(userId, group);
-  const reported = report === null ? (last?.reported ?? null) : minorOrNull(report);
-  yield* storeJson(ACCOUNT_AGE_KEY, { userId, group, reported }).pipe(Effect.catch(logged('[age] could not keep the account age group', 'warn')));
+  const reported = device === onServer ? device : (report ?? last?.reported ?? null);
+  yield* agesStored({ lastUserId: userId, accounts: { ...(yield* storedAges).accounts, [userId]: { group, reported } } });
 }, bugsAsFailures, Effect.catch(logged('[age] the account age group is not known yet; it is asked again later', 'warn')));

@@ -5,7 +5,7 @@ import Purchases from "react-native-purchases";
 import { accountEmailSubscribedOnce } from "@/lib/account-email";
 import { logged } from "@/lib/device-storage";
 import { attempting, bugsAsFailures } from "@/lib/effects";
-import { accountAgeAwaited, isKnownMinor } from "@/lib/known-age";
+import { accountAgeAwaited, isKnownMinor, isKnownUnder13 } from "@/lib/known-age";
 import {
   confirmRevenueCatIdentity,
   forgetRevenueCatIdentity,
@@ -50,6 +50,7 @@ export const signedInToServices = Effect.fnUntraced(function* (
   const paywall = confirmRevenueCatIdentity(userId, hasSubscriptionEntitlement(customerInfo));
   if (paywall) onPaywallDue(paywall);
 
+  if (isKnownUnder13()) return;
   if (email) yield* attempting(() => Purchases.setEmail(email));
 
   if (!isCurrent()) return;

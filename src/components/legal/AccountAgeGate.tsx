@@ -23,22 +23,25 @@ export function AccountAgeGate({ children }: { children: React.ReactNode }) {
   const router = useRouter();
   const isOnPaywall = usePathname() === PAYWALL_PATH;
   const isShown = isUnder13 && Boolean(user);
+  const { accountDeletionConfirmed, accountSheet } = useAccountSheet(user?.id);
 
   useEffect(() => {
     if (isShown && isOnPaywall) router.dismissTo(DEFAULT_ORIGIN);
   }, [isShown, isOnPaywall, router]);
 
   return (
-    <CoveredApp isCovered={isShown} cover={<AccountBlocked userId={user?.id} />}>
-      {children}
-    </CoveredApp>
+    <>
+      <CoveredApp isCovered={isShown} cover={<AccountBlocked onDelete={accountDeletionConfirmed} />}>
+        {children}
+      </CoveredApp>
+      {accountSheet}
+    </>
   );
 }
 
-function AccountBlocked({ userId }: { userId: string | undefined }) {
+function AccountBlocked({ onDelete }: { onDelete: () => void }) {
   const colors = useAppColors();
   const { signOutNow, isSigningOut } = useSignOut();
-  const { accountDeletionConfirmed, accountSheet } = useAccountSheet(userId);
 
   return (
     <CoveringScreen testID="account-age-block" title={ACCOUNT_AGE_TITLE}>
@@ -73,9 +76,8 @@ function AccountBlocked({ userId }: { userId: string | undefined }) {
         variant="destructive"
         size="lg"
         fullWidth
-        onPress={accountDeletionConfirmed}
+        onPress={onDelete}
       />
-      {accountSheet}
     </CoveringScreen>
   );
 }

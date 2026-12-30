@@ -1,3 +1,4 @@
+import AsyncStorage from "@react-native-async-storage/async-storage";
 import React from "react";
 import { Alert, Text } from "react-native";
 import { act, type ReactTestRenderer } from "react-test-renderer";
@@ -14,21 +15,26 @@ import { openWebLink } from "@/utils/openWebLink";
 
 const mockSignOut = jest.fn(async () => {});
 const mockClerk = { user: null as { id: string } | null };
-jest.mock("@clerk/expo", () => ({ useUser: () => mockClerk, useClerk: () => ({ signOut: mockSignOut }) }));
-jest.mock("@/components/profile/ClerkAccountModal", () => ({ ClerkAccountModal: () => null }));
-jest.mock("@/hooks/useAccountSheetCleanup", () => ({ useAccountSheetCleanup: () => ({ opened: jest.fn(), signedOut: null }) }));
+jest.mock("@clerk/expo", () => ({
+  useAuth: () => ({ isSignedIn: mockClerk.user !== null }),
+  useUser: () => mockClerk,
+  useClerk: () => ({ signOut: mockSignOut }),
+}));
+jest.mock("@clerk/expo/native-components", () => ({ UserProfileView: () => null }));
+jest.mock("expo-secure-store", () => ({ setItemAsync: jest.fn(async () => {}), getItemAsync: jest.fn(async () => null), deleteItemAsync: jest.fn(async () => {}) }));
 const mockDismissTo = jest.fn();
 let mockPathname = "/";
 jest.mock("expo-router", () => ({ usePathname: () => mockPathname, useRouter: () => ({ dismissTo: mockDismissTo }) }));
 jest.mock("@/utils/openWebLink", () => ({ openWebLink: jest.fn() }));
 
 let tree: ReactTestRenderer;
+const app = () => (
+  <AccountAgeGate>
+    <Text>The App</Text>
+  </AccountAgeGate>
+);
 const show = async () => {
-  tree = renderTree(
-    <AccountAgeGate>
-      <Text>The App</Text>
-    </AccountAgeGate>,
-  );
+  tree = renderTree(app());
   await flushEffects();
 };
 const isBlocked = () => tree.root.findAll((node) => node.props.testID === "account-age-block").length > 0;
@@ -71,6 +77,19 @@ it("blocks an account as soon as its owner is known to be under 13, with each wa
   expect(jest.mocked(openWebLink).mock.calls[0]?.[0]).toContain("subscriptions");
   await press("account-age-sign-out");
   expect(mockSignOut).toHaveBeenCalledTimes(1);
+});
+
+it("clears the child's data from the phone once the account is deleted", async () => {
+  await AsyncStorage.setItem("@saved_sessions_ana", "[]");
+  accountAgeKnown("ana", "under13");
+  await show();
+  jest.spyOn(Alert, "alert").mockImplementation((_title, _message, buttons) => buttons?.find(({ text }) => text === "Continue")?.onPress?.());
+  await press("account-age-delete");
+  mockClerk.user = null;
+  await act(async () => tree.update(app()));
+  await flushEffects();
+  expect(isBlocked()).toBe(false);
+  expect(await AsyncStorage.getItem("@saved_sessions_ana")).toBeNull();
 });
 
 it("closes a paywall the block would leave open underneath", async () => {

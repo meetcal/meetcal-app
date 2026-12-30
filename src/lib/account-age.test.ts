@@ -1,7 +1,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Effect from 'effect/Effect';
 
-import { ACCOUNT_AGE_KEY, accountAgeSynced, reportDue } from '@/lib/account-age';
+import { ACCOUNT_AGE_KEY, accountAgeSynced, lastAccountAgeKnown, reportDue } from '@/lib/account-age';
 import { accountAgeGroup, accountAgeGroupRecorded } from '@/lib/api/age-groups-api';
 import { deviceAgeKnown, deviceAgeSettled, isKnownMinor, knownAgeGroup, signedInAccountIs } from '@/lib/known-age';
 import { forgetKnownAge } from '@/test-support/known-age';
@@ -30,42 +30,66 @@ beforeEach(async () => {
 afterEach(() => jest.restoreAllMocks());
 
 it.each([
-  [null, null, null],
-  [null, '13to17', null],
-  ['adult', null, null],
-  ['adult', '13to17', 'adult'],
-  ['13to17', null, '13to17'],
-  ['13to17', '13to17', null],
-  ['13to17', 'under13', '13to17'],
-] as const)('a device that says %s and last reported %s reports %s', (device, reported, due) => {
-  expect(reportDue(device, reported)).toBe(due);
+  [null, null, null, null],
+  [null, '13to17', '13to17', null],
+  ['adult', null, null, null],
+  ['adult', '13to17', null, 'adult'],
+  ['adult', 'under13', 'adult', 'adult'],
+  ['13to17', null, null, '13to17'],
+  ['13to17', '13to17', null, null],
+  ['13to17', null, '13to17', null],
+  ['13to17', 'under13', 'under13', '13to17'],
+] as const)('a device that says %s, for an account that is %s and was told %s before, reports %s', (device, group, reported, due) => {
+  expect(reportDue(device, { group, reported })).toBe(due);
 });
 
-it('reports a minor once, then only reads', async () => {
+it('reports a minor once, and does not report again what support has cleared', async () => {
   deviceAgeKnown('13to17');
   await sync();
+  server.group = null;
   await sync();
-  expect(jest.mocked(accountAgeGroupRecorded).mock.calls).toEqual([['clerk-token', '13to17']]);
-  expect(accountAgeGroup).toHaveBeenCalledTimes(1);
+  await sync('bo');
+  server.group = null;
+  await sync();
+  expect(jest.mocked(accountAgeGroupRecorded).mock.calls).toEqual([
+    ['clerk-token', '13to17'],
+    ['clerk-token', '13to17'],
+  ]);
+  expect(server.group).toBeNull();
 });
 
-it("follows what another device said, and an adult's device does not undo it", async () => {
+it('follows the account where the device has no answer of its own', async () => {
   server.group = 'under13';
-  deviceAgeKnown('adult');
   await sync();
   expect(knownAgeGroup()).toBe('under13');
   expect(accountAgeGroupRecorded).not.toHaveBeenCalled();
 });
 
-it('clears the account once the device that reported a minor says adult', async () => {
-  deviceAgeKnown('13to17');
+it("gives a parent's account back once their own phone says adult, after a child's tablet marked it", async () => {
+  deviceAgeKnown('adult');
   await sync();
+  server.group = 'under13';
+  await sync();
+  expect(knownAgeGroup()).toBe('adult');
+  expect(server.group).toBeNull();
+});
+
+it('lifts the account on a new phone after the eighteenth birthday', async () => {
+  server.group = '13to17';
   deviceAgeKnown('adult');
   await sync();
   expect(server.group).toBeNull();
   expect(isKnownMinor()).toBe(false);
+});
+
+it('knows the last account from the start of the next launch, before anyone is asked', async () => {
+  server.group = '13to17';
   await sync();
-  expect(accountAgeGroupRecorded).toHaveBeenCalledTimes(2);
+  forgetKnownAge();
+  await promised(lastAccountAgeKnown);
+  expect(knownAgeGroup()).toBe('13to17');
+  signedInAccountIs('bo');
+  expect(knownAgeGroup()).toBeNull();
 });
 
 it('keeps the last known group without a connection, on the next launch too', async () => {
@@ -87,5 +111,5 @@ it('never carries one account into the next', async () => {
   server.group = null;
   await sync('bo');
   expect(knownAgeGroup()).toBeNull();
-  expect(JSON.parse((await AsyncStorage.getItem(ACCOUNT_AGE_KEY)) ?? '')).toMatchObject({ userId: 'bo', group: null });
+  expect(JSON.parse((await AsyncStorage.getItem(ACCOUNT_AGE_KEY)) ?? '')).toMatchObject({ lastUserId: 'bo', accounts: { ana: { group: 'under13' }, bo: { group: null } } });
 });

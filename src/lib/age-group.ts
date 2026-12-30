@@ -21,9 +21,3 @@ export function ageGroupOf({ from, to }: AgeRange): AgeGroup | null {
 export const isMinorAgeGroup = (value: unknown): value is MinorAgeGroup => value === 'under13' || value === '13to17';
 
 export const isAgeGroup = (value: unknown): value is AgeGroup => value === 'adult' || isMinorAgeGroup(value);
-
-export function youngerOf(device: AgeGroup | null, account: MinorAgeGroup | null): AgeGroup | null {
-  if (device === 'under13' || account === 'under13') return 'under13';
-  if (device === '13to17' || account === '13to17') return '13to17';
-  return device;
-}
