@@ -99,6 +99,28 @@ it('follows a birthday when it asks again', async () => {
   expect(deviceAgeGroup()).toBe('adult');
 });
 
+it('never releases an expired adult answer to clear an account while checking eligibility', () =>
+  onFreshLaunch(async (first) => {
+    await answeredBefore({ group: 'adult', askedAt: NOW - AGE_RECHECK_AFTER_MS });
+    mockMustAsk.mockReturnValue(Effect.never);
+    const checking = Effect.runFork(first.ageChecked);
+    await jest.advanceTimersByTimeAsync(0);
+    expect(first.deviceAgeGroup()).toBeNull();
+    expect(await isSettledIn(first)).toBe(false);
+    checking.interruptUnsafe();
+  }));
+
+it('keeps a child’s stored answer after a failed read and retries before asking again', async () => {
+  jest.spyOn(console, 'warn').mockImplementation(() => {});
+  await answeredBefore({ group: 'under13' });
+  jest.mocked(AsyncStorage.getItem).mockResolvedValueOnce(null).mockRejectedValueOnce(new Error('disk'));
+  mockAsk.mockReturnValue(Effect.succeed(null));
+  await expect(promised(ageChecked)).resolves.toBe(false);
+  await launch();
+  expect(mockAsk).not.toHaveBeenCalled();
+  expect(deviceAgeGroup()).toBe('under13');
+});
+
 it('leaves the app as it is after a refusal, and waits longer before it asks again', async () => {
   mockAsk.mockReturnValue(Effect.succeed(null));
   await launch();

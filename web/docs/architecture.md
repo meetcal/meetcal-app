@@ -99,11 +99,12 @@ POST https://disciplined-hare-790.convex.cloud/api/query
   `schedulePublications:publications` (one user's own drafts and publishes, below): a query that reads its caller is cached per user, while every subscriber sends
   the same pass, so premium answers stay in Convex's shared query cache.
 - `AgeGate` (`src/components/age_gate.rs`), in the frame both apps share, reads `ageGroups:mine` for
-  each signed-in user. For an account under 13 it shows **Accounts Are for Ages 13 and Up** in place
+  each signed-in user and checks again when the tab returns to the foreground. For an account under 13 it shows **Accounts Are for Ages 13 and Up** in place
   of every page but `/privacy` and `/terms`; the header's profile button still signs out and deletes
-  the account. For any minor it dispatches `meetcal:stop-analytics`, on which `scripts/analytics.js`
-  saves **Decline** and removes **Cookie Preferences** until the page loads again. While the answer
-  loads, and when it fails, the page shows as usual. The site never asks for an age: the app records
+  the account. Analytics wait for sign-in and the account's age check to settle, even when the
+  visitor previously accepted analytics. For any minor it dispatches `meetcal:stop-analytics`, on which `scripts/analytics.js`
+  saves **Decline** and removes **Cookie Preferences** until the page loads again. The last known restriction stays in force for that user during a refresh or a failed lookup.
+  The site never asks for an age. The app records
   what Apple or Google says (`../docs/backend.md`, Age groups).
 - The pass comes from `accessPass:pass` (`POST /api/query` with `Authorization: Bearer <Clerk
   session token>`, Clerk's default token, as the app sends), which answers `{ pass, rotatesAt }`.

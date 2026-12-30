@@ -38,6 +38,7 @@ async function launched(ageSaid: (age: KnownAge) => void = (age) => age.deviceAg
   if (!app || !age) throw new Error('posthog did not load');
   globalThis.fetch = recordingFetch;
   clients.push(app.posthog);
+  age.signedInAccountIs(null);
   ageSaid(age);
   await promised(app.analyticsShared);
   await flushEffects();
@@ -108,14 +109,27 @@ describe('while the age is unknown or known to be under 18', () => {
     expect(requests).toEqual([]);
   });
 
+  it('discards activity from an unresolved account even if it signs out before flushing', async () => {
+    const app = await launched();
+    await app.posthog.flush();
+    requests.length = 0;
+    app.age.signedInAccountIs('ana');
+    app.posthog.capture('pending');
+    app.age.accountAgeConfirmed('ana', '13to17');
+    app.age.signedInAccountIs(null);
+    await app.posthog.flush();
+    expect(requests).toEqual([]);
+  });
+
   it('stops for an account another device said is a minor, and starts again when it leaves', async () => {
     const app = await launched();
+    await app.posthog.flush();
     app.age.accountAgeKnown('ana', '13to17');
     requests.length = 0;
     app.posthog.capture('opened');
+    app.age.signedInAccountIs(null);
     await app.posthog.flush();
     expect(requests).toEqual([]);
-    app.age.signedInAccountIs(null);
     app.posthog.capture('again');
     await app.posthog.flush();
     expect(requests.length).toBeGreaterThan(0);

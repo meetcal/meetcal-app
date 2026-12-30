@@ -72,10 +72,7 @@ impl AccessContext {
     }
 
     fn recheck_on_return(self) {
-        let visible = web_sys::window()
-            .and_then(|window| window.document())
-            .is_some_and(|document| !document.hidden());
-        if !visible || !self.gate_open() || !rechecks_on_return(&self.state.get_untracked()) {
+        if !self.gate_open() || !rechecks_on_return(&self.state.get_untracked()) {
             return;
         }
         if let AuthState::SignedIn(user_id) = self.auth.state.get_untracked() {
@@ -196,18 +193,9 @@ fn recheck_on_open(state: &AccessState, checked_at: Option<f64>, now: f64) -> Re
 pub fn SubscriptionGate(page: DataPageLink, children: ChildrenFn) -> impl IntoView {
     let access = expect_context::<AccessContext>();
     access.auth.require_sign_in();
-    let tab_shown = StoredValue::new_local(None::<WindowListenerHandle>);
-    Effect::new(move |_| {
-        tab_shown.set_value(Some(window_event_listener(
-            leptos::ev::visibilitychange,
-            move |_| access.recheck_on_return(),
-        )));
-    });
+    page::on_tab_return(move || access.recheck_on_return());
     access.open_gates.update_value(|open| *open += 1);
     on_cleanup(move || {
-        if let Some(listener) = tab_shown.try_update_value(Option::take).flatten() {
-            listener.remove();
-        }
         access
             .open_gates
             .try_update_value(|open| *open = open.saturating_sub(1));

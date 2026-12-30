@@ -108,6 +108,21 @@ describe('stopping marketing email', () => {
     ]);
   });
 
+  it('tries the remaining addresses before retrying a failed unsubscribe', async () => {
+    jest.spyOn(console, 'warn').mockImplementation(() => {});
+    oneSignal({
+      status: 200,
+      body: {
+        subscriptions: [
+          { type: 'Email', token: 'old@example.com', enabled: true },
+          { id: 'current', type: 'Email', token: 'ana@example.com', enabled: true },
+        ],
+      },
+    });
+    await expect(stop()).resolves.toEqual([{ userId: 'user/ana', attempt: 1 }]);
+    expect(patches().map(({ url }) => url)).toEqual(['https://api.onesignal.com/apps/app/subscriptions/current']);
+  });
+
   it('does nothing for a user OneSignal has never seen, or one who is no longer a minor', async () => {
     oneSignal({ status: 404, body: {} });
     await expect(stop()).resolves.toEqual([]);

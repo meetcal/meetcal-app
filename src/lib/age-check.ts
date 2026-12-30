@@ -4,7 +4,7 @@ import { isAgeGroup, type KnownAgeGroup } from '@/lib/age-group';
 import { lastAccountAgeLoaded } from '@/lib/account-age';
 import { ageAsked, ageMustBeAsked } from '@/lib/age-signal';
 import { appInFront } from '@/lib/app-in-front';
-import { logged, loggedAs, removeStored, storedText, storeJson } from '@/lib/device-storage';
+import { decoding, logged, loggedAs, removeStored, storedText, storeJson } from '@/lib/device-storage';
 import { bugsAsFailures } from '@/lib/effects';
 import { isRecord } from '@/lib/is-record';
 import { deviceAgeKnown, deviceAgeSettled } from '@/lib/known-age';
@@ -27,14 +27,13 @@ function parsedAnswer(raw: string | null): AgeAnswer | null {
 }
 
 const lastAnswer = storedText(AGE_ANSWER_KEY).pipe(
-  Effect.map(parsedAnswer),
-  bugsAsFailures,
-  Effect.catch(loggedAs(null, '[age] could not read the last answer', 'warn')),
+  Effect.flatMap((raw) =>
+    decoding(() => parsedAnswer(raw)).pipe(Effect.catch(loggedAs(null, '[age] could not parse the last answer', 'warn'))),
+  ),
 );
 
-function isRecent({ askedAt, declined }: AgeAnswer, now: number): boolean {
-  const age = now - askedAt;
-  return age >= 0 && age < (declined ? DECLINED_RECHECK_AFTER_MS : AGE_RECHECK_AFTER_MS);
+function expiresAt({ askedAt, declined }: AgeAnswer): number {
+  return askedAt + (declined ? DECLINED_RECHECK_AFTER_MS : AGE_RECHECK_AFTER_MS);
 }
 
 const answerForgotten = Effect.suspend(() => {
@@ -45,11 +44,11 @@ const answerForgotten = Effect.suspend(() => {
 export const ageChecked: Effect.Effect<boolean> = Effect.gen(function* () {
   yield* lastAccountAgeLoaded;
   const last = yield* lastAnswer;
-  if (last) {
-    deviceAgeKnown(last.group);
-    deviceAgeSettled();
-  }
-  const wasAskedLately = last !== null && isRecent(last, Date.now());
+  const now = Date.now();
+  const wasAskedLately = last !== null && last.askedAt <= now && now < expiresAt(last);
+  const previous = !wasAskedLately && last?.group === 'adult' ? null : last?.group ?? null;
+  if (last) deviceAgeKnown(previous, wasAskedLately ? expiresAt(last) : Infinity);
+  if (wasAskedLately) deviceAgeSettled();
   if (!(yield* ageMustBeAsked)) {
     if (last && !wasAskedLately) yield* answerForgotten;
     return true;
@@ -58,9 +57,10 @@ export const ageChecked: Effect.Effect<boolean> = Effect.gen(function* () {
   yield* Effect.sleep(SPLASH_HOLD_MAX_MS);
   yield* appInFront;
   const shared = yield* ageAsked;
-  const group = shared ?? last?.group ?? null;
-  deviceAgeKnown(group);
-  yield* storeJson(AGE_ANSWER_KEY, { group, askedAt: Date.now(), declined: shared === null }).pipe(
+  const group = shared ?? previous;
+  const answer = { group, askedAt: Date.now(), declined: shared === null };
+  deviceAgeKnown(group, expiresAt(answer));
+  yield* storeJson(AGE_ANSWER_KEY, answer).pipe(
     Effect.catch(logged('[age] could not keep the answer', 'warn')),
   );
   return true;

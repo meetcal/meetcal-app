@@ -5,6 +5,7 @@ import Purchases, { type CustomerInfo } from 'react-native-purchases';
 import { OneSignal } from 'react-native-onesignal';
 
 import { createRequiredContext } from '@/contexts/createRequiredContext';
+import { useIsUnder13 } from '@/hooks/useKnownAge';
 import type { ConfirmedEntitlement } from '@/lib/confirmed-entitlement';
 import { createWriteChain, inTurn } from '@/lib/data/write-chain';
 import { bugsReported } from '@/lib/effects';
@@ -169,18 +170,22 @@ export function SubscriptionProvider({ children }: { children: React.ReactNode }
     setRecheckRequest((count) => count + 1);
   }, []);
 
-  const known = status.kind === 'known' && (status.isSubscribed || !isLoading);
-  const isSubscribed = known ? status.isSubscribed : null;
-  const subscriptionType = known ? status.plan : 'unknown';
+  const under13 = useIsUnder13();
+  const effective = under13 ? confirmedStatus('free') : status;
+  const loading = !under13 && isLoading;
+  const known = effective.kind === 'known' && (effective.isSubscribed || !loading);
+  const isSubscribed = known ? effective.isSubscribed : null;
+  const subscriptionType = known ? effective.plan : 'unknown';
+  const entitlement = under13 ? null : confirmedEntitlement;
   const value = useMemo<SubscriptionContextType>(
     () => ({
       isSubscribed,
       subscriptionType,
-      isLoading,
+      isLoading: loading,
       recheckSubscription,
-      confirmedEntitlement,
+      confirmedEntitlement: entitlement,
     }),
-    [isSubscribed, subscriptionType, isLoading, recheckSubscription, confirmedEntitlement],
+    [isSubscribed, subscriptionType, loading, recheckSubscription, entitlement],
   );
 
   return (

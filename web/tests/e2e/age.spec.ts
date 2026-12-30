@@ -35,6 +35,22 @@ test("an account that belongs to a child under 13 is blocked on every page until
   await expect(page.locator("main").getByRole("heading", { level: 1 })).toHaveCount(1);
 });
 
+test("a returning tab rechecks the account and follows a new age report", async ({ page }) => {
+  await mockAuth(page);
+  let group: string | null = null;
+  await routeQuery(page, "ageGroups:mine", () => ({ group }));
+  const first = page.waitForResponse((response) => response.request().postDataJSON()?.path === "ageGroups:mine");
+  await page.goto("/features");
+  await first;
+  await expect(blocked(page)).toHaveCount(0);
+  group = "under13";
+  await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange", { bubbles: true })));
+  await expect(blocked(page)).toBeVisible();
+  group = null;
+  await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange", { bubbles: true })));
+  await expect(blocked(page)).toHaveCount(0);
+});
+
 test("the policies stay readable for a blocked account", async ({ page }) => {
   await mockAuth(page);
   const asked = page.waitForResponse((response) => response.request().postDataJSON()?.path === "ageGroups:mine");
@@ -46,6 +62,10 @@ test("the policies stay readable for a blocked account", async ({ page }) => {
 });
 
 test("a teenager keeps every page, with analytics off and no way to turn them on", async ({ page }) => {
+  const requests: string[] = [];
+  page.on("request", (request) => {
+    if (request.url().startsWith("https://us.i.posthog.com/")) requests.push(request.url());
+  });
   await allowAnalytics(page);
   await mockAuth(page);
   await routeQuery(page, "ageGroups:mine", () => ({ group: "13to17" }));
@@ -53,6 +73,7 @@ test("a teenager keeps every page, with analytics off and no way to turn them on
   await expect.poll(() => savedChoice(page)).toBe("decline");
   await expect(preferences(page)).toHaveCount(0);
   await expect(blocked(page)).toHaveCount(0);
+  expect(requests).toEqual([]);
 });
 
 for (const [who, answer] of [
@@ -63,9 +84,11 @@ for (const [who, answer] of [
     await allowAnalytics(page);
     await mockAuth(page);
     const asked = page.waitForResponse((response) => response.request().postDataJSON()?.path === "ageGroups:mine");
+    const view = page.waitForRequest("https://us.i.posthog.com/i/v0/e/");
     await routeQuery(page, "ageGroups:mine", answer);
     await page.goto("/features");
     await asked;
+    expect((await view).postDataJSON()).toMatchObject({ event: "$pageview" });
     await expect(preferences(page)).toHaveCount(1);
     await expect(blocked(page)).toHaveCount(0);
     expect(await savedChoice(page)).toBe("allow");

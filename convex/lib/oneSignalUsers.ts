@@ -30,15 +30,21 @@ export async function holdsEmail(userId: string, email: string): Promise<boolean
 
 export async function unsubscribeEmails(userId: string): Promise<void> {
   const { appId, authorization } = oneSignalCredentials();
+  const failures: unknown[] = [];
   for (const { id, token, enabled } of await emailSubscriptions(userId)) {
     if (enabled === false) continue;
-    if (typeof id !== 'string') throw new Error('OneSignal answered an email subscription without an id');
-    const response = await fetch(`https://api.onesignal.com/apps/${appId}/subscriptions/${encodeURIComponent(id)}`, {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json', Authorization: authorization },
-      body: JSON.stringify({ subscription: { type: 'Email', token, enabled: false } }),
-      signal: AbortSignal.timeout(ONE_SIGNAL_TIMEOUT_MS),
-    });
-    if (!response.ok) throw new Error(`OneSignal unsubscribe failed (${response.status})`);
+    try {
+      if (typeof id !== 'string' || !id.trim()) throw new Error('OneSignal answered an email subscription without an id');
+      const response = await fetch(`https://api.onesignal.com/apps/${appId}/subscriptions/${encodeURIComponent(id)}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', Authorization: authorization },
+        body: JSON.stringify({ subscription: { type: 'Email', token, enabled: false } }),
+        signal: AbortSignal.timeout(ONE_SIGNAL_TIMEOUT_MS),
+      });
+      if (!response.ok) throw new Error(`OneSignal unsubscribe failed (${response.status})`);
+    } catch (error) {
+      failures.push(error);
+    }
   }
+  if (failures.length) throw failures[0];
 }

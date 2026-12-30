@@ -516,7 +516,7 @@ async function answer(fn: string, args: Record<string, unknown>, recordedBefore:
   const run = (ref: unknown, runArgs: unknown) => handlerOf(registered(getFunctionName(ref as never)))(ctx, runArgs);
   const kind = HELD_FUNCTIONS[fn];
   const called = PREMIUM.has(fn) ? { ...args, pass: PASS } : args;
-  if (kind === 'action') return await handlerOf(registered(fn))({ auth, runQuery: run, runMutation: run }, called);
+  if (kind === 'action') return await handlerOf(registered(fn))({ auth, scheduler: ctx.scheduler, runQuery: run, runMutation: run }, called);
   return await handlerOf(registered(fn))(ctx, called);
 }
 

@@ -26,14 +26,45 @@ pub fn AgeGate() -> impl IntoView {
         },
         |_user: String| account_age_group(),
     );
-    let blocked = Memo::new(move |_| {
-        let minor = group.with(|state| match state {
-            LoadState::Ready(group) => *group,
-            LoadState::Idle | LoadState::Loading | LoadState::Failed(_) => None,
-        });
-        if minor.is_some() {
-            page::stop_analytics();
+    page::on_tab_return(move || {
+        if matches!(auth.state.get_untracked(), AuthState::SignedIn(_)) {
+            page::dispatch("meetcal:pause-analytics");
+            group.retry();
         }
+    });
+    let last = StoredValue::new(None::<(String, MinorAgeGroup)>);
+    let blocked = Memo::new(move |_| {
+        let (minor, pending) = group.with(|state| match state {
+            LoadState::Ready(group) => {
+                last.set_value(group.and_then(|age| match auth.state.get_untracked() {
+                    AuthState::SignedIn(user) => Some((user, age)),
+                    AuthState::Loading
+                    | AuthState::SignedOut
+                    | AuthState::ConfigurationError(_) => None,
+                }));
+                (*group, false)
+            }
+            LoadState::Idle => {
+                last.set_value(None);
+                (None, auth.state.with(|state| *state == AuthState::Loading))
+            }
+            LoadState::Loading | LoadState::Failed(_) => {
+                let known = last.with_value(|answer| {
+                    answer
+                        .as_ref()
+                        .filter(|(user, _)| group.asks(user))
+                        .map(|(_, age)| *age)
+                });
+                (known, matches!(state, LoadState::Loading))
+            }
+        });
+        page::dispatch(if pending {
+            "meetcal:pause-analytics"
+        } else if minor.is_some() {
+            "meetcal:stop-analytics"
+        } else {
+            "meetcal:resume-analytics"
+        });
         minor == Some(MinorAgeGroup::Under13)
             && !OPEN_TO_A_BLOCKED_ACCOUNT.contains(&path.get().as_str())
     });

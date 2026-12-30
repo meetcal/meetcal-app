@@ -3,6 +3,7 @@ import * as Effect from 'effect/Effect';
 import { useRouter } from 'expo-router';
 import { useRef, useState } from 'react';
 
+import { minorReportBeforeSignOut } from '@/lib/account-age';
 import { authCacheCleared } from '@/lib/authCache';
 import { bugsAsFailures } from '@/lib/effects';
 import { failureToasted } from '@/lib/failure-toast';
@@ -19,7 +20,8 @@ export function useSignOut(): { signOutNow: () => void; isSigningOut: boolean } 
     isInFlight.current = true;
     setIsSigningOut(true);
     Effect.runFork(
-      signedOutThenHintForgotten(signOut, authCacheCleared).pipe(
+      minorReportBeforeSignOut.pipe(
+        Effect.andThen(signedOutThenHintForgotten(signOut, authCacheCleared)),
         Effect.andThen(Effect.sync(() => router.dismissTo('/(tabs)/(index)'))),
         bugsAsFailures,
         Effect.catch(failureToasted('Error signing out:', 'Failed to sign out. Please try again.')),

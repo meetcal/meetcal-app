@@ -1,9 +1,10 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Effect from 'effect/Effect';
 
-import { ACCOUNT_AGE_KEY, accountAgeSynced, lastAccountAgeLoaded, reportDue } from '@/lib/account-age';
+import { ACCOUNT_AGE_KEY, accountAgeSynced, lastAccountAgeLoaded, minorReportBeforeSignOut, reportDue } from '@/lib/account-age';
 import { accountAgeGroup, accountAgeGroupRecorded } from '@/lib/api/age-groups-api';
 import { deviceAgeKnown, deviceAgeSettled, isKnownMinor, knownAgeGroup, signedInAccountIs } from '@/lib/known-age';
+import { deferred, flushPromises } from '@/test-support/async';
 import { forgetKnownAge } from '@/test-support/known-age';
 import type { MinorAgeGroup } from '@/lib/age-group';
 import { promised } from '@/test-support/promising';
@@ -145,6 +146,17 @@ it('keeps the last known group without a connection, on the next launch too', as
   expect(knownAgeGroup()).toBe('under13');
 });
 
+it('keeps the confirmed restriction when caching it fails and the next refresh is offline', async () => {
+  jest.spyOn(console, 'warn').mockImplementation(() => {});
+  await sync();
+  server.group = 'under13';
+  jest.mocked(AsyncStorage.setItem).mockRejectedValueOnce(new Error('disk'));
+  await sync();
+  jest.mocked(accountAgeGroup).mockReturnValue(Effect.die(new Error('offline')));
+  await sync();
+  expect(knownAgeGroup()).toBe('under13');
+});
+
 it('never carries one account into the next', async () => {
   server.group = 'under13';
   await sync('ana');
@@ -154,4 +166,20 @@ it('never carries one account into the next', async () => {
   await sync('bo');
   expect(knownAgeGroup()).toBeNull();
   expect(JSON.parse((await AsyncStorage.getItem(ACCOUNT_AGE_KEY)) ?? '')).toMatchObject({ lastUserId: 'bo', accounts: { ana: { group: 'under13' }, bo: { group: null } } });
+});
+
+it('lets a pending child report finish before signing out', async () => {
+  deviceAgeKnown('under13');
+  const lookup = deferred<null>();
+  jest.mocked(accountAgeGroup).mockReturnValueOnce(Effect.promise(() => lookup.promise));
+  const syncing = sync();
+  await flushPromises();
+  const signedOut = jest.fn();
+  const leaving = promised(minorReportBeforeSignOut).then(signedOut);
+  await flushPromises();
+  expect(signedOut).not.toHaveBeenCalled();
+  lookup.resolve(null);
+  await Promise.all([syncing, leaving]);
+  expect(accountAgeGroupRecorded).toHaveBeenCalledWith('clerk-token', 'under13');
+  expect(signedOut).toHaveBeenCalledTimes(1);
 });
