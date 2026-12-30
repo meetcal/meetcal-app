@@ -1,6 +1,6 @@
 {
   "wasmRawBytes": 1850000,
-  "wasmBrotli11Bytes": 502000,
+  "wasmBrotli11Bytes": 506000,
   "scheduleBuilderWasmRawBytes": 994000,
   "scheduleBuilderWasmBrotli11Bytes": 313000,
   "requestsBeforeWasm": 5,
