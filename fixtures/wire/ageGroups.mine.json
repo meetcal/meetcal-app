@@ -7,6 +7,12 @@
       "body": {
         "group": "13to17"
       }
+    },
+    {
+      "args": {},
+      "body": {
+        "group": null
+      }
     }
   ]
 }

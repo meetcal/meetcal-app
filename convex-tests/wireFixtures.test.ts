@@ -478,10 +478,10 @@ async function signingKey(): Promise<string> {
   return JSON.stringify({ ...(await crypto.subtle.exportKey('jwk', pair.privateKey)), kid: 'fixture' });
 }
 
-async function seededContext(fn: string) {
+async function seededContext(fn: string, recordedBefore: number) {
   const world = fn in WEBSITE_FUNCTIONS ? await websiteSeed(USER, NOW) : { ...seed(), device_logins: await deviceLogins() };
   const store = fakeMutationCtx(world, [{ _id: '_storage:fixture', _creationTime: NOW - 1_000, size: 52_000, contentType: 'application/pdf' }]);
-  if (fn === 'ageGroups:mine') await store.db.insert('age_groups', { userId: USER, group: '13to17' });
+  if (fn === 'ageGroups:mine' && recordedBefore === 0) await store.db.insert('age_groups', { userId: USER, group: '13to17' });
   if (fn === 'results:wrapped') {
     await store.db.insert('lifting_results', result(TWIN, '2026-05-01', 'Spring Twin Open', {
       age: "Men's 16-17 Age Group 79kg", lifterId: '30003', lifterMatch: 'history',
@@ -508,8 +508,8 @@ function registered(fn: string): unknown {
   return found;
 }
 
-async function answer(fn: string, args: Record<string, unknown>): Promise<unknown> {
-  const store = await seededContext(fn);
+async function answer(fn: string, args: Record<string, unknown>, recordedBefore: number): Promise<unknown> {
+  const store = await seededContext(fn, recordedBefore);
   if (fn === 'emailSubscriptions:known') jest.spyOn(globalThis, 'fetch').mockImplementation(async () => Response.json(ONE_SIGNAL_USER));
   const auth = { getUserIdentity: async () => CLERK_IDENTITY };
   const ctx = { ...store.ctx, auth };
@@ -600,7 +600,7 @@ describe('wire fixtures', () => {
     const answers = [];
     const encodings = new Set<WireEncoding>();
     for (const { args, hiddenFederations, body } of fixture.answers) {
-      const live = decoded(withoutLiveCodes(fn, await answer(fn, args)));
+      const live = decoded(withoutLiveCodes(fn, await answer(fn, args, answers.length)));
       const optIn = asksForHiddenFederations(args) ? { hiddenFederations: true } : {};
       encodings.add(live.encoding);
       if (!updating) {

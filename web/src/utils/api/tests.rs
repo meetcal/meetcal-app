@@ -387,13 +387,9 @@ fn device_login_calls_send_the_user_code_in_camel_case() {
 fn an_account_reads_as_a_minor_only_when_the_server_says_so() {
     let answers = wire::fixture("ageGroups:mine").read_values::<AgeGroupAnswer>();
     let groups: Vec<_> = answers.into_iter().map(|answer| answer.group).collect();
-    assert_eq!(groups, [Some(MinorAgeGroup::From13To17)]);
+    assert_eq!(groups, [Some(MinorAgeGroup::From13To17), None]);
     let child: AgeGroupAnswer = serde_json::from_value(json!({"group": "under13"})).unwrap();
-    let adult: AgeGroupAnswer = serde_json::from_value(json!({"group": null})).unwrap();
-    assert_eq!(
-        (child.group, adult.group),
-        (Some(MinorAgeGroup::Under13), None)
-    );
+    assert_eq!(child.group, Some(MinorAgeGroup::Under13));
 }
 
 #[test]

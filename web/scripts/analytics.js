@@ -1,6 +1,7 @@
 function configureAnalytics(projectToken, routes) {
   const page = document.getElementById("meta-og-url");
   if (!page) return;
+  let stopped = false;
   const preferences = document.createElement("button");
   preferences.textContent = "Cookie Preferences";
   const banner = document.createElement("aside");
@@ -30,7 +31,6 @@ function configureAnalytics(projectToken, routes) {
   let allowed = false;
   let reopened = false;
   let started = false;
-  let stopped = false;
 
   function showPreferencesInFooter() {
     if (!stopped) document.querySelector(".footer-legal")?.append(preferences);
