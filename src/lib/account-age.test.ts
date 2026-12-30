@@ -1,7 +1,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Effect from 'effect/Effect';
 
-import { ACCOUNT_AGE_KEY, accountAgeSynced, lastAccountAgeKnown, reportDue } from '@/lib/account-age';
+import { ACCOUNT_AGE_KEY, accountAgeSynced, lastAccountAgeLoaded, reportDue } from '@/lib/account-age';
 import { accountAgeGroup, accountAgeGroupRecorded } from '@/lib/api/age-groups-api';
 import { deviceAgeKnown, deviceAgeSettled, isKnownMinor, knownAgeGroup, signedInAccountIs } from '@/lib/known-age';
 import { forgetKnownAge } from '@/test-support/known-age';
@@ -85,11 +85,53 @@ it('lifts the account on a new phone after the eighteenth birthday', async () =>
 it('knows the last account from the start of the next launch, before anyone is asked', async () => {
   server.group = '13to17';
   await sync();
-  forgetKnownAge();
-  await promised(lastAccountAgeKnown);
-  expect(knownAgeGroup()).toBe('13to17');
-  signedInAccountIs('bo');
+  await jest.isolateModulesAsync(async () => {
+    const age = jest.requireActual<typeof import('@/lib/known-age')>('@/lib/known-age');
+    const launched = jest.requireActual<typeof import('@/lib/account-age')>('@/lib/account-age');
+    await promised(launched.lastAccountAgeLoaded);
+    expect(age.knownAgeGroup()).toBe('13to17');
+    age.signedInAccountIs('bo');
+    expect(age.knownAgeGroup()).toBeNull();
+  });
+});
+
+it('does not bring the last account back once the app knows who is signed in', async () => {
+  server.group = 'under13';
+  await sync();
+  signedInAccountIs(null);
+  await promised(lastAccountAgeLoaded);
   expect(knownAgeGroup()).toBeNull();
+});
+
+it('reports nothing and keeps what is stored when it cannot read what was reported before', async () => {
+  jest.spyOn(console, 'warn').mockImplementation(() => {});
+  deviceAgeKnown('under13');
+  await sync();
+  const before = await AsyncStorage.getItem(ACCOUNT_AGE_KEY);
+  server.group = null;
+  jest.mocked(AsyncStorage.getItem).mockRejectedValueOnce(new Error('disk'));
+  await sync();
+  expect(accountAgeGroupRecorded).toHaveBeenCalledTimes(1);
+  expect(await AsyncStorage.getItem(ACCOUNT_AGE_KEY)).toBe(before);
+});
+
+it('starts over from a stored record it cannot parse', async () => {
+  jest.spyOn(console, 'warn').mockImplementation(() => {});
+  await AsyncStorage.setItem(ACCOUNT_AGE_KEY, '{');
+  deviceAgeKnown('13to17');
+  await sync();
+  expect(server.group).toBe('13to17');
+});
+
+it('remembers what it reported while the device has no answer', async () => {
+  deviceAgeKnown('13to17');
+  await sync();
+  server.group = null;
+  deviceAgeKnown(null);
+  await sync();
+  deviceAgeKnown('13to17');
+  await sync();
+  expect(accountAgeGroupRecorded).toHaveBeenCalledTimes(1);
 });
 
 it('keeps the last known group without a connection, on the next launch too', async () => {

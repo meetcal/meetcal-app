@@ -35,14 +35,20 @@ function namesTheAppListedButNeverStored(userId: string): string[] {
 }
 
 export const localUserDataCleared = (userId: string) =>
-  Effect.suspend(() => {
+  Effect.gen(function* () {
     markAccountDeleted(userId);
-    return removeStored(
-      getSavedSessionsKey(userId),
-      ...namesTheAppListedButNeverStored(userId),
-      getSavedSessionsOutboxKey(userId),
-      getOutboxSeededKey(userId),
-      getSessionEditTimesKey(userId),
-      ACCOUNT_EMAIL_KEY,
-    ).pipe(Effect.andThen(accountAgeCleared(userId)), Effect.andThen(agreementsForgotten(userId)));
+    const sessions = yield* Effect.exit(
+      removeStored(
+        getSavedSessionsKey(userId),
+        ...namesTheAppListedButNeverStored(userId),
+        getSavedSessionsOutboxKey(userId),
+        getOutboxSeededKey(userId),
+        getSessionEditTimesKey(userId),
+        ACCOUNT_EMAIL_KEY,
+      ),
+    );
+    const age = yield* Effect.exit(accountAgeCleared(userId));
+    yield* agreementsForgotten(userId);
+    yield* sessions;
+    yield* age;
   });

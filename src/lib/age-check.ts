@@ -1,7 +1,7 @@
 import * as Effect from 'effect/Effect';
 
 import { isAgeGroup, type KnownAgeGroup } from '@/lib/age-group';
-import { lastAccountAgeKnown } from '@/lib/account-age';
+import { lastAccountAgeLoaded } from '@/lib/account-age';
 import { ageAsked, ageMustBeAsked } from '@/lib/age-signal';
 import { appInFront } from '@/lib/app-in-front';
 import { logged, loggedAs, removeStored, storedText, storeJson } from '@/lib/device-storage';
@@ -43,7 +43,7 @@ const answerForgotten = Effect.suspend(() => {
 });
 
 export const ageChecked: Effect.Effect<boolean> = Effect.gen(function* () {
-  yield* lastAccountAgeKnown;
+  yield* lastAccountAgeLoaded;
   const last = yield* lastAnswer;
   if (last) {
     deviceAgeKnown(last.group);

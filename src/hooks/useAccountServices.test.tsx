@@ -115,7 +115,7 @@ describe("following the signed-in account", () => {
 
   it("signs the account in to purchases, then to push, and links the two", async () => {
     await show(ANA);
-    expect(mockCalls).toEqual(["purchases login", "purchases email", "push login", "push tag", "push email"]);
+    expect(mockCalls).toEqual(["purchases login", "push login", "push tag", "purchases email", "push email"]);
     expect(Purchases.logIn).toHaveBeenCalledWith(ANA.id);
     expect(Purchases.setEmail).toHaveBeenCalledWith("ana@example.com");
     expect(linkedIds()).toEqual(["push_ana"]);
@@ -132,10 +132,11 @@ describe("following the signed-in account", () => {
   it("holds the email until the server has said the account's age group, and nothing else", async () => {
     forgetKnownAge();
     await show(ANA);
-    expect(mockCalls).toEqual(["purchases login", "purchases email", "push login", "push tag"]);
+    expect(mockCalls).toEqual(["purchases login", "push login", "push tag"]);
     expect(linkedIds()).toEqual(["push_ana"]);
-    accountAgeConfirmed(ANA.id, null);
+    act(() => accountAgeConfirmed(ANA.id, null));
     await flushEffects();
+    expect(Purchases.setEmail).toHaveBeenCalledWith("ana@example.com");
     expect(OneSignal.User.addEmail).toHaveBeenCalledWith("ana@example.com");
   });
 
@@ -150,6 +151,32 @@ describe("following the signed-in account", () => {
     accountAgeConfirmed(ANA.id, "under13");
     await show(ANA);
     expect(mockCalls).toEqual(["purchases login"]);
+  });
+
+  it("gives no email away when the server first says now that the account is under 13", async () => {
+    forgetKnownAge();
+    await show(ANA);
+    act(() => accountAgeConfirmed(ANA.id, "under13"));
+    await flushEffects();
+    expect(Purchases.setEmail).not.toHaveBeenCalled();
+    expect(OneSignal.User.addEmail).not.toHaveBeenCalled();
+  });
+
+  it("signs the account in to push once it is no longer held as a child's", async () => {
+    accountAgeConfirmed(ANA.id, "under13");
+    await show(ANA);
+    act(() => accountAgeConfirmed(ANA.id, null));
+    await flushEffects();
+    expect(OneSignal.login).toHaveBeenCalledWith(ANA.id);
+    expect(Purchases.setEmail).toHaveBeenCalledWith("ana@example.com");
+  });
+
+  it("subscribes the email even when purchases refuses it, and says so", async () => {
+    const refusal = new Error("email refused");
+    jest.mocked(Purchases.setEmail).mockRejectedValueOnce(refusal);
+    await show(ANA);
+    expect(OneSignal.User.addEmail).toHaveBeenCalledWith("ana@example.com");
+    expect(error).toHaveBeenCalledWith("Error syncing authenticated user services:", refusal);
   });
 
   it("passes the email on even when the push ids cannot be linked", async () => {
@@ -222,15 +249,14 @@ describe("following the signed-in account", () => {
     expect(order(OneSignal.User.addEventListener as jest.Mock)).toBeLessThan(order(OneSignal.login as jest.Mock));
   });
 
-  it("does not sign an account in to push when it signs out while its email is saved", async () => {
+  it("does not subscribe an email whose account signs out while it is saved", async () => {
     const saved = deferred();
     jest.mocked(Purchases.setEmail).mockReturnValueOnce(saved.promise);
     await show(ANA);
     act(() => tree?.unmount());
     saved.resolve();
     await flushEffects();
-    expect(OneSignal.login).not.toHaveBeenCalled();
-    expect(OneSignal.User.addEventListener).not.toHaveBeenCalled();
+    expect(OneSignal.User.addEmail).not.toHaveBeenCalled();
   });
 });
 

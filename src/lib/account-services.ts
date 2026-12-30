@@ -32,10 +32,14 @@ export const pushIdLinked = Effect.fnUntraced(function* (userId: string, isCurre
   yield* attempting(() => Purchases.setAttributes({ $onesignalUserId: pushId }));
 });
 
-const adultEmailSubscribed = ({ userId, email, getToken }: Account, isCurrent: () => boolean) =>
-  accountAgeAwaited(userId).pipe(
-    Effect.andThen(Effect.suspend(() => (email && isCurrent() && !isKnownMinor() ? accountEmailSubscribedOnce({ userId, email, getToken }, isCurrent) : Effect.void))),
-  );
+const emailShared = Effect.fnUntraced(function* ({ userId, email, getToken }: Account, isCurrent: () => boolean) {
+  if (!email) return;
+  yield* accountAgeAwaited(userId);
+  if (!isCurrent() || isKnownUnder13()) return;
+  const saved = yield* Effect.exit(attempting(() => Purchases.setEmail(email)));
+  if (isCurrent() && !isKnownMinor()) yield* accountEmailSubscribedOnce({ userId, email, getToken }, isCurrent);
+  yield* saved;
+});
 
 const reportedAsServiceSync = <A, E>(sync: Effect.Effect<A, E>) =>
   sync.pipe(bugsAsFailures, Effect.asVoid, Effect.catch(logged("Error syncing authenticated user services:")));
@@ -51,14 +55,11 @@ export const signedInToServices = Effect.fnUntraced(function* (
   if (paywall) onPaywallDue(paywall);
 
   if (isKnownUnder13()) return;
-  if (email) yield* attempting(() => Purchases.setEmail(email));
-
-  if (!isCurrent()) return;
   onPurchasesSignedIn();
   OneSignal.login(userId);
   tagOneSignalUserAsMeetCal();
 
-  const [linked] = yield* Effect.all([Effect.exit(pushIdLinked(userId, isCurrent)), adultEmailSubscribed({ userId, email, getToken }, isCurrent)], {
+  const [linked] = yield* Effect.all([Effect.exit(pushIdLinked(userId, isCurrent)), emailShared({ userId, email, getToken }, isCurrent)], {
     concurrency: "unbounded",
   });
   yield* linked;

@@ -49,6 +49,17 @@ describe("account deletion", () => {
     expect(await AsyncStorage.getItem("@policy_acceptances_to_record")).toBe('[{"acceptedAt":2,"userId":"user_2"}]');
   });
 
+  it("forgets the account's agreement even when its age record cannot be cleared, and still fails", async () => {
+    await AsyncStorage.clear();
+    await AsyncStorage.setMany({
+      "@account_age_group": '{"lastUserId":"user_1","accounts":{"user_1":{"group":"under13","reported":"under13"}}}',
+      "@policy_agreement_answer": '{"userId":"user_1","isDue":false}',
+    });
+    jest.mocked(AsyncStorage.setItem).mockRejectedValueOnce(new Error("disk full"));
+    await expect(promised(localUserDataCleared("user_1"))).rejects.toThrow();
+    expect(await AsyncStorage.getItem("@policy_agreement_answer")).toBeNull();
+  });
+
   it("keeps a write still in flight from storing the deleted account's data again, until the user signs in again", async () => {
     const session: SavedSession = {
       id: "s1",

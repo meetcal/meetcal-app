@@ -7,6 +7,7 @@ type AccountAge = { userId: string; group: MinorAgeGroup | null };
 
 let device: KnownAgeGroup | null = null;
 let account: AccountAge | null = null;
+let isSignInKnown = false;
 const settled = Deferred.makeUnsafe<void>();
 const confirmed = new Map<string, Deferred.Deferred<void>>();
 const listeners = new Set<() => void>();
@@ -50,6 +51,10 @@ export function accountAgeKnown(userId: string, group: MinorAgeGroup | null): vo
   changed();
 }
 
+export function lastAccountAgeKnown(userId: string, group: MinorAgeGroup | null): void {
+  if (!isSignInKnown) accountAgeKnown(userId, group);
+}
+
 export function accountAgeConfirmed(userId: string, group: MinorAgeGroup | null): void {
   accountAgeKnown(userId, group);
   Effect.runSync(Deferred.succeed(confirmation(userId), undefined));
@@ -58,6 +63,7 @@ export function accountAgeConfirmed(userId: string, group: MinorAgeGroup | null)
 export const accountAgeAwaited = (userId: string): Effect.Effect<void> => Effect.suspend(() => Deferred.await(confirmation(userId)));
 
 export function signedInAccountIs(userId: string | null): void {
+  isSignInKnown = true;
   if (account === null || account.userId === userId) return;
   confirmed.delete(account.userId);
   account = null;
