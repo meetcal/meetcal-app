@@ -148,3 +148,25 @@ it('an acceptance delivered late, twice or beside another account is one record 
     }),
   );
 });
+
+it("an account holds the last age group its devices reported, in one row, and nothing of another account's", async () => {
+  const report = fc.record({ user: fc.constantFrom('first', 'second'), group: fc.constantFrom('under13', '13to17', 'adult') });
+  await fc.assert(
+    fc.asyncProperty(fc.array(report, { minLength: 1, maxLength: 12 }), async (reports) => {
+      clock.restartClock();
+      const t = chaosBackend();
+      const known = new Map<string, string>();
+      for (const { user, group } of reports) {
+        if (group === 'adult') known.delete(user);
+        else known.set(user, group);
+        expect(await t.withIdentity({ subject: user }).mutation(api.ageGroups.record, { group })).toEqual({ group: known.get(user) ?? null });
+        for (const other of ['first', 'second']) {
+          expect(await t.withIdentity({ subject: other }).query(api.ageGroups.mine, {})).toEqual({ group: known.get(other) ?? null });
+        }
+      }
+      const stored = await t.run(({ db }) => db.query('age_groups').take(100));
+      expect(new Map(stored.map(({ userId, group }) => [userId, group]))).toEqual(known);
+      expect(stored).toHaveLength(known.size);
+    }),
+  );
+});

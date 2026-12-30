@@ -1,4 +1,5 @@
-import { isMinor, mine, record, stopMarketingEmail } from '../convex/ageGroups';
+import { isMinor, mine, record } from '../convex/ageGroups';
+import { stopMarketingEmail } from '../convex/minorEmail';
 import { statusOf } from './support/errors';
 import { fakeMutationCtx, handlerOf } from './support/fakeDb';
 import { clerk } from './support/identity';

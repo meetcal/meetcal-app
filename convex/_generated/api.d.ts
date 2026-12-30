@@ -146,6 +146,7 @@ import type * as meetNames from "../meetNames.js";
 import type * as meetSubmissions from "../meetSubmissions.js";
 import type * as meets from "../meets.js";
 import type * as migrations from "../migrations.js";
+import type * as minorEmail from "../minorEmail.js";
 import type * as parity from "../parity.js";
 import type * as policyAcceptances from "../policyAcceptances.js";
 import type * as reference from "../reference.js";
@@ -418,6 +419,7 @@ declare const fullApi: ApiFromModules<{
   meetSubmissions: typeof meetSubmissions;
   meets: typeof meets;
   migrations: typeof migrations;
+  minorEmail: typeof minorEmail;
   parity: typeof parity;
   policyAcceptances: typeof policyAcceptances;
   reference: typeof reference;

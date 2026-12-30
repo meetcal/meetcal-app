@@ -269,7 +269,7 @@ The app asks the store (`src/lib/age-signal.ts`) only where the store says a law
 | `13to17` | No analytics and no marketing email. Everything else stays. |
 | nobody said | Nothing. |
 
-Analytics (`src/lib/posthog.ts`), the push permission prompt and the marketing email wait for the device's answer; no screen does. When an account first becomes a minor's, `ageGroups:stopMarketingEmail` unsubscribes its email addresses in OneSignal, which Atlas shares, and `emailSubscriptions:known` then answers `known: true` so that no app adds one again. Nobody subscribes them again when the group ends.
+Analytics (`src/lib/posthog.ts`), the push permission prompt and the marketing email wait for the device's answer; no screen does. When an account first becomes a minor's, `minorEmail:stopMarketingEmail` unsubscribes its email addresses in OneSignal, which Atlas shares, and `emailSubscriptions:known` then answers `known: true` so that no app adds one again. Nobody subscribes them again when the group ends.
 
 ## Marketing email
 

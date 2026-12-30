@@ -1,7 +1,7 @@
 export type MinorAgeGroup = 'under13' | '13to17';
 export type AgeGroup = MinorAgeGroup | 'adult';
 
-export const MINIMUM_ACCOUNT_AGE = 13;
+const MINIMUM_ACCOUNT_AGE = 13;
 const OLDER_TEEN_AGE = 16;
 const ADULT_AGE = 18;
 
