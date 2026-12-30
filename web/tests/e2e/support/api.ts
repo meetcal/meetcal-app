@@ -98,6 +98,7 @@ export async function mockAuth(
   };
   const passRequests: Array<string | undefined> = [];
   const accessCalls: Array<"pass" | "refresh"> = [];
+  await routeQuery(page, "ageGroups:mine", () => ({ group: null }));
   await routeQuery(page, "accessPass:pass", (_args, route) => {
     const authorization = route.request().headers().authorization;
     passRequests.push(authorization);

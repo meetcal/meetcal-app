@@ -5,13 +5,14 @@ import { expectStays, heldAnswer } from "./support/timing";
 import { wireRow } from "./support/wire";
 
 const ACCESS_PASS = "accessPass:pass";
+const AGE_GROUP = "ageGroups:mine";
 
 function countDataReads(page: Page) {
   const reads: string[] = [];
   page.on("request", (request) => {
     if (request.url().includes(".convex.cloud/api/query") && request.method() === "POST") {
       const path = String(request.postDataJSON()?.path);
-      if (path !== ACCESS_PASS) reads.push(path);
+      if (path !== ACCESS_PASS && path !== AGE_GROUP) reads.push(path);
     }
   });
   return reads;
@@ -46,7 +47,8 @@ test("a subscriber's data page asks Convex for the pass first, then reads its da
   const order: string[] = [];
   page.on("request", (request) => {
     if (request.url().includes(".convex.cloud/api/query") && request.method() === "POST") {
-      order.push(String(request.postDataJSON()?.path));
+      const path = String(request.postDataJSON()?.path);
+      if (path !== AGE_GROUP) order.push(path);
     }
   });
   await routeQuery(page, "reference:standards", () => []);

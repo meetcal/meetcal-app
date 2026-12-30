@@ -94,10 +94,18 @@ POST https://disciplined-hare-790.convex.cloud/api/query
   the access pass as their `pass` argument; `utils/api` adds it to their arguments. A search
   (`results:search`) takes it only with `startDate` and `endDate`: name suggestions are public.
   Every other query goes out without it, `results:wrapped` (Athlete Wrapped, below) included. No query carries the user's session token except
-  `accessPass:pass`, `deviceLogin:describe` (one user's own CLI sign-in, below) and the Schedule
+  `accessPass:pass`, `ageGroups:mine` (one user's own age group, below), `deviceLogin:describe` (one user's own CLI sign-in, below) and the Schedule
   Builder's `scheduleBuilder:draft`, `scheduleBuilder:drafts` and
   `schedulePublications:publications` (one user's own drafts and publishes, below): a query that reads its caller is cached per user, while every subscriber sends
   the same pass, so premium answers stay in Convex's shared query cache.
+- `AgeGate` (`src/components/age_gate.rs`), in the frame both apps share, reads `ageGroups:mine` for
+  each signed-in user and checks again when the tab returns to the foreground. For an account under 13 it shows **Accounts Are for Ages 13 and Up** in place
+  of every page but `/privacy` and `/terms`; the header's profile button still signs out and deletes
+  the account. Analytics wait for sign-in and the account's age check to settle, even when the
+  visitor previously accepted analytics. For any minor it dispatches `meetcal:stop-analytics`, on which `scripts/analytics.js`
+  saves **Decline** and removes **Cookie Preferences** until the page loads again. The last known restriction stays in force for that user during a refresh or a failed lookup.
+  The site never asks for an age. The app records
+  what Apple or Google says (`../docs/backend.md`, Age groups).
 - The pass comes from `accessPass:pass` (`POST /api/query` with `Authorization: Bearer <Clerk
   session token>`, Clerk's default token, as the app sends), which answers `{ pass, rotatesAt }`.
   `utils/api` fetches it before the first premium read, only for a signed-in user, and holds it in

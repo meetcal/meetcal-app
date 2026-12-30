@@ -39,12 +39,25 @@ describe("account deletion", () => {
       ["sessions_user_1", "[]"],
       ["@saved_sessions_user_2", "[]"],
       ["@onesignal_account_email", '["user_1","ana@example.com"]'],
+      ["@account_age_group", '{"lastUserId":"user_1","accounts":{"user_1":{"group":"13to17","reported":"13to17"},"user_2":{"group":null,"reported":"adult"}}}'],
       ["@policy_agreement_answer", '{"userId":"user_1","isDue":false}'],
       ["@policy_acceptances_to_record", '[{"acceptedAt":1,"userId":"user_1"},{"acceptedAt":2,"userId":"user_2"}]'],
     ]));
     await promised(localUserDataCleared("user_1"));
-    expect((await AsyncStorage.getAllKeys()).sort()).toEqual(["@policy_acceptances_to_record", "@saved_sessions_user_2"]);
+    expect((await AsyncStorage.getAllKeys()).sort()).toEqual(["@account_age_group", "@policy_acceptances_to_record", "@saved_sessions_user_2"]);
+    expect(await AsyncStorage.getItem("@account_age_group")).toBe('{"lastUserId":null,"accounts":{"user_2":{"group":null,"reported":"adult"}}}');
     expect(await AsyncStorage.getItem("@policy_acceptances_to_record")).toBe('[{"acceptedAt":2,"userId":"user_2"}]');
+  });
+
+  it("forgets the account's agreement even when its age record cannot be cleared, and still fails", async () => {
+    await AsyncStorage.clear();
+    await AsyncStorage.setMany({
+      "@account_age_group": '{"lastUserId":"user_1","accounts":{"user_1":{"group":"under13","reported":"under13"}}}',
+      "@policy_agreement_answer": '{"userId":"user_1","isDue":false}',
+    });
+    jest.mocked(AsyncStorage.setItem).mockRejectedValueOnce(new Error("disk full"));
+    await expect(promised(localUserDataCleared("user_1"))).rejects.toThrow();
+    expect(await AsyncStorage.getItem("@policy_agreement_answer")).toBeNull();
   });
 
   it("keeps a write still in flight from storing the deleted account's data again, until the user signs in again", async () => {

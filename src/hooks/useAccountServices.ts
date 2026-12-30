@@ -4,6 +4,7 @@ import { router } from "expo-router";
 import { useEffect, useEffectEvent } from "react";
 import { OneSignal } from "react-native-onesignal";
 
+import { useIsUnder13 } from "@/hooks/useKnownAge";
 import { pushIdLinked, signedInToServices, signedOutOfServices, type PushIds } from "@/lib/account-services";
 import { logged } from "@/lib/device-storage";
 import { bugsAsFailures } from "@/lib/effects";
@@ -13,6 +14,7 @@ export function useAccountServices(): void {
   const { isLoaded, user } = useUser();
   const { getToken } = useAuth();
   const latestToken = useEffectEvent(() => getToken());
+  const isUnder13 = useIsUnder13();
   const userId = user?.id;
   const email = user?.primaryEmailAddress?.emailAddress;
 
@@ -55,5 +57,5 @@ export function useAccountServices(): void {
       current = false;
       if (isListening) OneSignal.User.removeEventListener("change", linkChangedPushId);
     };
-  }, [isLoaded, userId, email]);
+  }, [isLoaded, userId, email, isUnder13]);
 }

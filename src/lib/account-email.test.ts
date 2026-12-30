@@ -4,6 +4,8 @@ import { OneSignal } from "react-native-onesignal";
 
 import { accountEmailSubscribedOnce } from "@/lib/account-email";
 import { emailKnown } from "@/lib/api/email-subscriptions-api";
+import { REQUEST_INACTIVITY_TIMEOUT_MS } from "@/lib/api/network-policy";
+import { accountAgeConfirmed, signedInAccountIs } from "@/lib/known-age";
 import { promised } from "@/test-support/promising";
 
 jest.mock("react-native-onesignal", () => ({ OneSignal: { User: { addEmail: jest.fn() } } }));
@@ -42,6 +44,29 @@ it("subscribes an address the account changed to", async () => {
 it("subscribes nothing when it cannot ask, and asks again next launch", async () => {
   jest.mocked(emailKnown).mockReturnValueOnce(Effect.die(new Error("offline")));
   await launch();
+  expect(added()).toEqual([]);
+  await launch();
+  expect(added()).toEqual(["ana@example.com"]);
+});
+
+it("does not add an address when the account becomes a minor during the lookup", async () => {
+  jest.mocked(emailKnown).mockReturnValueOnce(Effect.sync(() => {
+    accountAgeConfirmed("ana", "13to17");
+    return false;
+  }));
+  await launch();
+  signedInAccountIs(null);
+  expect(added()).toEqual([]);
+});
+
+it("asks again instead of adding an address after a suspended lookup", async () => {
+  const clock = jest.spyOn(Date, "now").mockReturnValue(Date.now());
+  jest.mocked(emailKnown).mockReturnValueOnce(Effect.sync(() => {
+    clock.mockReturnValue(Date.now() + REQUEST_INACTIVITY_TIMEOUT_MS);
+    return false;
+  }));
+  await launch();
+  clock.mockRestore();
   expect(added()).toEqual([]);
   await launch();
   expect(added()).toEqual(["ana@example.com"]);

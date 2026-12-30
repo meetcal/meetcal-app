@@ -1,6 +1,31 @@
+use leptos::prelude::*;
+
+pub fn on_tab_return(callback: impl Fn() + 'static) {
+    if !cfg!(target_arch = "wasm32") {
+        return;
+    }
+    let listener = window_event_listener(leptos::ev::visibilitychange, move |_| {
+        if web_sys::window()
+            .and_then(|window| window.document())
+            .is_some_and(|document| !document.hidden())
+        {
+            callback();
+        }
+    });
+    on_cleanup(move || listener.remove());
+}
+
 pub fn reload() {
     if let Some(window) = web_sys::window() {
         let _ = window.location().reload();
+    }
+}
+
+pub fn dispatch(name: &str) {
+    if cfg!(target_arch = "wasm32")
+        && let (Some(window), Ok(event)) = (web_sys::window(), web_sys::Event::new(name))
+    {
+        let _ = window.dispatch_event(&event);
     }
 }
 

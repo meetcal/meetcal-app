@@ -2,23 +2,16 @@ import { stackHeaderOptions } from "@/lib/stack-header-options";
 import { AnalyticsSetting } from "@/components/profile/AnalyticsSetting";
 import { AndroidCalendarSetting } from "@/components/profile/AndroidCalendarSetting";
 import { AutoUnsaveSetting } from "@/components/profile/AutoUnsaveSetting";
-import { ClerkAccountModal } from "@/components/profile/ClerkAccountModal";
 import { NotificationSettings } from "@/components/profile/NotificationSettings";
 import { ListRow } from "@/components/ui/ListRow";
 import { ThemedText } from "@/components/ui/ThemedText";
 import { ThemedView } from "@/components/ui/ThemedView";
 import { showToast } from "@/lib/toast";
 import { useSelectedMeet } from "@/contexts/SelectedMeetContext";
-import { useAccountSheetCleanup } from "@/hooks/useAccountSheetCleanup";
+import { useAccountSheet } from "@/components/profile/useAccountSheet";
 import { useAppColors } from "@/hooks/useAppColors";
-import {
-  ACCOUNT_DELETION_TITLE,
-  accountDeletionMessage,
-  subscriptionManagementUrl,
-} from "@/lib/account-deletion";
-import { authCacheCleared } from "@/lib/authCache";
 import { cachedMeetDataCleared, clearCacheToast } from "@/lib/database/clear-cache";
-import { attempting, bugsAsFailures, bugsReported } from "@/lib/effects";
+import { attempting, bugsAsFailures } from "@/lib/effects";
 import { failureToasted } from "@/lib/failure-toast";
 import { logged } from "@/lib/device-storage";
 import { alerted } from "@/lib/alerted";
@@ -34,7 +27,7 @@ import * as Effect from "effect/Effect";
 import * as Application from "expo-application";
 import * as Updates from "expo-updates";
 import { Stack, usePathname, useRouter } from "expo-router";
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useEffect, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
@@ -64,8 +57,7 @@ export default function ProfileScreen() {
   const { user } = useUser();
   const router = useRouter();
   const pathname = usePathname();
-  const [isAccountOpen, setIsAccountOpen] = useState(false);
-  const accountSheet = useAccountSheetCleanup();
+  const { accountOpened, accountDeletionConfirmed, accountSheet } = useAccountSheet(user?.id);
   const [isClearingCache, setIsClearingCache] = useState(false);
   const insets = useSafeAreaInsets();
   const { currentMeets, selectedMeetSynced, availableMeetsRefreshed } = useSelectedMeet();
@@ -76,40 +68,6 @@ export default function ProfileScreen() {
       devLog("[Profile] Unmounted");
     };
   }, [pathname, user?.id]);
-
-  const screenLeft = useMemo(() => Effect.sync(() => router.dismissTo("/(tabs)/(index)")), [router]);
-
-  const closeAccount = useCallback(() => setIsAccountOpen(false), []);
-
-  const confirmDeleteAccount = () => {
-    Alert.alert(ACCOUNT_DELETION_TITLE, accountDeletionMessage(Platform.OS), [
-      { text: "Cancel", style: "cancel" },
-      {
-        text: "Manage Subscription",
-        onPress: () => {
-          openWebLink(subscriptionManagementUrl(Platform.OS));
-        },
-      },
-      {
-        text: "Continue",
-        style: "destructive",
-        onPress: () => {
-          accountSheet.opened(user?.id);
-          setIsAccountOpen(true);
-        },
-      },
-    ]);
-  };
-  const { signedOut: accountSheetUserCleared } = accountSheet;
-  const handleSignedOutInAccount = useCallback(() => {
-    Effect.runFork(
-      accountSheetUserCleared.pipe(
-        Effect.andThen(authCacheCleared),
-        Effect.ensuring(screenLeft),
-        bugsReported("Error leaving the account sheet:"),
-      ),
-    );
-  }, [accountSheetUserCleared, screenLeft]);
 
   const sendEmailFeedback = () => {
     const url = feedbackMailtoUrl({
@@ -186,10 +144,7 @@ export default function ProfileScreen() {
             label="Edit Profile"
             detail={user?.primaryEmailAddress?.emailAddress || "Not set"}
             isLast
-            onPress={() => {
-              accountSheet.opened(user?.id);
-              setIsAccountOpen(true);
-            }}
+            onPress={accountOpened}
           />
         </View>
 
@@ -272,7 +227,7 @@ export default function ProfileScreen() {
           </Pressable>
         </View>
         <Pressable
-          onPress={confirmDeleteAccount}
+          onPress={accountDeletionConfirmed}
           accessibilityRole="button"
           style={{ alignSelf: "center", marginBottom: 8 }}
         >
@@ -296,11 +251,7 @@ export default function ProfileScreen() {
         </TouchableOpacity>
       </ScrollView>
 
-      <ClerkAccountModal
-        visible={isAccountOpen}
-        onClose={closeAccount}
-        onSignedOut={handleSignedOutInAccount}
-      />
+      {accountSheet}
     </ThemedView>
   );
 }

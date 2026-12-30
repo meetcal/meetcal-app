@@ -4,6 +4,8 @@ import { Switch, Text } from "react-native";
 import { act } from "react-test-renderer";
 
 import { AnalyticsSetting } from "@/components/profile/AnalyticsSetting";
+import { deviceAgeKnown } from "@/lib/known-age";
+import { forgetKnownAge } from "@/test-support/known-age";
 import { showToast } from "@/lib/toast";
 import { flushEffects } from "@/test-support/async";
 import { renderTree } from "@/test-support/render";
@@ -37,6 +39,7 @@ async function shown() {
 
 beforeEach(() => {
   mockShared = true;
+  forgetKnownAge();
 });
 
 it("labels the analytics switch in a single line of copy", async () => {
@@ -67,4 +70,13 @@ it("keeps the old choice and says so when the new one cannot be saved", async ()
   await press();
   expect(control().value).toBe(true);
   expect(showToast).toHaveBeenCalledWith({ type: "error", message: "Couldn't save your analytics choice. Please try again." });
+});
+
+it("offers no choice to a minor, for whom analytics stay off", async () => {
+  deviceAgeKnown("13to17");
+  const { tree } = await shown();
+  expect(tree.toJSON()).toBeNull();
+  act(() => deviceAgeKnown("adult"));
+  await flushEffects();
+  expect(tree.root.findAllByType(Switch)).toHaveLength(1);
 });

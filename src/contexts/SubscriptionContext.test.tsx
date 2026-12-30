@@ -9,6 +9,7 @@ import {
   SubscriptionProvider,
   useSubscription,
 } from "@/contexts/SubscriptionContext";
+import { deviceAgeKnown } from "@/lib/known-age";
 import { deferred, flushEffects } from "@/test-support/async";
 
 const mockSecureStore = new Map<string, string>();
@@ -130,6 +131,7 @@ describe("SubscriptionProvider", () => {
   afterEach(() => {
     act(() => mountedProvider?.unmount());
     mountedProvider = null;
+    deviceAgeKnown(null);
     jest.useRealTimers();
     jest.restoreAllMocks();
   });
@@ -147,6 +149,19 @@ describe("SubscriptionProvider", () => {
     expect(value.current.subscriptionType).toBe("quarterly");
     await reconnect();
     expect(mockGetCustomerInfo).not.toHaveBeenCalled();
+  });
+
+  it("hides cached premium access for an under-13 device while Clerk is offline", async () => {
+    setConnected(false);
+    mockSecureStore.set(
+      SECURE_KEY,
+      JSON.stringify({ appUserId: "rc_user", isSubscribed: true, subscriptionType: "quarterly", timestamp: Date.now() }),
+    );
+    deviceAgeKnown("under13");
+    const value = await mountProvider();
+    expect(value.current).toMatchObject({ isSubscribed: false, subscriptionType: "free", confirmedEntitlement: null, isLoading: false });
+    act(() => deviceAgeKnown("adult"));
+    expect(value.current.isSubscribed).toBe(true);
   });
 
   it("ignores a cached entitlement written for another RevenueCat user", async () => {

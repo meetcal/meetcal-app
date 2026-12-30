@@ -5,6 +5,7 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import { AppState, type AppStateStatus } from "react-native";
 import { SIGN_IN_GRACE_MS, useSavedSessions } from "@/hooks/useSavedSessions";
 import { localUserDataCleared } from "@/lib/account-deletion";
+import { deviceAgeKnown } from "@/lib/known-age";
 import { clearAccountDeleted } from "@/lib/deleted-accounts";
 import { NOTIFICATION_ENABLED_KEY } from "@/utils/notifications";
 import { remindersSet } from "@/lib/reminder-preference";
@@ -314,6 +315,21 @@ describe("saveAllFromAthletes", () => {
     });
 
     expect(mockServerSchedule).not.toHaveBeenCalled();
+  });
+
+  it("withdraws the watch owner when a signed-in account becomes blocked", async () => {
+    mockClerkUser = { id: "user_1" };
+    mockClerkLoaded = true;
+    mockGetToken.mockResolvedValue(TOKEN);
+    mockFetchSavedSessions.mockResolvedValue([apiRow("Test Meet-1-Red")]);
+    const hook = await mountHook();
+    expect(hook.current.userId).toBe("user_1");
+    try {
+      await act(async () => deviceAgeKnown("under13"));
+      expect(hook.current).toMatchObject({ userId: null, isUserConfirmed: true, savedSessions: [] });
+    } finally {
+      await act(async () => deviceAgeKnown(null));
+    }
   });
 
   it("records the whole batch in one write and sends it in one flush", async () => {

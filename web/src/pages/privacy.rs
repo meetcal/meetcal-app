@@ -34,6 +34,7 @@ pub fn PrivacyPolicy() -> impl IntoView {
                         <li>"Usage and device information, such as pages viewed, interactions, browser or device type, operating system, approximate location derived from an IP address, and diagnostic events, through PostHog."</li>
                         <li>"Notification information in the mobile app, such as your account identifier, email address, push token, notification preferences, and membership type (free, subscription, or lifetime), through OneSignal."</li>
                         <li>"Crash and error reports from the mobile app, such as the error, the app version, and device and operating-system details, through Sentry."</li>
+                        <li>"Your age group, where the law requires us to ask Apple or Google for it. We receive a range, such as 13 to 15, and never your birth date. We save it on your device, and on your account only if you are under 13 or 13 to 17."</li>
                         <li>"Messages and other information you provide when contacting us for support or exercising a privacy right."</li>
                     </ul>
 
@@ -60,6 +61,8 @@ pub fn PrivacyPolicy() -> impl IntoView {
                     <p>"We save your choice in this browser’s local storage. To change it, open Cookie Preferences in the website footer. Select Decline to stop future analytics requests from this website."</p>
 
                     <p>"The mobile app shares usage analytics with PostHog unless you turn them off. To stop them or turn them back on, update to the latest version of the app, open My Profile, and use Share Usage Analytics. The app keeps your choice on that device and checks it before it sends any analytics to PostHog. This choice and the website choice are separate."</p>
+
+                    <p>"When Apple or Google tells us that you are under 18, we turn off analytics in the app, and on the website while you are signed in, and that choice is not available. We use your age group only to follow the law, and we do not share it with our analytics or messaging providers."</p>
 
                     <p>"Browser or device privacy controls may limit some storage or tracking, but they may not prevent all analytics collection and can affect some features."</p>
 
@@ -139,7 +142,7 @@ pub fn PrivacyPolicy() -> impl IntoView {
 
                     <h2>"10. Children’s Privacy"</h2>
 
-                    <p>"MeetCal accounts and subscriptions are not directed to children under 13. A person under 13 may use a MeetCal account only if a parent or legal guardian manages the account and has given any consent required by law. We do not knowingly allow a child under 13 to create an account without that permission."</p>
+                    <p>"You must be at least 13 years old to have a MeetCal account or subscription. Children under 13 can see public meet schedules and start lists without an account. When Apple or Google tells us that a person is under 13, the app does not let them sign in, and turns off analytics and push notifications. An account that belongs to a child under 13 is blocked in the app and on the website until it is deleted or a parent or legal guardian shows us that the age is wrong."</p>
 
                     <p>
                         "Competition information described in Section 2 may include children under 13. A parent or legal guardian may email "
@@ -156,7 +159,7 @@ pub fn PrivacyPolicy() -> impl IntoView {
                     <p>
                         "We send marketing email and promotional notifications about MeetCal and Atlas only where we have your consent or another permission allowed by law. For recipients in Canada, we send commercial electronic messages with express or implied consent as required by Canada's anti-spam law. You can unsubscribe using the link in any marketing email, by changing notification settings, or by emailing "
                         <ContactEmail />
-                        ". We will still send messages needed to operate your account, such as sign-in, security, and billing messages."
+                        ". We do not send marketing email to an account that Apple or Google tells us belongs to someone under 18. We will still send messages needed to operate your account, such as sign-in, security, and billing messages."
                     </p>
 
                     <h2>"13. Users in Canada"</h2>

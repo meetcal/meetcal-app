@@ -9,6 +9,7 @@
  */
 
 import type * as accessPass from "../accessPass.js";
+import type * as ageGroups from "../ageGroups.js";
 import type * as apiTokens from "../apiTokens.js";
 import type * as athleteSuppression from "../athleteSuppression.js";
 import type * as connectors from "../connectors.js";
@@ -34,6 +35,7 @@ import type * as ingest_wchEditionRepair from "../ingest/wchEditionRepair.js";
 import type * as ingest_wchFiles from "../ingest/wchFiles.js";
 import type * as ingest_wchResults from "../ingest/wchResults.js";
 import type * as lib_access from "../lib/access.js";
+import type * as lib_ageGroups from "../lib/ageGroups.js";
 import type * as lib_athleteChoice from "../lib/athleteChoice.js";
 import type * as lib_attempts from "../lib/attempts.js";
 import type * as lib_attendance from "../lib/attendance.js";
@@ -144,6 +146,7 @@ import type * as meetNames from "../meetNames.js";
 import type * as meetSubmissions from "../meetSubmissions.js";
 import type * as meets from "../meets.js";
 import type * as migrations from "../migrations.js";
+import type * as minorEmail from "../minorEmail.js";
 import type * as parity from "../parity.js";
 import type * as policyAcceptances from "../policyAcceptances.js";
 import type * as reference from "../reference.js";
@@ -279,6 +282,7 @@ import type {
 
 declare const fullApi: ApiFromModules<{
   accessPass: typeof accessPass;
+  ageGroups: typeof ageGroups;
   apiTokens: typeof apiTokens;
   athleteSuppression: typeof athleteSuppression;
   connectors: typeof connectors;
@@ -304,6 +308,7 @@ declare const fullApi: ApiFromModules<{
   "ingest/wchFiles": typeof ingest_wchFiles;
   "ingest/wchResults": typeof ingest_wchResults;
   "lib/access": typeof lib_access;
+  "lib/ageGroups": typeof lib_ageGroups;
   "lib/athleteChoice": typeof lib_athleteChoice;
   "lib/attempts": typeof lib_attempts;
   "lib/attendance": typeof lib_attendance;
@@ -414,6 +419,7 @@ declare const fullApi: ApiFromModules<{
   meetSubmissions: typeof meetSubmissions;
   meets: typeof meets;
   migrations: typeof migrations;
+  minorEmail: typeof minorEmail;
   parity: typeof parity;
   policyAcceptances: typeof policyAcceptances;
   reference: typeof reference;

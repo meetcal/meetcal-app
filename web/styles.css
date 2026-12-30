@@ -823,6 +823,15 @@ select.data-filter {
     place-items: start center;
 }
 
+.age-block ~ * {
+    display: none !important;
+}
+
+.age-block .access-heading {
+    display: grid;
+    gap: 14px;
+}
+
 .access-card {
     width: min(760px, 100%);
     padding: clamp(26px, 5vw, 52px);

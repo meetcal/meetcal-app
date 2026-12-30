@@ -4,9 +4,12 @@ import { router, useLocalSearchParams } from "expo-router";
 import * as Effect from "effect/Effect";
 import { useEffect, useRef } from "react";
 
+import { EmptyState } from "@/components/ui/EmptyState";
+import { useIsUnder13 } from "@/hooks/useKnownAge";
 import { authStateCached } from "@/lib/authCache";
 import { bugsReported } from "@/lib/effects";
 import { paywallRouteFor, recordPremiumIntent } from "@/lib/premium-intent";
+import { ACCOUNT_AGE_TITLE, OPEN_TO_EVERYONE } from "@/lib/under-13-copy";
 import { returnToOrigin } from "@/utils/returnToOrigin";
 
 export default function SignInScreen() {
@@ -17,6 +20,7 @@ export default function SignInScreen() {
     from?: string;
     feature?: string;
   }>();
+  const isUnder13 = useIsUnder13();
   const hasHandledAuth = useRef(false);
 
   useEffect(() => {
@@ -33,6 +37,17 @@ export default function SignInScreen() {
       authStateCached(true, userId ?? undefined).pipe(Effect.ensuring(screenLeft), bugsReported("Error finishing the sign-in:")),
     );
   }, [feature, from, isLoaded, isSignedIn, userId]);
+
+  if (isUnder13) {
+    return (
+      <EmptyState
+        title={ACCOUNT_AGE_TITLE}
+        message={OPEN_TO_EVERYONE}
+        actionLabel="Go Back"
+        onActionPress={() => returnToOrigin(router, from)}
+      />
+    );
+  }
 
   return <AuthView mode="signInOrUp" isDismissible={false} />;
 }

@@ -737,7 +737,7 @@ describe('every table', () => {
   const withoutAthletes = [
     'suppressed_athletes', 'lifter_sync', 'meets', 'qualifying_totals', 'saved_session_revisions', 'saved_session_resets', 'meet_result_titles', 'session_schedule', 'standards', 'deleted_users',
     'meet_submission_upload_urls', 'meet_organizers', 'schedule_builder_loads', 'schedule_builder_searches', 'sport80_entrant_checks', 'entitlements', 'entitlement_syncs', 'access_passes',
-    'connector_clients', 'connector_grants', 'device_logins', 'api_tokens', 'user_preferences', 'policy_acceptances', 'cron_status', 'watched_pages', 'entry_targets',
+    'connector_clients', 'connector_grants', 'device_logins', 'api_tokens', 'user_preferences', 'policy_acceptances', 'age_groups', 'cron_status', 'watched_pages', 'entry_targets',
   ];
 
   it('is swept, or is known not to need it', () => {

@@ -1,6 +1,7 @@
 function configureAnalytics(projectToken, routes) {
   const page = document.getElementById("meta-og-url");
   if (!page) return;
+  let stopped = false;
   const preferences = document.createElement("button");
   preferences.textContent = "Cookie Preferences";
   const banner = document.createElement("aside");
@@ -30,9 +31,11 @@ function configureAnalytics(projectToken, routes) {
   let allowed = false;
   let reopened = false;
   let started = false;
+  let paused = true;
+  let pendingView = false;
 
   function showPreferencesInFooter() {
-    document.querySelector(".footer-legal")?.append(preferences);
+    if (!stopped) document.querySelector(".footer-legal")?.append(preferences);
   }
 
   function readChoice() {
@@ -45,14 +48,14 @@ function configureAnalytics(projectToken, routes) {
 
   function syncChoice() {
     const choice = readChoice();
-    allowed = choice === "allow";
-    banner.hidden = allowed || choice === "decline";
+    allowed = choice === "allow" && !stopped;
+    banner.hidden = stopped || allowed || choice === "decline";
     status.textContent = choice === undefined ? "Browser storage is unavailable. Analytics are off."
       : banner.hidden ? `Analytics are ${allowed ? "on" : "off"} in this browser.` : "";
   }
 
   async function capture(event) {
-    if (!routes.has(path) || !allowed || readChoice() !== "allow") return;
+    if (paused || !routes.has(path) || !allowed || readChoice() !== "allow") return;
     try {
       await fetch("https://us.i.posthog.com/i/v0/e/", {
         method: "POST",
@@ -75,7 +78,9 @@ function configureAnalytics(projectToken, routes) {
   }
 
   function captureView() {
-    if (started) capture("$pageview");
+    if (!started) return;
+    pendingView = paused && allowed;
+    if (!paused) capture("$pageview");
   }
 
   function closeBanner() {
@@ -114,6 +119,24 @@ function configureAnalytics(projectToken, routes) {
   });
   window.addEventListener("pageshow", ({ persisted }) => {
     if (persisted) syncChoice();
+  });
+
+  window.addEventListener("meetcal:pause-analytics", () => {
+    paused = true;
+  });
+  window.addEventListener("meetcal:resume-analytics", () => {
+    paused = false;
+    if (pendingView) captureView();
+  });
+  window.addEventListener("meetcal:stop-analytics", () => {
+    stopped = true;
+    pendingView = false;
+    preferences.remove();
+    try {
+      localStorage.setItem(preference, "decline");
+    } finally {
+      syncChoice();
+    }
   });
 
   syncChoice();

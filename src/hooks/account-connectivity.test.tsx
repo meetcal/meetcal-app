@@ -9,6 +9,7 @@ import { useAuthGuard } from "@/hooks/useAuthGuard";
 import { useVerifiedAuthCache } from "@/hooks/useVerifiedAuthCache";
 import { setApiTransportForTests } from "@/test-support/promised-transport";
 import { authCacheCleared } from "@/lib/authCache";
+import { deviceAgeKnown } from "@/lib/known-age";
 import { signedOutThenHintForgotten } from "@/lib/profile-actions";
 import { deleteItemAsync, getItemAsync, setItemAsync } from "expo-secure-store";
 import { promised } from "@/test-support/promising";
@@ -58,8 +59,17 @@ async function startOffline() {
 
 afterEach(async () => {
   await act(async () => tree.unmount());
+  deviceAgeKnown(null);
   setApiTransportForTests(null);
   jest.restoreAllMocks();
+});
+
+it("keeps public browsing signed out instead of opening a child's cached offline account", async () => {
+  mockLoaded = false;
+  await startOffline();
+  await act(async () => deviceAgeKnown("under13"));
+  expect(guard.authState).toBe(false);
+  expect(owner).toMatchObject({ canEdit: false, storageUserId: null, isSignedOut: true });
 });
 
 function expectReadOnly() {

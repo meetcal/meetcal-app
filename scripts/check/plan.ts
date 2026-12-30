@@ -15,6 +15,7 @@ export const APP_TESTS_READ_FROM_THE_WEBSITE_AND_CLI = [
   'web/src/utils/api/catalog.rs',
   'web/src/utils/api/meet_submissions.rs',
   'web/src/utils/api/pass.rs',
+  'web/src/components/age_gate.rs',
   'web/src/pages/comp_data/ranking_divisions.json',
   'web/shells/privacy.html',
   'web/shells/terms.html',

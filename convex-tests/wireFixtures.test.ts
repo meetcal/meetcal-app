@@ -2,6 +2,7 @@ import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { getFunctionName } from 'convex/server';
 import * as accessPass from '../convex/accessPass';
+import * as ageGroups from '../convex/ageGroups';
 import * as apiTokens from '../convex/apiTokens';
 import * as connectors from '../convex/connectors';
 import * as deviceLogin from '../convex/deviceLogin';
@@ -48,6 +49,7 @@ jest.mock('../convex/lib/jwt', () => ({
 
 const MODULES: Record<string, Record<string, unknown>> = {
   accessPass,
+  ageGroups,
   apiTokens,
   connectors,
   deviceLogin,
@@ -70,6 +72,8 @@ type Kind = 'query' | 'mutation' | 'action';
 
 const RECORDED_FUNCTIONS: Record<string, Kind> = {
   'accessPass:pass': 'query',
+  'ageGroups:mine': 'query',
+  'ageGroups:record': 'mutation',
   'apiTokens:issue': 'action',
   'apiTokens:revoke': 'mutation',
   'deviceLogin:poll': 'action',
@@ -474,9 +478,10 @@ async function signingKey(): Promise<string> {
   return JSON.stringify({ ...(await crypto.subtle.exportKey('jwk', pair.privateKey)), kid: 'fixture' });
 }
 
-async function seededContext(fn: string) {
+async function seededContext(fn: string, recordedBefore: number) {
   const world = fn in WEBSITE_FUNCTIONS ? await websiteSeed(USER, NOW) : { ...seed(), device_logins: await deviceLogins() };
   const store = fakeMutationCtx(world, [{ _id: '_storage:fixture', _creationTime: NOW - 1_000, size: 52_000, contentType: 'application/pdf' }]);
+  if (fn === 'ageGroups:mine' && recordedBefore === 0) await store.db.insert('age_groups', { userId: USER, group: '13to17' });
   if (fn === 'results:wrapped') {
     await store.db.insert('lifting_results', result(TWIN, '2026-05-01', 'Spring Twin Open', {
       age: "Men's 16-17 Age Group 79kg", lifterId: '30003', lifterMatch: 'history',
@@ -503,15 +508,15 @@ function registered(fn: string): unknown {
   return found;
 }
 
-async function answer(fn: string, args: Record<string, unknown>): Promise<unknown> {
-  const store = await seededContext(fn);
+async function answer(fn: string, args: Record<string, unknown>, recordedBefore: number): Promise<unknown> {
+  const store = await seededContext(fn, recordedBefore);
   if (fn === 'emailSubscriptions:known') jest.spyOn(globalThis, 'fetch').mockImplementation(async () => Response.json(ONE_SIGNAL_USER));
   const auth = { getUserIdentity: async () => CLERK_IDENTITY };
   const ctx = { ...store.ctx, auth };
   const run = (ref: unknown, runArgs: unknown) => handlerOf(registered(getFunctionName(ref as never)))(ctx, runArgs);
   const kind = HELD_FUNCTIONS[fn];
   const called = PREMIUM.has(fn) ? { ...args, pass: PASS } : args;
-  if (kind === 'action') return await handlerOf(registered(fn))({ auth, runQuery: run, runMutation: run }, called);
+  if (kind === 'action') return await handlerOf(registered(fn))({ auth, scheduler: ctx.scheduler, runQuery: run, runMutation: run }, called);
   return await handlerOf(registered(fn))(ctx, called);
 }
 
@@ -595,7 +600,7 @@ describe('wire fixtures', () => {
     const answers = [];
     const encodings = new Set<WireEncoding>();
     for (const { args, hiddenFederations, body } of fixture.answers) {
-      const live = decoded(withoutLiveCodes(fn, await answer(fn, args)));
+      const live = decoded(withoutLiveCodes(fn, await answer(fn, args, answers.length)));
       const optIn = asksForHiddenFederations(args) ? { hiddenFederations: true } : {};
       encodings.add(live.encoding);
       if (!updating) {

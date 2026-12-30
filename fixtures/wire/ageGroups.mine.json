@@ -1,0 +1,18 @@
+{
+  "function": "ageGroups:mine",
+  "encoding": "value",
+  "answers": [
+    {
+      "args": {},
+      "body": {
+        "group": "13to17"
+      }
+    },
+    {
+      "args": {},
+      "body": {
+        "group": null
+      }
+    }
+  ]
+}

@@ -12,9 +12,10 @@ jest.mock('expo-constants', () => ({ __esModule: true, default: { expoConfig: { 
 describe('the analytics client', () => {
   it('sends the link that opened the app without its query, which can hold a name', () => {
     jest.isolateModules(() => {
+      jest.requireActual<typeof import('./known-age')>('./known-age').signedInAccountIs(null);
       jest.requireActual('./posthog');
     });
-    const clean = mockClient.mock.calls[0]?.[1].before_send;
+    const clean = mockClient.mock.calls.at(-1)?.[1].before_send;
     expect(
       clean?.({
         event: 'Application Opened',

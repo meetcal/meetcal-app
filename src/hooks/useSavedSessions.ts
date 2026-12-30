@@ -48,6 +48,7 @@ import {
   sessionSaved,
   sessionsReset,
 } from '@/lib/saved-sessions-actions';
+import { useIsUnder13 } from '@/hooks/useKnownAge';
 import { useStorageUser } from '@/hooks/saved-sessions/useStorageUser';
 import { useOwnerReset } from '@/hooks/saved-sessions/useOwnerReset';
 import { useReconnectReplay } from '@/hooks/saved-sessions/useReconnectReplay';
@@ -86,7 +87,7 @@ export function useSavedSessions() {
   const { getToken } = useAuth();
   const { selectedMeet, isLoading: isLoadingMeets, isResolvingStoredMeet } = useSelectedMeet();
   const { isSubscribed, confirmedEntitlement } = useSubscription();
-  const clerkUserId = user?.id;
+  const clerkUserId = useIsUnder13() ? undefined : user?.id;
   const { storageUserId, hasResolvedUser, isSignedOut, canEdit, stillValid } = useStorageUser(clerkUserId, Boolean(isClerkLoaded));
   const activeUserId = clerkUserId ?? storageUserId;
   const activeUserIdRef = useRef(activeUserId);

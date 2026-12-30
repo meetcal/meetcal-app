@@ -257,6 +257,20 @@ When a user deletes their account in Clerk, Clerk's `user.deleted` webhook (`POS
 
 A new account agrees to the Terms once, in the app: `policyAcceptances:isDue` answers true for an account created since the first date in `POLICY_EFFECTIVE_DATES` that has no acceptance, wherever it was created, and the app then covers itself with the agreement (`src/components/legal/PolicyAgreementGate.tsx`) until the user agrees or signs out. Older accounts are never asked. The app stores the time on the device (`src/lib/policy-acceptance.ts`) and sends it to `policyAcceptances:record`, again at each return to the app or reconnection until the server has it, or straight away when the device cannot store it. A row of `policy_acceptances` holds the user, when they agreed, when the server recorded it, and the versions in force that day. A version is its effective date, listed in `POLICY_EFFECTIVE_DATES` (`convex/lib/policies.ts`): add the new date there when a policy changes. A test fails while the last date differs from the one the website shows (`web/src/shared/legal.rs`). The rows are deleted with the account.
 
+## Age groups
+
+California's Digital Age Assurance Act (Civil Code 1798.501 and following, in force from January 1, 2027) has an app ask the store for the user's age range and treat the answer as knowledge of their age, on every surface. `age_groups` holds one row for an account known to be `under13` or `13to17`, and none for an adult or an account nobody has answered for. The row is deleted with the account.
+
+The app asks the store (`src/lib/age-signal.ts`) only where the store says a law applies, never in the first 1.5 seconds of a launch, and again after 30 days, or 90 after a refusal (`src/lib/age-check.ts`). It waits until the app is on screen, and a failed question is asked again when the app is next opened. An answer older than 30 days is forgotten where the law no longer applies. The answer stays on the device; nothing but the group leaves it. `ageGroups:record` saves it on the signed-in account, and `ageGroups:mine` reads it, so another device and the website follow it (`src/lib/account-age.ts`, `web/src/components/age_gate.rs`). A device follows its own store's answer, and the account's group only where it has none. It reports a minor once per account, and an adult whenever the account is held as a minor's, so a parent who signed in on a child's tablet gets the account back from their own phone, and a birthday clears it from any device. To lift a wrong group for someone whose device has no answer, delete the row in the Convex dashboard: no device reports it again.
+
+| Known as | What changes |
+| --- | --- |
+| `under13` | No sign-in in the app. An existing account is covered by `AccountAgeGate`, in the app and on the website, with the ways to sign out, cancel a subscription and delete the account. No analytics, no push or in-app messages, no marketing email, and no email address sent to RevenueCat. |
+| `13to17` | No analytics and no marketing email. Everything else stays. |
+| nobody said | Nothing. |
+
+Analytics (`src/lib/posthog.ts`), the push permission prompt and the marketing email wait for the device's answer; no screen does. When an account first becomes a minor's, `minorEmail:stopMarketingEmail` unsubscribes its email addresses in OneSignal, which Atlas shares, and `emailSubscriptions:known` then answers `known: true` so that no app adds one again. Nobody subscribes them again when the group ends.
+
 ## Marketing email
 
 Marketing email is sent from OneSignal templates and journeys, not from this repository. Every one needs the sender's postal address, the reason the recipient gets it and a working unsubscribe link. `scripts/commercial-email/footer.ts` holds that footer; this adds it to a template's HTML, in place of a bare Unsubscribe line:

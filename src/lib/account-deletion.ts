@@ -1,5 +1,6 @@
 import * as Effect from "effect/Effect";
 
+import { accountAgeCleared } from "@/lib/account-age";
 import { ACCOUNT_EMAIL_KEY } from "@/lib/account-email-key";
 import { markAccountDeleted } from "@/lib/deleted-accounts";
 import { removeStored } from "@/lib/device-storage";
@@ -34,14 +35,20 @@ function namesTheAppListedButNeverStored(userId: string): string[] {
 }
 
 export const localUserDataCleared = (userId: string) =>
-  Effect.suspend(() => {
+  Effect.gen(function* () {
     markAccountDeleted(userId);
-    return removeStored(
-      getSavedSessionsKey(userId),
-      ...namesTheAppListedButNeverStored(userId),
-      getSavedSessionsOutboxKey(userId),
-      getOutboxSeededKey(userId),
-      getSessionEditTimesKey(userId),
-      ACCOUNT_EMAIL_KEY,
-    ).pipe(Effect.andThen(agreementsForgotten(userId)));
+    const sessions = yield* Effect.exit(
+      removeStored(
+        getSavedSessionsKey(userId),
+        ...namesTheAppListedButNeverStored(userId),
+        getSavedSessionsOutboxKey(userId),
+        getOutboxSeededKey(userId),
+        getSessionEditTimesKey(userId),
+        ACCOUNT_EMAIL_KEY,
+      ),
+    );
+    const age = yield* Effect.exit(accountAgeCleared(userId));
+    yield* agreementsForgotten(userId);
+    yield* sessions;
+    yield* age;
   });

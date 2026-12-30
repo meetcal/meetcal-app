@@ -3,6 +3,7 @@ import * as Effect from 'effect/Effect';
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 
 import { useNetworkConfirmationEpoch } from '@/hooks/useRetryOnReconnect';
+import { useIsUnder13 } from '@/hooks/useKnownAge';
 import { authHintForDisplay, authSignedOut, displayedAuthHint, latestAuthHint, signOutRetried, verifiedAuthCached, type AuthCacheData } from '@/lib/authCache';
 import { hintRemainingMs, signedInHintId } from '@/lib/auth-hint';
 import { viewAtom } from '@/lib/data/view-atom';
@@ -39,12 +40,13 @@ function useHintExpiry(answer: Observation, update: (f: (prior: Observation) => 
   }, [answer.hint, update]);
 }
 
-export function useAccountObservation(userId: string | null, loaded: boolean, purpose: 'guard' | 'storage' | 'hint', enabled = true) {
+export function useAccountObservation(userId: string | null, loaded: boolean, purpose: 'guard' | 'storage' | 'hint' | 'age', enabled = true) {
   const [observation] = useState(() => viewAtom(UNCHECKED));
   const [answer, setAnswer] = useAtom(observation);
   useHintExpiry(answer, setAnswer);
   const cleared = useSyncExternalStore(subscribe, hasSignedOut);
-  const signedOut = !userId && cleared;
+  const under13 = useIsUnder13();
+  const signedOut = !userId && (cleared || (purpose !== 'age' && under13));
   const prior = useRef<AuthCacheData | null>(null);
   const current = enabled && !signedOut && answer.userId === userId ? answer : null;
   const needsAccount = enabled && !signedOut && (purpose === 'guard' || !userId);
