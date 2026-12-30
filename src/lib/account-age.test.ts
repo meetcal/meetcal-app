@@ -3,7 +3,8 @@ import * as Effect from 'effect/Effect';
 
 import { ACCOUNT_AGE_KEY, accountAgeSynced, reportDue } from '@/lib/account-age';
 import { accountAgeGroup, accountAgeGroupRecorded } from '@/lib/api/age-groups-api';
-import { deviceAgeKnown, deviceAgeSettled, isKnownMinor, knownAgeGroup, resetKnownAgeForTests, signedInAccountIs } from '@/lib/known-age';
+import { deviceAgeKnown, deviceAgeSettled, isKnownMinor, knownAgeGroup, signedInAccountIs } from '@/lib/known-age';
+import { forgetKnownAge } from '@/test-support/known-age';
 import type { MinorAgeGroup } from '@/lib/age-group';
 import { promised } from '@/test-support/promising';
 
@@ -15,7 +16,7 @@ const sync = (userId = 'ana') => promised(accountAgeSynced({ userId, getToken: a
 beforeEach(async () => {
   await AsyncStorage.clear();
   jest.clearAllMocks();
-  resetKnownAgeForTests();
+  forgetKnownAge();
   deviceAgeSettled();
   server.group = null;
   jest.mocked(accountAgeGroup).mockImplementation(() => Effect.sync(() => server.group));
@@ -71,7 +72,7 @@ it('keeps the last known group without a connection, on the next launch too', as
   jest.spyOn(console, 'warn').mockImplementation(() => {});
   server.group = 'under13';
   await sync();
-  resetKnownAgeForTests();
+  forgetKnownAge();
   deviceAgeSettled();
   jest.mocked(accountAgeGroup).mockReturnValue(Effect.fail(new Error('offline')) as never);
   await sync();

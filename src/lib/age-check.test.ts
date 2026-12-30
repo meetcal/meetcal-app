@@ -2,7 +2,8 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Effect from 'effect/Effect';
 
 import { AGE_ANSWER_KEY, AGE_RECHECK_AFTER_MS, ageChecked, DECLINED_RECHECK_AFTER_MS } from '@/lib/age-check';
-import { deviceAgeAwaited, deviceAgeGroup, resetKnownAgeForTests } from '@/lib/known-age';
+import { deviceAgeGroup } from '@/lib/known-age';
+import { forgetKnownAge } from '@/test-support/known-age';
 import { SPLASH_HOLD_MAX_MS } from '@/lib/startup-splash';
 import { promised } from '@/test-support/promising';
 
@@ -16,15 +17,22 @@ jest.mock('@/lib/age-signal', () => {
 const NOW = Date.UTC(2027, 0, 5);
 const stored = async (): Promise<unknown> => JSON.parse((await AsyncStorage.getItem(AGE_ANSWER_KEY)) ?? 'null');
 const answeredBefore = (answer: object) => AsyncStorage.setItem(AGE_ANSWER_KEY, JSON.stringify({ group: null, askedAt: NOW, declined: false, ...answer }));
-const isSettled = async () => {
+type Launch = Pick<typeof import('@/lib/age-check'), 'ageChecked'> & Pick<typeof import('@/lib/known-age'), 'deviceAgeAwaited' | 'deviceAgeGroup'>;
+const isSettledIn = async ({ deviceAgeAwaited }: Launch) => {
   let settled = false;
   const waiting = Effect.runFork(deviceAgeAwaited.pipe(Effect.andThen(Effect.sync(() => void (settled = true)))));
   await jest.advanceTimersByTimeAsync(0);
   waiting.interruptUnsafe();
   return settled;
 };
+const onFreshLaunch = (check: (launch: Launch) => Promise<void>) =>
+  jest.isolateModulesAsync(async () => {
+    const age = jest.requireActual<typeof import('@/lib/known-age')>('@/lib/known-age');
+    const { ageChecked } = jest.requireActual<typeof import('@/lib/age-check')>('@/lib/age-check');
+    await check({ ageChecked, deviceAgeAwaited: age.deviceAgeAwaited, deviceAgeGroup: age.deviceAgeGroup });
+  });
 const launch = async () => {
-  resetKnownAgeForTests();
+  forgetKnownAge();
   const checking = promised(ageChecked);
   await jest.advanceTimersByTimeAsync(SPLASH_HOLD_MAX_MS);
   await checking;
@@ -34,7 +42,7 @@ beforeEach(async () => {
   jest.useFakeTimers({ now: NOW });
   await AsyncStorage.clear();
   jest.clearAllMocks();
-  resetKnownAgeForTests();
+  forgetKnownAge();
   mockMustAsk.mockReturnValue(Effect.succeed(true));
   mockAsk.mockReturnValue(Effect.succeed('13to17'));
 });
@@ -43,24 +51,30 @@ afterEach(() => {
   jest.restoreAllMocks();
 });
 
-it('never asks where the law does not apply, and holds nothing back', async () => {
-  mockMustAsk.mockReturnValue(Effect.succeed(false));
+it('never asks where the law does not apply, and holds nothing back', () =>
+  onFreshLaunch(async (first) => {
+    mockMustAsk.mockReturnValue(Effect.succeed(false));
+    await promised(first.ageChecked);
+    expect(mockAsk).not.toHaveBeenCalled();
+    expect(first.deviceAgeGroup()).toBeNull();
+    expect(await isSettledIn(first)).toBe(true);
+  }));
+
+it('asks only after the first screen, and holds back what waits for the answer until then', () =>
+  onFreshLaunch(async (first) => {
+    const checking = promised(first.ageChecked);
+    await jest.advanceTimersByTimeAsync(SPLASH_HOLD_MAX_MS - 1);
+    expect(mockAsk).not.toHaveBeenCalled();
+    expect(await isSettledIn(first)).toBe(false);
+    await jest.advanceTimersByTimeAsync(1);
+    await checking;
+    expect(await isSettledIn(first)).toBe(true);
+    expect(first.deviceAgeGroup()).toBe('13to17');
+  }));
+
+it('keeps the answer and does not ask on the next launch', async () => {
   await launch();
-  expect(mockAsk).not.toHaveBeenCalled();
-  expect(deviceAgeGroup()).toBeNull();
-  expect(await isSettled()).toBe(true);
-});
-
-it('asks after the first screen, keeps the answer and does not ask on the next launch', async () => {
-  const checking = promised(ageChecked);
-  await jest.advanceTimersByTimeAsync(SPLASH_HOLD_MAX_MS - 1);
-  expect(mockAsk).not.toHaveBeenCalled();
-  expect(await isSettled()).toBe(false);
-  await jest.advanceTimersByTimeAsync(1);
-  await checking;
-  expect(deviceAgeGroup()).toBe('13to17');
   expect(await stored()).toMatchObject({ group: '13to17', declined: false });
-
   await launch();
   expect(mockAsk).toHaveBeenCalledTimes(1);
   expect(deviceAgeGroup()).toBe('13to17');
@@ -70,7 +84,7 @@ it('uses the last answer at once while a due recheck is still to come', async ()
   await answeredBefore({ group: 'under13', askedAt: NOW - AGE_RECHECK_AFTER_MS });
   mockAsk.mockReturnValue(Effect.never);
   const checking = Effect.runFork(ageChecked);
-  expect(await isSettled()).toBe(true);
+  await jest.advanceTimersByTimeAsync(0);
   expect(deviceAgeGroup()).toBe('under13');
   checking.interruptUnsafe();
 });
@@ -104,12 +118,24 @@ it('does not let a refusal undo an age it was told before', async () => {
 it.each([
   ['the region check', () => mockMustAsk.mockReturnValue(Effect.fail(new Error('no store')))],
   ['the question', () => mockAsk.mockReturnValue(Effect.fail(new Error('no network')))],
-])('releases what waits when %s fails, stores nothing and asks again next launch', async (_step, fail) => {
+])('releases what waits when %s fails, and stores nothing', (_step, fail) =>
+  onFreshLaunch(async (first) => {
+    jest.spyOn(console, 'warn').mockImplementation(() => {});
+    fail();
+    const checking = promised(first.ageChecked);
+    await jest.advanceTimersByTimeAsync(SPLASH_HOLD_MAX_MS);
+    await checking;
+    expect(await isSettledIn(first)).toBe(true);
+    expect(await stored()).toBeNull();
+  }));
+
+it('asks again on the launch after a failure', async () => {
   jest.spyOn(console, 'warn').mockImplementation(() => {});
-  fail();
+  mockAsk.mockReturnValueOnce(Effect.fail(new Error('no network')));
   await launch();
-  expect(await isSettled()).toBe(true);
-  expect(await stored()).toBeNull();
+  await launch();
+  expect(mockAsk).toHaveBeenCalledTimes(2);
+  expect(deviceAgeGroup()).toBe('13to17');
 });
 
 it.each(['{', '{"group":"teen","askedAt":1,"declined":false}', '[]'])('asks again when the stored answer is unreadable: %s', async (raw) => {

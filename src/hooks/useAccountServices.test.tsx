@@ -8,7 +8,8 @@ import * as Effect from "effect/Effect";
 
 import { emailKnown } from "@/lib/api/email-subscriptions-api";
 import { useAccountServices } from "@/hooks/useAccountServices";
-import { accountAgeConfirmed, resetKnownAgeForTests } from "@/lib/known-age";
+import { accountAgeConfirmed } from "@/lib/known-age";
+import { forgetKnownAge } from "@/test-support/known-age";
 import { policyAgreementKnown, recordPremiumIntent, resetPremiumIntentState } from "@/lib/premium-intent";
 import { deferred, flushEffects } from "@/test-support/async";
 import { itemAt } from "@/test-support/checked-access";
@@ -74,7 +75,7 @@ beforeEach(async () => {
   jest.clearAllMocks();
   await AsyncStorage.clear();
   jest.mocked(emailKnown).mockReturnValue(Effect.succeed(false));
-  resetKnownAgeForTests();
+  forgetKnownAge();
   accountAgeConfirmed(ANA.id, null);
   resetPremiumIntentState();
   policyAgreementKnown(ANA.id, false);
@@ -129,7 +130,7 @@ describe("following the signed-in account", () => {
   });
 
   it("holds the email until the server has said the account's age group, and nothing else", async () => {
-    resetKnownAgeForTests();
+    forgetKnownAge();
     await show(ANA);
     expect(mockCalls).toEqual(["purchases login", "purchases email", "push login", "push tag"]);
     expect(linkedIds()).toEqual(["push_ana"]);

@@ -7,8 +7,8 @@ type AccountAge = { userId: string; group: MinorAgeGroup | null };
 
 let device: AgeGroup | null = null;
 let account: AccountAge | null = null;
-let settled = Deferred.makeUnsafe<void>();
-let confirmed = new Map<string, Deferred.Deferred<void>>();
+const settled = Deferred.makeUnsafe<void>();
+const confirmed = new Map<string, Deferred.Deferred<void>>();
 const listeners = new Set<() => void>();
 
 const changed = () => {
@@ -62,12 +62,4 @@ export function signedInAccountIs(userId: string | null): void {
   confirmed.delete(account.userId);
   account = null;
   changed();
-}
-
-export function resetKnownAgeForTests(): void {
-  device = null;
-  account = null;
-  settled = Deferred.makeUnsafe<void>();
-  confirmed = new Map();
-  listeners.clear();
 }

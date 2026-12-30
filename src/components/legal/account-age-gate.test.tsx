@@ -3,7 +3,8 @@ import { Alert, Text } from "react-native";
 import { act, type ReactTestRenderer } from "react-test-renderer";
 
 import { AccountAgeGate } from "@/components/legal/AccountAgeGate";
-import { accountAgeKnown, deviceAgeKnown, resetKnownAgeForTests } from "@/lib/known-age";
+import { accountAgeKnown, deviceAgeKnown } from "@/lib/known-age";
+import { forgetKnownAge } from "@/test-support/known-age";
 
 import { flushEffects } from "@/test-support/async";
 import { readFromProject } from "@/test-support/project-files";
@@ -38,7 +39,7 @@ const press = async (testID: string) => {
 
 beforeEach(() => {
   jest.clearAllMocks();
-  resetKnownAgeForTests();
+  forgetKnownAge();
   mockClerk.user = { id: "ana" };
   mockPathname = "/";
 });

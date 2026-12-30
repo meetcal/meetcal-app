@@ -4,7 +4,8 @@ import AuthRoutesLayout from "@/app/(auth)/_layout";
 import { setItemAsync } from "expo-secure-store";
 import { authSignedOut } from "@/lib/authCache";
 import { cacheAuthState, clearAuthCache } from "@/test-support/promised-auth";
-import { deviceAgeKnown, resetKnownAgeForTests } from "@/lib/known-age";
+import { deviceAgeKnown } from "@/lib/known-age";
+import { forgetKnownAge } from "@/test-support/known-age";
 import { ACCOUNT_AGE_TITLE, OPEN_TO_EVERYONE } from "@/lib/under-13-copy";
 import { watchNetworkStatus } from "@/lib/networkUtils";
 import {
@@ -88,7 +89,7 @@ describe("sign-in return path", () => {
   beforeEach(async () => {
     await clearAuthCache();
     resetPremiumIntentState();
-    resetKnownAgeForTests();
+    forgetKnownAge();
     policyAgreementKnown("user_1", false);
     jest.clearAllMocks();
     jest.spyOn(console, "log").mockImplementation(() => {});

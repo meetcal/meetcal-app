@@ -4,7 +4,8 @@ import { Switch, Text } from "react-native";
 import { act } from "react-test-renderer";
 
 import { AnalyticsSetting } from "@/components/profile/AnalyticsSetting";
-import { deviceAgeKnown, resetKnownAgeForTests } from "@/lib/known-age";
+import { deviceAgeKnown } from "@/lib/known-age";
+import { forgetKnownAge } from "@/test-support/known-age";
 import { showToast } from "@/lib/toast";
 import { flushEffects } from "@/test-support/async";
 import { renderTree } from "@/test-support/render";
@@ -38,7 +39,7 @@ async function shown() {
 
 beforeEach(() => {
   mockShared = true;
-  resetKnownAgeForTests();
+  forgetKnownAge();
 });
 
 it("labels the analytics switch in a single line of copy", async () => {

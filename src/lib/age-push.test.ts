@@ -2,7 +2,8 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { OneSignal } from 'react-native-onesignal';
 
 import { PUSH_OFF_FOR_AGE_KEY, pushFollowsAge } from '@/lib/age-push';
-import { accountAgeKnown, deviceAgeKnown, deviceAgeSettled, resetKnownAgeForTests } from '@/lib/known-age';
+import { accountAgeKnown, deviceAgeKnown, deviceAgeSettled } from '@/lib/known-age';
+import { forgetKnownAge } from '@/test-support/known-age';
 import { promised } from '@/test-support/promising';
 
 jest.mock('react-native-onesignal', () => ({
@@ -14,7 +15,7 @@ const { optIn, optOut } = OneSignal.User.pushSubscription;
 beforeEach(async () => {
   await AsyncStorage.clear();
   jest.clearAllMocks();
-  resetKnownAgeForTests();
+  forgetKnownAge();
   deviceAgeSettled();
 });
 
