@@ -115,5 +115,5 @@ export function paywallRouteFor(intent: PremiumIntent) {
   return {
     pathname: PAYWALL_PATH,
     params: { from: intent.from, feature: intent.feature },
-  };
+  } as const;
 }
