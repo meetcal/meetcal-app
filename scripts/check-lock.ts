@@ -6,7 +6,9 @@ import { elsewhereCommand, REFUSED_ELSEWHERE_EXIT_CODE, stationCommand } from '.
 import { exitStatusOf, NOT_STARTED_EXIT_CODE, SIGNAL_EXIT_CODES } from './check/exit-status';
 import { acquireLock, defaultLockPath, processStartTime, recordChildPid, releaseLock, sweepLeftovers, type LockOwner } from './check/lock';
 
-const LOCAL_WAIT_MS = Number(process.env.MEETCAL_CHECK_LOCAL_WAIT_MS ?? 180_000);
+const DEFAULT_LOCAL_WAIT_MS = 180_000;
+const requestedWaitMs = Number(process.env.MEETCAL_CHECK_LOCAL_WAIT_MS ?? DEFAULT_LOCAL_WAIT_MS);
+const LOCAL_WAIT_MS = Number.isFinite(requestedWaitMs) ? requestedWaitMs : DEFAULT_LOCAL_WAIT_MS;
 
 const ENV_WITHOUT_LOCK_SETTINGS: NodeJS.ProcessEnv = { ...process.env, MEETCAL_CHECK_LOCAL_WAIT_MS: undefined, MEETCAL_CHECK_LOCK_PATH: undefined };
 
