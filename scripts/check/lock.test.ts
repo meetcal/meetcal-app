@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import {
   LOCK_NAME,
   acquireLock,
+  joinQueue,
   isOwnerAlive,
   isProcessAlive,
   processStartTime,
@@ -142,6 +143,19 @@ describe('sweepLeftovers', () => {
     utimesSync(unrelated, twoHoursAgo, twoHoursAgo);
     sweepLeftovers(lockPath);
     expect(readdirSync(directory).sort()).toEqual([`${LOCK_NAME}.staging-y`, 'other.stale-z']);
+  });
+});
+
+describe('joinQueue', () => {
+  it('counts the live checks already waiting and forgets those that left or died', () => {
+    const isAlive = (pid: number) => pid !== 3;
+    expect(joinQueue(lockPath, 1, isAlive).ahead).toBe(0);
+    const second = joinQueue(lockPath, 2, isAlive);
+    joinQueue(lockPath, 3, isAlive);
+    expect(second.ahead).toBe(1);
+    second.leave();
+    expect(joinQueue(lockPath, 4, isAlive).ahead).toBe(1);
+    expect(readdirSync(directory).filter((name) => name.includes('.waiting-'))).toHaveLength(2);
   });
 });
 

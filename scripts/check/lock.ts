@@ -167,6 +167,19 @@ export const sweepLeftovers = (lockPath: string, nowMs = Date.now()): void => {
   }
 };
 
+export const joinQueue = (lockPath: string, pid = process.pid, isAlive: (pid: number) => boolean = isProcessAlive) => {
+  const prefix = `${basename(lockPath)}.waiting-`;
+  const directory = dirname(lockPath);
+  let ahead = 0;
+  for (const name of readdirSync(directory).filter((entry) => entry.startsWith(prefix))) {
+    if (isAlive(Number(name.slice(prefix.length)))) ahead += 1;
+    else rmSync(join(directory, name), { force: true });
+  }
+  const place = join(directory, `${prefix}${pid}`);
+  writeFileSync(place, '');
+  return { ahead, leave: () => rmSync(place, { force: true }) };
+};
+
 const describeOwner = (owner: LockOwner | undefined, nowMs: number) => {
   if (!owner) return 'another checkout';
   const minutes = Math.floor((nowMs - owner.startedAtMs) / 60_000);

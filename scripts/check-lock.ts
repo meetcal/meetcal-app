@@ -3,9 +3,9 @@ import { randomUUID } from 'node:crypto';
 
 import { elsewhereCommand, REFUSED_ELSEWHERE_EXIT_CODE, stationCommand } from './check/agent-station';
 import { exitStatusOf, NOT_STARTED_EXIT_CODE, SIGNAL_EXIT_CODES } from './check/exit-status';
-import { acquireLock, defaultLockPath, processStartTime, recordChildPid, releaseLock, sweepLeftovers, type LockOwner } from './check/lock';
+import { acquireLock, defaultLockPath, joinQueue, processStartTime, recordChildPid, releaseLock, sweepLeftovers, type LockOwner } from './check/lock';
 
-const LOCAL_WAIT_MS = Number(process.env.MEETCAL_CHECK_LOCAL_WAIT_MS ?? 60_000);
+const LOCAL_WAIT_MS = Number(process.env.MEETCAL_CHECK_LOCAL_WAIT_MS ?? 180_000);
 
 async function main(): Promise<void> {
   const station = stationCommand(process.argv.slice(2));
@@ -43,7 +43,9 @@ async function main(): Promise<void> {
       child.on('exit', (code, signal) => resolve(exitStatusOf(code, signal)));
     });
 
-  if (!(await acquireLock(lockPath, owner, { maxWaitMs: LOCAL_WAIT_MS }))) {
+  const queue = joinQueue(lockPath);
+  process.on('exit', queue.leave);
+  if (!(await acquireLock(lockPath, owner, { maxWaitMs: queue.ahead > 0 ? 0 : LOCAL_WAIT_MS }))) {
     const [binary, ...elsewhereArgs] = elsewhereCommand(station) ?? [];
     if (binary !== undefined) {
       const code = await run(binary, elsewhereArgs);
@@ -52,6 +54,7 @@ async function main(): Promise<void> {
     }
     await acquireLock(lockPath, owner);
   }
+  queue.leave();
   process.on('exit', () => releaseLock(lockPath, owner));
   process.exit(await run(program, args, (pid) => recordChildPid(lockPath, owner, pid)));
 }
