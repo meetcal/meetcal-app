@@ -365,6 +365,21 @@ describe('check-lock command', () => {
     expect(readLockOwner(lockPath)?.token).toBe('holder');
   });
 
+  it('takes the next place once it frees up when a refused check has to wait here', async () => {
+    const env = { ...fakeStationEnv({}), MEETCAL_CHECK_LOCAL_WAIT_MS: '0' };
+    const other = owner(process.pid, 'next in line');
+    tryAcquireLock(lockPath, owner(process.pid, 'holder'));
+    tryAcquireLock(nextPath(), other);
+    const child = spawn('bun', command, { env, stdio: 'ignore' });
+    const exited = new Promise((resolve) => child.on('exit', (code) => resolve(code)));
+    await waitUntil(() => logged() === 1);
+    releaseLock(nextPath(), other);
+    await waitUntil(() => readLockOwner(nextPath())?.pid === child.pid);
+    releaseLock(lockPath, owner(process.pid, 'holder'));
+    expect(await exited).toBe(3);
+    expect(leftovers()).toEqual([]);
+  }, 20_000);
+
   it('stops when cancelled just as the other host refuses', () => {
     const env = { ...fakeStationEnv({ elsewhere: 'kill -TERM $PPID; exit 75' }), MEETCAL_CHECK_LOCAL_WAIT_MS: '0' };
     tryAcquireLock(lockPath, owner(process.pid, 'holder'));

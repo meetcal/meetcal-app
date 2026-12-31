@@ -1,5 +1,6 @@
 import { spawn, type ChildProcess } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
+import { setTimeout as sleep } from 'node:timers/promises';
 
 import { elsewhereCommand, REFUSED_ELSEWHERE_EXIT_CODE, stationCommand } from './check/agent-station';
 import { exitStatusOf, NOT_STARTED_EXIT_CODE, SIGNAL_EXIT_CODES } from './check/exit-status';
@@ -63,9 +64,13 @@ async function main(): Promise<void> {
       if (code !== REFUSED_ELSEWHERE_EXIT_CODE) process.exit(code);
       if (stopped) process.exit(SIGNAL_EXIT_CODES[stopped as keyof typeof SIGNAL_EXIT_CODES]);
       child = undefined;
-      await takeNextPlace();
     }
-    await acquireLock(lockPath, owner);
+    await acquireLock(lockPath, owner, {
+      sleep: async (ms) => {
+        await takeNextPlace();
+        await sleep(ms);
+      },
+    });
   }
   leaveNextPlace();
   process.on('exit', () => releaseLock(lockPath, owner));
