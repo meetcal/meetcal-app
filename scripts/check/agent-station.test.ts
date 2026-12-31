@@ -22,10 +22,12 @@ describe('workstation checks', () => {
     expect(stationCommand([...verify, '--plan'], {}, installed)[0]).toBe(installed());
   });
 
-  it('asks another host only through Station', () => {
-    expect(elsewhereCommand(stationCommand(verify, {}, installed))).toEqual([installed(), 'run', '--elsewhere', '--profile', 'build', '--name', 'meetcal', '--', ...verify]);
-    expect(elsewhereCommand(['bun', 'run', 'test:ci'])).toBeNull();
-    expect(elsewhereCommand([])).toBeNull();
+  it('asks another host only through a Station that can move checks', () => {
+    const station = stationCommand(verify, {}, installed);
+    expect(elsewhereCommand(station, () => true)).toEqual([installed(), 'run', '--elsewhere', '--profile', 'build', '--name', 'meetcal', '--', ...verify]);
+    expect(elsewhereCommand(station, () => false)).toBeNull();
+    expect(elsewhereCommand(['bun', 'run', 'test:ci'], () => true)).toBeNull();
+    expect(elsewhereCommand([], () => true)).toBeNull();
   });
 
   it('limits full, coverage and fuzz workers in a lease and respects explicit Jest options', () => {

@@ -1,3 +1,4 @@
+import { spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { basename, delimiter, join } from 'node:path';
 
@@ -35,9 +36,15 @@ export const stationCommand = (
 
 export const REFUSED_ELSEWHERE_EXIT_CODE = 75;
 
-export const elsewhereCommand = (station: readonly string[]): string[] | null => {
+const stationMovesChecks = (binary: string) => {
+  const help = spawnSync(binary, ['run', '--help'], { encoding: 'utf8' });
+  return help.status === 0 && help.stdout.includes('--elsewhere');
+};
+
+export const elsewhereCommand = (station: readonly string[], movesChecks: (binary: string) => boolean = stationMovesChecks): string[] | null => {
   const [binary, run, ...options] = station;
-  return binary !== undefined && basename(binary) === 'agent-station' && run === 'run' ? [binary, run, '--elsewhere', ...options] : null;
+  if (binary === undefined || basename(binary) !== 'agent-station' || run !== 'run' || !movesChecks(binary)) return null;
+  return [binary, run, '--elsewhere', ...options];
 };
 
 export const verificationConcurrency = (env: Record<string, string | undefined>, fallback = 3) => {

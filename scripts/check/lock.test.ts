@@ -255,24 +255,34 @@ describe('check-lock command', () => {
     expect(existsSync(lockPath)).toBe(false);
   });
 
+  const deadPid = () => spawnSync('true').pid;
+
   it.each([
-    ['runs on another host while a live check holds the lock, and keeps that result', 5, 5, 'elsewhere'],
-    ['waits for the lock when no other host has room', 75, 3, 'elsewhere here'],
-  ])('%s', (_, elsewhere, expected, ran) => {
+    { name: 'runs on another host while a live check holds the lock, and keeps that result', help: '--elsewhere', elsewhere: 5, holderPid: () => process.pid, status: 5, ran: 'elsewhere' },
+    { name: 'waits for the lock when no other host has room', help: '--elsewhere', elsewhere: 75, holderPid: () => process.pid, status: 3, ran: 'elsewhere here' },
+    { name: 'waits for the lock when Station cannot move checks', help: '', elsewhere: 2, holderPid: () => process.pid, status: 3, ran: ' here' },
+    { name: 'runs here when the lock belongs to a finished check', help: '--elsewhere', elsewhere: 5, holderPid: deadPid, status: 3, ran: ' here' },
+  ])('$name', ({ help, elsewhere, holderPid, status, ran }) => {
     const bin = join(directory, 'bin');
     const log = join(directory, 'log');
     mkdirSync(bin);
+    const freeLockAfter = help && elsewhere !== 75 ? 'false' : 'true';
     writeFileSync(
       join(bin, 'agent-station'),
-      `#!/bin/sh\nif [ "$2" = --elsewhere ]; then printf 'elsewhere' >> "$LOG"; [ ${elsewhere} != 75 ] || rm -r "$MEETCAL_CHECK_LOCK_PATH"; exit ${elsewhere}; fi\nprintf ' here' >> "$LOG"; exit 3\n`,
+      [
+        '#!/bin/sh',
+        'free() { [ "$FREE" = false ] || rm -rf "$MEETCAL_CHECK_LOCK_PATH"; }',
+        `if [ "$2" = --help ]; then echo "${help}"; [ -n "${help}" ] || free; exit 0; fi`,
+        `if [ "$2" = --elsewhere ]; then printf 'elsewhere' >> "$LOG"; free; exit ${elsewhere}; fi`,
+        `printf ' here' >> "$LOG"; exit 3`,
+      ].join('\n'),
       { mode: 0o755 },
     );
-    const holder = { pid: process.pid, pidStartedAt: processStartTime(process.pid), worktree: '/elsewhere', startedAtMs: Date.now(), token: 'holder' };
-    expect(tryAcquireLock(lockPath, holder).acquired).toBe(true);
+    expect(tryAcquireLock(lockPath, owner(holderPid(), 'holder')).acquired).toBe(true);
     const result = spawnSync('bun', [join(__dirname, '..', 'check-lock.ts'), 'bun', 'scripts/verify.ts'], {
-      env: { ...process.env, CI: '', AGENT_LEASE_DIR: '', ATLAS_CHECK_LOCK_TOKEN: '', PATH: `${bin}:${process.env.PATH}`, LOG: log, MEETCAL_CHECK_LOCK_PATH: lockPath },
+      env: { ...process.env, CI: '', AGENT_LEASE_DIR: '', ATLAS_CHECK_LOCK_TOKEN: '', FREE: freeLockAfter, PATH: `${bin}:${process.env.PATH}`, LOG: log, MEETCAL_CHECK_LOCK_PATH: lockPath },
     });
-    expect(result.status).toBe(expected);
+    expect(result.status).toBe(status);
     expect(readFileSync(log, 'utf8')).toBe(ran);
   });
 });
