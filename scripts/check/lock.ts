@@ -167,34 +167,6 @@ export const sweepLeftovers = (lockPath: string, nowMs = Date.now()): void => {
   }
 };
 
-const readQueuePlace = (path: string): { joinedMs: number; pidStartedAt?: string } | undefined => {
-  try {
-    return { joinedMs: statSync(path).mtimeMs, pidStartedAt: readFileSync(path, 'utf8') || undefined };
-  } catch (error) {
-    if (isErrorCode(error, ['ENOENT'])) return undefined;
-    throw error;
-  }
-};
-
-export const joinQueue = (lockPath: string, { pid, pidStartedAt }: Pick<LockOwner, 'pid' | 'pidStartedAt'>, isAlive = isProcessAlive) => {
-  const prefix = `${basename(lockPath)}.waiting-`;
-  const directory = dirname(lockPath);
-  const ownName = `${prefix}${pid}`;
-  const ownPath = join(directory, ownName);
-  writeFileSync(ownPath, pidStartedAt ?? '');
-  const joinedMs = statSync(ownPath).mtimeMs;
-  let ahead = 0;
-  for (const name of readdirSync(directory)) {
-    if (!name.startsWith(prefix) || name === ownName) continue;
-    const path = join(directory, name);
-    const place = readQueuePlace(path);
-    if (!place) continue;
-    if (!isAlive(Number(name.slice(prefix.length)), place.pidStartedAt)) rmSync(path, { force: true });
-    else if (place.joinedMs <= joinedMs) ahead += 1;
-  }
-  return { ahead, leave: () => rmSync(ownPath, { force: true }) };
-};
-
 const describeOwner = (owner: LockOwner | undefined, nowMs: number) => {
   if (!owner) return 'another checkout';
   const minutes = Math.floor((nowMs - owner.startedAtMs) / 60_000);

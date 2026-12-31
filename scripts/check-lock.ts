@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 
 import { elsewhereCommand, REFUSED_ELSEWHERE_EXIT_CODE, stationCommand } from './check/agent-station';
 import { exitStatusOf, NOT_STARTED_EXIT_CODE, SIGNAL_EXIT_CODES } from './check/exit-status';
-import { acquireLock, defaultLockPath, joinQueue, processStartTime, recordChildPid, releaseLock, sweepLeftovers, type LockOwner } from './check/lock';
+import { acquireLock, defaultLockPath, processStartTime, recordChildPid, releaseLock, sweepLeftovers, type LockOwner } from './check/lock';
 
 const LOCAL_WAIT_MS = Number(process.env.MEETCAL_CHECK_LOCAL_WAIT_MS ?? 180_000);
 
@@ -35,7 +35,9 @@ async function main(): Promise<void> {
     });
   }
 
+  const nextPath = `${lockPath}.next`;
   sweepLeftovers(lockPath);
+  sweepLeftovers(nextPath);
   const run = (command: string, commandArgs: readonly string[], { env, started }: { env?: NodeJS.ProcessEnv; started?: (pid: number) => void } = {}): Promise<number> =>
     new Promise((resolve) => {
       child = spawn(command, commandArgs, { stdio: 'inherit', env });
@@ -47,21 +49,23 @@ async function main(): Promise<void> {
       child.on('exit', (code, signal) => resolve(exitStatusOf(code, signal)));
     });
 
-  let queue = joinQueue(lockPath, owner);
-  process.on('exit', () => queue.leave());
-  if (!(await acquireLock(lockPath, owner, { maxWaitMs: queue.ahead > 0 ? 0 : LOCAL_WAIT_MS }))) {
+  const takeNextPlace = () => acquireLock(nextPath, owner, { maxWaitMs: 0 });
+  const leaveNextPlace = () => releaseLock(nextPath, owner);
+  process.on('exit', leaveNextPlace);
+  const isNext = await takeNextPlace();
+  if (!(await acquireLock(lockPath, owner, { maxWaitMs: isNext ? LOCAL_WAIT_MS : 0 }))) {
     const [binary, ...elsewhereArgs] = elsewhereCommand(station) ?? [];
     if (binary !== undefined) {
-      queue.leave();
+      leaveNextPlace();
       const code = await run(binary, elsewhereArgs, { env: ENV_WITHOUT_LOCK_SETTINGS });
       if (code !== REFUSED_ELSEWHERE_EXIT_CODE) process.exit(code);
       if (stopped) process.exit(SIGNAL_EXIT_CODES[stopped as keyof typeof SIGNAL_EXIT_CODES]);
       child = undefined;
-      queue = joinQueue(lockPath, owner);
+      await takeNextPlace();
     }
     await acquireLock(lockPath, owner);
   }
-  queue.leave();
+  leaveNextPlace();
   process.on('exit', () => releaseLock(lockPath, owner));
   process.exit(await run(program, args, { started: (pid) => recordChildPid(lockPath, owner, pid) }));
 }
