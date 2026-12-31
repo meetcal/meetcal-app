@@ -1,4 +1,4 @@
-import { checkProfile, stationCommand, verificationConcurrency } from './agent-station';
+import { checkProfile, elsewhereCommand, stationCommand, verificationConcurrency } from './agent-station';
 
 const verify = ['bun', 'scripts/verify.ts'];
 const installed = () => '/bin/agent-station';
@@ -20,6 +20,14 @@ describe('workstation checks', () => {
     const plan = ['bun', 'scripts/check.ts', '--plan'];
     expect(stationCommand(plan, {}, installed)).toEqual(plan);
     expect(stationCommand([...verify, '--plan'], {}, installed)[0]).toBe(installed());
+  });
+
+  it('asks another host only through a Station that can move checks', () => {
+    const station = stationCommand(verify, {}, installed);
+    expect(elsewhereCommand(station, () => true)).toEqual([installed(), 'run', '--elsewhere', '--profile', 'build', '--name', 'meetcal', '--', ...verify]);
+    expect(elsewhereCommand(station, () => false)).toBeNull();
+    expect(elsewhereCommand(['bun', 'run', 'test:ci'], () => true)).toBeNull();
+    expect(elsewhereCommand([], () => true)).toBeNull();
   });
 
   it('limits full, coverage and fuzz workers in a lease and respects explicit Jest options', () => {

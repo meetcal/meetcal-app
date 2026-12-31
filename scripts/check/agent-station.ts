@@ -1,5 +1,6 @@
+import { spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { delimiter, join } from 'node:path';
+import { basename, delimiter, join } from 'node:path';
 
 const installedStation = () =>
   process.env.PATH?.split(delimiter).filter(Boolean).map((dir) => join(dir, 'agent-station')).find((path) => existsSync(path)) ?? null;
@@ -31,6 +32,19 @@ export const stationCommand = (
   }
   const binary = locate();
   return binary ? [binary, 'run', '--profile', checkProfile(command), '--name', 'meetcal', '--', ...budgetJest(command, 1)] : command;
+};
+
+export const REFUSED_ELSEWHERE_EXIT_CODE = 75;
+
+const stationMovesChecks = (binary: string) => {
+  const help = spawnSync(binary, ['run', '--help'], { encoding: 'utf8' });
+  return help.status === 0 && help.stdout.includes('--elsewhere');
+};
+
+export const elsewhereCommand = (station: readonly string[], movesChecks: (binary: string) => boolean = stationMovesChecks): string[] | null => {
+  const [binary, run, ...options] = station;
+  if (binary === undefined || basename(binary) !== 'agent-station' || run !== 'run' || !movesChecks(binary)) return null;
+  return [binary, run, '--elsewhere', ...options];
 };
 
 export const verificationConcurrency = (env: Record<string, string | undefined>, fallback = 3) => {

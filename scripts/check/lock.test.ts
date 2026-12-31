@@ -1,5 +1,5 @@
-import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { spawn, spawnSync } from 'node:child_process';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -189,6 +189,24 @@ describe('acquireLock', () => {
     expect(readLockOwner(lockPath)?.token).toBe('next');
   });
 
+  it('gives up after the longest wait and leaves the lock with its owner', async () => {
+    tryAcquireLock(lockPath, owner(1, 'busy'));
+    let nowMs = 0;
+    const clock = jest.spyOn(Date, 'now').mockImplementation(() => nowMs);
+    const acquired = await acquireLock(lockPath, owner(2, 'next'), {
+      isAlive: () => true,
+      maxWaitMs: 60_000,
+      report: () => {},
+      sleep: async (ms) => {
+        nowMs += ms;
+      },
+    });
+    clock.mockRestore();
+    expect(acquired).toBe(false);
+    expect(nowMs).toBeGreaterThanOrEqual(60_000);
+    expect(readLockOwner(lockPath)?.token).toBe('busy');
+  });
+
   it('takes over a lock from its own worktree whose holder has exited', async () => {
     tryAcquireLock(lockPath, owner(1, 'busy'));
     await acquireLock(lockPath, { ...owner(2, 'next'), worktree: '/work/busy' }, {
@@ -253,5 +271,119 @@ describe('check-lock command', () => {
     });
     expect(result.status).toBe(7);
     expect(existsSync(lockPath)).toBe(false);
+  });
+
+  const command = [join(__dirname, '..', 'check-lock.ts'), 'bun', 'scripts/verify.ts'];
+  const deadPid = () => spawnSync('true').pid;
+  const nextPath = () => `${lockPath}.next`;
+  const leftovers = () => readdirSync(directory).filter((name) => name.includes('.next'));
+
+  const fakeStationEnv = ({ help = '--elsewhere', elsewhere = 'exit 75', here = 'exit 3' }) => {
+    const bin = join(directory, 'bin');
+    mkdirSync(bin);
+    writeFileSync(
+      join(bin, 'agent-station'),
+      [
+        '#!/bin/sh',
+        'phase() { echo "$1" "$([ -e "$LOCK.next" ] && echo 1 || echo 0)" >> "$LOG"; }',
+        `if [ "$2" = --help ]; then echo "${help}"; ${help ? '' : 'rm -rf "$LOCK";'} exit 0; fi`,
+        `if [ "$2" = --elsewhere ]; then phase elsewhere; ${elsewhere}; fi`,
+        `phase here; ${here}`,
+      ].join('\n'),
+      { mode: 0o755 },
+    );
+    return { ...process.env, MEETCAL_CHECK_LOCAL_WAIT_MS: undefined, CI: '', AGENT_LEASE_DIR: '', ATLAS_CHECK_LOCK_TOKEN: '', LOCK: lockPath, LOG: join(directory, 'log'), MEETCAL_CHECK_LOCK_PATH: lockPath, PATH: `${bin}:${process.env.PATH}` };
+  };
+  const phases = () => readFileSync(join(directory, 'log'), 'utf8').trim().split('\n');
+  const free = 'rm -rf "$LOCK"';
+
+  it.each([
+    { name: 'runs on another host while a live check holds the lock, and keeps that result', options: { elsewhere: 'exit 5' }, holderPid: () => process.pid, status: 5, ran: ['elsewhere 0'] },
+    { name: 'waits for the lock when no other host has room', options: { elsewhere: `${free}; exit 75` }, holderPid: () => process.pid, status: 3, ran: ['elsewhere 0', 'here 0'] },
+    { name: 'waits for the lock when Station cannot move checks', options: { help: '' }, holderPid: () => process.pid, status: 3, ran: ['here 0'] },
+    { name: 'runs here when the lock belongs to a finished check', options: { elsewhere: 'exit 5' }, holderPid: deadPid, status: 3, ran: ['here 0'] },
+  ])('$name', ({ options, holderPid, status, ran }) => {
+    const env = { ...fakeStationEnv(options), MEETCAL_CHECK_LOCAL_WAIT_MS: '0' };
+    expect(tryAcquireLock(lockPath, owner(holderPid(), 'holder')).acquired).toBe(true);
+    expect(spawnSync('bun', command, { env }).status).toBe(status);
+    expect(phases()).toEqual(ran);
+    expect(leftovers()).toEqual([]);
+  });
+
+  it('moves at once when another check already waits, without passing on its own settings', () => {
+    const env = fakeStationEnv({ elsewhere: 'exit "${MEETCAL_CHECK_LOCK_PATH:+9}5"' });
+    tryAcquireLock(lockPath, owner(process.pid, 'holder'));
+    tryAcquireLock(nextPath(), owner(process.pid, 'next in line'));
+    expect(spawnSync('bun', command, { env, timeout: 20_000 }).status).toBe(5);
+    expect(phases()).toEqual(['elsewhere 1']);
+  });
+
+  it('takes the next place over from a check that died waiting', () => {
+    const env = { ...fakeStationEnv({ elsewhere: 'exit 5', here: 'exit 3' }), MEETCAL_CHECK_LOCAL_WAIT_MS: '1500' };
+    tryAcquireLock(lockPath, owner(process.pid, 'holder'));
+    tryAcquireLock(nextPath(), owner(deadPid(), 'died waiting'));
+    const startedMs = Date.now();
+    expect(spawnSync('bun', command, { env, timeout: 20_000 }).status).toBe(5);
+    expect(Date.now() - startedMs).toBeGreaterThanOrEqual(1500);
+    expect(leftovers()).toEqual([]);
+  });
+
+  it('runs here when the lock is free, even while another check holds the next place', () => {
+    const env = fakeStationEnv({ elsewhere: 'exit 5', here: 'exit 3' });
+    tryAcquireLock(nextPath(), owner(process.pid, 'about to run'));
+    expect(spawnSync('bun', command, { env, timeout: 20_000 }).status).toBe(3);
+    expect(readLockOwner(nextPath())?.token).toBe('about to run');
+  });
+
+  it('repairs an unreadable next place even when it may not wait', async () => {
+    mkdirSync(nextPath());
+    writeFileSync(join(nextPath(), 'owner.json'), '');
+    const taken = await acquireLock(nextPath(), owner(process.pid, 'next in line'), { maxWaitMs: 0, report: () => {}, sleep: async () => {} });
+    expect(taken).toBe(true);
+    expect(readLockOwner(nextPath())?.token).toBe('next in line');
+  });
+
+  const waitUntil = async (ready: () => boolean) => {
+    for (let tries = 0; !ready() && tries < 400; tries += 1) await new Promise((resolve) => setTimeout(resolve, 25));
+    expect(ready()).toBe(true);
+  };
+  const logged = () => (existsSync(join(directory, 'log')) ? phases().length : 0);
+
+  it.each([
+    { phase: 'its first wait', options: {}, waitMs: '60000', ready: () => existsSync(nextPath()) },
+    { phase: 'the call to another host', options: { elsewhere: 'exec sleep 30' }, waitMs: '0', ready: () => logged() === 1 },
+    { phase: 'its second wait', options: {}, waitMs: '0', ready: () => logged() === 1 && existsSync(nextPath()) },
+  ])('stops when cancelled during $phase and leaves no mark', async ({ options, waitMs, ready }) => {
+    const env = { ...fakeStationEnv(options), MEETCAL_CHECK_LOCAL_WAIT_MS: waitMs };
+    tryAcquireLock(lockPath, owner(process.pid, 'holder'));
+    const child = spawn('bun', command, { env, stdio: 'ignore' });
+    const exited = new Promise((resolve) => child.on('exit', (code) => resolve(code)));
+    await waitUntil(ready);
+    child.kill('SIGTERM');
+    expect(await exited).toBe(143);
+    expect(leftovers()).toEqual([]);
+    expect(readLockOwner(lockPath)?.token).toBe('holder');
+  });
+
+  it('takes the next place once it frees up when a refused check has to wait here', async () => {
+    const env = { ...fakeStationEnv({}), MEETCAL_CHECK_LOCAL_WAIT_MS: '0' };
+    const other = owner(process.pid, 'next in line');
+    tryAcquireLock(lockPath, owner(process.pid, 'holder'));
+    tryAcquireLock(nextPath(), other);
+    const child = spawn('bun', command, { env, stdio: 'ignore' });
+    const exited = new Promise((resolve) => child.on('exit', (code) => resolve(code)));
+    await waitUntil(() => logged() === 1);
+    releaseLock(nextPath(), other);
+    await waitUntil(() => readLockOwner(nextPath())?.pid === child.pid);
+    releaseLock(lockPath, owner(process.pid, 'holder'));
+    expect(await exited).toBe(3);
+    expect(leftovers()).toEqual([]);
+  }, 20_000);
+
+  it('stops when cancelled just as the other host refuses', () => {
+    const env = { ...fakeStationEnv({ elsewhere: 'kill -TERM $PPID; exit 75' }), MEETCAL_CHECK_LOCAL_WAIT_MS: '0' };
+    tryAcquireLock(lockPath, owner(process.pid, 'holder'));
+    expect(spawnSync('bun', command, { env, timeout: 20_000, killSignal: 'SIGKILL' }).status).toBe(143);
+    expect(phases()).toEqual(['elsewhere 0']);
   });
 });
