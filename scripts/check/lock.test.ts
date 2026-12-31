@@ -159,6 +159,24 @@ describe('joinQueue', () => {
     expect(join(5, 'now').ahead).toBe(1);
     expect(readdirSync(directory).filter((name) => name.includes('.waiting-'))).toHaveLength(2);
   });
+
+  it('takes its place before counting, so of two checks starting together the later one sees the earlier', () => {
+    const waiting = (pid: number) => `${lockPath}.waiting-${pid}`;
+    const aheadOfFirst = joinQueue(lockPath, { pid: 1 }, () => {
+      throw new Error('nobody else waits yet');
+    }).ahead;
+    let ownPlaceWasVisible = false;
+    writeFileSync(waiting(2), '');
+    const later = new Date(Date.now() + 60_000);
+    utimesSync(waiting(2), later, later);
+    const second = joinQueue(lockPath, { pid: 3 }, (pid) => {
+      if (pid === 1) ownPlaceWasVisible = existsSync(waiting(3));
+      return true;
+    });
+    expect(aheadOfFirst).toBe(0);
+    expect(ownPlaceWasVisible).toBe(true);
+    expect(second.ahead).toBe(1);
+  });
 });
 
 describe('acquireLock', () => {
