@@ -208,7 +208,7 @@ export const acquireLock = async (
       continue;
     }
     const nowMs = Date.now();
-    if (nowMs - startedMs >= maxWaitMs) return false;
+    if (attempt.owner !== undefined && nowMs - startedMs >= maxWaitMs) return false;
     if (nowMs - lastReportMs >= reportIntervalMs) {
       report(`Waiting for local checks in ${describeOwner(attempt.owner, nowMs)}`);
       lastReportMs = nowMs;

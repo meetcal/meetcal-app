@@ -328,6 +328,21 @@ describe('check-lock command', () => {
     expect(leftovers()).toEqual([]);
   });
 
+  it('runs here when the lock is free, even while another check holds the next place', () => {
+    const env = fakeStationEnv({ elsewhere: 'exit 5', here: 'exit 3' });
+    tryAcquireLock(nextPath(), owner(process.pid, 'about to run'));
+    expect(spawnSync('bun', command, { env, timeout: 20_000 }).status).toBe(3);
+    expect(readLockOwner(nextPath())?.token).toBe('about to run');
+  });
+
+  it('repairs an unreadable next place even when it may not wait', async () => {
+    mkdirSync(nextPath());
+    writeFileSync(join(nextPath(), 'owner.json'), '');
+    const taken = await acquireLock(nextPath(), owner(process.pid, 'next in line'), { maxWaitMs: 0, report: () => {}, sleep: async () => {} });
+    expect(taken).toBe(true);
+    expect(readLockOwner(nextPath())?.token).toBe('next in line');
+  });
+
   const waitUntil = async (ready: () => boolean) => {
     for (let tries = 0; !ready() && tries < 400; tries += 1) await new Promise((resolve) => setTimeout(resolve, 25));
     expect(ready()).toBe(true);

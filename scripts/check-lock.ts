@@ -52,8 +52,10 @@ async function main(): Promise<void> {
   const takeNextPlace = () => acquireLock(nextPath, owner, { maxWaitMs: 0 });
   const leaveNextPlace = () => releaseLock(nextPath, owner);
   process.on('exit', leaveNextPlace);
-  const isNext = await takeNextPlace();
-  if (!(await acquireLock(lockPath, owner, { maxWaitMs: isNext ? LOCAL_WAIT_MS : 0 }))) {
+  const acquired =
+    (await acquireLock(lockPath, owner, { maxWaitMs: 0 })) ||
+    ((await takeNextPlace()) && (await acquireLock(lockPath, owner, { maxWaitMs: LOCAL_WAIT_MS })));
+  if (!acquired) {
     const [binary, ...elsewhereArgs] = elsewhereCommand(station) ?? [];
     if (binary !== undefined) {
       leaveNextPlace();
