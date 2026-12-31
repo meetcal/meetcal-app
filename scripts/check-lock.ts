@@ -7,6 +7,8 @@ import { acquireLock, defaultLockPath, joinQueue, processStartTime, recordChildP
 
 const LOCAL_WAIT_MS = Number(process.env.MEETCAL_CHECK_LOCAL_WAIT_MS ?? 180_000);
 
+const ENV_WITHOUT_LOCK_SETTINGS: NodeJS.ProcessEnv = { ...process.env, MEETCAL_CHECK_LOCAL_WAIT_MS: undefined, MEETCAL_CHECK_LOCK_PATH: undefined };
+
 async function main(): Promise<void> {
   const station = stationCommand(process.argv.slice(2));
   const [program, ...args] = station;
@@ -24,17 +26,19 @@ async function main(): Promise<void> {
   };
 
   let child: ChildProcess | undefined;
+  let stopped: NodeJS.Signals | undefined;
   for (const signal of Object.keys(SIGNAL_EXIT_CODES) as NodeJS.Signals[]) {
     process.on(signal, () => {
+      stopped = signal;
       if (child) child.kill(signal);
       else process.exit(SIGNAL_EXIT_CODES[signal]);
     });
   }
 
   sweepLeftovers(lockPath);
-  const run = (command: string, commandArgs: readonly string[], started?: (pid: number) => void): Promise<number> =>
+  const run = (command: string, commandArgs: readonly string[], { env, started }: { env?: NodeJS.ProcessEnv; started?: (pid: number) => void } = {}): Promise<number> =>
     new Promise((resolve) => {
-      child = spawn(command, commandArgs, { stdio: 'inherit' });
+      child = spawn(command, commandArgs, { stdio: 'inherit', env });
       if (child.pid !== undefined) started?.(child.pid);
       child.on('error', (error) => {
         console.error(`local checks: could not start ${command}: ${error.message}`);
@@ -43,22 +47,23 @@ async function main(): Promise<void> {
       child.on('exit', (code, signal) => resolve(exitStatusOf(code, signal)));
     });
 
-  let queue = joinQueue(lockPath);
+  let queue = joinQueue(lockPath, owner);
   process.on('exit', () => queue.leave());
   if (!(await acquireLock(lockPath, owner, { maxWaitMs: queue.ahead > 0 ? 0 : LOCAL_WAIT_MS }))) {
     const [binary, ...elsewhereArgs] = elsewhereCommand(station) ?? [];
     if (binary !== undefined) {
       queue.leave();
-      const code = await run(binary, elsewhereArgs);
+      const code = await run(binary, elsewhereArgs, { env: ENV_WITHOUT_LOCK_SETTINGS });
       if (code !== REFUSED_ELSEWHERE_EXIT_CODE) process.exit(code);
+      if (stopped) process.exit(SIGNAL_EXIT_CODES[stopped as keyof typeof SIGNAL_EXIT_CODES]);
       child = undefined;
-      queue = joinQueue(lockPath);
+      queue = joinQueue(lockPath, owner);
     }
     await acquireLock(lockPath, owner);
   }
   queue.leave();
   process.on('exit', () => releaseLock(lockPath, owner));
-  process.exit(await run(program, args, (pid) => recordChildPid(lockPath, owner, pid)));
+  process.exit(await run(program, args, { started: (pid) => recordChildPid(lockPath, owner, pid) }));
 }
 
 void main();

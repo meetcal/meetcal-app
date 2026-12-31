@@ -1,4 +1,4 @@
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -148,13 +148,15 @@ describe('sweepLeftovers', () => {
 
 describe('joinQueue', () => {
   it('counts the live checks already waiting and forgets those that left or died', () => {
-    const isAlive = (pid: number) => pid !== 3;
-    expect(joinQueue(lockPath, 1, isAlive).ahead).toBe(0);
-    const second = joinQueue(lockPath, 2, isAlive);
-    joinQueue(lockPath, 3, isAlive);
+    const isAlive = (pid: number, startedAt?: string) => pid !== 3 && startedAt !== 'before the restart';
+    const join = (pid: number, pidStartedAt?: string) => joinQueue(lockPath, { pid, pidStartedAt }, isAlive);
+    expect(join(1).ahead).toBe(0);
+    const second = join(2);
+    join(3);
     expect(second.ahead).toBe(1);
     second.leave();
-    expect(joinQueue(lockPath, 4, isAlive).ahead).toBe(1);
+    expect(join(4, 'before the restart').ahead).toBe(1);
+    expect(join(5, 'now').ahead).toBe(1);
     expect(readdirSync(directory).filter((name) => name.includes('.waiting-'))).toHaveLength(2);
   });
 });
@@ -287,34 +289,76 @@ describe('check-lock command', () => {
     expect(existsSync(lockPath)).toBe(false);
   });
 
+  const command = [join(__dirname, '..', 'check-lock.ts'), 'bun', 'scripts/verify.ts'];
   const deadPid = () => spawnSync('true').pid;
+  const markers = () => readdirSync(directory).filter((name) => name.includes('.waiting-'));
 
-  it.each([
-    { name: 'runs on another host while a live check holds the lock, and keeps that result', help: '--elsewhere', elsewhere: 5, holderPid: () => process.pid, status: 5, ran: 'elsewhere' },
-    { name: 'waits for the lock when no other host has room', help: '--elsewhere', elsewhere: 75, holderPid: () => process.pid, status: 3, ran: 'elsewhere here' },
-    { name: 'waits for the lock when Station cannot move checks', help: '', elsewhere: 2, holderPid: () => process.pid, status: 3, ran: ' here' },
-    { name: 'runs here when the lock belongs to a finished check', help: '--elsewhere', elsewhere: 5, holderPid: deadPid, status: 3, ran: ' here' },
-  ])('$name', ({ help, elsewhere, holderPid, status, ran }) => {
+  const fakeStationEnv = ({ help = '--elsewhere', elsewhere = 'exit 75', here = 'exit 3' }) => {
     const bin = join(directory, 'bin');
-    const log = join(directory, 'log');
     mkdirSync(bin);
-    const freeLockAfter = help && elsewhere !== 75 ? 'false' : 'true';
     writeFileSync(
       join(bin, 'agent-station'),
       [
         '#!/bin/sh',
-        'free() { [ "$FREE" = false ] || rm -rf "$MEETCAL_CHECK_LOCK_PATH"; }',
-        `if [ "$2" = --help ]; then echo "${help}"; [ -n "${help}" ] || free; exit 0; fi`,
-        `if [ "$2" = --elsewhere ]; then printf 'elsewhere' >> "$LOG"; ls "$MEETCAL_CHECK_LOCK_PATH".waiting-* >> "$LOG" 2>/dev/null; free; exit ${elsewhere}; fi`,
-        `printf ' here' >> "$LOG"; exit 3`,
+        'phase() { echo "$1" "$(ls "$LOCK".waiting-* 2>/dev/null | wc -l | tr -d " ")" >> "$LOG"; }',
+        `if [ "$2" = --help ]; then echo "${help}"; ${help ? '' : 'rm -rf "$LOCK";'} exit 0; fi`,
+        `if [ "$2" = --elsewhere ]; then phase elsewhere; ${elsewhere}; fi`,
+        `phase here; ${here}`,
       ].join('\n'),
       { mode: 0o755 },
     );
+    return { ...process.env, MEETCAL_CHECK_LOCAL_WAIT_MS: undefined, CI: '', AGENT_LEASE_DIR: '', ATLAS_CHECK_LOCK_TOKEN: '', LOCK: lockPath, LOG: join(directory, 'log'), MEETCAL_CHECK_LOCK_PATH: lockPath, PATH: `${bin}:${process.env.PATH}` };
+  };
+  const phases = () => readFileSync(join(directory, 'log'), 'utf8').trim().split('\n');
+  const free = 'rm -rf "$LOCK"';
+
+  it.each([
+    { name: 'runs on another host while a live check holds the lock, and keeps that result', options: { elsewhere: 'exit 5' }, holderPid: () => process.pid, status: 5, ran: ['elsewhere 0'] },
+    { name: 'waits for the lock when no other host has room', options: { elsewhere: `${free}; exit 75` }, holderPid: () => process.pid, status: 3, ran: ['elsewhere 0', 'here 0'] },
+    { name: 'waits for the lock when Station cannot move checks', options: { help: '' }, holderPid: () => process.pid, status: 3, ran: ['here 0'] },
+    { name: 'runs here when the lock belongs to a finished check', options: { elsewhere: 'exit 5' }, holderPid: deadPid, status: 3, ran: ['here 0'] },
+  ])('$name', ({ options, holderPid, status, ran }) => {
+    const env = { ...fakeStationEnv(options), MEETCAL_CHECK_LOCAL_WAIT_MS: '0' };
     expect(tryAcquireLock(lockPath, owner(holderPid(), 'holder')).acquired).toBe(true);
-    const result = spawnSync('bun', [join(__dirname, '..', 'check-lock.ts'), 'bun', 'scripts/verify.ts'], {
-      env: { ...process.env, CI: '', AGENT_LEASE_DIR: '', ATLAS_CHECK_LOCK_TOKEN: '', FREE: freeLockAfter, PATH: `${bin}:${process.env.PATH}`, LOG: log, MEETCAL_CHECK_LOCK_PATH: lockPath, MEETCAL_CHECK_LOCAL_WAIT_MS: '0' },
-    });
-    expect(result.status).toBe(status);
-    expect(readFileSync(log, 'utf8')).toBe(ran);
+    expect(spawnSync('bun', command, { env }).status).toBe(status);
+    expect(phases()).toEqual(ran);
+    expect(markers()).toEqual([]);
+  });
+
+  it('moves at once when another check already waits, without passing on its own settings', () => {
+    const env = fakeStationEnv({ elsewhere: 'exit "${MEETCAL_CHECK_LOCK_PATH:+9}5"' });
+    tryAcquireLock(lockPath, owner(process.pid, 'holder'));
+    joinQueue(lockPath, { pid: process.pid });
+    expect(spawnSync('bun', command, { env, timeout: 20_000 }).status).toBe(5);
+    expect(phases()).toEqual(['elsewhere 1']);
+  });
+
+  const waitUntil = async (ready: () => boolean) => {
+    for (let tries = 0; !ready() && tries < 400; tries += 1) await new Promise((resolve) => setTimeout(resolve, 25));
+    expect(ready()).toBe(true);
+  };
+  const logged = () => (existsSync(join(directory, 'log')) ? phases().length : 0);
+
+  it.each([
+    { phase: 'its first wait', options: {}, waitMs: '60000', ready: () => markers().length === 1 },
+    { phase: 'the call to another host', options: { elsewhere: 'exec sleep 30' }, waitMs: '0', ready: () => logged() === 1 },
+    { phase: 'its second wait', options: {}, waitMs: '0', ready: () => logged() === 1 && markers().length === 1 },
+  ])('stops when cancelled during $phase and leaves no mark', async ({ options, waitMs, ready }) => {
+    const env = { ...fakeStationEnv(options), MEETCAL_CHECK_LOCAL_WAIT_MS: waitMs };
+    tryAcquireLock(lockPath, owner(process.pid, 'holder'));
+    const child = spawn('bun', command, { env, stdio: 'ignore' });
+    const exited = new Promise((resolve) => child.on('exit', (code) => resolve(code)));
+    await waitUntil(ready);
+    child.kill('SIGTERM');
+    expect(await exited).toBe(143);
+    expect(markers()).toEqual([]);
+    expect(readLockOwner(lockPath)?.token).toBe('holder');
+  });
+
+  it('stops when cancelled just as the other host refuses', () => {
+    const env = { ...fakeStationEnv({ elsewhere: 'kill -TERM $PPID; exit 75' }), MEETCAL_CHECK_LOCAL_WAIT_MS: '0' };
+    tryAcquireLock(lockPath, owner(process.pid, 'holder'));
+    expect(spawnSync('bun', command, { env, timeout: 20_000 }).status).toBe(143);
+    expect(phases()).toEqual(['elsewhere 0']);
   });
 });

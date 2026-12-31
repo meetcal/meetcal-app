@@ -167,16 +167,26 @@ export const sweepLeftovers = (lockPath: string, nowMs = Date.now()): void => {
   }
 };
 
-export const joinQueue = (lockPath: string, pid = process.pid, isAlive: (pid: number) => boolean = isProcessAlive) => {
+const queuedStartTime = (path: string): string | undefined => {
+  try {
+    return readFileSync(path, 'utf8') || undefined;
+  } catch (error) {
+    if (isErrorCode(error, ['ENOENT'])) return undefined;
+    throw error;
+  }
+};
+
+export const joinQueue = (lockPath: string, { pid, pidStartedAt }: Pick<LockOwner, 'pid' | 'pidStartedAt'>, isAlive = isProcessAlive) => {
   const prefix = `${basename(lockPath)}.waiting-`;
   const directory = dirname(lockPath);
   let ahead = 0;
   for (const name of readdirSync(directory).filter((entry) => entry.startsWith(prefix))) {
-    if (isAlive(Number(name.slice(prefix.length)))) ahead += 1;
-    else rmSync(join(directory, name), { force: true });
+    const path = join(directory, name);
+    if (isAlive(Number(name.slice(prefix.length)), queuedStartTime(path))) ahead += 1;
+    else rmSync(path, { force: true });
   }
   const place = join(directory, `${prefix}${pid}`);
-  writeFileSync(place, '');
+  writeFileSync(place, pidStartedAt ?? '');
   return { ahead, leave: () => rmSync(place, { force: true }) };
 };
 
