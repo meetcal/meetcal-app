@@ -1,12 +1,13 @@
 import { spawn, type ChildProcess } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 
-import { stationCommand } from './check/agent-station';
+import { elsewhereCommand, REFUSED_ELSEWHERE_EXIT_CODE, stationCommand } from './check/agent-station';
 import { exitStatusOf, NOT_STARTED_EXIT_CODE, SIGNAL_EXIT_CODES } from './check/exit-status';
-import { acquireLock, defaultLockPath, processStartTime, recordChildPid, releaseLock, sweepLeftovers, type LockOwner } from './check/lock';
+import { acquireLock, defaultLockPath, isOwnerAlive, processStartTime, recordChildPid, releaseLock, sweepLeftovers, tryAcquireLock, type LockOwner } from './check/lock';
 
 async function main(): Promise<void> {
-  const [program, ...args] = stationCommand(process.argv.slice(2));
+  const station = stationCommand(process.argv.slice(2));
+  const [program, ...args] = station;
   if (program === undefined) {
     console.error('Usage: bun scripts/check-lock.ts <command> [args...]');
     process.exit(2);
@@ -29,16 +30,29 @@ async function main(): Promise<void> {
   }
 
   sweepLeftovers(lockPath);
-  await acquireLock(lockPath, owner);
-  process.on('exit', () => releaseLock(lockPath, owner));
+  const run = (command: string, commandArgs: readonly string[], started?: (pid: number) => void): Promise<number> =>
+    new Promise((resolve) => {
+      child = spawn(command, commandArgs, { stdio: 'inherit' });
+      if (child.pid !== undefined) started?.(child.pid);
+      child.on('error', (error) => {
+        console.error(`local checks: could not start ${command}: ${error.message}`);
+        resolve(NOT_STARTED_EXIT_CODE);
+      });
+      child.on('exit', (code, signal) => resolve(exitStatusOf(code, signal)));
+    });
 
-  child = spawn(program, args, { stdio: 'inherit' });
-  if (child.pid !== undefined) recordChildPid(lockPath, owner, child.pid);
-  child.on('error', (error) => {
-    console.error(`local checks: could not start ${program}: ${error.message}`);
-    process.exit(NOT_STARTED_EXIT_CODE);
-  });
-  child.on('exit', (code, signal) => process.exit(exitStatusOf(code, signal)));
+  const attempt = tryAcquireLock(lockPath, owner);
+  if (!attempt.acquired) {
+    const [binary, ...elsewhereArgs] = (attempt.owner && isOwnerAlive(attempt.owner) && elsewhereCommand(station)) || [];
+    if (binary !== undefined) {
+      const code = await run(binary, elsewhereArgs);
+      if (code !== REFUSED_ELSEWHERE_EXIT_CODE) process.exit(code);
+      child = undefined;
+    }
+    await acquireLock(lockPath, owner);
+  }
+  process.on('exit', () => releaseLock(lockPath, owner));
+  process.exit(await run(program, args, (pid) => recordChildPid(lockPath, owner, pid)));
 }
 
 void main();

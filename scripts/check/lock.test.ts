@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -253,5 +253,26 @@ describe('check-lock command', () => {
     });
     expect(result.status).toBe(7);
     expect(existsSync(lockPath)).toBe(false);
+  });
+
+  it.each([
+    ['runs on another host while a live check holds the lock, and keeps that result', 5, 5, 'elsewhere'],
+    ['waits for the lock when no other host has room', 75, 3, 'elsewhere here'],
+  ])('%s', (_, elsewhere, expected, ran) => {
+    const bin = join(directory, 'bin');
+    const log = join(directory, 'log');
+    mkdirSync(bin);
+    writeFileSync(
+      join(bin, 'agent-station'),
+      `#!/bin/sh\nif [ "$2" = --elsewhere ]; then printf 'elsewhere' >> "$LOG"; [ ${elsewhere} != 75 ] || rm -r "$MEETCAL_CHECK_LOCK_PATH"; exit ${elsewhere}; fi\nprintf ' here' >> "$LOG"; exit 3\n`,
+      { mode: 0o755 },
+    );
+    const holder = { pid: process.pid, pidStartedAt: processStartTime(process.pid), worktree: '/elsewhere', startedAtMs: Date.now(), token: 'holder' };
+    expect(tryAcquireLock(lockPath, holder).acquired).toBe(true);
+    const result = spawnSync('bun', [join(__dirname, '..', 'check-lock.ts'), 'bun', 'scripts/verify.ts'], {
+      env: { ...process.env, CI: '', AGENT_LEASE_DIR: '', ATLAS_CHECK_LOCK_TOKEN: '', PATH: `${bin}:${process.env.PATH}`, LOG: log, MEETCAL_CHECK_LOCK_PATH: lockPath },
+    });
+    expect(result.status).toBe(expected);
+    expect(readFileSync(log, 'utf8')).toBe(ran);
   });
 });
