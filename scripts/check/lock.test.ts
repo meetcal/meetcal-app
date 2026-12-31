@@ -376,7 +376,7 @@ describe('check-lock command', () => {
   it('stops when cancelled just as the other host refuses', () => {
     const env = { ...fakeStationEnv({ elsewhere: 'kill -TERM $PPID; exit 75' }), MEETCAL_CHECK_LOCAL_WAIT_MS: '0' };
     tryAcquireLock(lockPath, owner(process.pid, 'holder'));
-    expect(spawnSync('bun', command, { env, timeout: 20_000 }).status).toBe(143);
+    expect(spawnSync('bun', command, { env, timeout: 20_000, killSignal: 'SIGKILL' }).status).toBe(143);
     expect(phases()).toEqual(['elsewhere 0']);
   });
 });
