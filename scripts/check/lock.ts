@@ -174,6 +174,7 @@ const describeOwner = (owner: LockOwner | undefined, nowMs: number) => {
 };
 
 type WaitOptions = {
+  maxWaitMs?: number;
   reportIntervalMs?: number;
   report?: (message: string) => void;
   sleep?: (ms: number) => Promise<void>;
@@ -186,17 +187,19 @@ export const acquireLock = async (
   lockPath: string,
   owner: LockOwner,
   {
+    maxWaitMs = Number.POSITIVE_INFINITY,
     reportIntervalMs = REPORT_INTERVAL_MS,
     report = (message) => console.error(message),
     sleep = sleepFor,
     isAlive = isProcessAlive,
   }: WaitOptions = {},
-): Promise<void> => {
+): Promise<boolean> => {
+  const startedMs = Date.now();
   let lastReportMs = Number.NEGATIVE_INFINITY;
   let unreadablePolls = 0;
   for (;;) {
     const attempt = tryAcquireLock(lockPath, owner);
-    if (attempt.acquired) return;
+    if (attempt.acquired) return true;
     unreadablePolls = attempt.owner === undefined ? unreadablePolls + 1 : 0;
     const corrupt = unreadablePolls >= CORRUPT_LOCK_POLLS;
     if (corrupt || (attempt.owner !== undefined && !isOwnerAlive(attempt.owner, isAlive))) {
@@ -205,6 +208,7 @@ export const acquireLock = async (
       continue;
     }
     const nowMs = Date.now();
+    if (nowMs - startedMs >= maxWaitMs) return false;
     if (nowMs - lastReportMs >= reportIntervalMs) {
       report(`Waiting for local checks in ${describeOwner(attempt.owner, nowMs)}`);
       lastReportMs = nowMs;

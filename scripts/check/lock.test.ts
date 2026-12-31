@@ -189,6 +189,24 @@ describe('acquireLock', () => {
     expect(readLockOwner(lockPath)?.token).toBe('next');
   });
 
+  it('gives up after the longest wait and leaves the lock with its owner', async () => {
+    tryAcquireLock(lockPath, owner(1, 'busy'));
+    let nowMs = 0;
+    const clock = jest.spyOn(Date, 'now').mockImplementation(() => nowMs);
+    const acquired = await acquireLock(lockPath, owner(2, 'next'), {
+      isAlive: () => true,
+      maxWaitMs: 60_000,
+      report: () => {},
+      sleep: async (ms) => {
+        nowMs += ms;
+      },
+    });
+    clock.mockRestore();
+    expect(acquired).toBe(false);
+    expect(nowMs).toBeGreaterThanOrEqual(60_000);
+    expect(readLockOwner(lockPath)?.token).toBe('busy');
+  });
+
   it('takes over a lock from its own worktree whose holder has exited', async () => {
     tryAcquireLock(lockPath, owner(1, 'busy'));
     await acquireLock(lockPath, { ...owner(2, 'next'), worktree: '/work/busy' }, {
@@ -280,7 +298,7 @@ describe('check-lock command', () => {
     );
     expect(tryAcquireLock(lockPath, owner(holderPid(), 'holder')).acquired).toBe(true);
     const result = spawnSync('bun', [join(__dirname, '..', 'check-lock.ts'), 'bun', 'scripts/verify.ts'], {
-      env: { ...process.env, CI: '', AGENT_LEASE_DIR: '', ATLAS_CHECK_LOCK_TOKEN: '', FREE: freeLockAfter, PATH: `${bin}:${process.env.PATH}`, LOG: log, MEETCAL_CHECK_LOCK_PATH: lockPath },
+      env: { ...process.env, CI: '', AGENT_LEASE_DIR: '', ATLAS_CHECK_LOCK_TOKEN: '', FREE: freeLockAfter, PATH: `${bin}:${process.env.PATH}`, LOG: log, MEETCAL_CHECK_LOCK_PATH: lockPath, MEETCAL_CHECK_LOCAL_WAIT_MS: '0' },
     });
     expect(result.status).toBe(status);
     expect(readFileSync(log, 'utf8')).toBe(ran);
