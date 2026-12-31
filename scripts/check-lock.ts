@@ -43,14 +43,16 @@ async function main(): Promise<void> {
       child.on('exit', (code, signal) => resolve(exitStatusOf(code, signal)));
     });
 
-  const queue = joinQueue(lockPath);
-  process.on('exit', queue.leave);
+  let queue = joinQueue(lockPath);
+  process.on('exit', () => queue.leave());
   if (!(await acquireLock(lockPath, owner, { maxWaitMs: queue.ahead > 0 ? 0 : LOCAL_WAIT_MS }))) {
     const [binary, ...elsewhereArgs] = elsewhereCommand(station) ?? [];
     if (binary !== undefined) {
+      queue.leave();
       const code = await run(binary, elsewhereArgs);
       if (code !== REFUSED_ELSEWHERE_EXIT_CODE) process.exit(code);
       child = undefined;
+      queue = joinQueue(lockPath);
     }
     await acquireLock(lockPath, owner);
   }

@@ -305,7 +305,7 @@ describe('check-lock command', () => {
         '#!/bin/sh',
         'free() { [ "$FREE" = false ] || rm -rf "$MEETCAL_CHECK_LOCK_PATH"; }',
         `if [ "$2" = --help ]; then echo "${help}"; [ -n "${help}" ] || free; exit 0; fi`,
-        `if [ "$2" = --elsewhere ]; then printf 'elsewhere' >> "$LOG"; free; exit ${elsewhere}; fi`,
+        `if [ "$2" = --elsewhere ]; then printf 'elsewhere' >> "$LOG"; ls "$MEETCAL_CHECK_LOCK_PATH".waiting-* >> "$LOG" 2>/dev/null; free; exit ${elsewhere}; fi`,
         `printf ' here' >> "$LOG"; exit 3`,
       ].join('\n'),
       { mode: 0o755 },
