@@ -460,11 +460,10 @@ const sentToServer = Effect.fnUntraced(function* (token: string, next: Candidate
 const pendingCleared = (userId: string, { kind, key, rev }: Candidate, refused = false) =>
   kind === 'reset' ? pendingResetCleared(userId, key, rev, refused) : pendingSessionCleared(userId, key, rev, refused);
 
-const clearedWithRefetch = Effect.fnUntraced(function* <E>(userId: string, answer: DeliveryInput, cleared: Effect.Effect<void, E>) {
-  recordDelivery(userId, answer);
-  yield* cleared;
-  recordDelivery(userId, answer);
-});
+const clearedWithRefetch = <E>(userId: string, answer: DeliveryInput, cleared: Effect.Effect<void, E>) => {
+  const recorded = Effect.sync(() => recordDelivery(userId, answer));
+  return recorded.pipe(Effect.andThen(cleared), Effect.ensuring(recorded));
+};
 
 const delivered = Effect.fnUntraced(function* (userId: string, token: string, next: Candidate, revision?: SavedSessionWriteRevision) {
   const delivery = yield* sentToServer(token, next, revision);

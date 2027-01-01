@@ -241,6 +241,35 @@ describe('outbox defects the model found', () => {
       }),
   );
 
+  it('fetches the list again when a fetch overlaps a superseded write whose clear is reported as failed', () =>
+    withDevice(async (h) => {
+      await h.outbox.markSessionPut(OWNER, sessionBody(ID, 1));
+      const lost = installChaosTransport(serverTransport(h, [{ kind: 'lost', how: 'network' }]), []);
+      try {
+        await flush(h);
+      } finally {
+        lost.restore();
+      }
+      const before = h.outbox.currentDeliverySeq();
+      const setItem = jest.mocked(AsyncStorage.setItem);
+      const store = setItem.getMockImplementation()!;
+      let fetchStartedBeforeClear = before;
+      setItem.mockImplementation(async () => {
+        fetchStartedBeforeClear = h.outbox.currentDeliverySeq();
+        throw new Error('disk full');
+      });
+      const healthy = installChaosTransport(serverTransport(h, []), []);
+      try {
+        await flush(h);
+      } finally {
+        healthy.restore();
+        setItem.mockImplementation(store);
+      }
+      expect(fetchStartedBeforeClear).toBeGreaterThan(before);
+      expect(h.outbox.mustRefetchSince(OWNER, fetchStartedBeforeClear)).toBe(true);
+    }),
+  );
+
   it('keeps a meet reset when a save from before it lands after it', () =>
     withDevice(async (h) => {
       await h.outbox.markSessionPut(OWNER, sessionBody(ID, 1));
