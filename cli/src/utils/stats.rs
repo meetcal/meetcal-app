@@ -270,7 +270,7 @@ impl AttemptHabits {
     pub(crate) fn make_rate(&self, attempt: usize) -> Option<f64> {
         let taken = *self.taken.get(attempt)?;
         let made = *self.made.get(attempt)?;
-        (taken > 0).then(|| made as f64 * 100.0 / taken as f64)
+        (taken > 0).then_some(made as f64 * 100.0 / taken as f64)
     }
 }
 

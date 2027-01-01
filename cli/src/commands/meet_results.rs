@@ -308,8 +308,8 @@ fn average_total(summary: &MeetSummary) -> Cell {
 }
 
 fn summary_rows(summary: &MeetSummary) -> Rows {
-    let bomb_out_rate =
-        (summary.athletes > 0).then(|| summary.bomb_outs as f64 * 100.0 / summary.athletes as f64);
+    let bomb_out_rate = (summary.athletes > 0)
+        .then_some(summary.bomb_outs as f64 * 100.0 / summary.athletes as f64);
     Rows::one(
         [
             column("athletes", "Athletes"),
