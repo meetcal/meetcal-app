@@ -1,3 +1,4 @@
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as fc from 'fast-check';
 
 import { MeetCalApiError, MeetCalApiTimeoutError } from '@/lib/api/meetcal-api';
@@ -197,6 +198,46 @@ describe('outbox defects the model found', () => {
         const merged = h.outbox.mergeServerSessions(h.server.sessions(OWNER), outbox, h.outbox.deliveriesSince(OWNER, refetch));
         expect(merged.map((session) => wireOf(h.outbox, session))).toEqual([landed]);
       }),
+  );
+
+  it('fetches the list again as soon as a refused write has left the outbox', () =>
+    withDevice(async (h) => {
+      const id = 'Fall Classic-3-Red';
+      await h.outbox.markSessionPut(OWNER, sessionBody(id, 1));
+      const healthy = installChaosTransport(serverTransport(h, []), []);
+      try {
+        await flush(h);
+      } finally {
+        healthy.restore();
+      }
+      const marker = h.outbox.currentDeliverySeq();
+      await h.outbox.markSessionDelete(OWNER, id, 'Fall Classic');
+      const lost = installChaosTransport(serverTransport(h, [{ kind: 'lost', how: 'network' }]), []);
+      try {
+        await flush(h);
+      } finally {
+        lost.restore();
+      }
+      expect(h.server.wires(OWNER).has(id)).toBe(false);
+      await h.outbox.markResetPending(OWNER, 'Fall Classic');
+
+      const setItem = jest.mocked(AsyncStorage.setItem);
+      const store = setItem.getMockImplementation()!;
+      const refetchesOnceCleared: boolean[] = [];
+      setItem.mockImplementation(async (...entry) => {
+        await store(...entry);
+        const pending = h.outbox.countPendingWrites(await h.outbox.readOutbox(OWNER));
+        if (pending === 0) refetchesOnceCleared.push(h.outbox.mustRefetchSince(OWNER, marker));
+      });
+      const refused = installChaosTransport(serverTransport(h, []), [{ kind: 'status', status: 400 }]);
+      try {
+        await flush(h);
+      } finally {
+        refused.restore();
+        setItem.mockImplementation(store);
+      }
+      expect(refetchesOnceCleared).toEqual([true]);
+    }),
   );
 
   it('keeps a meet reset when a save from before it lands after it', () =>
