@@ -1557,6 +1557,15 @@ describe("destructive writes: resets, removals and batch saves", () => {
     expect(countPendingWrites(await readOutbox("user_1"))).toBe(0);
   });
 
+  it("shows the server's list after a save the server answers as superseded", async () => {
+    const hook = await mountWithTwoMeets();
+    mockPutSavedSession.mockResolvedValue({ session_id: "a", updated_at: 1, superseded: true });
+    await act(async () => { expect(await hook.current.saveSession(makeSession("a"))).toBe(true); });
+    await flushEffects();
+    expect(hook.current.savedSessions.map((row) => row.id).sort()).toEqual(["Other-Meet-1-Red", "Test-Meet-1-Red"]);
+    expect(hook.current.syncFailed).toBe(false);
+  });
+
   it("does not reload the list once per action when overlapping saves are refused", async () => {
     const hook = await mountHook();
     const fetches = mockFetchSavedSessions.mock.calls.length;

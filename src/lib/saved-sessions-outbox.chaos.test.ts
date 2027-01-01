@@ -1,3 +1,4 @@
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as fc from 'fast-check';
 
 import { MeetCalApiError, MeetCalApiTimeoutError } from '@/lib/api/meetcal-api';
@@ -197,6 +198,76 @@ describe('outbox defects the model found', () => {
         const merged = h.outbox.mergeServerSessions(h.server.sessions(OWNER), outbox, h.outbox.deliveriesSince(OWNER, refetch));
         expect(merged.map((session) => wireOf(h.outbox, session))).toEqual([landed]);
       }),
+  );
+
+  const clearedWithoutMerging: { answer: string; replace: (h: Harness) => Promise<unknown>; faults: TransportFault[] }[] = [
+    { answer: 'refused', replace: (h) => h.outbox.markResetPending(OWNER, 'Spring Open'), faults: [{ kind: 'status', status: 400 }] },
+    { answer: 'superseded', replace: async () => undefined, faults: [] },
+  ];
+  it.each(clearedWithoutMerging)(
+    'fetches the list again when a fetch or its merge overlaps a $answer write leaving the outbox',
+    ({ replace, faults }) =>
+      withDevice(async (h) => {
+        const marker = h.outbox.currentDeliverySeq();
+        await h.outbox.markSessionPut(OWNER, sessionBody(ID, 1));
+        const lost = installChaosTransport(serverTransport(h, [{ kind: 'lost', how: 'network' }]), []);
+        try {
+          await flush(h);
+        } finally {
+          lost.restore();
+        }
+        await replace(h);
+
+        const setItem = jest.mocked(AsyncStorage.setItem);
+        const store = setItem.getMockImplementation()!;
+        const refetchesOnceCleared: boolean[] = [];
+        let fetchStartedBeforeClear = marker;
+        setItem.mockImplementation(async (...entry) => {
+          fetchStartedBeforeClear = h.outbox.currentDeliverySeq();
+          await store(...entry);
+          const pending = h.outbox.countPendingWrites(await h.outbox.readOutbox(OWNER));
+          if (pending === 0) refetchesOnceCleared.push(h.outbox.mustRefetchSince(OWNER, marker));
+        });
+        const answered = installChaosTransport(serverTransport(h, []), faults);
+        try {
+          await flush(h);
+        } finally {
+          answered.restore();
+          setItem.mockImplementation(store);
+        }
+        expect(refetchesOnceCleared).toEqual([true]);
+        expect(fetchStartedBeforeClear).toBeGreaterThan(marker);
+        expect(h.outbox.mustRefetchSince(OWNER, fetchStartedBeforeClear)).toBe(true);
+      }),
+  );
+
+  it('fetches the list again when a fetch overlaps a superseded write whose clear is reported as failed', () =>
+    withDevice(async (h) => {
+      await h.outbox.markSessionPut(OWNER, sessionBody(ID, 1));
+      const lost = installChaosTransport(serverTransport(h, [{ kind: 'lost', how: 'network' }]), []);
+      try {
+        await flush(h);
+      } finally {
+        lost.restore();
+      }
+      const before = h.outbox.currentDeliverySeq();
+      const setItem = jest.mocked(AsyncStorage.setItem);
+      const store = setItem.getMockImplementation()!;
+      let fetchStartedBeforeClear = before;
+      setItem.mockImplementation(async () => {
+        fetchStartedBeforeClear = h.outbox.currentDeliverySeq();
+        throw new Error('disk full');
+      });
+      const healthy = installChaosTransport(serverTransport(h, []), []);
+      try {
+        await flush(h);
+      } finally {
+        healthy.restore();
+        setItem.mockImplementation(store);
+      }
+      expect(fetchStartedBeforeClear).toBeGreaterThan(before);
+      expect(h.outbox.mustRefetchSince(OWNER, fetchStartedBeforeClear)).toBe(true);
+    }),
   );
 
   it('keeps a meet reset when a save from before it lands after it', () =>
