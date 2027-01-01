@@ -460,9 +460,18 @@ const sentToServer = Effect.fnUntraced(function* (token: string, next: Candidate
 const pendingCleared = (userId: string, { kind, key, rev }: Candidate, refused = false) =>
   kind === 'reset' ? pendingResetCleared(userId, key, rev, refused) : pendingSessionCleared(userId, key, rev, refused);
 
+const clearedWithRefetch = Effect.fnUntraced(function* <E>(userId: string, answer: DeliveryInput, cleared: Effect.Effect<void, E>) {
+  recordDelivery(userId, answer);
+  yield* cleared;
+  recordDelivery(userId, answer);
+});
+
 const delivered = Effect.fnUntraced(function* (userId: string, token: string, next: Candidate, revision?: SavedSessionWriteRevision) {
-  recordDelivery(userId, yield* sentToServer(token, next, revision));
-  yield* pendingCleared(userId, next);
+  const delivery = yield* sentToServer(token, next, revision);
+  const cleared = pendingCleared(userId, next);
+  if (delivery.kind === 'superseded') return yield* clearedWithRefetch(userId, delivery, cleared);
+  recordDelivery(userId, delivery);
+  yield* cleared;
 });
 
 const triedTwice = <A, E>(work: Effect.Effect<A, E>) => work.pipe(bugsAsFailures, Effect.catch(() => work));
@@ -524,10 +533,7 @@ const passRun = Effect.fnUntraced(function* (userId: string, getToken: GetToken,
     }
     if (kind === 'rejected') {
       console.error(`Saved sessions outbox: server rejected ${next.kind} ${next.key}; dropping`, error);
-      const refusal: DeliveryInput = { kind: 'refused', target: next.key };
-      recordDelivery(userId, refusal);
-      yield* triedTwice(pendingCleared(userId, next, true));
-      recordDelivery(userId, refusal);
+      yield* clearedWithRefetch(userId, { kind: 'refused', target: next.key }, triedTwice(pendingCleared(userId, next, true)));
       result.rejected.add(next.rev);
       continue;
     }

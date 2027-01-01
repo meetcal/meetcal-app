@@ -200,48 +200,45 @@ describe('outbox defects the model found', () => {
       }),
   );
 
-  it('fetches the list again when a fetch or its merge overlaps a refused write leaving the outbox', () =>
-    withDevice(async (h) => {
-      const id = 'Fall Classic-3-Red';
-      await h.outbox.markSessionPut(OWNER, sessionBody(id, 1));
-      const healthy = installChaosTransport(serverTransport(h, []), []);
-      try {
-        await flush(h);
-      } finally {
-        healthy.restore();
-      }
-      const marker = h.outbox.currentDeliverySeq();
-      await h.outbox.markSessionDelete(OWNER, id, 'Fall Classic');
-      const lost = installChaosTransport(serverTransport(h, [{ kind: 'lost', how: 'network' }]), []);
-      try {
-        await flush(h);
-      } finally {
-        lost.restore();
-      }
-      expect(h.server.wires(OWNER).has(id)).toBe(false);
-      await h.outbox.markResetPending(OWNER, 'Fall Classic');
+  const clearedWithoutMerging: { answer: string; replace: (h: Harness) => Promise<unknown>; faults: TransportFault[] }[] = [
+    { answer: 'refused', replace: (h) => h.outbox.markResetPending(OWNER, 'Spring Open'), faults: [{ kind: 'status', status: 400 }] },
+    { answer: 'superseded', replace: async () => undefined, faults: [] },
+  ];
+  it.each(clearedWithoutMerging)(
+    'fetches the list again when a fetch or its merge overlaps a $answer write leaving the outbox',
+    ({ replace, faults }) =>
+      withDevice(async (h) => {
+        const marker = h.outbox.currentDeliverySeq();
+        await h.outbox.markSessionPut(OWNER, sessionBody(ID, 1));
+        const lost = installChaosTransport(serverTransport(h, [{ kind: 'lost', how: 'network' }]), []);
+        try {
+          await flush(h);
+        } finally {
+          lost.restore();
+        }
+        await replace(h);
 
-      const setItem = jest.mocked(AsyncStorage.setItem);
-      const store = setItem.getMockImplementation()!;
-      const refetchesOnceCleared: boolean[] = [];
-      let fetchStartedBeforeClear = marker;
-      setItem.mockImplementation(async (...entry) => {
-        fetchStartedBeforeClear = h.outbox.currentDeliverySeq();
-        await store(...entry);
-        const pending = h.outbox.countPendingWrites(await h.outbox.readOutbox(OWNER));
-        if (pending === 0) refetchesOnceCleared.push(h.outbox.mustRefetchSince(OWNER, marker));
-      });
-      const refused = installChaosTransport(serverTransport(h, []), [{ kind: 'status', status: 400 }]);
-      try {
-        await flush(h);
-      } finally {
-        refused.restore();
-        setItem.mockImplementation(store);
-      }
-      expect(refetchesOnceCleared).toEqual([true]);
-      expect(fetchStartedBeforeClear).toBeGreaterThan(marker);
-      expect(h.outbox.mustRefetchSince(OWNER, fetchStartedBeforeClear)).toBe(true);
-    }),
+        const setItem = jest.mocked(AsyncStorage.setItem);
+        const store = setItem.getMockImplementation()!;
+        const refetchesOnceCleared: boolean[] = [];
+        let fetchStartedBeforeClear = marker;
+        setItem.mockImplementation(async (...entry) => {
+          fetchStartedBeforeClear = h.outbox.currentDeliverySeq();
+          await store(...entry);
+          const pending = h.outbox.countPendingWrites(await h.outbox.readOutbox(OWNER));
+          if (pending === 0) refetchesOnceCleared.push(h.outbox.mustRefetchSince(OWNER, marker));
+        });
+        const answered = installChaosTransport(serverTransport(h, []), faults);
+        try {
+          await flush(h);
+        } finally {
+          answered.restore();
+          setItem.mockImplementation(store);
+        }
+        expect(refetchesOnceCleared).toEqual([true]);
+        expect(fetchStartedBeforeClear).toBeGreaterThan(marker);
+        expect(h.outbox.mustRefetchSince(OWNER, fetchStartedBeforeClear)).toBe(true);
+      }),
   );
 
   it('keeps a meet reset when a save from before it lands after it', () =>
