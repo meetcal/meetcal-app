@@ -504,8 +504,9 @@ instead; `/submit-meet`, which the header links to, has its own spec.
 ## Deploying
 
 The site is built on our machine and the finished build is pushed to Vercel's project `meetcal-web`
-(project root `web/`); Vercel does not build it. Production takes `master`, but only when asked:
-`vercel.json` turns off Vercel's Git deployments (`"git": { "deploymentEnabled": false }`), so
+(project root `web/`). Do not use Create Deployment in Vercel's dashboard, or `vercel deploy` without
+`--prebuilt`: either one runs `vercel.json`'s build command on Vercel instead. Production takes
+`master`, but only when asked: `vercel.json` turns off Vercel's Git deployments (`"git": { "deploymentEnabled": false }`), so
 neither a push, a pull request nor a merge changes the site, and the live site can be older than
 `master`. From the repository root, not this folder, on an up-to-date `master`:
 
