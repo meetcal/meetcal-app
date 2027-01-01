@@ -524,8 +524,10 @@ const passRun = Effect.fnUntraced(function* (userId: string, getToken: GetToken,
     }
     if (kind === 'rejected') {
       console.error(`Saved sessions outbox: server rejected ${next.kind} ${next.key}; dropping`, error);
-      recordDelivery(userId, { kind: 'refused', target: next.key });
+      const refusal: DeliveryInput = { kind: 'refused', target: next.key };
+      recordDelivery(userId, refusal);
       yield* triedTwice(pendingCleared(userId, next, true));
+      recordDelivery(userId, refusal);
       result.rejected.add(next.rev);
       continue;
     }

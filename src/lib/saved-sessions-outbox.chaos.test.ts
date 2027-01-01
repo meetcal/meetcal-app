@@ -200,7 +200,7 @@ describe('outbox defects the model found', () => {
       }),
   );
 
-  it('fetches the list again as soon as a refused write has left the outbox', () =>
+  it('fetches the list again when a fetch or its merge overlaps a refused write leaving the outbox', () =>
     withDevice(async (h) => {
       const id = 'Fall Classic-3-Red';
       await h.outbox.markSessionPut(OWNER, sessionBody(id, 1));
@@ -224,7 +224,9 @@ describe('outbox defects the model found', () => {
       const setItem = jest.mocked(AsyncStorage.setItem);
       const store = setItem.getMockImplementation()!;
       const refetchesOnceCleared: boolean[] = [];
+      let fetchStartedBeforeClear = marker;
       setItem.mockImplementation(async (...entry) => {
+        fetchStartedBeforeClear = h.outbox.currentDeliverySeq();
         await store(...entry);
         const pending = h.outbox.countPendingWrites(await h.outbox.readOutbox(OWNER));
         if (pending === 0) refetchesOnceCleared.push(h.outbox.mustRefetchSince(OWNER, marker));
@@ -237,6 +239,8 @@ describe('outbox defects the model found', () => {
         setItem.mockImplementation(store);
       }
       expect(refetchesOnceCleared).toEqual([true]);
+      expect(fetchStartedBeforeClear).toBeGreaterThan(marker);
+      expect(h.outbox.mustRefetchSince(OWNER, fetchStartedBeforeClear)).toBe(true);
     }),
   );
 
