@@ -29,6 +29,7 @@ import {
   SEARCH_BUDGET_MS,
   sport80LinkOf,
 } from '../convex/scheduleBuilderLoad';
+import { publish } from '../convex/schedulePublications';
 import { recordSport80Entrants, upsertEntryAthletes, upsertMeets } from '../convex/ingest';
 import { addFromBuilder, BUILDER_TARGETS_MAX } from '../convex/scrapers/entryTargets';
 import { entriesMeet } from '../convex/scrapers/queries';
@@ -170,7 +171,7 @@ describe('drafts', () => {
     expect(await as('user_a')(draft, { meet: MEET })).toBeNull();
   });
 
-  it('accepts a repeat of the save it already holds, and refuses competing saves, late requests and writes without a revision, including across deletion and recreation in the same millisecond', async () => {
+  it('accepts a repeat of the save it already holds, and refuses competing saves and late requests, including across deletion and recreation in the same millisecond', async () => {
     const { as, rows } = server();
     const call = as('user_a');
     const work = { meet: MEET, options: options(), edits: [] };
@@ -180,21 +181,27 @@ describe('drafts', () => {
     await call(saveDraft, blue);
     expect(await call(saveDraft, blue)).toEqual({ meet: MEET, updatedAt: NOW + 1 });
     expect(rows('schedule_drafts')).toMatchObject([{ updatedAt: NOW + 1 }]);
-    expect(await failureOf(call(saveDraft, { ...blue, expectedDraft: undefined }))).toMatchObject({ status: 409 });
-    for (const args of [work, create, { ...work, edits: [{ kind: 'swapSessions', session: 1, withSession: 2 }], expectedDraft: NOW }]) {
+    for (const args of [create, { ...work, edits: [{ kind: 'swapSessions', session: 1, withSession: 2 }], expectedDraft: NOW }]) {
       expect(await failureOf(call(saveDraft, args))).toMatchObject({ status: 409 });
     }
-    for (const args of [{ meet: MEET }, { meet: MEET, expectedDraft: NOW }]) {
-      expect(await failureOf(call(deleteDraft, args))).toMatchObject({ status: 409 });
-    }
+    expect(await failureOf(call(deleteDraft, { meet: MEET, expectedDraft: NOW }))).toMatchObject({ status: 409 });
     expect(rows('schedule_drafts').map((r) => (r.options as { platforms: string[] }).platforms)).toEqual([['Red', 'Blue']]);
     await call(deleteDraft, { meet: MEET, expectedDraft: NOW + 1 });
     expect(await call(drafts)).toEqual([]);
     expect(await call(draft, { meet: MEET, withRevision: true })).toEqual({ saved: null, revision: NOW + 2 });
-    for (const args of [create, blue, work]) expect(await failureOf(call(saveDraft, args))).toMatchObject({ status: 409 });
+    for (const args of [create, blue]) expect(await failureOf(call(saveDraft, args))).toMatchObject({ status: 409 });
     await call(saveDraft, { ...work, expectedDraft: NOW + 2 });
     expect(await failureOf(call(saveDraft, blue))).toMatchObject({ status: 409 });
     expect(await call(drafts)).toEqual([{ meet: MEET, updatedAt: NOW + 3 }]);
+  });
+
+  it.each([
+    ['saveDraft', saveDraft, ['expectedDraft']],
+    ['deleteDraft', deleteDraft, ['expectedDraft']],
+    ['publish', publish, ['expectedDraft', 'expectedPublication', 'previewHash']],
+  ])('%s is refused without what the browser last saw', (_, write, revisions) => {
+    const args = JSON.parse((write as unknown as { exportArgs(): string }).exportArgs()) as { value: Record<string, { optional: boolean }> };
+    expect(revisions.map((name) => [name, args.value[name]?.optional])).toEqual(revisions.map((name) => [name, false]));
   });
 
   it('needs sign-in and caps how many a user keeps', async () => {

@@ -34,7 +34,7 @@ import { randomHex, sha256Hex } from './lib/tokens';
 import { apiError } from './lib/validation';
 import { errorMessage } from './lib/errors';
 import { isRecord } from './lib/json';
-import { buildOn, checked, checkedDraft, checkedVersion, expectedDraftValidator, isPublished, previewHashOf, publishedMeetOf, REFRESH_BUILDER, requireMeet, sameWork, scheduleVersion, type BaseBuild } from './scheduleBuilder';
+import { buildOn, checked, checkedDraft, checkedVersion, expectedDraftValidator, isPublished, previewHashOf, publishedMeetOf, requireMeet, sameWork, scheduleVersion, type BaseBuild } from './scheduleBuilder';
 
 const USER_PUBLICATIONS_READ = 50;
 const PENDING_LIST_MAX = 50;
@@ -141,7 +141,7 @@ async function writeBuild(ctx: MutationCtx, meet: string, built: BaseBuild, { op
 
 type Outcome = { status: 'live' | 'pending'; sessions: number; athletes: number; version: string | null };
 
-async function answerAlreadyGiven(ctx: QueryCtx, [latest, before]: Doc<'schedule_publications'>[], sent: BuilderWork & { contactEmail?: string | null; expectedPublication?: string | null; previewHash?: string }): Promise<Outcome | null> {
+async function answerAlreadyGiven(ctx: QueryCtx, [latest, before]: Doc<'schedule_publications'>[], sent: BuilderWork & { contactEmail?: string | null; expectedPublication: string | null; previewHash: string }): Promise<Outcome | null> {
   if (!latest || (latest.status !== 'live' && latest.status !== 'pending')) return null;
   const repeated = sent.expectedPublication === (before?._id ?? null) && sent.previewHash === latest.previewHash && (latest.status === 'live' || (sent.contactEmail ?? null) === (latest.contactEmail ?? null)) && sameWork(sent, latest);
   const left = latest.status === 'live' ? String(Number(latest.baseVersion ?? 0) + 1) : (latest.baseVersion ?? null);
@@ -159,8 +159,8 @@ export const publish = mutation({
     base: v.optional(scheduleBaseValidator),
     baseVersion: v.optional(baseVersionValidator),
     expectedDraft: expectedDraftValidator,
-    expectedPublication: v.optional(v.union(v.string(), v.null())),
-    previewHash: v.optional(v.string()),
+    expectedPublication: v.union(v.string(), v.null()),
+    previewHash: v.string(),
     contactEmail: v.optional(v.union(v.string(), v.null())),
   },
   handler: async (ctx, { meet, options, edits: sent, base, baseVersion, expectedDraft, expectedPublication, previewHash, contactEmail }): Promise<Outcome> => {
@@ -171,10 +171,7 @@ export const publish = mutation({
     const row = await requireOpenMeet(ctx, meet);
     const previous = await publicationsForMeet(ctx, userId, row.name);
     const given = await answerAlreadyGiven(ctx, previous, { options, edits, base, baseVersion, contactEmail: email, expectedPublication, previewHash });
-    if (given) {
-      if (previous[0] && !previous[0].revisionChecked) await ctx.db.patch(previous[0]._id, { revisionChecked: true });
-      return given;
-    }
+    if (given) return given;
     const now = Date.now();
     const recent = await recentOfUser(ctx, userId);
     if (recent.filter((p) => p.createdAt > now - DAY_MS).length >= MAX_PUBLISHES_PER_DAY) {
@@ -189,11 +186,9 @@ export const publish = mutation({
     const stillListed = !live && built.base === 'published' ? unlistedRemovals(built.schedule) : [];
     if (stillListed.length > 0) throw apiError(400, stillListedProblem(stillListed));
     await checkedDraft(ctx, userId, row.name, expectedDraft);
-    const revisionChecked = expectedPublication !== undefined;
-    if (!revisionChecked && previous.some((earlier) => earlier.status === 'pending' && earlier.revisionChecked)) throw apiError(409, REFRESH_BUILDER);
-    if (revisionChecked && (previous[0]?._id ?? null) !== expectedPublication) throw apiError(409, 'Another schedule was submitted. Reopen this meet to check it before publishing.');
+    if ((previous[0]?._id ?? null) !== expectedPublication) throw apiError(409, 'Another schedule was submitted. Reopen this meet to check it before publishing.');
     const builtHash = await previewHashOf(built);
-    if (previewHash !== undefined && previewHash !== builtHash) throw apiError(409, 'The preview changed. Reopen this meet and review the schedule before publishing.');
+    if (previewHash !== builtHash) throw apiError(409, 'The preview changed. Reopen this meet and review the schedule before publishing.');
     const version = live ? String(await writeBuild(ctx, row.name, built, { options, edits, base, baseVersion })) : opened;
     const names = namesOf(built.changes);
     for (const earlier of previous) {
@@ -208,8 +203,7 @@ export const publish = mutation({
       edits,
       base: built.base,
       baseVersion: opened,
-      previewHash: builtHash,
-      revisionChecked,
+      previewHash,
       ...(names.added.length > 0 ? { added: [...names.added] } : {}),
       ...(names.removed.length > 0 ? { removed: [...names.removed] } : {}),
       status,

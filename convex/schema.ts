@@ -352,9 +352,8 @@ export default defineSchema({
       base: v.optional(scheduleBaseValidator),
       baseVersion: v.optional(baseVersionValidator),
       updatedAt: v.number(),
-      revisionChecked: v.optional(v.boolean()),
     }),
-    v.object({ userId: v.string(), meet: v.string(), deletedAt: v.number(), revisionChecked: v.optional(v.boolean()) }),
+    v.object({ userId: v.string(), meet: v.string(), deletedAt: v.number() }),
   ))
     .index('by_meet', ['meet'])
     .index('by_userId_and_meet', ['userId', 'meet'])
@@ -364,7 +363,6 @@ export default defineSchema({
     meet: v.string(),
     userId: v.string(),
     previewHash: v.optional(v.string()),
-    revisionChecked: v.optional(v.boolean()),
     contactEmail: v.optional(v.string()),
     options: builderOptionsValidator,
     edits: v.array(builderEditValidator),
