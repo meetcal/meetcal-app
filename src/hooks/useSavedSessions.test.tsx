@@ -1557,7 +1557,7 @@ describe("destructive writes: resets, removals and batch saves", () => {
     expect(countPendingWrites(await readOutbox("user_1"))).toBe(0);
   });
 
-  it("shows the server's list after a save that a newer change on another device superseded", async () => {
+  it("shows the server's list after a save the server answers as superseded", async () => {
     const hook = await mountWithTwoMeets();
     mockPutSavedSession.mockResolvedValue({ session_id: "a", updated_at: 1, superseded: true });
     await act(async () => { expect(await hook.current.saveSession(makeSession("a"))).toBe(true); });

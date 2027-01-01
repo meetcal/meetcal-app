@@ -44,7 +44,7 @@ afterEach(() => {
 });
 
 describe('a change to saved sessions', () => {
-  it('asks for the list again only after the server refuses it', async () => {
+  it('asks for the list again after the server refuses it, not after it accepts it', async () => {
     const phone = await startedWith(first);
     expect(phone.reloadWithoutPruning).not.toHaveBeenCalled();
     installServer({ beforeWrite: refuse });
