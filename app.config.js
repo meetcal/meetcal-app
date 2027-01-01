@@ -1,6 +1,8 @@
 const CALENDAR_PERMISSION =
   "MeetCal adds the sessions you choose to your calendar, with a reminder before each one, and updates those events when a session's time changes. MeetCal only reads back the events it created; it does not read your other events.";
 
+const ANDROID_NOTIFICATION_ICON = './assets/images/ic_stat_meetcal_android.png';
+
 export default ({ config }) => ({
   name: 'MeetCal',
   slug: 'meetcal',
@@ -57,8 +59,14 @@ export default ({ config }) => ({
     './plugins/withVersionSync',
     [
       'onesignal-expo-plugin',
-      { mode: 'production', iPhoneDeploymentTarget: '18.0', disableLocation: true }
+      {
+        mode: 'production',
+        iPhoneDeploymentTarget: '18.0',
+        disableLocation: true,
+        smallIcons: [ANDROID_NOTIFICATION_ICON],
+      }
     ],
+    ['expo-notifications', { icon: ANDROID_NOTIFICATION_ICON }],
     [
       'expo-calendar',
       { calendarPermission: CALENDAR_PERMISSION, remindersPermission: false },
