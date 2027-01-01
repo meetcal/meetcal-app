@@ -503,18 +503,29 @@ instead; `/submit-meet`, which the header links to, has its own spec.
 
 ## Deploying
 
-Vercel's project `meetcal-web` builds this folder (project root `web/`), with "Include source files
-outside of the Root Directory in the Build Step" on so that it finds `../crates/meetcal-wire/`, with
-`scripts/vercel-build.sh`: it installs Rust, downloads Trunk's prebuilt Linux binary from its GitHub
-release and stops the build unless the archive has the SHA-256 the script pins, then runs `trunk build --release --locked` into
-`dist/`, which builds both apps. Production deploys from
-`master`, but only when asked: `vercel.json` turns off Vercel's Git deployments
-(`"git": { "deploymentEnabled": false }`), so neither a push, a pull request nor a merge builds
-the site, and the live site can be older than `master`. Deploy from the repository root, not from
-this folder (the project's root directory is `web/`): link the checkout once with
-`mise exec -- bunx vercel@68.9.0 link --project meetcal-web`, then deploy production with
-`mise exec -- bunx vercel@68.9.0 deploy --prod`, or a preview of the checked-out branch without
-`--prod`. Vercel's dashboard (Deployments, then Create Deployment on `master`) deploys too. `vercel.json` also sets the security headers,
+The site is built on our machine and the finished build is pushed to Vercel's project `meetcal-web`
+(project root `web/`). Do not use Create Deployment in Vercel's dashboard, or `vercel deploy` without
+`--prebuilt`: either one runs `vercel.json`'s build command on Vercel instead. Production takes
+`master`, but only when asked: `vercel.json` turns off Vercel's Git deployments (`"git": { "deploymentEnabled": false }`), so
+neither a push, a pull request nor a merge changes the site, and the live site can be older than
+`master`. From the repository root, not this folder, on an up-to-date `master`:
+
+1. `mise exec -- bunx vercel@68.9.0 pull --yes --environment=production --project meetcal-web`
+   writes the project's settings and variables to `.vercel/`. Vercel does not hand out a secret
+   variable: it writes `[SENSITIVE]` in its place. Put the real `CLERK_PUBLISHABLE_KEY` and
+   `POSTHOG_API_KEY` in the variables file it writes there (both are public, and the live site's Wasm
+   and bootstrap carry them), and delete the other placeholder lines. A build with the placeholder has no
+   working sign-in.
+2. `RUSTUP_TOOLCHAIN=<the version in mise.toml> mise exec -- bunx vercel@68.9.0 build --prod --yes`
+   runs `scripts/vercel-build.sh` here and writes `.vercel/output/`. The script installs Rust, downloads
+   Trunk's prebuilt Linux binary from its GitHub release and stops unless the archive has the SHA-256 it
+   pins, then runs `trunk build --release --locked` into `dist/`, which builds both apps. It also changes
+   this machine's default Rust (`rustup default`), so set that back afterwards.
+3. `npm run test:config` in this folder checks the build in `dist/`.
+4. `mise exec -- bunx vercel@68.9.0 deploy --prebuilt --prod --yes` uploads `.vercel/output/` and moves
+   www.meetcal.app to it. Delete `.vercel/` afterwards.
+
+`vercel.json` also sets the security headers,
 including the CSP, for every response.
 
 Set `POSTHOG_API_KEY` to the US project's public `phc_` token for the local Trunk build to

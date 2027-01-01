@@ -139,8 +139,9 @@ How the site fits together (data, sign-in, routes, deploys) is in
 [web/docs/architecture.md](web/docs/architecture.md); browser tests (Playwright) are in
 [web/docs/testing.md](web/docs/testing.md), and the build's environment variables in
 [web/.env.example](web/.env.example). Agents: [web/AGENTS.md](web/AGENTS.md). A build reads the
-production Convex deployment unless `MEETCAL_CONVEX_URL` names another. Vercel builds the site
-from `web/` with `web/vercel.json`, which also holds its security headers and route rewrites.
+production Convex deployment unless `MEETCAL_CONVEX_URL` names another. The site is built
+locally and the finished build is pushed to Vercel; `web/vercel.json` holds its build command,
+security headers and route rewrites.
 
 # The CLI (`cli/`)
 
