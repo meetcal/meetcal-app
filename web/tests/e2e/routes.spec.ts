@@ -219,6 +219,16 @@ test("starting the app leaves one title, one footer, one main heading and one co
   }
 });
 
+test.describe("on New Year's Eve in the United States", () => {
+  test.use({ timezoneId: "America/Los_Angeles" });
+
+  test("the running app's copyright year is the UTC year the build stamps", async ({ page }) => {
+    await page.clock.setFixedTime(new Date("2026-12-31T20:00:00-08:00"));
+    await openApp(page, "/");
+    await expect(page.locator("footer.site-footer")).toContainText("© 2027 MeetCal LLC. All rights reserved.");
+  });
+});
+
 test("structured data follows internal navigation and Back", async ({ page }) => {
   const served = await readFile("dist/seo/features.html", "utf8");
   await page.route((url) => url.pathname === "/features", (route) => route.fulfill({ contentType: "text/html", body: served }));

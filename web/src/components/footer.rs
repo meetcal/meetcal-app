@@ -10,7 +10,7 @@ use crate::utils::organization::LEGAL_NAME;
 
 #[component]
 pub fn Footer() -> impl IntoView {
-    let current_year = crate::utils::page::this_year().to_string();
+    let copyright_year = crate::utils::page::copyright_year().to_string();
 
     view! {
         <footer class="site-footer">
@@ -28,7 +28,7 @@ pub fn Footer() -> impl IntoView {
                 <A href=RECORDS_GUIDE_PATH attr:rel=link_rel(RECORDS_GUIDE_PATH)>"Records Explained"</A>
                 <A href=MEETS_GUIDE_PATH attr:rel=link_rel(MEETS_GUIDE_PATH)>"Meets Explained"</A>
             </nav>
-            <p>"© " {current_year} " " {LEGAL_NAME} ". All rights reserved."</p>
+            <p>"© " {copyright_year} " " {LEGAL_NAME} ". All rights reserved."</p>
             <nav class="footer-legal" aria-label="Legal">
                 <A href="/privacy" attr:rel=link_rel("/privacy")>"Privacy Policy"</A>
                 <A href="/terms" attr:rel=link_rel("/terms")>"Terms of Use"</A>

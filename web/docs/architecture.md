@@ -441,7 +441,10 @@ Each route needs a document that search engines and link previews can read befor
   and `preload` for the Wasm to the routes marked `with-page`, so all three download with the HTML,
   and renders every line of
   `shells/routes.txt` into its document (`index.html`, `404.html`, `dist/seo/<name>.html`), each
-  with its own title, description, canonical URL and robots directive and its route's shell. The
+  with its own title, description, canonical URL and robots directive and its route's shell, whose
+  copyright year (`{{build-year}}`) becomes the build's UTC year. The running footer shows the
+  current UTC year (`copyright_year` in `src/utils/page.rs`), so a live build from last year
+  shows last year in its HTML until the next deploy. The
   script runs once per app (`TRUNK_HTML_FILE` names which): the site's run renders every line but
   `schedule-builder`, then builds the Schedule Builder, whose run writes its own bootstrap and
   preloads (`meetcal-web-schedule-builder-<hash>.js` and `_bg.wasm`) into

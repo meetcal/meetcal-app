@@ -45,3 +45,14 @@ pub fn this_year() -> i32 {
         1970 + i32::try_from(seconds / SECONDS_PER_GREGORIAN_YEAR).unwrap_or(0)
     }
 }
+
+pub fn copyright_year() -> i32 {
+    #[cfg(target_arch = "wasm32")]
+    {
+        js_sys::Date::new_0().get_utc_full_year() as i32
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        this_year()
+    }
+}
