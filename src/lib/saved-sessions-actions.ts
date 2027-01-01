@@ -21,6 +21,7 @@ import {
   type FlushResult,
   localEditFinished,
   mergeServerSessions,
+  mustRefetchSince,
   RESET_ALL_MEETS,
   resetQueued,
   sessionBatchQueued,
@@ -148,6 +149,7 @@ const editWaited = (deps: SavedSessionsActionDeps) => inTurn(deps.queue, Effect.
 
 const queuedSynced = Effect.fnUntraced(function* (deps: SavedSessionsActionDeps) {
   const rejected = new Set<number>();
+  const start = currentDeliverySeq();
   const isRefusalUnsettled = yield* Effect.gen(function* () {
     for (let attempt = 0; attempt < MAX_EDIT_WAITS; attempt += 1) {
       const flush = yield* deps.syncOutbox();
@@ -157,7 +159,8 @@ const queuedSynced = Effect.fnUntraced(function* (deps: SavedSessionsActionDeps)
     }
     return deps.userId !== null && (yield* storedOutbox(deps.userId)).refusedRev !== undefined;
   }).pipe(bugsAsFailures, Effect.catch(loggedAs(false, 'Saved sessions: sync failed after queueing')));
-  if (rejected.size > 0 || isRefusalUnsettled) deps.reloadWithoutPruning();
+  const isListOutdated = deps.userId !== null && mustRefetchSince(deps.userId, start);
+  if (rejected.size > 0 || isRefusalUnsettled || isListOutdated) deps.reloadWithoutPruning();
   return rejected;
 });
 
