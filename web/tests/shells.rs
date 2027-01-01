@@ -11,7 +11,7 @@ use meetcal_web::routes::{WasmApp, route_needs_sign_in};
 use meetcal_web::utils::organization::{
     CONTACT_EMAIL, GITHUB_URL, INSTAGRAM_URL, LEGAL_NAME, contact_link,
 };
-use meetcal_web::utils::page::this_year;
+use meetcal_web::utils::page::copyright_year;
 use std::path::{Path, PathBuf};
 
 struct NothingRuns;
@@ -41,7 +41,10 @@ fn first_frame(path: &str) -> String {
 }
 
 fn with_the_build_year(html: &str) -> String {
-    html.replace(&format!("© {} ", this_year()), &format!("© {BUILD_YEAR} "))
+    html.replace(
+        &format!("© {} ", copyright_year()),
+        &format!("© {BUILD_YEAR} "),
+    )
 }
 
 fn without_lazy_downloads(html: &str) -> String {
@@ -207,7 +210,7 @@ fn a_shell_leaves_the_images_the_app_loads_lazily_to_the_app() {
 #[test]
 fn a_shell_leaves_the_copyright_year_to_the_build() {
     assert_eq!(
-        with_the_build_year(&format!("<p>© {} MeetCal LLC</p>", this_year())),
+        with_the_build_year(&format!("<p>© {} MeetCal LLC</p>", copyright_year())),
         "<p>© {{build-year}} MeetCal LLC</p>"
     );
 }

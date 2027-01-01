@@ -27,7 +27,8 @@ pub(crate) fn make_rate_tables(rows: &[&LiftingResult]) -> (Rows, Rows) {
         .map(|(habits, attempt)| Cell::percent(habits.make_rate(attempt))),
     );
 
-    let rate = |made: usize, taken: usize| (taken > 0).then(|| made as f64 * 100.0 / taken as f64);
+    let rate =
+        |made: usize, taken: usize| (taken > 0).then_some(made as f64 * 100.0 / taken as f64);
     let sum = |counts: [usize; 3]| counts.iter().sum::<usize>();
     let (snatch_made, snatch_taken) = (sum(snatch.made), sum(snatch.taken));
     let (cj_made, cj_taken) = (sum(cj.made), sum(cj.taken));

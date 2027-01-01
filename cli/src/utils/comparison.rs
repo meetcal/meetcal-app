@@ -103,7 +103,7 @@ pub(crate) fn comparisons(previous: &YearFigures, current: &YearFigures) -> Vec<
 pub(crate) fn percent_change(current: Option<f64>, previous: Option<f64>) -> Option<f64> {
     let (current, previous) = (current?, previous?);
     (current.is_finite() && previous.is_finite() && previous != 0.0)
-        .then(|| (current - previous) / previous * 100.0)
+        .then_some((current - previous) / previous * 100.0)
 }
 
 pub(crate) struct ComparedYear {

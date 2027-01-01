@@ -47,7 +47,7 @@ cd meetcal-app/cli
 cargo install --path .
 ```
 
-Requirements: [Rust](https://www.rust-lang.org/tools/install) 1.85+.
+Requirements: [Rust](https://www.rust-lang.org/tools/install) 1.88+.
 
 ## Verify
 

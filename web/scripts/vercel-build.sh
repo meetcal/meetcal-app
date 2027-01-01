@@ -5,7 +5,7 @@ set -euo pipefail
 export PATH="$HOME/.cargo/bin:$PATH"
 unset NO_COLOR
 
-rust_toolchain="1.99.1"
+rust_toolchain="1.101.0"
 trunk_version="0.22.1"
 trunk_sha256="a1fe5cd6b053f5a76f66b598d296022a7f06f56def6013cc16cd6897d53f5363"
 
