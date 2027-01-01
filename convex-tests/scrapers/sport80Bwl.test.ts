@@ -172,6 +172,41 @@ describe('a run asked for events of older years', () => {
   });
 });
 
+describe("an event whose table only repeats another event's results (#991)", () => {
+  const chicagoAndOriginal = (year: string) => (year === '2014' ? [event(1404, '2014-09-27'), event(1161, '2014-02-15')] : []);
+
+  it('is passed over by the backfill, which still stores the original', async () => {
+    const site = sport80(chicagoAndOriginal);
+    const { ctx, stored, pruned } = deployment();
+    await handlerOf<Record<string, unknown>>(backfill)(ctx, { federation: 'USAW', fromYear: 2014 });
+    expect(site.eventsRead).toEqual(['1161']);
+    expect(stored.map((row) => row.eventId)).toEqual(['1161']);
+    expect(pruned.map((row) => row.eventId)).toEqual(['1161']);
+  });
+
+  it.each([
+    ['in the year it is listed under', { years: [2014] }],
+    ['without its year', {}],
+  ])('fails a run that asks for it by id %s, naming the original', async (_, years) => {
+    const site = sport80((year) => (year === '2026' ? [event(1700, '2026-03-01')] : chicagoAndOriginal(year)));
+    const { ctx, stored } = deployment();
+    const outcome = await handlerOf<Record<string, unknown>>(run)(ctx, { only: ['1404'], ...years }).then(
+      () => null,
+      (error: unknown) => describeFailure(error),
+    );
+    expect(outcome?.failures).toEqual([expect.objectContaining({ source: 'event 1404', error: expect.stringContaining("lists only event 1161's results") })]);
+    expect(site.eventsRead).toEqual([]);
+    expect(stored).toEqual([]);
+  });
+
+  it("does not hide the other federation's event of the same number", async () => {
+    sport80(chicagoAndOriginal);
+    const { ctx, stored } = deployment();
+    await handlerOf<Record<string, unknown>>(run)(ctx, { federation: 'BWL', only: ['1404'], years: [2014] });
+    expect(stored.map((row) => row.eventId)).toEqual(['bwl-1404']);
+  });
+});
+
 describe('the BWL backfill', () => {
   it('reads each routed event once, oldest id first', () => {
     const events = [event(1050, '2025-06-01'), event(1049, '2025-05-01'), event(1050, '2025-06-01'), event(1051, '2025-07-01', false), { action: [{ route: '/events/1052' }] }];
