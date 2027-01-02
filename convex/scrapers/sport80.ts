@@ -23,6 +23,7 @@ import {
   type ResultRow,
 } from './parse/sport80';
 import { refusedResults, resultBatches } from '../lib/results';
+import { originalOfCopiedEvent } from '../lib/copiedEvents';
 import { computing } from '../lib/effects';
 import { sourcesFailed, type SourceFailure } from '../lib/cronAlerts';
 import { backfillStateArgs, carryFailures, runBackfillStep, type BackfillStep } from './lib/backfill';
@@ -102,7 +103,7 @@ const syncResults = Effect.fnUntraced(function* (ctx: ActionCtx, { federation = 
     ({ picked: newest, unreadable } = asked);
     const indexes = years.filter((y) => !failures.some((f) => f.source === `event index ${y}`));
     for (const id of asked.missing) {
-      failures.push({ source: nameOf(id), error: `not in the event index read (${indexes.join(', ')}), not synced` });
+      failures.push({ source: nameOf(id), error: `${copiedFrom(federation, id) ?? `not in the event index read (${indexes.join(', ')})`}, not synced` });
     }
   } else {
     const nightly = pickNightlyEvents(events, Date.now(), { stillFailing });
@@ -140,7 +141,7 @@ const syncResults = Effect.fnUntraced(function* (ctx: ActionCtx, { federation = 
   }
   for (const id of only ?? []) {
     if (meets.some((m) => m.eventId === id) || failures.some((f) => isSourceOfEvent(f.source, id))) continue;
-    failures.push({ source: eventSource(null, id), error: 'no results read (no results page, no meet name, or an empty table), not synced' });
+    failures.push({ source: eventSource(null, id), error: `${copiedFrom(federation, id) ?? 'no results read (no results page, no meet name, or an empty table)'}, not synced` });
   }
   for (const failure of failed()) console.error(`sport80: ${failure}`);
   if (dryRun) {
@@ -174,6 +175,11 @@ export const run = internalAction({
 type MeetRead = RunResult['meets'][number];
 type WriteCounts = { inserted: number; updated: number; unchanged: number; ambiguous: number; refused: number };
 
+function copiedFrom(federation: Sport80Federation, eventId: string): string | null {
+  const original = originalOfCopiedEvent(siteIdOf(federation, eventId));
+  return original === undefined ? null : `lists only event ${original}'s results (lib/copiedEvents.ts)`;
+}
+
 const readMeet = Effect.fnUntraced(function* (
   api: Sport80,
   budget: RunBudget,
@@ -181,6 +187,11 @@ const readMeet = Effect.fnUntraced(function* (
   { eventId, meet, date }: { eventId: string; meet: string; date: ReturnType<typeof eventDate> },
   failures: SourceFailure[],
 ) {
+  const copied = copiedFrom(federation, eventId);
+  if (copied !== null) {
+    console.log(`sport80: ${eventSource(meet, eventId)}: ${copied}, not read`);
+    return null;
+  }
   const table = budget.beforeHardStop(api.eventResults(eventId), READ_DEADLINE_SHARE);
   const read = yield* Effect.result(
     table.pipe(

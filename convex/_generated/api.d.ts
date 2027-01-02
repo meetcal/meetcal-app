@@ -45,6 +45,7 @@ import type * as lib_changedTimelines from "../lib/changedTimelines.js";
 import type * as lib_clubStats from "../lib/clubStats.js";
 import type * as lib_clubs from "../lib/clubs.js";
 import type * as lib_concurrency from "../lib/concurrency.js";
+import type * as lib_copiedEvents from "../lib/copiedEvents.js";
 import type * as lib_cronAlerts from "../lib/cronAlerts.js";
 import type * as lib_cronGate from "../lib/cronGate.js";
 import type * as lib_cronSchedule from "../lib/cronSchedule.js";
@@ -318,6 +319,7 @@ declare const fullApi: ApiFromModules<{
   "lib/clubStats": typeof lib_clubStats;
   "lib/clubs": typeof lib_clubs;
   "lib/concurrency": typeof lib_concurrency;
+  "lib/copiedEvents": typeof lib_copiedEvents;
   "lib/cronAlerts": typeof lib_cronAlerts;
   "lib/cronGate": typeof lib_cronGate;
   "lib/cronSchedule": typeof lib_cronSchedule;

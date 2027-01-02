@@ -143,7 +143,7 @@ npx convex run scrapers/lifters:backfill '{"federation":"BWL"}' --prod
 npx convex run migrations:federationEventCounts '{"federation":"BWL"}' --prod
 ```
 
-`scrapers/sport80:backfill` reads every event of each year from `fromYear` to this one, oldest first, storing each as the nightly job does; a step that fails is tried twice more a minute apart, and the run fails at the end naming the events it could not store. Within an event Sport80 lists, its table replaces the rows stored before (the prune's limits and refusals apply, as for `results-sport80`); the events stored before that Sport80 no longer lists are kept, and `migrations:federationEventCounts` counts them. Rows stored with no event id are never matched or pruned.
+`scrapers/sport80:backfill` reads every event of each year from `fromYear` to this one, except the copies `convex/lib/copiedEvents.ts` names, oldest first, storing each as the nightly job does; a step that fails is tried twice more a minute apart, and the run fails at the end naming the events it could not store. Within an event Sport80 lists, its table replaces the rows stored before (the prune's limits and refusals apply, as for `results-sport80`); the events stored before that Sport80 no longer lists are kept, and `migrations:federationEventCounts` counts them. Rows stored with no event id are never matched or pruned.
 
 ### Lifters
 
@@ -197,6 +197,8 @@ A result that waits keeps waiting wherever its source lists it. A row with the s
 When a name waits at a meet and its entries are in several clubs, club stats do not guess which entry is whose: only one under a lifter's membership credits a club, and an unlinked result credits none. The result still holds its place, so no one below it moves up.
 
 Do not read an event older than last year again to repair one row. An earlier loader stored each lifter's own lift day there, and the read replaces it with the event's one date, or stores the row a second time when the two are more than 180 days apart. Send only the rows of the group to `ingest:upsertLiftingResults`, with the date already stored.
+
+Sport80 lists some events twice: every row of one event's table is another event's result under a second title and date. `convex/lib/copiedEvents.ts` names each such copy and its original, and `scrapers/sport80` never reads a copy, in the nightly run or the backfill; a run asked for one by id fails and names the original. Chicago Open of 2014-09-27 (event 1404) is CO State & Open of 2014-02-15 (event 1161): its 92 rows are all in the Colorado table, and the lifters' other meets are in Colorado, not Illinois. Add an event only when its whole table repeats the other's and something besides Sport80's two tables shows which one is the copy. Adding one does not delete the rows already stored: `ingest:deleteLiftingResults` does.
 
 ## Weightlifting Canada
 
