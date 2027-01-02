@@ -1,4 +1,5 @@
-import { ON_RECORDS_URL } from '../../../lib/wch';
+import { NOVA_SCOTIA_SHEET, ON_RECORDS_URL } from '../../../lib/wch';
+import { botChallengeOf } from '../../lib/botChallenge';
 import { parseHtml } from '../../lib/html';
 import { driveDownloadUrl, driveFileId, sheetWorkbookUrl } from '../wchListings';
 import { gvizCsvFirstTab } from '../wso/common';
@@ -81,6 +82,7 @@ export function mbRecordLinks(html: string, mastersHtml: string) {
 
 export function nsRecordsCsv(html: string) {
   const sheet = /\b(?:var|const|let)\s+SHEET\s*=\s*['"]([\w-]{40,})['"]/.exec(html)?.[1];
-  if (!sheet) throw new Error('missing Nova Scotia records sheet');
-  return gvizCsvFirstTab(sheet) + '&sheet=Records';
+  if (!sheet && botChallengeOf(html) === null) throw new Error('missing Nova Scotia records sheet');
+  if (sheet && sheet !== NOVA_SCOTIA_SHEET) throw new Error(`Nova Scotia records moved to sheet ${sheet}: check it, then update NOVA_SCOTIA_SHEET`);
+  return gvizCsvFirstTab(NOVA_SCOTIA_SHEET) + '&sheet=Records';
 }

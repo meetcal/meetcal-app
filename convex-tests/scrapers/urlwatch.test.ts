@@ -64,6 +64,7 @@ describe('urlwatch', () => {
       expect(() => pageText(siteGround, page.selector, page)).toThrow('the site answered with a SiteGround bot challenge instead of the page');
     }
     expect(() => pageText(cloudflare, '.entry-content')).toThrow('Cloudflare bot challenge');
+    expect(() => pageText('<title>One moment, please...</title>', '.entry-content')).toThrow('Imunify360 bot challenge');
     expect(pageText('<div class="entry-content">Records: see /.well-known/ for details</div>', '.entry-content')).toBe('Records: see /.well-known/ for details');
   });
 
