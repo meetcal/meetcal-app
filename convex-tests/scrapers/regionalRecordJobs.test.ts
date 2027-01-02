@@ -3,7 +3,7 @@ import type { WsoResult } from '../../convex/scrapers/lib/regionalRecords';
 import { run as runHomeNations } from '../../convex/scrapers/bwlHomeNationRecords';
 import { NI_RECORDS, SCOTTISH_RECORDS, WELSH_RECORDS } from '../../convex/scrapers/parse/homeNationSources';
 import { PROVINCE_PAGES } from '../../convex/scrapers/parse/provinces/sources';
-import { BC_RECORDS_URL, NOVA_SCOTIA_RECORDS } from '../../convex/lib/wch';
+import { BC_RECORDS_URL, NOVA_SCOTIA_RECORDS, NOVA_SCOTIA_SHEET } from '../../convex/lib/wch';
 import { run as runProvinces } from '../../convex/scrapers/wchProvinceRecords';
 import { run as runStates, SHEET_CONCURRENCY } from '../../convex/scrapers/wsoRecords';
 import { handlerOf } from '../support/fakeDb';
@@ -78,8 +78,8 @@ const provincePages: Record<string, Page> = {
   [BC_RECORDS_URL]: 'BC page',
   [PROVINCE_PAGES.ON]: link('Ontario Weightlifting Records', '/on.pdf'),
   'https://www.onweightlifting.ca/on.pdf': pdf('ON'),
-  [NOVA_SCOTIA_RECORDS]: `const SHEET = '${DOC}'`,
-  [`https://docs.google.com/spreadsheets/d/${DOC}/gviz/tq?tqx=out:csv&sheet=Records`]: 'NS csv',
+  [NOVA_SCOTIA_RECORDS]: `const SHEET = '${NOVA_SCOTIA_SHEET}'`,
+  [`https://docs.google.com/spreadsheets/d/${NOVA_SCOTIA_SHEET}/gviz/tq?tqx=out:csv&sheet=Records`]: 'NS csv',
   [PROVINCE_PAGES.QC]:
     link('Records Hommes Provinciaux - Nouvelles catégories', '/H.pdf') + link('Records Femmes Provinciaux - Nouvelles catégories', '/F.pdf') + link('Records Maîtres Hommes/Femmes', '/M.xlsx'),
   'https://fedhaltero.qc.ca/H.pdf': pdf('QC-H'),

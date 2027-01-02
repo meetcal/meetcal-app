@@ -6,6 +6,7 @@ import { typedKeys } from '../lib/json';
 import { BC_RECORDS_URL, NOVA_SCOTIA_RECORDS } from '../lib/wch';
 import { RECORD_PROVINCES } from '../lib/wsoSources';
 import { pdfRunLines } from './lib/pdf';
+import { botChallengeOf } from './lib/botChallenge';
 import { requestedText } from './lib/http';
 import { decoding, parsing, SourceUnreadable } from './lib/sourceError';
 import { downloadWchFile } from './lib/wchDownload';
@@ -38,7 +39,10 @@ const ontario = Effect.gen(function* () {
 
 const novaScotia = Effect.gen(function* () {
   const html = yield* requestedText(NOVA_SCOTIA_RECORDS);
-  const csv = yield* requestedText(yield* parsing(() => nsRecordsCsv(html)));
+  const csvUrl = yield* parsing(() => nsRecordsCsv(html));
+  const challenge = botChallengeOf(html);
+  if (challenge) console.warn(`wso records (Nova Scotia): the site answered with a ${challenge} bot challenge; reading the known sheet ${csvUrl}`);
+  const csv = yield* requestedText(csvUrl);
   return yield* parsing(() => parseNsRecords(csv));
 });
 

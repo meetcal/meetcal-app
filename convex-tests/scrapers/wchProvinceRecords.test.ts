@@ -1,3 +1,4 @@
+import { NOVA_SCOTIA_SHEET } from '../../convex/lib/wch';
 import { isMaintainedWso, RECORD_PROVINCES } from '../../convex/lib/wsoSources';
 import { PROVINCE_SOURCES, run } from '../../convex/scrapers/wchProvinceRecords';
 import { parseMbRecords, parseOnRecords, parseQcRecords } from '../../convex/scrapers/parse/provinces/pdfs';
@@ -9,6 +10,8 @@ import { handlerOf } from '../support/fakeDb';
 const line = (...cells: string[]) => ({ text: cells.join(' '), runs: cells.map((text, x) => ({ text, x, end: x + 1 })) });
 const link = (title: string, href: string) => `<a href="${href}">${title}</a>`;
 const file = 'a'.repeat(43);
+const nsCsvUrl = `https://docs.google.com/spreadsheets/d/${NOVA_SCOTIA_SHEET}/gviz/tq?tqx=out:csv&sheet=Records`;
+const imunifyChallenge = '<!DOCTYPE html><html lang="en"><head><link rel="icon" href="data:,">\n  <title>One moment, please...</title></head><body></body></html>';
 const ns = [
   'AgeGroup,M/F,ageLow,ageUpper,bwUpper,Lift,Record,Name,Nation,Date,Place,Event',
   ...['M', 'F'].flatMap((gender) => ['SENIOR', 'YOUTH', gender + '30'].map((age) => `${age},${gender},,,77,Snatch,84,STANDARD,,,,`)),
@@ -36,8 +39,30 @@ describe('current provincial record publications', () => {
       women: `https://drive.google.com/uc?export=download&id=${file}1`,
       masters: 'https://mbweightlifting.wordpress.com/masters.pdf',
     });
-    expect(nsRecordsCsv(`const SHEET = '${file}'`)).toContain(`/d/${file}/gviz/tq?tqx=out:csv&sheet=Records`);
+    expect(nsRecordsCsv(`const SHEET = '${NOVA_SCOTIA_SHEET}'`)).toBe(nsCsvUrl);
     expect(() => nsRecordsCsv('')).toThrow('missing Nova Scotia');
+    expect(() => nsRecordsCsv(`const SHEET = '${file}'`)).toThrow(`moved to sheet ${file}`);
+  });
+
+  it.each([
+    ['the records page', `const SHEET = '${NOVA_SCOTIA_SHEET}'`, []],
+    ['a bot challenge, and logs it', imunifyChallenge, [[expect.stringContaining('Imunify360 bot challenge')]]],
+  ])('reads the Nova Scotia sheet when the site answers with %s', async (_answer, html, warnings) => {
+    const runJob = handlerOf<{ only: string[]; dryRun?: boolean }, unknown>(run);
+    const runMutation = jest.fn();
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
+    const fetch = jest.spyOn(global, 'fetch').mockResolvedValueOnce(new Response(html)).mockResolvedValueOnce(new Response(ns));
+    try {
+      await expect(runJob({ runMutation }, { only: ['Nova Scotia'], dryRun: true })).resolves.toMatchObject([
+        { wso: 'Nova Scotia', records: expect.arrayContaining([expect.objectContaining({ cjRecord: 109.5 })]) },
+      ]);
+      expect(fetch).toHaveBeenLastCalledWith(nsCsvUrl, expect.anything());
+      expect(warn.mock.calls).toEqual(warnings);
+      expect(runMutation).not.toHaveBeenCalled();
+    } finally {
+      warn.mockRestore();
+      fetch.mockRestore();
+    }
   });
 
   it('preserves the province registry through cleanup and refuses unknown or partial selection before running', async () => {
@@ -46,20 +71,7 @@ describe('current provincial record publications', () => {
     const runJob = handlerOf<{ only: string[]; dryRun?: boolean }, unknown>(run);
     const runMutation = jest.fn();
     await expect(runJob({ runMutation }, { only: ['Ontario', 'Florida'] })).rejects.toThrow('supported Canadian province');
-    const real = global.fetch;
-    const fetch = jest
-      .fn()
-      .mockImplementationOnce(async () => new Response(`const SHEET = '${file}'`))
-      .mockImplementationOnce(async () => new Response(ns));
-    global.fetch = fetch as typeof global.fetch;
-    try {
-      await expect(runJob({ runMutation }, { only: ['Nova Scotia'], dryRun: true })).resolves.toMatchObject([
-        { wso: 'Nova Scotia', records: expect.arrayContaining([expect.objectContaining({ cjRecord: 109.5 })]) },
-      ]);
-      expect(runMutation).not.toHaveBeenCalled();
-    } finally {
-      global.fetch = real;
-    }
+    expect(runMutation).not.toHaveBeenCalled();
   });
 
   it('reads quoted Nova Scotia CSV, names, fractional marks, thresholds and missing data without conflating them', () => {

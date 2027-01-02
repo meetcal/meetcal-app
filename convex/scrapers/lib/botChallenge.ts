@@ -1,5 +1,6 @@
 const CHALLENGE_PAGES: readonly { name: string; page: RegExp }[] = [
   { name: 'Cloudflare', page: /<title>\s*Just a moment/i },
+  { name: 'Imunify360', page: /<title>\s*One moment, please/i },
   { name: 'SiteGround', page: /\/\.well-known\/sgcaptcha\//i },
 ];
 
