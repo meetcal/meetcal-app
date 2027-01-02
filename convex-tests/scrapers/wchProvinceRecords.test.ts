@@ -45,19 +45,22 @@ describe('current provincial record publications', () => {
   });
 
   it.each([
-    ['the records page', `const SHEET = '${NOVA_SCOTIA_SHEET}'`],
-    ['a bot challenge', imunifyChallenge],
-  ])('reads the Nova Scotia sheet when the site answers with %s', async (_answer, html) => {
+    ['the records page', `const SHEET = '${NOVA_SCOTIA_SHEET}'`, []],
+    ['a bot challenge, and logs it', imunifyChallenge, [[expect.stringContaining('Imunify360 bot challenge')]]],
+  ])('reads the Nova Scotia sheet when the site answers with %s', async (_answer, html, warnings) => {
     const runJob = handlerOf<{ only: string[]; dryRun?: boolean }, unknown>(run);
     const runMutation = jest.fn();
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
     const fetch = jest.spyOn(global, 'fetch').mockResolvedValueOnce(new Response(html)).mockResolvedValueOnce(new Response(ns));
     try {
       await expect(runJob({ runMutation }, { only: ['Nova Scotia'], dryRun: true })).resolves.toMatchObject([
         { wso: 'Nova Scotia', records: expect.arrayContaining([expect.objectContaining({ cjRecord: 109.5 })]) },
       ]);
       expect(fetch).toHaveBeenLastCalledWith(nsCsvUrl, expect.anything());
+      expect(warn.mock.calls).toEqual(warnings);
       expect(runMutation).not.toHaveBeenCalled();
     } finally {
+      warn.mockRestore();
       fetch.mockRestore();
     }
   });
